@@ -1,0 +1,33 @@
+# group cart.gl
+# The program of the quick start: a shopping cart, its total price, and a function that prints it.
+
+struct Item
+    name::String
+    price::Int
+    count::Int
+end
+
+function get_total(items::Vector{Item})::Int
+    total = 0
+    for item in items
+        total = total + item.price * item.count
+    end
+    return total
+end
+
+function make_sample_cart()
+    return [Item("pen", 2, 3), Item("book", 10, 1)]
+end
+
+function test_get_total()
+    return get_total(make_sample_cart()) == 16
+end
+
+function test_get_total_of_empty_cart()
+    return get_total(Item[]) == 0
+end
+
+# `giulia build` makes a file that runs this function.
+function print_sample_total()
+    println("The cart costs $(get_total(make_sample_cart())).")
+end

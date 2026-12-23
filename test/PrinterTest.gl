@@ -339,6 +339,25 @@ end
 # The printer gives these back as they are, or in the form after them.
 function make_expressions()::Vector{PrintedText}
     return [
+        PrintedText("f(+, a)", "f(+, a)"),
+        PrintedText("f((-), (*))", "f(-, *)"),
+        PrintedText("(+)", "+"),
+        PrintedText("(+).a", "(+).a"),
+        PrintedText("(+)[1]", "(+)[1]"),
+        PrintedText("(+) === f", "(+) === f"),
+        PrintedText("a == (==)", "a == (==)"),
+        PrintedText("!(+)", "!(+)"),
+        PrintedText("-(!)", "-(!)"),
+        PrintedText("[+, -]", "[+, -]"),
+        PrintedText("[(-)]", "[-]"),
+        PrintedText("(+, 1)", "(+, 1)"),
+        PrintedText("x -> +", "x -> +"),
+        PrintedText("f(a; b = >>>)", "f(a; b = >>>)"),
+        PrintedText("(+)::Function", "(+)::Function"),
+        PrintedText("(+)(a, b)", "a + b"),
+        PrintedText("(-)(a)", "-a"),
+        PrintedText("(!)(a)", "!a"),
+        PrintedText("f(<)(a)", "f(<)(a)"),
         PrintedText("f(a; b = 1)", "f(a; b = 1)"),
         PrintedText("f(a, b = 1)", "f(a; b = 1)"),
         PrintedText("f(a; b)", "f(a; b)"),
@@ -390,6 +409,8 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("-(!a) ^ 2", "-((!a) ^ 2)"),
         PrintedText("(-a) ^ 2", "(-a) ^ 2"),
         PrintedText("(!a) * b", "!a * b"),
+        PrintedText("[a, b -c]", "[a, b - c]"),
+        PrintedText("[a, b\n -c, -a]", "[a, b - c, -a]"),
         PrintedText("a << (b + 1)", "a << (b + 1)"),
         PrintedText("(a >>> 1) * 2", "(a >>> 1) * 2"),
         PrintedText("xor(a, b) & 1", "xor(a, b) & 1"),
@@ -399,6 +420,35 @@ function make_expressions()::Vector{PrintedText}
         PrintedText("ccall((:f, L), Int, ()).a", "ccall((:f, L), Int, ()).a"),
         PrintedText("ccall((:f, L), Int, (Int,), a)", "ccall((:f, L), Int, (Int,), a)"),
         PrintedText("ccall((:f, L), Int, (Int, Ptr{UInt8}), a, b)", "ccall((:f, L), Int, (Int, Ptr{UInt8}), a, b)"),
+        PrintedText("==(a)", "==(a)"),
+        PrintedText("f(==(a), b)", "f(==(a), b)"),
+        PrintedText("==(a)(b)", "==(a)(b)"),
+        PrintedText("!=(a).b", "!=(a).b"),
+        PrintedText("<(a)[b]", "<(a)[b]"),
+        PrintedText("<=(a)::Function", "<=(a)::Function"),
+        PrintedText("!(==(a))", "!(==(a))"),
+        PrintedText("!(>(a)(b))", "!(>(a)(b))"),
+        PrintedText("!(>=(a).b)", "!(>=(a).b)"),
+        PrintedText("!(!(==(a)))", "!!(==(a))"),
+        PrintedText("-(==(a))", "-(==(a))"),
+        PrintedText("-(==(a)(b))", "-(==(a)(b))"),
+        PrintedText("==(a) == b", "==(a) == b"),
+        PrintedText("a == ==(b)", "a == ==(b)"),
+        PrintedText("a == (==(b))", "a == ==(b)"),
+        PrintedText("a & ==(b)", "a & ==(b)"),
+        PrintedText("a:(==(b))", "a:(==(b))"),
+        PrintedText("(<(a)):b", "(<(a)):b"),
+        PrintedText("a:(<(b)(1)):c", "a:(<(b)(1)):c"),
+        PrintedText("==(==)", "==(==)"),
+        PrintedText("==(-a)", "==(-a)"),
+        PrintedText("==(a + b)", "==(a + b)"),
+        PrintedText("==((a, b))", "==((a, b))"),
+        PrintedText("[==(a), <(b)]", "[==(a), <(b)]"),
+        PrintedText("(==(a), 1)", "(==(a), 1)"),
+        PrintedText("x -> ==(x)", "x -> ==(x)"),
+        PrintedText("==(x -> x)", "==(x -> x)"),
+        PrintedText("==(a) || b", "==(a) || b"),
+        PrintedText("\"\$(==(a))\"", "\"\$(==(a))\""),
         PrintedText("a.b.c", "a.b.c"),
         PrintedText("((a))", "a"),
         PrintedText("(a * b) + c", "a * b + c"),
@@ -512,6 +562,21 @@ function test_printer_gives_a_constant_with_a_comment_an_empty_line()
            "# only\nconst A = 1\n\n# two\nconst B = 2\n"
 end
 
+# A comment stands behind the last statement before it in its line. One that starts in the last line of another comment belongs to the same
+# statement.
+function test_printer_puts_a_comment_behind_the_last_statement_before_it()
+    return print_text(combine_texts(["function f(a)\n a = 1 #= one =# #= and\n more =# ; a = 2; a = 3 # three\n # four\n a = 4 #= 4 =#; ",
+                                     "return a #= last =# end"])) ==
+           make_lines(["function f(a)",
+                       "    a = 1                                    # one and more",
+                       "    a = 2",
+                       "    a = 3                                    # three",
+                       "    # four",
+                       "    a = 4                                    # 4",
+                       "    return a                                 # last",
+                       "end"])
+end
+
 function test_printer_puts_the_keywords_behind_a_semicolon()
     return print_text("function g(a::Int, b = 2;c::Int=3, d)\n return a\nend") ==
            "function g(a::Int, b = 2; c::Int = 3, d)\n    return a\nend\n"
@@ -611,6 +676,10 @@ end
 
 function test_printer_keeps_each_form_of_a_tuple()
     return print_text(make_tuple_program()) == make_tuple_program()
+end
+
+function test_printer_keeps_each_form_of_a_task()
+    return print_text(make_task_program()) == make_task_program()
 end
 
 function test_printer_keeps_each_form_of_a_tuple_with_names()
@@ -734,6 +803,10 @@ function test_printer_gives_the_same_definitions_for_the_tuple_program()
     return find_printer_fault(make_tuple_program()) == ""
 end
 
+function test_printer_gives_the_same_definitions_for_the_task_program()
+    return find_printer_fault(make_task_program()) == ""
+end
+
 function test_printer_gives_the_same_definitions_for_the_named_tuple_program()
     return find_printer_fault(make_named_tuple_program()) == ""
 end
@@ -750,12 +823,12 @@ end
 # place has its own test, because the time of a test is 1 s. A test also checks the smallest number of texts of its place that the reader accepts.
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_1()
     check = check_place(1)
-    return check.fault == "" && check.accepted >= 177
+    return check.fault == "" && check.accepted >= 288
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_2()
     check = check_place(2)
-    return check.fault == "" && check.accepted >= 176
+    return check.fault == "" && check.accepted >= 199
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_3()
@@ -765,7 +838,7 @@ end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_4()
     check = check_place(4)
-    return check.fault == "" && check.accepted >= 330
+    return check.fault == "" && check.accepted >= 430
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_5()
@@ -775,52 +848,52 @@ end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_6()
     check = check_place(6)
-    return check.fault == "" && check.accepted >= 169
+    return check.fault == "" && check.accepted >= 195
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_7()
     check = check_place(7)
-    return check.fault == "" && check.accepted >= 158
+    return check.fault == "" && check.accepted >= 184
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_8()
     check = check_place(8)
-    return check.fault == "" && check.accepted >= 67
+    return check.fault == "" && check.accepted >= 77
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_9()
     check = check_place(9)
-    return check.fault == "" && check.accepted >= 30
+    return check.fault == "" && check.accepted >= 36
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_10()
     check = check_place(10)
-    return check.fault == "" && check.accepted >= 310
+    return check.fault == "" && check.accepted >= 476
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_11()
     check = check_place(11)
-    return check.fault == "" && check.accepted >= 54
+    return check.fault == "" && check.accepted >= 58
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_12()
     check = check_place(12)
-    return check.fault == "" && check.accepted >= 46
+    return check.fault == "" && check.accepted >= 50
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_13()
     check = check_place(13)
-    return check.fault == "" && check.accepted >= 34
+    return check.fault == "" && check.accepted >= 39
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_14()
     check = check_place(14)
-    return check.fault == "" && check.accepted >= 343
+    return check.fault == "" && check.accepted >= 446
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_15()
     check = check_place(15)
-    return check.fault == "" && check.accepted >= 277
+    return check.fault == "" && check.accepted >= 443
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_16()
@@ -830,102 +903,102 @@ end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_17()
     check = check_place(17)
-    return check.fault == "" && check.accepted >= 102
+    return check.fault == "" && check.accepted >= 170
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_18()
     check = check_place(18)
-    return check.fault == "" && check.accepted >= 132
+    return check.fault == "" && check.accepted >= 171
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_19()
     check = check_place(19)
-    return check.fault == "" && check.accepted >= 285
+    return check.fault == "" && check.accepted >= 443
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_20()
     check = check_place(20)
-    return check.fault == "" && check.accepted >= 334
+    return check.fault == "" && check.accepted >= 503
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_21()
     check = check_place(21)
-    return check.fault == "" && check.accepted >= 10
+    return check.fault == "" && check.accepted >= 11
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_22()
     check = check_place(22)
-    return check.fault == "" && check.accepted >= 136
+    return check.fault == "" && check.accepted >= 191
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_23()
     check = check_place(23)
-    return check.fault == "" && check.accepted >= 135
+    return check.fault == "" && check.accepted >= 159
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_24()
     check = check_place(24)
-    return check.fault == "" && check.accepted >= 317
+    return check.fault == "" && check.accepted >= 418
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_25()
     check = check_place(25)
-    return check.fault == "" && check.accepted >= 101
+    return check.fault == "" && check.accepted >= 141
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_26()
     check = check_place(26)
-    return check.fault == "" && check.accepted >= 314
+    return check.fault == "" && check.accepted >= 480
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_27()
     check = check_place(27)
-    return check.fault == "" && check.accepted >= 147
+    return check.fault == "" && check.accepted >= 244
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_28()
     check = check_place(28)
-    return check.fault == "" && check.accepted >= 353
+    return check.fault == "" && check.accepted >= 510
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_29()
     check = check_place(29)
-    return check.fault == "" && check.accepted >= 376
+    return check.fault == "" && check.accepted >= 537
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_30()
     check = check_place(30)
-    return check.fault == "" && check.accepted >= 79
+    return check.fault == "" && check.accepted >= 89
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_31()
     check = check_place(31)
-    return check.fault == "" && check.accepted >= 336
+    return check.fault == "" && check.accepted >= 504
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_32()
     check = check_place(32)
-    return check.fault == "" && check.accepted >= 37
+    return check.fault == "" && check.accepted >= 40
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_33()
     check = check_place(33)
-    return check.fault == "" && check.accepted >= 332
+    return check.fault == "" && check.accepted >= 432
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_34()
     check = check_place(34)
-    return check.fault == "" && check.accepted >= 92
+    return check.fault == "" && check.accepted >= 116
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_35()
     check = check_place(35)
-    return check.fault == "" && check.accepted >= 354
+    return check.fault == "" && check.accepted >= 527
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_36()
     check = check_place(36)
-    return check.fault == "" && check.accepted >= 6
+    return check.fault == "" && check.accepted >= 9
 end
 
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_37()
@@ -936,4 +1009,9 @@ end
 function test_printer_gives_the_same_definitions_for_each_piece_in_place_38()
     check = check_place(38)
     return check.fault == "" && check.accepted >= 11
+end
+
+function test_printer_gives_the_same_definitions_for_each_piece_in_place_39()
+    check = check_place(39)
+    return check.fault == "" && check.accepted >= 423
 end

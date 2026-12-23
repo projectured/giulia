@@ -2019,9 +2019,9 @@ function make_open_value_steps()::Vector{OpenStep}
         OpenStep("function call_double(value::Any)\n return double(value)\nend", STEP_SELECT, "double(Any)"),
         OpenStep("function call_open(box::Box)\n return take(box)\nend", STEP_BOX, "Box"),
         OpenStep("function make_holder(count::Int)\n return Holder(count)\nend", STEP_BOX, "Int"),
-        OpenStep("function set_field(place::Place)\n place.value = 1.5\nend", STEP_BOX, "Float64"),
-        OpenStep("function set_element(items::Vector{Any})\n items[1] = true\nend", STEP_BOX, "Bool"),
-        OpenStep("function add_element(items::Vector{Any})\n push!(items, 'a')\nend", STEP_BOX, "Char"),
+        OpenStep("function set_field(place::Place, size::Float64)\n place.value = size\nend", STEP_BOX, "Float64"),
+        OpenStep("function set_element(items::Vector{Any}, flag::Bool)\n items[1] = flag\nend", STEP_BOX, "Bool"),
+        OpenStep("function add_element(items::Vector{Any}, letter::Char)\n push!(items, letter)\nend", STEP_BOX, "Char"),
         OpenStep("function set_variable(count::Int)\n found = nothing\n if count > 1\n  found = count\n end\n return found === nothing\nend", STEP_BOX, "Int"),
         OpenStep("function set_argument(count::Int)\n if count > 1\n  count = nothing\n end\n return count === nothing\nend", STEP_BOX, "Int"),
         OpenStep("function give_open(count::Int)::Any\n return count\nend", STEP_BOX, "Int"),
@@ -2047,7 +2047,7 @@ function make_closure_and_tuple_steps()::Vector{OpenStep}
         OpenStep("function take_apart(count::Int)\n found = nothing\n _, found = (1, count)\n return found === nothing\nend", STEP_BOX, "Int"),
         OpenStep("function set_taken_field(place::Place)\n count, place.value = (1, 2.5)\n return count\nend", STEP_BOX, "Float64"),
         OpenStep("function call_chosen(count::Int)\n return invoke(take, Tuple{Any}, count)\nend", STEP_BOX, "Int"),
-        OpenStep("function use_scale(count::Int)\n return scale(count; by = 2)\nend", STEP_BOX, "Int")]
+        OpenStep("function use_scale(count::Int)\n return scale(count; by = count)\nend", STEP_BOX, "Int")]
 end
 
 # The run finds a part of an open type in a value of an open type, and a part at a place that only the run knows. A scoped value of an open type
@@ -2080,7 +2080,9 @@ function make_part_and_call_steps()::Vector{OpenStep}
                  STEP_OPEN_USE, "==="),
         OpenStep("function list_open(text::String, count::Int)\n return Any[text, count]\nend", STEP_BOX, "Int"),
         OpenStep("function make_shapes(box::Box)\n return Shape[box]\nend", STEP_BOX, "Box"),
-        OpenStep("function list_union(count::Int)\n return Union{Float64,Nothing}[nothing, 1.5]\nend", STEP_BOX, "Float64"),
+        OpenStep("function list_union(size::Float64)\n return Union{Float64,Nothing}[nothing, size]\nend", STEP_BOX, "Float64"),
+        # A number of the text that changes its type in its place is a new value.
+        OpenStep("function list_changed()\n return Union{Float64,Nothing}[1]\nend", STEP_BOX, "Int"),
         OpenStep("function set_open_level(count::Int)\n return with(read_level, OPEN_LEVEL => count)\nend", STEP_BOX, "Int"),
         OpenStep("function call_with_level(compute::Function)\n return with(compute, LEVEL => 1)\nend", STEP_SELECT, "the call of a value"),
         # The run finds a field by its name when the compiler does not know the struct of the object.
@@ -2094,8 +2096,8 @@ end
 
 # The methods with exact types. A text, an array and a struct that can change are addresses already, and `nothing` is a constant. After a test
 # with `isa`, the type is known, and a value of an open type goes on as it is. The compiler knows the code of a closure in a variable. A shared
-# variable of an exact type lies in a box that is no box of a value. A value without data is a constant in a place of an open type. The compiler
-# knows the place of each part of a tuple. An index of the run needs no box when all parts have one type, but in the fault. The value of a `with`
+# variable of an exact type lies in a box that is no box of a value. A value without data is a constant in a place of an open type, and
+# so is the box of a number, a `Bool` or a character of the text. The compiler knows the place of each part of a tuple. An index of the run needs no box when all parts have one type, but in the fault. The value of a `with`
 # is in a box each time, as an exception. So this cost depends on no type of the run when the scoped value has an exact type. The compiler knows
 # the last part of a tuple. An element without a value needs no box. A struct without a method of its own takes the value in the code of the caller.
 function make_exact_method_texts()::Vector{String}
@@ -2114,6 +2116,8 @@ function make_exact_method_texts()::Vector{String}
                        " return count\nend"]),
         "function get_count(place::Place)\n return place.value::Int\nend",
         "function hold_empty(place::Place, marker::Marker)\n place.value = marker\n place.value = ()\nend",
+        combine_texts(["function hold_numbers(place::Place, items::Vector{Any})\n place.value = 1.5\n items[1] = true\n push!(items, 'a')\n found = nothing\n",
+                       " found = 3::Int\n return Union{Float64,Nothing}[nothing, 2.5], scale(1; by = 2)\nend"]),
         "function swap(pair::Tuple{Int,String})\n first, second = pair\n return (second, first)\nend",
         combine_texts(["function pick(pair::Tuple{Int,Int}, index::Int)\n total = pair[index]\n for part in pair\n  total = total + part\n end\n",
                        " return total\nend"]),

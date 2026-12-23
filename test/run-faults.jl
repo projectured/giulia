@@ -119,9 +119,10 @@ const COMPILER_PARTS = [
     "the checker" => (["Type", "Subtype", "Selection", "OpenField", "Keyword", "LanguageMethod", "Condition", "Checker", "CFunction", "CMemory"], ["TestProgramTest", "CheckerTest", "MutationTest", "CheckedProgramTest", "LanguageTest", "OpenFieldTest"]),
     "the closures" => (["Closure", "ClosureCheck"], ["TestProgramTest", "ClosureTest"]),
     "the scoped values" => (["ScopedValue"], ["TestProgramTest", "ScopedValueTest"]),
+    "the tasks" => (["Task"], ["TestProgramTest", "TaskTest"]),
     "the tuples" => (["Tuple", "NamedTuple", "TupleCheck", "LlvmTuple"], ["TestProgramTest", "TupleTest", "NamedTupleTest"]),
     "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "Cycle", "Description", "EmptyStore", "NoStore"], ["TestProgramTest", "CheckedProgramTest", "KeptAnswerTest", "QuestionTest", "MergeTest"]),
-    "the machine code" => (["Layout", "SelectionCode", "LlvmText", "LlvmHelper", "LlvmOperation", "CodeText"], ["TestProgramTest", "CodeTest", "TestRunTest", "LanguageTest"])]
+    "the machine code" => (["Layout", "SelectionCode", "OpenOperation", "LlvmText", "LlvmHelper", "LlvmOperation", "CodeText"], ["TestProgramTest", "CodeTest", "TestRunTest", "LanguageTest"])]
 
 "The functions in some files of the compiler."
 function find_names(files)

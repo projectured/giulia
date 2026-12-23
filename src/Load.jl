@@ -187,7 +187,7 @@ function add_former_places!(places::Dict{String,String}, load::Load, origins::Ve
         first_byte = line.last + 2
         line.is_right || continue
         thing = "~" * numbers[line.long_first:line.long_first+Compiler.LONG_SIZE-1]
-        haskey(places, thing) || get_version(load.program, thing, PART_PLACE) !== nothing && continue
+        (haskey(places, thing) || get_version(load.program, thing, PART_PLACE) !== nothing) && continue
         rows = @lock store.lock run_query!(store.database,
             "SELECT program, version FROM changes WHERE thing = ? AND part = ? AND version IS NOT NULL ORDER BY program DESC", thing, PART_PLACE)
         for (program, place) in rows

@@ -241,12 +241,17 @@ function test_reader_refuses_a_method_of_the_language_without_an_argument_of_onl
         make_refused_signature("Base.length(x::Vector{Row})", "the method of `Base.length` needs an argument that takes only structs"),
         make_refused_signature("Base.length()", part), make_refused_signature("Base.length(x)", part),
         make_refused_signature("Base.:+(x::Int, y::Any)", "the method of `Base.:(+)` needs an argument that takes only structs"),
-        make_refused_signature("Base.length(x::Union{Row,Nothing})", part), make_refused_signature("Base.length(x::Int; y::Row)", part)])
+        make_refused_signature("Base.length(x::Union{Row,Nothing})", part), make_refused_signature("Base.length(x::Int; y::Row)", part),
+        make_refused_signature("Base.:(==)()", part), make_refused_signature("Base.:(==)(x, y)", part),
+        make_refused_signature("Base.:(==)(x, y = 1)", part), make_refused_signature("Base.:-(x)", part),
+        make_refused_signature("Base.:!(x)", part), make_refused_signature("Base.isless(x)", part),
+        make_refused_signature("Base.:(+)(x::Union{Function,Nothing}, y)", "takes only structs and abstract types of the program, or `Function`, so that")])
 end
 
 function test_reader_refuses_a_method_of_the_language_with_a_wrong_count_of_arguments()
     return are_refused([
-        make_refused_signature("Base.:(==)(x::Row)", "a method of `Base.:(==)` has two arguments"),
+        make_refused_signature("Base.:(+)(x::Row)", "a method of `Base.:(+)` has two arguments"),
+        make_refused_signature("Base.:(==)(x::Row, y::Row, z::Row)", "a method of `Base.:(==)` has one or two arguments"),
         make_refused_signature("Base.:!(x::Row, y::Row)", "a method of `Base.:(!)` has one argument"),
         make_refused_signature("Base.:-(x::Row, y::Row, z::Row)", "a method of `Base.:(-)` has one or two arguments"),
         make_refused_signature("Base.setindex!(x::Row)", "has the object, the new value and then the parts of the index")])
@@ -296,6 +301,17 @@ function test_reader_takes_a_method_of_the_language_with_one_struct_argument()
     return are_read(texts)
 end
 
+# A function is a value of a program, and a comparison with one value has no meaning in the language.
+function test_reader_takes_a_method_of_the_language_for_a_function_and_for_a_comparison_with_one_value()
+    texts = String[]
+    for signature in ["Base.:!(x::Function)", "Base.length(x::Function)", "Base.:+(x::Function, y::Int)", "Base.push!(x::Vector{Int}, y::Union{Function,Row})",
+                      "Base.getindex(x::T, y::Int) where {T<:Function}", "Base.:(==)(x)", "Base.:(!=)(x::Int)", "Base.:<(x::Vector{Int})",
+                      "Base.:(<=)(x::T) where {T}", "Base.:>(x::Union{Row,Nothing})", "Base.:(>=)(x::Row)"]
+        push!(texts, make_signature_text(signature))
+    end
+    return are_read(texts)
+end
+
 # Julia has three texts for one name, and reads `:==` as `:=` and `=`, so an operator with `=` at its start needs the parentheses.
 function test_reader_gives_the_name_of_a_function_of_the_language()
     cases = [
@@ -320,6 +336,19 @@ function test_reader_refuses_a_space_between_the_colon_and_the_name()
         text = combine_texts(["function ", name, "(x::Row, y::Row)\n return true\nend"])
         if !is_rejected(text, 1, "write a method of a function of the language as")
             return false
+        end
+    end
+    return true
+end
+
+# A keyword behind a `.` is a name, so it starts and ends no block in a function that the reader goes over.
+function test_reader_goes_over_a_function_with_a_keyword_behind_a_dot()
+    for name in ["Base.module", "Base.end"]
+        for body in ["return x", "return x.end + x.begin", "x.end = x.if\n return x"]
+            text = combine_texts(["function ", name, "(x::Row)\n ", body, "\nend\nfunction g()\n return 1\nend"])
+            if !is_rejected(text, 1, "write a method of a function of the language as")
+                return false
+            end
         end
     end
     return true
@@ -427,7 +456,8 @@ function test_reader_refuses_a_bad_operator()
     return are_refused([
         make_refused_return("a // 2", "the operators are"), make_refused_return("a % 2", "the operators are"),
         make_refused_return("a in a", ""), make_refused_return("a'", "the operators are"),
-        make_refused_return("+a", "two values"), make_refused_return("==(a, a, a)", "two values"), make_refused_return("<(a)", "two values"),
+        make_refused_return("+a", "two values"), make_refused_return("==(a, a, a)", "two values"), make_refused_return("==()", "two values"),
+        make_refused_return("*(a)", "two values"),
         make_refused_return("1 < a < 3", "two values at a time"),
         make_refused_return("b ? 1 : 2", "gives no value"), make_refused_return("(x = 1)", "gives no value")])
 end
@@ -596,6 +626,25 @@ function test_reader_takes_numbers_and_operators()
         "return round(Int, sqrt(1e-400)) + reinterpret(Int, 1.0)",
         "x = [1., 2.]\nreturn f(1.) + (1.) + 1.#c\n",
         "return -2 ^ 2 + -x ^ -2 + 2 ^ 3 ^ 2 + (-2) ^ 2"]))
+end
+
+# An operator alone is a value: at the end of a line and before a `,`, a `)` or a `]`.
+function test_reader_takes_an_operator_as_a_value()
+    return is_read(wrap_in_function(combine_texts(["add = +\nitems = Any[-, !]\n",
+                                                   "return f(<, a) + f(a, ==) + add(1, 2) + (*)(a, 2) + f(a; by = >>>)"])))
+end
+
+function test_reader_refuses_an_operator_as_a_value_at_another_place()
+    name = "is an operator, so it can not be a name"
+    return are_refused([
+        make_refused_body("x = f(===, a)\nreturn 1", 2, "a value is missing before `===`"),
+        make_refused_body("x = f(&&, a)\nreturn 1", 2, "a value is missing before `&&`"),
+        make_refused_body("x = // \nreturn 1", 2, "a value is missing before `//`"),
+        make_refused_body("x = f(; +)\nreturn 1", 2, "write a keyword of a call as"),
+        make_refused_body("x = (; +)\nreturn 1", 2, name), make_refused_body("(+, x) = (1, 2)\nreturn 1", 2, name),
+        make_refused_body("x = (-, a) -> a\nreturn 1", 2, name),
+        make_refused_body("x = hasmethod(+, Tuple{Int})\nreturn 1", 2, "a function as a value"),
+        RefusedText("function g(+)\n return 1\nend", 1, name), RefusedText("const ADD = +", 1, "write a constant as")])
 end
 
 function test_reader_takes_characters()

@@ -680,10 +680,14 @@ const CLOSURE_BOXES_TEXT = """
         return 1
     end
     function call_open_with(action::Function, others::Vector{Int})
-        action(1)
+        action(length(others))
         return 1
     end
     function call_wide(values::Vector{Int}, others::Vector{Int})
+        is_number = (value::Union{Int, Nothing}) -> value isa Int
+        return is_number(length(others))
+    end
+    function call_with_number(values::Vector{Int}, others::Vector{Int})
         is_number = (value::Union{Int, Nothing}) -> value isa Int
         return is_number(3)
     end
@@ -768,7 +772,7 @@ function make_box_make_cases()::Vector{MakeFactCase}
              MakeFactCase("call_wide", describe_make_cause(FACT_NO, STEP_MAKE_BOX, "Int")),
              MakeFactCase("put_reader!", put_reader)]
     # A closure is a part of its place, and a value without data is a constant.
-    for name in ["call_known", "call_named", "count_plain", "make_reader", "put_plain!", "put_by_closure!"]
+    for name in ["call_known", "call_named", "call_with_number", "count_plain", "make_reader", "put_plain!", "put_by_closure!"]
         push!(cases, MakeFactCase(name, "yes"))
     end
     return cases

@@ -163,6 +163,14 @@ function set_element!(items::Vector{Any}, count::Int)
     return nothing
 end
 function change_type(items::Vector{Int}, count::Int)
+    value = count
+    if count > 0
+        value = nothing
+    end
+    return value === nothing
+end
+# The box of a number of the text is a part of the program too.
+function change_type_of_number(items::Vector{Int}, count::Int)
     value = 1
     if count > 0
         value = nothing
@@ -298,7 +306,7 @@ end
 function test_made_value_method_without_a_step_that_takes_memory_makes_none()
     cases = MadeCase[]
     for name in ["sum_items", "call_sum", "get_text", "check_count", "refuse_new", "refuse_each", "refuse_declared", "refuse_in_finally", "sum_down",
-                 "give_ring", "return_array", "store_nothing!", "pair_array", "get_parent"]
+                 "give_ring", "return_array", "store_nothing!", "change_type_of_number", "pair_array", "get_parent"]
         push!(cases, MadeCase(name, make_number_text(FACT_YES)))
     end
     return find_wrong_made_value(cases) == ""

@@ -68,6 +68,7 @@ mutable struct BoundProgram
     released_things::Vector{Int}             # the things that lost a use since then
     open_field_users::Vector{Int}            # the things with a use of a field without a number
     given_things::Vector{Int}                # the things whose content came with the last edit
+    double_methods::Vector{Int}              # the methods that the last merge dropped, each with the one that has the same types behind it
     chance::UInt64                           # the state of the random numbers
     fault::String                            # why the last edit is refused, or ""
     error_lines::Vector{Int}                 # the errors in the text of the last edit
@@ -79,8 +80,8 @@ mutable struct BoundProgram
 end
 
 function make_bound_program(program::Program)
-    return BoundProgram(program, Thing[], Int[], Int[], 0, NamedThings[], Int[], Int[], Int[], Int[], Int[], Int[], UInt64(0), "", Int[], String[], SavedText[], SavedText[],
-                        make_saved_text(), 0)
+    return BoundProgram(program, Thing[], Int[], Int[], 0, NamedThings[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], UInt64(0), "", Int[], String[], SavedText[],
+                        SavedText[], make_saved_text(), 0)
 end
 
 function make_saved_text()
@@ -199,6 +200,7 @@ function start_edit!(bound::BoundProgram, chance::UInt64, last_short_number::Int
     bound.changed_names = Int[]
     bound.released_things = Int[]
     bound.given_things = Int[]
+    bound.double_methods = Int[]
     bound.chance = chance
     bound.last_short_number = last_short_number
     bound.fault = ""

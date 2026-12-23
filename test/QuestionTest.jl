@@ -151,6 +151,7 @@ const MEMORY_OF_PLACES = """
     const LEVEL = ScopedValue(0)
     const OPEN_LEVEL = ScopedValue{Union{Int, Nothing}}(nothing)
     const NUMBER_LEVEL = ScopedValue{Union{Int, Nothing}}(1)
+    const NAME_LEVEL = ScopedValue{Union{Symbol, Nothing}}(:name)
     const TEXT_LEVEL = ScopedValue{Any}("a text")
     function reads_level(count::Int)
         return LEVEL[] + count
@@ -164,8 +165,11 @@ const MEMORY_OF_PLACES = """
     function reads_text_level()
         return TEXT_LEVEL[] isa String
     end
-    function makes_box_of_first_value()
+    function reads_first_number()
         return NUMBER_LEVEL[] === nothing
+    end
+    function makes_box_of_first_value()
+        return NAME_LEVEL[] === nothing
     end
     function makes_box_of_level(count::Int)
         return with(() -> count, LEVEL => count)
@@ -186,6 +190,9 @@ const MEMORY_OF_PLACES = """
     struct Line
         values::Vector{Int}
     end
+    mutable struct Place
+        size::Union{Float64,Nothing}
+    end
     function Base.setindex!(table::Table, value::Int, index::Int)
         return nothing
     end
@@ -199,12 +206,22 @@ const MEMORY_OF_PLACES = """
         row[1] = 2
         return 0
     end
-    function makes_box_of_value(grid::Grid)
-        grid[1] = 2
+    function makes_box_of_value(grid::Grid, count::Int)
+        grid[1] = count
         return 0
     end
-    function makes_box_of_index(line::Line)
+    function makes_box_of_index(line::Line, count::Int)
+        line[count] = 2
+        return 0
+    end
+    function makes_box_of_changed_number(place::Place)
+        place.size = 1
+        return 0
+    end
+    function reads_numbers_of_text(grid::Grid, line::Line, place::Place)
+        grid[1] = 2
         line[1] = 2
+        place.size = 1.5
         return 0
     end
     function makes_box_of_argument(count::Int)
@@ -223,6 +240,12 @@ const MEMORY_OF_PLACES = """
             return value[1]
         end
         return 0
+    end
+    function makes_box_of_compared_pair(pair::Tuple{Int,Any}, value)
+        return pair == value
+    end
+    function makes_box_of_added_part(pair::Tuple{Int,Any}, value)
+        return (pair[1] + value) isa Int
     end
     function makes_symbol(text::String)
         return Symbol(text) === :name
@@ -284,7 +307,7 @@ const MEMORY_OF_PLACES = """
     program = ask_about(MEMORY_OF_PLACES)
     @test find_memory_differences(program) == []
     slots = filter(slot -> occursin(r"^(makes|reads|finds)_", slot), get_slots(program))
-    @test length(slots) == 24
+    @test length(slots) == 29
     for slot in slots
         expected = startswith(slot, "makes_") ? Compiler.FACT_NO : Compiler.FACT_YES
         @test (slot, Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot))) == (slot, expected)

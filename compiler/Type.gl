@@ -286,6 +286,8 @@ end
 # `nothing` when the condition does not name it. `take_exception` of `runtime/Machine.c` makes the exception of a fault, so it has the same fields.
 # `mutable struct WeakRef value::Any end` is no exception. The search for free memory puts `nothing` into its field when nothing else holds the value.
 # The value of `catch_backtrace()` is no exception. `make_backtrace` of `runtime/Machine.c` makes it, with the numbers of the calls that waited.
+# A `Task` and a `Base.Condition` are no exceptions. `runtime/Task.c` makes them, and the fields of a `Task` are those of the struct `Task` of
+# `runtime/Runtime.h`, each one with 8 bytes. A `TaskFailedException` holds the task that failed.
 function make_defined_type_tree(names::TextTable, name::Int)
     if name == NAME_WEAK_REFERENCE
         fields = Node[]
@@ -294,6 +296,21 @@ function make_defined_type_tree(names::TextTable, name::Int)
     elseif name == NAME_BACKTRACE
         fields = Node[]
         add_field!(fields, names, "calls", get_vector_type(names, NAME_INT))
+        return make_node(NODE_MUTABLE_STRUCT, name, fields)
+    elseif name == NAME_TASK
+        fields = Node[]
+        add_field!(fields, names, "state", NAME_SYMBOL)
+        for field in ["result", "exception", "backtrace", "code", "first", "last", "next", "holder", "given"]
+            add_field!(fields, names, field, NAME_ANY)
+        end
+        for field in ["wait", "is_exception", "is_ended", "has_failed", "is_monitored", "active_declaration", "active_writes_declaration", "record"]
+            add_field!(fields, names, field, NAME_INT)
+        end
+        return make_node(NODE_MUTABLE_STRUCT, name, fields)
+    elseif name == NAME_CONDITION
+        fields = Node[]
+        add_field!(fields, names, "first", NAME_ANY)
+        add_field!(fields, names, "last", NAME_ANY)
         return make_node(NODE_MUTABLE_STRUCT, name, fields)
     end
     children = [make_node(NODE_SUPERTYPE, NAME_EXCEPTION, Node[])]
@@ -317,7 +334,7 @@ function make_defined_type_tree(names::TextTable, name::Int)
     elseif name == NAME_DOMAIN_ERROR
         add_field!(children, names, "val", NAME_ANY)
         add_field!(children, names, "msg", NAME_STRING)
-    elseif name == NAME_ERROR_EXCEPTION || name == NAME_ARGUMENT_ERROR
+    elseif name == NAME_ERROR_EXCEPTION || name == NAME_ARGUMENT_ERROR || name == NAME_OVERFLOW_ERROR
         add_field!(children, names, "msg", NAME_STRING)
     elseif name == NAME_METHOD_ERROR
         add_field!(children, names, "f", NAME_STRING)
@@ -334,6 +351,8 @@ function make_defined_type_tree(names::TextTable, name::Int)
         add_field!(children, names, "kind", NAME_SYMBOL)
         add_field!(children, names, "value", NAME_ANY)
         add_field!(children, names, "condition", NAME_INT)
+    elseif name == NAME_TASK_FAILED_EXCEPTION
+        add_field!(children, names, "task", NAME_TASK)
     elseif name == NAME_TYPE_ERROR
         add_field!(children, names, "func", NAME_SYMBOL)
         add_field!(children, names, "context", make_union_type(names, [NAME_STRING, NAME_SYMBOL]))
@@ -347,17 +366,23 @@ function add_field!(children::Vector{Node}, names::TextTable, field::String, typ
     push!(children, make_node(NODE_TYPED_NAME, get_number!(names, field), [make_node(NODE_NAME, type, Node[])]))
 end
 
+const TASK_FIELD_COUNT = 3                    # the first fields of a `Task`, which a program can read: `state`, `result` and `exception`
+
 # The number of the fields of a type that the print and `objectid` show. The last field of a `ConditionError` is the first number of its fault,
 # which names the condition by the slot of its method. The field of the value of `catch_backtrace()` names each call by the slot of its method. Two stores
-# give a method different slots, so no program sees these numbers.
+# give a method different slots, so no program sees these numbers. Of a `Task`, the first field is shown, which is its state, and of a `Base.Condition` none.
 function count_shown_fields(type::Int, count::Int)
     if type == NAME_CONDITION_ERROR || type == NAME_BACKTRACE
         return count - 1
+    elseif type == NAME_TASK
+        return 1
+    elseif type == NAME_CONDITION
+        return 0
     end
     return count
 end
 
-# Why a program can not use a field of an exception, or "". Some fields of Julia hold a tuple or a function, which the language does not
+# Why a program can not use a field of a type of the language, or "". Some fields of Julia hold a tuple or a function, which the language does not
 # have. Here they hold what the reason of the exception needs: the index, the number, and the text of the reason. A `TypeError` of an `invoke` has
 # the types of all its values and all the values in Julia, and here the type and the value of the first place that does not fit.
 function describe_missing_field(type::Int, field::String)
@@ -371,6 +396,10 @@ function describe_missing_field(type::Int, field::String)
         return "is not for a program: it names the broken condition for the reason of the run"
     elseif type == NAME_BACKTRACE
         return "is not for a program: it names the calls by numbers of the store"
+    elseif type == NAME_TASK && field != "state" && field != "result" && field != "exception"
+        return "is not for a program: the fields that a program can read are `state`, `result` and `exception`"
+    elseif type == NAME_CONDITION
+        return "is not for a program: it holds the tasks that wait"
     end
     return ""
 end

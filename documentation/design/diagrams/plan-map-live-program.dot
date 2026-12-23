@@ -7,6 +7,7 @@ digraph plan_map_live_program {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  E2 [label="E2 · tasks on one thread", group=E];
   V3 [label="Live copy 3 · the change\nof places", group=V];
   E1 [label="E · tasks and files\nstep 1, and part 1 of step 2", group=E];
   L1 [label="Update 1 · the probe", group=L];
@@ -15,14 +16,13 @@ digraph plan_map_live_program {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
-  E2 [label="E2 · tasks on one thread\n(done on a branch)", group=E];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  E3 [label="E3 · tests that\nrepeat exactly\n(in work)", group=E];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  E3 [label="E3 · tests that\nrepeat exactly", group=E];
   E4 [label="E4 · processes,\nsockets, files", group=E];
   E5 [label="E5 · threads", group=E];
   E6 [label="E6 · instances\nwith tasks", group=E];

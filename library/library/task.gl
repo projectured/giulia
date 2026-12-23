@@ -1,0 +1,366 @@
+# What the tasks of a program use to wait for each other, with the names, the exceptions and the order of Julia. Each one is ordinary code on
+# `Base.Condition`, the list of tasks that the language has. All tasks share one thread, so a function here stops only where it waits.
+
+# A wait for a timer that is closed.
+struct EOFError₅₉ <: Exception
+end
+
+# A wait for a condition or a `notify` of it by a task that does not have its lock.
+struct ConcurrencyViolationError₆₀ <: Exception
+    msg₈₃::String
+end
+
+function istaskdone₆₁(task::Task)::Bool
+    return task.state !== :runnable
+end
+
+function istaskfailed₆₂(task::Task)::Bool
+    return task.state === :failed
+end
+
+# A lock that one task has at a time. This task can take it again, and it gives the lock back when it calls `unlock` as often.
+mutable struct ReentrantLock₆₃
+    owner₈₄::Union{Nothing,Task}
+    count₈₅::Int                             # how often the owner took the lock
+    is_awaited₈₆::Bool                       # whether the next `unlock` must wake a task
+    is_free₈₇::Base.Condition
+
+    function ReentrantLock₆₃()
+        return new(nothing, 0, false, Base.Condition())
+    end
+end
+
+function islocked₆₄(owned::ReentrantLock)::Bool
+    return owned.owner !== nothing
+end
+
+function trylock₆₅(owned::ReentrantLock)::Bool
+    task = current_task()
+    if owned.owner === nothing
+        owned.owner = task
+        owned.count = 1
+        return true
+    elseif owned.owner === task
+        owned.count = owned.count + 1
+        return true
+    end
+    return false
+end
+
+function lock₆₆(owned::ReentrantLock)
+    if !trylock(owned)
+        wait_for_lock(owned)
+    end
+    return nothing
+end
+
+# A task first lets the other tasks run 40 times, as in Julia, and then it waits in the list. Between the end of its wait and the place where it takes the
+# lock is no call of a function here, so a stop by a person can not come there, and no `unlock` wakes a task that
+# then goes away without the lock.
+function wait_for_lock₆₇(owned::ReentrantLock)
+    passes = 0
+    while owned.owner !== nothing
+        if !owned.is_awaited && passes < 40
+            passes = passes + 1
+            yield()
+        else
+            passes = 0
+            owned.is_awaited = true
+            wait(owned.is_free)
+        end
+    end
+    owned.owner = current_task()
+    owned.count = 1
+    return
+end
+
+function unlock₆₈(owned::ReentrantLock)
+    if owned.owner !== current_task()
+        if owned.count == 0
+            error("unlock count must match lock count")
+        end
+        error("unlock from wrong thread")
+    end
+    owned.count = owned.count - 1
+    if owned.count == 0
+        owned.owner = nothing
+        if owned.is_awaited
+            notify(owned.is_free; all = false)
+            owned.is_awaited = !Base.isempty(owned.is_free)
+        end
+    end
+    return nothing
+end
+
+function lock₆₆(action::Function, owned::ReentrantLock)
+    lock(owned)
+    try
+        return action()
+    finally
+        unlock(owned)
+    end
+end
+
+# A condition with a lock. Julia calls it `Threads.Condition`. A task needs the lock for a `wait` and for a `notify`, and the wait gives the lock to the other
+# tasks until it ends.
+struct LockedCondition₆₉
+    lock₈₈::ReentrantLock
+    waiting₈₉::Base.Condition
+
+    function LockedCondition₆₉()
+        return new(ReentrantLock(), Base.Condition())
+    end
+
+    function LockedCondition₆₉(owned::ReentrantLock)
+        return new(owned, Base.Condition())
+    end
+end
+
+function islocked₆₄(condition::LockedCondition)::Bool
+    return islocked(condition.lock)
+end
+
+function trylock₆₅(condition::LockedCondition)::Bool
+    return trylock(condition.lock)
+end
+
+function lock₆₆(condition::LockedCondition)
+    lock(condition.lock)
+    return nothing
+end
+
+function unlock₆₈(condition::LockedCondition)
+    unlock(condition.lock)
+    return nothing
+end
+
+function lock₆₆(action::Function, condition::LockedCondition)
+    return lock(action, condition.lock)
+end
+
+function check_lock₇₀(owned::ReentrantLock)
+    if owned.owner !== current_task()
+        throw(ConcurrencyViolationError("lock must be held"))
+    end
+    return
+end
+
+function Base.wait(condition::LockedCondition)
+    owned = condition.lock
+    check_lock(owned)
+    count = owned.count
+    owned.count = 1
+    unlock(owned)
+    try
+        return wait(condition.waiting)
+    finally
+        lock(owned)
+        owned.count = count
+    end
+end
+
+function Base.notify(condition::LockedCondition, value; all::Bool = true, error::Bool = false)::Int
+    check_lock(condition.lock)
+    return notify(condition.waiting, value; all, error)
+end
+
+function Base.notify(condition::LockedCondition; all::Bool = true, error::Bool = false)::Int
+    return notify(condition, nothing; all, error)
+end
+
+# An event that occurred or not. Julia calls it `Base.Event`. After a `notify`, no wait for it waits until a `reset`. With `autoreset`, each `notify` ends one
+# wait.
+mutable struct Event₇₁
+    autoreset₉₀::Bool
+    is_set₉₁::Bool
+    waiting₉₂::Base.Condition
+
+    function Event₇₁()
+        return new(false, false, Base.Condition())
+    end
+
+    function Event₇₁(autoreset::Bool)
+        return new(autoreset, false, Base.Condition())
+    end
+end
+
+function Base.wait(event::Event)
+    if !event.is_set
+        wait(event.waiting)
+    elseif event.autoreset
+        event.is_set = false
+    end
+    return nothing
+end
+
+function Base.notify(event::Event)
+    if event.autoreset
+        if notify(event.waiting; all = false) == 0
+            event.is_set = true
+        end
+    elseif !event.is_set
+        event.is_set = true
+        notify(event.waiting)
+    end
+    return nothing
+end
+
+function reset₇₂(event::Event)
+    event.is_set = false
+    return nothing
+end
+
+# A timer ends the waits for it one time, or again and again with an interval. A task of its own wakes the others at each time. It waits for the first time from
+# the moment when the program makes the timer, so late timers come in the order of their times. The task that calls the function of the timer has a list of its
+# own, because it comes before each other task that waits.
+mutable struct Timer₇₃
+    interval₉₃::Float64
+    is_open₉₅::Bool
+    is_set₉₆::Bool                           # whether a time came for which nobody waited
+    is_asleep₉₇::Bool
+    sleeper₉₈::Union{Nothing,Task}
+    called₉₉::Base.Condition
+    waiting₁₀₀::Base.Condition
+
+    function Timer₇₃(delay::Union{Float64,Int}; interval::Union{Float64,Int} = 0)
+        timer = new(check_seconds(make_float(interval)), true, false, true, nothing,
+                    Base.Condition(), Base.Condition())
+        start_sleeper(timer, check_seconds(make_float(delay)))
+        return timer
+    end
+
+    function Timer₇₃(callback::Function, delay::Union{Float64,Int};
+                     interval::Union{Float64,Int} = 0)
+        timer = new(check_seconds(make_float(interval)), true, false, true, nothing,
+                    Base.Condition(), Base.Condition())
+        seconds = check_seconds(make_float(delay))
+        errormonitor(@async call_at_times(callback, timer))
+        start_sleeper(timer, seconds)
+        return timer
+    end
+end
+
+function read_seconds₇₄()::Float64
+    return Float64(time_ns()) / 1.0e9
+end
+
+function make_float₇₅(value::Union{Float64,Int})::Float64
+    if value isa Int
+        return Float64(value)
+    end
+    return value
+end
+
+# The number of seconds of a timer, or an exception for a number that is no time.
+function check_seconds₇₆(seconds::Float64)::Float64
+    if !(seconds >= 0.0)
+        throw(ArgumentError("a timer can not have a negative number of seconds"))
+    end
+    round(UInt64, seconds * 1000.0)
+    return seconds
+end
+
+# The task of a timer starts at the first time.
+function run_timer₇₇(timer::Timer)
+    while timer.is_open
+        timer.is_asleep = false
+        timer.is_set = true
+        if timer.interval == 0.0
+            timer.is_open = false
+        end
+        notify(timer.called, true)
+        notify(timer.waiting, true)
+        if !timer.is_open
+            return
+        end
+        timer.is_asleep = true
+        try
+            sleep(timer.interval)
+        catch
+            return
+        end
+    end
+    return
+end
+
+function call_at_times₇₈(callback::Function, timer::Timer)
+    while wait_for_time(timer, timer.called)
+        callback(timer)
+        if !timer.is_open
+            return
+        end
+    end
+    return
+end
+
+# Wait in a list for the next time of a timer. It gives `false` when somebody closed the timer.
+function wait_for_time₇₉(timer::Timer, list::Base.Condition)::Bool
+    came = timer.is_set
+    if !came && timer.is_open
+        came = wait(list)::Bool
+    end
+    if timer.interval > 0.0
+        timer.is_set = false
+    end
+    return came
+end
+
+function Base.wait(timer::Timer)
+    if !wait_for_time(timer, timer.waiting)
+        throw(EOFError())
+    end
+    return nothing
+end
+
+function isopen₈₀ end
+
+function isopen₈₀(timer::Timer)::Bool
+    return timer.is_open
+end
+
+function close₈₁ end
+
+# The other tasks run before `close` returns, as in Julia.
+function close₈₁(timer::Timer)
+    if !timer.is_open
+        return nothing
+    end
+    timer.is_open = false
+    sleeper = timer.sleeper
+    if timer.is_asleep && sleeper isa Task
+        timer.is_asleep = false
+        schedule(sleeper, EOFError(); error = true)
+    end
+    notify(timer.called, false)
+    notify(timer.waiting, false)
+    yield()
+    return nothing
+end
+
+# Wait until a function gives `true`, or until a time ended. The result is `:ok` or `:timed_out`. The function runs at once, and then after each `pollint` seconds.
+function timedwait₈₂(test::Function, timeout::Union{Float64,Int};
+                     pollint::Union{Float64,Int} = 0.1)::Symbol
+    pause = make_float(pollint)
+    if !(pause >= 0.001)
+        throw(ArgumentError("pollint must be ≥ 1 millisecond"))
+    end
+    limit = read_seconds() + make_float(timeout)
+    if test()::Bool
+        return :ok
+    end
+    while true
+        sleep(pause)
+        if test()::Bool
+            return :ok
+        elseif read_seconds() > limit
+            return :timed_out
+        end
+    end
+end
+
+function start_sleeper₅₇₉₀(timer::Timer, seconds::Float64)
+    sleeper = Task(() -> run_timer(timer))
+    timer.sleeper = sleeper
+    Base._wait2(seconds, sleeper)
+    return nothing
+end

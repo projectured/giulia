@@ -5,7 +5,7 @@ load_helpers("LanguageComparison", "LanguageText")
 
 @testset "the printed texts of the compiler, of the language, and of random programs" begin
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String) for file in CompilerInJulia.FILES]
-    @test compare_printed([CLOSURE_PROGRAM; TUPLE_PROGRAM; NAMED_TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 5, different = 0)
+    @test compare_printed([CLOSURE_PROGRAM; TUPLE_PROGRAM; NAMED_TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; TASK_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 6, different = 0)
     result = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 1000
@@ -14,4 +14,18 @@ load_helpers("LanguageComparison", "LanguageText")
     result = compare_random_prints(MersenneTwister(21), 16)
     @test result.different == 0
     @test result.accepted > 50
+end
+
+@testset "the texts of `LanguageText.gl` are those of `LanguageText.jl`" begin
+    is_helper(definition) = occursin(r"^function (make_lines|make_text_of_bytes)\("m, definition)
+    helpers = filter(is_helper, split_definitions(read(joinpath(@__DIR__, "Reading.gl"), String)))
+    texts = define_in_julia(join([TEXT_FUNCTIONS; helpers; read(joinpath(@__DIR__, "LanguageText.gl"), String)], "\n\n"); is_interpreted = true)
+    make(name) = Base.invokelatest(Base.invokelatest(getglobal, texts, name))
+    programs = [:make_closure_program => CLOSURE_PROGRAM, :make_type_parameter_program => TYPE_PARAMETER_PROGRAM, :make_joined_text_program => JOINED_TEXT_PROGRAM,
+                :make_tuple_program => TUPLE_PROGRAM, :make_task_program => TASK_PROGRAM, :make_named_tuple_program => NAMED_TUPLE_PROGRAM]
+    for (name, program) in programs
+        @test make(name) == program
+    end
+    @test symdiff(make(:make_pieces), PIECES) == []
+    @test symdiff(make(:make_places), PLACES) == []
 end

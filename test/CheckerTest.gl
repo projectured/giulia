@@ -227,11 +227,15 @@ function make_body_valid_case(argument::String, body::String)::BodyCase
     return BodyCase(argument, body, LineMessage[])
 end
 
+# The errors of the method `f` with a body, behind some definitions.
+function find_errors_of_body(definitions::String, argument::String, body::String)::String
+    return find_errors_of_slot(combine_texts([definitions, "function f(k::", argument, ")\n", body, "\nend"]), combine_texts(["f(", argument, ")"]))
+end
+
 # The first body whose method `f`, behind some definitions, has not the expected errors, with what it has, or "".
 function find_first_wrong_body(definitions::String, cases::Vector{BodyCase})::String
     for body_case in cases
-        text = combine_texts([definitions, "function f(k::", body_case.argument, ")\n", body_case.body, "\nend"])
-        found = find_errors_of_slot(text, combine_texts(["f(", body_case.argument, ")"]))
+        found = find_errors_of_body(definitions, body_case.argument, body_case.body)
         if found != describe_line_messages(body_case.errors)
             return combine_texts([body_case.body, "\n=> ", found])
         end
@@ -257,13 +261,14 @@ function test_checker_finds_the_errors_of_calls_of_values()
         make_body_error_case("Int", "g = drop\nreturn g(\"a\")", 3, "there is no drop(String); drop exists as drop(Int)")]) == ""
 end
 
-# The type of an argument without one is `Any`. An error in a closure is an error of the method.
+# The type of an argument without one is `Any`, and the run finds the operation for its value. An error in a closure is an error of the method.
 function test_checker_finds_the_errors_inside_closures_of_a_method()
     return find_first_wrong_body(make_box_and_drop_text(), [
-        make_body_error_case("Int", "g = x -> x + k\nreturn g(1)", 2, make_open_value_message("`+`", "x")),
+        make_body_valid_case("Int", "g = x -> x + k\nreturn g(1)"),
         make_body_error_case("Int", "g = x -> none(x)\nreturn g(1)", 2, "there is no function or struct none"),
-        make_body_error_case("Function", "return k(1) + 1", 2, make_open_value_message("`+`", "the value")),
-        make_body_error_case("Function", "if k(1)\n return 1\nend\nreturn 2", 2, make_open_value_message("`if`", "the value"))]) == ""
+        make_body_valid_case("Function", "return k(1) + 1"),
+        make_body_valid_case("Function", "if k(1)\n return 1\nend\nreturn 2"),
+        make_body_error_case("Function", "return \"\$(k(1))\"", 2, make_open_value_message("a text", "the value"))]) == ""
 end
 
 # A function that gives no value, and the type of a value.
@@ -288,8 +293,9 @@ function test_checker_finds_the_errors_of_shared_variables()
         make_body_valid_case("Int", "box = find_box(k)\ng = () -> begin\n box = nothing\nend\nif box !== nothing\n g()\n return box.size\nend\nreturn 0"),
         make_body_valid_case("Int", combine_texts(["box = find_box(k)\ng = () -> begin\n box = nothing\nend\nfound = box\nif found !== nothing\n",
                                                    " g()\n return found.size\nend\nreturn 0"])),
-        make_body_error_case("Int", "size = nothing\ng = () -> begin\n size = 1\nend\nreturn size + 1", 6,
-                             combine_texts(["`+` needs a value of an exact type, size gives Union{Nothing,Int}", shared])),
+        make_body_valid_case("Int", "size = nothing\ng = () -> begin\n size = 1\nend\nreturn size + 1"),
+        make_body_error_case("Int", "size = nothing\ng = () -> begin\n size = 1\nend\nreturn \"\$size\"", 6,
+                             combine_texts(["a text needs a value of an exact type, size gives Union{Nothing,Int}", shared])),
         make_body_error_case("Int", "g = () -> begin\n k = \"a\"\nend\nreturn k", 3, "k is Int, the value gives String")]) == ""
 end
 
@@ -310,8 +316,42 @@ end
 # What stays outside of the language.
 function test_checker_refuses_a_function_of_the_language_as_a_value()
     return find_first_wrong_body(make_box_and_drop_text(), [
-        make_body_error_case("Int", "g = length\nreturn g(\"a\")", 2,
-                             "length is a function of the language, which is no value; write a closure that calls it, such as `value -> length(value)`")]) == ""
+        make_body_error_case("Int", "g = string\nreturn g(\"a\")", 2,
+                             "string is a function of the language, which is no value; write a closure that calls it, such as `value -> string(value)`"),
+        make_body_error_case("Int", "g = getindex\nreturn 1", 2,
+                             "getindex is no value; write a closure with an index, such as `(object, index) -> object[index]`")]) == ""
+end
+
+# A function of the language as a value has the errors of its call.
+function test_checker_finds_the_errors_of_a_function_of_the_language_as_a_value()
+    base = make_box_and_drop_text()
+    direct = find_errors_of_body(base, "Int", "\nreturn ncodeunits([1])")
+    return direct != "" && find_errors_of_body(base, "Int", "g = ncodeunits\nreturn g([1])") == direct &&
+           find_first_wrong_body(base, [
+               make_body_valid_case("Int", "g = ncodeunits\nadd = +\nreturn add(g(\"a\"), 1)"),
+               make_body_error_case("Int", "add = +\nreturn add(1, 2, 3)", 3, "the operator `+` as a value takes no 3 values in the language yet")]) == ""
+end
+
+function make_one_value_message(name::String, type::String)::String
+    return combine_texts(["there is no method ", name, "(", type, "); the language compares two values, and `", name, "(value)` needs a method of the program, ",
+                          "such as `function Base.:(", name, ")(value)`, or a closure `x -> x ", name, " value`"])
+end
+
+function make_opposite_message(type::String)::String
+    return combine_texts(["there is no method !(", type, "); the opposite of a function needs a method of the program, such as ",
+                          "`function Base.:!(test::Function)`, or a closure `x -> !test(x)`"])
+end
+
+# A comparison with one value and the opposite of a function need a method of the program.
+function test_checker_refuses_a_comparison_with_one_value_and_the_opposite_of_a_function()
+    cases = [
+        make_body_error_case("Int", "compare = ==\ntest = compare(\"a\")\nreturn 1", 3, make_one_value_message("==", "String")),
+        make_body_error_case("Int", "test = !ncodeunits\nreturn 1", 2, make_opposite_message("Typeof {ncodeunits}")),
+        make_body_error_case("Int", "test = !(x -> true)\nreturn 1", 2, make_opposite_message("Closure {1, f(Int)}"))]
+    for name in ["==", "!=", "<", "<=", ">", ">="]
+        push!(cases, make_body_error_case("Int", combine_texts(["test = ", name, "(k)\nreturn 1"]), 2, make_one_value_message(name, "Int")))
+    end
+    return find_first_wrong_body(make_box_and_drop_text(), cases) == ""
 end
 
 # A closure whose method has an error
@@ -711,6 +751,25 @@ function test_checker_needs_a_result_type_of_a_recursive_method_with_keywords()
         make_valid_case(replace_text(down, "total::Int = 0)", "total::Int = 0)::Int"))]) == ""
 end
 
+# After this error, an operation with a value of an open type gives the errors of the operation alone, whatever questions the compiler asked before.
+function test_checker_gives_only_the_errors_of_an_operation_after_a_recursion_without_a_result_type()
+    start = combine_texts(["abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Other\n size::Int\nend\n",
+                           "function Base.:-(a::Box, b::Int)\n return a.size - b\nend\n"])
+    again = combine_texts(["function f(value::Any, shape::Shape, other::Union{Other,Nothing})\n again = f(value, shape, other)\n left = value + 1\n",
+                           " less = shape - 1\n more = other + 1\n return again\nend\n"])
+    first_methods = combine_texts(["function a(value::Any, shape::Shape)\n left = value + 1\n return shape - 1\nend\n",
+                                   "function b(other::Union{Other,Nothing})\n return other + 1\nend\n"])
+    slot = "f(Any, Shape, Union{Nothing,Other})"
+    errors = get_slot_check(check_text(combine_texts([start, first_methods])), "b(Union{Nothing,Other})").errors
+    if length(errors) != 1
+        return false
+    end
+    expected = [LineMessage(2, combine_texts([slot, " calls itself and has no written result type"])), LineMessage(5, errors[1].message)]
+    return find_first_wrong_message_case([
+        MessageCase(combine_texts([start, again]), slot, expected, LineMessage[]),
+        MessageCase(combine_texts([start, first_methods, again]), slot, expected, LineMessage[])]) == ""
+end
+
 # After this error, a call that has no fault gives no other error, whatever questions the compiler asked before.
 function test_checker_gives_no_other_error_after_a_recursion_without_a_result_type()
     shapes = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\n"
@@ -857,30 +916,29 @@ function test_checker_finds_the_errors_of_a_selected_call()
     return find_first_wrong_case([
         make_error_case(combine_texts([shapes, "function g(a::Box)\n return 1\nend\nfunction h(s::Round)\n return g(s)\nend"]), "h(Round)", 2,
                         "there is no g(Round); g exists as g(Box)"),
-        make_error_case(combine_texts([shapes, "function g(a::Box)\n return 1\nend\nfunction g(a::Circle)\n return \"one\"\nend\nfunction h(s::Shape)\n return g(s) + 1\nend"]),
-                        "h(Shape)", 2, "`+` needs a value of an exact type, g(Shape) gives Any; test it with `isa` first")]) == ""
+        make_error_case(combine_texts([shapes, "function g(a::Box)\n return 1\nend\nfunction g(a::Circle)\n return \"one\"\nend\nfunction h(s::Shape)\n return \"\$(g(s))\"\nend"]),
+                        "h(Shape)", 2, "a text needs a value of an exact type, g(Shape) gives Any; test it with `isa` first")]) == ""
 end
 
 function test_checker_refuses_an_open_value_without_a_test_with_isa()
+    message = "a text needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first"
     cases = [
-        make_error_case("function f(x)\n return x + 1\nend", "f(Any)", 2, "`+` needs a value of an exact type, x gives Any; test it with `isa` first"),
+        make_error_case("function f(x)\n return \"\$x\"\nend", "f(Any)", 2, "a text needs a value of an exact type, x gives Any; test it with `isa` first"),
         make_error_case("function f(x)\n return [x]\nend", "f(Any)", 2, "an array takes the type of its values, x gives the open type Any; write `Any[]` and `push!`"),
         make_error_case("function f()\n return Union{Box,Circle}\nend", "f()", 2, "a union is no value in the language; write each of its types"),
-        make_error_case("function f(flag::Bool)\n x = nothing\n if flag\n  x = 1\n end\n return x + 1\nend", "f(Bool)", 6,
-                        "`+` needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first"),
+        make_error_case("function f(flag::Bool)\n x = nothing\n if flag\n  x = 1\n end\n return \"\$x\"\nend", "f(Bool)", 6, message),
         make_error_case("struct Wrong <: Box\n size::Int\nend", "Wrong", 1, "Box is a struct, so it can not be a supertype"),
         make_error_case("abstract type Loop <: Loop end", "Loop", 1, "Loop is above itself in its supertypes"),
         make_error_case("function f()\n items = Shape[]\n push!(items, 1)\n return 0\nend", "f()", 3, "this array needs Shape, the value gives Int"),
-        make_error_case("function f(x::Shape)::Box\n return x\nend", "f(Shape)", 2, "the result of f(Shape) is Box, x gives Shape"),
-        make_error_case("function f(x::Union{Nothing,Int}, y::Union{Nothing,Int})\n if x !== y\n  return x + 1\n end\n return 0\nend",
-                        "f(Union{Nothing,Int}, Union{Nothing,Int})", 3, "`+` needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first"),
+        make_error_case("function f(x::Union{Nothing,Int}, y::Union{Nothing,Int})\n if x !== y\n  return \"\$x\"\n end\n return \"\"\nend",
+                        "f(Union{Nothing,Int}, Union{Nothing,Int})", 3, message),
         make_error_case("struct Holder\n shape::Shape\nend\nfunction f(x::Holder, y::Holder)\n return x === y\nend", "f(Holder, Holder)", 2,
                         "`===` compares no struct with a field of an open type, and Holder has one"),
-        make_error_case("function f(x::Union{Int,Nothing})\n x === nothing && return 0\n y = 0\n try\n x = nothing\n finally\n y = x + 1\n end\n return y\nend",
-                        "f(Union{Nothing,Int})", 7, "`+` needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first"),
-        make_error_case(combine_texts(["function f(x::Union{Int,Nothing})\n x === nothing && return 0\n y = 0\n try\n y = x\n catch\n x = nothing\n",
-                                       " finally\n y = x + 1\n end\n return y\nend"]),
-                        "f(Union{Nothing,Int})", 9, "`+` needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first")]
+        # A `finally` can start after each statement of the block and of the `catch`.
+        make_error_case(combine_texts(["function f(x::Union{Int,Nothing})\n x === nothing && return \"\"\n y = \"\"\n try\n x = nothing\n finally\n",
+                                       " y = \"\$x\"\n end\n return y\nend"]), "f(Union{Nothing,Int})", 7, message),
+        make_error_case(combine_texts(["function f(x::Union{Int,Nothing})\n x === nothing && return \"\"\n y = \"\"\n try\n y = \"a\"\n catch\n",
+                                       " x = nothing\n finally\n y = \"\$x\"\n end\n return y\nend"]), "f(Union{Nothing,Int})", 9, message)]
     return find_first_wrong_case(add_text_before(make_round_shapes_text(), cases)) == ""
 end
 
@@ -902,6 +960,10 @@ function test_checker_takes_an_open_value_after_a_test_with_isa()
         make_valid_case("function f(x::Shape)\n if !(x isa Box)\n  return 0\n end\n return x.size\nend"),
         make_valid_case("function f(x::Shape)\n while x isa Box\n  return x.size\n end\n return 0\nend"),
         make_valid_case("function f(x::Box)::Shape\n return x\nend"),
+        # The run tests the value, and it finds the operation.
+        make_valid_case("function f(x::Shape)::Box\n return x\nend"),
+        make_valid_case("function f(x)\n return x + 1\nend"),
+        make_valid_case("function f(flag::Bool)\n x = nothing\n if flag\n  x = 1\n end\n return x + 1\nend"),
         make_valid_case("function f(x, y::Shape)\n return x === y\nend"),
         make_valid_case("function f(x)\n return objectid(x)\nend"),
         make_valid_case("struct Holder\n shape::Shape\nend\nfunction f(x::Holder, y::Box)\n return x === nothing || y === x\nend")]
@@ -1377,23 +1439,55 @@ function test_checker_takes_a_method_with_a_keyword_for_a_kind_of_julia()
     return length(get_slot_check(check_text(text), "length(Money; b::Any)").errors) == 0
 end
 
-# The methods of the language need values of exact types for now.
-function test_checker_needs_values_of_exact_types_for_the_methods_of_the_language()
+# A program with own methods of the language, and a method with one statement about a value of any type and one below an abstract type.
+function make_open_use_text(statement::String)::String
+    return combine_texts([make_stack_text(), make_own_methods_text(), "abstract type Paint end\nfunction f(x, p::Paint)\n ", statement, "\nend"])
+end
+
+# The run finds the method, or the operation of the language, for the types of the values. No method and no operation of the language takes a
+# `Paint` in the last case.
+function test_checker_takes_values_of_open_types_for_the_methods_of_the_language()
+    cases = CheckCase[]
+    for statement in ["return x == 1", "return length(x)", "return x[1]", "return p == p", "x[1] = 2", "return isless(1, x)"]
+        push!(cases, make_valid_case(make_open_use_text(statement)))
+    end
+    push!(cases, make_error_case(make_open_use_text("return x < p"), "f(Any, Paint)", 2, make_open_value_message("`<`", "x")))
+    return find_first_wrong_case(cases) == ""
+end
+
+# A value and a written exponent, and the message of the error, or "".
+struct ExponentCase
+    type::String
+    body::String
+    message::String
+end
+
+function test_checker_needs_a_type_of_the_language_for_an_exponent_below_0()
+    power = "struct Color\n red::Int\nend\nfunction Base.:^(a::Color, b::Int)\n return a\nend\n"
+    message = "Julia calls `inv` for a written exponent below 0, and `inv` is not in the language"
     cases = [
-        OwnMethodCase("return x == 1", "`==` needs a value of an exact type, x gives Any"),
-        OwnMethodCase("return length(x)", "length needs a value of an exact type, x gives Any"),
-        OwnMethodCase("return x[1]", "an index needs a value of an exact type, x gives Any"),
-        OwnMethodCase("return p == p", "`==` needs a value of an exact type, p gives Paint"),
-        OwnMethodCase("x[1] = 2", "an index needs a value of an exact type, x gives Any"),
-        OwnMethodCase("return x < p", "`<` needs a value of an exact type, x gives Any"),
-        OwnMethodCase("return isless(1, x)", "isless needs a value of an exact type, x gives Any")]
+        ExponentCase("Color", "x ^ -1", message),
+        ExponentCase("Any", "x ^ -2", combine_texts([message, "; write the type of the value, such as `(x::Float64) ^ -1`"])),
+        ExponentCase("Any", "(x::Float64) ^ -2", ""), ExponentCase("Any", "x ^ 2", ""), ExponentCase("Color", "x ^ 2", ""), ExponentCase("Int", "x ^ -2", "")]
     checked = CheckCase[]
     for entry in cases
-        text = combine_texts([make_stack_text(), make_own_methods_text(), "abstract type Paint end\nfunction f(x, p::Paint)\n ", entry.statement,
-                              "\nend"])
-        push!(checked, make_error_case(text, "f(Any, Paint)", 2, combine_texts([entry.message, "; test it with `isa` first"])))
+        text = combine_texts([power, "function f(x::", entry.type, ")\n return ", entry.body, "\nend"])
+        if entry.message == ""
+            push!(checked, make_valid_case(text))
+        else
+            push!(checked, make_error_case(text, combine_texts(["f(", entry.type, ")"]), 2, entry.message))
+        end
     end
     return find_first_wrong_case(checked) == ""
+end
+
+function test_checker_needs_a_task_or_a_condition_of_a_known_type_for_a_wait()
+    own = combine_texts(["mutable struct Event\n is_set::Bool\nend\nfunction Base.wait(event::Event)\n return\nend\n",
+                         "function Base.notify(event::Event, value)\n return 0\nend\n"])
+    text = "function f(x, condition::Base.Condition)\n wait(x)\n return notify(condition, x)\nend\n"
+    slot = "f(Any, Base.Condition)"
+    message = make_open_value_message("wait", "x")
+    return find_first_wrong_case([make_error_case(text, slot, 2, message), make_error_case(combine_texts([own, text]), slot, 2, message)]) == ""
 end
 
 # An own `push!` of an array of a type, or of any array.
@@ -1814,7 +1908,7 @@ function test_checker_finds_the_step_that_breaks_keeps_nothing()
     put = make_group_method_text("f", "keeps_nothing", make_group_put_text())
     called = combine_texts([make_group_method_text("put!", "", make_group_put_text()), make_group_method_text("f", "keeps_nothing", " put!(group, items)\n return 1")])
     result = make_group_method_text("f", "keeps_nothing", " return items")
-    way = "this call can put an object of an argument into the result, into another argument or into C: in put!(Group, Vector{Int}), an assignment puts a value into an argument"
+    way = "this call can put an object of an argument into the result, into another argument, into C or into a task: in put!(Group, Vector{Int}), an assignment puts a value into an argument"
     return find_first_wrong_case([
         make_group_case(put, "f", "keeps_nothing", 3, "an assignment puts a value into an argument"),
         make_group_case(called, "f", "keeps_nothing", 3, way),
@@ -2926,11 +3020,11 @@ end
 
 # The measure follows the rule of a condition, and an error names the variables.
 function test_checker_finds_the_errors_of_the_measure_of_a_while()
-    wait_text = "function wait(count::Int)\n while count > 0\n  count = count - 1\n end\n return count\nend\n"
+    pause_text = "function pause(count::Int)\n while count > 0\n  count = count - 1\n end\n return count\nend\n"
     take_text = "function take(count::Int)\n items = [count]\n while length(items) > 0\n  declares(ends, measure = pop!(items))\n end\n return 0\nend"
     return find_first_wrong_message_case([
         make_search_error_case("", "ends, measure = pop!(values)", "a measure only reads, `pop!` changes values"),
-        make_search_error_case(wait_text, "ends, measure = wait(high)", "a measure ends, and the compiler can not say that wait(Int) ends"),
+        make_search_error_case(pause_text, "ends, measure = pause(high)", "a measure ends, and the compiler can not say that pause(Int) ends"),
         make_message_error_case(take_text, "take(Int)", 4, "a measure only reads, `pop!` changes items")]) == ""
 end
 
@@ -2949,7 +3043,7 @@ function make_take_text(measure::String)::String
                           "   declares(ends, measure = ", measure, ")\n   count = count + pop!(items)\n  end\n  return () -> begin\n   while count > 0\n",
                           "    declares(ends, measure = ", replace_text(measure, "items", "values"),
                           ")\n    count = count - 1\n   end\n  end\n end\n empty(values)\n return count\nend\n",
-                          "function wait(count::Int)\n while count > 0\n  count = count - 1\n end\n return count\nend"])
+                          "function pause(count::Int)\n while count > 0\n  count = count - 1\n end\n return count\nend"])
 end
 
 function make_take_error_case(measure::String, first_message::String, second_message::String)::MessageCase
@@ -2959,14 +3053,14 @@ end
 # The check of a method also gives the errors of the loops in its closures, whose measures read the arguments of the closure and the shared
 # variables.
 function test_checker_checks_the_measures_of_the_loops_in_closures()
-    wait_message = "a measure ends, and the compiler can not say that wait(Int) ends"
+    pause_message = "a measure ends, and the compiler can not say that pause(Int) ends"
     bool_message = "the measure needs Int, the value gives Bool"
     cases = MessageCase[]
     for measure in ["count", "length(items)", "length(items) + count"]
         push!(cases, make_silent_case(make_take_text(measure), "take(Vector{Int})"))
     end
     push!(cases, make_take_error_case("pop!(items)", "a measure only reads, `pop!` changes items", "a measure only reads, `pop!` changes values"))
-    push!(cases, make_take_error_case("wait(count)", wait_message, wait_message))
+    push!(cases, make_take_error_case("pause(count)", pause_message, pause_message))
     push!(cases, make_take_error_case("count > 0", bool_message, bool_message))
     return find_first_wrong_message_case(cases) == ""
 end
@@ -3446,7 +3540,6 @@ function test_checker_finds_the_errors_of_the_operators_of_addresses()
         StatementCase("y = p + 1.5", "`+` moves an address by a whole number of bytes, as in `address + 4`, it gets Ptr{Int32} and Float64"),
         StatementCase("y = 1 + p", "`+` moves an address by a whole number of bytes, as in `address + 4`, it gets Int and Ptr{Int32}"),
         StatementCase("y = p - p", "`-` moves an address by a whole number of bytes, as in `address + 4`, it gets Ptr{Int32} and Ptr{Int32}"),
-        StatementCase("y = p + a", "`+` needs a value of an exact type, a gives Any; test it with `isa` first"),
         StatementCase("y = p * 2", "`*` needs two numbers, it gets Ptr{Int32} and Int"),
         StatementCase("y = p < q", "`<` needs two numbers, it gets Ptr{Int32} and Ptr{Row}"),
         StatementCase("y = Int32(p)", "Int32 needs a number or a character, p gives Ptr{Int32}"),

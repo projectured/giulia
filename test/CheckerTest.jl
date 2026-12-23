@@ -247,6 +247,38 @@ const PROGRAMS_WITH_TYPES = [
     end
 end
 
+@testset "a method that takes each value is an error for an array when Julia finds the call ambiguous" begin
+    any_index = "function Base.getindex(items, color::Color)\n return 1\nend\n"
+    own_index = "function Base.getindex(items::Vector{Int}, color::Color)\n return 2\nend\n"
+    union_index = "function Base.getindex(items::Union{Color,Vector{Int}}, color::Color)\n return 3\nend\n"
+    each_push = "function Base.push!(items, color::Color)\n return 4\nend\n"
+    each_union = "function Base.push!(items::Union{Color,Vector{Int}}, color::Color)\n return 9\nend\n"
+    own_push = "function Base.push!(items::Vector{Int}, color::Color)\n return 5\nend\n"
+    each_place = "function Base.setindex!(items::Vector{Int}, color::Color, place)\n return 6\nend\n"
+    whole_place = "function Base.setindex!(items::Vector{Int}, color::Color, place::Int)\n return 7\nend\n"
+    any_value = "function Base.setindex!(items, value, color::Color)\n return 8\nend\n"
+    for (methods, statement) in ((any_index, "v[c]"), (any_index * own_index, "v[c]"), (own_index, "v[c]"), (union_index, "v[c]"), (union_index, "c[c]"), (union_index, "a[c]"),
+                                 (each_union, "push!(v, c)"), (each_union, "push!(a, c)"),
+                                 (any_index, "a[c]"), (any_index, "c[c]"), (each_push, "push!(v, c)"), (each_push * own_push, "push!(v, c)"), (each_push, "push!(a, c)"), (each_push, "push!(c, c)"),
+                                 (each_place, "v[1] = c"), (each_place, "v[c] = c"), (each_place, "v[a] = c"), (whole_place, "v[1] = c"), (any_value, "v[c] = 1"), (any_value, "c[c] = 1"))
+        body = startswith(statement, r"push|.* = ") ? statement * "\n return 1" : "return " * statement
+        text = "struct Color\n red::Int\nend\n" * methods * "function f(v::Vector{Int}, c::Color, a::Any)\n $body\nend\n"
+        program = make_program(text)
+        errors = [(error.line, error.message) for error in check_program(program)["f(Vector{Int}, Color, Any)"].errors]
+        julia = load_in_julia(program)
+        is_ambiguous = Base.invokelatest() do
+            try
+                julia.f([1], julia.Color(1), statement == "v[a] = c" ? 1 : [1])
+                false
+            catch exception
+                exception isa MethodError && occursin("is ambiguous", sprint(showerror, exception)) || rethrow()
+            end
+        end
+        @test (methods, statement, [(line, occursin(r" ambiguous for an array, because | none of them accepts fewer types", message)) for (line, message) in errors]) ==
+              (methods, statement, is_ambiguous ? [(2, true)] : [])
+    end
+end
+
 @testset "a long chain of calls" begin
     text = join("function f$i()\n return f$(i + 1)()\nend\n" for i in 1:10_000) * "function f10001()\n return 1\nend\n"
     program = make_program(text)

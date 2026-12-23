@@ -1,0 +1,179 @@
+# A line of values from one task to another, with the names, the exceptions and the order of Julia. A task that puts a value into a full channel waits, and so
+# does a task that takes a value from an empty one. All tasks share one thread, so a function here needs no lock: it stops only where it waits.
+
+# A use of a channel that is closed.
+struct InvalidStateException₁₀₂ <: Exception
+    msg₁₁₄::String
+    state₁₁₅::Symbol
+end
+
+mutable struct Channel₁₀₃
+    size₁₁₆::Int                             # the number of values that wait without a task; 0 gives each value from task to task
+    values₁₁₇::Vector{Any}
+    count₁₁₈::Int                            # the values that wait, and the tasks that wait with a value
+    is_open₁₁₉::Bool
+    exception₁₂₀::Union{Nothing,Exception}   # what a use of the closed channel throws
+    for_value₁₂₁::Base.Condition             # the tasks that take
+    for_state₁₂₂::Base.Condition             # the tasks that wait until a value is there; the same list as `for_value` in a channel with a size
+    for_space₁₂₃::Base.Condition             # the tasks that put
+
+    function Channel₁₀₃(size::Union{Float64,Int} = 0)
+        count = read_channel_size(size)
+        if count < 0
+            throw(ArgumentError("Channel size must be either 0, a positive integer or Inf"))
+        end
+        for_value = Base.Condition()
+        for_state = for_value
+        if count == 0
+            for_state = Base.Condition()
+        end
+        return new(count, Any[], 0, true, nothing, for_value, for_state, Base.Condition())
+    end
+end
+
+function read_channel_size₁₀₄(size::Union{Float64,Int})::Int
+    if size isa Int
+        return size
+    elseif size == Inf
+        return 9223372036854775807
+    end
+    return Int(size)
+end
+
+function isopen₈₀(channel::Channel)::Bool
+    return channel.is_open
+end
+
+function isready₁₀₅(channel::Channel)::Bool
+    return channel.count > 0
+end
+
+function isempty₆(channel::Channel)::Bool
+    return channel.count == 0
+end
+
+function check_channel₁₀₆(channel::Channel)
+    if !channel.is_open
+        exception = channel.exception
+        if exception isa Exception
+            throw(exception)
+        end
+    end
+    return
+end
+
+function put!₁₀₇(channel::Channel, value)
+    check_channel(channel)
+    if channel.size == 0
+        wait_for_taker(channel)
+        notify(channel.for_value, value; all = false)
+        yield()
+        return value
+    end
+    if length(channel.values) >= channel.size
+        wait_for_space(channel)
+    end
+    push!(channel.values, value)
+    channel.count = channel.count + 1
+    notify(channel.for_value)
+    return value
+end
+
+function wait_for_space₁₀₈(channel::Channel)
+    channel.count = channel.count + 1
+    try
+        while length(channel.values) >= channel.size
+            check_channel(channel)
+            wait(channel.for_space)
+        end
+        check_channel(channel)
+    finally
+        channel.count = channel.count - 1
+    end
+    return
+end
+
+# Wait until a task takes a value from a channel without a size.
+function wait_for_taker₁₀₉(channel::Channel)
+    channel.count = channel.count + 1
+    try
+        while Base.isempty(channel.for_value)
+            check_channel(channel)
+            notify(channel.for_state)
+            wait(channel.for_space)
+        end
+        check_channel(channel)
+    finally
+        channel.count = channel.count - 1
+    end
+    return
+end
+
+function take!₁₁₀(channel::Channel)
+    if channel.size == 0
+        check_channel(channel)
+        notify(channel.for_space; all = false)
+        return wait(channel.for_value)
+    end
+    wait_for_value(channel)
+    value = popfirst!(channel.values)
+    channel.count = channel.count - 1
+    notify(channel.for_space; all = false)
+    return value
+end
+
+function wait_for_value₁₁₁(channel::Channel)
+    while length(channel.values) == 0
+        check_channel(channel)
+        wait(channel.for_value)
+    end
+    return
+end
+
+# The first value, which stays in the channel.
+function Base.fetch(channel::Channel)
+    if channel.size == 0
+        throw(ErrorException("`fetch` is not supported on an unbuffered Channel."))
+    end
+    wait_for_value(channel)
+    return channel.values[1]
+end
+
+function Base.wait(channel::Channel)
+    while channel.count == 0
+        check_channel(channel)
+        wait(channel.for_state)
+    end
+    return nothing
+end
+
+function close₈₁(channel::Channel)
+    return close(channel, InvalidStateException("Channel is closed.", :closed))
+end
+
+function close₈₁(channel::Channel, exception::Exception)
+    channel.exception = exception
+    channel.is_open = false
+    notify(channel.for_value, exception; error = true)
+    notify(channel.for_state, exception; error = true)
+    notify(channel.for_space, exception; error = true)
+    return nothing
+end
+
+# Close a channel at the end of a task. When an exception ends the task, each use of the channel throws it inside of a `TaskFailedException`.
+function bind₁₁₂(channel::Channel, task::Task)::Channel
+    Base._wait2(task, Task(() -> close_after(channel, task)))
+    return channel
+end
+
+function close_after₁₁₃(channel::Channel, task::Task)
+    if !channel.is_open
+        return
+    end
+    if istaskfailed(task)
+        close(channel, TaskFailedException(task))
+    else
+        close(channel)
+    end
+    return
+end

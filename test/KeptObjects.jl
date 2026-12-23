@@ -182,7 +182,7 @@ function check_kept_call(start::CallStart, result)
         objects, is_new = find_old_objects(start, list_objects(visit_parts, object))
         setdiff!(objects, start.held[address])
         isempty(objects) && !is_new && continue
-        kept = reduce(|, (kept for (keeper, kept) in zip(summary.keepers, summary.kept_objects) if keeper != Compiler.KEEPER_C && address in start.named[keeper]); init = 0)
+        kept = reduce(|, (kept for (keeper, kept) in zip(summary.keepers, summary.kept_objects) if !Compiler.is_outside_keeper(keeper) && address in start.named[keeper]); init = 0)
         KEPT_CHECK.kept += length(objects)
         issubset(objects, find_named(start, kept)) || add_kept_fault!(start, summary, "an object of the type $(typeof(object)) holds", setdiff(objects, find_named(start, kept)))
         is_new && !Compiler.has_object(kept, Compiler.KEPT_NEW_VALUES) && add_kept_fault!(start, summary, "an object of the type $(typeof(object)) holds a new value", ())
@@ -253,8 +253,11 @@ end
 
 # A call of a function of the machine that takes memory for a value, in a text for LLVM. A symbol is a number, so `make_symbol` is not here.
 const MEMORY_CALL = r"call [^\n]*@(make_object|make_array|make_undefined_array|allocate|add_element|copy_array|make_text|join_parts|make_tuple|take_part|take_named_part|make_backtrace|fix_address|compute_object_number|compute_open_object_id)\("
-# This one takes memory only for a field whose value needs a box, which the code does not say. The run at level 2 checks a method that has it and makes nothing.
-const FIELD_CALL = r"call [^\n]*@read_field\("
+# The constant of a box, such as that of a number of the text, in a place of an open type.
+has_constant_box(text) = contains(text, r"^@b\$0_"m)
+# These take memory only for a value that needs a box, or for a number that changes, which the code does not say. The run at level 2 checks a method that has one and
+# makes nothing.
+const FIELD_CALL = r"call [^\n]*@(read_field|write_field|convert_value)\("
 
 """
 Whether the code of a method takes memory. This includes the functions that LLVM copies into it. With `comes_back` it counts only the blocks from which the end of the
@@ -297,8 +300,9 @@ end
 
 """
 The methods of a program whose fact "makes nothing" is not that of their code. A yes is wrong if a call that comes back takes memory. A no because of a step of the method
-itself is wrong if no step takes memory. Two causes of a no do not count: a `catch`, which takes the exception from a function that no other step calls, and `Symbol(text)`,
-which has the code of a symbol in the text of the program.
+itself is wrong if no step takes memory. Three causes of a no do not count: a `catch`, which takes the exception from a function that no other step calls, `Symbol(text)`,
+which has the code of a symbol in the text of the program, and a box that is a constant of the code: the facts know this for a number of the text, and not for a value such
+as `UInt64(127)`.
 """
 function find_memory_differences(program)
     return filter(filter(endswith(')'), get_slots(program))) do slot
@@ -310,7 +314,8 @@ function find_memory_differences(program)
             Compiler.is_make_step(cause.kind) && !(cause.name in (Compiler.NAME_EXCEPTION, Compiler.NAME_SYMBOL)) || return false
         end
         text = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot)).text
-        return value == Compiler.FACT_YES ? takes_memory(text; comes_back = true) : !takes_memory(text; comes_back = false)
+        value == Compiler.FACT_YES && return takes_memory(text; comes_back = true)
+        return !takes_memory(text; comes_back = false) && !(cause.kind == Compiler.STEP_MAKE_BOX && has_constant_box(text))
     end
 end
 

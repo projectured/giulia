@@ -1,20 +1,21 @@
 # Runs the tests, each file in a process of its own:
 #
-#   julia --project test/runtests.jl                        all files
+#   julia --project test/runtests.jl                        all files without those that only GitHub runs
+#   julia --project test/runtests.jl --part 1/1             all files
 #   julia --project test/runtests.jl StoreTest BinderTest   two files
 #   julia --project test/runtests.jl /tmp/try.jl            a file that is not a part of the tests, with all helpers
 #
 # `--processes <number>` says how many processes run at the same time, `--limit <number>` how many seconds one file can take, and
-# `--memory <number>` how many MB of memory. `--part 2/3` runs the second of three parts of the files, so that three machines can share them. Each file shows the share of the budget of `TestFiles.jl` that its instructions used, and a file
-# can use `FILE_SHARE` of it. A run of all files also shows the share of all of them. The exit code is 1 when a file did not pass, or when all
-# files are over the budget. A part checks no budget of all files.
+# `--memory <number>` how many MB of memory. `--part 2/3` runs the second of three parts of all files, so that three machines can share them. Each file shows the
+# share of the budget of `TestFiles.jl` that its instructions used, and a file can use `FILE_SHARE` of it. A run that has all `LOCAL_FILES` also shows
+# their sum. The exit code is 1 when a file did not pass, or when this sum is over the budget.
 
 include("Workers.jl")
 include("TestFiles.jl")
 
-const OPTIONS, NAMES = read_options(ARGS, (; processes = find_process_count(), limit = 180, memory = 3500, part = "1/1"))
+const OPTIONS, NAMES = read_options(ARGS, (; processes = find_process_count(), limit = 180, memory = 3500, part = ""))
 check_names(NAMES)
-const CHOSEN_FILES = select_part(isempty(NAMES) ? TEST_FILES : NAMES, OPTIONS.part)
+const CHOSEN_FILES = choose_files(NAMES, OPTIONS.part)
 const REPORT_FOLDER = mktempdir()
 
 get_report_path(name) = joinpath(REPORT_FOLDER, replace(name, '/' => '_'))
@@ -49,9 +50,9 @@ const TIME = @elapsed const RESULTS = run_jobs(show_result, [make_test_job(name,
                                                memory_limit = OPTIONS.memory * 2^20, instruction_limit = round(Int, FILE_SHARE * BUDGET))
 const FAULT_COUNT = count(result -> !isempty(result.fault), RESULTS)
 const CHECK_COUNT = sum(result -> something(first(read_report(result.job.name)), 0), RESULTS)
-# Only a run of all files checks the budget.
-const BUDGET_STATE = CHOSEN_FILES == TEST_FILES ? describe_budget(RESULTS) : (; share = nothing, lines = String[], is_over = false)
+const BUDGET_STATE = LOCAL_FILES ⊆ CHOSEN_FILES ? describe_budget(RESULTS) : (; share = nothing, lines = String[], is_over = false)
 println(FAULT_COUNT == 0 ? "$(length(RESULTS)) files passed" : "$FAULT_COUNT of $(length(RESULTS)) files did not pass", ", ", format_number(CHECK_COUNT), " checks, ",
         round(TIME; digits = 1), " s", BUDGET_STATE.share === nothing ? "" : ", $(BUDGET_STATE.share) of the budget")
 foreach(println, BUDGET_STATE.lines)
+CHOSEN_FILES == LOCAL_FILES && println("GitHub runs $(join(FILES_ONLY_ON_GITHUB, ", ", " and ")) at each land, and this run did not. `--part 1/1` runs all files")
 exit(FAULT_COUNT == 0 && !BUDGET_STATE.is_over ? 0 : 1)

@@ -432,7 +432,7 @@ static int count_leading_ones(uint32_t u) { return u == 0xffffffff ? 32 : __buil
 static int count_trailing_zeros(uint32_t u) { return u == 0 ? 32 : __builtin_ctz(u); }
 
 // The next character of a text, as `iterate` of a `String` in Julia: the bytes of a character from the highest byte of the number on.
-static uint32_t read_character(const unsigned char *bytes, int64_t count, int64_t *place) {
+uint32_t read_character(const unsigned char *bytes, int64_t count, int64_t *place) {
     uint32_t u = (uint32_t)bytes[*place] << 24;
     ++*place;
     if (bytes[*place - 1] < 0x80 || bytes[*place - 1] > 0xf7 || u < 0xc0000000) return u;
@@ -457,6 +457,17 @@ static uint32_t get_code_point(uint32_t u) {
     u &= 0xffffffff >> l1;
     u >>= t0;
     return ((u & 0x7f000000) >> 6) | ((u & 0x007f0000) >> 4) | ((u & 0x00007f00) >> 2) | (u & 0x0000007f);
+}
+
+// `isspace` of a `Char` in Julia: the spaces of ASCII, U+0085, and from U+00A0 on the classes Zs, Zl and Zp of Unicode. An encoding with too many bytes counts
+// from three bytes on.
+bool is_space(uint32_t u) {
+    if (u < 0x80000000) return u >> 24 == ' ' || (u >> 24 >= '\t' && u >> 24 <= '\r');
+    if (u == 0xc2850000) return true;
+    if (u < 0xc2a00000 || is_malformed(u)) return false;
+    uint32_t code_point = get_code_point(u);
+    return code_point == ' ' || code_point == 0xa0 || code_point == 0x1680 || (code_point >= 0x2000 && code_point <= 0x200a) || code_point == 0x2028 ||
+           code_point == 0x2029 || code_point == 0x202f || code_point == 0x205f || code_point == 0x3000;
 }
 
 // Whether a code point is in one of the ranges of a table, which are in their order.
@@ -563,6 +574,18 @@ static void show_text(Printer *printer, const Text *text) {
             for (int64_t index = first; index < place; index++) put_format(printer, "\\x%0*" PRIx64, bytes[index], 2);
     }
     put(printer, "\"");
+}
+
+Text *make_message(const char *start, const Text *text, const char *end) {
+    Printer printer = {0};
+    const Text head = {0};
+    put_bytes(&printer, (const char *)&head, sizeof head);
+    put(&printer, start);
+    if (text) show_text(&printer, text);
+    put_bytes(&printer, end, strlen(end) + 1);
+    Text *message = (Text *)printer.text;
+    message->count = (int64_t)(printer.size - sizeof head - 1);
+    return message;
 }
 
 // ----------------------------------------------------------------------------------------------------------------------- symbols
