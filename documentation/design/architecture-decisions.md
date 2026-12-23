@@ -4260,7 +4260,8 @@ end
 - **`time`, `time_ns` and `sleep` are no effect outside of the program,** also in a program that has the clock of the machine. They have the facts of `objectid` of a value that can change: a method with one of them
   can keep neither `reads_only` nor `same_result`. **Rejected: a word of its own for an input.** Each rule about facts then needs a case for it.
 - **A test that declares `outside_effect` has the clocks of the system, and it runs each time.** Its result can depend on what the store does not see, also when it calls no C function. The answer has the number of these
-  tests in `outside_count`, so an agent sees when it grows.
+  tests in `outside_count`, so an agent sees when it grows. The machine code of a test can be equal with and without the declaration, so its text has a line that says it: a kept result of the test without the
+  declaration then does not hold. This line is a proposal of the assistant.
 - **`giulia run`, an instance and an executable** have the clocks of the system. The report and the profile of a test have the clock of the test.
 - **The random numbers follow the same rule.** A test starts as after `Random.seed!(0)`, and each task gets its numbers from its maker, as in Julia. So the numbers do not depend on the order of the tasks. They are those of Julia
   for the same seed, because [Random.c](../../runtime/Random.c) follows its code. **Rejected: numbers of our own.** Then no test can compare a program with stock Julia, and a seed in a ported test gives other values.

@@ -1185,6 +1185,10 @@ Each part ends with green tests, the documents up to date and one commit. Each p
 - **Two older faults of `giulia explain` are repaired with it,** because the test of the clock found them. When a changed test reached a task for the first time, the server in the language ended with `the index 1 is outside`: it did not
   follow the description of the type of a closure to its code. When a changed test reached a call such as `+(Any, Int)` for the first time, both servers said `the run called a function that the test did not call before`: a call that
   selects its method had code only when both programs have it.
+- **The code of a test says that it declares the effect.** A test passed at the safety level 0 with its own clock, and then got `declares(outside_effect)`. Its machine code stayed equal, so the server showed the kept result and did not
+  run it. The text of the code now has the line `; a test with the clocks of the system`, so the two forms have two keys. Rejected: a look at the declaration of each test before the store is asked, because it costs 5,000 instructions
+  for each test of the program after each edit.
+- **`outside_count` counts only the tests that ran,** because the store keeps no result of such a test. The count over all tests made an edit in a program with 1,000 other tests 6.5 % more expensive.
 - **Measured:** 1,000 tests that each call `sleep(10)` need 0.83 s in all with the compile of their 1,042 functions, and 0.13 s when they run again, while 7 other jobs ran on the machine.
 
 **What part 5 built (2026-12-23), with the decisions of the assistant:**

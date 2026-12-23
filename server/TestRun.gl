@@ -619,11 +619,11 @@ function count_passed(report::TestReport)
     return count
 end
 
-# How many tests of a report declare an effect outside of the program, and so run each time.
+# How many tests of a report declare an effect outside of the program. The store keeps no result of them, so each one ran.
 function count_outside_tests(program::Program, report::TestReport)
     count = 0
-    for result in report.results
-        if declares_outside_effect(program, result.test)
+    for test in report.ran
+        if declares_outside_effect(program, test)
             count = count + 1
         end
     end
