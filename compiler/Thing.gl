@@ -150,7 +150,7 @@ end
 # Whether the line of a function says more than its name: it has a comment or the set of the function. The text of its group then shows it, also
 # directly before the first method.
 function has_function_text(thing::Thing)
-    return thing.keeps != "" || find_byte(thing.content, 35) != 0
+    return ncodeunits(thing.keeps) > 0 || find_byte(thing.content, 35) != 0
 end
 
 function is_field(thing::Thing)
