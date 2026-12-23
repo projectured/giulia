@@ -598,6 +598,20 @@ The number of steps is fixed. Each step ends with its tests green, the documents
       comparison of all pairs had this supertype. With one, it showed the same fault in `&`, `|`, `xor`, the shifts, `'b' + count`, `"ab" ^ count` and `items[count]`.
     - *`push!(a, b)::T` as a value* is an error when `a` can be an array, because `push!` of an array gives no value. The random programs do not write this form.
     - *`tryparse(Int, text) + 1` is no error now.* The program stops with a `MethodError` when the text has no number, as in Julia.
+  - *The proof against stock Julia* (2026-12-23):
+    - The complete comparison of all pairs has 58,995 operations with 45 values. None is wrong, and 3,411 stop with the message of P2.
+    - PROOF_OF_THE_PROGRAMS
+    - The rounds of `operations`, `servers`, `instances`, `memory`, `questions`, `reader` and `executables` with new seeds show no difference on the code before the seed or on the seed.
+  - *What stays refused with a value of an open type:* a loop over it, a range with it, `end` in its index, a text with it, `x ^ -1`, a wait, and `getindex` and `setindex!` as values.
+    [language.md](../../documentation/package/compiler/language.md#limits-of-today) has the list. The pairs that stop with the message of P2 are operations of arrays, of tuples and of texts that Julia has, such as
+    `2 * [1, 2]`, and the numbers that a program defines below `Integer` or `Real`.
+  - *The cost in bytes:* the run process holds the code of the operations with open types, 35 KB. Each executable has a copy of it, also when its program has no
+    such operation, so a small program needs 229,000 bytes in place of 192,000. The build knows which definitions a program reaches, so a later step can leave this code out. A compile of it for size and not for
+    speed would save 8 KB. It is not done, because the operations would become slower.
+  - *The records that got worse:* the owner accepted them on 2026-12-23, with these limits: 20 % for the size of an executable, 19 % for the small run process, 14 % for `giulia`, 10 % for one row of the command
+    `show`, 7 % for the seed, and 6 % for the rows of the compiler and the builds. For its older source of 2bb1785, the compiler needs 0.4 % more instructions, inside measure 6.
+  - *The cost in memory of the tests:* a process of the comparison `questions` needs more memory: 6,119 MB for the round 1022, and up to 5,947 MB for the other
+    rounds. The branches before this one needed 4,997 to 5,244 MB. The cause is not measured. The compiler, which this comparison holds as a program, has 73 functions more. The runner gives such a process 6.5 GB now.
 - [ ] **Step 6: questions about types.** Section 9.
   *Done when* each function of section 9 has a test that compares with stock Julia, and the last two rows of section 10 come from the real server. *Needs* functions as values, step 3 of the plan of the calls, for
   `list_argument_types` and `nameof(f)`. `Type{T}` and `Val{key}` need its step 4.
