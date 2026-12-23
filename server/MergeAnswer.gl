@@ -6,24 +6,28 @@
 # go away. Without them, the answer has the conflicts, and nothing changes. The entries of the answer have at most `limit` characters together.
 function answer_merge(store::Store, holder::Holder, source::String, target::String, text::String, removed::Vector{String}, limit::Int)
     room = get_change_room(limit, true)
+    start_move!(store, target, combine_texts(["merge ", source]))
     while true
         source_number = get_branch_program(store, source)
         known = get_branch_program(store, target)
         if is_ancestor(store, source_number, known)
             # The target has each edit of the source.
-            return answer_no_merge(open_held_program(holder, store, known), known, room)
+            return answer_no_merge(store, open_held_program(holder, store, known), known, room)
         end
         bases = find_merge_bases(store, source_number, known)
         bound = open_held_program(holder, store, known)
         if length(bases.lists[1]) == 1 && bases.lists[1][1] == known
             # The source was made from the target, so the target takes its program.
             new_bound = open_program(store, source_number)
-            writer = start_change_answer(new_bound, source_number, list_compared_things(bound, new_bound), room)
+            changed = list_compared_things(bound, new_bound)
+            writer = start_change_answer(new_bound, source_number, changed, room)
             start_writing!(store)
             if find_branch(store, target) == known
+                describe_move!(store, new_bound, changed)
                 move_branch!(store, target, source_number)
                 end_writing!(store)
                 keep_written_program!(holder, target, new_bound, source_number)
+                finish_move!(store, source_number, new_bound)
                 return end_change_answer(writer, new_bound, true, room)
             end
             cancel_writing!(store)
@@ -53,6 +57,7 @@ end
 # one of them starts from the source of this one.
 function answer_small_merge(store::Store, holder::Holder, source::String, target::String, text::String, removed::Vector{String}, options::MergeOptions)
     room = get_change_room(options.limit, true)
+    start_move!(store, target, combine_texts(["merge ", source]))
     while true
         known = get_branch_program(store, target)
         bound = open_held_program(holder, store, known)
@@ -60,6 +65,7 @@ function answer_small_merge(store::Store, holder::Holder, source::String, target
         if !has_news(merge)
             # The target has each edit of these definitions.
             writer = start_reported_answer(bound, known, make_merge_report(merge, bound, String[], room), list_edited_things(bound, PartChange[], String[]), room)
+            finish_move!(store, known, bound)
             return end_change_answer(writer, bound, true, room)
         end
         merged = compare_things(bound, merge.source_bound, merge.bases, merge.things.numbers, merge.taken)
@@ -97,7 +103,7 @@ function start_small_merge(store::Store, bound::BoundProgram, source::String, ta
     if options.has_used
         take_used_things!(merge, bound)
     end
-    add_owners!(things, bound, source_bound)
+    add_owners!(merge, bound)
     return merge
 end
 
@@ -123,9 +129,11 @@ function has_new_version(bases::MergeBases, source_bound::BoundProgram, number::
     return false
 end
 
-# The answer of a merge that has nothing to bring.
-function answer_no_merge(bound::BoundProgram, known::Int, room::Int)
-    return end_change_answer(start_change_answer(bound, known, list_edited_things(bound, PartChange[], String[]), room), bound, true, room)
+# The answer of a merge that has nothing to bring. The commits that wait for the branch can have a way now.
+function answer_no_merge(store::Store, bound::BoundProgram, known::Int, room::Int)
+    writer = start_change_answer(bound, known, list_edited_things(bound, PartChange[], String[]), room)
+    finish_move!(store, known, bound)
+    return end_change_answer(writer, bound, true, room)
 end
 
 # Store a merge that `merge_programs` made in the bound program of a branch, and answer it with `report`. The new program was made from the program
@@ -146,13 +154,16 @@ function store_merge!(holder::Holder, branch::String, bound::BoundProgram, merge
         return Answer(true, "")
     end
     move_short_numbers!(bound, last_number)
+    changed = list_edited_things(bound, changes, given)
+    describe_move!(store, bound, changed)
     number = write_program!(bound, branch, [known], changes)
     for definition in definitions
         add_origin!(store, number, source, definition)
     end
-    writer = start_reported_answer(bound, number, report, list_edited_things(bound, changes, given), room)
+    writer = start_reported_answer(bound, number, report, changed, room)
     end_writing!(store)
     keep_written_program!(holder, branch, bound, number)
+    finish_move!(store, number, bound)
     return end_change_answer(writer, bound, true, room)
 end
 
@@ -392,15 +403,23 @@ function comes_from_source(merge::SmallMerge, bound::BoundProgram, number::Int)
 end
 
 # Add the function, the struct and the group of each thing when the target does not have them. When the target deleted one of them, the compiler restores it for
-# a thing that comes. A function of the language, such as `length`, is in each program.
-function add_owners!(things::DistinctNumbers, bound::BoundProgram, source_bound::BoundProgram)
+# a thing that comes. With a thing that the merge takes, it takes them too, so they have no conflict of their own. A function of the language, such as `length`,
+# is in each program.
+function add_owners!(merge::SmallMerge, bound::BoundProgram)
+    things = merge.things
+    source_bound = merge.source_bound
     place = 1
     while place <= length(things.numbers)
+        is_taken = find_value(merge.taken, things.numbers[place]) != 0
         thing = load_thing!(source_bound, find_stored_thing!(source_bound, things.numbers[place]))
         for other in [thing.owner, thing.group]
             if other != 0 && !is_language_thing(load_thing!(source_bound, other)) && !has_stored_thing(bound, get_stored_number!(source_bound, other))
-                add_number!(things, get_stored_number!(source_bound, other))
-                add_fields!(things, source_bound, other)
+                if is_taken
+                    take_definition!(merge, other)
+                else
+                    add_number!(things, get_stored_number!(source_bound, other))
+                    add_fields!(things, source_bound, other)
+                end
             end
         end
         place = place + 1
@@ -447,10 +466,19 @@ function find_named_thing(bound::BoundProgram, source_bound::BoundProgram, bases
     end
     index = find_live_definition(bound, reference)
     if index != 0
-        number = get_stored_number!(bound, index)
-        for base in get_bases(bases, number)
-            if read_base_part(bases, base, number, PART_CONTENT) != ""
-                return number
+        # A small merge notes the function of a method only when both programs have the same version of it. So it can start from other programs than its methods.
+        things = [index]
+        if load_thing!(bound, index).kind == NODE_FUNCTION_NAME
+            for method in load_members!(bound, index)
+                push!(things, method)
+            end
+        end
+        for thing in things
+            number = get_stored_number!(bound, thing)
+            for base in get_bases(bases, number)
+                if read_base_part(bases, base, number, PART_CONTENT) != ""
+                    return get_stored_number!(bound, index)
+                end
             end
         end
     end

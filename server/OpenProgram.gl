@@ -29,23 +29,26 @@ function read_words(address::Int, count::Int)
     return words
 end
 
-# Make the tables of a new store, and give the store the functions of this compiler. A process of its own does this, because the server must not
-# have a connection that its copies get. It writes into `output` what `load_compiler!` reads.
+# Make the tables of a new store, or the computed tables again when those of the store are from another version of Giulia, and give the store the functions of
+# this compiler. A process of its own does this, because the server must not have a connection that its copies get. It writes into `output` what
+# `load_compiler!` reads.
 function prepare_store(output::Int)
     database = open_database(STORE_FILE)
     is_new = read_first_number(database, "SELECT COUNT(*) FROM sqlite_master") == 0
-    version = read_first_number(database, "PRAGMA user_version")
-    if !is_new && version != STORE_VERSION
-        error(combine_texts(["the store has the form ", make_number_text(version), ", and this version of Giulia needs the form ", make_number_text(STORE_VERSION),
-                             "; use the version that made it, or a new folder"]))
+    number = read_first_number(database, "PRAGMA user_version")
+    if !is_new && read_first_number(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'kept'") == 0
+        error(combine_texts(["the store has the form ", make_number_text(number), ", which this version of Giulia can not read; use the version that made it, or a new folder"]))
     end
     run_commands!(database, "PRAGMA journal_mode = WAL")
-    if is_new
-        run_commands!(database, combine_texts(["BEGIN;", STORE_TABLES, "COMMIT"]))
-    end
     store = connect_to_store()
     start_reading!(store)
     start_writing!(store)
+    run_commands!(store.database, MADE_TABLES)
+    tables_number = compute_tables_number()
+    has_other_tables = is_new || number != tables_number
+    if has_other_tables
+        make_computed_tables!(store, tables_number)
+    end
     words = store_compiler!(store)
     if read_first_number(store.database, "SELECT COUNT(*) FROM programs") == 0
         number = add_program!(store, ProgramLine(Int[], Int[]), Int[])
@@ -56,6 +59,9 @@ function prepare_store(output::Int)
     # A request opens the code file of its state, so the file of a new store must be there before the first block.
     close_file(check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_WRITE | OPEN_CREATE), "make the code file"))
     end_writing!(store)
+    if has_other_tables
+        delete_old_code_files!(store)
+    end
     bytes = UInt8[]
     for word in words
         append_word!(bytes, word)
@@ -123,18 +129,20 @@ end
 
 function add_branch!(store::Store, branch::String, program::Int)
     store.has_news = true
-    statement = prepare_query!(store, QUERY_ADD_BRANCH, "INSERT INTO branches VALUES (?, ?)")
+    statement = prepare_query!(store, QUERY_ADD_BRANCH, "INSERT INTO branches (name, program) VALUES (?, ?)")
     bind_text!(statement, 1, branch)
     bind_number!(statement, 2, program)
     run_statement!(statement)
 end
 
+# Let a branch have another program. When a git branch follows it, the list of the commits that wait gets an entry.
 function move_branch!(store::Store, branch::String, program::Int)
     store.has_news = true
     statement = prepare_query!(store, QUERY_MOVE_BRANCH, "UPDATE branches SET program = ? WHERE name = ?")
     bind_number!(statement, 1, program)
     bind_text!(statement, 2, branch)
     run_statement!(statement)
+    add_waiting_commit!(store, branch, program)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ programs
@@ -150,9 +158,6 @@ function open_program(store::Store, number::Int)::BoundProgram
     link.last_text = read_last_text_number(store)
     bound = make_bound_program(program)
     check = find_check(store, number)
-    if check == 0
-        error(combine_texts(["the store has no check of the program ", make_number_text(number)]))
-    end
     set_check_number!(link, check)
     if read_compiler(store, check) != store.compiler
         check_again!(bound)
@@ -174,13 +179,14 @@ function read_compiler(store::Store, check::Int)
     return read_first_number(store.database, combine_texts(["SELECT compiler FROM checks WHERE number = ", make_number_text(check)]))
 end
 
-# Another compiler made the check of the program. So compare each answer with what this compiler reads, and write a check of its own.
+# The program has a check of another compiler, or none. So give this compiler each input, compare each answer that the store has with what it reads, and write a
+# check of its own.
 function check_again!(bound::BoundProgram)
     program = bound.program
     link = program.store
     link.is_checked = false
     count = load_things!(bound)
-    give_all_methods!(bound, count)
+    give_all_inputs!(bound, count)
     for index in 1:count
         find_thing_answers!(bound, index)
     end
@@ -195,18 +201,27 @@ function check_again!(bound::BoundProgram)
     end_writing!(link.store)
 end
 
-# Give the compiler the methods of the program, from its things. The groups of the methods are inputs about the whole program, which no thing
-# holds. So they do not come from the old check, which can be one of a compiler without the groups.
-function give_all_methods!(bound::BoundProgram, count::Int)
+# Give the compiler each input about the program, from its things: their names and definitions, the constants with a name, the groups of the methods, and the
+# structs of each open use of a field. The old check can lack them, because another compiler had other inputs.
+function give_all_inputs!(bound::BoundProgram, count::Int)
     program = bound.program
     slots = Int[]
     for index in 1:count
         thing = load_thing!(bound, index)
-        if thing.kind == NODE_FUNCTION && thing.slot != 0
-            push!(slots, thing.slot)
+        give_name!(bound, index)
+        if thing.slot != 0
+            set_definition!(program, thing.slot, get_definition_text(bound, index))
+            if thing.kind == NODE_FUNCTION
+                push!(slots, thing.slot)
+            elseif thing.kind == NODE_CONSTANT
+                give_constants!(bound, thing.name)
+            end
         end
     end
     set_all_methods!(program, slots)
+    for index in copy(load_open_field_users!(bound))
+        give_open_field_structs!(bound, index)
+    end
 end
 
 # Bring the inputs of a thing into the memory, and find the answers about its definition.

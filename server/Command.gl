@@ -9,13 +9,17 @@ const REPLACE_OPTION = "--replace"           # a small merge takes the version o
 const PROCESS_LEVEL = -1                     # a request without `--safety` runs at the safety level of its process
 const WRONG_LEVEL = -2
 const AGAIN_OPTION = "--again"               # `test` also runs the tests that have a kept result
+const MESSAGE_OPTION = "--message"           # the text for the commit of git comes after it
 
 # Answer one request. A request that fails changes nothing.
 function answer_request(store::Store, holder::Holder, arguments::Vector{String}, input::String)::Answer
+    store.move = make_branch_move()
     try
         return answer_command(store, holder, arguments, input)
     catch exception
         if exception isa RequestRefusal
+            # The agent can take the answer slowly, and no other request must wait for it.
+            end_move_lock!(store)
             return exception.answer
         end
         rethrow()
@@ -35,11 +39,23 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         level = option.level
         parameters = option.parameters
     end
+    if takes_message_option(command)
+        taken = take_option(parameters, MESSAGE_OPTION)
+        if !taken.is_whole || length(taken.values) > 1
+            refuse_request(store, "the option --message takes one text")
+        end
+        store.move.message = get_parameter(taken.values, 1, "")
+        parameters = taken.parameters
+    end
     count = length(parameters)
     if command == "branch" && count == 2
         return answer_branch(store, parameters[1], parameters[2])
     elseif command == "delete-branch" && count == 1
         return answer_branch_end(store, parameters[1])
+    elseif command == "branches" && count == 0
+        return answer_branches(store)
+    elseif command == "branch-settings" && (count == 1 || count == 2)
+        return answer_branch_settings(store, parameters[1], get_texts_behind(parameters, 1))
     elseif command == "show" && count >= 1
         words = get_texts_behind(parameters, 1)
         return answer_show(store, holder, parameters[1], remove_text(words, "--numbers"), has_text(words, "--numbers"))
@@ -146,34 +162,57 @@ function takes_safety_option(command::String)
     return command == "test" || command == "run" || command == "start" || command == "build" || command == "explain"
 end
 
-# The safety level that the option `--safety <level>` of a command gives, and the other words of the command. The option can stand at each place after
-# the command. Without it, the level is `PROCESS_LEVEL`, and a wrong one gives `WRONG_LEVEL`.
+# Whether a command can move a branch, and so takes the option `--message <text>`.
+function takes_message_option(command::String)
+    return command == "merge" || command == "load" || command == "evaluate" || command == "set" || command == "delete" || command == "bind" ||
+           command == "rename" || command == "move"
+end
+
+# The values of an option of a command, and the other words of the command. The option can stand at each place after the command.
+struct TakenOption
+    values::Vector{String}
+    is_whole::Bool                           # each option has a value behind it
+    parameters::Vector{String}
+end
+
+function take_option(parameters::Vector{String}, name::String)
+    values = String[]
+    others = String[]
+    index = 1
+    while index <= length(parameters)
+        if parameters[index] != name
+            push!(others, parameters[index])
+        elseif index == length(parameters)
+            return TakenOption(values, false, others)
+        else
+            index = index + 1
+            push!(values, parameters[index])
+        end
+        index = index + 1
+    end
+    return TakenOption(values, true, others)
+end
+
+# The safety level that the option `--safety <level>` of a command gives, and the other words of the command. Without it, the level is `PROCESS_LEVEL`, and a wrong
+# one gives `WRONG_LEVEL`.
 struct SafetyOption
     level::Int
     parameters::Vector{String}
 end
 
 function read_safety_option(parameters::Vector{String})
+    option = take_option(parameters, SAFETY_OPTION)
     level = PROCESS_LEVEL
-    others = String[]
-    index = 1
-    while index <= length(parameters)
-        if parameters[index] == SAFETY_OPTION
-            if level != PROCESS_LEVEL || index == length(parameters)
-                return SafetyOption(WRONG_LEVEL, others)
-            end
-            word = parameters[index + 1]
-            if word != "0" && word != "1" && word != "2"
-                return SafetyOption(WRONG_LEVEL, others)
-            end
+    if !option.is_whole || length(option.values) > 1
+        level = WRONG_LEVEL
+    elseif length(option.values) == 1
+        word = option.values[1]
+        level = WRONG_LEVEL
+        if word == "0" || word == "1" || word == "2"
             level = get_byte(word, 1) - 48
-            index = index + 2
-        else
-            push!(others, parameters[index])
-            index = index + 1
         end
     end
-    return SafetyOption(level, others)
+    return SafetyOption(level, option.parameters)
 end
 
 # The texts of a list that are not equal to `removed`.

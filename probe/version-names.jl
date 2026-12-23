@@ -209,7 +209,7 @@ end
 make_named_store(folder) = NamedStore(folder, Dict(0 => Dict()), Dict(0 => [zeros(UInt64, count) for (_, _, count, _) in FORMS]), Dict())
 
 "The changes of some programs: the program, the long number of the thing, the part, and the value as a text, or `nothing`."
-read_changes(folder, first) = read_parts_query(folder, """
+read_changes(folder, first) = run_store_query(folder, """
     SELECT program, (SELECT text FROM texts WHERE number = thing), part,
            CASE WHEN version = 0 THEN NULL WHEN part = 4 THEN CAST(version AS TEXT) ELSE (SELECT text FROM texts WHERE number = version) END
     FROM changes WHERE program >= ?""", first)
@@ -218,8 +218,8 @@ read_changes(folder, first) = read_parts_query(folder, """
 function name_new_programs!(store, work)
     first = maximum(keys(store.states)) + 1
     changes = read_changes(store.folder, first)
-    origins = read_parts_query(store.folder, "SELECT program, origin FROM origins WHERE program >= ?", first)
-    for (number, parent) in read_parts_query(store.folder, "SELECT number, parent FROM programs WHERE number >= ? ORDER BY number", first)
+    origins = run_store_query(store.folder, "SELECT program, origin FROM origins WHERE program >= ?", first)
+    for (number, parent) in run_store_query(store.folder, "SELECT number, parent FROM programs WHERE number >= ? ORDER BY number", first)
         state, sums = copy(store.states[parent]), map(copy, store.sums[parent])
         for (_, thing, part, value) in Iterators.filter(row -> row[1] == number, changes)
             for (is_added, text) in ((false, get(state, (thing, part), nothing)), (true, value))
@@ -310,7 +310,7 @@ function compare_stores(command_count, start_seed)
                     code == 0 || error(answer)
                     changes = Dict{Int,Vector{Any}}()
                     foreach(row -> push!(get!(() -> [], changes, row[1]), row), read_changes(second_folder, 1))
-                    parents = Dict(Tuple(row) for row in read_parts_query(second_folder, "SELECT number, parent FROM programs"))
+                    parents = Dict(Tuple(row) for row in run_store_query(second_folder, "SELECT number, parent FROM programs"))
                     for number in keys(parents)
                         state, sums = compute_sums(stores[2], work, number, parents, changes)
                         state == stores[2].states[number] || error("the program $number has another state after `collect`")
@@ -335,11 +335,11 @@ function compare_names!(counts, stores, move_number)
         second_store.names[move_number(number)] == names || error("the program $number has another name in the second store")
         counts[:programs] += 1
     end
-    origins = read_parts_query(first_store.folder, "SELECT program, COUNT(*) FROM origins GROUP BY program")
+    origins = run_store_query(first_store.folder, "SELECT program, COUNT(*) FROM origins GROUP BY program")
     counts[:merges] = count(>(1), last.(origins))
-    counts[:changed_parts] = only(only(read_parts_query(first_store.folder, "SELECT COUNT(*) FROM changes")))
+    counts[:changed_parts] = only(only(run_store_query(first_store.folder, "SELECT COUNT(*) FROM changes")))
     # Two programs of a store have one name only when they have the same state and the same origins.
-    get_origin_names(number) = sort!([first_store.names[origin][1] for (origin,) in read_parts_query(first_store.folder, "SELECT origin FROM origins WHERE program = ?", number)])
+    get_origin_names(number) = sort!([first_store.names[origin][1] for (origin,) in run_store_query(first_store.folder, "SELECT origin FROM origins WHERE program = ?", number)])
     for (form, found) in enumerate(contents), number in keys(first_store.names)
         content = (first_store.states[number], get_origin_names(number))
         get!(found, first_store.names[number][form], content) == content || error("two programs have one name")
@@ -355,7 +355,7 @@ function count_parts(function_count)
             text = join("function work_$index(x::Int)\n    return x + $index$(join((" + work_$next(x)" for next in (2index, 2index + 1) if next <= function_count)))\nend\n" for index in 1:function_count)
             code, answer = send_request(folder, ["set", "main", "--from", "1"], text)
             code == 0 || error(first(answer, 1000))
-            for (part, count, size) in read_parts_query(folder, """
+            for (part, count, size) in run_store_query(folder, """
                 SELECT part, COUNT(*), SUM(CASE WHEN part = 4 THEN LENGTH(version) ELSE (SELECT LENGTH(text) FROM texts WHERE number = version) END)
                 FROM changes WHERE version != 0 GROUP BY part""")
                 println("the part $part: $count things, $(round(size / count; digits = 1)) bytes on average")

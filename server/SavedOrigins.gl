@@ -57,6 +57,11 @@ function get_origins_text(store::Store, number::Int)
     return print_origin_lines(find_origin_lines(store, number))
 end
 
+# The text of the file `origins` from the lines of a program with the long numbers. `numbers` is the text of its file `numbers`.
+function make_origins_file(origins::String, numbers::String)
+    return print_origin_lines(rename_definitions(read_origin_lines(origins), numbers, true))
+end
+
 # Whether any program of the store has an entry for only one definition. Without one, no program has lines, so a `save` does not read all programs behind its own.
 function has_definition_entries(store::Store)
     statement = prepare_query!(store, QUERY_HAS_ENTRIES, "SELECT EXISTS (SELECT 1 FROM origins WHERE definition != 0) OR EXISTS (SELECT 1 FROM waiting_origins)")
@@ -158,7 +163,7 @@ function find_origin_lines(store::Store, number::Int)
     is_general = make_zeros(count)           # 1 for a program that this one was made from for all definitions, and for this one
     is_general[find_value(graph.places, number)] = 1
     for index in 1:count
-        place = graph.order[count + 1 - index]
+        place = count + 1 - index
         for entry in graph.starts[place]:(graph.starts[place + 1] - 1)
             if is_general[place] == 1 && graph.graphs[entry] == 0
                 is_general[graph.origins[entry]] = 1
@@ -196,7 +201,7 @@ function add_origin_lines!(lines::Vector{OriginLine}, store::Store, graph::Origi
     olds = make_zeros(count)                 # the graphs in which a program of the lines was made from it
     makers[start] = ALL_BITS
     for index in 1:count
-        place = graph.order[count + 1 - index]
+        place = count + 1 - index
         nearest = makers[place] & xor(olds[place], ALL_BITS)
         if nearest != 0 && is_general[place] == 0
             hash = find_saved_hash(store, graph.numbers[place])
@@ -268,7 +273,8 @@ function find_first_saved_program(store::Store, hash::String)
     return take_number!(statement)
 end
 
-# Say that git has a program: the hash of its files, and the text of its lines. A program that `collect` deleted gets no row.
+# Say that git has a program: the hash of its files, and the text of its lines. A program that `collect` deleted gets no row. A program with lines also gets a row in
+# `kept`, as each table that somebody made and that names a program needs it. The program of an entry that waits has lines, so this row is for both tables.
 function add_save!(store::Store, hash::String, number::Int, origins::String)
     statement = prepare_query!(store, QUERY_ADD_SAVE, "INSERT OR IGNORE INTO saves SELECT ?, number FROM programs WHERE number = ?")
     bind_text!(statement, 1, hash)
@@ -281,6 +287,9 @@ function add_save!(store::Store, hash::String, number::Int, origins::String)
         statement = prepare_query!(store, QUERY_ADD_SAVED_ORIGINS, "INSERT OR IGNORE INTO saved_origins VALUES (?, ?)")
         bind_number!(statement, 1, number)
         bind_text!(statement, 2, origins)
+        run_statement!(statement)
+        statement = prepare_query!(store, QUERY_KEEP_SAVED_ORIGINS, "INSERT OR IGNORE INTO kept VALUES (?, 'origins')")
+        bind_number!(statement, 1, number)
         run_statement!(statement)
     end
     give_waited_program!(store, hash, number)

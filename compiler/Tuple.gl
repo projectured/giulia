@@ -7,8 +7,10 @@
 
 const TUPLE_TYPE_START = "Tuple{"
 
+# Whether a type is that of a tuple whose count of parts the compiler knows. The parts can have names.
 function is_tuple_type(names::TextTable, type::Int)
-    return starts_with(get_text(names, type), TUPLE_TYPE_START)
+    text = get_text(names, type)
+    return starts_with(text, TUPLE_TYPE_START) || starts_with(text, NAMED_TUPLE_TYPE_START)
 end
 
 function make_tuple_type(names::TextTable, types::Vector{Int})
@@ -21,6 +23,9 @@ end
 
 # The types of the parts of a tuple type.
 function get_part_types(names::TextTable, type::Int)
+    if is_named_tuple_type(names, type)
+        return get_type_arguments(names, get_parts_tuple(names, type))
+    end
     return get_type_arguments(names, type)
 end
 
@@ -29,15 +34,27 @@ end
 # The layout of a tuple type, which has no definition in a program. The obstacle is the first part whose type has an error.
 function ask_tuple_layout(program::Program, type::Int)::Layout
     layout = make_layout(false)
+    layout.field_names = list_layout_names(program.names, type)
     types = String[]
     parts = get_part_types(program.names, type)
     for index in 1:length(parts)
-        push!(layout.field_names, get_number!(program.names, make_number_text(index)))
         push!(layout.field_types, parts[index])
         push!(types, add_part_type!(program, layout, parts[index]))
     end
     layout.fields_type = combine_texts(["{ ", join_texts(types, ", "), " }"])
     return layout
+end
+
+# The names of the fields of a tuple type: the names of its parts, or their numbers.
+function list_layout_names(names::TextTable, type::Int)
+    if is_named_tuple_type(names, type)
+        return get_part_names(names, type)
+    end
+    found = Int[]
+    for index in 1:length(get_part_types(names, type))
+        push!(found, get_number!(names, make_number_text(index)))
+    end
+    return found
 end
 
 # The type of LLVM of a part of a layout. A struct that can change is an address, so this needs only its kind and not its layout: such a struct can have
@@ -67,8 +84,12 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------- the rules of the types
 
-# Whether each value of a tuple type is also one of another tuple type: both have the same number of parts, and each part is below the part at its place.
+# Whether each value of a tuple type is also one of another tuple type: both have the same number of parts, and each part is below the part at its place. Tuples with
+# names have rules of their own, and none of them is one without names.
 function is_tuple_subtype(program::Program, type::Int, other::Int)::Bool
+    if is_named_tuple_type(program.names, type) || is_named_tuple_type(program.names, other)
+        return is_named_tuple_subtype(program, type, other)
+    end
     parts = get_part_types(program.names, type)
     other_parts = get_part_types(program.names, other)
     if length(parts) != length(other_parts)
@@ -84,6 +105,9 @@ end
 
 # Whether a value can have both of two tuple types.
 function can_tuples_meet(program::Program, type::Int, other::Int)::Bool
+    if is_named_tuple_type(program.names, type) || is_named_tuple_type(program.names, other)
+        return can_named_tuples_meet(program, type, other)
+    end
     parts = get_part_types(program.names, type)
     other_parts = get_part_types(program.names, other)
     if length(parts) != length(other_parts)
@@ -99,6 +123,9 @@ end
 
 # The tuple type of the values that have both of two tuple types which can meet.
 function narrow_tuple_type(program::Program, type::Int, test::Int)::Int
+    if is_named_tuple_type(program.names, type)
+        return narrow_named_tuple_type(program, type, test)
+    end
     parts = get_part_types(program.names, type)
     tests = get_part_types(program.names, test)
     narrowed = Int[]
@@ -110,6 +137,11 @@ end
 
 # The type of a variable that gets values of two tuple types, or 0 when it can have no type: the counts differ, or two parts at one place do not join.
 function join_tuple_types(program::Program, type::Int, other::Int)::Int
+    if is_named_tuple_type(program.names, type) && is_named_tuple_type(program.names, other)
+        return join_named_tuple_types(program, type, other)
+    elseif is_named_tuple_type(program.names, type) || is_named_tuple_type(program.names, other)
+        return 0
+    end
     parts = get_part_types(program.names, type)
     other_parts = get_part_types(program.names, other)
     if length(parts) != length(other_parts)
@@ -130,6 +162,8 @@ end
 function is_exact_type(program::Program, type::Int)::Bool
     if !is_tuple_type(program.names, type)
         return !is_open_type(program, type)
+    elseif is_named_tuple_type(program.names, type)
+        return !has_parts_limit(program.names, type)
     end
     for part in get_part_types(program.names, type)
         if !is_exact_type(program, part)
@@ -141,6 +175,9 @@ end
 
 # The name of a tuple type as Julia writes it: more than three equal types at the end are one type and their count.
 function get_julia_tuple_name(program::Program, type::Int)::String
+    if is_named_tuple_type(program.names, type)
+        return get_julia_named_tuple_name(program, type)
+    end
     parts = get_part_types(program.names, type)
     count = length(parts)
     if count == 0

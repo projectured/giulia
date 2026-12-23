@@ -363,7 +363,7 @@ between two calls of `advance`.
   the programs.
 - **Cost:** the program stops when the server stops, because nobody then protects its code.
 - **No requests:** a program that runs follows its branch alone, so `giulia run` gets no command that runs code in it. The instances of
-  [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) are for that: processes that wait for the requests of an agent.
+  [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md) are for that: processes that wait for the requests of an agent.
 - **Shown by:** [ProgramRunTest.jl](../../test/ProgramRunTest.jl).
 
 ## 24. A program refuses an edit that changes a struct in its state
@@ -529,7 +529,7 @@ empty array, a broken condition, too much memory, and a missing C function end t
 
 ## 37. The code of a request runs in the instance, and a copy is the backup
 
-**Built in the server in the language**, by steps 4 and 5 of [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md)
+**Built in the server in the language**, by steps 4 and 5 of [the-tools-of-an-agent-are-functions.md](../../plan/done/the-tools-of-an-agent-are-functions.md)
 ([instance.md](../package/runtime/instance.md)). **The rule:
 the owner. The way: a proposal, after an idea of the owner.** An instance is a process in which an agent runs code, as in a
 REPL. A request takes effect completely, or not at all. The process makes a copy of itself before each request. The copy
@@ -578,7 +578,7 @@ changed function. The process then compares the result of the call and the place
 ## 39. A comment stands beside the tree
 
 **Built in [Note.gl](../../compiler/Note.gl). A proposal.** A tree holds only what the compiler needs. A list beside it holds the
-comments and the spelling of some numbers, such as `1_000`. Each entry has the number of a node.
+comments and the spelling of some numbers and texts, such as `1_000`, `"\x41"` and `"""…"""`. Each entry has the number of a node.
 
 - **Why:** the tree, the numbers of its nodes and the keys of the machine code are the same with and without comments. So a new comment
   compiles nothing, and no part of the compiler has to go over a comment.
@@ -588,8 +588,10 @@ comments and the spelling of some numbers, such as `1_000`. Each entry has the n
   with such a number.
 - **Rejected:** a place for a comment before an `else`. Of the 26,253 comments in lines of their own in the Julia sources of the projectured editor,
   3 stand there. They become the last lines of the block before it.
+- **A text in `"""…"""` is in the list without the spaces that its lines share.** The printer gives the lines the spaces of the new place. So the tree holds only the bytes of the
+  text, and `"a\nb"` and its long form have one key. A text in a place that must stay in one line, such as the head of an `if`, loses the long form.
 - **Limit:** empty lines in a function are lost. In the same sources, 569 of 8,160 functions have one.
-- **Shown by:** [PrinterTest.jl](../../test/PrinterTest.jl).
+- **Shown by:** [PrinterTest.jl](../../test/PrinterTest.jl), and [SmallFormTest.jl](../../test/SmallFormTest.jl) with 1,500 random texts.
 
 ## 40. The tree alone decides how the code looks
 
@@ -826,14 +828,18 @@ the key. `==` ignores the order.
 
 ## 53. An open use of a field keeps its name
 
-**Planned** in [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md). **The owner.** `item.size` is an open use when the compiler does not know the
+**Built in [OpenField.gl](../../compiler/OpenField.gl) and [Machine.c](../../runtime/Machine.c)** by step 2 of
+[a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md); the answer to a new name is step 5. **The owner.** `item.size` is an open use when the compiler does not know the
 struct of `item`. It finds its field when it runs, and puts the result into the table of selections of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). The answer to a new name of a field lists each open use that can
 mean it.
 
 - **Why:** one number can not mean the fields of two structs. In projectured, 44 % of the uses are open.
-- **What keeps a test right:** the table is a part of its record. After the new name, the tests that used this field by its name run again.
+- **What keeps a test right:** the table is a part of its record. The record has the name `found size(Item)`, and its key is what the compiler finds for `size` in `Item`: the type, the
+  number and the place of the field. So a test runs again after a new name of the field, and also after a new order of two fields of one type, which changes no code. A new struct with a
+  field `size` repeats no test.
 - **Rejected:** each use must know its struct, which needs a change in about 15,000 places. **Rejected:** all fields with one name are one thing. A new name then changes structs that
   nobody meant.
+- **How the run gets the names:** [decision 158](#158-a-run-gets-the-names-of-the-fields-beside-its-table).
 - **Shown by:** [count-open-fields.jl](../../probe/count-open-fields.jl), and [field-read-costs.c](../../probe/field-read-costs.c) for the speed: such a read needs 2 to 10 ns, less than in Julia.
 
 ## 54. A field as a value is its name
@@ -1111,7 +1117,7 @@ the file `hash` has the hash of all others.
 language. The server only writes their answers as JSON.
 
 - **Why:** of 10,492 steps in which agents read something, 31 % asked where a thing is used or defined. The compiler knows each use of each thing. So `uses` finds no comment, no other thing
-  with the same name, and no part of a longer word, which a search in files gives too. [The plan](../../plan/pending/the-tools-of-an-agent-are-functions.md) has the counts.
+  with the same name, and no part of a longer word, which a search in files gives too. [The plan](../../plan/done/the-tools-of-an-agent-are-functions.md) has the counts.
 - **Why in the compiler:** the code of an agent will call the same functions. With the server in Giulia, only the lines that write JSON change.
 - **The whole lines of a use,** and not only its place: an agent sees the arguments of a call, and needs no other request for them.
 - **The limit of 10,000 characters** is for the memory of the agent. The answer says how many entries it left out, so an agent never takes a part for the whole.
@@ -1143,7 +1149,8 @@ makes the program equal to such a text, so a definition that is not in it is del
 reaches, and put their results into the answer.
 
 - **Why:** an agent wants the results after each edit. One request in place of two saves the agent a step of thought, which needs more time than the tests.
-- **Why these four:** they can change the result of a test. `rename` and `move` can not, so they stay as fast as they are.
+- **Why these four:** they can change the code of a test. `rename` and `move` can not, so they stay as fast as they are. A new name of a field can change what an open use finds
+  ([decision 53](#53-an-open-use-of-a-field-keeps-its-name)), and `giulia test` then runs the tests with this use again.
 - **Why the program is stored first:** nothing is lost when a test has no end or the agent ends the command. The exit code is 0 as soon as the edit is stored, because the edit is what the request wanted.
 - **Rejected:** a program that is stored only when its tests pass. An agent then can not store half of a change, and another agent can not see it.
 - **Cost:** an agent that makes many edits before it wants a result waits for the tests of each one. One text with all of them has no such cost.
@@ -1299,7 +1306,7 @@ its part.
 
 ## 86. A request of an instance is a function
 
-**Built in the server in the language**, by steps 4 and 5 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md)
+**Built in the server in the language**, by steps 4 and 5 of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md)
 ([Request.gl](../../compiler/Request.gl), [instance.md](../package/runtime/instance.md)). **That an instance is like a REPL: the owner. The form: a
 proposal.** The arguments of the function are the variables of the instance. Its result is the value of the last expression, with each new variable.
 
@@ -1310,7 +1317,7 @@ proposal.** The arguments of the function are the variables of the instance. Its
 
 ## 87. The tools are a program of their own
 
-**Built** in step 6 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **Few commands and the same functions in
+**Built** in step 6 of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md). **Few commands and the same functions in
 code, and the merge into the program of an instance: the owner. The form: a proposal.** The functions of the tools are a program of Giulia in the
 folder `tools/`, which a store keeps as the branch `tools`. An instance runs a stored merge of the program of its branch with this program. Each tool
 sends the words of its command to the server, which answers it with the code of the command.
@@ -1325,7 +1332,7 @@ sends the words of its command to the server, which answers it with the code of 
 
 ## 88. An edit by code waits for the end of the code
 
-**Built** in step 6 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **That a request takes effect completely, or
+**Built** in step 6 of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md). **That a request takes effect completely, or
 not at all, and that an edit by code is merged as `set` merges it: the owner. The form: a proposal.** The copy of the holder holds the program that
 the code of a request changes in memory. When the code ends well, it stores one program and moves the branch, and then tells the instance to keep its
 new variables.
@@ -1890,6 +1897,21 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
 - **Shown by:** the test "a new method runs again only the tests whose selection it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of
   [NewServerTest.jl](../../test/NewServerTest.jl). Of two tests that call `area` through one function, only the one with a `Box` runs again after
   `area(box::Box)`, and a new server finds both results in the store.
+
+**A type whose abstract types the run read is such a name too,** as `type Box`. **A proposal** of 2026-12-23.
+
+- **What reads them:** `value isa Shape` for a value of an open type, and the check that a declaration such as `declares(throws, Shape)` names the type of an exception.
+  Both find the abstract types above the type of the value in its description, and write the mark of the slot of the type. The servers put a marked type beside the
+  names `selected f(M)`, because it is no function that ran: `used` in an answer does not have it.
+- **The key of such a name** is the code of the slot `type Box`, which is the description.
+- **Why:** the code of no function has the abstract types above `Box`. The code of `value isa Shape` is the same after `struct Box <: Shape` became `struct Box`, and so is
+  the code that makes the `Box`. Without the name, a kept result of the old program stayed valid.
+- **What needs no mark:** a call that selects its method has the key of its row. `===` and `objectid` read only parts of the description that also change the code
+  that makes the value.
+- **Rejected:** a row in the table of selections for each `isa`. An `isa` then costs a search in this table, in place of the write of one byte.
+- **Cost:** a test also runs again when another part of the description changes, such as a new field of `Box`. The test made a value of this type, so mostly its code changed too.
+- **Shown by:** the test "a new supertype runs again only the tests that read the supertypes of the struct" of [ServerTest.jl](../../test/ServerTest.jl) and of
+  [NewServerTest.jl](../../test/NewServerTest.jl), and the comparison `proof`, whose random edits change the abstract type above a struct.
 
 ## 108. `===` with two values of open types compares them by the descriptions of their types
 
@@ -2638,7 +2660,7 @@ end
 
 ## 124. The answer of a request shows at most 10,000 bytes of the print of its value
 
-**Built** in step 7 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) ([Print.c](../../runtime/Print.c),
+**Built** in step 7 of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md) ([Print.c](../../runtime/Print.c),
 [instance.md](../package/runtime/instance.md)). **The owner, on proposals of the assistant**, on 2026-12-20: the bound, and then the cut in the
 server, so that the names of decision 114 stay as they are. The print of a value stays the print of `repr` in Julia. The answer of `evaluate` shows the whole print when it has at most 10,000 bytes. A longer print shows its first 5,000 bytes, ` ⋯ n bytes ⋯ `
 and its last 4,950 bytes, with whole UTF-8 characters.
@@ -3182,6 +3204,9 @@ plan with it. The other points are proposals of the assistant in the work on the
   structs and abstract types of the program. The compiler asks no question for such a call, so no answer, no code and no record of a test gets a new part.
 - **A call with a value of a struct** selects from the own methods. When none fits, it takes the method of the language: `a === b` for `==`, and the fallbacks of Julia for the other
   comparisons. Such a method has a tree and a made slot, such as `language !=(Color, Color)`. So the first own `==` compiles the callers of `!=` again, as each new method that wins does.
+- **A struct below an abstract type of the language,** such as `Money <: Number`, gets the method of the language only where the one of Julia does the same. Julia has methods for two values below `Number`, `Real`,
+  `AbstractString` and `AbstractChar`, and most of them stop for a struct. The checker refuses such a comparison, and an own method where Julia finds no winner. **Rejected:** the fault of Julia when the program runs. The
+  types are known before, so an agent gets the error at the edit.
 - **The function belongs to the language, and its methods to the program.** The thing of `length` has its name as its number, and it is in no store. A method names it as its owner. So
   `rename` and `move` of `length` have nothing to change, and two branches that add methods of it have no conflict.
 - **A name such as `length` in a command** means the own methods of the program, because the function has no definition that a command could show.
@@ -3298,6 +3323,25 @@ of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [
 - **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, [LandTest.jl](../../test/LandTest.jl) for the queue and the check of each day, and sections 14 to 16 of
   the first plan and 11 to 13 of the second one for the measures.
 
+## 148. The form of the data that somebody made only grows
+
+**Built in [server/Store.gl](../../server/Store.gl) and [server/ComputedTables.gl](../../server/ComputedTables.gl). The two rules and the eight tables: the owner,
+2026-12-22.** A store holds what somebody made, and what the system computed from it. A new version of Giulia changes its tables often, and before this each change
+needed a new folder.
+
+- **What somebody made only grows.** A new version can add a table or a part of a thing, and it never changes or removes one. So each version reads the data of
+  each older one without a conversion.
+- **What the system computed has a number.** A server that finds another number throws these tables away and makes them again
+  ([store.md](../package/server/store.md#the-two-kinds-of-tables)). The number is a hash, and no person counts it up, because two branches of Giulia could take the same next number.
+- **Why:** the four changes of the tables before this decision changed only computed tables. So the data of people never needed a conversion.
+- **An addition is never a column.** An older server that writes a row does not know the column, and the newer one can not tell a default value from a real one.
+- **Rejected:** a step in the source for each change of the tables. Each step needs a test with an old store, and it gives no way back to an older version.
+- **Cost:** all machine code and all results of tests go with the computed tables, so the first run after a new version compiles the whole program again.
+- **Shown by:** [StoreFormTest.jl](../../test/StoreFormTest.jl) and the kind `forms` of [run-comparisons.jl](../../test/run-comparisons.jl): random commands before and after a
+  server finds spoiled computed tables, against the server in Julia and against a slow reading of all programs.
+- **Planned:** a server skips and keeps what it does not know, and a store takes a new server only by a word
+  ([the plan](../../plan/pending/a-store-takes-a-new-version-of-giulia.md)).
+
 ## 150. A type parameter is a part of its definition, and a type with braces is one name
 
 **Built** in part 1 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#19-the-design-of-step-4)
@@ -3394,6 +3438,25 @@ end
   [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia, and the tests of the same rule in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl). In [LanguageTest.jl](../../test/LanguageTest.jl) and in the comparisons `language` and
   `conditions`, each exception that ends a run must be in the list of the method.
 
+## 153. An element without a value is the address 0, and each read of an address checks it
+
+**Built in [Layout.gl](../../compiler/Layout.gl), [LlvmText.gl](../../compiler/LlvmText.gl) and [Machine.c](../../runtime/Machine.c)** by part 4.1 of
+[the language gets the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md#how-part-41-is-built). **The rule that a number is 0 and that another element throws
+an `UndefRefError`: approved by the owner with the design, 2026-12-22. The form in memory and the place of the check: proposals of the assistant.** `Vector{T}(undef, count)` gives an array with elements that
+have no value.
+
+- **Why the address 0:** the memory of a new array is 0 already, no value has this address, and a search for free memory skips it. So the array needs no list beside it.
+- **Why a check at the read:** the type of an array does not say whether an element has no value, so each read of an address from an array has the check, also in a program without `undef`. An
+  element that is a number has none.
+- **Cost:** 2.1 % more bytes of machine code for the sources of the compiler (1,204,049 to 1,228,881 bytes), and 1.8 % more instructions when the compiler
+  compiles a fixed source. The program `Bodies`, whose rounds read 10,000 structs from an array, needs 6.6 % more instructions. A time showed no difference outside its noise of about 3 %.
+- **What it changes in the facts:** a method that reads an address from an array can throw an `UndefRefError`, so the fact "throws nothing" is unknown for it, as it is for the index.
+- **Rejected:** a type of its own for an array that can have such elements. Julia has one type, so a call with the array selects the same method.
+- **Rejected:** a value of each type for the elements, such as an empty text. Julia throws, and a wrong value hides the fault.
+- **Rejected:** no check while no code of the program makes an array with `undef`. The first line with `undef` would then make each function that reads such an element compile again.
+- **Rejected:** the check at the end of the function that made the array. The array can leave the function before, and Julia permits it.
+- **Shown by:** [SmallFormTest.jl](../../test/SmallFormTest.jl), also with a search for free memory at each new value, [InstanceTest.jl](../../test/InstanceTest.jl) for the print, and the comparison `language`.
+
 ## 154. A method keeps a set of restrictions, and each caller can rely on it
 
 **Built in [Restriction.gl](../../compiler/Restriction.gl), [Cause.gl](../../compiler/Cause.gl) and [Summary.gl](../../compiler/Summary.gl)** by step 1 of
@@ -3425,8 +3488,8 @@ end
 - **`exact_types` is a fact for restrictions only.** No step of the method, and none of what it calls, has a cost that depends on a type that only the run knows: a call that
   selects its method ([decision 106](#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)), a call of a value whose code the run finds
   ([decision 142](#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)), a value that gets a box
-  ([decision 100](#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)), a `===` of two values of open types, an `objectid` of a value whose type is open, and a
-  `hasmethod` that asks the run. The compiler sees each such step, so no `declares` has this word. An exception is in a box each time, so a throw is no such step. The same is true for
+  ([decision 100](#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)), a `===` of two values of open types, an `objectid` of a value whose type is open, a
+  `hasmethod` that asks the run, and a field that the run finds by its name ([decision 158](#158-a-run-gets-the-names-of-the-fields-beside-its-table)). The compiler sees each such step, so no `declares` has this word. An exception is in a box each time, so a throw is no such step. The same is true for
   a value that a `with` gives a scoped value of an exact type ([decision 159](#159-a-scoped-value-has-its-first-value-in-a-method-and-the-run-takes-back-what-a-with-set)). A value without
   data, such as one of a struct without fields, needs no box.
 - **A tuple is its parts, so it breaks `exact_types` only where the run must find a part** ([decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)):
@@ -3456,6 +3519,86 @@ out of an array, so each other element had to move, and a queue with 10,000 elem
   again: the two runs can drop at different calls, and they must ask for the same memory.
 - **Shown by:** [QueueTest.jl](../../test/QueueTest.jl) and the comparison `queues`, with 21 types of elements of 0 to 40 bytes, against stock Julia, also with a search at each value and at each check that moves each page
   it can; and "an array that dropped its first elements" in [ExplanationTest.jl](../../test/ExplanationTest.jl). [drop-first-items-times.jl](../../probe/drop-first-items-times.jl) measures the time.
+
+## 156. A git branch follows a branch of the store
+
+**Built in [server/GitBranch.gl](../../server/GitBranch.gl). That the common program is a branch, and that git follows it: the owner, with the approval of
+[the plan](../../plan/pending/a-team-has-a-common-program.md), 2026-12-22. All that follows here: choices of the assistant.** A branch can have the setting `git`. Then each move
+of the branch gives one commit, with the files of `giulia save` and the text of `--message` ([git.md](../package/server/git.md#a-git-branch-that-follows)).
+
+- **Why:** a person reads the newest program and its history on a web page of git, and no agent must think of a `save` and a commit.
+- **A list in the store has each commit until git has it.** The entry comes in the transaction that moves the branch, so a crash loses none. The entry has the text, the time and the
+  author, so a later try finds the commit that an earlier try made, and makes none two times.
+- **A fault of git refuses no move.** The commits wait, and the answer and `giulia branches` say why. **Rejected:** a move that is refused when git fails. Then a full disk or a lock file of another
+  git stops all agents.
+- **One request at a time moves such a branch,** from the read of the newest program to the commit. So the list and git have the order of the moves. A branch without the setting takes no
+  lock.
+- **`git fast-import` writes the commits,** and no folder has the files. A commit after an edit of one definition writes three files or less, for each size of the program.
+- **Each commit of another writer that changed a file of the program must come into the store first,** also when its text did not change the program. The store can not know what the
+  files mean before a `load`. **Rejected:** a commit that goes on without them, because it takes the work of a person back, and nobody sees it.
+- **The change of another writer comes back into git as a merge commit.** The commits that waited keep the parent that they had. **Rejected:** these commits on top of the other one. Each of them
+  has the files of a program without the change, so each of them would take it back until the merge.
+- **Git ends its work when the server ends.** Each other process of a request ends with the server, but a kill of git leaves a lock file, and a person must delete it.
+- **Cost:** the store keeps each program that git has. In a program of 10,000 functions, a commit adds about 60 ms to an edit of one function, and about 0.4 s to a merge into a branch that did not
+  move, because the program of the other branch is then not in memory. These two numbers are from a machine with other work.
+- **Shown by:** [GitBranchTest.jl](../../test/GitBranchTest.jl), and the kind `git-moves` of [run-comparisons.jl](../../test/run-comparisons.jl).
+
+## 157. The run process joins the values of a text, and only plain values have a text
+
+**Built in [Parser.gl](../../compiler/Parser.gl), [Printer.gl](../../compiler/Printer.gl), [Checker.gl](../../compiler/Checker.gl),
+[LlvmOperation.gl](../../compiler/LlvmOperation.gl) and [Machine.c](../../runtime/Machine.c)** by step 2 of
+[a program prints values and reads numbers](../../plan/pending/a-program-prints-values-and-reads-numbers.md). **The owner,** on 2026-12-22: `"$name"` and `string` are in the
+language, and the owner approved the rules P1 and P2 of the plan with it. The other points are proposals of the assistant in the work on the step.
+
+```julia
+function describe_step(count::Int, from::Symbol, to::Symbol)
+    return "Move disk $count from $from to $to"        # the text of `string("Move disk ", count, " from ", from, " to ", to)`
+end
+```
+
+- **`string` is a function of the language, with its code in C.** A function in Giulia needs `f(items...)` and type parameters, which do not exist yet.
+- **A value is a number, a `Bool`, a `Char`, a `String`, a `Symbol` or `nothing`, with an exact type.** The text of a struct, an array or a type holds names of the program. So a
+  rename would change the result of a test, and the store keeps this result for the same content of the code. Another value is an error of the edit.
+- **The tree keeps `"$a: $b"` as an own node, and not as a call of `string`.** So the printer gives back the form that the agent wrote. The children of the node are
+  a text, a value, a text, and so on, with an empty text where two values meet. The checker and the writer of the code have one function for the node and the call.
+- **A name in a text is a use as each other one.** So `rename`, `uses`, a merge and the code of a request need no rule for it. The text of a request gets `$(var"…")` in the
+  place of `$name`, because a number of a thing is no name that can follow a `$`.
+- **One printed form:** `$name` when the next byte can not belong to the name, and `$(name)` else. The lexer of Julia takes each letter of Unicode after a `$name`, and also
+  `!`. So Giulia refuses `"$aé"` with a message, and does not read it as `a` and `é`.
+- **The code gives the parts to the run process in a row on the stack.** The search for free memory reads the stack, so it keeps the texts of the parts and does not move them
+  during the allocation. **Rejected:** a text for each value and then a join, which makes one more value in the memory for each number.
+- **Cost:** a new kind of node, one name of the language, and one entry of the machine. A program with an own function `string` gets an error with this version of Giulia, and
+  a `rename` of the function repairs it.
+- **Shown by:** "the text of 10,000 random values of each type is that of stock Julia" and the functions `run_text_of_values` to `run_same_texts` in
+  [LanguageTest.jl](../../test/LanguageTest.jl), the forms in [ReaderTest.jl](../../test/ReaderTest.jl) and [PrinterTest.jl](../../test/PrinterTest.jl), "the names in a text" in
+  [BinderTest.jl](../../test/BinderTest.jl), and the random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl).
+
+## 158. A run gets the names of the fields beside its table
+
+**Built in [OpenField.gl](../../compiler/OpenField.gl), [Code.gl](../../server/Code.gl) and [Machine.c](../../runtime/Machine.c)** by step 2 of
+[a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md). **The owner agreed to it on 2026-12-22.** An open use of a field
+([decision 53](#53-an-open-use-of-a-field-keeps-its-name)) compares names when the program runs. The names come with the request of the run, as the names of the types do. No
+block of code and no description of a type holds the name of a field.
+
+- **Why:** a new name of a field then compiles nothing, as for each other new name.
+- **Only a run whose code has an open use gets the names.** Each other run costs nothing more.
+- **Rejected: the names in the description of the type.** A new name then changes the block of the type, and each block of code that has the description.
+- **A request of an instance with an open use gets the names and the descriptions of each struct that a run of the store had,** because a variable can hold a value whose struct the
+  code of the request does not name. **Rejected: the names of each struct with each update.** Most requests have no open use, and would send them for nothing.
+- **A use with the number of a field whose object gets an open type has an error,** and the compiler does not put the name back. **Rejected: the name comes back.** The use can
+  then mean the field of another struct, which nobody wrote. The other way is safe: an open use gets its number when the compiler knows the struct.
+- **`x.size` with `x::Union{Nothing,Label}` holds the number,** when the union has one struct and no other member has fields. A new name of the field then reaches this use too.
+  **Rejected: the use stays open.** The most common test in a program is `=== nothing`, and a use without it means only this one struct.
+- **A struct with two fields of one name ends the run too,** because the name does not say which field the use means. A new name or a merge can make such a struct.
+  **Rejected: the first field.** The result would then depend on the order of the fields, and nobody would see that the name is not clear. The random comparison `proof` found this case.
+- **What the language does not have ends the run without a `catch`:** a field that only Julia has, and a value that Julia converts when only the run knows the type
+  of the field. **Rejected: a `FieldError`.** The program would then go
+  on in another way than in Julia. The variable that a closure uses is such a field, and so is each name in a tuple, because the type of its `FieldError` has no value in the language.
+- **A use such as `item.value` can read a `WeakRef`,** so the fact "the same result each time" of its method is unknown. The method can declare `same_result`, and the run looks at the value.
+- **Shown by:** "a field that a use finds by its name" in [BinderTest.jl](../../test/BinderTest.jl), and in [LanguageTest.jl](../../test/LanguageTest.jl) the functions
+  `run_open_fields`, `run_union_fields`, `run_open_field_writes` and `run_many_open_fields`, each with the result of stock Julia.
+  [OpenFieldTest.jl](../../test/OpenFieldTest.jl) has the fields that hold a tuple, a function or a weak reference, and each use that ends the run. "a test runs again only
+  when a field that it found by its name changes" in [ServerTest.jl](../../test/ServerTest.jl) and in [NewServerTest.jl](../../test/NewServerTest.jl) shows the record.
 
 ## 159. A scoped value has its first value in a method, and the run takes back what a `with` set
 
@@ -3503,14 +3646,15 @@ git. Each line names a definition and the hash of the files of a program that it
 ```
 
 - **Why a hash of the files:** it is the name that a program has in each store, and `hash` has it already. A number of a program means something only in one store.
-- **Only programs that git has:** a line names the nearest programs that a `save` wrote or a `load` read, in the graph of its definition. Another store can never get
+- **Only programs that git has:** a line names the nearest programs that a `save` wrote, a `load` read or a commit of the server has, in the graph of its definition. Another store can never get
   a program that git does not have. When the nearest one is older than the program of the entry, a later merge in another clone starts from there.
 - **A program always has the same files.** The store keeps the lines in the table `saved_origins`, when it writes or reads the program for the first time. **Rejected:** a new
   computation in each `save`. The file then changes when git gets a nearer program, although nobody edited the program.
 - **An entry can wait.** When a store reads a line about a program that it does not have, the entry waits in the table `waiting_origins`. The load or the save
   that brings this program gives the entry its place. **Rejected:** a refusal of the load, because the other branch can come later. The start of a server
   also looks for these programs, because an older version of Giulia brings one without a look at this table.
-- **Both tables are new, and no table got a column.** So a store that does not have them needs only two empty tables. A program without a row in `saved_origins`
+- **Both tables are new, and no table got a column** ([decision 148](#148-the-form-of-the-data-that-somebody-made-only-grows)). So a store that does not have them needs only two
+  empty tables. Each program that they name has a row in `kept` with the reason `origins`, as that decision asks. A program without a row in `saved_origins`
   has no file `origins` in git, which is right for each program that a server without this file saved. Both tables hold texts and no numbers of texts, because a text goes
   away when only a table that `collect` does not know names it.
 - **The order in the store is not the order of the origins,** because a program that comes later can be the origin of an older one. So each loop over the graph takes its order from
@@ -3524,6 +3668,72 @@ git. Each line names a definition and the hash of the files of a program that it
 - **Only the server in the language** has the file. The server in Julia refuses such a commit, as the plan says in its proposal 12.
 - **Shown by:** [SavedOriginsTest.jl](../../test/SavedOriginsTest.jl), and the random comparison `git-merges`, where two servers that exchange four branches
   through git give the same answer to each merge as one server that has all four.
+
+## 164. A tuple with names has the type of Julia
+
+**Built** in part 6.3 of step 2 of the plan [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples). **The owner** approved
+the design of the part on 2026-12-22. The points here are decisions of the assistant, made with the code on 2026-12-23.
+
+```julia
+struct Style
+    size::@NamedTuple{width::Int, height::Int}
+    note::@NamedTuple{value}
+end
+function make_style(width::Int, value)
+    return Style((; width, height = 4), (value = value,))
+end
+```
+
+- **A tuple with names is its parts,** as a tuple without names ([decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)). The names are only in the type
+  `NamedTuple{:width,:height,Tuple{Int,Int}}`, so a read of a part costs what a read of a field of a struct costs.
+- **A type with a part of an open type is the type of the value.** In Julia, `@NamedTuple{a::Int}` is not below `@NamedTuple{a::Any}`, and a field of the second type converts `(a = 1,)` into a value whose
+  `typeof` is the second type. So the compiler knows the type of each value of a written type, and `typeof` of it is a constant.
+- **`(a = item,)` with `item::Any` has a type that only the run knows.** The checker gives it the type `NamedTuple{:a,<:Tuple{Any}}`, which says each type with these names whose parts are below `Tuple{Any}`.
+  No program can write it. Rejected: the written type `@NamedTuple{a}` for it, because then `typeof` would give this type, and Julia gives `@NamedTuple{a::Int64}`.
+- **Two tuples with names whose types do not join** have the type `NamedTuple` in one variable, as two functions have the type `Function`.
+- **In a place of an open type,** the names are one part more: a symbol such as `:width,height` before the parts. The process has each symbol one time, so a comparison of the names is one comparison of two
+  addresses, and the walk over the parts finds them as each other part. Rejected: a number for each list of names, because a program that runs for days meets always new lists, as in decision 151.
+  Rejected: the names beside the program table, because `isa` and `===` then need a second place to look.
+- **`NamedTuple` is a type that the compiler defines,** beside `Function`. Its slot is the number before each open tuple with names, and it is the abstract type above them. So `isa NamedTuple`, a method
+  `f(options::NamedTuple)` and an array `NamedTuple[]` need no rule of their own.
+- **The run finds a part by its name with one function of the machine,** which walks over the names of the tuple. It does so for `options.width` with `options::NamedTuple`, and for `getfield(size, name)` with
+  a name that is a value. So a tuple of a known type becomes an open tuple first. Rejected: a comparison of the name with each name in the code, because it is more code for a rare read.
+- **A name that no part has ends the run without a `catch`.** Julia throws a `FieldError`, whose field `type` is the type of the tuple. Only the run knows this type, and part 6.2 of the plan gives the language
+  such types. Then the read throws a `FieldError` too. Rejected: a `FieldError` with the type `NamedTuple`, because a program can compare this field with the right type, and gets a wrong result.
+- **An [open use of a field](#53-an-open-use-of-a-field-keeps-its-name) reads no part of a tuple with names.** `item.width` with `item::Any` has the type of the fields with this name in the structs of the program,
+  and a part of a tuple can have each type. So the run ends without a `catch`, and its reason names the test `isa NamedTuple`. After the test, `item.width` gives `Any`. Rejected: `Any` for each open use, because a
+  tuple is rare there and a field of a struct is not.
+- **A field that the run finds can hold a tuple with names.** The run process reads it as an open tuple with the written types of the field. It writes one only when the names and all written types are those of
+  the field, because it changes no value.
+- **Shown by:** [NamedTupleTest.jl](../../test/NamedTupleTest.jl), which compares each form and each print with stock Julia.
+
+## 165. The compiler changes a number where Julia does, and a comparison compares exact values
+
+**Built** in step 4 of [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md#5-two-kinds-of-numbers) ([Type.gl](../../compiler/Type.gl),
+[Subtype.gl](../../compiler/Subtype.gl), [Checker.gl](../../compiler/Checker.gl), [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [LlvmText.gl](../../compiler/LlvmText.gl)).
+**The owner**, on 2026-12-22: Giulia converts two kinds of numbers as Julia does, and a number also converts when it goes into a place with a type, such as a field or an element. A `Bool` and a
+`Char` convert too, which the owner approved with the correction C5 of the plan. The other points are proposals of the assistant in the work on the step.
+[language.md](../package/compiler/language.md#two-kinds-of-numbers) has the rules.
+
+- **The tree has no node for a change.** The checker gives each node its type, and the writer of the code and the summary compare the type of a value with the type of its place. `find_placed_type`
+  is the one rule for all places, and `find_common_number_type` and `find_division_type` are the rules for two numbers. So the tree of a content stays equal to its text.
+- **A comparison changes no number.** Two whole numbers become two numbers of 64 bits, or of 65 bits for a `UInt64` and a type with a sign. A whole number of up to 32 bits is exact in a `Float64`. For one of 64 bits, the nearest
+  float decides, and when it is equal to the other float, the code changes it back and compares two whole numbers.
+- **`rem` of two floats** calls the run process, as `^` does, because the instruction `frem` of LLVM is a call of the C library, and the code can hold no address.
+- **A constructor changes a number last.** In Julia, the default constructor is a method for the types of the fields and another one for values of all types, and only the second one changes
+  numbers. So the compiler asks for the change only when no method takes the values. A struct without a method of its own asks nothing: the code of the caller makes the value in place, also when a value
+  has an open type that its field takes.
+- **A call of a constructor that Julia finds ambiguous is an error at the edit.** Julia makes a value of a type below `AbstractChar` from one number or character, and one below `Number` from one character
+  or a value of the type itself. The compiler has no such methods, so it refuses the call where no method of the struct wins against them, and it gives no other result than Julia.
+- **`T[a, b]`** has the same rule for its values as each other place, so `Union{Nothing,Int}[1.0]` holds the `Int` 1. Only there, an address also becomes one of another type.
+- **Rejected:** a conversion as a call of a function `convert`. The editor has ten methods of it, and [the plan](../../plan/pending/an-operation-is-a-call-of-a-function.md#14-not-in-this-plan) leaves
+  them to a later decision. With a call, each write of a field would have a second method that an edit can change.
+- **Rejected:** an error for an `Int` that meets a `UInt64`. It finds a mistake that Julia hides, and it refuses a program that Julia runs. The owner decided for Julia with this cost in view.
+- **Cost:** a wrong type gives a wrong number and no error.
+- **Shown by:** the comparison `numbers` of [run-comparisons.jl](../../test/run-comparisons.jl) with [NumberComparison.jl](../../test/NumberComparison.jl). It has 3,887 cases: each operation with each pair of
+  types, and each place with each pair of types. On 2026-12-23, each case gave the bits, the type and the exception of stock Julia for 10,000 random pairs. Eight faults that were put into the
+  compiler were all found. The random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) mix the types of numbers in operations and places, and the rules that refuse a program are
+  in [CheckerTest.jl](../../test/CheckerTest.jl).
 
 ## Open decisions
 

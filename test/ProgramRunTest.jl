@@ -1,6 +1,6 @@
 using Giulia: compute_layout
 
-load_helpers("AddressState", "Example", "JuliaComparison", "RandomProgram", "ServerUse", "SystemComparison")
+load_helpers("AddressState", "Example", "JuliaComparison", "OpenValueProgram", "RandomProgram", "ServerUse", "SystemComparison")
 
 read_position(line) = parse(Int, match(r"\"position\": (-?\d+)", line)[1])
 
@@ -144,6 +144,13 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
                 @test startswith(readline(process), "{\"program\": 2")
                 @test sort_selection_names(readline(process)) == """{"step": 0, "fault": "stopped", "reason": "$STOPPED_SELECTION"}"""
             end
+        end
+    end
+
+    @testset "a program that runs finds a field by its name of now" begin
+        with_open_server() do server, send
+            send("set", "main"; input = FOUND_FIELD_RUN)
+            with_run(process -> (@test edit_found_field_run(send, process) == FOUND_FIELD_RUN_LINES), server, "main")
         end
     end
 

@@ -16,6 +16,8 @@
 #   printer    60 programs and 1,260 other layouts: the printed text gives the same tree and the same comments again
 #   language   20 programs that use the whole language give the results of stock Julia, and the compiler selects the method that `which`
 #              of stock Julia gives
+#   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
+#              the limits of each type among them
 #   scopes     20 programs with scoped values, exceptions and closures give the results of stock Julia
 #   library    1,250 calls of each function of the folder `library`, and 10 programs as `language` that call them too: Giulia, stock Julia with the
 #              same code, and the functions of stock Julia give the same results
@@ -33,6 +35,8 @@
 #   texts      60 edits: the whole text of a program changes nothing, and a changed text gives the program of this text
 #   servers    300 commands: the server in the language gives the answers of the server in Julia
 #   store      300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one
+#   forms      300 commands as `store`, and the server starts often on computed tables of another version: it makes them again, equal to those before and to a
+#              slow reading of all programs
 #   instances  15 requests to an instance, with edits, crashes and kills: the variables and the branch are both from before or both from after the request, the values are those of the Julia REPL, and an edit by code is `set`
 #   small-merges 60 steps in the server in the language: edits, merges of single functions with each option and full merges give the program and the report that a plain model says, with a slow
 #              search for the start of each merge; small merges and then a full one give the program of one full merge; and a server that collects
@@ -42,6 +46,8 @@
 #   kills      about 90 kills of a process of a holder, each before one of its system calls: the agent gets one answer, the store has the whole edit or
 #              nothing of it, one process at most did the request, and the server goes on
 #   exchange   60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange
+#   git-moves  40 steps in the server in the language: moves of a branch that a git branch follows, commits of other writers, and kills of git, of the clients and of
+#              the server: git has one commit for each move, in their order, with the files of the program and its text
 #   reports    3 faults in the compiler: the report names the changed function, or one that calls it
 #   harmless   a change without an effect in a quarter of the functions of the compiler: the report of a broken test names none of them
 #   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
@@ -67,6 +73,7 @@ const COMPARISONS = Dict(
     "reader" => (; helper = "LanguageComparison", short = 32, night = 1000, compare = random -> compare_random_texts(random, 1000)),
     "printer" => (; helper = "LanguageComparison", short = 40, night = 1400, compare = random -> compare_random_prints(random, 60)),
     "language" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_language_programs(random, 20)),
+    "numbers" => (; helper = "NumberComparison", short = 24, night = 1000, compare = random -> compare_random_numbers(random, 60, 10_000)),
     "scopes" => (; helper = "ScopedComparison", short = 24, night = 900, compare = random -> compare_scoped_programs(random, 20)),
     "library" => (; helper = "LibraryComparison", short = 16, night = 1000, compare = random -> compare_library(random, 1250, 10)),
     "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),
@@ -80,10 +87,12 @@ const COMPARISONS = Dict(
     "servers" => (; helper = "ServerComparison", short = 8, night = 400, compare = random -> compare_servers(random, 300)),
     "instances" => (; helper = "InstanceComparison", short = 8, night = 300, compare = random -> compare_instances(random, 15)),
     "store" => (; helper = "ServerComparison", short = 8, night = 300, compare = random -> compare_servers(random, 300; check_store = true)),
+    "forms" => (; helper = "ServerComparison", short = 8, night = 300, compare = random -> compare_servers(random, 300; check_store = true, spoils_tables = true)),
     "small-merges" => (; helper = "SmallMergeComparison", short = 40, night = 1100, compare = random -> compare_small_merges(random, 60)),
     "git-merges" => (; helper = "GitMergeComparison", short = 24, night = 700, compare = random -> compare_git_merges(random, 60)),
     "kills" => (; helper = "HolderKills", short = 8, night = 300, compare = random -> compare_kills(random, 8)),
     "exchange" => (; helper = "ExchangeComparison", short = 32, night = 1100, compare = random -> compare_exchanges(random, 60)),
+    "git-moves" => (; helper = "GitBranchComparison", short = 16, night = 700, compare = random -> compare_followed_moves(random, 40)),
     "reports" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_random_reports(random, 3)),
     "harmless" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_harmless_change(random)),
     "executables" => (; helper = "ExecutableComparison", short = 8, night = 300, compare = random -> compare_executables(random, 20)),

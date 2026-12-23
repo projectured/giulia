@@ -490,6 +490,22 @@ make_test(name, value) = "function test_$name()\n    return $value\nend"
             # A method that comes over a deletion brings its struct with the fields.
             ask("set", "alice"; input = "struct Row\n    width::Int\nend\nfunction Row(x::Bool)\n    return Row(1)\nend"), ask("branch", "dan", "alice"), ask("delete", "dan", "Row")
             @test !contains(show("dan"), "Row") && is_good(ask("merge", "alice", "dan", "--only", "Row(Bool)", "--replace")) && show("dan") == show("alice")
+            # Eve and Fred have the edits of two branches, of which one deleted the function `low`. So their merge starts from two programs, and the name `low` is
+            # there in one of them. It comes with its method, and has no conflict of its own.
+            foreach(name -> ask("branch", name, "alice"), ("low-1", "low-2", "eve", "fred"))
+            ask("set", "low-1"; input = make_function("low", "x + 1")), ask("delete", "low-2", "total"), ask("delete", "low-2", "low")
+            ask("merge", "low-1", "eve"), ask("merge", "low-2", "eve", "total", "-"; input = make_function("low", "x + 2"))
+            ask("merge", "low-1", "fred"), ask("merge", "low-2", "fred", "low", "total", "-"), ask("set", "eve"; input = make_function("high", "low(x)"))
+            answer = ask("merge", "eve", "fred", "--only", "high", "--with-used")
+            @test is_good(answer) && read_report(answer) == make_report(; only = ["high(Int)" => "from eve"], still_open = 0) && show("fred") == show("eve")
+            # The small merge notes the method `far(Int)` and the function `far`, which was equal in both. So both start from a program that has them, and a merge from
+            # there says that the source deleted the function. The function and its method are two conflicts, and one text or one deletion answers both.
+            ask("set", "main"; input = make_function("far", "x")), foreach(name -> ask("branch", name, "main"), ("far-1", "far-2", "far-3"))
+            ask("set", "far-1"; input = make_function("far", "x + 1")), ask("merge", "far-1", "far-2", "--known"), ask("delete", "far-3", "far")
+            ask("merge", "far-3", "far-2", "far", "-"), ask("merge", "far-1", "far-3", "-"; input = make_function("far", "x + 2"))
+            @test !contains(show("far-2"), "function far(") && find_conflicts(ask("merge", "far-2", "far-3", "--only", "far")) == ["far", "far(Int)"]
+            answer = ask("merge", "far-2", "far-3", "far", "--only", "far", "-")
+            @test is_good(answer) && read_report(answer) == make_report(; only = ["far(Int)" => "far-2 deleted it"]) && !contains(show("far-3"), "function far(")
             for words in (["--with-used"], ["--replace"], ["--known", "--replace"], ["--known", "--only", "wrap"], ["--only", "--replace"])
                 @test ask("merge", "alice", "bob", words...) == chomp(Giulia.USAGE)
             end

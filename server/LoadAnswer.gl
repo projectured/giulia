@@ -83,13 +83,18 @@ function answer_load(store::Store, folder::String, branch::String, name::String)
         refuse_request(store, combine_texts(["the files of the commit ", name, " are no program, as the load of a later commit said"]))
     end
     # The answer comes before the branch gets the program, so a fault in it changes no branch.
-    writer = start_load_answer(store, branch, number, length(commits))
+    bound = open_program(store, number)
+    writer = start_load_answer(bound, branch, number, length(commits))
+    start_move!(store, branch, combine_texts(["load ", get_text_part(id, 1, 12)]))
     known = give_program!(store, branch, number)
     if known != number
         # The branch keeps its program, which has the commit already.
-        writer = start_load_answer(store, branch, known, length(commits))
+        bound = open_program(store, known)
+        writer = start_load_answer(bound, branch, known, length(commits))
     end
     finish_program(git.reader)
+    finish_move!(store, known, bound)
+    write_commit_fields!(writer, store.move)
     if length(skipped) > 0
         write_key!(writer, "skipped")
         open_list!(writer)
@@ -106,13 +111,13 @@ function answer_load(store::Store, folder::String, branch::String, name::String)
     return make_answer(true, writer)
 end
 
-function start_load_answer(store::Store, branch::String, number::Int, commit_count::Int)
+function start_load_answer(bound::BoundProgram, branch::String, number::Int, commit_count::Int)
     writer = make_json_writer()
     open_object!(writer)
     write_text_field!(writer, "branch", branch)
     write_number_field!(writer, "program", number)
     write_number_field!(writer, "commits", commit_count)
-    write_faults!(writer, open_program(store, number))
+    write_faults!(writer, bound)
     return writer
 end
 
@@ -230,17 +235,19 @@ function order_commits(store::Store, git::GitFolder, commits::Vector{GitCommit})
             end
         end
     end
-    starts = Int[]
-    entries = Int[]
+    rows = OriginRows(Int[], make_number_map(), Int[], Int[], Int[])
     for index in 1:length(commits)
-        push!(starts, length(entries) + 1)
+        push!(rows.numbers, index)
+        set_value!(rows.places, index, index)
+        push!(rows.starts, length(rows.origins) + 1)
         for place in origins[index]
-            push!(entries, place)
+            push!(rows.origins, place)
+            push!(rows.definitions, 0)
         end
     end
-    push!(starts, length(entries) + 1)
+    push!(rows.starts, length(rows.origins) + 1)
     ordered = GitCommit[]
-    for index in compute_origin_order(starts, entries)
+    for index in order_by_origins(rows)
         push!(ordered, commits[index])
     end
     return ordered
@@ -431,7 +438,7 @@ function make_printed_files(saved::Vector{SavedFile})
     files = make_commit_files()
     for file in saved
         push!(files.names, file.name)
-        push!(files.hashes, compute_text_sha256(file.text))
+        push!(files.hashes, get_file_sha256!(file.saved))
     end
     return files
 end
@@ -952,6 +959,10 @@ function give_program!(store::Store, branch::String, number::Int)
         if known != 0 && !is_made_from(store, number, known)
             refuse_request(store, combine_texts(["the branch ", branch, " has edits that the commit does not have; load the commit into another branch, ",
                                                  "and bring the two together with `giulia merge`"]))
+        end
+        if known != 0 && store.move.branch != 0
+            new_bound = open_program(store, number)
+            describe_move!(store, new_bound, list_compared_things(open_program(store, known), new_bound))
         end
         start_writing!(store)
         # Another agent can change the branch, or make it, before this load ends.

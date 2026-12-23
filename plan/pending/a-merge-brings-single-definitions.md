@@ -656,10 +656,11 @@ reasons, and [git.md](../../documentation/package/server/git.md#where-a-definiti
 | Part | Where |
 |---|---|
 | the lines of a program, and the entries from them | [SavedOrigins.gl](../../server/SavedOrigins.gl), new |
-| an entry whose program the store does not have | the table `waiting_origins`, in the form 108 of the store |
+| an entry whose program the store does not have | the table `waiting_origins`, which somebody made and which only grows |
 | the lines that a program always has | the table `saved_origins`. No table got a column, because [the plan of a new version](a-store-takes-a-new-version-of-giulia.md) lets a new form add only tables |
 | the order of the commits in one load, and the places of the definitions | [LoadAnswer.gl](../../server/LoadAnswer.gl) |
-| the order of the sweep | `compute_origin_order` of [OriginGraph.gl](../../server/OriginGraph.gl) |
+| the order of the sweep | `order_by_origins` of [OriginGraph.gl](../../server/OriginGraph.gl), from step 1 of the plan of a new version |
+| the commits that the server makes by itself | [GitBranch.gl](../../server/GitBranch.gl), from step 2 of [the plan of the common program](a-team-has-a-common-program.md): each commit has the file `origins` of its program |
 
 **What the work showed.** The plan did not say these things. The rules are choices of the assistant:
 

@@ -168,8 +168,10 @@ end
             ask(2, "merge", "bob", "main", "--only", "wrap"), commit(2, "main")
             @test unique(last.(name_lines(read_file, "main"))) == [read_hash(read_file, "bob")]
             # A commit with the lines of its parent makes no new entry.
-            count_waiting() = (database = Giulia.open_database(joinpath(stores[2], "store.sqlite"));
-                               only(only(Giulia.run_query!(database, "SELECT COUNT(*) FROM waiting_origins"))))
+            count_waiting() = only(only(run_store_query(stores[2], "SELECT COUNT(*) FROM waiting_origins")))
+            # Each program that the two tables name has its row in `kept`, so each `collect` keeps it.
+            list_programs(query) = only.(run_store_query(stores[2], "SELECT DISTINCT program FROM $query ORDER BY 1"))
+            @test list_programs("kept WHERE reason = 'origins'") == list_programs("saved_origins") && issubset(list_programs("waiting_origins"), list_programs("saved_origins"))
             ask(1, "set", "carol"; input = make_text("size", 4)), commit(1, "carol")
             count = count_waiting()
             @test load(2, "carol") |> contains("\"commits\": 1") && read_file("carol", "origins") != "" && count_waiting() == count > 0
@@ -184,7 +186,7 @@ end
             ask(1, "set", "alice"; input = make_text("wrap", 2)), commit(1, "alice")
             ask(1, "merge", "alice", "bob", "--only", "wrap"), ask(1, "set", "bob"; input = make_text("wrap", 3)), commit(1, "bob")
             mktempdir() do store
-                read_rows(query) = (database = Giulia.open_database(joinpath(store, "store.sqlite")); Tuple.(Giulia.run_query!(database, query)))
+                read_rows(query) = Tuple.(run_store_query(store, query))
                 entries = with_new_server(store) do send
                     foreach(branch -> send("load", folder, branch, branch), ("bob", "alice"))
                     read_rows("SELECT * FROM origins ORDER BY 1, 2, 3")
