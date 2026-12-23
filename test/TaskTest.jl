@@ -770,7 +770,7 @@ const DEEP_TEXT = TASK_TEXT * """
     end
     function run_deep(text::String)
         tasks = Task[]
-        for index in 1:20
+        for index in 1:ncodeunits(text)
             push!(tasks, @async add_deep(3000))
         end
         yield()
@@ -1510,6 +1510,57 @@ const WAITER_TEXT = STOP_TEXT * """
     end
     """
 
+# `Base._wait2(seconds, waiter)`, which Julia does not have: the tasks start in the order of their times, also when all times are over at the first wait.
+const SLEEPER_TEXT = WAITER_TEXT * """
+    function compute_until(start::UInt64, seconds::Float64)
+        while Float64(time_ns() - start) < seconds * 1.0e9
+        end
+        return nothing
+    end
+    function start_late(text::String)
+        steps = String[]
+        start = time_ns()
+        tasks = [Task(() -> push!(steps, "c")), Task(() -> push!(steps, "a")), Task(() -> push!(steps, "b")), Task(() -> push!(steps, "d"))]
+        Base._wait2(3.0, tasks[1])
+        Base._wait2(1, tasks[2])
+        Base._wait2(2.0f0, tasks[3])
+        Base._wait2(3.0, tasks[4])
+        schedule(tasks[1], NotFound(5); error = true)
+        yield()
+        push!(steps, describe(tasks[1].exception))
+        tasks[1] = Task(() -> push!(steps, "e"))
+        Base._wait2(0.02, tasks[1])
+        first = Task(() -> push!(steps, "first"))
+        Base._wait2(0.01, first)
+        compute_until(start, 0.05)
+        push!(steps, "computed")
+        wait(tasks[1])
+        push!(steps, describe(tasks[2].state))
+        return join_steps(steps)
+    end
+    function name_refusal(action::Function)
+        try
+            action()
+        catch exception
+            exception isa ArgumentError && return exception.msg
+            exception isa ErrorException && return exception.msg
+            exception isa InexactError && return "inexact"
+        end
+        return "taken"
+    end
+    function start_wrongly(text::String)
+        waiter = Task(() -> 1)
+        steps = [name_refusal(() -> Base._wait2(-1, waiter)), name_refusal(() -> Base._wait2(-0.5, waiter)), name_refusal(() -> Base._wait2(1e17, waiter)), name_refusal(() -> Base._wait2(0, current_task())),
+                 name_refusal(() -> Base._wait2(0, waiter)), name_refusal(() -> Base._wait2(0, waiter)), name_refusal(() -> schedule(waiter)), describe(fetch(waiter)), name_refusal(() -> Base._wait2(0, waiter))]
+        return join_steps(steps)
+    end
+    function start_inside(text::String)
+        waiter = Task(() -> 1)
+        keep_inside(() -> Base._wait2(0, waiter))
+        return text
+    end
+    """
+
 # The clock. The times lie 60 ms apart where the order of the tasks depends on them. When a slow machine needs 50 ms before each task sleeps, the program tries
 # again.
 const TIME_TEXT = STOP_TEXT * """
@@ -1944,7 +1995,8 @@ end
     @testset "a search reads the values of many deep stacks" begin
         program = compile_program(DEEP_TEXT)
         withenv("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_CHECK_MEMORY" => "1") do
-            @test [result.text for result in run_calls(program, ["run_deep" => "", "run_deep" => ""])] == fill(string(20 * (3000 * 3001 ÷ 2 + 2 * 3000)), 2)
+            # The second run takes stacks that the first one used.
+            @test [result.text for result in run_calls(program, ["run_deep" => "a"^count for count in (20, 2)])] == [string(count * (3000 * 3001 ÷ 2 + 2 * 3000)) for count in (20, 2)]
         end
     end
 
@@ -1986,6 +2038,15 @@ end
         calls = ["start_waiters" => "", "find_empty" => ""]
         @test find_differences(WAITER_TEXT, calls) == []
         withenv(() -> (@test find_differences(WAITER_TEXT, calls; safety_level = 2) == []), EACH_CHECK...)
+        refusal = "schedule: Task not runnable"
+        for settings in ((;), (; safety_level = 2), (; copy_limit = 0))
+            program = compile_program(SLEEPER_TEXT; settings...)
+            results = withenv(() -> run_calls(program, ["start_late" => "", "start_wrongly" => ""]), EACH_CHECK...)
+            @test [result.text for result in results] ==
+                  ["place5 computed first e runnable", join(["cannot sleep for -1 seconds", "cannot sleep for -0.5 seconds", "inexact", refusal, "taken", refusal, refusal, "1", refusal], " ")]
+        end
+        @test only(run_calls(compile_program(SLEEPER_TEXT; safety_level = 2), ["start_inside" => ""])).text ==
+              "`keep_inside(Function)` declares `no_outside_effect`, and its run called the function `Base._wait2`"
         path = tempname()
         program = compile_program(WAITER_TEXT; safety_level = 2)
         monitored, inside = open(file -> redirect_stderr(() -> run_calls(program, ["fail_monitored" => "", "fail_inside" => ""]), file), path, "w")
@@ -2041,7 +2102,7 @@ end
         "y = time(1)" => "`time(1)`: `time()` takes no value", "y = time_ns(1)" => "`time_ns(1)`: `time_ns()` takes no value",
         "y = errormonitor()" => "`errormonitor()`: write `errormonitor(task)`", "errormonitor(x)" => "errormonitor needs Task, x gives Int",
         "y = Base.isempty()" => "`Base.isempty()`: write `Base.isempty(condition)`", "y = Base.isempty(x)" => "Base.isempty needs Base.Condition, x gives Int",
-        "Base._wait2(Task(g))" => "`Base._wait2(Task(g))`: write `Base._wait2(task, waiter)`", "Base._wait2(Task(g), g)" => "Base._wait2 needs Task, g gives Typeof {g}",
+        "Base._wait2(Task(g))" => "`Base._wait2(Task(g))`: write `Base._wait2(task, waiter)`", "Base._wait2(Task(g), g)" => "Base._wait2 needs Task, g gives Typeof {g}", "Base._wait2(1, 2)" => "Base._wait2 needs Task, the value gives Int", "Base._wait2(\"1\", Task(g))" => "Base._wait2 needs Task, the value gives String",
         "y = notify()" => "`notify()`: `notify` needs a value", "y = notify(Base.Condition(), 1, 2)" => notify_form, "y = notify(Base.Condition(); any = true)" => notify_form,
         "wait(x)" => "wait needs a Task or a Base.Condition, x gives Int", "wait(Own(1))" => "wait needs a Task or a Base.Condition, Own gives Own",
         "y = fetch(x)" => "fetch needs Task, x gives Int", "y = fetch(Base.Condition())" => "fetch needs Task, Base.Condition gives Base.Condition",
@@ -2049,7 +2110,7 @@ end
         @test (body, find_messages(body)) == (body, [message])
     end
     for body in ("y = @async g()", "@async begin\n g()\n end", "y = Task(g)", "y = Task(() -> h(x))", "y = schedule(Task(g), nothing; error = false)", "wait(@async g())", "y = fetch(@async g())::Int",
-                 "y = wait(Base.Condition())", "y = notify(Base.Condition(), x; all = false, error = true)", "y = disable_sigint(() -> x)::Int", "y = errormonitor(@async g())\n wait(y)", "errormonitor(Task(g))", "y = Base.isempty(Base.Condition())\n y || return 1", "Base._wait2(Task(g), Task(g))", "isempty = 5\n y = isempty", "y = time() - 1.5\n y > 2.5 || return 1", "y = time_ns() + UInt64(1)", "sleep(x)", "sleep(UInt8(1))", "time = 5\n y = time + Int(time_ns()) - time", "disable_sigint() do\n g()\n end", "y = current_task().state", "y = @async 1\n y.result isa Int || return 2")
+                 "y = wait(Base.Condition())", "y = notify(Base.Condition(), x; all = false, error = true)", "y = disable_sigint(() -> x)::Int", "y = errormonitor(@async g())\n wait(y)", "errormonitor(Task(g))", "y = Base.isempty(Base.Condition())\n y || return 1", "Base._wait2(Task(g), Task(g))", "Base._wait2(x, Task(g))", "Base._wait2(0.5, Task(g))", "isempty = 5\n y = isempty", "y = time() - 1.5\n y > 2.5 || return 1", "y = time_ns() + UInt64(1)", "sleep(x)", "sleep(UInt8(1))", "time = 5\n y = time + Int(time_ns()) - time", "disable_sigint() do\n g()\n end", "y = current_task().state", "y = @async 1\n y.result isa Int || return 2")
         @test (body, find_messages(body)) == (body, String[])
     end
 end
@@ -2066,6 +2127,7 @@ end
                                                      "has an effect outside of the program"),
         ("no_outside_effect", "y = Task(get_parent)", "the compiler can not say whether this call has an effect outside of the program: $no_task"),
         ("ends", "Base._wait2(Task(() -> g()), Task(() -> g()))", nothing), ("no_outside_effect", "Base._wait2(Task(() -> g()), Task(() -> g()))", nothing),
+        ("ends", "Base._wait2(1, Task(() -> g()))", nothing), ("no_outside_effect", "Base._wait2(1, Task(() -> g()))", outside("time_ns")),
         ("throws_nothing", "Base._wait2(Task(() -> g()), Task(() -> g()))", "this can throw `ErrorException`"), ("reads_only", "y = Base.isempty(Base.Condition())", nothing), ("same_result", "y = Base.isempty(Base.Condition())", can_differ("Base.isempty")),
         ("no_outside_effect", "y = errormonitor(@async g())", outside("errormonitor")), ("throws_nothing", "y = errormonitor(@async g())", nothing), ("ends", "sleep(1)", "`sleep` waits for other tasks"), ("ends", "y = time()", nothing), ("no_outside_effect", "y = time()", outside("time")), ("no_outside_effect", "sleep(1)", outside("sleep")),
         ("same_result", "y = time_ns()", can_differ("time_ns")), ("reads_only", "y = time()", nothing), ("reads_only", "sleep(1)", "other tasks can change each value while `sleep` waits"),

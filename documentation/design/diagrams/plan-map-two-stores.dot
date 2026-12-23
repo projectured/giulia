@@ -21,10 +21,10 @@ digraph plan_map_two_stores {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  T3 [label="Team 3 · what the\ntests must show\n(done on a branch)", group=T];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  T3 [label="Team 3 · what the\ntests must show\n(in work)", group=T];
   M5 [label="Small merge 5 · proof\n(in work)", group=M];
 
   // can start now, and nobody works on it
