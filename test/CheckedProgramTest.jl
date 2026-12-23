@@ -107,6 +107,9 @@ end
             "function f(a::Int; j::Int = 1, k::Int = nothing_here())\n return a\nend\nfunction g()\n return f(1; j = 1)\nend\n" => "f(Int)",
             "function f(a::Int; j::Int = nothing_here(), k::Int = 2)::Int\n return a\nend\nfunction g()\n return f(1; j = 1)\nend\n" => "f(Int)",
             "function f(a::Int, b::Int = nothing_here())::Int\n return a\nend\nfunction g()\n return f(1)\nend\n" => "f(Int, Int)",
+            # A call that selects its method when the program runs reaches the slot with keywords of each method that can fit.
+            bad * "function f(a::Any; j::Int = 1)::Int\n return j\nend\nfunction f(a::Int; j::Int = 1, k::Int = 2)::Int\n return a + j + k + bad()\nend\n" *
+                "function g()\n items = Any[]\n return f(items[1]; j = 3)\nend\n" => "bad()",
             # A default constructor has no definition of its own, so its struct has the error, also when the call selects it when the program runs.
             box * "function g()\n return Box(1)\nend\n" => "Box",
             box * "function keep(x)::Any\n return x\nend\nfunction g()\n return Box(keep(1))\nend\n" => "Box"]
@@ -130,6 +133,17 @@ end
             checks = check_program(make_program(replace(text, " <: Missing" => "")))
             @test only(checks["g(B)"].errors).message == message
         end
+    end
+
+    @testset "a default constructor has no keywords" begin
+        for (fields, method, call, message) in [("", "", "A(; k = 2)", "A() has no keyword k"), (" x::Int\n", "", "A(1; k = 2)", "A(Int) has no keyword k"),
+                                                (" x::Int\n", "function A(x::Int, y::Int)\n return 1\nend\n", "A(1; k = 2)", "A(Int) has no keyword k"),
+                                                (" x::Int\n", "", "A(a; k = 2)", "A(Int) has no keyword k")]
+            checks = check_program(make_program("struct A\n$(fields)end\n$(method)function g(a::Int)\n $call\n return 1\nend\n"))
+            @test only(checks["g(Int)"].errors).message == message
+        end
+        # A method of the struct with this keyword takes the call.
+        @test isempty(check_program(make_program("struct A\n x::Int\nend\nfunction A(x; k::Int = 1)\n return k\nend\nfunction g()\n return A(1; k = 2)\nend\n"))["g()"].errors)
     end
 
     @testset "a call that can select the default constructor of a struct with an error is blocked by the struct" begin

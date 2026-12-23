@@ -63,6 +63,9 @@ machine. So a block has the same bytes in each process, and its key can be the h
   ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)).
   `hasmethod(width, Tuple{typeof(item)})` gives the run process the type at each place in memory at the start of the function, and the block
   `has width(Item)`. This block has the form of `methods width(Item)`, with the place of each method in place of its entry ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
+- **`invoke`.** `invoke(width, Tuple{Item}, label)` calls the slot `width(Item)`, as a direct call. The code computes all values, and then it tests each value of an
+  open type that can have another type than the written one. `invoke(width, Tuple{typeof(item), Any}, item, 1)` calls `select width(Item, ::Any)`. The code of this
+  slot gives the run process the type of the first value and the type `Any` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)).
 - **Closures and functions as values.** The type of a closure is `Closure{1, f(Int)}`: its number in the text of its method, and the slot of the method. An answer
   shows it as `closure 1 of f(Int)`. It is a struct that can not change, whose fields are the variables that the closure uses. The code of the closure has the slot
   `Closure{1, f(Int)}(Any)`, and its first argument is the value of the closure. A call of a closure that the compiler knows calls this slot, or holds a copy of its
@@ -90,12 +93,18 @@ machine. So a block has the same bytes in each process, and its key can be the h
 - **The keywords.** A call with keywords goes to a slot such as `draw(String; size::Int)`, with the type of each value and the keywords in the
   order of the call. The definition `function draw(text::String; color::Int = 0, size::Int)` stays in the slot `draw(String)`, whose code is
   the small code for a call without keywords. The body has the slot `draw(String; color::Int, size::Int)`, with all keywords in the order
-  of the definition, and the code takes them after the other arguments. Each other slot with the declared types of some keywords has a small
+  of the definition, and the code takes them after the other arguments. Each other slot of the method with some keywords has a small
   code, such as `function draw(text::String, size::Int) color = 0; return draw(text; color = color, size = size) end`, which the compiler
-  makes from the definition. When a value has another type than its keyword, the caller selects the slot with the declared types, and its
-  code makes a box as for each other call. A keyword without a default value that a call does not give is an error at the call, and the
-  small code of `draw(String)` then throws an `UndefKeywordError`. No caller holds a copy of a small code or of a body, so a new default value or a new
+  makes from the definition. When a value has another type than its keyword and always fits it, the caller selects the slot with the declared type,
+  and its code makes a box as for each other call. No caller holds a copy of a small code or of a body, so a new default value or a new
   keyword changes only these codes ([decision 57](../../design/architecture-decisions.md#57-a-small-code-fills-in-the-keywords-that-a-caller-does-not-give)).
+- **The small code does what the call of Julia does.** It goes over the keywords in the order of the definition. A keyword without a value gets its default
+  value or throws an `UndefKeywordError`. A value of an open type stays in a slot such as `draw(String; size::Any)`, whose small code tests it and
+  throws a `TypeError`. A keyword that the method does not have throws a `MethodError` after them. The last statement calls the slot of the body by
+  its name, so it selects nothing.
+- **A call with keywords that selects its method when the program runs** goes to `select area(Shape; scale::Int)`. The run process gets only the types
+  of the values before the `;`. Its block `methods area(Shape; scale::Int)` has the small code of each method that can fit, for exactly these
+  keywords ([decision 144](../../design/architecture-decisions.md#144-a-call-with-keywords-selects-its-method-when-the-program-runs)).
 - **C functions.** A C function has a slot, such as `ccall((:strlen, LIBC))`. Its block gives the address of the function.
   The text of this block has the version of the library, so a new library gives it another key. In the text of a function, the line `; C gets or gives a float` stands before each
   call that gives C a float or takes one from it. The server reads it for the key of a test result
