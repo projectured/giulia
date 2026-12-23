@@ -1411,7 +1411,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         end
     end
 
-    @testset "a method declares that it has no effect outside of the program, and a test declares it without a statement" begin
+    @testset "a method declares that it has no effect outside of the program, and a test keeps it without a statement" begin
         @test find_check_errors("function f(a::Int)\n requires(a > 0)\n declares(terminates, decreases = a)\n return a\nend") ==
               Dict("f(Int)" => [(3, "`terminates` is no fact that a method can declare")])
         # An error of a declaration is an error of its method, and a caller is blocked. Each declaration has its error.
@@ -1447,12 +1447,22 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         for word in ("no_outside_effect", "outside_effect")
             @test find_messages(shapes * "function f(shape::Shape)\n declares($word)\n return describe(shape)\nend", "f(Shape)") == none
         end
-        # A test declares `no_outside_effect` without a statement. So a test with an effect has an error, unless it declares `outside_effect`.
+        # A test keeps the set `test` without a statement. So a test with an effect has an error, unless it declares `outside_effect`.
         @test find_messages(report * "function test_report()\n return report() > Int32(0)\nend", "test_report()") ==
-              (; errors = [(2, "report() can have an effect outside of the program, and a test has none unless it declares `outside_effect`")], warnings = [])
+              (; errors = [(2, "a test keeps `no_outside_effect` of `test` unless it declares `outside_effect`, and this call can have an effect outside of the program: in report(), `ccall((:getppid, LIBC))` has an effect outside of the program")], warnings = [])
         @test find_messages(libc * "function test_report()\n return ccall((:getppid, LIBC), Int32, ()) > Int32(0)\nend", "test_report()") ==
-              (; errors = [(2, "`ccall((:getppid, LIBC))` has an effect outside of the program, and a test has none unless it declares `outside_effect`")], warnings = [])
+              (; errors = [(2, "a test keeps `no_outside_effect` of `test` unless it declares `outside_effect`, and `ccall((:getppid, LIBC))` has an effect outside of the program")], warnings = [])
         @test find_messages(report * "function test_report()\n declares(outside_effect)\n return report() > Int32(0)\nend", "test_report()") == none
+        # A test accepts a promise and a call about which the compiler can not say it. With the word in a `keeps`, it accepts none of the two.
+        promise = shapes * "function count_shapes(shape::Shape)\n declares(no_outside_effect)\n return describe(shape)\nend\n"
+        test_shape(start) = "function test_shape()\n$(start) shapes = Shape[Box(1)]\n return count_shapes(shapes[1]) == describe(shapes[1])\nend"
+        @test find_messages(promise * test_shape(""), "test_shape()") == none
+        @test find_messages(promise * test_shape(" keeps(test)\n"), "test_shape()").errors ==
+              [(4, "`test_shape()` keeps `no_outside_effect` of `test`, and the compiler can not say whether this call has an effect outside of the program: it selects its method when the program runs; " *
+                   "the function `count_shapes` can keep `no_outside_effect`")]
+        # The word in a `keeps` gives the one error of the step.
+        @test find_messages(report * "function test_report()\n keeps(test)\n return report() > Int32(0)\nend", "test_report()").errors ==
+              [(3, "`test_report()` keeps `no_outside_effect` of `test`, and this call can have an effect outside of the program: in report(), `ccall((:getppid, LIBC))` has an effect outside of the program")]
         # A function with an argument and a function with another name are no tests.
         @test find_check_errors(report * "function test_report(a::Int)\n return report() > Int32(a)\nend\nfunction check_report()\n return report() > Int32(0)\nend") == Dict()
         # `unsafe_store!` counts as a C function without the pure declaration, and it changes the memory. A read of the memory of C is no effect.
@@ -1501,9 +1511,9 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_messages("reads_only", "push!(values, 1)") == error(9, "`push!` changes values, and the method declares `reads_only`")
         @test find_messages("same_result", "number = objectid(values)") ==
               error(9, "`objectid` of a value that can change can give another result each time, and the method declares `same_result`")
-        # A test declares `no_outside_effect` without a statement.
+        # A test keeps the set `test` without a statement.
         @test find_check_messages("const LIBC = \"libc.so.6\"\nfunction test_f()\n ask = () -> ccall((:getppid, LIBC), Int32, ())\n return ask() == ask()\nend", "test_f()").errors ==
-              [(3, "Closure {1, test_f()}() can have an effect outside of the program, and a test has none unless it declares `outside_effect`")]
+              [(3, "a test keeps `no_outside_effect` of `test` unless it declares `outside_effect`, and this call can have an effect outside of the program: in Closure {1, test_f()}(), `ccall((:getppid, LIBC))` has an effect outside of the program")]
     end
 
     @testset "a method declares that it gives the same result each time" begin

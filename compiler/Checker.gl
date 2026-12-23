@@ -237,7 +237,12 @@ function compute_function(program::Program, slot::Int)
         check_conditions!(checker)
     end
     if program.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
-        check_declared_facts!(checker, is_test)
+        if is_test
+            check_test_effect!(checker)
+        end
+        if program.needed == 0
+            check_declared_facts!(checker, is_test)
+        end
     end
     is_blocked = checker.obstacle == 0 && is_restricted && !is_layout_valid(ask_layout(program, get_function_set_slot(program.names, function_name)))
     if is_blocked

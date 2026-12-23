@@ -4262,6 +4262,7 @@ const Checked = restrictions(condition, exact_types)
   The old message named only the called method, and `explain --facts` had the rest.
 - **Who keeps a set without a word in the text accepts a promise.** A method that declares `reads_only` can stand in a condition, as before. A `keeps` in the text accepts no promise, also in a test.
 - **The message names what helps.** When the compiler can not say, it names the word that the called method can declare. When the call selects its method, it names the word that the function can keep.
+- **Only a sure effect breaks the set of a test.** The run of level 2 stops at an effect that the compiler can not see, as before. A condition has no such check of its own, so it needs a yes or a promise.
 - **A test can print, and `keeps(test)` can not.** The run process takes the text of a test ([decision 173](#173-a-print-is-an-effect-of-a-method-and-not-of-a-test)). But a set stands for its words,
   and a method that prints does not have `no_outside_effect`. **Rejected: a tenth fact, "no effect but a print".** Each summary would hold it for this one word.
 - **One error for each step, and one error for each word in an expression.** A step that breaks a word for sure comes before a step about which the compiler can not say. So the second of two such calls

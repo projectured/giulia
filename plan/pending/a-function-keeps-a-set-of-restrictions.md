@@ -558,5 +558,7 @@ The random comparisons get the two words.
 - [x] **Part 2:** the rule for an expression: conditions, measures and the condition of a struct.
   A call can change an argument and the memory of the run, and the error of a condition named both. The one rule names both too now, also for a method with a `keeps`. When the way to the cause ends at
   a call that selects its method, the message names two ways out for a condition: the set of the function, or a `declares` of the called method.
-- [ ] **Part 3:** the rule for a test.
+- [x] **Part 3:** the rule for a test.
+  Only a sure effect breaks the set of a test, as before. A call about which the compiler can not say it has no error, because the run of level 2 stops at the effect. A `keeps` in the test asks for
+  more, and it then gives the one error of the step. The rule asks the question about the one fact and not the summary, so a change of another fact of the test does not run the rule again.
 - [ ] **Part 4:** the proof against the old rules, the random comparisons, the documents, and the measures.

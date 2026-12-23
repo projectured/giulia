@@ -553,7 +553,7 @@ end
 
 # A condition and a measure keep the set `condition` without a `keeps`, and a condition of a struct also keeps `same_result`. The run makes them beside the
 # method, so they have no slot and no summary in the store. The rule solves the local facts of the expression, whose arguments are the variables that the
-# expression can read. It accepts a promise, because the run of level 2 checks it.
+# expression can read. A test keeps the set `test` in the same way, and it has a slot. Both rules accept a promise, because the run of level 2 checks it.
 
 # Check each condition of a method. A condition with an error of its own is not checked, and neither is one of a method with an error in its arguments,
 # because the names of the condition have no types.
@@ -614,6 +614,25 @@ function check_expression_facts!(checker::FunctionChecker, statement::Node, expr
                 insert_check_error!(checker, problem.node, combine_texts([user, " keeps ", describe_language_word(fact, CONDITION_SET), ", and ", problem.text]))
             end
         end
+    end
+end
+
+# Check that a test keeps `no_outside_effect`, the word of the set `test`, unless a `declares` or a `keeps` of its own says something about it. Only a
+# sure effect breaks the set. The run process takes the text of a print, and the run of level 2 stops at an effect that the compiler can not see.
+function check_test_effect!(checker::FunctionChecker)
+    program = checker.program
+    fact = FACT_NO_OUTSIDE_EFFECT
+    body = checker.tree.children[3]
+    if find_declared_value(program.names, body, fact) != 0 || has_fact(find_method_facts(program, checker.slot, checker.tree), fact)
+        return
+    end
+    text = ask(program, get_fact_question(fact), checker.slot)
+    if program.needed != 0 || read_fact_value(text) != FACT_NO
+        return
+    end
+    problem = describe_restriction_break(checker, fact)
+    if program.needed == 0
+        insert_check_error!(checker, problem.node, combine_texts(["a test keeps ", describe_language_word(fact, TEST_SET), " unless it declares `", OUTSIDE_EFFECT_WORD, "`, and ", problem.text]))
     end
 end
 
@@ -701,10 +720,11 @@ function describe_way(names::TextTable, parts::Vector{CausePart}, fact::Int)
 end
 
 # What an agent can write about a call of which the compiler does not know enough, as the end of an error. When the way ends at a call that selects its
-# method, the function of this call can keep the word. When a promise is accepted, the called method can declare it.
+# method, the function of this call can keep the word. When a promise is accepted, the called method can declare it. The unknown of a test has the value of
+# a promise, because a test keeps the word without a statement.
 function describe_help(program::Program, parts::Vector{CausePart}, fact::Int, value::Int, is_promise_accepted::Bool)
     names = program.names
-    if value != FACT_UNKNOWN || !is_passed_fact(fact)
+    if value != FACT_UNKNOWN && value != FACT_DECLARED_YES || !is_passed_fact(fact)
         return ""
     end
     ways = String[]

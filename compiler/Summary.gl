@@ -3720,13 +3720,13 @@ function check_measure_calls!(checker::FunctionChecker, statement::Node, express
 end
 
 # A declaration counts only where the compiler can not say. A method that declares `no_outside_effect` and has an effect gets an error at the step
-# that is the cause, and so does a test, which declares it without a statement. Such a test can print, because the run process takes its text. A `declares`
-# that the compiler does not need gets a warning.
+# that is the cause. A `declares` that the compiler does not need gets a warning, and so does the `outside_effect` of a test that only prints: the run
+# process takes the text of a test. A test without a `declares` keeps the set `test` (`check_test_effect!`).
 function check_declared_effect!(checker::FunctionChecker, is_test::Bool)
     program = checker.program
     body = checker.tree.children[3]
     declared = find_declared_value(program.names, body, FACT_NO_OUTSIDE_EFFECT)
-    if declared == 0 && !is_test
+    if declared == 0
         return
     end
     text = ask(program, ASK_SUMMARY, checker.slot)
@@ -3735,11 +3735,8 @@ function check_declared_effect!(checker::FunctionChecker, is_test::Bool)
     end
     summary = read_summary(text)
     value = summary.values[FACT_NO_OUTSIDE_EFFECT]
-    if declared == FACT_YES && value == FACT_ONLY_PRINTS || declared != FACT_NO && value == FACT_NO
+    if declared == FACT_YES && (value == FACT_ONLY_PRINTS || value == FACT_NO)
         ending = combine_texts([", and the method declares `", NO_OUTSIDE_EFFECT_WORD, "`"])
-        if declared == 0
-            ending = combine_texts([", and a test has none unless it declares `", OUTSIDE_EFFECT_WORD, "`"])
-        end
         add_cause_error!(checker, FACT_NO_OUTSIDE_EFFECT, summary.causes[FACT_NO_OUTSIDE_EFFECT], ending)
     elseif declared == FACT_YES && value == FACT_YES
         add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds that the method has no effect outside of the program, so this `declares` is not needed")
