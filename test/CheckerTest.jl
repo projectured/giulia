@@ -1040,6 +1040,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors(condition("reads_only")) ==
               Dict("f(Shape)" => [(2, "a `requires` only reads, and the compiler can not say whether the call describe(Shape) has an effect outside of the program; " *
                                       "the function `describe` can keep `no_outside_effect` too")])
+        @test find_check_errors(condition("reads_only, no_outside_effect")) ==
+              Dict("f(Shape)" => [(2, "a `requires` ends, and the compiler can not say that the call describe(Shape) ends; the function `describe` can keep `ends` too")])
         # The call reaches each method that the run can select. So a method that calls its own function through it is in a cycle, and does not keep `ends`.
         group = "function describe(shape::Group)::Int\n return describe(shape.items[1])\nend\n"
         in_cycle = "the compiler can not say that this call ends: $selects, and one that it can select is in the same cycle of calls"

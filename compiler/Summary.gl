@@ -2501,17 +2501,29 @@ function check_called_summary!(checker::FunctionChecker, statement::Node, user::
         insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can change the memory of the run"]))
     elseif has_outside_effect(summary)
         insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can have an effect outside of the program"]))
-    elseif summary.values[FACT_NO_OUTSIDE_EFFECT] == FACT_UNKNOWN && checker.obstacle == 0 && has_slot_start(program.names, facts.slots[step], SELECT_SLOT_START)
-        # The function has a set, because the call only reads. So the set can have the other word too.
-        call = get_inner_slot(program.names, facts.slots[step])
-        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say whether the call ", get_text(program.names, call),
-            " has an effect outside of the program; the function `", get_text(program.names, find_function_name(program, call)), "` can keep `",
-            NO_OUTSIDE_EFFECT_WORD, "` too"]))
+    elseif has_slot_start(program.names, facts.slots[step], SELECT_SLOT_START)
+        check_selected_summary!(checker, node, user, get_inner_slot(program.names, facts.slots[step]), summary)
     elseif summary.values[FACT_NO_OUTSIDE_EFFECT] == FACT_UNKNOWN && checker.obstacle == 0
         insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say whether ", method,
             " has an effect outside of the program; the method can declare `", NO_OUTSIDE_EFFECT_WORD, "`"]))
     elseif summary.values[FACT_ENDS] != FACT_YES && summary.values[FACT_ENDS] != FACT_DECLARED_YES && checker.obstacle == 0
         insert_check_error!(checker, node, combine_texts(["a ", user, " ends, and the compiler can not say that ", method, " ends"]))
+    end
+end
+
+# A call that selects its method only reads, because the set of its function has this word. The set can have the two other words of a condition too.
+function check_selected_summary!(checker::FunctionChecker, node::Node, user::String, call::Int, summary::Summary)
+    names = checker.program.names
+    if checker.obstacle != 0
+        return
+    end
+    name = get_text(names, find_function_name(checker.program, call))
+    if summary.values[FACT_NO_OUTSIDE_EFFECT] != FACT_YES
+        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say whether the call ", get_text(names, call),
+            " has an effect outside of the program; the function `", name, "` can keep `", NO_OUTSIDE_EFFECT_WORD, "` too"]))
+    elseif summary.values[FACT_ENDS] != FACT_YES
+        insert_check_error!(checker, node, combine_texts(["a ", user, " ends, and the compiler can not say that the call ", get_text(names, call),
+            " ends; the function `", name, "` can keep `", ENDS_WORD, "` too"]))
     end
 end
 
