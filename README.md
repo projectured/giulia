@@ -137,6 +137,7 @@ store/giulia build main 'print_sample_total()' cart
 ./cart                                             # The cart costs 16.
 ```
 
+`sh example/hanoi.sh <new folder>` shows the same way in one script, for [a program](example/hanoi.gl) that reads a number from the command line and prints lines.
 `store/giulia` without a command prints its help. To stop the server, end its process. [The setup guide](documentation/guide/setup-guide.md) has more about both.
 
 ## Set up your agents
