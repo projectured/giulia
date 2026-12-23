@@ -45,7 +45,7 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia branch-settings <branch> [git=<repository>:<branch>:<folder>]` | shows the settings of a branch, or lets a git branch follow it ([below](#a-git-branch-that-follows)); `git=` takes the setting away |
 | `giulia collect` | deletes what no branch, no file in git and no process needs |
 | `giulia write-seed <branch> <folder>` | writes the seed of a branch into a folder |
-| `giulia build <branch> <function> <file> [--safety <level>]` | writes a file that runs a function with the arguments of its command line |
+| `giulia build <branch> <function> <file> [--small] [--safety <level>]` | writes a file that runs a function with the arguments of its command line; with `--small`, the file is smaller and has no names for a debugger |
 
 ## The safety level
 
@@ -72,6 +72,21 @@ $ ./share x
 share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`
 share: made from program 2 of main
 ```
+
+## A small executable
+
+An executable has the names of the C functions of its run process. A debugger and a profiler show these names, for example after a crash in a C library.
+`--small` leaves them out, and the file gets smaller. Use it for a file that a person gets, such as a release:
+
+```
+$ giulia build main 'count_words(Vector{String})' count-words
+{"program": 2, "file": "/home/…/count-words", "functions": 12, "compiled": 12, "size": 154593, "libraries": ["libc.so.6"], "safety": 2}
+$ giulia build main 'count_words(Vector{String})' count-words --small
+{"program": 2, "file": "/home/…/count-words", "functions": 12, "compiled": 0, "size": 138209, "libraries": ["libc.so.6"], "safety": 2}
+```
+
+Both files run the same code, and each run ends with the same lines. The option can stand at each place after the command.
+Do not use the command `strip` for this: it removes the program from the file. Only the server in the language builds an executable.
 
 ## A test runs again
 
