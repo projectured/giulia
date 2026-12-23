@@ -1357,7 +1357,7 @@ loop, we should think about that". The points below are proposals of the assista
 - [x] The buffer (23.1). [Section 23.4](#234-the-buffer-and-the-native-code-as-built) has the results.
 - [x] The native code (23.2).
 - [x] The probe of the read of a page (23.3). [Section 23.5](#235-the-probe-of-the-read-of-a-page) has the results. It changed nothing in the product.
-- [ ] The read of a page in the `while` loops of executables, on a branch of its own after the land of the first two ([section 23.6](#236-the-design-of-the-read-of-a-page)).
+- [ ] The read of a page in the `while` loops of all code, on a branch of its own after the land of the first two ([section 23.6](#236-the-design-of-the-read-of-a-page)).
 
 **The owner, 2026-12-23,** after the results: "Yes to both". So `buffer-and-native` lands with new records for native code and with the three rows above 2 % of section 23.4, and the read of a page follows after this
 land.
@@ -1471,31 +1471,37 @@ Three copies of the compiler wrote another check into each `while` loop, and eac
 - **Against Julia,** `Fannkuch` would go from 1.4 to about 1.3 times its time, and `Quicksort` from 1.2 to about 1.15.
 
 **What it needs.** A stop takes the access to the page away with `mprotect`. The next read gives a `SIGSEGV`, and the handler lets the thread continue at a piece of code that saves all registers on the stack, calls
-`arrive_at_check` and goes back into the loop. The handler of a full stack already continues a run at another place. The search for free memory reads the stack, so it finds the values of the saved registers. The
-tests keep the count, because the turns of the tasks need it. So this is a second place where an executable has another code than a test, beside decision 161.
+`arrive_at_check` and goes back into the loop. The handler of a full stack already continues a run at another place. The search for free memory reads the stack, so it finds the values of the saved registers.
 
-**The proposal of the assistant:** build it in the code of executables, as a step of its own after the land of the buffer and of the native code. It changes
+**The proposal of the assistant:** build it, as a step of its own after the land of the buffer and of the native code. It changes
 [decision 59](../../documentation/design/architecture-decisions.md#59-a-thread-stops-at-a-check), which is one of the owner. The owner approved it.
 
 ### 23.6 The design of the read of a page
 
 **What changes for a person: nothing but the speed.** Ctrl-C still stops a loop without a call in an executable, and a `finally` and a `disable_sigint` still delay the stop.
 
-1. **The code.** `ASK_DIRECT_CODE` gives today a code of its own only for a slot `select f(T)`. It gets one for each function with a `while` loop too, also when the loop comes from the copy of a small function. The
-   loop reads the page in each pass and has no count. A `for` loop, a loop over a text and the start of a function keep the count.
+1. **The code.** A `while` loop reads the page in each pass and has no count, in a test, in an executable and in the server. **The owner, 2026-12-23:** "We want to share the compilation work". So there is one code, and
+   a build takes the blocks of the tests from the store. A `for` loop, a loop over a text and the start of a function keep the count.
 2. **The page.** The run process has one page, and its address is at a fixed place beside the program table, so the loop needs no register for it. `ask_for_stop` writes 0 into `checks_left` as today, and also takes the
    access to the page away.
 3. **The arrival.** The handler of `SIGSEGV` knows the address of the page. It gives the access back, and lets the thread continue at a piece of code in assembler. This code goes below the 128 bytes under the stack
    pointer that LLVM can use without a word, saves the flags and all registers, also those of the vectors, calls `arrive_at_check`, and goes back to the read.
 4. **A stop that must wait** does not close the page again by itself. The timer of the stop does it each millisecond, as it writes 0 into `checks_left` today. So a loop inside of a `disable_sigint` stays fast.
 5. **The search for free memory** reads the stack, and the saved registers lie there. So it finds each value that only a register has.
+6. **The tests with `GIULIA_SEARCH_EACH_CHECKS`** start a search at each n-th check, and a `while` loop counts no more. With this setting, the run process closes the page at a counted check, so a `while` loop still
+   arrives and searches.
+
+**The count has no other use in a test today.** The owner decided on 2026-12-23 that a task of `@async` gives way only when it waits, also in a test
+([the plan of the tasks](a-program-has-tasks-files-and-processes.md)). Its step 5 brings turns of 10,000 checks for the tasks of `@spawn`. The starts of functions and the `for` loops still count there, so the order
+of a test stays the same in each run. Only a `while` loop without a call, such as `while !done[] end`, does not end its turn. A correct loop of this kind reads an atomic value, so step 5 can count this read as a check.
 
 **What it costs:**
 
-- A build after the tests compiles each function with a `while` loop again. Today it takes these blocks from the tests. The step must count them for the compiler as a program.
-- The tests check another code of these loops than people run. So the random programs of the comparison `executables` run with a page that a timer closes at random moments, with a search for free memory at each
-  arrival, and must give the results of stock Julia.
-- The server and the seed use this code too. A clone then compiles more in its second round, so the land probably needs a new seed.
+- The text for LLVM of each function with a `while` loop changes one time. A clone then compiles these functions of the server again in its second round, so the land probably needs a new seed.
+- The run of a program with a loop can now stop at any pass, and not at each 1,024th one. So the random programs of the comparisons `executables` and `memory` run with a page that a timer closes at random moments, with
+  a search for free memory at each arrival, and must give the results of stock Julia.
+
+**Rejected: the read of a page only in executables.** Each function with a `while` loop then has two blocks, a build compiles them after the tests did, and the tests check another code than people run.
 
 **The end of the step:** `Fannkuch` needs at least 6 % less time and `Quicksort` at least 4 % less, no program of the measure gets slower by more than 1 %, and each test of a stop passes with an executable. When one of
 these does not hold, the count stays, and the plan gets the reason.
