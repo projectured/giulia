@@ -281,7 +281,7 @@ function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
     end
     written = list_written_places(names, call)
     for method in find_possible_methods(program, call)
-        method_types = get_selecting_types(names, method)
+        method_types = get_method_types(program, get_positional_slot(names, method))
         for place in 1:length(types)
             if !has_number(written, place) && needs_tuple_test(program, types[place], method_types[place])
                 add_check_error!(checker, node, combine_texts(["only the run knows whether ", get_text(names, get_positional_slot(names, get_shown_call(names, call))),
@@ -300,7 +300,7 @@ function selects_by_tuple(program::Program, name::Int)
     counts = Int[]
     tuple_counts = Int[]
     for method in list_methods(program, name)
-        types = get_slot_types(program.names, method)
+        types = get_method_types(program, method)
         has_tuple = false
         for type in types
             has_tuple = has_tuple || names_tuple(program.names, type)

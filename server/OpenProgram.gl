@@ -194,8 +194,8 @@ function check_again!(bound::BoundProgram)
     end_writing!(link.store)
 end
 
-# Give the compiler the methods of the program, from its things. The groups of the methods are inputs about the whole program, which no thing
-# holds. So they do not come from the old check, which can be one of a compiler without the groups.
+# Give the compiler the methods of the program and its names for types, from its things. The groups of the methods and the names for types are inputs about the
+# whole program, which no thing holds. So they do not come from the old check, which can be one of a compiler without them.
 function give_all_methods!(bound::BoundProgram, count::Int)
     program = bound.program
     slots = Int[]
@@ -203,6 +203,8 @@ function give_all_methods!(bound::BoundProgram, count::Int)
         thing = load_thing!(bound, index)
         if thing.kind == NODE_FUNCTION && thing.slot != 0
             push!(slots, thing.slot)
+        elseif thing.kind == NODE_CONSTANT && thing.slot != 0
+            set_type_name!(program, thing.slot, is_type_name_text(program, get_definition_text(bound, index)))
         end
     end
     set_all_methods!(program, slots)

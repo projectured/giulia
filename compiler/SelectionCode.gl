@@ -188,7 +188,7 @@ function compute_entry_code(program::Program, slot::Int, is_traced::Bool)
         return ""
     end
     is_boxed = has_slot_start(names, slot, BOXED_SLOT_START)
-    types = get_slot_types(names, method)
+    types = get_method_types(program, method)
     checker = make_slot_checker(program, slot)
     writer = make_slot_writer(checker, false)
     target = make_number_text(add_slot!(checker, method))
@@ -331,7 +331,7 @@ function compute_tested_code(program::Program, slot::Int, method::Int, is_traced
     end
     checker = make_slot_checker(program, slot)
     writer = make_slot_writer(checker, false)
-    written = get_slot_types(names, method)
+    written = get_method_types(program, method)
     count = length(written)
     pointers = make_pointer_types(count + 1)
     write_slot_mark!(writer)
@@ -470,7 +470,7 @@ function compute_methods_block(program::Program, slot::Int)
         else
             push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, start, method)))]))
         end
-        method_types = get_selecting_types(names, method)
+        method_types = get_method_types(program, get_positional_slot(names, method))
         for place in 1:place_count
             accepted = method_types[place]
             # All tuples have one type number here. The checker refuses a call that would select by the types in a tuple.

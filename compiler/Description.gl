@@ -87,7 +87,7 @@ end
 # a field that is an address needs only the names of its types.
 function is_wrong_type(program::Program, type::Int)
     names = program.names
-    if is_plain_or_address(names, type) || is_vector_type(names, type) || is_union_type(names, type)
+    if is_plain_or_address(names, type) || is_union_type(names, type) || get_type_name(names, type) == NAME_VECTOR
         return false
     end
     return !is_layout_valid(ask_layout(program, type))
@@ -315,6 +315,16 @@ function get_julia_type_name(program::Program, type::Int)::String
         return combine_texts(["Union{", join_texts(texts, ", "), "}"])
     elseif is_tuple_type(names, type)
         return get_julia_tuple_name(program, type)
+    elseif has_braces(names, type)
+        texts = String[]
+        for part in get_type_arguments(names, type)
+            if is_limit(names, part)
+                push!(texts, combine_texts(["<:", get_julia_type_name(program, get_limit_type(names, part))]))
+            else
+                push!(texts, get_julia_type_name(program, part))
+            end
+        end
+        return combine_texts([get_text(names, get_type_family(names, type)), "{", join_texts(texts, ", "), "}"])
     end
     return show_function_types(get_text(names, type))
 end

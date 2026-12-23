@@ -2206,13 +2206,24 @@ the questions keep an answer for each made thing.
 | an exact code | `exact get_largest(Vector) where {Int}` | the slot of the method, and the type of each type parameter in the order of the definition |
 | an unknown type | `#T {Item}` | the type parameter `T` with its limit, only in the check of the method itself. The space before the brace says that only the compiler makes it. |
 
-- [ ] **Step 2.1: the types.** The tree of a type with braces, the rule of the subtypes with parts in braces, the types that two types join to and meet in, the layouts, `Box{Int}(3)`, `new{T}(…)`, and a name for a type. *Done when*
+- [x] **Step 2.1: the types.** The tree of a type with braces, the rule of the subtypes with parts in braces, the types that two types join to and meet in, the layouts, `Box{Int}(3)`, `new{T}(…)`, and a name for a type. *Done when*
   random pairs of types have the same answer for `<:` as in stock Julia, and programs with exact types give the same results.
 - [ ] **Step 2.2: the methods.** A call finds the types of the type parameters, the selection compares methods with type parameters, and the call goes to the exact code. `Box(3)` makes a `Box{Int}`. Also methods with keywords, default
   values and closures. *Done when* random calls select the method that stock Julia selects, with the same types.
 - [ ] **Step 2.3: the two checks and the warning.** The check of the method itself has the unknown types, and an exact code with a fault stops at its place with the exception of Julia. *Done when* a warning compiles no caller.
 - [ ] **Step 2.4: a method of a type in braces,** `function Box{T}(value) where {T}`, from its text to its code.
 - [ ] **Step 2.5: the ends.** The limit of 5 types inside each other, the errors for two slots with one type in Julia, the random comparisons, the documents and the decision.
+
+**What step 2.1 decided:**
+
+- **The name of a type is above it in its description:** the list of `Box{Int}` is `Box`, `AbstractBox{Int}`, `AbstractBox`. So `value isa Box` and a call of `f(box::Box)` work in the run today. Only a type
+  with a limit in its braces, and the name `Vector`, wait for part 3, and the checker says so at the test or at the call.
+- **A subtype question about an open type fills its open parts with unknown types.** `Box{<:Item}` is below another type when `Box{#1 {Item}}` is.
+- **A definition with type parameters is checked one time with unknown types.** An error that one type alone brings stands where the program names this type: `Row{Int} has no value: T of Bag takes only a type
+  below Item, and not Int`.
+- **The compiler knows the names for types of a program,** as an input `ASK_TYPE_NAMES`. The tree of each definition has the meaning in the place of the name, so no later step sees `Cell`. The slot of
+  a method keeps the name, as its text has it, and the selection reads its meaning. Rejected: a look at each name when the checker meets it. Then each reader of a tree needs the same step.
+- **A union with a member below another one,** as `Union{Label,Item}`, is another type than `Item` inside of braces. Julia makes one type of the two. Step 2.5 looks at it again.
 
 **What a call without exact types does until part 3:** a call that can reach a method with type parameters by a value of an open type has this method as its obstacle, with a message that names part 3.
 

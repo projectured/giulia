@@ -331,8 +331,10 @@ function is_basic_type(type::Int)
     return type >= FIRST_TYPE && type <= NAME_STRING
 end
 
+# Whether a type is that of the arrays with one type of elements. `Vector{<:Item}` is the type of more than one, so it is an open type.
 function is_vector_type(names::TextTable, type::Int)
-    return starts_with(get_text(names, type), "Vector{")
+    text = get_text(names, type)
+    return starts_with(text, "Vector{") && get_byte(text, 8) != 60
 end
 
 function is_union_type(names::TextTable, type::Int)
@@ -485,6 +487,8 @@ function collect_named_types!(found::Vector{Int}, names::TextTable, type::Int)
                 collect_named_types!(found, names, part)
             end
         end
+    elseif is_unknown_type(names, type)
+        collect_named_types!(found, names, get_unknown_limit(names, type))
     elseif (type < FIRST_TYPE || type > LAST_TYPE) && !is_function_type(names, type) && !has_number(found, type)
         push!(found, type)
     end

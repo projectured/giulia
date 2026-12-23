@@ -163,27 +163,36 @@ end
 
 const NOT_CHECKED_YET = " is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
 
-# Why the compiler has no layout and no code for a type, because it or a part of it has type parameters, or "". The slot of a method also has the
-# types `#1` and `#1<:Item`.
+const NOT_IN_RUN_YET = " is not in the language yet: part 3 of step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
+
+# Why the compiler has no layout and no code for a type, because it or a part of it is `Type` or `Val`, or "". The slot of a method also has the types `#1` and
+# `#1<:Item`.
 function describe_unchecked_type(names::TextTable, type::Int)::String
     if is_plain_type(type)
         return ""
     elseif has_braces(names, type)
-        parts = get_type_arguments(names, type)
-        is_known = is_vector_type(names, type) || is_address_type(names, type) || is_union_type(names, type) || is_tuple_type(names, type)
-        if is_known && !has_limit(names, parts)
-            for part in parts
-                message = describe_unchecked_type(names, part)
+        family = get_type_family(names, type)
+        if family != NAME_TYPE_TYPE && family != NAME_VAL
+            for part in get_type_arguments(names, type)
+                message = describe_unchecked_type(names, get_part_type(names, part))
                 if message != ""
                     return message
                 end
             end
             return ""
         end
-    elseif !is_family_name(type) && get_byte(get_text(names, type), 1) != 35
+    elseif type != NAME_TYPE_TYPE && type != NAME_VAL && (get_byte(get_text(names, type), 1) != UNKNOWN_TYPE_START || is_unknown_type(names, type))
         return ""
     end
     return combine_texts(["the type ", get_text(names, type), NOT_CHECKED_YET])
+end
+
+# The type in braces, or the type of a limit in braces.
+function get_part_type(names::TextTable, part::Int)
+    if is_limit(names, part)
+        return get_limit_type(names, part)
+    end
+    return part
 end
 
 function has_limit(names::TextTable, parts::Vector{Int})
@@ -195,21 +204,12 @@ function has_limit(names::TextTable, parts::Vector{Int})
     return false
 end
 
-# Why the compiler does not check a definition: it has type parameters, or it is a name for a type. Else "".
+# Why the compiler does not check a method: it has type parameters. Else "".
 function describe_unchecked_definition(tree::Node)
-    kind = ""
-    if is_type_name(tree)
-        kind = "a name for a type"
-    elseif !has_type_parameters(tree)
+    if !has_type_parameters(tree)
         return ""
-    elseif is_struct(tree)
-        kind = "a struct with type parameters"
-    elseif tree.kind == NODE_ABSTRACT_TYPE
-        kind = "an abstract type with type parameters"
-    else
-        kind = "a method with type parameters"
     end
-    return combine_texts([kind, NOT_CHECKED_YET])
+    return combine_texts(["a method with type parameters", NOT_CHECKED_YET])
 end
 
 # Whether a definition is a constant that is a name for a type, such as `const Cell = ReactiveCell{Any}`.

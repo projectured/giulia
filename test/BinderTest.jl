@@ -177,7 +177,7 @@ const MOTION = """
         reading_text = text * "\nfunction read(box::Box{Car})\n    return 1\nend\n"
         for name in ("Closure", "Typeof", "Shared")
             named = start_program(replace(reading_text, "Box" => name))
-            @test show_thing(named, "main.gl") == replace(reading_text, "Box" => name) && any(startswith("the type $name{Car} is not"), get_errors(named))
+            @test show_thing(named, "main.gl") == replace(reading_text, "Box" => name) && !any(contains(name), get_errors(named))
             @test show_thing(first(change(named, "rename", name, "Box")), "main.gl") == reading_text
         end
         # A thing with the name of a type parameter has its number where the type parameter hides it, and the text leads back.

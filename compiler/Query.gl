@@ -229,11 +229,13 @@ end
 function find_used_nodes(bound::BoundProgram, index::Int, searched::SearchedName)
     program = bound.program
     slot = load_thing!(bound, index).slot
-    tree = ask_tree(program, slot)
+    # The written tree has the names for types, and not their meanings.
+    tree = ask_written_tree(program, slot)
     calls = make_zeros(count_nodes(tree))
     has_error = true
     # A struct with an error can have a function in the place of a type.
     if searched.slot != 0 && tree.kind == NODE_FUNCTION
+        tree = ask_tree(program, slot)
         checker = check_function(program, slot, tree)
         note_called_slots!(calls, checker, checker.called_slots, tree)
         has_error = length(checker.error_nodes) > 0

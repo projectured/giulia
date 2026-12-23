@@ -72,7 +72,7 @@ function meets_language_method(program::Program, method::Int, types::Vector{Int}
     names = program.names
     language_types = copy(types)
     language_types[2] = NAME_ANY
-    method_types = get_slot_types(names, method)
+    method_types = get_method_types(program, method)
     return !fits_types(program, method_types, language_types) || fits_types(program, language_types, method_types)
 end
 

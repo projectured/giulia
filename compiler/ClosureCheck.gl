@@ -386,5 +386,6 @@ function find_typed_value_type!(checker::FunctionChecker, node::Node)
             get_text(names, test)]))
         return 0
     end
+    check_run_test!(checker, node, type, test)
     return narrow_type(program, type, test)
 end

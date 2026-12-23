@@ -250,7 +250,7 @@ end
 # Whether the checker refuses the method or the type of a keyword of it, so that a value of the keyword gives no error of the call. `tree` is that of the
 # method.
 function is_keyword_unchecked(program::Program, tree::Node, declared::Int)
-    return has_type_parameters(tree) || describe_unchecked_type(program.names, declared) != "" || has_type_name(program, declared)
+    return has_type_parameters(tree) || describe_unchecked_type(program.names, declared) != ""
 end
 
 # The result type of a method of default values, with or without keywords. Its code calls the function again with all values, and this call can

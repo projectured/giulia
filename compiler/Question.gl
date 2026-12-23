@@ -40,7 +40,9 @@ const ASK_SAME_RESULT = 33                   # the fact that the method in a slo
 const ASK_THROWS_NOTHING = 34                # the fact that no exception leaves the method in a slot, and the types of those that can
 const ASK_CLOSURE = 35                       # the slot of the code of the closure with a type, and its layout, or "" for a closure in code that never runs
 const ASK_CALL_NODES = 36                    # the number of the expression of each call in the text for LLVM of the function in a slot, one in each line
-const KIND_COUNT = 36
+const ASK_TYPE_NAMES = 37                    # an input: the constants that are names for types, such as `Cell` of `const Cell = Box{Any}`, one in each line; its name is
+                                             # `NAME_MODULE`
+const KIND_COUNT = 37
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -129,7 +131,7 @@ function is_in_chain(kind::Int)
 end
 
 function is_input(kind::Int)
-    return kind <= ASK_CONSTANTS || kind == ASK_METHOD_GROUPS || kind == ASK_GROUP_METHODS
+    return kind <= ASK_CONSTANTS || kind == ASK_METHOD_GROUPS || kind == ASK_GROUP_METHODS || kind == ASK_TYPE_NAMES
 end
 
 function get_question_state(program::Program, number::Int)
@@ -556,7 +558,38 @@ function set_definition!(program::Program, slot::Int, text::String)
         end
         sort_texts!(texts)
         set_input!(program, ASK_METHODS, name, join_texts(texts, "\n"))
+    elseif name == 0
+        set_type_name!(program, slot, is_type_name_text(program, text))
     end
+end
+
+# Whether the text of a definition is a constant that is a name for a type.
+function is_type_name_text(program::Program, text::String)
+    for index in 1:ncodeunits(text)
+        if has_text_at(text, index, "const ")
+            return is_type_name(read_source(program, text))
+        end
+    end
+    return false
+end
+
+# Say whether a constant is a name for a type.
+function set_type_name!(program::Program, constant::Int, is_type::Bool)
+    known = read_lines(program, get_input_text!(program, ASK_TYPE_NAMES, NAME_MODULE))
+    if is_type == has_number(known, constant)
+        return
+    end
+    texts = String[]
+    if is_type
+        push!(texts, get_text(program.names, constant))
+    end
+    for other in known
+        if other != constant
+            push!(texts, get_text(program.names, other))
+        end
+    end
+    sort_texts!(texts)
+    set_input!(program, ASK_TYPE_NAMES, NAME_MODULE, join_texts(texts, "\n"))
 end
 
 # The group of a method, from 1 to `METHOD_GROUP_COUNT`: it comes from the text of its slot alone, so an edit of another method does not move it.
@@ -928,7 +961,8 @@ end
 # The tree in a slot. The text of a program can be read, because the store takes no other text. The compiler makes the tree of a type that it
 # defines, the tree of a method of the language, the tree of a default constructor from the fields of its struct, and the tree of a method of default
 # values, of a slot with keywords and of the code of a closure from the definition of its method, and the tree of the first value of a scoped value from
-# its definition. The name of the method of a request holds its text.
+# its definition. The name of the method of a request holds its text. The tree of `Box{Int}` comes from the definition of `Box`. A name for a type is not in a tree:
+# its meaning stands there.
 function compute_tree(program::Program, slot::Int)
     bytes = UInt8[]
     if has_keyword_part(program.names, slot)
@@ -977,9 +1011,18 @@ function compute_tree(program::Program, slot::Int)
         append_tree!(bytes, program.names, make_shared_tree(program.names, slot))
         return make_text(bytes)
     end
+    if has_braces(program.names, slot)
+        tree = make_braces_tree(program, slot)
+        if tree.kind != NODE_NONE
+            append_tree!(bytes, program.names, tree)
+        end
+        return make_text(bytes)
+    end
     source = ask(program, ASK_SOURCE, slot)
     if source != ""
-        append_tree!(bytes, program.names, read_source(program, source))
+        tree = read_source(program, source)
+        put_type_meanings!(program, tree)
+        append_tree!(bytes, program.names, tree)
     end
     return make_text(bytes)
 end
@@ -999,6 +1042,13 @@ function ask_tree(program::Program, slot::Int)
         return make_node(NODE_NONE, 0, Node[])
     end
     tree = read_tree!(TextReader(text, 1), program.names)
+    number_nodes!(tree, 1)
+    return tree
+end
+
+# The tree of a definition of the program as its text writes it, with each name for a type.
+function ask_written_tree(program::Program, slot::Int)
+    tree = read_source(program, ask(program, ASK_SOURCE, slot))
     number_nodes!(tree, 1)
     return tree
 end

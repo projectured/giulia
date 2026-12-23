@@ -1906,7 +1906,7 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_invoke!(writer, node)
     elseif node.name >= FIRST_SIGN && node.name <= LAST_SIGN
         return write_operator!(writer, node)
-    elseif node.name == NAME_NEW
+    elseif is_name_of_new(writer.checker.program.names, node.name)
         return write_call!(writer, node)
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         return write_language_call!(writer, node)
@@ -2296,7 +2296,7 @@ end
 # The types of the arguments of a called slot. The slot `select f(T)` gets each argument as one pointer, and the code of a closure gets the closure first.
 function get_called_types(checker::FunctionChecker, slot::Int)
     names = checker.program.names
-    types = get_slot_types(names, slot)
+    types = get_method_types(checker.program, slot)
     if has_slot_start(names, slot, SELECT_SLOT_START)
         for index in 1:length(types)
             types[index] = NAME_ANY

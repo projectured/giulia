@@ -954,7 +954,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
             add_operation_throws!(facts, checker, node)
         end
         return 0
-    elseif node.target == 0 && (name == NAME_NEW || has_layout(program, name))
+    elseif node.target == 0 && (is_name_of_new(program.names, name) || has_layout(program, name))
         # The call makes a value from its fields. A call of a struct with a target calls a method of the struct.
         if !can_hold_object(program, node.type)
             for child in node.children

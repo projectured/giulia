@@ -148,7 +148,12 @@ function has_type(program::Program, type::Int)::Bool
         end
         return true
     end
-    return is_function_type(names, type) || has_layout(program, type) || is_abstract_type(program, type)
+    for part in get_type_parts(names, type)
+        if !is_type_value(names, part) && !has_type(program, get_part_type(names, part))
+            return false
+        end
+    end
+    return is_function_type(names, type) || (has_layout(program, type) || is_abstract_type(program, type)) && describe_parts_fault(program, type) == ""
 end
 
 # The answer about the body of the function in a slot, as a text, or "" when there is none. It has no error of a rule that needs facts, so the
@@ -500,7 +505,7 @@ function check_function_once!(checker::FunctionChecker)
     name = get_text(program.names, tree.name)
     # The default constructor has the types of the fields, and an inner method takes its place.
     if has_layout(program, tree.name) && !calls_new(program.names, tree) &&
-       has_same_numbers(get_slot_types(program.names, get_positional_slot(program.names, slot)), ask_layout(program, tree.name).field_types)
+       has_same_numbers(get_method_types(program, get_positional_slot(program.names, slot)), ask_layout(program, tree.name).field_types)
         add_check_error!(checker, tree, combine_texts([get_method_text(checker), " has the types of the fields of ", name,
             "; this method makes the value with `new`"]))
     end
@@ -721,14 +726,10 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
     if is_plain_type(type)
         return type
     elseif is_vector_type(names, type)
-        element = get_element_type(names, type)
-        # The element says whether the compiler has code for it. Only a limit is no type of its own.
-        if !is_limit(names, element)
-            if find_type!(checker, element, node) == 0
-                return 0
-            end
-            return type
+        if find_type!(checker, get_element_type(names, type), node) == 0
+            return 0
         end
+        return type
     end
     message = describe_unchecked_type(names, type)
     if message != ""
@@ -755,6 +756,10 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
             end
         end
         return type
+    elseif has_braces(names, type)
+        return find_braces_type!(checker, type, node)
+    elseif type == NAME_VECTOR || is_unknown_type(names, type)
+        return type
     elseif !is_function_type(names, type) && !has_layout(program, type) && !is_abstract_type(program, type)
         if is_type_name(ask_tree(program, type))
             set_obstacle!(checker, type, node)
@@ -764,6 +769,37 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
         return 0
     elseif !is_layout_valid(get_layout!(checker, type))
         set_obstacle!(checker, type, node)
+        return 0
+    end
+    return type
+end
+
+# The type `Box{Int}`, or 0 when no value of it can exist: each type in the braces exists, the braces fit the definition, and the layout has no error.
+function find_braces_type!(checker::FunctionChecker, type::Int, node::Node)::Int
+    program = checker.program
+    names = program.names
+    for part in get_type_arguments(names, type)
+        if find_type!(checker, get_part_type(names, part), node) == 0
+            return 0
+        end
+    end
+    name = get_type_family(names, type)
+    if name == NAME_VECTOR
+        return type
+    elseif find_type!(checker, name, node) == 0
+        return 0
+    end
+    fault = describe_parts_fault(program, type)
+    if fault != ""
+        add_check_error!(checker, node, fault)
+        return 0
+    end
+    layout = get_layout!(checker, type)
+    if length(layout.error_messages) > 0
+        add_check_error!(checker, node, combine_texts([get_text(names, type), " has no value: ", layout.error_messages[1]]))
+        return 0
+    elseif !is_layout_valid(layout)
+        set_obstacle!(checker, layout.obstacle, node)
         return 0
     end
     return type
@@ -792,6 +828,8 @@ function can_have_values(checker::FunctionChecker, type::Int)::Bool
             end
         end
         return true
+    elseif get_type_name(names, type) == NAME_VECTOR || is_unknown_type(names, type)
+        return has_type(checker.program, type)
     end
     return has_type(checker.program, type) && is_layout_valid(get_layout!(checker, type))
 end
@@ -1953,6 +1991,9 @@ function find_name_type!(checker::FunctionChecker, node::Node)
            describe_unchecked_type(program.names, node.name) != "" || has_layout(program, node.name) || is_abstract_type(program, node.name)
         if find_type!(checker, node.name, node) == 0
             return 0
+        elseif leaves_part_open(program, node.name)
+            add_check_error!(checker, node, combine_texts(["the type ", get_text(program.names, node.name), " as a value", NOT_CHECKED_YET]))
+            return 0
         end
         return NAME_DATA_TYPE
     end
@@ -2092,7 +2133,7 @@ function add_missing_method!(checker::FunctionChecker, node::Node, slot::Int, ty
     names = program.names
     texts = String[]
     for method in list_methods(program, find_function_name(program, slot))
-        method_types = get_slot_types(names, method)
+        method_types = get_method_types(program, method)
         takes_value = false
         for index in 1:length(types)
             takes_value = takes_value || index <= length(method_types) && is_own_type(names, types[index]) && is_subtype(program, types[index], method_types[index])
@@ -2181,8 +2222,8 @@ function find_operation_type!(checker::FunctionChecker, node::Node)
         restore_types!(checker, before)
         return NAME_BOOL
     elseif node.name == NAME_ISA
-        find_value_type!(checker, node.children[1])
-        find_type!(checker, node.children[2].name, node.children[2])
+        type = find_value_type!(checker, node.children[1])
+        check_run_test!(checker, node.children[2], type, find_type!(checker, node.children[2].name, node.children[2]))
         return NAME_BOOL
     elseif node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL
         return find_identity_type!(checker, node)
@@ -2200,6 +2241,14 @@ function find_operation_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     return type
+end
+
+# The run process compares a type with the types in its description, and no description names each type such as `Box{<:Item}`.
+function check_run_test!(checker::FunctionChecker, node::Node, type::Int, test::Int)
+    if type != 0 && test != 0 && !is_exact_type(checker.program, type) && !is_subtype(checker.program, type, test) && needs_type_form(checker.program, test)
+        add_check_error!(checker, node, combine_texts(["the test of a value of the type ", get_text(checker.program.names, type), " for ", get_text(checker.program.names, test),
+            NOT_IN_RUN_YET]))
+    end
 end
 
 # The type of an operation that the language computes itself, on values of the types `types`.
@@ -2480,6 +2529,8 @@ function find_call_type!(checker::FunctionChecker, node::Node)
         return find_language_call_type!(checker, node)
     elseif is_address_type(checker.program.names, node.name)
         return find_address_conversion_type!(checker, node)
+    elseif is_name_of_new(checker.program.names, node.name)
+        return find_new_type!(checker, node)
     elseif find_byte(get_text(checker.program.names, node.name), 40) != 0
         return find_slot_call_type!(checker, node)
     end
@@ -2625,6 +2676,9 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
         return 0
     end
     add_call!(checker, node, select)
+    if add_form_error!(checker, node, call)
+        return 0
+    end
     add_winner_warning!(checker, node, call, "the call ")
     if result == ""
         set_obstacle!(checker, find_select_obstacle(program, call, select), node)
@@ -2635,6 +2689,25 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
         return NAME_NOTHING
     end
     return find_type!(checker, type, node)
+end
+
+# Refuse a call, or a `hasmethod`, whose method the run process can not select, because it compares a type only with the names in its description. Return whether
+# the call is one.
+function add_form_error!(checker::FunctionChecker, node::Node, call::Int)
+    program = checker.program
+    names = program.names
+    types = get_slot_types(names, get_positional_slot(names, call))
+    for method in find_possible_methods(program, call)
+        method_types = get_method_types(program, get_positional_slot(names, method))
+        for index in 1:length(types)
+            if !is_exact_type(program, types[index]) && !is_subtype(program, types[index], method_types[index]) && needs_type_form(program, method_types[index])
+                add_check_error!(checker, node, combine_texts(["the selection of ", get_text(names, get_shown_method(names, get_positional_slot(names, method))),
+                    " for a value of the type ", get_text(names, types[index]), NOT_IN_RUN_YET]))
+                return true
+            end
+        end
+    end
+    return false
 end
 
 # A warning at a call with values of open types, or at a `hasmethod` that the run process answers, when a list of types that its values can have fits
@@ -2961,13 +3034,13 @@ function find_question_type!(checker::FunctionChecker, node::Node)
     types = list_question_types(node)
     slot = get_slot!(program.names, name, types)
     for method in find_possible_methods(program, slot)
-        if has_unchecked_type(program.names, method)
+        if has_unchecked_type(program, method)
             set_obstacle!(checker, method, node)
             return NAME_BOOL
         end
     end
     if is_run_question(program, node)
-        if !check_tuple_selection!(checker, node, slot)
+        if !check_tuple_selection!(checker, node, slot) || add_form_error!(checker, node, slot)
             return NAME_BOOL
         end
         check_no_written_union!(checker, node, "a hasmethod", "ask for each member of ")
@@ -3161,10 +3234,7 @@ end
 function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
     name = get_text(checker.program.names, node.name)
     methods = list_methods(checker.program, node.name)
-    refused = find_method_with_type_name(checker.program, methods)
-    if refused != 0
-        set_obstacle!(checker, refused, node)
-    elseif length(methods) == 0 && is_type_name(ask_tree(checker.program, node.name))
+    if length(methods) == 0 && is_type_name(ask_tree(checker.program, node.name))
         set_obstacle!(checker, node.name, node)
     elseif length(methods) == 0 && is_thing_number(name) && has_thing(checker.program, node.name) && !is_constant(checker.program, node.name)
         add_check_error!(checker, node, combine_texts([name, " has no method"]))
@@ -3191,8 +3261,8 @@ function find_struct_type!(checker::FunctionChecker, node::Node, name::Int, type
     program = checker.program
     type = find_type!(checker, name, node)
     layout = get_layout!(checker, name)
-    if type == 0 && has_type_parameters(ask_tree(program, name))
-        # The struct has the error, and the types of its fields name its type parameters.
+    if type == 0 && has_braces(program.names, name)
+        # The definition has the error, or the types in the braces do not fit it, so the layout has no fields.
         return 0
     elseif length(node.children) != length(layout.field_names)
         add_check_error!(checker, node, combine_texts([get_text(program.names, name), " has ", make_number_text(length(layout.field_names)),
@@ -3210,15 +3280,24 @@ function find_struct_type!(checker::FunctionChecker, node::Node, name::Int, type
     return type
 end
 
-# `new(...)` in a method of a struct makes a value of the struct from its fields.
+# `new(...)` in a method of a struct makes a value of the struct from its fields, and `new{T}(...)` a value of `Box{T}` in a method of `Box`.
 function find_new_type!(checker::FunctionChecker, node::Node)
     types = Int[]
     for argument in node.children
         push!(types, find_value_type!(checker, argument))
     end
-    if checker.is_request || checker.tree.name == 0 || !has_layout(checker.program, checker.tree.name)
+    program = checker.program
+    names = program.names
+    type = checker.tree.name
+    if checker.is_request || type == 0 || !is_struct(ask_tree(program, type))
         add_check_error!(checker, node, "`new` makes a value only in a method of a struct")
         return 0
+    elseif node.name != NAME_NEW
+        type = make_braces_type(names, get_type_name(names, type), get_type_arguments(names, node.name))
     end
-    return find_struct_type!(checker, node, checker.tree.name, types)
+    if leaves_part_open(program, type)
+        add_check_error!(checker, node, combine_texts(["`new` needs a type for each type parameter of ", get_text(names, get_type_name(names, type)), ", as in `new{T}(value)`"]))
+        return 0
+    end
+    return find_struct_type!(checker, node, type, types)
 end

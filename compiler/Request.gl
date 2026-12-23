@@ -58,6 +58,9 @@ function read_request_text(program::Program, text::String)
     end
     code = read_field!(reader)
     request = read_request(code, names, variables, types)
+    if length(request.reading.error_lines) == 0
+        put_type_meanings!(program, request.tree)
+    end
     if length(request.reading.error_lines) == 0 && length(scan_closures(names, request.tree).uses) > 0
         used_names = String[]
         used_types = String[]
