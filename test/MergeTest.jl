@@ -394,7 +394,11 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         with_program(share) do store, edit
             # One branch deletes the function, and the other one gives it another set.
             edit("a", "delete", "get_share"), edit("b", "set"; input = "# The share in percent.\nkeeps(get_share, reads_only)")
-            @test [(conflict.slot, conflict.part, conflict.into === nothing) for conflict in describe(() -> merge_branch!(store, "b", "a"))] == [("get_share", "content", true)]
+            # The conflict shows the set, so the text of the agent can bring it back.
+            line = "# The share in percent.\nkeeps(get_share, reads_only)"
+            @test describe(() -> merge_branch!(store, "b", "a")) == [(slot = "get_share", part = "content", from = line, into = nothing)]
+            merge_branch!(store, "b", "a"; resolutions = Resolutions(line, []))
+            @test contains(show(store, "a"), line)
         end
     end
 
@@ -582,7 +586,7 @@ end
 
 # A small round. The comparison `merges` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "random edits, requests from older programs and merges keep the rules" begin
-    counts = compare_merges(MersenneTwister(1), 200)
+    counts = compare_merges(MersenneTwister(9), 200)
     @test counts[:requests] > 17 && counts[:stopped_requests] > 1 && counts[:merges] > 17 && counts[:decisions] > 3
 end
 

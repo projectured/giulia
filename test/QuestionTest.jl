@@ -1980,11 +1980,13 @@ end
     for _ in 1:4
         definitions = read_definitions(first(make_language_program(random)) * C_PROGRAM)
         program = ask_about(join((definition.text for definition in definitions), '\n'))
-        "The words that the compiler shows for a method, or none for a method that can have no `keeps`."
+        "The words that the compiler shows for a method and for its default values, or none for a method that can have no `keeps`."
         function find_shown_words(definition)
             slot = get_slot(definition)
             definition isa Giulia.FunctionDefinition && isempty(definition.keywords) && get_answer(program, Compiler.ASK_CODE, slot) != "" || return String[]
-            return [word for (word, fact) in facts if Compiler.is_shown_fact(get_answer(program, Compiler.get_fact_question(fact), slot))]
+            number = Compiler.get_number!(program.names, slot)
+            default_slots = [program.names.texts[code.slot] for code in Compiler.list_default_codes(program.names, number, Compiler.ask_tree(program, number))]
+            return [word for (word, fact) in facts if all(part -> Compiler.is_shown_fact(get_answer(program, Compiler.get_fact_question(fact), part)), [slot; default_slots])]
         end
         "The machine code of a method: the text for LLVM and the names of its slots."
         function read_code(program, slot)
