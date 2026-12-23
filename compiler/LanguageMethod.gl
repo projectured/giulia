@@ -88,6 +88,41 @@ function find_supertype_of_language(program::Program, type::Int)::Int
     return 0
 end
 
+# Julia makes a value of each type below `AbstractChar` from one number or one character, and of each type below `Number` from one character or from a value of
+# the type itself. Return the one of the two types that a struct is below when such a method of Julia takes a value of a type for it, or 0. A value of an
+# open type counts when one of its types does.
+function find_making_supertype(program::Program, name::Int, type::Int)::Int
+    if is_subtype(program, name, NAME_ABSTRACT_CHAR)
+        if can_share_value(program, type, NAME_NUMBER) || can_share_value(program, type, NAME_ABSTRACT_CHAR)
+            return NAME_ABSTRACT_CHAR
+        end
+    elseif is_subtype(program, name, NAME_NUMBER)
+        if can_share_value(program, type, NAME_ABSTRACT_CHAR) || can_share_value(program, type, name)
+            return NAME_NUMBER
+        end
+    end
+    return 0
+end
+
+# Whether a value can have both types, where the second one is no union.
+function can_share_value(program::Program, type::Int, other::Int)
+    for member in get_member_types(program.names, type)
+        if is_subtype(program, member, other) || is_subtype(program, other, member)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a method of a struct with one argument has no winner against such a method of Julia: its type is `Any`, or a union with one of the two abstract types.
+function is_wide_type(names::TextTable, type::Int)
+    if type == NAME_ANY
+        return true
+    end
+    members = get_member_types(names, type)
+    return length(members) > 1 && (has_number(members, NAME_NUMBER) || has_number(members, NAME_ABSTRACT_CHAR))
+end
+
 # Whether a value of a call has a type of the program, so that a method of the program can win.
 function has_own_type(names::TextTable, types::Vector{Int})
     for type in types

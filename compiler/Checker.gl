@@ -2715,7 +2715,9 @@ function find_call_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     is_open = !has_error && has_open_type(program, types)
-    if !has_keyword && has_layout(program, node.name) && ask(program, ASK_METHODS, node.name) == "" &&
+    if !has_error && !has_keyword && length(types) == 1 && has_layout(program, node.name) && !check_single_value!(checker, node, types[1])
+        return 0
+    elseif !has_keyword && has_layout(program, node.name) && ask(program, ASK_METHODS, node.name) == "" &&
        (!is_open || fits_places(program, types, ask_layout(program, node.name).field_types))
         return find_struct_type!(checker, node, node.name, types)
     elseif has_error
@@ -2730,6 +2732,34 @@ function find_call_type!(checker::FunctionChecker, node::Node)
         return find_select_type!(checker, node, slot)
     end
     return find_called_type!(checker, node, slot)
+end
+
+# Check that a method of a struct takes one value of a type where Julia has a method of its own for it, and return whether this holds. For an open type, each
+# value must have a method that wins.
+function check_single_value!(checker::FunctionChecker, node::Node, type::Int)
+    program = checker.program
+    names = program.names
+    supertype = find_making_supertype(program, node.name, type)
+    methods = list_call_methods(program, node.name, 1)
+    if supertype == 0 || length(methods) == 0
+        return true
+    end
+    is_open = is_open_type(program, type)
+    wins = is_open
+    for method in methods
+        method_type = get_slot_types(names, method)[1]
+        if is_wide_type(names, method_type)
+            wins = wins && !is_open
+        else
+            wins = wins || is_subtype(program, type, method_type)
+        end
+    end
+    if !wins
+        name = get_text(names, node.name)
+        add_check_error!(checker, node, combine_texts(["Julia has a method of its own for ", name, "(", get_text(names, type), "), because ", name, " is below ",
+            get_text(names, supertype), ", and no method of ", name, " wins against it; write one whose argument has the exact type of the value"]))
+    end
+    return wins
 end
 
 # A made tree names the slot of its call: the body of a method with keywords, or the default constructor of a type, whose value the code makes in

@@ -77,6 +77,9 @@ find_struct_of(generator, type) = (index = findfirst(other -> other.name == type
 has_chance(generator, part) = rand(generator.random) < part
 choose(generator, values) = rand(generator.random, values)
 
+"Whether Julia makes a value of a struct below some types from one number or one character by a method of its own."
+has_own_maker(generator, supertypes) = !isempty(supertypes) && !(get(generator.language_types, first(supertypes), "AbstractString") == "AbstractString")
+
 """
 A random program as a text, without the functions of `Text.gl`, the names of its functions that get a text and give a text, and the generator, which
 knows the structs, the constants and the functions of the program. The program can also call each one of `functions`, which are in another text.
@@ -94,6 +97,8 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
         rand(random) < 0.3 && push!(field_types, "Vector{$name}")
         supertypes = isempty(generator.abstracts) || !has_chance(generator, 0.6) ? String[] :
                      generator.abstracts[choose(generator, sort!(collect(keys(generator.abstracts))))]
+        # Julia has a method of its own for `$name(1)` or `$name('a')`, so no value of a field `Any` wins against it.
+        field_types == ["Any"] && has_own_maker(generator, supertypes) && (field_types = ["Int"])
         push!(generator.structs, LanguageStruct(name, is_mutable, field_types, supertypes))
         push!(types, name, name, "Vector{$name}")
         add_open_types!(generator, name)
@@ -976,7 +981,9 @@ function make_value(generator, variables, type, depth)
     elseif is_open(type)
         append!(choices, fill(() -> make_open_value(generator, variables, type, depth), 3))
     elseif !(type in NUMBER_TYPES || type in FLOAT_TYPES || type in ADDRESS_TYPES || type == "Char" || type == "Symbol")
-        append!(choices, fill(() -> "$type($(join(map(placed, find_struct_of(generator, type).field_types), ", ")))", 2))
+        (; field_types, supertypes) = find_struct_of(generator, type)
+        make_field_value = length(field_types) == 1 && has_own_maker(generator, supertypes) ? part : placed
+        append!(choices, fill(() -> "$type($(join(map(make_field_value, field_types), ", ")))", 2))
     end
     return choose(generator, choices)()
 end

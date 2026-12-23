@@ -774,6 +774,21 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         # With an own method of `<`, `<=` still needs its own one, because Julia does not take the two others for two types.
         @test last(only(find_kind_errors("h <= h", order))) == "there is no method <=(Half, Half), and Julia needs one for two values below Real; write `Base.:(<=)`"
         # A method for such a type and any other value has no winner in Julia, because Julia has a method for two numbers.
+        # Julia makes a value of a type below `AbstractChar` from a number or a character, and one below `Number` from a character or from a value of the type
+        # itself. A method of the program wins only when it takes the value without a change and its type is not that wide.
+        makers = "struct Sign <: AbstractChar\n code::Any\nend\nstruct Maybe <: AbstractChar\n code::Union{Nothing,Float64}\nend\nstruct Wide <: AbstractString\n size::Any\nend\n" *
+                 "struct Copy <: Number\n value::Any\nend\n"
+        find_maker_errors(value) = check_program(make_program(kinds * makers * "function f(x, i::Integer, c::Copy)\n return $value\nend"))["f(Any, Integer, Copy)"].errors
+        for value in ("Letter(1)", "Money(Int8(1))", "Money(1.0)", "Maybe(1.5)", "Maybe(nothing)", "Sign(\"a\")", "Sign(nothing)", "Wide(1)", "Wide('a')", "Wide(x)", "Copy(1)", "Copy(\"a\")", "Copy(i)")
+            @test isempty(find_maker_errors(value))
+        end
+        for (value, name, type, supertype) in (("Letter(Int8(1))", "Letter", "Int8", "AbstractChar"), ("Letter('a')", "Letter", "Char", "AbstractChar"), ("Letter(true)", "Letter", "Bool", "AbstractChar"),
+                                               ("Letter(i)", "Letter", "Integer", "AbstractChar"), ("Sign(1)", "Sign", "Int", "AbstractChar"), ("Sign(x)", "Sign", "Any", "AbstractChar"),
+                                               ("Maybe(1)", "Maybe", "Int", "AbstractChar"), ("Money('a')", "Money", "Char", "Number"), ("Copy('a')", "Copy", "Char", "Number"),
+                                               ("Copy(c)", "Copy", "Copy", "Number"), ("Copy(x)", "Copy", "Any", "Number"))
+            @test [error.message for error in find_maker_errors(value)] ==
+                  ["Julia has a method of its own for $name($type), because $name is below $supertype, and no method of $name wins against it; write one whose argument has the exact type of the value"]
+        end
         for (head, name, below, type) in (("Base.:+(a::Money, b)", "Base.:(+)", "Money", "Any"), ("Base.:+(b::Real, a::Money)", "Base.:(+)", "Money", "Real"),
                                           ("Base.length(b::Union{Money,Coin})", "Base.length", "Money", "Union{Coin,Money}"))
             message = "Julia has methods of `$name` for the types below Number, and $below is one, so the argument b needs an exact type or an abstract type of the program, it has $type"

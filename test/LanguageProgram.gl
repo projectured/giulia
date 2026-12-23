@@ -1734,6 +1734,23 @@ function fail_unknown_keyword(text::String)
     return show_row(make_items()[find_digit(text)]; depth = 3)
 end
 
+# The text of the exception names the types of a union in the order of Julia: types with one value, then types without a pointer, then the others.
+function take_kinds(item::Int; part::Union{Tag,Counter,Vector{Tag},Vector{Color},Vector{Int},AbstractChar,Nothing_In_It,Nothing,Mark,Color,Tuple{Int,Color},Tuple{Color},UInt8,Int8,Shape})
+    return "taken"
+end
+
+function take_kinds(item::String; part::Union{Color,Symbol,Nested,String,Float64,Bool,Vector{Vector{Int}},Tuple{String,Int},Nothing_In_It})
+    return "taken"
+end
+
+function fail_union_keyword(text::String)
+    return take_kinds(1; part = make_items()[find_digit(text)])
+end
+
+function fail_other_union_keyword(text::String)
+    return take_kinds(text; part = make_items()[find_digit(text)])
+end
+
 function find_digit(text::String)
     return Int(codeunit(text, 1)) - 48
 end
