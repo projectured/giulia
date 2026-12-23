@@ -721,11 +721,11 @@ This part ran on 2026-12-23, before part 6. Each choice below is a proposal of t
 |---|---|
 | `ReaderTest.jl` | the print of a `ReadException` |
 | `PrinterTest.jl` | the print of the files of the compiler and of the programs of the language, of each piece at each place, and of random programs, all with the parser of Julia |
-| `NamesTest.jl` | the names that no function can have, and the order of the operators, both from Julia |
+| `NamesTest.jl` | the names that no function can have, and the order of the operators, both from Julia, and the numbers of the compiler against those of `runtime/Runtime.h` |
 | `RequestTest.jl` | LLVM compiles each request, and the types of each request are those of Julia |
 | `CheckerTest.jl` | the types of eight programs are those of Julia, and a chain of 10,000 calls |
 | `CheckedProgramTest.jl` | random edits, what an edit reaches, and what stops a function that can not run |
-| `QuestionTest.jl` | the table of section 3 of the first plan, the same machine code with each restriction, and the new start of the questions |
+| `QuestionTest.jl` | the table of section 3 of the first plan, the same machine code with each restriction, the new start of the questions, and each place of the machine code that takes memory |
 | `BinderTest.jl` | all test sets but the one of the keys, because they edit with `src/Edit.jl` |
 | `LanguageTest.jl` | each comparison with stock Julia, each run that ends, and the settings of the memory |
 | `SelfCompileTest.jl`, `MutationTest.jl`, `CodeTest.jl` | all |
@@ -734,3 +734,18 @@ This part ran on 2026-12-23, before part 6. Each choice below is a proposal of t
   part stays in Julia. It reads its program from `FullStackProgram.gl`, so there is one copy.
 - **The check of the cut:** a script looked for each of the 3,369 texts of the deleted lines in the tests that stay. 74 were not there with the same bytes, and I found each of them
   in another form, such as a message that a function builds from parts.
+
+**The merge after the measure.** The branch then took `main` a9835696 and the branch `print-values-merge` 6827aca3, which holds five other pieces of work. They brought 1,700 new lines of Julia
+tests for the parts that the Giulia files have now: tuples with names, open fields, the memory of C, and the facts "makes nothing", "keeps nothing" and "a fresh result". Three Sonnet agents wrote
+most of them in Giulia, and a script looked for each text of the new Julia lines in the Giulia files. `tests` has 644 tests now, `language-tests` 217 and `full-stack-tests` 24. `MadeValueTest.gl` and
+`KeptObjectTest.gl` are new files. No result of Giulia differed from the one of Julia.
+
+#### What a branch does that changes one of these Julia files
+
+1. Keep the list of your changes: `git diff $(git merge-base origin/main HEAD) HEAD -- test/CheckerTest.jl`, and the same for each other file of the table above.
+2. Merge `main`. In a conflict of one of these files, take the version of `main`. Then look at the rest of the file: a test set that `main` does not have goes away too, unless it belongs to the table above.
+3. Write each new or changed check of the list into the file `test/<Name>Test.gl`, with the same input and the same expected answer. The testing guide says how, in "The tests in Giulia". A check stays in Julia
+   when it asks stock Julia, compiles with LLVM, runs machine code, or uses a server or a store.
+4. Give each new file of `compiler/` its line in `test/groups`, in the order of `src/CompilerInJulia.jl`.
+5. A new function `run_…` or `fail_…` of `LanguageProgram.gl` needs no line in Giulia: `LanguageTest.jl` still compares each of them with stock Julia. Part 6 moves this comparison.
+6. Run `julia --project test/runtests.jl TestProgramTest` and the Julia files that you changed.
