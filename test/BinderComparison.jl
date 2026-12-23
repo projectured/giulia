@@ -95,6 +95,8 @@ function make_random_text(random, checked)
     end
     # A comment belongs to the definition below it. A function without a method can have one too.
     rand(random) < 0.1 && return "# Note $(rand(random, 1:3)).\n" * (rand(random) < 0.3 ? "function $(make_name("function", 0.1)) end" : make_random_text(random, checked))
+    # What each value of a struct keeps reads the value.
+    rand(random) < 0.04 && return "maintains($(make_name("struct")), x -> x.$(choose_name(random, "field")) == $(make_value(1)))"
     choice = rand(random, 1:8)
     # A constant is a number, a type or a set of restrictions, which holds words of the language and other constants.
     make_restrictions() = join((rand(random) < 0.5 ? rand(random, ("ends", "reads_only")) : make_name("constant") for _ in 1:rand(random, 1:2)), ", ")

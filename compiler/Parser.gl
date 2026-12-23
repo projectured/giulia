@@ -6,11 +6,12 @@ const NOT_IN_LANGUAGE = "this is not in the language"
 const IF_GIVES_NO_VALUE = "an `if` is a statement and gives no value"
 const TRY_GIVES_NO_VALUE = "a `try` is a statement and gives no value"
 const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `||`, `!`, `&`, `|`, `<<` and `>>>`"
-const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `function` and `const`"
+const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `maintains`, `function` and `const`"
 const STRUCT_FORM = "write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, with one field in each line"
 const ABSTRACT_TYPE_FORM = "write an abstract type as `abstract type Name end`, `abstract type Name{T} end` or `abstract type Name <: Supertype end`"
 const CONSTANT_FORM = "write a constant as `const NAME = value`, where the value is a number, `true`, `false`, a character, a symbol, a text, a type or `restrictions(…)`"
 const KEEPS_FORM = "write the restrictions of a method as `keeps(Algorithm, ends)`, with words of the language and names of sets"
+const MAINTAINS_FORM = "write what each value of a struct keeps as `maintains(List, list -> list.count <= length(list.items))`, with the struct and one condition"
 const RESTRICTIONS_FORM = "write a set of restrictions as `const Algorithm = restrictions(no_outside_effect, exact_types)`, with words of the language and names of other sets"
 const SCOPED_VALUE_FORM = "write a scoped value as `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`, where the value is a number, `true`, `false`, a character, a symbol, a text or `nothing`"
 const CHARACTER_FORM = "a character has the form `'a'`, with one letter, or with one of `\\n`, `\\t`, `\\r`, `\\\\`, `\\'`, `\\\"` and `\\\$`"
@@ -1789,6 +1790,8 @@ function parse_definition!(parser::Parser)::Node
         return parse_constant!(parser)
     elseif start.kind == TOKEN_NAME && start.name == NAME_ABSTRACT && is_block_start(parser)
         return parse_abstract_type!(parser)
+    elseif start.kind == TOKEN_NAME && start.name == NAME_MAINTAINS
+        return parse_maintained_condition!(parser)
     elseif is_block_start(parser)
         skip_block!(parser)
         return finish_other(parser, start, TOP_LEVEL_HOLDS)
@@ -1804,6 +1807,26 @@ function parse_definition!(parser::Parser)::Node
         return finish_other(parser, start, "write the function with `function`, `return` and `end`")
     end
     return finish_other(parser, start, TOP_LEVEL_HOLDS)
+end
+
+# The condition of a struct, as `maintains(List, list -> list.count <= length(list.items))`. Its tree is that of `function maintains(list::List)`, which
+# returns the condition.
+function parse_maintained_condition!(parser::Parser)::Node
+    start = get_token(parser)
+    call = parse_statement!(parser)
+    if call.kind != NODE_CALL || call.name != NAME_MAINTAINS || length(call.children) != 2 || !is_type_node(call.children[1]) || !is_named_condition(call.children[2])
+        return finish_other(parser, start, MAINTAINS_FORM)
+    end
+    type = call.children[1]
+    argument = call.children[2].children[1].children[1]
+    typed = Node(NODE_TYPED_NAME, argument.name, [type], type.first, argument.last, type.line, 0, 0, 0)
+    arguments = Node(NODE_LIST, 0, [typed], type.first, argument.last, type.line, 0, 0, 0)
+    return finish_node(parser, start, NODE_FUNCTION, NAME_MAINTAINS, [arguments, make_node(NODE_NONE, 0, Node[]), call.children[2].children[3]])
+end
+
+# Whether a node can be a type: a name, or a name with braces.
+function is_type_node(node::Node)
+    return node.kind == NODE_NAME || node.kind == NODE_PARAMETERS
 end
 
 function parse_documented!(parser::Parser)::Node
@@ -1884,7 +1907,9 @@ function parse_function!(parser::Parser)::Node
             end
             take_end!(parser, start)
             # The tree of a method of a function of the language has the name of this function, so no other definition can have such a name.
-            if is_method && !takes_methods(function_name)
+            if function_name == NAME_MAINTAINS
+                return finish_other(parser, start, MAINTAINS_FORM)
+            elseif is_method && !takes_methods(function_name)
                 return finish_other(parser, start, combine_texts(["`", get_text(parser.names, function_name), "` of Julia takes no method of a program here; ",
                     LANGUAGE_METHODS_ARE]))
             elseif !is_method && takes_methods(function_name)

@@ -474,7 +474,7 @@ default constructor of a struct with an error is blocked by the struct.
 | ``` `round` needs 1 or 2 values, …``` | `round` with no value or with more than 2 values |
 | ``` `sqrt` needs a float, … gives …; write `Float64(x)` first``` | `sqrt` or `round` of a whole number |
 | ``the characters of a text can not change; make a new text`` | `text[index] = character` |
-| ``the top level holds only `struct`, `abstract type`, `function` and `const` `` | another construct at the top level |
+| ``the top level holds only `struct`, `abstract type`, `maintains`, `function` and `const` `` | another construct at the top level |
 | ``write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, …`` | another form of struct |
 | ``write an abstract type as `abstract type Name end`, …`` | another form of abstract type |
 | ``the type Box{Int} is not in the language yet: step 4 of …``, and the same for a name for a type, and for a struct, an abstract type or a method with type parameters | each use of [type parameters](#type-parameters-the-text-only). The definition is right, and the checker does not know it yet. |

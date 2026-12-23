@@ -336,8 +336,12 @@ function find_old_part!(bound::BoundProgram, text::String, first::Int, last::Int
     return FilePart(first, last, number, thing)
 end
 
-# The function of the language whose method a text defines at a place, as in `function Base.:(==)(a::Color₁₂, b::Color₁₂)`. Otherwise 0.
+# The function of the language whose method a text defines at a place, as in `function Base.:(==)(a::Color₁₂, b::Color₁₂)` and in
+# `maintains(List₁₂, list -> list.count₁₄ > 0)`. Otherwise 0.
 function find_language_function!(bound::BoundProgram, text::String, first::Int)
+    if has_text_at(text, first, "maintains(")
+        return get_thing!(bound, NAME_MAINTAINS)
+    end
     start = "function Base."
     if !has_text_at(text, first, start)
         return 0

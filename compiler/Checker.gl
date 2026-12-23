@@ -529,6 +529,10 @@ function check_function_once!(checker::FunctionChecker)
         end
         add_argument!(checker, typed.name, type)
     end
+    if is_maintained_condition(tree)
+        check_maintained_condition!(checker)
+        return
+    end
     check_default_methods!(checker, tree)
     body = tree.children[3]
     if has_keywords(tree) && length(body.children) > 0 && is_condition(body.children[1])
@@ -555,6 +559,19 @@ function check_function_once!(checker::FunctionChecker)
             add_check_error!(checker, tree, combine_texts(["a test gives a Bool, ", get_text(program.names, slot), " gives ", result_name]))
         end
     end
+end
+
+# The condition of a struct names a struct of the program, and it gives a `Bool`.
+function check_maintained_condition!(checker::FunctionChecker)
+    program = checker.program
+    tree = checker.tree
+    type = tree.children[1].children[1].children[1]
+    if checker.argument_types[1] != 0 && !has_layout(program, type.name)
+        add_check_error!(checker, type, combine_texts(["a `maintains` names a struct, ", get_text(program.names, type.name), " is an abstract type"]))
+        return
+    end
+    checker.result_type = NAME_BOOL
+    check_type_of!(checker, tree.children[3].children[1].children[1], NAME_BOOL, "`maintains`")
 end
 
 # Each default value gives a method of default values, such as `default f(Int)`. No other method of the function can have its types: Julia keeps

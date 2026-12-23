@@ -210,7 +210,7 @@ function print_statement!(printer::Printer, node::Node)
         print!(printer, "struct ")
         print_type_head!(printer, node)
         print_body!(printer, node, get_field_block(node))
-    elseif node.kind == NODE_FUNCTION || node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
+    elseif node.kind == NODE_FUNCTION && !is_maintained_condition(node) || node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
         if has_noinline(node)
             print!(printer, "@noinline ")
         end
@@ -317,6 +317,8 @@ function print_simple_statement!(printer::Printer, node::Node)
         print!(printer, "continue")
     elseif node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES
         print_condition!(printer, node)
+    elseif is_maintained_condition(node)
+        print_maintained_condition!(printer, node)
     elseif node.kind == NODE_DECLARES
         print_declaration!(printer, node)
     elseif node.kind == NODE_KEEPS
@@ -415,6 +417,18 @@ function print_condition!(printer::Printer, node::Node)
         print!(printer, " -> ")
     end
     print_list!(printer, node.children, 1, 1)
+    print!(printer, ")")
+end
+
+# Print the condition of a struct, as `maintains(List, list -> list.count <= length(list.items))`.
+function print_maintained_condition!(printer::Printer, node::Node)
+    argument = node.children[1].children[1]
+    print!(printer, "maintains(")
+    print_name!(printer, argument.children[1].name)
+    print!(printer, ", ")
+    print_name!(printer, argument.name)
+    print!(printer, " -> ")
+    print_list!(printer, node.children[3].children[1].children, 1, 1)
     print!(printer, ")")
 end
 

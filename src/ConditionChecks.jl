@@ -81,6 +81,7 @@ function add_condition_checks(expression)
     expression isa Expr || return expression
     is_restriction_set(expression) && return nothing
     Meta.isexpr(expression, :function) && length(expression.args) == 2 && return add_method_checks(expression)
+    Meta.isexpr(expression, :call) && expression.args[1] === :maintains && return nothing     # stock Julia has no condition of a struct
     is_c_call(expression) && return add_c_call_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
     is_memory_call(expression) && return add_memory_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
     is_value_read(expression) && return :($(GlobalRef(@__MODULE__, :read_value))($(add_condition_checks(expression.args[1]))))
