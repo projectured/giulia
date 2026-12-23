@@ -31,6 +31,7 @@ function check_type_parameters!(reading::Reading, node::Node)
             end
             limit = parameter.children[1]
             check_type!(reading, limit)
+            check_limit!(reading, limit)
             named = Int[]
             collect_named_types!(named, names, limit.name)
             for place in index:length(parameters)
@@ -48,6 +49,23 @@ function check_type_parameters!(reading::Reading, node::Node)
     end
     if length(parameters) > 0
         node.children[find_type_parameters(node)].children = right_parameters
+    end
+end
+
+# Refuse a limit such as `Union{Nothing,T}`. For a type that leaves its braces open, Julia then finds no method in some places and one in others: `Vector{Vector}` does not fit
+# `Vector{S}` with this limit of `S`, and fits it when a place before it says that `T` is `Any`.
+function check_limit!(reading::Reading, limit::Node)
+    names = reading.names
+    if !is_union_type(names, limit.name)
+        return
+    end
+    for member in get_member_types(names, limit.name)
+        if has_number(reading.type_parameters, member)
+            name = get_text(names, member)
+            add_code_error!(reading, limit, combine_texts(["a union with the type parameter ", name, " can not be a limit, because Julia finds no method for some types below it; ",
+                "write the union as the type itself, as in `Vector{Union{Nothing,", name, "}}`, or a limit without ", name]))
+            return
+        end
     end
 end
 
@@ -107,6 +125,7 @@ function read_type_part!(reading::Reading, node::Node, is_in_val::Bool)::Int
         return NAME_TRUE
     elseif is_limit_node(node)
         check_type!(reading, node.children[1])
+        check_limit!(reading, node.children[1])
         return make_limit(names, node.children[1].name)
     end
     check_type!(reading, node)
