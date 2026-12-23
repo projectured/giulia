@@ -18,6 +18,8 @@
 struct WaitingCalls;
 typedef void AddWaitingCalls(struct WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end);
 
+enum { SLOT_LIMIT = 1 << 24 };         // the most slots of a program
+
 typedef struct {
     int code_file;
     const char *code;
@@ -184,18 +186,18 @@ typedef struct ThrowsRecord {
     const struct ThrowsRecord *outer;   // the record of the call before it
 } ThrowsRecord;
 
-// What a `with` replaced: the address that the scoped value of a slot had before, and a place in the stack below the frame of the `with`.
+// What a `with` did: the new address of the scoped value of a slot, the one before, and a place in the stack below the frame of the `with`. The search
+// for free memory reads the first word.
 typedef struct {
+    char *value, *before;
     int64_t slot;
-    char *before;
     const void *frame;
 } ScopedChange;
 
-// The scoped values of a run. The code reads the first two: how many slots the list has, and the list, with an address for each slot. For the slot
+// The scoped values of a run. The code reads the first word: the list with an address for each slot, or NULL before the first `with`. For the slot
 // `first DEPTH()` it is the address of the value that the innermost `with` gives `DEPTH`, in the form of a value of an open type. It is NULL when no
 // `with` gives it one, and for each other slot. The changes are those of each `with` that did not end yet.
 typedef struct {
-    int64_t room;
     char **values;
     ScopedChange *changes;
     int64_t change_count;
@@ -366,7 +368,7 @@ int64_t read_processor_time(void);
 
 Machine make_machine(size_t size, void (*leave)(void));
 void set_c_address_bit(char *value);
-void clear_scoped_values(ScopedValues *scoped);
+void leave_scopes(ScopedValues *scoped, const Handler *handler);
 void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
 void move_array(char **table, Array *array, int64_t size);

@@ -275,7 +275,7 @@ static void prepare_side(Side *side, const SideInput *input, bool is_all_traced)
         munmap(side->outer_machine.machine.region, MEMORY_SIZE);
         munmap(side->inner_machine.machine.region, MEMORY_SIZE);
     }
-    clear_scoped_values(&side->scoped_values);
+    leave_scopes(&side->scoped_values, NULL);
     side->input = input;
     fill_table(&side->inner, input->traced_offsets, input->normal_offsets);
     if (is_all_traced) fill_table(&side->outer, input->traced_offsets, input->normal_offsets);

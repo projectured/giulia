@@ -348,7 +348,7 @@ static void start_comparison(const Side *side, const Side *other_side) {
     start_object(NULL, NULL, 0);
 }
 
-static const char *get_scoped_value(const Side *side, int64_t slot) { return slot < side->scoped_values.room ? side->scoped_values.values[slot] : NULL; }
+static const char *get_scoped_value(const Side *side, int64_t slot) { return side->scoped_values.values ? side->scoped_values.values[slot] : NULL; }
 
 // Whether each scoped value that a `with` of one side gives a value is the same in both runs. A value of a `with` and the first value count as two values.
 static bool compare_scoped_values(const Side *side) {

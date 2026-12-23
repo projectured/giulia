@@ -72,8 +72,8 @@
 #   104    rethrow(table, exception, calls)              the same as `throw` with the kept list `calls` and the calls that wait for the function
 #   105    make_backtrace(table, calls, type, array_type)   gives the value of `catch_backtrace()` with these calls
 # `with` and the read of a scoped value use the last three:
-#   106    scoped_values                                 the address of a count, and of a list with an address for each slot below the count: the value
-#                                                        that the innermost `with` gives the scoped value of the slot, or null
+#   106    scoped_values                                 the address of a word with the address of a list, or null before the first `with`. The list has an
+#                                                        address for each slot: the value that the innermost `with` gives the scoped value of the slot, or null
 #   107    set_scoped_value(table, slot, value)          gives the scoped value of a slot another value
 #   108    leave_scoped_values(table, count)             gives back what the last `count` calls of 107 replaced
 # `runtime/Machine.c` has these functions.
@@ -464,20 +464,18 @@ none:
 "])
 end
 
-# The address of the value that a `with` gives the scoped value of a slot, or null. The machine has how many slots its list has, and then the list.
+# The address of the value that a `with` gives the scoped value of a slot, or null. The machine has no list before the first `with`.
 function write_read_scoped_value_helper()
     return combine_texts(["define internal ptr @read_scoped_value(ptr %table, i64 %slot) alwaysinline #0 {
 start:
-", read_machine(SCOPED_VALUES_PLACE), "  %room = load i64, ptr %f
-  %is_inside = icmp ult i64 %slot, %room
-  br i1 %is_inside, label %inside, label %outside
-inside:
-  %list_address = getelementptr ptr, ptr %f, i64 1
-  %list = load ptr, ptr %list_address
+", read_machine(SCOPED_VALUES_PLACE), "  %list = load ptr, ptr %f
+  %is_missing = icmp eq ptr %list, null
+  br i1 %is_missing, label %missing, label %given
+given:
   %address = getelementptr ptr, ptr %list, i64 %slot
   %value = load ptr, ptr %address
   ret ptr %value
-outside:
+missing:
   ret ptr null
 }
 "])
