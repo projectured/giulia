@@ -421,7 +421,7 @@ compiler, the server, the run process or the library.
 5. A merge of `main` into the branch needs no second run. But a conflict in `measure/record.tsv` says that two branches moved one number,
    so measure the merged code again and write the record of the merged code.
 
-The group `instances` measures the limits of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md#11-the-proof-and-the-measures):
+The group `instances` measures the limits of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md#11-the-proof-and-the-measures):
 a request in an instance with 100 MB and with 1,000 MB, the memory of a new instance, and an edit of 100 definitions by code against `set`. The group
 `queries` measures its queries.
 
