@@ -28,7 +28,7 @@ typedef struct {
     SampledCall calls[SAMPLED_CALL_ROOM];
 } Samples;
 
-// Lets each run of this process and of its copies add its samples to `samples`. The code of the program must have the tables of its calls.
+// Lets each run of this process and of its copies add its samples to `samples`, after `prepare_calls`. The code of the program must have the tables of its calls.
 void prepare_samples(Samples *samples);
 
 void run_profile(const char *code_path);

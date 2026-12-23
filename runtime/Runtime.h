@@ -365,9 +365,8 @@ const char *get_code(Program *program, int64_t offset);
 void prepare_calls(size_t memory_size);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 bool was_stack_full(void);
-// Each run after this one calls `start` before its code starts, and `end` at each way out of the run. The handlers of the run let `SAMPLE_SIGNAL` wait.
-#define SAMPLE_SIGNAL SIGRTMIN
-void follow_runs(void (*start)(const Program *program), void (*end)(void));
+// Each run after this one calls the function before its code starts, and at each way out of the run.
+void follow_runs(void (*follow)(const Program *program, bool is_start));
 int64_t read_processor_time(void);
 
 Machine make_machine(size_t size, void (*leave)(void));
@@ -386,8 +385,10 @@ bool was_reference_emptied(void);
 // The stack pointer at the start of the last function of the machine that the code called, where the return address lies.
 extern const char *const *entry_stack;
 bool is_searching(void);
-// After this, the code gets the address that `enter` gives for a C function in place of that of the function, and calls `compare` in place of `memcmp`.
-void follow_c_functions(void *(*enter)(void *address), int (*compare)(const void *bytes, const void *other, size_t count));
+typedef void *FindCFunction(char **table, int64_t slot, const char *library, const char *name);
+__attribute__((visibility("hidden"))) FindCFunction find_c_function;
+// After this, the code asks `find` for the address of a C function, and calls `compare` in place of `memcmp`.
+void replace_c_functions(FindCFunction *find, int (*compare)(const void *bytes, const void *other, size_t count));
 void start_run(Program *program, const char *stack_end);
 void prepare_walk(const Program *program, const char *start_code, const char *stack_end);
 AddWaitingCalls add_waiting_calls;

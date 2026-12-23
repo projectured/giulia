@@ -67,8 +67,8 @@ without a profile:   the code  ──>  strlen
 with a profile:      the code  ──>  entry: entry_stack = the stack pointer; jump to strlen  ──>  strlen
 ```
 
-The code asks `find_c_function` of the machine for the address of a C function, and the process of a profile gives the address of the entry. The entry changes only a register that each call can change.
-There are 2,048 entries, and a program that calls more C functions gets an error.
+The code asks the machine for the address of a C function before each call, and the process of a profile gives the address of the entry. It writes the entry at the first call of the function: 23 bytes of machine code, which change
+only two registers that each call can change. No page is open for a write and for code at the same time. A system that lets no process write code gives an error for a program that calls C.
 
 ## The files
 

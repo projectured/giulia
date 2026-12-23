@@ -439,7 +439,7 @@ RARE const Handler *throw_full_stack(const Program *program, const char *instruc
 // entry reads the page without access at the end of the stack, and the handler of the signal throws the exception, before the function starts. So a
 // function of the machine stops in the middle of its work only when it needs more than the reserve. The functions of the machine call each other
 // without the entry. The process of a traced run sets no limit.
-__attribute__((used)) static const char *limit_page, *stack_limit;
+__attribute__((visibility("hidden"))) const char *limit_page, *stack_limit;
 
 void set_stack_limit(const char *page, const char *limit) {
     limit_page = page;
@@ -447,20 +447,16 @@ void set_stack_limit(const char *page, const char *limit) {
 }
 
 _Noreturn __attribute__((visibility("hidden"))) void read_limit_page(void);
-__asm__(".pushsection .text\n"
-        ".type read_limit_page, @function\n"
-        "read_limit_page:\n"
-        "\tmovq limit_page(%rip), %rax\n"
-        "full_stack_access:\n"
-        "\tmovb (%rax), %al\n"
-        "\tud2\n"
-        ".popsection\n");
 
 #define MAKE_ENTRY(function, start) \
     static __typeof__(function) function __attribute__((used)); \
+    MAKE_OPEN_ENTRY(function, start)
+
+// The same for a function that another file uses too.
+#define MAKE_OPEN_ENTRY(function, start) \
     __attribute__((visibility("hidden"))) extern __typeof__(function) enter_##function; \
     __asm__(".pushsection giulia_entries,\"ax\",@progbits\n.type enter_" #function ", @function\nenter_" #function ":\n" start \
-            "\tmovq %rsp, entry_stack(%rip)\n\tcmpq stack_limit(%rip), %rsp\n\tjae " #function "\n\tjmp read_limit_page\n.popsection\n")
+            "\tmovq %rsp, entry_stack(%rip)\n\tcmpq stack_limit(%rip), %rsp\n\tjae " #function "\n\tjmp end_of_stack\n.popsection\n")
 
 // A function of the machine that calls itself for the values in a value does this check before such a call.
 static void check_stack(void) {
@@ -670,15 +666,14 @@ typedef struct {
 
 static CFunction *c_functions;
 static int64_t c_function_count;
-static void *(*enter_c_function)(void *address);
 
-void follow_c_functions(void *(*enter)(void *address), int (*compare)(const void *bytes, const void *other, size_t count)) {
-    enter_c_function = enter;
+void replace_c_functions(FindCFunction *find, int (*compare)(const void *bytes, const void *other, size_t count)) {
+    machine.find_c_function = find;
     machine.compare = compare;
 }
 
 // The process keeps each library that it opened, so a program that runs takes no new version of a library.
-static void *find_c_function(char **table, int64_t slot, const char *library, const char *name) {
+void *find_c_function(char **table, int64_t slot, const char *library, const char *name) {
     if (slot < c_function_count && c_functions[slot].library == library) return c_functions[slot].address;
     void *handle = dlopen(library, RTLD_LAZY);
     void *address = handle ? dlsym(handle, name) : NULL;
@@ -691,7 +686,6 @@ static void *find_c_function(char **table, int64_t slot, const char *library, co
         memset(c_functions + c_function_count, 0, (2 * slot + 1 - c_function_count) * sizeof *c_functions);
         c_function_count = 2 * slot + 1;
     }
-    if (enter_c_function) address = enter_c_function(address);
     c_functions[slot] = (CFunction){library, address};
     return address;
 }
@@ -1619,7 +1613,7 @@ MAKE_ENTRY(stop, "");
 MAKE_ENTRY(grow_array, "");
 MAKE_ENTRY(copy_array, "");
 MAKE_ENTRY(make_text, "");
-MAKE_ENTRY(find_c_function, "");
+MAKE_OPEN_ENTRY(find_c_function, "");
 MAKE_ENTRY(fix_address, "");
 MAKE_ENTRY(free_address, "");
 MAKE_ENTRY(search_on_request, "");
@@ -1628,6 +1622,17 @@ MAKE_ENTRY(compute_object_number, "");
 MAKE_ENTRY(select_method, "");
 MAKE_ENTRY(is_same_value, "");
 MAKE_ENTRY(has_method, "");
+// The entries jump to `end_of_stack`. It lies in the middle of them and is a name that no other file sees, so more of the jumps are short.
+__asm__(".pushsection giulia_entries,\"ax\",@progbits\n"
+        ".globl read_limit_page\n"
+        ".type read_limit_page, @function\n"
+        "read_limit_page:\n"
+        "end_of_stack:\n"
+        "\tmovq limit_page(%rip), %rax\n"
+        "full_stack_access:\n"
+        "\tmovb (%rax), %al\n"
+        "\tud2\n"
+        ".popsection\n");
 MAKE_ENTRY(raise_float, "");
 MAKE_ENTRY(raise_single, "");
 MAKE_ENTRY(raise_whole, "");
@@ -1696,7 +1701,6 @@ typedef struct {
 
 typedef struct {
     bool is_used;                       // the runs of `call_function` keep their values in pages
-    bool is_in_search;                  // for a sample of the run
     bool is_checked;                    // the setting `GIULIA_CHECK_MEMORY`: a check after each call, and a pattern in each free page
     int64_t values_between_searches;    // the setting `GIULIA_SEARCH_EACH`, or 0
     int64_t checks_between_searches;    // the setting `GIULIA_SEARCH_EACH_CHECKS`, or 0
@@ -1712,7 +1716,7 @@ typedef struct {
     int64_t room_page;                  // the page of the room of the machine
     char *room_end;                     // the end of the room; `end` of the machine is `next` when the setting counts values
     int64_t since;                      // the bytes, or the values with the setting, since the last search
-    int64_t limit;                      // the bytes, or the values, after which the next search starts
+    int64_t limit;                      // the bytes, or the values, after which the next search starts; 0 while a search works, for a sample of the run
     int64_t live_values;                // the values that the last search marked
     char **work;                        // the marked values whose pointers the search did not follow yet
     int64_t work_count;
@@ -2183,6 +2187,7 @@ static void clear_marks(void) {
 // the nearly empty pages, and frees these pages too. The registers that a caller keeps lie on the stack then, where `find_held_values` reads them.
 static __attribute__((noinline)) void search_pages(char **table) {
     __builtin_unwind_init();
+    memory.limit = 0;
     close_room(get_machine(table));
     find_held_values(table);
     clear_marks();
@@ -2210,7 +2215,7 @@ static __attribute__((noinline)) void search_pages(char **table) {
     else memory.limit = room;
 }
 
-bool is_searching(void) { return memory.is_in_search; }
+bool is_searching(void) { return memory.limit == 0; }
 
 // Clears 16 KB of the stack below the caller.
 static __attribute__((noinline)) void clear_stack(void) {
@@ -2230,9 +2235,7 @@ static int64_t read_clock(void) {
 static __attribute__((noinline)) void search_memory(char **table) {
     int64_t start = memory.report_path ? read_clock() : 0;
     clear_stack();
-    memory.is_in_search = true;
     search_pages(table);
-    memory.is_in_search = false;
     if (memory.report_path) {
         int64_t time = read_clock() - start;
         memory.search_count++;

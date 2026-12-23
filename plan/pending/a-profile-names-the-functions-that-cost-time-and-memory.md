@@ -1,8 +1,9 @@
 # A profile names the functions that cost time and memory
 
 > **Status (2026-12-23):** written after two answers of the owner, and approved by the owner on the same day, with the start of step 1. Section 2 says which decisions are the
-> owner's. All others are proposals of the assistant, and the owner approved them with the plan. Step 1, the probe, is done on the branch `profile`: all its measures hold
-> (section 10). It changed P6, and the owner approved the new form and the start of step 2 on 2026-12-23. Steps 1 and 2 land together, after another word of the owner.
+> owner's. All others are proposals of the assistant, and the owner approved them with the plan. Step 1, the probe, is done: all its measures hold (section 10). It changed P6, and the owner approved
+> the new form and the start of step 2 on 2026-12-23. Step 2, `giulia profile` for the time, is done on the branch `profile`, and its measures hold too (section 11). Steps 1 and 2 land together, after
+> another word of the owner.
 
 ## 1. The goal
 
@@ -188,8 +189,8 @@ Measures 2, 6 and 8 do not depend on the clock, so tests hold them. The others a
 - [x] **Step 1: the probe.** A patch in `probe/`, no change of the product. It gives measures 1, 2, 3 and 5 for a function of a branch, the cost of the word before a call of C (measure 4), and
   the share of the functions whose second compile gives the same bytes (section 5.5). **When measure 1, 2 or 3 does not hold, the plan stops for a decision of the owner.** Done on
   2026-12-23: all of them hold (section 10).
-- [ ] **Step 2: the time.** The sampler, the entries of the C functions, and `giulia profile <branch> <function>`. Measures 1 to 5 and 7. Tests: measure 2, and the answer for a program in which one
-  function does almost all work.
+- [x] **Step 2: the time.** The sampler, the entries of the C functions, and `giulia profile <branch> <function>`. Measures 1 to 5 and 7. Tests: measure 2, and the answer for a program in which one
+  function does almost all work. Done on 2026-12-23: section 11 has the measures and what the step changed in the design.
 - [ ] **Step 3: the memory.** `--memory`. Measure 6, and its test.
 - [ ] **Step 4: the programs outside of a test.** An executable, the server, and a request of an instance. Measure 8, and its test. The first profile of the server goes into the plan of the
   measures.
@@ -216,7 +217,7 @@ Each step is a land of its own, and each land needs the word of the owner. The s
 
 ## 10. The results of step 1
 
-Measured on 2026-12-23 with `probe/profile.patch` and `probe/profile.jl`, on the machine of the development with other work on it. The programs are those of measure 1.
+Measured on 2026-12-23 with `probe/profile.patch` and `probe/profile.jl` of commit 5c85018f, on the machine of the development with other work on it. The programs are those of measure 1.
 
 | | Measure | Limit | Result |
 |---|---|---|---|
@@ -244,3 +245,36 @@ Measured on 2026-12-23 with `probe/profile.patch` and `probe/profile.jl`, on the
 
 **A first look at two programs.** `Shapes` spends 80 % of its time outside of its own code: 50 % in the machine, 27 % in C functions and 3 % in the search for free memory. With the direct calls of the branch
 `measures`, the program needs 78 % fewer instructions. The compiler spends 24 % of its time in the search for free memory.
+
+## 11. The results of step 2
+
+[profile.md](../../documentation/package/runtime/profile.md) says how the command works, and [decision 166](../../documentation/design/architecture-decisions.md#166-a-profile-is-a-walk-over-the-calls-that-wait-after-each-millisecond)
+says why. Measured on 2026-12-23 with `giulia run-profile` and `probe/profile.jl`, which has no patch any more:
+
+| | Measure | Limit | Result |
+|---|---|---|---|
+| 1 | Complete lists | at least 99 % | 100.0 % in each of the four programs, with 10,000 to 30,000 samples each |
+| 2 | The list after each instruction | no wrong list | 91 million instructions of all functions `run_…` of the language program: 0 wrong lists, and 880 stops without a list, at the jump of a throw to its handler. `run_large_arrays` and `run_object_ids` with a search after each 100 values reached their limit of 40 s. The test does the same with 0.13 million instructions of a small program. |
+| 3 | The own shares against `perf` | at most 3 points | at most 1.5 points, and at most 0.3 points in three of the four programs, in one run with both |
+| 4 | The instructions without a profile | at most 0.1 % more | 0.0001 % more |
+| 5 | The processor time with a profile | at most 5 % more | 0.2 % to 1.4 % more, the middle of 21 runs |
+| 7 | The answer for a test of 5 ms | at most 3 s and 4 KB | 1.5 s and 569 bytes for a test of 2.4 ms with 1,000 samples |
+
+**Measure 3 needs the same time in both tools.** `perf` counted only the time in user mode first, and a profile counts all processor time. A page fault then counts for the function that writes to a new page, and `perf` had
+no sample of it. So `BinaryTree` differed by up to 3.4 points. Now `perf` takes the time of the system too, with the place in the program where it started, and both tools look at one run.
+
+**What the step decided or found:**
+
+- **A sample counts for the time since the last one,** and the time after the last sample of a run counts for the next run. So a function that is shorter than 1 ms has samples too.
+- **A function that does nothing** has about 40 % `unknown`, because most of its samples come before its code starts. This is so only for a function of a few µs.
+- **The answer folds a recursion.** A list has each method one time, so all depths of a recursion are one list. The innermost call has no expression until step 5.
+- **The answer has the field `end`** when a run does not come to its end. The samples stay.
+- **The code of a made slot,** such as that of a selection, counts for the method that called it.
+- **`memcmp` counts for the machine,** because the code calls it through the machine.
+- **The process writes the entry of a C function at its first call.** The first form had 2,048 entries in the file `giulia`. The exact run showed that they made the file 18 % larger.
+- **The small run process of an executable pays almost nothing:** one test at the start and at the end of a run, and one write in each search for free memory, together 352 bytes in the file. The first form needed one more page of 4 KB in each
+  executable. Only the process of a profile changes the handlers of the signals and the table of the machine now.
+- **The table of the calls lost some rows.** Code of a second function in a block starts with a row that has no call, and the server dropped it when the row before it had no call either. The compiler had this in 10 of 1,063 places. A sample there could get
+  the name of the helper before it. The server keeps these rows now.
+- **A tail call is missing in the lists,** as in the list of a fault: the function that made it does not wait any more.
+- **The step has a new seed.** A changed run process gives each block another key, so a clone with the old seed compiles the whole server one more time. The clone test then went over its limit.

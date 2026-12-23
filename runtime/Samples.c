@@ -4,12 +4,14 @@
 // A sample stands for the processor time since the last one. So a sample that comes late, as a system with fewer ticks gives it, counts for more.
 //
 // The machine and a C function have no table. The walk then starts where the program left its code: each entry of the machine keeps the stack pointer of this
-// place. A C function gets such an entry too, but only in a process with samples: `find_c_function` gives the code the address of the entry.
+// place. A C function gets such an entry too, but only in a process with samples: the code asks the machine for the address of each C function, and gets the
+// address of its entry.
 
 #include "Samples.h"
 #include <errno.h>
 #include <signal.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <ucontext.h>
@@ -19,6 +21,7 @@
 #define sigev_notify_thread_id _sigev_un._tid
 #endif
 
+#define SAMPLE_SIGNAL SIGRTMIN
 enum { SAMPLE_STEP = 1000000 };         // in ns
 enum { SAMPLE_COST = 20 };              // after a sample, the program runs at least this many times as long as the sample needed
 
@@ -39,38 +42,72 @@ static int64_t read_time(clockid_t clock) {
 
 // ---------------------------------------------------------------------------------------------------------------- the entries of the C functions
 
-// Each entry keeps the stack pointer and the place of the call, and goes on with its function. It changes only `r11`, which each call can change.
-#define C_ENTRY_COUNT 2048
-#define C_ENTRY_SIZE 32
-#define WRITE_NUMBER(number) #number
-#define WRITE_VALUE(number) WRITE_NUMBER(number)
-__attribute__((used, visibility("hidden"))) void *c_targets[C_ENTRY_COUNT];
+// The code asks `find_c_entry` for the address of a C function before each call. It gets the address of an entry, which this process writes at the first call
+// of the function:
+//
+//     movabs $<the function>, %r11
+//     movabs $enter_c_function, %r10
+//     jmp *%r10
+//
+// `enter_c_function` keeps the stack pointer and the place of the call, and goes on with the function. Each call can change `r10` and `r11`, so nobody sees it.
+enum { C_ENTRY_SIZE = 32, C_ENTRY_ROOM = 1 << 24, C_ENTRY_PAGE = 4096 };
+static unsigned char *c_entries;
+static int64_t c_entry_size;            // the bytes of all entries
+static unsigned char **slot_entries;    // the entry of the C function of each slot, or NULL
 __attribute__((used, visibility("hidden"))) const char *last_c_call;
-__attribute__((visibility("hidden"))) extern const char c_entries[];
+__attribute__((visibility("hidden"))) extern const char enter_c_function[];
+__attribute__((visibility("hidden"))) extern FindCFunction enter_find_c_entry;
 __attribute__((visibility("hidden"))) extern __typeof__(memcmp) enter_memcmp;
-static int64_t c_entry_count;
+static FindCFunction find_c_entry __attribute__((used));
 __asm__(".pushsection giulia_entries,\"ax\",@progbits\n"
+        "enter_c_function:\n"
+        "\tmovq (%rsp), %r10\n"
+        "\tmovq %r10, last_c_call(%rip)\n"
+        "\tmovq %rsp, entry_stack(%rip)\n"
+        "\tjmp *%r11\n"
+        ".type enter_find_c_entry, @function\n"
+        "enter_find_c_entry:\n"        // as each entry of `Machine.c`
+        "\tmovq %rsp, entry_stack(%rip)\n"
+        "\tcmpq stack_limit(%rip), %rsp\n"
+        "\tjae find_c_entry\n"
+        "\tjmp read_limit_page\n"
         ".type enter_memcmp, @function\n"
         "enter_memcmp:\n"
         "\tmovq %rsp, entry_stack(%rip)\n"
         "\tjmp memcmp@PLT\n"
-        ".balign " WRITE_VALUE(C_ENTRY_SIZE) "\n"
-        "c_entries:\n"
-        ".set entry, 0\n"
-        ".rept " WRITE_VALUE(C_ENTRY_COUNT) "\n"
-        "\tmovq (%rsp), %r11\n"
-        "\tmovq %r11, last_c_call(%rip)\n"
-        "\tmovq %rsp, entry_stack(%rip)\n"
-        "\tjmp *c_targets+8*entry(%rip)\n"
-        "\t.balign " WRITE_VALUE(C_ENTRY_SIZE) "\n"
-        ".set entry, entry + 1\n"
-        ".endr\n"
         ".popsection\n");
 
-static void *make_c_entry(void *address) {
-    if (c_entry_count == C_ENTRY_COUNT) fail("the program calls too many C functions for a profile");
-    c_targets[c_entry_count] = address;
-    return (void *)(c_entries + C_ENTRY_SIZE * c_entry_count++);
+static void *find_c_entry(char **table, int64_t slot, const char *library, const char *name) {
+    void *address = find_c_function(table, slot, library, name);
+    unsigned char *entry = slot_entries[slot];
+    if (entry && !memcmp(entry + 2, &address, sizeof address)) return entry;
+    if (c_entry_size == C_ENTRY_ROOM) fail("the program calls too many C functions for a profile");
+    entry = c_entries + c_entry_size;
+    unsigned char *page = c_entries + c_entry_size / C_ENTRY_PAGE * C_ENTRY_PAGE;
+    const char *next = enter_c_function;
+    // No page is open for a write and for code at the same time.
+    if (mprotect(page, C_ENTRY_PAGE, PROT_READ | PROT_WRITE) < 0) fail("cannot write the entry of a C function");
+    memcpy(entry, (unsigned char[]){0x49, 0xbb}, 2);
+    memcpy(entry + 2, &address, sizeof address);
+    memcpy(entry + 10, (unsigned char[]){0x49, 0xba}, 2);
+    memcpy(entry + 12, &next, sizeof next);
+    memcpy(entry + 20, (unsigned char[]){0x41, 0xff, 0xe2}, 3);
+    if (mprotect(page, C_ENTRY_PAGE, PROT_READ | PROT_EXEC) < 0) fail("this system lets no process write the entry of a C function, which a profile needs");
+    c_entry_size += C_ENTRY_SIZE;
+    return slot_entries[slot] = entry;
+}
+
+static void make_c_entries(void) {
+    c_entries = map_memory(C_ENTRY_ROOM, PROT_NONE, MAP_PRIVATE | MAP_NORESERVE);
+    slot_entries = map_memory((SLOT_LIMIT + 1) * sizeof *slot_entries, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+    replace_c_functions(enter_find_c_entry, enter_memcmp);
+}
+
+// Whether an instruction lies in an entry of the machine or of a C function.
+static bool is_in_entry(const char *instruction) {
+    extern const char __start_giulia_entries[], __stop_giulia_entries[];
+    return (instruction >= __start_giulia_entries && instruction < __stop_giulia_entries) ||
+           (instruction >= (const char *)c_entries && instruction < (const char *)c_entries + c_entry_size);
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------ a sample
@@ -78,10 +115,9 @@ static void *make_c_entry(void *address) {
 // Finds the place in the code where a run is, or where it left the code last, and the stack pointer there. `part` says where the run is. A run in an entry
 // has not kept the stack pointer yet.
 static bool find_code_place(const char **instruction, const char *const **stack, enum SampledPart *part) {
-    extern const char __start_giulia_entries[], __stop_giulia_entries[];
     *part = PART_CODE;
     if (is_program_code(program, *instruction)) return true;
-    const char *const *entry = *instruction >= __start_giulia_entries && *instruction < __stop_giulia_entries ? *stack : entry_stack;
+    const char *const *entry = is_in_entry(*instruction) ? *stack : entry_stack;
     *part = is_searching() ? PART_SEARCH : entry && *entry == last_c_call ? PART_C_FUNCTION : PART_MACHINE;
     // A throw takes the stack pointer to its handler and then goes there.
     if (!entry || *stack > entry) return false;
@@ -166,6 +202,19 @@ static void end_samples(void) {
     if (waiting_time > 0) samples->waiting_time += waiting_time;
 }
 
+static void follow_samples(const Program *run_program, bool is_start) {
+    if (is_start) start_samples(run_program);
+    else end_samples();
+}
+
+// Lets a sample wait while the handler of a signal works, because this handler can change the place of the run.
+static void hold_samples(int number) {
+    struct sigaction action;
+    if (sigaction(number, NULL, &action) < 0) fail("cannot read the handler of a signal");
+    sigaddset(&action.sa_mask, SAMPLE_SIGNAL);
+    if (sigaction(number, &action, NULL) < 0) fail("cannot change the handler of a signal");
+}
+
 void prepare_samples(Samples *shared_samples) {
     samples = shared_samples;
     struct sigaction action = {.sa_sigaction = take_sample, .sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART};
@@ -174,6 +223,8 @@ void prepare_samples(Samples *shared_samples) {
     sigemptyset(&signals);
     sigaddset(&signals, SAMPLE_SIGNAL);
     if (sigaction(SAMPLE_SIGNAL, &action, NULL) < 0 || sigprocmask(SIG_UNBLOCK, &signals, NULL) < 0) fail("cannot handle the signal of the samples");
-    follow_runs(start_samples, end_samples);
-    follow_c_functions(make_c_entry, enter_memcmp);
+    hold_samples(SIGSEGV);
+    hold_samples(SIGPROF);
+    make_c_entries();
+    follow_runs(follow_samples);
 }

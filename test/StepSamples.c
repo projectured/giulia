@@ -84,7 +84,7 @@ static void check_sample(int number, siginfo_t *information, void *context) {
 static void start_steps(const Program *run_program) {
     program = run_program;
     entry_stack = NULL;
-    follow_c_functions(make_c_entry, enter_memcmp);
+    make_c_entries();
     struct sigaction action = {.sa_sigaction = check_sample, .sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART};
     sigfillset(&action.sa_mask);
     if (sigaction(SIGTRAP, &action, NULL) < 0) fail("cannot handle the signal of a step");
@@ -98,9 +98,14 @@ static void end_steps(void) {
         fail("cannot write the report of the steps");
 }
 
+static void follow_steps(const Program *run_program, bool is_start) {
+    if (is_start) start_steps(run_program);
+    else if (program) end_steps();
+}
+
 int main(int argument_count, char **arguments) {
     if (argument_count != 3 || strcmp(arguments[1], "run-functions") != 0) fail("the arguments are run-functions and a code file");
-    follow_runs(start_steps, end_steps);
+    follow_runs(follow_steps);
     run_functions(arguments[2]);
     return 0;
 }
