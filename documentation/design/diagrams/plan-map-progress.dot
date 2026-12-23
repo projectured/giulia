@@ -31,7 +31,7 @@ digraph plan_map_progress {
   Z [label="Test results between\ntwo stores\n3 of 5 done", group=Z];
   F [label="Facts of a method\n6 of 12 done", group=F];
   FF [label="Facts of a method,\nsteps 9 to 12", group=FF];
-  R [label="Restrictions\n0 of 4 done", group=R];
+  R [label="Restrictions\n1 of 4 done", group=R];
   WH [label="Memory without\na search\n1 of 6 done", group=WH];
   S [label="Same answers in\neach store\n0 of 3 done", group=S];
   G [label="Measures\n4 of 7 done", group=G];
@@ -40,6 +40,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  R1 [label="1 · set on\na method", group=R];
   J3 [label="3 · keywords,\ninvoke", group=J];
   Y4 [label="4 · rules", group=Y];
   WH1 [label="1 · probe", group=WH];
@@ -102,6 +103,7 @@ digraph plan_map_progress {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  F8 [label="8 · fresh result\n(done on a branch)", group=F];
   D2 [label="2 · open uses\n(done on a branch)", group=D];
   U2 [label="2 · git branch\nthat follows\n(done on a branch)", group=U];
   F7 [label="7 · allocation\n(done on a branch)", group=F];
@@ -110,17 +112,18 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  B4 [label="4 · type parameters\n1 of 6 parts done\n(part 2 in work)", group=B];
+  E2 [label="2 · tasks on\none thread\n(part 2 in work)", group=E];
   J4 [label="4 · two kinds\nof numbers\n(in work)", group=J];
   Q4 [label="4 · git\n(in work)", group=Q];
   Y5 [label="5 · three days\nof use\n(in work)", group=Y];
   PR2 [label="2 · texts\nwith values\n(in work)", group=PR];
   H1 [label="1 · popfirst!\n(in work)", group=H];
-  R1 [label="1 · set on a method\n1 of 4 parts done\n(in work)", group=R];
   A5 [label="5 · library\n1 of 3 parts done\n(half of part 2)", group=A];
   P1 [label="1 · converter\n2 of 3 parts done\n(part 3 in work)", group=P];
   A4 [label="4 · texts, print\n(part 1 of 5\non a branch)", group=A];
   B2 [label="2 · abstract types\n6.4 needs a\nquiet machine", group=B];
-  C4 [label="4 · scoped values,\ndictionaries, 1 of 5\n(part 2 in work)", group=C];
+  C4 [label="4 · scoped values,\ndictionaries\n2 of 5 parts done", group=C];
   T7 [label="7 · comparison\nwith agents\n(on a branch)", group=T];
   N4 [label="4 · tests of\nthe compiler\n(in work)", group=N];
   B3 [label="3 · closures\n4 of 5 parts done\n(5, the proof, later)", group=B];
@@ -128,11 +131,12 @@ digraph plan_map_progress {
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
   PF1 [label="1 · probe\n(in work)", group=PF];
 
-  B4 [label="4 · type\nparameters\n(part 1 on a branch)", group=B];
-  A2 [label="2 · values\n5 of 7 parts done, 6.1\n(6.3 can start)", group=A];
+  A2 [label="2 · values\n5 of 7 parts done, 6.1\n(6.3 in work)", group=A];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  R4 [label="4 · sets of\nconditions, tests\n(can start now)", group=R];
+  R2 [label="2 · set on\na function\n(can start now)", group=R];
   S1 [label="1 · probe\n(can start now)", group=S];
 
   // waits for a decision of the owner
@@ -155,7 +159,6 @@ digraph plan_map_progress {
   J5 [label="5 · operations with\nopen types", group=J];
   J6 [label="6 · questions\nabout types", group=J];
   J7 [label="7 · proof", group=J];
-  E2 [label="2 · tasks on\none thread\npart 1 done", group=E];
   E3 [label="3 · tests that\nrepeat exactly", group=E];
   E4 [label="4 · processes,\nsockets, files", group=E];
   E5 [label="5 · threads", group=E];
@@ -203,14 +206,11 @@ digraph plan_map_progress {
   U6 [label="6 · proof", group=U];
   Z4 [label="4 · results\nin a copy", group=Z];
   Z5 [label="5 · proof", group=Z];
-  F8 [label="8 · fresh result", group=F];
   F9 [label="9 · invariant\nof a struct", group=FF];
   F10 [label="10 · bounds", group=FF];
   F11 [label="11 · no shared\nstate", group=FF];
   F12 [label="12 · proof", group=FF];
-  R2 [label="2 · set on\na function", group=R];
   R3 [label="3 · function as\nan argument", group=R];
-  R4 [label="4 · sets of\nconditions, tests", group=R];
   WH2 [label="2 · release at the\nend of a call", group=WH];
   WH3 [label="3 · arenas", group=WH];
   WH4 [label="4 · wrappers", group=WH];

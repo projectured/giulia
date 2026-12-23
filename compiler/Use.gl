@@ -6,6 +6,7 @@ const USE_TYPE = 3                           # a type of the program in a type, 
 const USE_NAME = 4                           # a constant, a type or a function as a value, or the function of `hasmethod`
 const USE_CALL = 5                           # a function, or a struct whose value the call makes
 const USE_FIELD = 6                          # a field of an object
+const USE_RESTRICTION = 7                    # a constant with a set of restrictions, in the `keeps` of a method or in another set
 
 mutable struct Use
     node::Node
@@ -120,18 +121,18 @@ function collect_uses(names::TextTable, tree::Node)
         end
         collect_block_uses!(uses, names, tree.children[3], collect_definition_variables(names, tree))
     elseif tree.kind == NODE_CONSTANT
-        # The written type of a scoped value.
+        # The sets in a set of restrictions, or the written type of a scoped value.
         collect_block_uses!(uses, names, tree.children[1], Int[])
     end
     return uses
 end
 
-# The uses of the conditions and of the declarations of a method, in the order of the text.
+# The uses of the side statements of a method, in the order of the text.
 function collect_side_uses(names::TextTable, tree::Node)
     uses = Use[]
     variables = collect_definition_variables(names, tree)
     for statement in tree.children[3].children
-        if is_condition(statement) || statement.kind == NODE_DECLARES
+        if is_side_statement(statement)
             collect_block_uses!(uses, names, statement, variables)
         end
     end
@@ -149,6 +150,15 @@ function add_type_uses!(uses::Vector{Use}, names::TextTable, node::Node, variabl
     end
 end
 
+# The sets in a `keeps` or in a set. A word of the language is no use, and a variable with the name of a set does not hide it.
+function add_restriction_uses!(uses::Vector{Use}, names::TextTable, node::Node)
+    for restriction in node.children
+        if !is_restriction_word(get_text(names, restriction.name)) && !is_language_name(restriction.name)
+            push!(uses, make_use(restriction, USE_RESTRICTION))
+        end
+    end
+end
+
 function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, variables::Vector{Int})
     if node.kind == NODE_EMPTY_ARRAY
         add_type_uses!(uses, names, node.children[1], variables)
@@ -159,6 +169,9 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         elseif !has_number(variables, node.name) && !is_language_name(node.name) && !is_unused_name(names, node.name)
             push!(uses, make_use(node, USE_NAME))
         end
+    elseif node.kind == NODE_KEEPS || node.kind == NODE_RESTRICTIONS
+        add_restriction_uses!(uses, names, node)
+        return
     elseif node.kind == NODE_FIELD
         push!(uses, make_use(node, USE_FIELD))
     elseif node.kind == NODE_CLOSURE
