@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-23, 22:07. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-23, 22:31. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 27 open plans in [plan/pending/](../../plan/pending/) have 157 steps: 69 are done and on `main`, and 88 are open. The port of the editor is a
+The 27 open plans in [plan/pending/](../../plan/pending/) have 157 steps: 70 are done and on `main`, and 87 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 12 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -25,6 +25,7 @@ Nobody works on these steps, and they wait for no other step:
 | the profile also names the functions that take the memory, with `--memory` | [a profile names the functions](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md), step 3 |
 | a server works with the newer data that another server wrote, and keeps what it does not know | [a store takes a new version](../../plan/pending/a-store-takes-a-new-version-of-giulia.md), step 2 |
 | a function that comes in as an argument must keep a set too | [the restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md), step 3 |
+| a summary has bounds for the depth of the calls, the time and the memory of a method | [the summary of a method](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), step 10 |
 | the compile processes take their work from one list in place of fixed shares | [the check of a program uses all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md), step 4 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
@@ -148,9 +149,8 @@ those of `main`.
 | in the repository of the editor | Port 1, part 3 of 3 | Built: a workflow of GitHub runs the converter each night, runs the tests that can run in both languages, and compares its report with that of the run before. The part is done after seven good days in a row, on 2026-12-29 at the earliest. Parts 1 and 2 are on `main` there: Giulia accepts 3,657 of the 15,812 methods of the editor, which is 23.1 %. |
 | on `main` | C3, parts 5 and 6 of 6 | Parts 1 to 4 are done: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, a `StackOverflowError` for a full stack, and the list of the calls that waited. Parts 5 and 6, the report of a fault with exceptions and the proof, come after the JSON editor. |
 | on `main` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`, and the two gains of speed that this work found. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
-| `struct-conditions` | Facts 9 | Steps 7 and 8 are on `main`: a summary says whether a call makes a value, whether something keeps an argument, and whether the result is new. Step 9 is done on the branch: a struct can have a condition that each of its values keeps, such as `list.count <= length(list.items)`. It brings the next seed. |
 | on `main` | Small merge 5 | Step 4 is done: the file `origins` in git, so that a clone knows from where each definition came. Step 5, the proof and the measures, is in work. The random merges of the proof found faults, and the repairs are on `main`. The long run of the proof is on 2026-12-23, late in the evening, and the measure of the time of a merge on 2026-12-24. |
-| `steady-tests` | E3 | The design has six parts. Part 1 is done on the branch: a test with tasks has a clock of its own, so it gives the same result each time. Part 5, the random numbers, is done on the branch too. Both parts land after `struct-conditions`. |
+| `steady-tests` | E3 | The design has six parts. Part 1 is done on the branch: a test with tasks has a clock of its own, so it gives the same result each time. Part 5, the random numbers, is done on the branch too. Both parts land next. |
 | `compiler-tests-cut` | No Julia 4 | Parts 1 to 5 and the first half of part 7 are done on the branch: the tests of the reader, the printer, the names, the checker, the questions and the language are a program of Giulia in the branch `tests` of the store. The land comes after `exact-types`. |
 
 ## How to change the map

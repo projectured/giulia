@@ -27,7 +27,7 @@ digraph plan_map_progress {
   Q [label="Small merge\n4 of 6 done", group=Q];
   U [label="Common program\nof a team\n3 of 6 done", group=U];
   Z [label="Test results between\ntwo stores\n3 of 5 done", group=Z];
-  F [label="Facts of a method\n8 of 12 done", group=F];
+  F [label="Facts of a method\n9 of 12 done", group=F];
   FF [label="Facts of a method,\nsteps 9 to 12", group=FF];
   R [label="Restrictions\n2 of 4 done", group=R];
   WH [label="Memory without\na search\n1 of 6 done", group=WH];
@@ -39,6 +39,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  F9 [label="9 · invariant\nof a struct", group=FF];
   U3 [label="3 · what the tests\nmust show", group=U];
   R2 [label="2 · set on\na function", group=R];
   J5 [label="5 · operations with\nopen types", group=J];
@@ -113,7 +114,6 @@ digraph plan_map_progress {
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   R4 [label="4 · sets of\nconditions, tests\n(done on a branch)", group=R];
   D3 [label="3 · names\nas values\n(done on a branch)", group=D];
-  F9 [label="9 · invariant\nof a struct\n(done on a branch)", group=FF];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
@@ -136,6 +136,7 @@ digraph plan_map_progress {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  F10 [label="10 · bounds\n(can start now)", group=FF];
   CP4 [label="4 · one list for\nthe compile\n(can start now)", group=CP];
   R3 [label="3 · function as\nan argument\n(can start now)", group=R];
   WH2 [label="2 · release at the\nend of a call\n(can start now)", group=WH];
@@ -204,7 +205,6 @@ digraph plan_map_progress {
   U6 [label="6 · proof", group=U];
   Z4 [label="4 · results\nin a copy", group=Z];
   Z5 [label="5 · proof", group=Z];
-  F10 [label="10 · bounds", group=FF];
   F11 [label="11 · no shared\nstate", group=FF];
   F12 [label="12 · proof", group=FF];
   WH3 [label="3 · arenas", group=WH];
