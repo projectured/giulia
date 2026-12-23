@@ -456,11 +456,11 @@ typedef struct {
     double (*compute_float_rest)(char **table, double x, double y);
     // The use of a field whose struct the compiler does not know, such as `item.size`, uses the next three. `slot` is the slot `field size` of the
     // name, and `value` is a value of an open type. `find_field` gives the address of the field in the value, and `read_field` gives the value of
-    // the field as a value of an open type. `write_field` writes the value `new_value` of an open type. A value without the field throws a
-    // `FieldError`.
+    // the field as a value of an open type. `write_field` writes the value `new_value` of an open type, and changes it into the type of the field as
+    // `convert` of Julia does, with the `types` of `convert_value`. A value without the field throws a `FieldError`.
     char *(*find_field)(char **table, int64_t slot, char *value);
     char *(*read_field)(char **table, int64_t slot, char *value);
-    void (*write_field)(char **table, int64_t slot, char *value, char *new_value);
+    void (*write_field)(char **table, int64_t slot, char *value, char *new_value, const int64_t *types);
     // The part of an open tuple with the name `name`, which is a symbol, as a value of an open type. The run ends when no part has the name.
     char *(*take_named_part)(char **table, const Tuple *tuple, const Text *name);
     // The code of a method that declares `makes_nothing` uses this one, at the safety level 2, at its start and at each end. It gives the bytes that the run
@@ -489,8 +489,13 @@ typedef struct {
     // How many `finally` blocks and calls of `disable_sigint` the task that runs is in. A stop by a person waits while it is not 0. The code of a `try`
     // keeps the number at its start and writes it back when it takes an exception.
     int64_t stop_delays;
-    // The entries 133 to 135 are empty.
-    void *empty_entries[3];
+    // An operation of the language on values of open types, such as `a + b` with `a::Any`, uses these three. `operation` is a number of
+    // `runtime/OpenOperation.h`, and `types` has the numbers of the types of its `enum LanguageType`. `compute_operation` gives the result as a value of an
+    // open type, and `test_operation` gives 0 or 1. The first one gives NULL, and the second one a number below 0, when a method of the program or a tree of
+    // the language computes the operation. `convert_value` gives the value for a place with a type.
+    char *(*compute_operation)(char **table, int64_t operation, char *first, char *second, char *third, const int64_t *types);
+    int64_t (*test_operation)(char **table, int64_t operation, char *first, char *second, const int64_t *types);
+    char *(*convert_value)(char **table, int64_t type, char *value, const int64_t *types);
     // `print` and `println` use the next one. It gives the texts of the parts, which it changes, and a line end after them to `take_output`. It ends the run
     // when `active_declaration` is above 0.
     void (*print_parts)(char **table, TextPart *parts, int64_t count, int64_t has_line_end);
@@ -528,10 +533,10 @@ typedef struct {
 //                                                      the block of a call that no method fits, or 0
 //   FAULT_CALL                                         the address of the called value, and the count of its arguments, below 0 when only
 //                                                      their types do not fit; the fault that a run gives is `FAULT_METHOD`
-//   FAULT_TYPE                                         the address of the value, and the number of the type that it needs
+//   FAULT_TYPE                                         the address of the value, and the number of the type that it needs, below 0 for a condition
 //   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
 //   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
-//   FAULT_FIELD_LIMIT                                  nothing, because the machine has the text of the reason
+//   FAULT_LANGUAGE_LIMIT                               nothing, because the machine has the text of the reason
 //   FAULT_MAINTAINS                                    the slot of the method, and the slot of the condition times `CONDITION_PLACE_UNIT`, and the address of
 //                                                      the value, whose print is the text of the fault
 //   FAULT_NO_NUMBER, FAULT_OVERFLOW                    the same: the text of the exception is the reason
@@ -547,8 +552,9 @@ enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAU
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
              FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
-             FAULT_FIELD, FAULT_FIELD_LIMIT, FAULT_NULL_ADDRESS, FAULT_WAIT, FAULT_MAINTAINS = 35, FAULT_NO_NUMBER, FAULT_OVERFLOW };
-enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT };      // the step 0 of a loop, and a count of elements that is negative or too large
+             FAULT_FIELD, FAULT_LANGUAGE_LIMIT, FAULT_NULL_ADDRESS, FAULT_WAIT, FAULT_MAINTAINS = 35, FAULT_NO_NUMBER, FAULT_OVERFLOW };
+// The step 0 of a loop, a count of elements that is negative or too large, and an index of an array that is no whole number, whose text the machine has.
+enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and
@@ -620,9 +626,11 @@ bool has_type_name(char **table, const char *value, const char *type_name);
 const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack);
 bool was_reference_emptied(void);
 
-// The tasks (`Task.c`). `is_switching` is true while the words of the machine belong to no task, so a signal must not read the stack then.
+// The tasks (`Task.c`). `is_switching` is true while the words of the machine belong to no task, so a signal must not read the stack then. The server calls
+// none of the functions of the tasks, so `giulia` does not export their names.
+#pragma GCC visibility push(hidden)
 extern TaskLine main_tasks;
-__attribute__((visibility("hidden"))) extern const CallStack *call_stack;     // that of the task that runs; the entries of the machine read it
+extern const CallStack *call_stack;     // that of the task that runs; the entries of the machine read it
 // `is_stop_asked` is true from Ctrl-C on until the first task gets the exception.
 extern volatile bool is_switching, is_stop_asked;
 void start_tasks(Machine *machine, const CallStack *stack);
@@ -669,6 +677,7 @@ int64_t get_named_symbol(char **table, const char *name);
 void hold_task_words(char **table, const char *const *words, int64_t count, const ScopedChange *changes, int64_t change_count);
 int64_t get_held_count(void);
 bool is_marked(const char *value);
+#pragma GCC visibility pop
 
 // The stack pointer at the start of the last function of the machine that the code called, where the return address lies.
 extern const char *const *entry_stack;

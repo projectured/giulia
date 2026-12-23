@@ -113,8 +113,14 @@ end
             @test_throws "$name is a function of the language" ask_about("function $name(x::Int)\n return x\nend")
         end
         @test errors_of("z = parse(Int, text) + 1") == []
-        @test errors_of("z = tryparse(Int, text) + 1") != []
         @test errors_of("z = tryparse(Int, text)\n if z === nothing\n  return 0\n end\n x = z + 1") == []
+    end
+
+    @testset "an operation takes the number of `tryparse` without a test, and `nothing` has no method" begin
+        program = compile_program("function add_one(text::String)::String\n return string((tryparse(Int, text) + 1)::Int)\nend")
+        number, nothing_there = run_calls(program, ["add_one" => "41", "add_one" => "3x"])
+        @test (number.outcome, number.text) == (Giulia.passed, "42")
+        @test (nothing_there.outcome, nothing_there.exception) == (Giulia.stopped, "MethodError")
     end
 
     @testset "the facts of a method that reads a number" begin

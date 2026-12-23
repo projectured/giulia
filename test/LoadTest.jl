@@ -234,6 +234,19 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
         end
     end
 
+    @testset "a definition that one parent of a merge deleted" begin
+        with_stores(2) do folder, ask, (one, other)
+            save(server, message = "edit") = (ask(server, "save", "main", folder); commit_folder(folder, message))
+            ask(one, "set", "main"; input = "const A = 1\nconst B = 1\nconst C = 1"), save(one), ask(other, "load", folder, "main")
+            git(folder, "checkout", "-q", "-b", "other"), ask(other, "set", "main"; input = "const B = 2"), save(other), git(folder, "checkout", "-q", "main")
+            ask(one, "move", "main", "B", "other.gl"), save(one), ask(one, "delete", "main", "B"), save(one), ask(one, "load", folder, "theirs", "other")
+            ask(one, "merge", "theirs", "main", "-"; input = "const B = 2")
+            git(folder, "merge", "other"; is_refused = true), save(one, "merge"), ask(other, "load", folder, "merged")
+            # The constant has the place of the other parent, and not a newer one that the first parent gave it before. So nothing moved.
+            @test is_same_program(one, other, "main", "merged") && !contains(ask(other, "merge", "merged", "main"), "moved")
+        end
+    end
+
     @testset "files that are no program" begin
         with_stores(2) do folder, ask, (one, other)
             refuse(arguments...) = (answer = ask_server(other, "load", arguments...); answer.is_good ? "good: $(answer.text)" : replace(answer.text, folder => "<folder>", r"\b[0-9a-f]{40}\b" => "<commit>"))

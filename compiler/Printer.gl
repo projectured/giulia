@@ -1318,14 +1318,20 @@ function is_operation(node::Node)
     return node.kind == NODE_CALL && get_rank(node.name) > 0
 end
 
-# Whether a value goes on after its first part, so that it is in parentheses beside an operator: an operation, `x -> value` or `@async value`.
+# Whether a value goes on after its first part, so that it is in parentheses beside an operator: an operation, `x -> value` or `@async value`. An
+# operator as a value is too.
 function takes_rest(node::Node)
-    return is_operation(node) || node.kind == NODE_CLOSURE || node.kind == NODE_CALL && node.name == NAME_ASYNC
+    return is_operation(node) || node.kind == NODE_CLOSURE || node.kind == NODE_CALL && node.name == NAME_ASYNC || is_operator_value(node)
+end
+
+# Whether a node is an operator as a value, such as the `+` of `reduce(+, items)`.
+function is_operator_value(node::Node)
+    return node.kind == NODE_NAME && is_method_operator(node.name)
 end
 
 # Whether a field, an index, a call or a type can follow a value without parentheses.
 function can_have_suffix(node::Node)
-    return node.kind == NODE_NAME || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
+    return node.kind == NODE_NAME && !is_operator_value(node) || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
            node.kind == NODE_NAMED_TUPLE ||
            node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_CALL && !takes_rest(node) && node.name != NAME_NOT
 end

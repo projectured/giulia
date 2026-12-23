@@ -135,6 +135,17 @@ function write_smaller_number!(writer::LlvmWriter, number::String, address::Stri
     return add_value!(writer, ["select i1 ", is_smaller, ", i64 ", other, ", i64 ", number])
 end
 
+# Whether the language always computes a call with values of open types, such as `push!(lists, list)` with `lists::Any`, so that no method of the program gets a
+# value. A comparison can also call the methods of the program for the parts of its values.
+function is_language_operation(program::Program, slot::Int)
+    if !is_selection_slot(program.names, slot)
+        return false
+    end
+    call = get_inner_slot(program.names, slot)
+    operation = find_call_operation(program, call)
+    return operation != 0 && !is_comparison(operation) && length(find_possible_methods(program, call)) == 0
+end
+
 # Check the values that the function put into the list, before a call of a method with some arguments, such as `ptr %v3`. `types` are the types of the arguments.
 # The code first looks whether there is an entry after the last check.
 function write_given_check!(writer::LlvmWriter, types::Vector{Int}, arguments::Vector{String})

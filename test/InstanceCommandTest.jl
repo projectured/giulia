@@ -1067,7 +1067,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             ask_json(send, "start", "main", "a")
             @test ask_json(send, "evaluate", "a", "box = hold(Box(4, 5))\nholder = hold(Holder(Round(1)))")["code"] == 0
             questions = ("read_width(box)", "box isa Shape", "put_item!(holder, box)", "read_width(holder.item)")
-            @test evaluate(questions...) == ["5", "false", "the field item of Holder is Shape, and the new value is Box; the run does not convert it", "1"]
+            @test evaluate(questions...) == ["5", "false", "no method changes a value of Box into Shape", "1"]
             set_program!(send, replace(program, "struct Box" => "struct Box <: Shape"))
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["changed"]) == (0, ["Box"])
@@ -1524,6 +1524,52 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "a request that reaches a function with an error names it, and the instance stays" begin
+        text = """
+            struct Item
+                price::Int
+            end
+            struct Scale
+                factor::Int
+            end
+            function (scale::Scale)(value::Int)::Int
+                return missing_factor(value)
+            end
+            function compute_total(items::Vector{Item})::Int
+                return sum_prices(items)
+            end
+            function compute_double(items::Vector{Item})::Int
+                return 2 * compute_total(items)
+            end
+            function get_price(item::Any)::Int
+                return 1
+            end
+            function get_price(item::Item)::Int
+                return item.cost
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            describe(answer) = get(answer, "value", get(answer, "error", answer))
+            evaluate(code) = describe(ask_json(send, "evaluate", "a", code))
+            @test evaluate("items = [Item(2)]\nthings = Any[Item(2), 3]") == "Any[Item(2), 3]"
+            total = "the request can not run, because compute_total(Vector{Item}) has an error"
+            # The function gives its result type, so the call itself has no error. It can also stand in a function or in a closure of the request.
+            @test all(==(total), evaluate.(["compute_total(items)", "count = compute_total(items)", "compute_double(items)", "[compute_double(items)]",
+                                            "function (value::Int)\n    return value + compute_total(items)\nend"]))
+            @test evaluate("get_price(things[1])") == "the request can not run, because get_price(Item) has an error"
+            # A closure of a request is no caller of the program. The second request has a variable that can hold a function, so it looks at each error too.
+            @test evaluate("actions = Function[]\npush!(actions, function (value::Int)\n    return value + length(items)\nend)\nactions[1](1)") == "2"
+            @test evaluate("(actions[1](1), compute_total(items))") == total
+            # The description of a struct has the code of its call.
+            @test all(==("the request can not run, because (::Scale)(Int) has an error"), evaluate.(["scale = Scale(2)", "Any[Scale(2)]", "Scale(2)(3)"]))
+            @test evaluate("length(items)") == "1"
+            set_program!(send, replace(text, "sum_prices(items)" => "length(items)", "missing_factor(value)" => "scale.factor * value", "item.cost" => "item.price"))
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test evaluate.(["compute_double(items)", "get_price(things[1])", "scale = Scale(2)", "scale(3)"]) == ["2", "2", "Scale(2)", "6"]
+        end
+    end
+
     @testset "the print of an instance names each type as the program names it now" begin
         with_instance_server(; program = OPEN_PLACES_PROGRAM) do send, server, folder
             ask_json(send, "start", "main", "a")
@@ -1580,7 +1626,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test evaluate(sizes...) == ["2", "1.5", "the language does not have the field size of Vector{Int64}", "a value of Holder has no field size",
                                          "a value of Int64 has no field size", "true"]
             @test evaluate("value4.item = value1\nvalue4.item.weight", "value4.item = value2", "value4") ==
-                  ["3", "the field item of Holder is Shape, and the new value is Label; the run does not convert it", "Holder(Box(2, 3))"]
+                  ["3", "no method changes a value of Label into Shape", "Holder(Box(2, 3))"]
             # The new name reaches the value that the instance has, and so does a new abstract type above its struct.
             @test ask_json(send, "rename", "main", "Box.size", "width")["code"] == 0
             @test first(send("set", "main"; input = "struct Label <: Shape\n    text::String\n    size::Float64\nend")) == 0

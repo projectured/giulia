@@ -139,6 +139,25 @@ const STRUCT_TEXT = TEXT_FUNCTIONS * """
     function give_read_open(value::Any)
         return read_first(value.items)
     end
+    # The language computes these operations for the array that the run finds.
+    function push_open!(value::Any)
+        push!(value.items, 5)
+        return length(value.items)::Int
+    end
+    function set_first_open!(value::Any, item::Int)
+        value.items[1] = item
+        return value.items[1]::Int
+    end
+    function drop_union!(list::List, is_dropped::Bool)
+        items = nothing
+        if is_dropped
+            items = list.items
+        end
+        if items !== nothing
+            pop!(items)
+        end
+        return 1
+    end
     function set_counted!(value::Counted, count::Int)
         value.count = count
         return count
@@ -338,6 +357,18 @@ const STRUCT_TEXT = TEXT_FUNCTIONS * """
             return give_drop_open!(list)
         elseif name == "open_give_queue"
             return give_drop_open!(Queue([1, 2], 1))
+        elseif name == "open_push"
+            return push_open!(list)
+        elseif name == "open_push_stack"
+            return push_open!(Stack([1, 2], 2))
+        elseif name == "open_set"
+            return set_first_open!(Queue([1, 2], 1), 7)
+        elseif name == "open_set_wrong"
+            return set_first_open!(Queue([1, 2], 1), -1)
+        elseif name == "union"
+            return drop_union!(list, false)
+        elseif name == "union_drop"
+            return drop_union!(list, true)
         elseif name == "open_read"
             return give_read_open(list)
         elseif name == "counted"
@@ -466,6 +497,9 @@ const STEPS = [
     "open" => "1", "open_wrong" => broken_list("set_open!(Any, Int)", "[1, 2], 3"), "open_drop" => broken_list("drop_open!(Any)", "[1], 2"),
     "open_drop_stack" => broken_stack("drop_open!(Any)", "[1], 2"), "open_drop_queue" => "1", "open_give" => broken_list("give_drop_open!(Any)", "[1], 2"),
     "open_give_queue" => "1", "open_read" => "1",
+    "open_push" => "3", "open_push_stack" => broken_stack("push_open!(Any)", "[1, 2, 5], 2"),
+    "open_set" => "7", "open_set_wrong" => broken("set_first_open!(Any, Int)", "queue.items[queue.first] >= 0", "Queue", "Queue([-1, 2], 1)"),
+    "union" => "1", "union_drop" => broken_list("drop_union!(List, Bool)", "[1], 2"),
     "counted" => "4", "counted_wrong" => broken("set_counted!(Counted, Int)", "wallet.count < 5", "Wallet", "Wallet(5)"), "counted_other" => "5",
     "maybe" => "1", "maybe_wrong" => broken_list("set_maybe!(Union{Nothing,List}, Int)", "[1, 2], 4"),
     "loop" => "1002", "many" => "100", "many_wrong" => broken_list("step_many!(Vector{List}, Int, Int)", "[1], 2"),
@@ -620,6 +654,10 @@ const GIVEN_TEXT = TEXT_FUNCTIONS * """
         return
     end
 
+    function Base.isless(first::List, second::List)
+        return first.count < second.count
+    end
+
     # The result shows when one of these runs.
     function read_count(list::List)
         return 1000
@@ -665,6 +703,15 @@ const GIVEN_TEXT = TEXT_FUNCTIONS * """
         return f()::Int
     end
 
+    # The language computes the `push!`, so no method of the program gets the list.
+    function give_operation!(list::List)
+        lists = Any[List[]][1]
+        list.count = 3
+        push!(lists, list)
+        push!(list.items, 3)
+        return length(lists)::Int
+    end
+
     # The list is good again at the end, so only the check before a call can name it.
     function give_holding!(list::List, name::String)::Int
         list.count = 3
@@ -697,6 +744,14 @@ const GIVEN_TEXT = TEXT_FUNCTIONS * """
         elseif name == "index"
             table = Table(List[])
             table[1] = list
+        elseif name == "open_index"
+            table = Any[Table(List[])][1]
+            table[1] = list
+        elseif name == "less"
+            values = Any[list, List([1], 1)]
+            if values[1] < values[2]
+                total = 1000
+            end
         elseif name == "again"
             total = give_holding!(list, "nothing")
         end
@@ -922,6 +977,8 @@ const GIVEN_TEXT = TEXT_FUNCTIONS * """
             return make_number_text(give_others!(list, false))
         elseif name == "others_wrong"
             return make_number_text(give_others!(list, true))
+        elseif name == "operation"
+            return make_number_text(give_operation!(list))
         elseif name == "stack"
             return make_number_text(give_stack(Stack([1, 2], 2), false))
         elseif name == "stack_other"
@@ -976,10 +1033,10 @@ const GIVEN_TEXT = TEXT_FUNCTIONS * """
     """
 
 # What gives a value with a broken condition, or a value that holds it, to a method.
-const HOLDING_STEPS = ["itself", "open", "box", "node", "cycle", "vector", "values", "tuple", "closure", "value", "index", "again"]
+const HOLDING_STEPS = ["itself", "open", "box", "node", "cycle", "vector", "values", "tuple", "closure", "value", "index", "open_index", "less", "again"]
 
 const GIVEN_STEPS = [
-    (name => broken_list("give_holding!(List, String)", "[1, 2], 3") for name in HOLDING_STEPS)..., "nothing" => "1",
+    (name => broken_list("give_holding!(List, String)", "[1, 2], 3") for name in HOLDING_STEPS)..., "nothing" => "1", "operation" => "1",
     "others" => "15", "others_wrong" => broken_list("give_others!(List, Bool)", "[1, 2], 3"),
     "stack" => broken_stack("give_stack(Stack, Bool)", "[1], 2"), "stack_other" => "maintains 1",
     "named" => broken_named("give_named(Named, Named)", "\"ab\", [1], 2"),

@@ -2086,3 +2086,12 @@ programs against the model.
   out the list of a waiting task or of the first task, and a task that fails without a check).
 - **The test of the kept answers needed more memory than its limit** (3,600 MB against 3,500 MB). It holds the compiler as a program, which is 1.5 GB, and each edit adds 20 to 100 MB to the kept questions of a round.
   So it has four rounds of 25 edits in place of two rounds of 50, and it frees the memory of a round at its end. It needs 3,150 MB now.
+
+**The merge with the operations on open values (805b3988, 2026-12-23).** All points are proposals of the assistant.
+
+- **An operation such as `push!(value.items, 1)` with `value::Any` is a call of the slot `select push!(Any, Int)`.** The facts of this slot say that it changes the array, so the step needed no new rule.
+- **An operation that only the language can compute is no call for the check before a call.** Else `push!(lists, list)` with `lists::Any` ends a run in which the same line with a typed array goes on. When the program has a
+  method that can take the values, and for each comparison, the check stays.
+- **A `return` in the condition is an error now,** as `maintains(List, list -> return list.count > 0)`. The random programs of the comparison `reader` found that the reader took it and the model did not. A condition
+  is an expression, and a `provides` refuses the `return` too.
+- **The tests:** 7 more steps of a method that changes an array of an open value, and 3 of a method that gives a broken list to an operation, in `StructCheckTest`.

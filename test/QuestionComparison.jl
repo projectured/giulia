@@ -175,7 +175,7 @@ end
 
 """
 The steps in the machine code of a function whose cost depends on a type that only the run knows: a call that selects its method, a value that gets a
-box, a field that the run finds by its name, and a question to the run about a type or about the parts of a tuple. A value that the code throws, and one that a `with` gives a scoped value of an
+box, a field that the run finds by its name, a value that the run changes for a place with a type, and a question to the run about a type or about the parts of a tuple. A value that the code throws, and one that a `with` gives a scoped value of an
 exact type, is in a box each time, so this box is no such step. A path that ends in a fault has none. The slots of a method with default values also name the calls of these values, and the code of the
 method does not make them.
 """
@@ -188,7 +188,7 @@ function list_open_steps(program, slot)
     labels = collect(eachmatch(r"^\w+:$"m, code.text))
     ends_in_fault(offset) = (place = searchsortedlast(labels, offset; by = label -> label isa Int ? label : label.offset);
                              place > 0 && occursin(r"^(no_part|no_field|wrong|fits_not)\d+:", labels[place].match))
-    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|find_part|take_part|take_named_part|find_field|read_field|write_field)\b", code.text)
+    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|find_part|take_part|take_named_part|find_field|read_field|write_field|convert_value)\b", code.text)
     append!(steps, (found.match for found in questions if !ends_in_fault(found.offset)))
     for found in eachmatch(r"(%\w+) = call ptr @make_object\(ptr %table, i64 \$(\d+)", code.text)
         # The rest of the function that makes the box: the text also has the copies of small functions, and each one has its own values.
@@ -221,7 +221,9 @@ function check_exact_types(program, slot)
     summary.values[Compiler.FACT_EXACT_TYPES] == Compiler.FACT_YES && return :exact, isempty(list_open_steps(program, slot))
     cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_EXACT_TYPES])
     cause.kind in (Compiler.STEP_SELECT, Compiler.STEP_BOX, Compiler.STEP_OPEN_USE) || return nothing, true
-    return :open, !isempty(list_open_steps(program, slot))
+    # The code can know a value that the facts do not know, such as `UInt64(127)`, and its box is then a constant.
+    is_constant = cause.kind == Compiler.STEP_BOX && contains(Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot)).text, r"^@b\$0_"m)
+    return :open, is_constant || !isempty(list_open_steps(program, slot))
 end
 
 """

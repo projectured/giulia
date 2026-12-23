@@ -73,6 +73,44 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "an error in an own comparison blocks each comparison of open values that can reach it" begin
+        comparisons = ["equal" => "a == b", "equal_number" => "a == 1", "equal_list" => "a == [1, 2]", "different" => "a != b", "less" => "a < b", "less_equal" => "a <= b",
+                       "greater" => "a > b", "greater_equal" => "a >= b", "greater_number" => "a > 1", "before" => "isless(a, b)"]
+        program = "struct Color\n    red::Int\nend\n" *
+                  join("function compare_$name(a, b)\n    return $text\nend\nfunction test_$name()\n    return compare_$name(1, 2) isa Bool\nend\n" for (name, text) in comparisons)
+        make_equality(field) = "function Base.:(==)(a::Color, b::Color)\n    return a.$field == b.red\nend\n"
+        make_order(field) = "function Base.isless(a::Color, b::Color)\n    return a.$field < b.red\nend\n"
+        with_both_servers() do ask
+            list_blocked(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"error_in\"", answer))
+            @test isempty(list_blocked(ask("set"; input = program * make_equality("red") * make_order("red"))))
+            # `<=` is `(a < b) | (a == b)`, and the elements of two arrays can be colors.
+            @test list_blocked(ask("set"; input = make_equality("green"))) == Set(["equal", "equal_list", "different", "less_equal", "greater_equal"])
+            @test isempty(list_blocked(ask("set"; input = make_equality("red"))))
+            @test list_blocked(ask("set"; input = make_order("green"))) == Set(["less", "less_equal", "greater", "greater_equal", "greater_number", "before"])
+            @test isempty(list_blocked(ask("set"; input = make_order("red"))))
+        end
+    end
+
+    @testset "a comparison that reaches an own method through a tree of the language has the error of this call" begin
+        start = "struct Color\n    red::Int\nend\nfunction hide(x)::Any\n    return x\nend\nfunction call_two(f, a, b)\n    return f(a, b)\nend\n"
+        test(call) = "function test_call()\n    return ($call) isa Bool\nend\n"
+        no_value = "==(Any, Any) gives no value"
+        by_tuple = "only the run knows whether ==(Any, Any) fits ==(@NamedTuple{size::Int}, Color)"
+        with_both_servers() do ask
+            find_message(answer) = (found = match(r"\"slot\": \"test_call\(\)\", \"line\": 2, \"message\": \"([^\"]*)", answer); found === nothing ? "" : String(found[1]))
+            set_test(call) = find_message(ask("set"; input = test(call)))
+            ask("set"; input = start * "function Base.:(==)(a::Color, b::Color)\n    x = 1\nend\n")
+            foreach(call -> (@test startswith(set_test(call), no_value)), ("hide(1) == hide(1)", "hide(1) != 1", "Any[1] == hide([1])", "(1, 2) == hide((1, 2))"))
+            @test startswith(set_test("call_two(!=, 1, 1)"), "!= is no value here: $no_value")
+            @test set_test("1 == hide(1)") == ""
+            ask("set"; input = "function Base.:(==)(a::Color, b::Color)\n    return true\nend\nfunction Base.:(==)(a::@NamedTuple{size::Int}, b::Color)\n    return true\nend\n")
+            foreach(call -> (@test startswith(set_test(call), by_tuple)), ("hide(1) == hide(1)", "hide(1) != 1", "[1] == hide([1])", "hide(1) <= 2"))
+            @test startswith(set_test("call_two(==, 1, 1)"), "== is no value here: a call selects ==(@NamedTuple{size::Int}, Color) by the types in a tuple")
+            @test startswith(set_test("call_two(>=, 1, 1)"), ">= is no value here: $by_tuple")
+            @test set_test("hide(1) < hide(2)") == set_test("Color(1) == hide(1)") == set_test("call_two(+, 1, 1)") == ""
+        end
+    end
+
     @testset "each command names an own operation" begin
         with_both_servers() do ask
             ask("set"; input = OPERATION_PROGRAM * """
