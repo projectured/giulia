@@ -350,6 +350,40 @@ const SCOPED_TEXT = TEXT_FUNCTIONS * """
         end
         return show_number(found + DEPTH[])
     end
+    # Only the run knows which function a `with` calls here, and whether it gives a value.
+    function call_deeper(action::Function)
+        return with(action, DEPTH => DEPTH[] + 1)
+    end
+    function add_deep_name()
+        push!(NUMBERS[]::Vector{Int}, DEPTH[])
+        return
+    end
+    function run_unknown_function(text::String)
+        numbers = Int[]
+        values = Any[]
+        push!(values, get_depth)
+        push!(values, () -> DEPTH[] + ncodeunits(text))
+        push!(values, () -> call_deeper(get_depth))
+        total = 0
+        for value in values
+            total = total * 10 + call_deeper(value::Function)::Int + with(value, DEPTH => 2, TITLE => text)::Int
+        end
+        push!(values, add_deep_name)
+        with(values[4], NUMBERS => numbers)
+        with(values[4]::Function, NUMBERS => numbers, DEPTH => 8)
+        if call_deeper(() -> nothing) === nothing
+            total = total + 1
+        end
+        return show_number(total * 100 + numbers[1] * 10 + numbers[2] + length(numbers))
+    end
+    function fail_unknown_function(text::String)
+        values = Any[]
+        push!(values, () -> DEPTH[])
+        push!(values, text)
+        push!(values, call_deeper)
+        push!(values, 5)
+        return show_number(with(values[ncodeunits(text) + 1], DEPTH => 3)::Int)
+    end
     function fail_inside(text::String)
         return with(DEPTH => 9) do
             if text == ""
