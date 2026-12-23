@@ -163,7 +163,7 @@ end
 ```
 
 - **A check counts down a word of the thread.** When the word goes below 0, the thread saves its registers on the stack of its task and calls the run process. Outside of a test
-  the word is large, and in a test it is 10,000 at the start of each turn, so the run process counts the turns and not each check. A stop writes 0 into the word of each thread that
+  the word is large. In a test with tasks of `@spawn` it is 10,000 at the start of each turn, so the run process counts the turns and not each check. A stop writes 0 into the word of each thread that
   runs, again and again until the thread stops, because the thread can write over it once (the owner, 2026-12-20, after the probe of step 1).
 - **Four things write 0 into the word:** a search for free memory, the copy for a backup, the check before an update, and a stop of a task.
 - **The compiler places the checks from the text of the function,** and not LLVM. So the code for the report of a fault has the same checks as the normal code.
@@ -212,8 +212,9 @@ SDL_SetEventFilter(filter, C_NULL)
 
 ### What the system gives
 
-- **The order.** All tasks of a test run on one thread, also those of `@spawn`. The tasks that can run stand in a line. The first one runs until it waits, ends or calls `yield`, or until it passed 10,000 checks. Then it goes to the
-  end of the line. The number of the checks depends only on the program, and never on the machine or its load.
+- **The order.** All tasks of a test run on one thread, also those of `@spawn`. The tasks that can run stand in a line. The first one runs until it waits, ends or calls `yield`. Then it goes to the
+  end of the line. A task of `@spawn` also goes there after 10,000 checks, and a task of `@async` does not ([section 21](#three-changes-of-the-approved-plan)).
+  The number of the checks depends only on the program, and never on the machine or its load.
 - **The clock.** It starts at 2026-01-01 00:00:00 UTC. Each read of the clock moves it by 1 µs. When all tasks wait, it jumps to the next timer. So `sleep(10)` needs no real time, and a loop that looks at the clock ends.
 - **The random numbers.** Each test starts with the same numbers.
 - **A temporary folder.** It is empty at the start, and `mktempdir` and `tempname` give paths in it. It is deleted after the test.
@@ -362,6 +363,9 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 4: processes, sockets and watched files.** Section 7, and `@cfunction` of section 8.
   *Done when* each function of section 4 has a test, and a test that starts a program has an error without `declares(outside_effect)`.
 - [ ] **Step 5: threads.** `@spawn`, the pools, atomic values, the search and the table of selections with many threads, and `--threads`.
+  The turns of 10,000 checks in a test come here, for the tasks of `@spawn`. A `while` loop will read a page and count no passes
+  ([the plan of the speed](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md)). So the read of an atomic value counts as a check, and also `istaskdone`, `isready`, `isopen` and
+  `islocked`. If they do not count, `while !istaskdone(task) end` holds the only thread of a test for ever (a proposal of the assistant).
   *Done when* the second part of the proof holds.
   *Needs* step 2 of plan B, and the search of plan C.
 - [ ] **Step 6: instances and updates.** Sections 10 and 11.
@@ -447,6 +451,7 @@ The probe has four parts, and each is a word of its command line:
 - **The list of waits** is one list of `epoll`. The time of the next timer is the limit of `epoll_pwait2`, `pidfd_open` gives the end of a program, and `inotify` gives the change of a
   file. One thread waits in the list, and the other threads without a task sleep.
 - **A test** runs on one thread. Its tasks stand in a line, a turn ends after 10,000 checks, and the clock of the test jumps to the next timer when all tasks wait.
+  The system has such turns only for the tasks of `@spawn` ([section 21](#three-changes-of-the-approved-plan)).
 - **The backup** works as in the run process of today: a `fork` before the request, and a pipe that says how the request ended. The copy then makes a new list of waits, gives an
   exception to each task in a C function and to each task that waits for a program, and starts new threads.
 
@@ -604,7 +609,7 @@ of the files.
 
 ### What part 1 does not do
 
-The turns of 10,000 checks in a test, the stop of a task, a thread in a C function, `finally` and Ctrl-C come with the tasks and the exceptions. The time limit of a run still
+The stop of a task, a thread in a C function, `finally` and Ctrl-C come with the tasks and the exceptions. The turns of 10,000 checks in a test come with `@spawn` in step 5. The time limit of a run still
 stops the thread with a signal at any instruction.
 
 ### Done when
@@ -762,7 +767,7 @@ A new file `runtime/Task.c` has the line, the switch and the stacks.
 
 - **`schedule(task, exception; error = true)`** ends the wait of a task with this exception. A task that did not start yet fails with it.
 - **Ctrl-C** writes 0 into the word of the checks. At the next check, the first task gets the `InterruptException`. When another task computes at this moment, it goes to the end of the line, and the first task runs.
-  This is the one case in which a task gives way at a check. The turns of 10,000 checks come with step 3.
+  This is the one case in which a task gives way at a check. The turns of 10,000 checks come with `@spawn` in step 5.
 - **A second Ctrl-C** before the first one arrived ends the process, because a C function can hold the thread for ever.
 - **`giulia run`** ends when the exception leaves the step, and between two steps at once.
 - **During `finally` and inside `disable_sigint`** a stop waits until the end of the block (section 6). The machine counts these blocks for each task, and a handler takes the count back as it takes the
@@ -1013,7 +1018,7 @@ The checks of the whole part, on 2026-12-23, with the code of all branches befor
 - **`giulia` does not export the names of the functions of the tasks,** because the server calls none of them. This makes the file one page smaller, and a `ccall` of a program does not find such a function.
 - **The start needs 5,103 more instructions,** because the run process uses 8 more functions of the C library, for a sleep, the timer and Ctrl-C, and the system finds each one at the start.
 
-**Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the fixed order with turns and the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,
+**Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the turns of 10,000 checks (step 5), the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,
 whose five uses in the editor become scoped values.
 
 ### How a channel gets the type of its values
