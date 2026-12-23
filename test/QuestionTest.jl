@@ -1845,6 +1845,71 @@ end
     @test read_fact("use_twice(Box)", FACT_NO_OUTSIDE_EFFECT) == read_fact("use_twice(Box)", FACT_SAME_RESULT) == (FACT_YES, nothing)
 end
 
+@testset "the promises of a cycle of calls come after its values" begin
+    source = """
+        abstract type Shape end
+        struct Box <: Shape
+            size::Int
+        end
+        function describe(shape::Box)
+            return shape.size
+        end
+        function promise(shape::Shape)
+            declares(no_outside_effect)
+            return describe(shape)
+        end
+        function search(count::Int)
+            while count > 3
+                count = count - 1
+            end
+            return count
+        end
+        # `b` ends by a measure until the compiler finds that `c` calls `search`.
+        function a(count::Int)::Int
+            return c(count - 1)
+        end
+        function b(count::Int)::Int
+            while count > 5
+                declares(ends, measure = count)
+                count = count - 1
+            end
+            return a(count)
+        end
+        function c(count::Int)::Int
+            declares(ends, measure = count)
+            return b(count - 1) + search(count)
+        end
+        # The first step of `d` that rests on a promise is the call of `e`, but the promise is in its last call.
+        function d(box::Box, count::Int)::Int
+            if count == 0 || e(box, count - 1) == 0
+                return 0
+            end
+            return promise(box)
+        end
+        function e(box::Box, count::Int)::Int
+            return f(box, count)
+        end
+        function f(box::Box, count::Int)::Int
+            return d(box, count)
+        end
+        """
+    program = ask_about(source)
+    "The value of a fact of a method, and the step that brings the promise."
+    function read_fact(slot, fact)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        return summary.values[fact], summary.promises[fact]
+    end
+    for slot in ("a(Int)", "b(Int)", "c(Int)")
+        @test (slot, read_fact(slot, Compiler.FACT_ENDS)) == (slot, (Compiler.FACT_UNKNOWN, 0))
+    end
+    for (slot, way) in ("d(Box, Int)" => ["d(Box, Int)", "promise(Shape)"], "f(Box, Int)" => ["f(Box, Int)", "d(Box, Int)", "promise(Shape)"],
+                        "e(Box, Int)" => ["e(Box, Int)", "f(Box, Int)", "d(Box, Int)", "promise(Shape)"])
+        @test read_fact(slot, Compiler.FACT_NO_OUTSIDE_EFFECT)[1] == Compiler.FACT_YES
+        parts = Compiler.list_cause_parts(program, Compiler.get_number!(program.names, slot), Compiler.FACT_NO_OUTSIDE_EFFECT)
+        @test (slot, [program.names.texts[part.method] for part in parts]) == (slot, way)
+    end
+end
+
 "The text of a method with a `keeps` after its `declares`."
 function add_restrictions(text, words)
     lines = split(text, '\n')

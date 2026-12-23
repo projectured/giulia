@@ -373,6 +373,10 @@ The rule is [decision 154](../../documentation/design/architecture-decisions.md#
 - **A scoped value counts by its own type.** The code of a `with` puts each value into a box, also for a scoped value of the type `Int`. This cost depends on no type of the run, as for a throw. So a `with`
   breaks `exact_types` only when the scoped value has an open type, such as `Union{Int, Nothing}`, and the new value gets a box in each other place of this type too. A read `DEPTH[]` breaks
   `same_result`, and a read that can give an object also breaks `reads_only`, because no argument reaches this object.
+- **The promises of a circle of calls come after its values.** The solver of a circle repeats its rounds until no summary changes. A value that rests on a promise in one round can be
+  unknown in a later one, and then the mark of the promise has no source. In a circle of three methods the mark went from method to method without an end, so the compiler did not stop.
+  `KeptAnswerTest` found it in the merge with the scoped values, whose random programs are different. Now the values are solved first, and then each round only adds promises. So a mark
+  always has a source, and the way in `explain --facts` always comes to the promise. `QuestionTest` has the three methods.
 - **A small merge brings the `keeps` of a method.** `merge --only` came to main later than the part `PART_KEEPS`, and it had its own lists of the parts of a method. Now one function,
   `list_text_parts`, names them. `SmallMergeTest` shows that a used method can differ by its set alone, that a missing set is in the answer, and that `--replace` takes the set of the
   source. It fails when the list does not have the part.

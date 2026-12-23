@@ -1931,14 +1931,14 @@ function solve_local_facts!(solution::FactSolution, facts::LocalFacts, summaries
     end
     find_end_cause!(solution, facts, summaries)
     solution.promises = fill_facts(0)
-    find_thrown_types!(solution, facts, summaries)
-    find_promises!(solution, facts, summaries)
+    add_promises!(solution, facts, summaries)
 end
 
-# Find the first step of each fact whose part of the value rests on a promise: a call of a method that declares the fact, or that calls such a method. The
-# fact "throws nothing" has its step from `find_thrown_types!`. A condition only reads and has no effect outside, by the rule of a condition, which accepts
-# a promise. So a call in a condition whose method is unknown for such a fact rests on one too.
-function find_promises!(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary})
+# Find the types of the exceptions, and the first step of each fact without a promise whose part of the value rests on one: a call of a method that declares
+# the fact, or that calls such a method. The fact "throws nothing" has its step from `find_thrown_types!`. A condition only reads and has no effect outside,
+# by the rule of a condition, which accepts a promise. So a call in a condition whose method is unknown for such a fact rests on one too.
+function add_promises!(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary})
+    find_thrown_types!(solution, facts, summaries)
     for step in 1:length(facts.kinds)
         if is_call_step(facts.kinds[step])
             summary = summaries[facts.places[step]]
