@@ -222,11 +222,14 @@ end
             send("set", "main"; input = join(make_function(index, 0) for index in 1:200) *
                                         "function test_works()\n    return $(join(("work_$index(0)" for index in 1:200), " + ")) > 0\nend\n")
             send("start", "main", "work")
-            for limit in 1:5
+            # A holder searches for free memory after 128 MB of new values, so its memory goes up for some edits, and falls again.
+            memories = map(1:10) do limit
                 answer = last(send("evaluate", "work", "-"; input = join("set_text!(program, $(repr(make_function(index, limit))))\n" for index in 1:100)))
                 @test contains(answer, "\"edit\": {\"program\": ")
+                @test wait_until(() -> has_one_holder(server))
+                return read_own_memory(only(list_holders(server)))
             end
-            @test wait_until(() -> has_one_holder(server) && read_own_memory(only(list_holders(server))) < 50)
+            @test maximum(memories) < 180 && minimum(memories[6:10]) < 50
         end
     end
 
