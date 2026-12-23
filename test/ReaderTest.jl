@@ -156,7 +156,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                                      "Base.:(==)(x::Row, y::Row, z::Row)" => "a method of `Base.:(==)` has one or two arguments", "Base.:(==)()" => "needs an argument that takes only structs",
                                      "Base.:(==)(x, y)" => "needs an argument that takes only structs", "Base.:(==)(x, y = 1)" => "needs an argument that takes only structs", "Base.:-(x)" => "needs an argument that takes only structs",
                                      "Base.:!(x)" => "needs an argument that takes only structs", "Base.isless(x)" => "needs an argument that takes only structs", "Base.:(+)(x::Union{Function,Nothing}, y)" => "takes only structs and abstract types of the program, or `Function`, so that",
-                                     "Base.:-(x::Row, y::Row, z::Row)" => "a method of `Base.:(-)` has one or two arguments", "Base.setindex!(x::Row)" => "has the object, the new value and then the parts of the index")
+                                     "Base.:-(x::Row, y::Row, z::Row)" => "a method of `Base.:(-)` has one or two arguments", "Base.setindex!(x::Row)" => "has the object, the new value and then the parts of the index",
+                                     "Base.show(io::IO, x::Function)" => "the second argument of a method of `Base.show` needs a struct or an abstract type of the program", "Base.show(io::Row, x::Int)" => "the second argument of a method of `Base.show`",
+                                     "Base.print(io::IO, x::Union{Row,Function})" => "the second argument of a method of `Base.print`", "Base.show(io::IO, x::Int)" => "the second argument of a method of `Base.show`",
+                                     "Base.print(x::Row)" => "a method of `Base.print` has two arguments, as in `Base.print(io::IO, label::Label)`", "Base.show(io::IO, x::Row; y::Int = 1)" => "has two arguments, as in")
             @test is_rejected("function $signature\n return 1\nend", 1, message)
         end
         # A type with braces belongs to the program when the name before them does, and a type parameter when its limit does.

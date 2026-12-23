@@ -564,6 +564,7 @@ end
 
 # Julia has methods of the functions of the language for the types below its abstract types, such as `+(::Number, ::Number)`. A method of a program for a type
 # below them wins when each argument has an exact type or an abstract type of the program. With another open type, as in `Base.:+(a::Money, b)`, none of the two wins.
+# The methods of Julia that write a value take each `IO`, so `Base.show(io::IO, money::Money)` wins against `show(::IO, ::Signed)`.
 # A keyword selects no method, so its type does not matter. The variables of the keywords stand after the other arguments.
 function check_open_places!(checker::FunctionChecker, tree::Node)
     program = checker.program
@@ -583,7 +584,11 @@ function check_open_places!(checker::FunctionChecker, tree::Node)
     if below == 0
         return
     end
+    writes_value = tree.name == NAME_WRITE || is_shown_name(tree.name)
     for index in 1:count
+        if writes_value && index == 1 && checker.argument_types[index] == NAME_IO
+            continue
+        end
         argument = tree.children[1].children[index]
         type = checker.argument_types[index]
         if type != 0 && is_open_type(program, type) && (is_union_type(names, type) || !is_own_type(names, type))

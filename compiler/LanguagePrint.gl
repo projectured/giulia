@@ -61,7 +61,7 @@ const PRINT_FUNCTIONS = """
     end
 
     function show(io::IO, value::Bool)
-        if get_known_type(io) === Bool
+        if is_known_type(io, Bool)
             write(io, string(shown(value, true)))
         else
             write(io, string(value))
@@ -69,7 +69,7 @@ const PRINT_FUNCTIONS = """
     end
 
     function show(io::IO, value::Float32)
-        if get_known_type(io) === Float32
+        if is_known_type(io, Float32)
             write(io, string(shown(value, true)))
         else
             write(io, string(shown(value)))
@@ -81,6 +81,10 @@ const PRINT_FUNCTIONS = """
             return io.typeinfo
         end
         return Any
+    end
+
+    function is_known_type(io::IO, type::DataType)::Bool
+        return io isa IOContext && part_type(io.typeinfo, -1) === type
     end
 
     function is_limited(io::IO)::Bool
@@ -609,9 +613,14 @@ function is_exact_union(program::Program, type::Int)
     return true
 end
 
-# Whether a value of a type can be a text, a symbol or a character, which `print` writes as it is.
+# Whether a value of a type can have one of the types that `print` writes in another way than `show`.
 function has_own_text(program::Program, type::Int)
-    return can_meet(program, type, NAME_STRING) || can_meet(program, type, NAME_SYMBOL) || can_meet(program, type, NAME_CHAR)
+    for own_type in [NAME_STRING, NAME_SYMBOL, NAME_CHAR, NAME_FLOAT32, NAME_UINT8, NAME_UINT16, NAME_UINT32, NAME_UINT64]
+        if can_meet(program, type, own_type)
+            return true
+        end
+    end
+    return false
 end
 
 # Whether an own method of `show` can take a value of a type.
@@ -800,7 +809,35 @@ function add_array_lines!(body::PrintBody, program::Program, type::Int)
     add_print_text!(body, "]")
 end
 
-# Whether the elements of an array show their type, as `typeinfo_implicit` in Julia.
+# Whether a type has only one value: `Nothing`, and a struct that can not change, a function or a tuple whose parts all have such types.
+function has_one_value(program::Program, type::Int)::Bool
+    names = program.names
+    if type == NAME_NOTHING_TYPE
+        return true
+    elseif is_basic_type(type) || is_vector_type(names, type) || is_address_type(names, type) || is_open_type(program, type)
+        return false
+    end
+    part_types = Int[]
+    if is_tuple_type(names, type)
+        part_types = get_part_types(names, type)
+    elseif is_function_type(names, type) || has_layout(program, type)
+        layout = ask_layout(program, type)
+        part_types = layout.field_types
+        if layout.is_mutable
+            return false
+        end
+    else
+        return false
+    end
+    for part_type in part_types
+        if !has_one_value(program, part_type)
+            return false
+        end
+    end
+    return true
+end
+
+# Whether the print of an array does not show the type of its elements, because each element shows it, as `typeinfo_implicit` of Julia says.
 function is_implicit_type(program::Program, type::Int)::Bool
     names = program.names
     if is_vector_type(names, type)
@@ -812,13 +849,8 @@ function is_implicit_type(program::Program, type::Int)::Bool
             end
         end
         return true
-    elseif type == NAME_INT || type == NAME_FLOAT64 || type == NAME_CHAR || type == NAME_SYMBOL || type == NAME_STRING || type == NAME_NOTHING_TYPE
-        return true
-    elseif is_open_type(program, type) || !is_function_type(names, type) && !has_layout(program, type)
-        return false
     end
-    layout = ask_layout(program, type)
-    return !layout.is_mutable && length(layout.field_types) == 0
+    return type == NAME_INT || type == NAME_FLOAT64 || type == NAME_CHAR || type == NAME_SYMBOL || type == NAME_STRING || has_one_value(program, type)
 end
 
 # A tuple where its type is known gives each part its type, as in `Tuple{Bool, Int64}[(1, 5)]`.

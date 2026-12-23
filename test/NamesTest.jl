@@ -1,6 +1,6 @@
 # Checks the tables of names of the compiler against those of Julia, and its numbers against those of the run process.
 
-# The constants whose name is not the text itself.
+# The constants whose name is not the text itself. A name that only the compiler has starts with a `%`.
 const SIGN_TEXTS = Dict(
     "ASSIGN" => "=", "PAIR" => "=>", "QUESTION" => "?", "OR" => "||", "AND" => "&&", "LESS" => "<", "EQUAL" => "==", "SUBTYPE" => "<:",
     "SUPERTYPE" => ">:", "COLON" => ":", "PLUS" => "+", "MINUS" => "-", "TIMES" => "*", "AMPERSAND" => "&", "RATIONAL" => "//", "POWER" => "^",
@@ -14,7 +14,7 @@ const SIGN_TEXTS = Dict(
     "UNDEF_KEYWORD_ERROR" => "UndefKeywordError", "CODE_POINT_ERROR" => "Base.CodePointError{UInt32}", "INVALID_CHAR_ERROR" => "Base.InvalidCharError{Char}",
     "ABSTRACT_FLOAT" => "AbstractFloat", "ABSTRACT_STRING" => "AbstractString", "ABSTRACT_CHAR" => "AbstractChar",
     "FIELD_ERROR" => "FieldError", "CONDITION_ERROR" => "ConditionError", "WEAK_REFERENCE" => "WeakRef", "SCOPED_VALUE" => "ScopedValue", "FUNCTION_TYPE" => "Function", "TYPE_ERROR" => "TypeError", "UNDEF_REF_ERROR" => "UndefRefError", "BACKTRACE" => "Base.Backtrace",
-    "INTERRUPT_EXCEPTION" => "InterruptException", "TASK_FAILED_EXCEPTION" => "TaskFailedException", "CONDITION" => "Base.Condition", "IS_EMPTY" => "Base.isempty", "IO" => "IO", "IO_BUFFER" => "IOBuffer", "TAKE" => "Base.take!", "APPEND_TEXT" => "%append_text", "DROP" => "%drop", "ADD_WAITER" => "Base._wait2", "ASYNC" => "@async",
+    "INTERRUPT_EXCEPTION" => "InterruptException", "TASK_FAILED_EXCEPTION" => "TaskFailedException", "CONDITION" => "Base.Condition", "IS_EMPTY" => "Base.isempty", "IO" => "IO", "IO_BUFFER" => "IOBuffer", "IO_CONTEXT" => "IOContext", "TAKE" => "Base.take!", "ADD_WAITER" => "Base._wait2", "ASYNC" => "@async",
     "IDENTICAL" => "===", "NOT_IDENTICAL" => "!==", "DIVIDE" => "/", "NAN" => "NaN", "NAN32" => "NaN32", "C_NULL" => "C_NULL")
 
 "The names that no function can have: the types that `Core` and `Base` give to each module, and the two functions of each module."
@@ -27,7 +27,7 @@ end
     table = Compiler.make_names()
     constants = [string(name)[6:end] => getglobal(Compiler, name) for name in names(Compiler; all = true) if startswith(string(name), "NAME_")]
     @test length(constants) > 60
-    has_text(constant, text) = text == get(SIGN_TEXTS, constant, lowercase(constant)) || text == titlecase(constant)
+    has_text(constant, text) = chopprefix(text, r"%(?=.)") == get(SIGN_TEXTS, constant, lowercase(constant)) || text == titlecase(constant)
     @test [constant => table.texts[number] for (constant, number) in constants if !has_text(constant, table.texts[number])] == []
     @test filter(!isempty, split(Compiler.JULIA_NAMES, ' ')) == find_julia_names()
     # Two operators have the same order as in Julia. `<|` is not in the language, so its rank only has to be close.

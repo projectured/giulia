@@ -2135,10 +2135,8 @@ plan.
   after the table entries, as a count, then the slot, the size and the bytes of each name. Each run process gets them: the instance with each
   request, for the types that the code of the request reaches; a run of tests, a traced run and a run of a program with their entries; an
   executable and the seed of the server in their files.
-- **Which names:** the server shows the output of the instance, of a run of tests and of a traced run with `show_names`, which changes each
-  long number of a thing into its name of now. So these run processes get the names with the long numbers of the store. A rename changes no
-  long number, so `update` gives no names, and a kept test result stays right. The run of a program, an executable and the seed print for the
-  person, so they get the names that the person sees.
+- **Which names:** each run process gets the names of now, because the print of a program writes them into a text that the program can read
+  ([decision 181](#181-one-function-writes-the-bytes-and-its-methods-are-code-of-the-language)). An `update` gives an instance the names that changed, and a kept test result has the names that its run wrote in its key.
 - **A broken `provides`** gives the address of the result as a value of an open type, and a method without a result gives that of `nothing`. The print reads
   the value through the table, as for the value of a request. The compiler in Julia gives each type the number 0, so its fault has no value.
 - **The print** reads the descriptions through the program table, and the names through the machine at the start of the table. It reads the
@@ -3612,8 +3610,8 @@ end
 ```
 
 - **`string` is a function of the language, with its code in C.** A function in Giulia needs `f(items...)` and type parameters, which do not exist yet.
-- **A value is a number, a `Bool`, a `Char`, a `String`, a `Symbol` or `nothing`, with an exact type.** The text of a struct, an array or a type holds names of the program. So a
-  rename would change the result of a test, and the store keeps this result for the same content of the code. Another value is an error of the edit.
+- **The run process joins a number, a `Bool`, a `Char`, a `String`, a `Symbol` and `nothing`, with an exact type.** The print of each other value is code of the language, which gives a text
+  ([decision 181](#181-one-function-writes-the-bytes-and-its-methods-are-code-of-the-language)).
 - **The tree keeps `"$a: $b"` as an own node, and not as a call of `string`.** So the printer gives back the form that the agent wrote. The children of the node are
   a text, a value, a text, and so on, with an empty text where two values meet. The checker and the writer of the code have one function for the node and the call.
 - **A name in a text is a use as each other one.** So `rename`, `uses`, a merge and the code of a request need no rule for it. The text of a request gets `$(var"…")` in the
@@ -4185,6 +4183,20 @@ of a method of the library, and the rule for the own methods of an operation get
 - **Rejected:** an address and a count as the values of the one function, as `unsafe_write` in Julia. An address comes only from C ([decision 128](#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is)).
 - **Cost:** `IO`, `IOBuffer` and `write` are names of the language, so a program can not have a struct or a function with such a name. The checker does not assume that the first value of `write` is an `IO`, because a path can stand there later.
 - **Shown by:** [WriteTest.jl](../../test/WriteTest.jl), which compares each form with stock Julia, and has the errors, the facts, the tests that an edit repeats and the answer of `explain`.
+
+**The print of each value,** in step 2 of the same design ([LanguagePrint.gl](../../compiler/LanguagePrint.gl), [ShownValue.h](../../runtime/ShownValue.h)). **The owner** approved it with the design: the print is code of the language, and a new name repeats the
+tests that wrote it. The other points are proposals of the assistant. [language.md](../package/compiler/language.md#the-print-of-a-value) has the rules, and [machine-code.md](../package/compiler/machine-code.md#the-print-of-a-value) the parts.
+
+- **An own `show` or `print` is one more method of a call.** So the facts of a method, an exception, a task and the search for free memory need no rule for it. **Rejected:** a print in C that calls own methods in the middle of its work.
+- **An own method takes two arguments, and only types of the program at the second place.** So no program changes the print of a number or of an array. `Function` is no such type here, in contrast to the methods of an operation: the print of a function is its name.
+- **The answer of `evaluate` and of `explain` keeps the print in C** ([decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)). It shows each field, and no code of the program runs for it.
+- **A run process gets the names of now,** and not the long numbers of the store, because a program can compare and cut a text with a name in it. An `update` gives an instance each name of a type that changed.
+- **The record of a test names each thing whose name is in a text,** as `name Box`, and its key is the name of now. So a new name repeats exactly these tests. The row is in the record of the selections, one time for each type.
+  **Rejected:** a second bit in the mark of the slot. The answer of a run lists the marked slots, and it has no place for this bit.
+- **An own type of `IO` gets a text of the language as one `String`,** and in an `IOContext` byte for byte, as in Julia.
+- **A struct below `Integer`, `AbstractString` or `AbstractChar` has the print of a struct.** The print of stock Julia stops there. **Rejected:** an error of the checker, because only the run knows the type of a value in an `Any`.
+- **Cost:** `show` and `repr` are names of the language. The compiler has about 1,000 lines more, and a program that prints a value of an open type has the code of the whole print.
+- **Shown by:** [ShowTest.jl](../../test/ShowTest.jl) with each kind of value and with the names in both servers, and the comparison `prints` with random structs, own methods and values against stock Julia.
 
 ## Open decisions
 

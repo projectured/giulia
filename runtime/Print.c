@@ -254,19 +254,6 @@ static void push_shown(Printer *printer, int64_t type, const char *value) {
     printer->shown[printer->shown_count++] = (Shown){type, value};
 }
 
-// Whether the elements of an array show their type, as `typeinfo_implicit` in Julia.
-static bool is_implicit(Printer *printer, int64_t type) {
-    const JuliaPart *part = get_part(printer, type);
-    if (part->kind == VALUE_TUPLE || part->kind == VALUE_NAMED_TUPLE) {
-        for (int64_t index = 0; index < part->count; index++)
-            if (!is_implicit(printer, get_field_type(part, index))) return false;
-        return true;
-    }
-    return part->kind == VALUE_INT || part->kind == VALUE_FLOAT64 || part->kind == VALUE_CHAR || part->kind == VALUE_SYMBOL || part->kind == VALUE_TEXT ||
-           part->kind == VALUE_NOTHING || ((part->kind == VALUE_STRUCT || part->kind == VALUE_FUNCTION) && part->count == 0) ||
-           (part->kind == VALUE_ARRAY && is_implicit(printer, part->count));
-}
-
 static void show_elements(Printer *printer, int64_t type, const Array *array, const char *open, const char *close, int64_t first,
                           int64_t last, int64_t typeinfo) {
     put(printer, open);
@@ -288,7 +275,7 @@ static void show_array(Printer *printer, int64_t type, const Array *array, int64
     int64_t known_element = typeinfo == type ? element : 0;
     int64_t element_typeinfo = element;
     if (element == known_element) {
-    } else if (array->count > 0 && is_implicit(printer, element)) element_typeinfo = typeinfo;
+    } else if (array->count > 0 && is_implicit_type(printer->table, element)) element_typeinfo = typeinfo;
     else put_name(printer, element);
     if (array->count > 20) {
         show_elements(printer, type, array, "[", "", 0, 9, element_typeinfo);
@@ -688,6 +675,9 @@ char *make_symbol_text(const Text *symbol, size_t *size) {
 
 // ----------------------------------------------------------------------------------------------------------------------- the print
 
+// Whether a `Bool` or a `Float32` stands where its type is known, also as `Union{Nothing,Bool}`. An array and a tuple need exactly their type.
+static bool is_known_type(Printer *printer, int64_t type, int64_t typeinfo) { return typeinfo && find_needed_type(printer->table, typeinfo) == type; }
+
 static void show(Printer *printer, int64_t type, const char *value, int64_t typeinfo) {
     if (printer->is_over) return;
     if (printer->is_answer && ++printer->steps % STEPS_BETWEEN_CLOCKS == 0 && read_processor_time() >= printer->time_end) {
@@ -728,7 +718,7 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         break;
     }
     case VALUE_BOOL:
-        if (typeinfo == type) put(printer, *value & 1 ? "1" : "0");
+        if (is_known_type(printer, type, typeinfo)) put(printer, *value & 1 ? "1" : "0");
         else put(printer, *value & 1 ? "true" : "false");
         break;
     case VALUE_UINT8: put_format(printer, "0x%0*" PRIx64, *(const uint8_t *)value, 2); break;
@@ -756,7 +746,7 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         float number;
         memcpy(&number, value, sizeof number);
         char bytes[40];
-        put_bytes(printer, bytes, write_float_text(bytes, number, true, typeinfo != type, 'f'));
+        put_bytes(printer, bytes, write_float_text(bytes, number, true, !is_known_type(printer, type, typeinfo), 'f'));
         break;
     }
     case VALUE_POINTER:

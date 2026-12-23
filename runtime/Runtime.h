@@ -106,6 +106,42 @@ static inline const JuliaPart *find_julia_part(const TypeDescription *descriptio
     return (const JuliaPart *)word;
 }
 
+// The type beside `Nothing` of a place: the type of the place, or the only other type in a union. It is 0 for a union with more types and for `Any`.
+static inline int64_t find_needed_type(char *const *table, int64_t type) {
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    if (description->kind != DESCRIPTION_UNION) return type;
+    const int64_t *members = description->places + description->place_count + 1;
+    int64_t needed = 0;
+    for (int64_t index = 0; index < members[-1]; index++) {
+        if (!members[index]) return 0;
+        if (find_julia_part((const TypeDescription *)table[members[index]])->kind == VALUE_NOTHING) continue;
+        if (needed) return 0;
+        needed = members[index];
+    }
+    return needed;
+}
+
+// Whether a type has only one value: `Nothing`, and a struct that can not change, a function or a tuple whose parts all have such types.
+static inline bool has_one_value(char *const *table, int64_t type) {
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+    if (part->kind == VALUE_NOTHING) return true;
+    if (part->kind != VALUE_STRUCT && part->kind != VALUE_FUNCTION && part->kind != VALUE_TUPLE && part->kind != VALUE_NAMED_TUPLE) return false;
+    for (int64_t index = 0; index < part->count; index++)
+        if (!has_one_value(table, part->fields[2 * index + 1])) return false;
+    return true;
+}
+
+// Whether the print of an array does not show the type of its elements, because each element shows it, as `typeinfo_implicit` of Julia says.
+static inline bool is_implicit_type(char *const *table, int64_t type) {
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+    if (part->kind == VALUE_ARRAY) return is_implicit_type(table, part->count);
+    if (part->kind != VALUE_TUPLE && part->kind != VALUE_NAMED_TUPLE)
+        return part->kind == VALUE_INT || part->kind == VALUE_FLOAT64 || part->kind == VALUE_CHAR || part->kind == VALUE_SYMBOL || part->kind == VALUE_TEXT || has_one_value(table, type);
+    for (int64_t index = 0; index < part->count; index++)
+        if (!is_implicit_type(table, part->fields[2 * index + 1])) return false;
+    return true;
+}
+
 // How `===` compares two values of a type: an `Identity`, the number of the parts that are no pointers, and the place and the size of each one.
 static inline const int64_t *find_identity(const TypeDescription *description) {
     const int64_t *supertypes = description->places + description->place_count;

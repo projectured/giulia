@@ -520,7 +520,7 @@ function answer_update(store::Store, holder::Holder, name::String, new_branch::S
     append_word!(bytes, merged)
     append_instance_text!(bytes, branch)
     use_safety_level!(newest, state.safety_level)
-    append_changed_types!(bytes, store, bound.program, newest, state, connection)
+    append_changed_types!(bytes, store, bound, newest, state, connection)
     reader = InstanceReader(ask_instance(connection, bytes), 0)
     if length(reader.bytes) == 0
         refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
@@ -546,7 +546,9 @@ end
 # Append the entries of the types of an instance whose description is another one in a newer program, for example because a struct has another supertype. The
 # table of the instance keeps an entry until a request names its slot, and a value of a type can be in the instance when no request names the type. A type
 # whose call can not run keeps its old entry: `add_held_types!` refuses each request with a variable that can hold such a value, and sends the entry later.
-function append_changed_types!(bytes::Vector{UInt8}, store::Store, old::Program, newest::BoundProgram, state::InstanceState, connection::Int)
+# Each type of the instance also gets its name of now, because a print of such a value writes it.
+function append_changed_types!(bytes::Vector{UInt8}, store::Store, bound::BoundProgram, newest::BoundProgram, state::InstanceState, connection::Int)
+    old = bound.program
     new = newest.program
     question = UInt8[]
     append_word!(question, INSTANCE_TYPES)
@@ -555,11 +557,18 @@ function append_changed_types!(bytes::Vector{UInt8}, store::Store, old::Program,
         refuse_request(store, combine_texts(["the instance ", state.name, " ended during the request, and its variables are gone"]))
     end
     changed = Int[]
+    renamed = SlotNames(Int[], String[])
     for index in 1:take_instance_number!(reader)
-        slot = find_slot_of_number(old, take_instance_number!(reader))
+        number = take_instance_number!(reader)
+        slot = find_slot_of_number(old, number)
         # The instance also has names for the slots of the fields that its code finds by a name.
         if is_type_slot(old.names, slot)
             new_slot = get_number!(new.names, get_text(old.names, slot))
+            name = get_shown_type_name(new, get_slot_type(new.names, new_slot))
+            if name != get_shown_type_name(old, get_slot_type(old.names, slot))
+                push!(renamed.numbers, number)
+                push!(renamed.texts, name)
+            end
             text = find_question_text!(new, ASK_CODE, new_slot)
             if text != "" && text != find_question_text!(old, ASK_CODE, slot)
                 push!(changed, new_slot)
@@ -580,7 +589,7 @@ function append_changed_types!(bytes::Vector{UInt8}, store::Store, old::Program,
     if use.fault != ""
         error(use.fault)
     end
-    append_entries!(bytes, store, new, state, reached, use, Int[])
+    append_entries!(bytes, store, new, state, reached, use, Int[], renamed)
 end
 
 # Let the variable `program` of an instance name its new branch. A variable of the agent with this name has another type, and stays.
@@ -1448,7 +1457,7 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
     layout = request.layout
     bytes = UInt8[]
     append_word!(bytes, INSTANCE_EVALUATE)
-    append_entries!(bytes, store, program, state, reached, use, kept)
+    append_entries!(bytes, store, program, state, reached, use, kept, SlotNames(Int[], String[]))
     for word in [place, time_limit, layout.argument_size, length(request.arguments)]
         append_word!(bytes, word)
     end
@@ -1477,7 +1486,8 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
 end
 
 # Append the entries of slots for the table of an instance, the names among them, and the slots of the types that a variable can keep from now on.
-function append_entries!(bytes::Vector{UInt8}, store::Store, program::Program, state::InstanceState, reached::Vector{Int}, use::CodeUse, kept::Vector{Int})
+# `renamed` has the names of types that are not among these slots.
+function append_entries!(bytes::Vector{UInt8}, store::Store, program::Program, state::InstanceState, reached::Vector{Int}, use::CodeUse, kept::Vector{Int}, renamed::SlotNames)
     if use.file != state.code_file || read_code_file_number(store) != state.code_file
         refuse_request(store, CODE_FILE_REFUSAL)
     end
@@ -1494,7 +1504,12 @@ function append_entries!(bytes::Vector{UInt8}, store::Store, program::Program, s
         append_word!(bytes, use.places[index])
     end
     # A later request can find a field by its name in a value of this one.
-    append_slot_names!(bytes, make_run_names(program, reached, use.numbers, true))
+    names = make_run_names(program, reached, use.numbers, true)
+    for index in 1:length(renamed.numbers)
+        push!(names.numbers, renamed.numbers[index])
+        push!(names.texts, renamed.texts[index])
+    end
+    append_slot_names!(bytes, names)
     append_word!(bytes, length(kept))
     for slot in kept
         append_word!(bytes, find_slot_number(use, reached, slot))

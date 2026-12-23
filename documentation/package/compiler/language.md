@@ -255,8 +255,8 @@ A `===` of two types stays `false`, and a character is never `==` to a number.
 
 ## A text from values
 
-`"$name: $(count + 1)"` is a text with values in it, and `string(name, ": ", count + 1)` gives the same text. `string()` is the empty text. A value is a number, a `Bool`, a
-`Char`, a `String`, a `Symbol` or `nothing`, and its type is exact. Its text is that of `string` in Julia, which is not always the print of an answer:
+`"$name: $(count + 1)"` is a text with values in it, and `string(name, ": ", count + 1)` gives the same text. `string()` is the empty text. Each value has a text, also one of an open type. The text
+of a value that is no number, character, text or symbol is that of [its own `print` or `show`](#the-print-of-a-value). The text is that of `string` in Julia, which is not always the print of an answer:
 
 | Value | Its text | The print of an answer |
 | --- | --- | --- |
@@ -273,8 +273,8 @@ A `===` of two types stays `false`, and a character is never `==` to a number.
 - **One text has one printed form.** It has `$name` when the next byte can not belong to the name, and `$(name)` else. The code in `$(…)` stays in its line, so a line with a long
   text can have more than 120 bytes. A part with a letter by its number, such as `\x41`, stays as it is written.
 - **The names in a text are uses,** as each other name. So `rename`, `uses`, `move` and a merge know them.
-- A struct, an array, a tuple, a type and an address have no text yet, because it can hold names of the program
-  ([decision 157](../../design/architecture-decisions.md#157-the-run-process-joins-the-values-of-a-text-and-only-plain-values-have-a-text)).
+- **A text can hold names of the program,** such as `Label(2)` for a struct without an own `show`. So a new name of `Label` changes it, and the tests that wrote the name into a text run again
+  ([decision 181](../../design/architecture-decisions.md#181-one-function-writes-the-bytes-and-its-methods-are-code-of-the-language)).
 - The text of a constant, and the first value of a scoped value, have no value in them.
 - `"$(DEPTH[])"` reads the scoped value `DEPTH` when the program makes the text. `"$DEPTH"` is an error, because `DEPTH` alone is no value.
 
@@ -282,7 +282,7 @@ A `===` of two types stays `false`, and a character is never `==` to a number.
 
 `println("count: ", count)` writes the text of its values and a new line, and `print` writes no new line. The values are those of [a text](#a-text-from-values), and so are their
 texts. `println()` writes only the new line. A call gives no value, so it is a statement, and it takes no keyword. Each call writes its whole text at once, without a buffer.
-`println("count: $count")` does the same work as the call above: it makes no `String`, also with many lines.
+`println("count: $count")` does the same work as the call above: it makes no `String`, also with many lines. For a value that needs [its own print](#the-print-of-a-value), the call makes the text of this value first.
 
 | Where the program runs | Where the text goes |
 | --- | --- |
@@ -340,9 +340,39 @@ end
 
 - **An own type of `IO` needs one method,** `Base.write(io::LetterCount, byte::UInt8)`. A text and an array then go to it byte for byte. With a method for a `String`, a text goes to it as a whole. A method for a value of another
   type, such as `Base.write(io::IO, label::Label)`, is possible too.
-- **A `print(io, …)` is one call of `write(io, text)`** with the text of all its values. Julia calls `write` for each value. The bytes are the same, and only an own method of `write` sees the difference.
+- **A `print(io, …)` of numbers, characters, texts and symbols is one call of `write(io, text)`** with the text of all its values. Julia calls `write` for each value. The bytes are the same, and only an own method of
+  `write` sees the difference. With another value among them, it is one print after the other.
 - **A write into a buffer is a change of this value,** as `push!` is, and no effect outside of the program. The facts of a print into another `IO` are those of the method of `write` that it calls.
 - **The bytes that went out before an exception stay** in the output.
+
+## The print of a value
+
+`show(io, value)` writes a value as the code that makes it, such as `Label("a")`, and `repr(value)` gives this text. `print(io, value)`, `string(value)` and `"$value"` write a text, a character and a symbol as they are, and each other
+value as `show` does. The print of each value is that of stock Julia. A program changes the print of its own types with own methods:
+
+```julia
+struct Label
+    name::String
+end
+
+function Base.show(io::IO, label::Label)
+    return print(io, "<", label.name, ">")
+end
+
+function describe_labels()
+    return string([Label("a"), Label("b")])        # Label[<a>, <b>]
+end
+```
+
+- **An own `show` counts in each place:** in an array, in a tuple, in the field of another struct, in `"$label"` and in a value of the type `Any`. An own `print` counts only where a program prints the value itself, as in Julia.
+- **A method has two arguments,** and the second one takes only structs and abstract types of the program. So a value of the language has one print in each program.
+- **The names in a text are the names of now.** A rename of `Label` changes `repr` of a value without an own `show`. The tests that wrote this name into a text run again, and no other one.
+- **An answer never uses an own `show`.** The value in the answer of `evaluate`, of `explain` and of a broken condition is [the print of the run process](../runtime/runtime.md), which shows each field. An agent then sees what the
+  value holds, and no code of the program runs for the answer.
+- **A value that holds itself** shows `#= circular reference @-1 =#` in the inner place, as in Julia.
+- **A struct below `Integer`, `AbstractString` or `AbstractChar`** has the print of a struct, such as `Money(3)`. The print of stock Julia stops for it, because it reads the digits or the characters of the value. With an own `show` or
+  `print`, each text that stock Julia gives is that of the language.
+- `show` takes an output and a value. `show(value)` alone and `show(io, MIME("text/plain"), value)` are not in the language.
 
 ## A number from a text
 
@@ -970,8 +1000,9 @@ default constructor of a struct with an error is blocked by the struct. A functi
 | ``write `$(name)` when another letter, a digit, …`` | a name in a text with a sign after it that Julia can read as a part of the name, such as `"$nameé"` |
 | ``` `$(…)` holds one value``` | `"$()"`, `"$(a, b)"`, `"$(a; b)"` |
 | ``write the comment outside of the text`` | a comment in the code of a text |
-| ``a text takes numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, shape gives Shape`` | a struct, an array, a type or an address in a text. For `string(shape)`, the message starts with `string`. |
-| ``` `println` takes numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, shape gives Shape``` | the same for a `print` or a `println` |
+| `` `show` needs an `IO` first, as in `show(io, value)`, x gives Int`` | a value as the first value of `show` |
+| ``a method of `Base.show` has two arguments, as in `Base.show(io::IO, label::Label)` `` | another count of arguments, or a keyword, in an own method of `show` or `print` |
+| ``the second argument of a method of `Base.show` needs a struct or an abstract type of the program, …`` | a type of the language, `Function`, or a union with one of them at the second place |
 | `` `println` has an effect outside of the program, and the method declares `no_outside_effect` `` | a print in a method that declares `no_outside_effect` or `same_result`; a call of a method that prints gets the error of a call of a method with an effect |
 | ``a `requires` only reads, `println` has an effect outside of the program`` | a print in a condition |
 | `` `print` gives no value, and another path or the type of the result needs one`` | `return print(…)` in a function that gives a value |
@@ -1175,12 +1206,13 @@ Each of them has a plan:
 - A symbol is written as `:name` with a name of the language, or as `Symbol(text)`. Julia also reads a keyword, an operator, a number and a
   value in brackets after `:`, such as `:end`, `:+`, `:1` and `:(a)`.
 - Two symbols have no `<`, and a symbol has no `hash`. Julia orders two symbols by their texts.
-- A text takes only plain values with an exact type ([A text from values](#a-text-from-values)). `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, `"$where"`, a comment in `$(…)` and a
+- `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, `"$where"`, a comment in `$(…)` and a
   value in `"""…"""` are refused, and Julia reads them. A program writes `"$(a)é"`.
-- `string` takes no keyword, such as `base`, and a program can write no method of it, of `print`, `println`, `parse` or `tryparse`.
+- `string` takes no keyword, such as `base`, and a program can write no method of it, of `repr`, `println`, `parse` or `tryparse`. In Julia, a method of `print` is the way to all of them.
 - `parse` and `tryparse` take no `base` and no `Bool`, and their type is written, not a variable.
-- `print` and `println` take only plain values. `x = println(a)` is refused, where Julia gives `nothing`.
-- `IOBuffer` takes no value, no `read` and no `seek`. A write of a byte into an own type of `IO` without a method for it throws a `MethodError`, where Julia throws an `ErrorException`.
+- `x = println(a)` is refused, where Julia gives `nothing`.
+- `IOBuffer` takes no value, no `read` and no `seek`.
+- The print of a struct below `Integer`, `AbstractString` or `AbstractChar` works, where that of Julia stops ([The print of a value](#the-print-of-a-value)).
 - For an own type of `IO` with a method for a `String` and none for a byte, `print(io, 'a', 1.5)` calls this method. Julia writes a character and a float byte for byte, so it throws there.
 - An inner method in another group than its struct stands alone in the text of its group. The language reads this text, and Julia does not.
   Only a `move` or a merge puts an inner method there, because a new method of a struct goes into the group of the struct.

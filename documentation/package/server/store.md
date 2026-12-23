@@ -39,7 +39,8 @@ database. The server in the language keeps all that somebody made in a store of 
 - **A result of a test** holds for one set of slots that ran, with the keys of the code in these slots. The set also has a name `selected f(M)` for
   each method that a call with values of open types selected, with the answer of `ASK_SELECTION` for `f(M)` as its key, and a name `type Box` for each type whose
   abstract types the run read, with the key of its description
-  ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)).
+  ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). A name `name Box` stands for each type or function
+  of the program whose name the run wrote into a text, with the name of now as its key.
   A test that gives two outcomes with one code can have two such sets. In the server in the language, `giulia test --again` leaves only the result of its own run.
 - **The store keeps no history** of who edited what ([decision 33](../../design/architecture-decisions.md#33-the-store-keeps-no-history)). Git
   has the history ([git.md](git.md)).

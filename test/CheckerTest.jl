@@ -69,23 +69,15 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("function g()\n return f(true)\nend") == Dict("g()" => [(2, "there is no function or struct f")])
     end
 
-    @testset "a text takes the values whose text holds no name of the program" begin
+    @testset "a text takes each value" begin
         find_text_errors(value) = find_check_errors(STATE * "function f(x::Int, state::State, y::Union{Nothing,Int})\n return $value\nend")
         for value in ("x", "UInt8(x)", "Int8(x)", "Int16(x)", "UInt16(x)", "Int32(x)", "UInt32(x)", "UInt64(x)", "1.5", "1.5f0", "'a'", ":a", "x < 1", "\"a\"", "nothing",
-                      "state.speed", "\"\$x\"", "string(x)")
+                      "state.speed", "\"\$x\"", "string(x)", "state", "[x]", "(x, state)", "Int", "State", "C_NULL", "y")
             @test (value, find_text_errors("\"\$($value)\"")) == (value, Dict())
             @test (value, find_text_errors("string(1, $value)")) == (value, Dict())
         end
-        for (value, name, type) in (("state", "state", "State"), ("[x]", "the value", "Vector{Int}"), ("Int", "Int", "DataType"), ("C_NULL", "C_NULL", "Ptr{Nothing}"))
-            reason = "takes numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, $name gives $type"
-            @test find_text_errors("\"a \$($value)\"") == Dict("f(Int, State, Union{Nothing,Int})" => [(2, "a text $reason")])
-            @test find_text_errors("string(1, $value)") == Dict("f(Int, State, Union{Nothing,Int})" => [(2, "`string` $reason")])
-        end
-        reason = "needs a value of an exact type, y gives Union{Nothing,Int}; test it with `isa` first"
-        @test find_text_errors("\"\$y\"") == Dict("f(Int, State, Union{Nothing,Int})" => [(2, "a text $reason")])
-        @test find_text_errors("string(y)") == Dict("f(Int, State, Union{Nothing,Int})" => [(2, "`string` $reason")])
         # Each value with an error gives one, and the text stays a text for what is around it.
-        @test find_text_errors("\"\$z\$state\" + 1") |> values |> only |> length == 3
+        @test find_text_errors("\"\$z\$none\" + 1") |> values |> only |> length == 3
         types = find_result_types(make_program("function f(x::Int)\n return \"\$x\"\nend\nfunction g()\n return string()\nend"))
         @test (types["f(Int)"], types["g()"]) == ("String", "String")
     end
@@ -165,7 +157,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_errors_of_body("Int", "g = x -> x + k\nreturn g(1)") == []
         @test find_errors_of_body("Int", "g = x -> none(x)\nreturn g(1)") == [(2, "there is no function or struct none")]
         @test find_errors_of_body("Function", "return k(1) + 1") == find_errors_of_body("Function", "if k(1)\n return 1\nend\nreturn 2") == []
-        @test find_errors_of_body("Function", "return \"\$(k(1))\"") == [(2, "a text needs a value of an exact type, the value gives Any; test it with `isa` first")]
+        @test find_errors_of_body("Function", "return Ptr{UInt8}(k(1))") == [(2, "Ptr{UInt8} needs a value of an exact type, the value gives Any; test it with `isa` first")]
         # A function that gives no value.
         @test find_errors_of_body("Int", "g = () -> drop(k)\ny = g()\nreturn y") == [(3, "Closure {1, f(Int)}() gives no value")]
         @test find_errors_of_body("Int", "g = drop\ny = g(k)\nreturn y") == [(3, "drop(Int) gives no value")]
@@ -181,8 +173,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_shared_errors("box = find_box(k)\ng = () -> begin\n box = nothing\nend\nif box !== nothing\n g()\n return box.size\nend\nreturn 0") == []
         @test find_shared_errors("box = find_box(k)\ng = () -> begin\n box = nothing\nend\nfound = box\nif found !== nothing\n g()\n return found.size\nend\nreturn 0") == []
         @test find_shared_errors("size = nothing\ng = () -> begin\n size = 1\nend\nreturn size + 1") == []
-        @test find_shared_errors("size = nothing\ng = () -> begin\n size = 1\nend\nreturn \"\$size\"") ==
-              [(6, "a text needs a value of an exact type, size gives Union{Nothing,Int}$shared")]
+        @test find_shared_errors("size = nothing\ng = () -> begin\n size = 1\nend\nreturn Ptr{UInt8}(size)") ==
+              [(6, "Ptr{UInt8} needs a value of an exact type, size gives Union{Nothing,Int}$shared")]
         @test find_shared_errors("g = () -> begin\n k = \"a\"\nend\nreturn k") == [(3, "k is Int, the value gives String")]
         # A local function that calls itself has a written result type. Its errors are at their lines in the method.
         step(result, value) = "function g(n::Int)$result\n if n > 1\n return g($value)\n end\n return 1\nend\nreturn g(k)"
@@ -474,30 +466,30 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_result_types(program)["h(Shape)"] == "Int"
         @test find_check_errors(shapes * "function g(a::Box)\n return 1\nend\nfunction h(s::Round)\n return g(s)\nend") ==
               Dict("h(Round)" => [(2, "there is no g(Round); g exists as g(Box)")])
-        @test find_check_errors(shapes * "function g(a::Box)\n return 1\nend\nfunction g(a::Circle)\n return \"one\"\nend\nfunction h(s::Shape)\n return \"\$(g(s))\"\nend") ==
-              Dict("h(Shape)" => [(2, "a text needs a value of an exact type, g(Shape) gives Any; test it with `isa` first")])
+        @test find_check_errors(shapes * "function g(a::Box)\n return 1\nend\nfunction g(a::Circle)\n return \"one\"\nend\nfunction h(s::Shape)\n return Ptr{UInt8}(g(s))\nend") ==
+              Dict("h(Shape)" => [(2, "Ptr{UInt8} needs a value of an exact type, g(Shape) gives Any; test it with `isa` first")])
     end
 
     @testset "the places of a value of an open type, and the forms that need a test with `isa`" begin
         shapes = "abstract type Shape end\nabstract type Round <: Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Circle <: Round\n size::Int\nend\n"
         refused = [
-            "function f(x)\n return \"\$x\"\nend" => ("f(Any)", 2, "a text needs a value of an exact type, x gives Any; test it with `isa` first"),
+            "function f(x)\n return Ptr{UInt8}(x)\nend" => ("f(Any)", 2, "Ptr{UInt8} needs a value of an exact type, x gives Any; test it with `isa` first"),
             "function f(x)\n return [x]\nend" => ("f(Any)", 2, "an array takes the type of its values, x gives the open type Any; write `Any[]` and `push!`"),
             "function f()\n return Union{Box,Circle}\nend" => ("f()", 2, "a union is no value in the language; write each of its types"),
-            "function f(flag::Bool)\n x = nothing\n if flag\n  x = 1\n end\n return \"\$x\"\nend" =>
-                ("f(Bool)", 6, "a text needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first"),
-            "function f(x::Union{Nothing,Int}, y::Union{Nothing,Int})\n if x !== y\n  return \"\$x\"\n end\n return \"\"\nend" =>
-                ("f(Union{Nothing,Int}, Union{Nothing,Int})", 3, "a text needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first"),
+            "function f(flag::Bool)\n x = nothing\n if flag\n  x = 1\n end\n return Ptr{UInt8}(x)\nend" =>
+                ("f(Bool)", 6, "Ptr{UInt8} needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first"),
+            "function f(x::Union{Nothing,Int}, y::Union{Nothing,Int})\n if x !== y\n  Ptr{UInt8}(x)\n end\n return 0\nend" =>
+                ("f(Union{Nothing,Int}, Union{Nothing,Int})", 3, "Ptr{UInt8} needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first"),
             "struct Holder\n shape::Shape\nend\nfunction f(x::Holder, y::Holder)\n return x === y\nend" =>
                 ("f(Holder, Holder)", 2, "`===` compares no struct with a field of an open type, and Holder has one"),
             "struct Wrong <: Box\n size::Int\nend" => ("Wrong", 1, "Box is a struct, so it can not be a supertype"),
             "abstract type Loop <: Loop end" => ("Loop", 1, "Loop is above itself in its supertypes"),
             "function f()\n items = Shape[]\n push!(items, 1)\n return 0\nend" => ("f()", 3, "this array needs Shape, the value gives Int"),
             # A `finally` can start after each statement of the block and of the `catch`.
-            "function f(x::Union{Int,Nothing})\n x === nothing && return \"\"\n y = \"\"\n try\n x = nothing\n finally\n y = \"\$x\"\n end\n return y\nend" =>
-                ("f(Union{Nothing,Int})", 7, "a text needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first"),
-            "function f(x::Union{Int,Nothing})\n x === nothing && return \"\"\n y = \"\"\n try\n y = \"a\"\n catch\n x = nothing\n finally\n y = \"\$x\"\n end\n return y\nend" =>
-                ("f(Union{Nothing,Int})", 9, "a text needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first")]
+            "function f(x::Union{Int,Nothing})\n x === nothing && return \"\"\n y = \"\"\n try\n x = nothing\n finally\n Ptr{UInt8}(x)\n end\n return y\nend" =>
+                ("f(Union{Nothing,Int})", 7, "Ptr{UInt8} needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first"),
+            "function f(x::Union{Int,Nothing})\n x === nothing && return \"\"\n y = \"\"\n try\n y = \"a\"\n catch\n x = nothing\n finally\n Ptr{UInt8}(x)\n end\n return y\nend" =>
+                ("f(Union{Nothing,Int})", 9, "Ptr{UInt8} needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first")]
         for (text, (slot, line, message)) in refused
             @test find_check_errors(shapes * text) == Dict(slot => [(line, message)])
         end
@@ -515,7 +507,10 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             "function f(flag::Bool)\n x = nothing\n if flag\n  x = 1\n end\n return x + 1\nend",
             "function f(x, y::Shape)\n return x === y\nend",
             "struct Holder\n shape::Shape\nend\nfunction f(x::Holder, y::Box)\n return x === nothing || y === x\nend",
-            "function f(x)\n return objectid(x)\nend"]
+            "function f(x)\n return objectid(x)\nend",
+            "function f(x)\n return \"\$x\"\nend",
+            "function f(x::Shape)\n return repr(x)\nend",
+            "function f(flag::Bool)\n x = nothing\n if flag\n  x = 1\n end\n return \"\$x\"\nend"]
         for text in accepted
             @test find_check_errors(shapes * text) == Dict()
         end

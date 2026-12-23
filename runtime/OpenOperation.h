@@ -621,20 +621,6 @@ static int64_t test_operation(char **table, int64_t operation, char *first_value
 
 // ------------------------------------------------------------------------------------------------------------------ a place with a type
 
-// The type to which a value changes in a place, or 0: the type of the place, or the only type beside `Nothing` in a union.
-static int64_t find_needed_type(char **table, int64_t type) {
-    const TypeDescription *description = (const TypeDescription *)table[type];
-    if (description->kind != DESCRIPTION_UNION) return type;
-    const int64_t *members = description->places + description->place_count + 1;
-    int64_t needed = 0;
-    for (int64_t index = 0; index < members[-1]; index++) {
-        if (find_julia_part((const TypeDescription *)table[members[index]])->kind == VALUE_NOTHING) continue;
-        if (needed) return 0;
-        needed = members[index];
-    }
-    return needed;
-}
-
 // Whether `convert` of Julia takes a value for a type that the language does not change it into. Each struct below `Number` or `AbstractChar` takes a number.
 static RARE bool converts_value(char **table, int64_t needed, const JuliaPart *place, const Operand *value, const int64_t *types) {
     bool is_number = is_number_kind(value->kind);

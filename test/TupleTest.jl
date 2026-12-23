@@ -18,7 +18,7 @@ const TUPLE_FUNCTIONS = TEXT_FUNCTIONS * """
         open::Any
     end
     # The text of a value which is no tuple.
-    function show(value)::String
+    function tell(value)::String
         if value isa Int
             return make_number_text(value)
         elseif value isa String
@@ -37,14 +37,14 @@ const TUPLE_FUNCTIONS = TEXT_FUNCTIONS * """
         elseif value isa Point
             return make_number_text(value.x + 10 * value.y)
         elseif value isa Vector{Int}
-            return join_texts([show(length(value)), " numbers"], "")
+            return join_texts([tell(length(value)), " numbers"], "")
         end
         return "another value"
     end
     function join_shown(values::Vector{Any})
         texts = String[]
         for value in values
-            push!(texts, show(value))
+            push!(texts, tell(value))
         end
         return join_texts(texts, " ")
     end
@@ -102,9 +102,9 @@ const KNOWN_TUPLES = TUPLE_FUNCTIONS * """
     function run_index(text::String)
         pair = make_pair(text)
         deep = ((1, text), (2.5, (UInt8(3), nothing)), pair)
-        return join_texts([show(pair[1]), show(pair[2]), show(deep[1][1]), show(deep[1][2]), show(deep[2][1]), show(deep[2][2][1]),
-            show(deep[2][2][2]), show(deep[3][2]), show((4,)[1]), show(length(deep)), show(length(())), show(length((1,))),
-            show(length(pair))], " ")
+        return join_texts([tell(pair[1]), tell(pair[2]), tell(deep[1][1]), tell(deep[1][2]), tell(deep[2][1]), tell(deep[2][2][1]),
+            tell(deep[2][2][2]), tell(deep[3][2]), tell((4,)[1]), tell(length(deep)), tell(length(())), tell(length((1,))),
+            tell(length(pair))], " ")
     end
     function run_assignment(text::String)
         count, name = make_pair(text)
@@ -115,7 +115,7 @@ const KNOWN_TUPLES = TUPLE_FUNCTIONS * """
         extra, _ = (1, 2, 3)
         third, = split_number(99, 10)
         first, name = (first + 1, "new", 3)
-        return join_texts([show(count), show(name), show(high), show(low), show(first), show(second), show(only), show(extra), show(third)], " ")
+        return join_texts([tell(count), tell(name), tell(high), tell(low), tell(first), tell(second), tell(only), tell(extra), tell(third)], " ")
     end
     # A text of the values on the right side reads all values first. Another right side gives each variable its part when it reads the part, and the fields and
     # the elements get theirs after the last part.
@@ -131,8 +131,8 @@ const KNOWN_TUPLES = TUPLE_FUNCTIONS * """
         numbers[3], cell.value = both
         numbers[i], i = [7, 3]
         numbers[2], numbers[1] = numbers
-        return join_texts([show(numbers[1]), show(numbers[2]), show(numbers[3]), show(numbers[4]), show(i), show(cell.value), show(cell.pair[1]),
-            show(cell.pair[2]), show(cell.open)], " ")
+        return join_texts([tell(numbers[1]), tell(numbers[2]), tell(numbers[3]), tell(numbers[4]), tell(i), tell(cell.value), tell(cell.pair[1]),
+            tell(cell.pair[2]), tell(cell.open)], " ")
     end
     function run_array_parts(text::String)
         a, b = [ncodeunits(text), 5]
@@ -141,7 +141,7 @@ const KNOWN_TUPLES = TUPLE_FUNCTIONS * """
         push!(values, b)
         c, d = values
         x, y = [(1, "one"), (2, "two")]
-        return join_texts([show(a), show(b), show(c), show(d), show(x[2]), show(y[1])], " ")
+        return join_texts([tell(a), tell(b), tell(c), tell(d), tell(x[2]), tell(y[1])], " ")
     end
     function run_loops(text::String)
         total = 0
@@ -169,31 +169,31 @@ const KNOWN_TUPLES = TUPLE_FUNCTIONS * """
         for (a, b) in [[1, 2], [3, 4, 5]]
             total = total + a * b
         end
-        return show(total)
+        return tell(total)
     end
     # The body gives each kind of a loop variable the value `nothing`, which the variable has no place for in the element.
     function run_changed_variables(text::String)
         texts = String[]
         for number in [1, 2]
-            push!(texts, show(number))
+            push!(texts, tell(number))
             number = nothing
-            push!(texts, show(number))
+            push!(texts, tell(number))
         end
         for index in 1:2
-            push!(texts, show(index))
+            push!(texts, tell(index))
             index = nothing
-            push!(texts, show(index))
+            push!(texts, tell(index))
         end
         for part in (text, "b")
-            push!(texts, show(part))
+            push!(texts, tell(part))
             part = nothing
-            push!(texts, show(part))
+            push!(texts, tell(part))
         end
         for (left, right) in [(1, 2.5)]
-            push!(texts, show(right))
+            push!(texts, tell(right))
             left, right = left + 1, nothing
-            push!(texts, show(left))
-            push!(texts, show(right))
+            push!(texts, tell(left))
+            push!(texts, tell(right))
         end
         return join_texts(texts, " ")
     end
@@ -224,24 +224,24 @@ const KNOWN_TUPLES = TUPLE_FUNCTIONS * """
         pair = make_pair(text)
         float = Float64(ncodeunits(text))
         nan = float * NaN
-        return join_texts([show(pair == (3, "abc")), show(pair != (3, "abc")), show(pair == (3, "abd")), show(pair === (3, "abc")),
-            show(pair !== (3, "abc")), show(pair == (3, "abc", 1)), show(pair === (3,)), show((float, 1) == (float, 1)),
-            show((nan, 1) == (nan, 1)), show((nan, 1) === (nan, 1)), show((0.0, 1) == (-0.0, 1)), show((0.0, 1) === (-0.0, 1)),
-            show(() == ()), show(() === ()), show((1, (2, text)) == (1, (2, "abc"))), show((1, (2, text)) === (1, (2, "abd"))),
-            show((nothing, 1) === (nothing, 1)), show((1, true) === (1, 1)), show((Int, :a) === (Int, :a)),
-            show((Point(1, 2), 3) === (Point(1, 2), 3)), show((Point(1, 2), 3) === (Point(1, 3), 3))], " ")
+        return join_texts([tell(pair == (3, "abc")), tell(pair != (3, "abc")), tell(pair == (3, "abd")), tell(pair === (3, "abc")),
+            tell(pair !== (3, "abc")), tell(pair == (3, "abc", 1)), tell(pair === (3,)), tell((float, 1) == (float, 1)),
+            tell((nan, 1) == (nan, 1)), tell((nan, 1) === (nan, 1)), tell((0.0, 1) == (-0.0, 1)), tell((0.0, 1) === (-0.0, 1)),
+            tell(() == ()), tell(() === ()), tell((1, (2, text)) == (1, (2, "abc"))), tell((1, (2, text)) === (1, (2, "abd"))),
+            tell((nothing, 1) === (nothing, 1)), tell((1, true) === (1, 1)), tell((Int, :a) === (Int, :a)),
+            tell((Point(1, 2), 3) === (Point(1, 2), 3)), tell((Point(1, 2), 3) === (Point(1, 3), 3))], " ")
     end
     function run_identity(text::String)
         numbers = [1]
         others = [1]
         pair = (1, hide(text))
-        return join_texts([show((numbers, 1) === (numbers, 1)), show((numbers, 1) === (others, 1)), show(pair === (1, "abc")),
-            show(pair === (1, text)), show(pair === (1, 2)), show((hide(1), hide(nothing)) === (1, nothing)),
-            show((hide(1.5), 2) === (1.5, hide(2)))], " ")
+        return join_texts([tell((numbers, 1) === (numbers, 1)), tell((numbers, 1) === (others, 1)), tell(pair === (1, "abc")),
+            tell(pair === (1, text)), tell(pair === (1, 2)), tell((hide(1), hide(nothing)) === (1, nothing)),
+            tell((hide(1.5), 2) === (1.5, hide(2)))], " ")
     end
     function run_selection(text::String)
-        return join_texts([show(pick((1, 2))), show(pick((1, text))), show(pick((text, 1))), show(pick((1,))), show(pick(())), show(pick([(1, 2)])),
-            show(pick((1, 2.5))), show(pick((nothing, text)))], " ")
+        return join_texts([tell(pick((1, 2))), tell(pick((1, text))), tell(pick((text, 1))), tell(pick((1,))), tell(pick(())), tell(pick([(1, 2)])),
+            tell(pick((1, 2.5))), tell(pick((nothing, text)))], " ")
     end
     function run_types(text::String)
         pair = find_pair(text)
@@ -251,11 +251,11 @@ const KNOWN_TUPLES = TUPLE_FUNCTIONS * """
         first, second = pair
         four = (first, 2, 3, 4)
         mixed = (1, text, 1.5)
-        return join_texts([show(first), show(second), show(sum_four(four)), show(pair isa Tuple{Int,Int}), show(four isa NTuple{4,Int}),
-            show(mixed isa Tuple{Int,Any,Any}), show(mixed isa Tuple{Int,Int,Any}), show((1, hide(text)) isa Tuple{Int,String}),
-            show((1, hide(text)) isa Tuple{Int,Int}), show((1, hide(text)) isa Tuple{Any,Union{Int,String}}),
-            show(typeof(four) === NTuple{4,Int}), show(typeof(mixed) === typeof((2, "", 2.0))), show(typeof(()) === Tuple{}),
-            show(find_pair("") isa Nothing)], " ")
+        return join_texts([tell(first), tell(second), tell(sum_four(four)), tell(pair isa Tuple{Int,Int}), tell(four isa NTuple{4,Int}),
+            tell(mixed isa Tuple{Int,Any,Any}), tell(mixed isa Tuple{Int,Int,Any}), tell((1, hide(text)) isa Tuple{Int,String}),
+            tell((1, hide(text)) isa Tuple{Int,Int}), tell((1, hide(text)) isa Tuple{Any,Union{Int,String}}),
+            tell(typeof(four) === NTuple{4,Int}), tell(typeof(mixed) === typeof((2, "", 2.0))), tell(typeof(()) === Tuple{}),
+            tell(find_pair("") isa Nothing)], " ")
     end
     # A tuple changes its form where a place has another tuple type, as in a field, an array, an argument and a result.
     function make_wide(text::String)::Tuple{Any,Union{Nothing,String},Tuple{Any,Int}}
@@ -286,7 +286,7 @@ const KNOWN_TUPLES = TUPLE_FUNCTIONS * """
             total = 10 * total + numbers[index]
         end
         names = ("a", text)
-        return join_texts([show(total), show(names[div(ncodeunits(text), 3) + 1]), show(numbers[rem(ncodeunits(text), 3) + 1])], " ")
+        return join_texts([tell(total), tell(names[div(ncodeunits(text), 3) + 1]), tell(numbers[rem(ncodeunits(text), 3) + 1])], " ")
     end
     # The search for free memory finds what only a tuple names, in an array, in a field and in a variable.
     function run_memory(text::String)
@@ -302,7 +302,7 @@ const KNOWN_TUPLES = TUPLE_FUNCTIONS * """
         for (index, numbers, name) in pairs
             total = total + index + numbers[2] + ncodeunits(name[1])
         end
-        return join_texts([show(total), show(kept[1]), show(kept[2][1]), show(kept[2][2])], " ")
+        return join_texts([tell(total), tell(kept[1]), tell(kept[2][1]), tell(kept[2][2])], " ")
     end
     # A branch and a loop meet with tuples of other types, and the type of now is that of the last value.
     function run_joined(text::String)
@@ -314,7 +314,7 @@ const KNOWN_TUPLES = TUPLE_FUNCTIONS * """
         while length(pair) == 2 && !(pair[2] === nothing)
             pair = (pair[1], nothing)
         end
-        texts = [show(last), show(pair[1]), show(pair[2] === nothing)]
+        texts = [tell(last), tell(pair[1]), tell(pair[2] === nothing)]
         value = (hide(text), 1)
         if value[1] isa String && value isa Tuple{String,Int}
             push!(texts, value[1])
@@ -323,23 +323,23 @@ const KNOWN_TUPLES = TUPLE_FUNCTIONS * """
     end
     function fail_few(text::String)
         a, b, c = [ncodeunits(text), 2]
-        return show(a)
+        return tell(a)
     end
     function fail_order(text::String)
         a = 5
         try
             a, b = [7]
         catch
-            return show(a)
+            return tell(a)
         end
         return "no error"
     end
     function fail_index(text::String)
-        return show((1, 2)[ncodeunits(text) + 1])
+        return tell((1, 2)[ncodeunits(text) + 1])
     end
     function fail_type(text::String)
         a, b = (hide(text), 2)
-        return show(a::Int)
+        return tell(a::Int)
     end
     """
 
@@ -454,7 +454,7 @@ const TUPLES_AND_OTHERS = TUPLE_FUNCTIONS * """
     function fail_own_place(text::String)
         grid = make_grid()
         a, grid[5, 1] = make_three(ncodeunits(text))
-        return show(a)
+        return tell(a)
     end
 
     function run_shared_parts(text::String)
@@ -517,7 +517,7 @@ const TUPLES_AND_OTHERS = TUPLE_FUNCTIONS * """
             return () -> begin
                 number = number + 1
                 name = combine_texts([name, "!"])
-                return combine_texts([show(number), name])
+                return combine_texts([tell(number), name])
             end
         end
         first = make((ncodeunits(text), text))
@@ -738,7 +738,7 @@ const OPEN_TUPLES = TUPLE_FUNCTIONS * """
         value = make_box(4, text)
         if value isa Tuple{Int,String}
             count, name = value
-            return join_texts([show(count), name, show(value[1])], " ")
+            return join_texts([tell(count), name, tell(value[1])], " ")
         end
         return "another type"
     end
@@ -794,25 +794,25 @@ const OPEN_TUPLES = TUPLE_FUNCTIONS * """
         others = make_values(text)
         texts = String[]
         for index in 1:length(values)
-            push!(texts, show(objectid(values[index]) == objectid(others[index])))
+            push!(texts, tell(objectid(values[index]) == objectid(others[index])))
         end
         pair = (4, (text, 2.5), hide(text))
-        push!(texts, show(objectid(pair) == objectid(hide(pair))))
-        push!(texts, show(objectid((1, 2)) == objectid(hide((1, 3)))))
-        push!(texts, show(objectid(()) == objectid(hide(()))))
+        push!(texts, tell(objectid(pair) == objectid(hide(pair))))
+        push!(texts, tell(objectid((1, 2)) == objectid(hide((1, 3)))))
+        push!(texts, tell(objectid(()) == objectid(hide(()))))
         return join_texts(texts, " ")
     end
     function run_loops(text::String)
         texts = String[]
         for part in (1, text, nothing, 2.5)
-            push!(texts, show(part))
+            push!(texts, tell(part))
         end
         for part in (1, (2, text), [1])
             push!(texts, describe(part))
         end
         names = (4, text, nothing)
         for index in 1:3
-            push!(texts, show(names[index]))
+            push!(texts, tell(names[index]))
         end
         for pair in (("a", 1), (2, "b"))
             push!(texts, describe(pair))
@@ -835,9 +835,9 @@ const OPEN_TUPLES = TUPLE_FUNCTIONS * """
         cell.pair = (5, "new")
         cell.open = cell.pair
         other = holder.other
-        texts = [show(count_parts(pair)), show(holder.pair[2]), describe(cell.open)]
+        texts = [tell(count_parts(pair)), tell(holder.pair[2]), describe(cell.open)]
         if !(other === nothing)
-            push!(texts, show(other[2]))
+            push!(texts, tell(other[2]))
         end
         return join_texts(texts, " ")
     end
@@ -856,13 +856,13 @@ const OPEN_TUPLES = TUPLE_FUNCTIONS * """
                 total = total + Int(value[1]) + ncodeunits(value[2]) + value[3][1] + value[3][2][2] + ncodeunits(value[4].text)
             end
         end
-        return show(total)
+        return tell(total)
     end
     function run_catch(text::String)
         texts = String[]
         for index in 0:3
             try
-                push!(texts, show((1, text)[index]))
+                push!(texts, tell((1, text)[index]))
             catch exception
                 if exception isa BoundsError
                     value = exception.a
@@ -916,17 +916,17 @@ const OPEN_TUPLES = TUPLE_FUNCTIONS * """
     function fail_assert(text::String)
         value = make_box(1, text)
         pair = value::Tuple{Int,Int}
-        return show(pair[1])
+        return tell(pair[1])
     end
     function fail_assert_number(text::String)
-        return show(make_box(1, text)::Int)
+        return tell(make_box(1, text)::Int)
     end
     function run_assert(text::String)
         pair = make_box(1, text)::Tuple{Any,String}
-        return join_texts([show(pair[1]), pair[2]], " ")
+        return join_texts([tell(pair[1]), pair[2]], " ")
     end
     function fail_index(text::String)
-        return show((1, text)[ncodeunits(text) + 2])
+        return tell((1, text)[ncodeunits(text) + 2])
     end
     # The call of a value tests each type in the tuple that it gives.
     function sum_two(pair::Tuple{Int,Int})
@@ -945,7 +945,7 @@ const OPEN_TUPLES = TUPLE_FUNCTIONS * """
         return pair[1]
     end
     function call_with(f, value)
-        return show(f(value))
+        return tell(f(value))
     end
     function run_calls_of_values(text::String)
         texts = [call_with(sum_two, (1, 2)), call_with(get_first, (text, 2)), call_with(count_pair, nothing), call_with(count_pair, (4, text)),
@@ -1041,7 +1041,7 @@ const MEMORY_OF_TUPLES = TUPLE_FUNCTIONS * """
         size = ncodeunits(text) + 1
         count = read_tested(hide((size, 2))) + read_exact(hide((size, 2))) + widen(size)[1] + widen_text(text)[1] + count_changed([1, 2, size])
         count = count + count_changed_parts([(size, text), (3, text)]) + choose(limit(size, 3)) + count_mixed()
-        return show((count, choose_mixed(limit(size, 2))))
+        return tell((count, choose_mixed(limit(size, 2))))
     end
     """
 
@@ -1074,13 +1074,13 @@ const TUPLES_AND_KEYWORDS = TUPLE_FUNCTIONS * """
         return pair[1]
     end
     function describe(pair::Tuple{Int,Any}; times::Int = 2)
-        return show(pair[1] * times)
+        return tell(pair[1] * times)
     end
     @noinline function describe(pair::Tuple{String,Any}; times::Int = 3, other::Union{Nothing,Tuple{Int,Int}} = nothing)
         if other === nothing
-            return join_texts([pair[1], show(times)], " ")
+            return join_texts([pair[1], tell(times)], " ")
         end
-        return show(other[1] + times)
+        return tell(other[1] + times)
     end
     # Only the first method has a keyword, so a call with one never selects by the types in the tuple.
     function mark(value; size::Int = 1)
@@ -1113,9 +1113,9 @@ const TUPLES_AND_KEYWORDS = TUPLE_FUNCTIONS * """
     function run_keywords(text::String)
         known = (4, 5)
         open = (hide(4), 5)
-        return join_texts([show(add_pair(1)), show(add_pair(1; pair = known)), show(add_pair(1; pair = open)), show(add_pair(1; pair = hide(known))),
-            show(add_pair(text)), show(add_pair(text; pair = (hide(7), hide(text)))), show(add_pair(hide(1); pair = open)),
-            show(add_pair(hide(text); pair = (6, text)))], " ")
+        return join_texts([tell(add_pair(1)), tell(add_pair(1; pair = known)), tell(add_pair(1; pair = open)), tell(add_pair(1; pair = hide(known))),
+            tell(add_pair(text)), tell(add_pair(text; pair = (hide(7), hide(text)))), tell(add_pair(hide(1); pair = open)),
+            tell(add_pair(hide(text); pair = (6, text)))], " ")
     end
     function run_values(text::String)
         return join_texts([describe((4, text)), describe((4, hide(text)); times = 5), describe((text, 1)), describe((text, 1); times = 5, other = (6, 7)),
@@ -1123,7 +1123,7 @@ const TUPLES_AND_KEYWORDS = TUPLE_FUNCTIONS * """
     end
     function run_selection(text::String)
         value = hide((1, 2))
-        return join_texts([show(mark(value; size = 5)), show(mark((1, 2))), show(mark((1, 2); size = 6))], " ")
+        return join_texts([tell(mark(value; size = 5)), tell(mark((1, 2))), tell(mark((1, 2); size = 6))], " ")
     end
     function run_invoke(text::String)
         known = (1, 2)
@@ -1136,16 +1136,16 @@ const TUPLES_AND_KEYWORDS = TUPLE_FUNCTIONS * """
             invoke(describe, Tuple{Tuple{Int,Any}}, open; times = 7)], ", ")
     end
     function fail_keyword(text::String)
-        return show(add_pair(1; pair = (hide(text), 2)))
+        return tell(add_pair(1; pair = (hide(text), 2)))
     end
     function fail_open_keyword(text::String)
-        return show(add_pair(1; pair = hide((1, text))))
+        return tell(add_pair(1; pair = hide((1, text))))
     end
     function fail_union(text::String)
         return describe((text, 1); other = hide((1, text)))
     end
     function fail_selected_keyword(text::String)
-        return show(add_pair(hide(1); pair = (3, hide(text))))
+        return tell(add_pair(hide(1); pair = (3, hide(text))))
     end
     function fail_invoke(text::String)
         return invoke(pick, Tuple{Tuple{Int,Int}}, (1, hide(text)))
@@ -1165,7 +1165,7 @@ const TUPLES_AND_KEYWORDS = TUPLE_FUNCTIONS * """
         catch
             push!(places, 3)
         end
-        return show(places[1] * 100 + places[2] * 10 + places[3])
+        return tell(places[1] * 100 + places[2] * 10 + places[3])
     end
     """
 

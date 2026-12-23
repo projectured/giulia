@@ -89,6 +89,57 @@ const SHOWN_TYPES = """
         return print(io, quoted.text)
     end
 
+    struct Choice
+        size::Union{Nothing,UInt16}
+        width::Union{Nothing,Float32}
+        is_on::Union{Nothing,Bool}
+    end
+
+    function Base.show(io::IO, choice::Choice)
+        print(io, choice.size, choice.width)
+        print(io, choice.size)
+        println(io, choice.is_on)
+        show(io, choice.size)
+        show(io, choice.width)
+    end
+
+    struct Only
+        value::Nothing
+        empty::Empty
+    end
+
+    struct Money <: Signed
+        count::Int
+    end
+
+    struct Mask <: Unsigned
+        bits::Int
+    end
+
+    struct Name <: AbstractString
+        text::String
+    end
+
+    struct Letter <: AbstractChar
+        code::Int
+    end
+
+    struct Coin <: Signed
+        count::Int
+    end
+
+    function Base.show(io::IO, coin::Coin)
+        print(io, coin.count, " coins")
+    end
+
+    struct Mark <: AbstractChar
+        code::Int
+    end
+
+    function Base.print(io::IO, mark::Mark)
+        print(io, "mark ", mark.code)
+    end
+
     function width(point::Point)
         return point.x
     end
@@ -112,6 +163,10 @@ const SHOWN_VALUES = [
     "(1, 2)", "(1,)", "()", "(true, 1.0f0, \"a\")", "((1, true), [false])", "[(1, true), (2, false)]", "[(1, 2)]", "Any[(true, 1.0f0)]", "(Label(\"a\"), Circle(2))",
     "(a = 1, b = true)", "(a = 1,)", "[(a = true, b = 1.0f0)]", "(a = Label(\"a\"), b = (c = false,))", "(a = [true], b = \"x\")",
     "[Circle(1), Circle(2)]", "Quoted(\"q\")", "[Quoted(\"q\")]", "(Quoted(\"q\"), 1)", "Any[Quoted(\"q\")]", "width", "[width]", "Holder(width, [true], :kind)",
+    "Union{Nothing,Bool}[true, nothing]", "Union{Nothing,Float32}[1.5f0, nothing]", "Union{Bool,Float32}[1.5f0, true]", "Union{Nothing,Vector{Bool}}[[true], nothing]", "Union{Nothing,UInt8}[UInt8(1), nothing]",
+    "Tuple{Union{Nothing,Bool},Union{Nothing,Float32}}[(true, 1.5f0), (nothing, nothing)]", "Union{Nothing,Tuple{Bool,Int}}[(true, 1), nothing]",
+    "[Only(nothing, Empty())]", "Any[[Only(nothing, Empty())]]", "[(Only(nothing, Empty()), 1)]", "[Box(nothing)]", "Choice(UInt16(7), 1.5f0, true)", "[Choice(UInt16(7), 1.5f0, true)]", "Choice(nothing, nothing, nothing)",
+    "Money(3)", "[Money(3)]", "Mask(3)", "(Mask(3), 1)", "Name(\"n\")", "Any[Name(\"n\")]", "Letter(3)", "[Letter(3)]", "Coin(3)", "Any[Coin(3), 1]", "Mark(3)", "[Mark(3)]",
     "collect_numbers(20)", "collect_numbers(21)", "Any[collect_numbers(25), 1]"]
 
 const SHOWN_PROGRAM = string(SHOWN_TYPES, """
@@ -174,6 +229,8 @@ const NAMED_PROGRAM = """
     end
     """
 
+const NEW_NAME_NOTE = "the two runs differ, and no changed function did it; a name in a text of the run changed: Point is now Place"
+
 @testset "show" begin
     @testset "the print of each kind of value is that of Julia" begin
         differences = find_differences(SHOWN_PROGRAM, ["run_$index" => "" for index in eachindex(SHOWN_VALUES)]; is_interpreted = true)
@@ -190,6 +247,8 @@ const NAMED_PROGRAM = """
             rename("Point", "Place")
             # `ncodeunits` of the new text is the same number.
             @test run_tests() == (4, Set(["test_exact()", "test_open()", "test_field()"]))
+            answer = ask_server(server, "explain", "main", "test_exact()"; input = "").text
+            @test contains(answer, NEW_NAME_NOTE) && contains(answer, "string(Place(1))")
             rename("Label", "Name")
             @test run_tests() == (4, Set{String}())
             rename("Place", "Point")
@@ -208,6 +267,8 @@ const NAMED_PROGRAM = """
                 @test first(run_tests()) == 6                    # the server ran them at the edit
                 ask("rename", "main", "Point", "Place")
                 @test run_tests() == (4, Set(["test_exact()", "test_open()", "test_field()"]))
+                @test [ask("explain", "main", test)["note"] for test in ("test_exact()", "test_open()")] == [NEW_NAME_NOTE, NEW_NAME_NOTE]
+                @test only(ask("explain", "main", "test_exact()")["last_calls"])["call"] == "string(Place(1))"
                 ask("rename", "main", "Label", "Name")
                 @test run_tests() == (4, Set{String}())
                 ask("rename", "main", "Place", "Point")

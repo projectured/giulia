@@ -508,6 +508,19 @@ of the machine, which computes the size, takes the memory and writes the bytes.
   of them leaves nothing of the line. It gives the whole text in one call to the function that `set_output` of the process named. A process without this function drops the text.
 - **A `print` with an `IO` as its first value** has no code of its own. The checker makes it a call of `write(io, text)`, where `text` is the text of the other values. The method of the language for an `IOBuffer` calls the entry
   `append_text`, which adds all bytes in one step.
+- **A value of another type** becomes a call of `%text(value)`, a function that prints the value into an `IOBuffer` and gives its text.
+
+### The print of a value
+
+The print of a struct, an array, a tuple or a value of an open type is code of the language in [LanguagePrint.gl](../../../compiler/LanguagePrint.gl). A name with a `%` at its start is one that no program can write.
+
+- **A call of `show` or `print` selects its method** as each other call does. Without an own method, it is `language show(IO, Label)` for an exact type, and `language show(IO, Any)` for an open one. An own method of `show` is also the `print` of the value.
+- **The compiler makes the tree of `language show(IO, Label)`** from the type (`make_print_tree`). It is one `write` with the name and the plain fields, and a call of `show` for each other field. So a program holds only the print of the types that it prints.
+- **`language show(IO, Any)` asks the run process about the value:** `%ask(question, value, index)` gives its form, the count of its parts and three more facts, `%part(value, index)` a field, and `%part_type(type, index)` the type that an array gives its elements. They are the
+  entries `describe_value`, `read_part` and `get_part_type`, in [ShownValue.h](../../../runtime/ShownValue.h).
+- **A part of a text can be a name,** with a kind of its own: the name of a type, that of the type of a value, that of a function, and that of a part of a tuple. `open_parts` puts the name of now in its place. In a test it also writes a row for the name
+  into the record ([store.md](../server/store.md#what-both-forms-share)).
+- **An `IOContext`** holds what a print must know of the values around it: the values that are not finished yet, for a value that holds itself, and the known type of the elements of an array. A print makes one only where the print of a part can depend on it.
 
 ## A number from a text
 

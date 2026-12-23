@@ -509,11 +509,11 @@ function check_language_method!(reading::Reading, node::Node)
     for argument in node.children[1].children
         if argument.kind != NODE_KEYWORD
             count = count + 1
-            has_own_place = has_own_place || argument.kind == NODE_TYPED_NAME && is_written_own_type(names, argument.children[1], parameters)
+            has_own_place = has_own_place || argument.kind == NODE_TYPED_NAME && is_written_own_type(names, argument.children[1], parameters, true)
         end
     end
     name = get_method_name(names, node.name)
-    if !has_own_place && !(count == 1 && is_comparison_name(node.name))
+    if !has_own_place && !(count == 1 && is_comparison_name(node.name)) && !is_shown_name(node.name)
         add_error!(reading, node.line, combine_texts(["the method of `", name, "` needs an argument that takes only structs and abstract types of the program, or ",
             "`Function`, so that a call with only types of the language keeps its meaning"]))
     end
@@ -531,7 +531,7 @@ function check_language_method!(reading::Reading, node::Node)
         add_error!(reading, node.line, combine_texts(["a method of `", name, "` has two arguments, as in `", name, "(io::IO, label::Label)`"]))
     elseif is_shown_name(node.name)
         shown = node.children[1].children[2]
-        if shown.kind != NODE_TYPED_NAME || !is_written_own_type(names, shown.children[1], parameters)
+        if shown.kind != NODE_TYPED_NAME || !is_written_own_type(names, shown.children[1], parameters, false)
             add_error!(reading, node.line, combine_texts(["the second argument of a method of `", name, "` needs a struct or an abstract type of the program, so that ",
                 "each value of the language has one print"]))
         end
@@ -546,8 +546,8 @@ function check_value_method!(reading::Reading, node::Node)
     if called.kind == NODE_TYPED_NAME
         type = called.children[1]
     end
-    if type.kind != NODE_NAME && type.kind != NODE_PARAMETERS || type.name == NAME_UNION || type.name == NAME_FUNCTION_TYPE ||
-       !is_written_own_type(reading.names, type, Node[]) || has_named_node(get_type_parameters(node), type.name)
+    if type.kind != NODE_NAME && type.kind != NODE_PARAMETERS || type.name == NAME_UNION || !is_written_own_type(reading.names, type, Node[], false) ||
+       has_named_node(get_type_parameters(node), type.name)
         add_error!(reading, node.line, "a method of the call of a value needs a struct or an abstract type of the program as the type of the value")
     end
 end
@@ -562,22 +562,22 @@ function has_named_node(nodes::Vector{Node}, name::Int)
 end
 
 # Whether a written type is a struct or an abstract type of the program, also with braces, or a union of such types. A type parameter is one when its limit
-# is. `Function` counts as one, because each function that is a value comes from a program, and the language has an operation for none.
-function is_written_own_type(names::TextTable, type::Node, parameters::Vector{Node})::Bool
+# is. With `accepts_function`, `Function` counts as one, because each function that is a value comes from a program, and the language has an operation for none.
+function is_written_own_type(names::TextTable, type::Node, parameters::Vector{Node}, accepts_function::Bool)::Bool
     if type.kind == NODE_NAME
         for parameter in parameters
             if parameter.name == type.name
-                return is_written_own_type(names, parameter.children[1], parameters)
+                return is_written_own_type(names, parameter.children[1], parameters, accepts_function)
             end
         end
-        return is_own_type(names, type.name) || type.name == NAME_FUNCTION_TYPE
+        return is_own_type(names, type.name) || accepts_function && type.name == NAME_FUNCTION_TYPE
     elseif type.kind != NODE_PARAMETERS
         return false
     elseif type.name != NAME_UNION
         return is_own_type(names, type.name)
     end
     for member in type.children
-        if !is_written_own_type(names, member, parameters)
+        if !is_written_own_type(names, member, parameters, accepts_function)
             return false
         end
     end

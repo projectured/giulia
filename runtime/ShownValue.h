@@ -7,7 +7,7 @@ enum ValueQuestion {
     ASK_PART_COUNT,                     // the fields of a struct that a print shows, or the parts of a tuple
     ASK_IS_ASSIGNED,                    // whether an array has a value at the index
     ASK_IS_PRINTABLE,                   // whether a print shows the character with the code point `index`; the value counts for nothing
-    ASK_IS_IMPLICIT,                    // whether the elements of an array show their type, as `typeinfo_implicit` in Julia
+    ASK_IS_IMPLICIT,                    // whether an array does not show the type of its elements
     ASK_IS_INSTANCE                     // whether the type whose description is at the address `index` is that of the tuple, or above it
 };
 enum ValueForm {
@@ -21,20 +21,6 @@ enum ValueForm {
     FORM_TYPED_NAMED_TUPLE,             // a part has an open type, so the type of the tuple stands before the parts
     FORM_POINTER
 };
-
-static bool is_implicit_type(char **table, int64_t type) {
-    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
-    switch ((enum ValueKind)part->kind) {
-    case VALUE_INT: case VALUE_FLOAT64: case VALUE_CHAR: case VALUE_SYMBOL: case VALUE_TEXT: case VALUE_NOTHING: return true;
-    case VALUE_STRUCT: case VALUE_FUNCTION: return part->count == 0;
-    case VALUE_ARRAY: return is_implicit_type(table, part->count);
-    case VALUE_TUPLE: case VALUE_NAMED_TUPLE:
-        for (int64_t index = 0; index < part->count; index++)
-            if (!is_implicit_type(table, part->fields[2 * index + 1])) return false;
-        return true;
-    default: return false;
-    }
-}
 
 // Whether the print of a field is the same in each place. A `Bool` and a `Float32` show their type only where it is not known.
 static bool is_plain_field(int64_t kind) {
@@ -109,10 +95,15 @@ static char *read_part(char **table, char *value, int64_t index) {
     return make_open_value(table, part->fields[2 * index - 1], value + part->fields[2 * index - 2]);
 }
 
-// The type of the elements of an array type, or that of the part of a tuple type at a place, from 1 on.
+// The type of the elements of an array type, or that of the part of a tuple type at a place, from 1 on. At the place -1 stands the type itself, or for a union its
+// only type beside `Nothing`.
 static const TypeDescription *get_part_type(char **table, const TypeDescription *type, int64_t index) {
     const JuliaPart *part = find_julia_part(type);
     mark_type(table, part->type);
+    if (index < 0) {
+        int64_t needed = find_needed_type(table, part->type);
+        return needed ? (const TypeDescription *)table[needed] : type;
+    }
     return (const TypeDescription *)table[part->kind == VALUE_ARRAY ? part->count : part->fields[2 * index - 1]];
 }
 

@@ -13,9 +13,9 @@ its version and its licence. The notice of each licence is at the end.
 | [runtime/FloatText.c](runtime/FloatText.c) | the algorithm Ryū and the rules of `writeshortest` for the text of a float | `base/ryu/shortest.jl` and `base/ryu/utils.jl` of Julia | v1.14.0-beta2 | Boost |
 | [runtime/NumberText.c](runtime/NumberText.c) | the rules and the messages of `parse` and `tryparse`, the read of eight digits in one step, and the product of Eisel and Lemire for a float | `base/parse.jl`, `base/parsers/ints.jl` and `base/parsers/floats.jl` of Julia | v1.14.0-beta2 | MIT |
 | [runtime/FloatArithmetic.c](runtime/FloatArithmetic.c) | the power of a float with a whole exponent, and `power_by_squaring` | `base/special/pow.jl` and `base/intfuncs.jl` of Julia | v1.14.0-beta2 | MIT |
-| [runtime/Print.c](runtime/Print.c) | the rules of `show` of a `Symbol`: `show_quoted_sym`, `isidentifier`, `isvalid` and `isspace` of a character, and the operator test of the parser | `base/show.jl`, `base/meta.jl` and `base/strings/unicode.jl` of Julia, and `operator?` of `src/julia-parser.scm` | v1.14.0-beta2 | MIT |
+| [runtime/Print.c](runtime/Print.c), [compiler/LanguagePrint.gl](compiler/LanguagePrint.gl) | the rules of `show` of a `Symbol`: `show_quoted_sym`, `isidentifier`, `isvalid` and `isspace` of a character, and the operator test of the parser | `base/show.jl`, `base/meta.jl` and `base/strings/unicode.jl` of Julia, and `operator?` of `src/julia-parser.scm` | v1.14.0-beta2 | MIT |
 | [runtime/Print.c](runtime/Print.c) | `u8_nextchar`, which reads a character as the parser of Julia reads it | `src/support/utf8.c` of Julia | v1.14.0-beta2 | public domain |
-| [runtime/SymbolText.h](runtime/SymbolText.h) | the operators and the classes of characters of the parser, which [test/make-symbol-text.jl](test/make-symbol-text.jl) reads from it | `src/julia-parser.scm` and `src/flisp/julia_extensions.c` of Julia | v1.14.0-beta2 | MIT |
+| [runtime/SymbolText.h](runtime/SymbolText.h), [compiler/CharacterClass.gl](compiler/CharacterClass.gl) | the operators and the classes of characters of the parser, which [test/make-symbol-text.jl](test/make-symbol-text.jl) reads from it | `src/julia-parser.scm` and `src/flisp/julia_extensions.c` of Julia | v1.14.0-beta2 | MIT |
 
 ## The notice of Julia
 

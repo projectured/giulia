@@ -179,4 +179,5 @@ value of each keyword, and its expressions are those of the definition.
 - A throw that a `catch` takes leaves each traced call between the throw and the `catch` without a comparison at its end. So the report can name the call with the `catch` in place of the one that threw. The machine for the changed functions has handlers of its own, so a throw in a changed function does not
   find the `try` of a function that did not change, and the traced run then ends with this exception. Part 5 of step 3 of [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md)
   ends each call that a throw leaves.
+- A new name of a type or of a function changes no function. When a test wrote the name into a text and compares it, `first_difference` is `null` and the `note` says which name changed, such as `Point is now Label`.
 - Two times of a `sleep` are no difference for the comparison. When an edit changes the time of a `sleep` and so the order of the tasks, the report can say only that the two runs differ.

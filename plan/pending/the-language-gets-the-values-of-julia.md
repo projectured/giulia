@@ -1413,7 +1413,8 @@ ordinary call.
    - **Open for step 2:** a write of a byte without a method for it throws a `MethodError`. Julia throws an `ErrorException` with the name of the type, such as `Closed does not support byte I/O`. This needs the name of a type in a text.
    - **A known difference:** an own type of `IO` with a method for a `String` and none for a byte takes `print(io, 'a')`. Julia writes a character byte for byte and throws.
 2. **`show` and the names:** own methods of `show` and `print`, the print of each kind of value for exact and for open types, `repr`, and `string`, `"$x"` and `print` with each value. *Done when* 10,000 random values with own `show` methods print as in stock
-   Julia, and a new name repeats exactly the tests that printed it.
+   Julia, and a new name repeats exactly the tests that printed it. **Done** on 2026-12-23. The comparison `prints` with 50 rounds of 200 values shows no difference, and [ShowTest.jl](../../test/ShowTest.jl) has the rule for the
+   names. [What the work found](#what-step-2-found).
 3. **`showerror` and the context:** `showerror` for the exceptions of the language and for own ones, also with the calls of `catch_backtrace()`; `IOContext` and `get`; `sprint` and `take!` in the library. *Done when* the 47 checks of the cells that need the print run.
 4. **The executables and the proof:** an executable without the print in C, with `showerror` at its end; the comparison of the two prints; own `show` methods in the random programs; the measures of the table above again, with the real functions. If a row is slower or larger than
    today, the owner decides before the land, as the rule of the roadmap says.
@@ -1426,9 +1427,9 @@ ordinary call.
 
 All points are decisions of the assistant, made before the code on 2026-12-23. The work corrects them here when a fact is against one.
 
-- **Names that only the compiler has** start with `%`, as `%drop`. `%shown(x)` is the text of a plain value as `show` writes it, and it stands only in a joined text. `%text(x)` is `print(io, x)` into a buffer. `%type_name(x)` and
-  `%name_type(t)` give the name of a type. `%ask(question, x, i)`, `%part(x, i)` and `%part_type(t, i)` ask the machine about a value of an open type. Each other `%name` is a function of the language with one definition in its text, such as
-  `%is_identifier(String)`, and a call of it needs no selection.
+- **Names that only the compiler has** start with `%`, as `%drop`. `%shown(x)` is the text of a plain value as `show` writes it, and it stands only in a joined text. `%text(x)` is `print(io, x)` into a buffer. `%type_name(x)` gives the name of
+  the type of a value, and `%part_name(x, i)` that of a part of a tuple with names. `%ask(question, x, i)`, `%part(x, i)` and `%part_type(t, i)` ask the machine about a value of an open type. Each other `%name` is a function of the language with
+  one definition in its text, such as `%is_identifier(String)`, and a call of it needs no selection.
 - **A call in a program becomes one of the language:** `show(io, x)` is `%drop(show(io, x))`, or `%drop(write(io, %shown(x)))` for a plain value. A value that is not plain becomes `%text(x)` in `string(…)`, in `"$x"` and in a print to the output.
   `print(io, x)` with one such value is a call of `print`. With more values, `print(io, a, b)` is one call after the other.
 - **The selection** of `show(IO, T)` gives the own method that wins. Without one, it gives `language show(IO, T)` for an exact type `T`. For an open type, `language show(IO, Any)` is one more method of the call, which loses against each own method.
@@ -1436,10 +1437,24 @@ All points are decisions of the assistant, made before the code on 2026-12-23. T
 - **An own method of `show` or `print` has exactly two arguments, and the type of the second one is a type of the program.** So the print of a value of the language is the same in each `IO`.
 - **The body of `language show(IO, T)`** comes from the type: a struct writes its name and its plain fields with one `write`. The rules are those of `base/show.jl`, as [Print.c](../../runtime/Print.c) has them.
 - **`IOContext`** is a type that the compiler knows, from this step on: the output, the context before it, one key with its value, and the known type of the elements. Only a value that can hold itself, or whose print depends on the known type, makes one.
-- **The machine marks the name of a type apart from its description.** The mark byte of the slot of a type has a bit for each of the two. So the record of a test gets the row `name Label` only for a name in a text.
+- **The machine records the name of a type apart from its description.** The record of the selections of a test gets the slot of the type, one time, and the server makes the row `name Label` from it. The first idea was a second bit in the mark byte of the
+  slot, but the answer of a run lists the marked slots and has no place for the bit.
 - **The print of a text and of a symbol** is the code of [print-in-giulia.gl](../../probe/print-in-giulia.gl), in the file `LanguagePrint.gl`.
 
-**Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it.
+#### What step 2 found
+
+- **The type of the elements of an array is no value that the language can write,** when it is a union or the type of a function. So the code asks for it with `%part_type(T, 0)`.
+- **The known type of a place counts without `Nothing`:** `Union{Nothing,Bool}[true]` prints as `Union{Nothing, Bool}[1]` in Julia, and `Union{Nothing,Float32}[1.5f0]` has no `f0`. The print of answers in C did not do it either, and now both do.
+- **A struct whose fields are all `nothing` has only one value,** so an array of it shows no type, as `[Empty()]`. The print in C had only the case without a field.
+- **`print` differs from `show`** for a text, a symbol, a character, an unsigned number and a `Float32`. A union with one of them needs the `print` of the language and not its `show`.
+- **An `IOContext` gives a text to an own type of `IO` byte for byte,** as in Julia.
+- **A run process gets the names of now,** because a program can read a text with a name in it. So an `update` gives an instance the names that changed.
+- **`Base.show(io::IO, money::Money)` is right for a `Money <: Signed`,** because the methods of Julia that write a value take each `IO`. The rule for the operations refused it.
+- **The print of stock Julia stops for a struct below `Integer`, `AbstractString` and `AbstractChar`.** The language shows the struct. Where Julia gives a text for a struct below one of its types, it follows the rule of the
+  language: an own `show` is also the `print`. A run of Julia with 24 structs showed it, and [ShowTest.jl](../../test/ShowTest.jl) compares six of them.
+
+**Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
+test programs had a helper with the name `show`, which is now `tell`.
 
 **Not in this part:** `show(io, MIME"text/plain"(), x)`, which 6 methods of the editor have and which needs the type parameters; `println(stderr, …)` and files, which plan E brings; `IOBuffer(text)` to read from; the methods that Julia proposes in the text of a
 `MethodError`, where Giulia writes only the first line; and the places in files in the text of `catch_backtrace()`, because a function of Giulia has no file and no line.

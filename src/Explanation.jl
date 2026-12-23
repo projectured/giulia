@@ -93,7 +93,8 @@ function answer_explanation!(server::Server, branch::String, reference::String)
     end
     passed_number, passed_checked, passed_result = found
     report = compare_runs(server, test, result, new_program, make_traced_program(passed_checked, passed_result.used_slots))
-    answer = (; test, describe_outcome(checked, result)..., passed_in = passed_number, describe_difference(report, new_program)..., describe_run(report)...)
+    new_names = list_new_names(passed_checked, checked, passed_result)
+    answer = (; test, describe_outcome(checked, result)..., passed_in = passed_number, describe_difference(report, new_program, new_names)..., describe_run(report)...)
     return make_answer(true, add_output(show_names(checked, answer, passed_checked.program), report))
 end
 
@@ -528,7 +529,18 @@ function find_common_call(report::RunReport)
     return all(((call, other),) -> (call.slot, call.node) == (other.slot, other.node), same_calls) ? place : nothing
 end
 
-function describe_difference(report::RunReport, program::TracedProgram)
+"What changed in the names that a test wrote into a text, such as `Point is now Label`. The compiler holds one program at a time."
+function list_new_names(old_checked::CheckedProgram, new_checked::CheckedProgram, result::TestResult)
+    things = [String(chopprefix(row, Compiler.SHOWN_NAME_START)) for row in result.selections if startswith(row, Compiler.SHOWN_NAME_START)]
+    find_names(checked) = @lock COMPILER_LOCK begin
+        (; program) = use_questions!(checked)
+        [Compiler.ask_shown_name(program, Compiler.get_number!(program.names, thing)) for thing in things]
+    end
+    return sort!(["$old_name is now $new_name" for (old_name, new_name) in zip(find_names(old_checked), find_names(new_checked)) if !(new_name in (old_name, ""))])
+end
+
+"`new_names` are those of `list_new_names`."
+function describe_difference(report::RunReport, program::TracedProgram, new_names::Vector{String})
     if report.state == 1
         call = first(report.difference_calls.calls)
         return (; first_difference = (; call = describe_call(call), (isempty(report.place) ? (;) : (; report.place))...,
@@ -537,7 +549,8 @@ function describe_difference(report::RunReport, program::TracedProgram)
     c_slots = filter(slot -> is_c_slot(slot) && !depends_only_on_arguments(program.checked, slot), program.slots)
     reason = isempty(c_slots) ? "" : "; these functions of C can give something else each time: $(join(c_slots, ", "))"
     note = report.state == 0 ? "the test gave the same in both programs when it ran again" : "the two runs differ, and no changed function did it"
-    return (; first_difference = nothing, note = note * reason)
+    named = report.state == 0 || isempty(new_names) ? "" : "; a name in a text of the run changed: $(join(new_names, ", "))"
+    return (; first_difference = nothing, note = note * named * reason)
 end
 
 "What the call that differs gave in the new program. It is empty when the run ended there at a broken condition."
