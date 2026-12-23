@@ -51,6 +51,9 @@ function get_exception_name(exception)::String
     if exception isa ErrorException
         return "ErrorException"
     end
+    if exception isa FieldError
+        return "FieldError"
+    end
     if exception isa InexactError
         return "InexactError"
     end

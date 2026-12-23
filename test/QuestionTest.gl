@@ -484,6 +484,63 @@ function test_question_change_of_the_memory_of_the_run_reaches_each_caller()
     return describe_broken_facts(program) == expected
 end
 
+# The facts of a method that uses the memory of C
+
+# A read of the memory of C changes nothing, but it can give another value each time. A write changes it, and C can have the address of a value of the
+# program there.
+function make_c_memory_text()::String
+    return combine_texts([
+        "function read_number(place::Ptr{Int})\n return unsafe_load(place, 2)\nend\n",
+        "function read_text(place::Ptr{UInt8})\n return unsafe_string(place)\nend\n",
+        "function write_number(place::Ptr{Int})\n unsafe_store!(place, 1)\n return 1\nend\n",
+        "function uses_write(place::Ptr{Int})\n return write_number(place) + read_number(place)\nend\n"])
+end
+
+function make_c_memory_slots()::Vector{String}
+    return ["read_number(Ptr{Int})", "read_text(Ptr{UInt8})", "write_number(Ptr{Int})", "uses_write(Ptr{Int})"]
+end
+
+# The value of "reads only", whether it changes the memory of the run, and the values of "no outside effect" and "same result".
+function describe_c_memory_facts(program::Program, slot::String)::String
+    reads_only = get_answer_of(program, ASK_READS_ONLY, slot)
+    effect = read_fact_value(get_answer_of(program, ASK_NO_OUTSIDE_EFFECT, slot))
+    same = read_fact_value(get_answer_of(program, ASK_SAME_RESULT, slot))
+    return combine_texts([make_number_text(read_fact_value(reads_only)), " ", make_flag_text(read_fact_run_change(reads_only)), " ",
+                          describe_numbers([effect, same])])
+end
+
+# The values of the facts "makes nothing", "keeps nothing" and "fresh result".
+function describe_memory_facts(program::Program, slot::String)::String
+    values = Int[]
+    for kind in [ASK_MAKES_NOTHING, ASK_KEEPS_NOTHING, ASK_FRESH_RESULT]
+        push!(values, read_fact_value(get_answer_of(program, kind, slot)))
+    end
+    return describe_numbers(values)
+end
+
+function test_question_read_of_the_memory_of_c_changes_nothing_and_a_write_changes_it()
+    program = make_program_of_text(make_c_memory_text())
+    found = String[]
+    for slot in make_c_memory_slots()
+        push!(found, describe_c_memory_facts(program, slot))
+    end
+    read = combine_texts([make_number_text(FACT_YES), " ", make_flag_text(false), " ", describe_numbers([FACT_YES, FACT_NO])])
+    write = combine_texts([make_number_text(FACT_NO), " ", make_flag_text(true), " ", describe_numbers([FACT_NO, FACT_NO])])
+    return join_texts(found, ", ") == join_texts([read, read, write, write], ", ")
+end
+
+# Only a text of the memory of C is a value in the memory of the program. The text is new, and nothing else has it.
+function test_question_only_a_text_of_the_memory_of_c_is_a_value_of_the_program()
+    program = make_program_of_text(make_c_memory_text())
+    found = String[]
+    for slot in make_c_memory_slots()
+        push!(found, describe_memory_facts(program, slot))
+    end
+    all_yes = describe_numbers([FACT_YES, FACT_YES, FACT_YES])
+    text = describe_numbers([FACT_NO, FACT_YES, FACT_YES])
+    return join_texts(found, ", ") == join_texts([all_yes, text, all_yes, all_yes], ", ")
+end
+
 # A shared variable lies in a box, which is no object of an argument, and which can hold one
 
 function make_box_methods_text()::String
@@ -750,6 +807,7 @@ function make_writes_text()::String
         "function read_bytes!(file::Int32, bytes::Vector{UInt8})\n    return ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, 1)\nend\n",
         "function reset_both!(holder::Holder, items::Vector{Int})\n    reset!(holder)\n    set_item!(items, 0)\n    return nothing\nend\n",
         "function replace_items!(first::Counter, second::Counter)\n    second.items = first.items\n    set_total!(second, first.total)\n    return nothing\nend\n",
+        "function share_items!(first::Counter, second::Counter, items::Vector{Int})\n    first.items = items\n    push!(second.items, 1)\n    return nothing\nend\n",
         "function make_counter(total::Int)\n    counter = Counter(0, Int[])\n    counter.total = total\n    set_total!(counter, total)\n    push!(counter.items, total)\n    return counter\nend\n",
         "function count_items(counter::Counter)\n    return length(counter.items)\nend\n"])
 end
@@ -800,16 +858,21 @@ function test_question_each_form_of_a_write_gives_its_argument_or_its_field()
         WriteCase("reset!(Holder)", describe_write_fact(FACT_NO, first_parts, 0, ["Counter.total"]))]) == ""
 end
 
-# A call gives its caller the objects and the fields of the called method. The fields are in the order of their texts. The parts that a call
-# changes can hold each object that the call reaches, so the caller has the object of the argument with its parts.
+# A call gives its caller the objects and the fields of the called method. The fields are in the order of their texts. A call that puts no object
+# into the parts of an argument does not change what they hold, so the second call changes only the second argument. A caller can give one counter
+# for both arguments of `share_items!`, and the array of the second one is then the third argument.
 function test_question_call_gives_its_caller_the_writes_of_the_called_method()
     program = make_program_of_text(make_writes_text())
     first = 1
     second = 2
     first_parts = 2147483648
+    second_parts = 1 << 32
+    third = 4
     return find_wrong_write_fact(program, [
-        WriteCase("reset_both!(Holder, Vector{Int})", describe_write_fact(FACT_NO, first | first_parts | second, second, ["Counter.total"])),
+        WriteCase("reset_both!(Holder, Vector{Int})", describe_write_fact(FACT_NO, first_parts | second, second, ["Counter.total"])),
         WriteCase("replace_items!(Counter, Counter)", describe_write_fact(FACT_NO, second, 0, ["Counter.items", "Counter.total"])),
+        WriteCase("share_items!(Counter, Counter, Vector{Int})",
+                  describe_write_fact(FACT_NO, first | second_parts | third, second_parts | third, ["Counter.items"])),
         # A change of an object that the method made is no change of the summary, also through a call.
         WriteCase("make_counter(Int)", describe_write_fact(FACT_YES, 0, 0, String[])),
         WriteCase("count_items(Counter)", describe_write_fact(FACT_YES, 0, 0, String[]))]) == ""
@@ -820,8 +883,67 @@ function test_question_new_field_of_a_called_method_reaches_its_caller()
     program = make_program_of_text(make_writes_text())
     read_write_fact(program, "reset_both!(Holder, Vector{Int})")
     edit_slot!(program, "reset!(Holder)", "function reset!(holder::Holder)\n holder.counter.total = 0\n holder.counter.items = Int[]\n return nothing\nend")
-    expected = describe_write_fact(FACT_NO, 1 | 2147483648 | 2, 2, ["Counter.items", "Counter.total"])
+    expected = describe_write_fact(FACT_NO, 2147483648 | 2, 2, ["Counter.items", "Counter.total"])
     return read_write_fact(program, "reset_both!(Holder, Vector{Int})") == expected
+end
+
+# A text is an object that a result and a new value can hold, and that no write changes
+
+function make_text_objects_text()::String
+    return combine_texts([
+        "struct Label\n text::String\n size::Int\nend\nmutable struct Page\n title::String\n size::Int\nend\n",
+        "function get_title(page::Page, title::String)\n return page.title\nend\n",
+        "function choose(page::Page, title::String)\n if page.size > 0\n  return title\n end\n return \"empty\"\nend\n",
+        "function make_label(page::Page, title::String)\n return Label(title, page.size)\nend\n",
+        "function make_titles(page::Page, title::String)\n return [page.title, title]\nend\n",
+        "function make_text(page::Page, title::String)\n bytes = UInt8[]\n push!(bytes, codeunit(title, 1))\n return String(copy(bytes))\nend\n",
+        "function set_title!(page::Page, title::String)\n page.title = title\n return nothing\nend\n",
+        "function clear_first!(items::Vector{Any})\n first = items[1]\n if first isa Page\n  first.title = \"\"\n end\n return nothing\nend\n",
+        "function clear!(page::Page, title::String)\n items = Any[]\n push!(items, page)\n push!(items, title)\n clear_first!(items)\n return items\nend\n",
+        "function is_same(page::Page, title::String)\n return objectid(title) == objectid(page.title)\nend\n"])
+end
+
+# The summary of a method with a page and a title: the changed objects of the arguments, and what the result can be and hold.
+function describe_text_objects(program::Program, name::String)::String
+    summary = read_slot_summary(program, combine_texts([name, "(Page, String)"]))
+    return describe_numbers([summary.changed, summary.given, summary.held])
+end
+
+# The first method whose objects are not the expected ones, or "".
+function find_wrong_text_objects(program::Program, names::Vector{String}, expected::Vector{String})::String
+    for index in 1:length(names)
+        found = describe_text_objects(program, names[index])
+        if found != expected[index]
+            return combine_texts([names[index], " gives ", found])
+        end
+    end
+    return ""
+end
+
+# The object of the page has the bit 1, that of the title the bit 2, and the parts of the page the bit of the page 31 bits higher. A written text is
+# a part of the program, and no value of the run.
+function test_question_result_and_new_value_can_hold_a_text()
+    program = make_program_of_text(make_text_objects_text())
+    title = 2
+    page_parts = 1 << 31
+    return find_wrong_text_objects(program, ["get_title", "choose", "make_label", "make_titles"],
+                                   [describe_numbers([0, page_parts, 0]), describe_numbers([0, title, 0]), describe_numbers([0, 0, title]),
+                                    describe_numbers([0, 0, page_parts | title])]) == ""
+end
+
+# `String(copy(bytes))` makes a new text, which holds nothing. A write changes the page, and not its title. The number of a text comes from its
+# bytes, so `objectid` of a text changes nothing.
+function test_question_no_write_changes_a_text()
+    program = make_program_of_text(make_text_objects_text())
+    page = 1
+    title = 2
+    page_parts = 1 << 31
+    if find_wrong_text_objects(program, ["make_text", "set_title!", "clear!", "is_same"],
+                               [describe_numbers([0, 0, 0]), describe_numbers([page, 0, 0]), describe_numbers([page, 0, page | page_parts | title]),
+                                describe_numbers([0, 0, 0])]) != ""
+        return false
+    end
+    return read_fact_value(get_answer_of(program, ASK_READS_ONLY, "is_same(Page, String)")) == FACT_YES
 end
 
 # An object in a tuple is a part of it, and a value that is taken apart gives its objects to the variables
@@ -966,16 +1088,16 @@ function test_question_result_of_a_catch_can_be_each_object_of_an_argument()
            make_result_summary_text(0, all, all, [FACT_YES, FACT_YES, FACT_YES, FACT_YES])
 end
 
-# A write into the exception can change each object of an argument.
+# A write into the exception can change each argument. A struct and an array of numbers have no parts that can change.
 function test_question_write_into_the_exception_changes_each_argument()
     program = make_program_of_text(make_catch_text())
-    all = (1 | 2) | (1 | 2) << 31
+    arguments = 1 | 2
     summary = read_slot_summary(program, "change_caught!(Counter, Vector{Int})")
     found = combine_texts([make_flag_text(summary.is_known), " ", make_number_text(summary.changed), " [", join_texts(summary.fields, ", "), "] ",
                            describe_fact_values(summary.values)])
     no_reads = [FACT_NO, FACT_YES, FACT_YES, FACT_YES]
-    if found != combine_texts(["yes ", make_number_text(all), " [Counter.total] ", describe_fact_values(no_reads)])
-        return found == combine_texts(["yes ", make_number_text(all), " [Counter.total] ", describe_fact_values(no_reads)])
+    if found != combine_texts(["yes ", make_number_text(arguments), " [Counter.total] ", describe_fact_values(no_reads)])
+        return found == combine_texts(["yes ", make_number_text(arguments), " [Counter.total] ", describe_fact_values(no_reads)])
     end
     after = read_slot_summary(program, "change_after!(Counter, Vector{Int})")
     changed = combine_texts([make_number_text(after.changed), " ", make_number_text(after.array_changed), " ", describe_fact_values(after.values)])
@@ -1039,6 +1161,12 @@ function make_value_throw_cases()::Vector{ThrowCase}
         make_value_case("call_outside()", "Int(ccall((:getppid, LIBC), Cint, ()))", "ErrorException", STEP_THROW),
         make_value_case("read_second(pair::Tuple{Int,Int})", "pair[2]", "", 0),
         make_value_case("read_part(pair::Tuple{Int,Int}, i::Int)", "pair[i]", "BoundsError", STEP_THROW),
+        make_value_case("read_width(size::@NamedTuple{width::Int,height::Int})", "size.width + size[2]", "", 0),
+        make_value_case("read_named_part(size::@NamedTuple{width::Int,height::Int}, i::Int)", "size[i]", "BoundsError", STEP_THROW),
+        make_value_case("read_height(size::@NamedTuple{width::Int,height::Int})", "getfield(size, :height)", "", 0),
+        # The run finds the part, and Julia throws for a name that no part has.
+        make_value_case("read_chosen_part(size::@NamedTuple{width::Int,height::Int}, name::Symbol)", "getfield(size, name)", "FieldError", STEP_THROW),
+        make_value_case("read_option(options::NamedTuple)", "options.width === 1", "FieldError", STEP_THROW),
         make_value_case("is_number(value)", "typeof(value) === Int", "ErrorException", STEP_THROW),
         make_value_case("is_box(kind::Kind)", "typeof(kind) === Box", "", 0),
         make_value_case("select(kind::Kind)", "describe(kind)", "Any", STEP_CALL),
@@ -1342,6 +1470,7 @@ function make_same_result_program()::Program
         "function number(values::Vector{Int})\n return objectid(values)\nend\n",
         "function odd(values::Vector{Int}, count::Int)::Bool\n return count != 0 && even(values, count - 1)\nend\n",
         "function parent()\n return ccall((:getppid, LIBC), Int32, ())\nend\n",
+        "function open_value(value)::Any\n return value\nend\n",
         "function user(box::Box)\n return leaf(box)\nend"]))
 end
 
@@ -1437,6 +1566,24 @@ function test_question_no_of_one_method_of_a_cycle_reaches_each_method_of_the_cy
            read_slot_summary(program, slot).values[FACT_READS_ONLY] == yes
 end
 
+# `odd`, which reads the field `value` of a value of an open type, with a line at its start.
+function make_open_read_text(line::String)::String
+    return combine_texts(["function odd(values::Vector{Int}, count::Int)::Bool\n ", line, "\n return open_value(values).value === nothing\nend"])
+end
+
+# A field `value` that the run finds can be the one of a weak reference. The compiler can not say, and the declaration then gives a yes.
+function test_question_open_field_value_can_be_that_of_a_weak_reference()
+    program = make_same_result_program()
+    slot = "odd(Vector{Int}, Int)"
+    edit_slot!(program, slot, make_open_read_text(""))
+    if read_fact_value(get_answer_of(program, ASK_SAME_RESULT, slot)) != FACT_UNKNOWN ||
+       describe_same_result_cause(program, slot) != make_cause_text(STEP_OPEN_READ, "WeakRef")
+        return false
+    end
+    edit_slot!(program, slot, make_open_read_text("declares(same_result)"))
+    return read_fact_value(get_answer_of(program, ASK_SAME_RESULT, slot)) == FACT_DECLARED_YES
+end
+
 # A declaration of what a method changes
 
 function make_sum_slot(name::String)::String
@@ -1501,6 +1648,12 @@ function add_part_bits(object::Int)::Int
     return object | object << 31
 end
 
+# The objects that a caller of a method that declares reaches: the objects of the three arguments, and the parts of the first two. The third
+# argument is an array of numbers, which has no parts.
+function make_reached_sum_objects()::Int
+    return add_part_bits(1) | add_part_bits(2) | 4
+end
+
 # The call of `measure` selects its method when the program runs. So nothing is known about `sum_shapes`, and about each method that reaches it.
 # The summary of a method that declares has the declared changes. An argument is its object with each part, and each kind of change. The result
 # of a method whose objects the compiler does not find can be each argument, and can hold each one.
@@ -1521,8 +1674,9 @@ function test_question_declared_argument_of_writes_reaches_the_summary()
     end
     # A caller of a method that declares is known. The objects that the call changes can hold each object that the call reaches, so the changes
     # that the compiler finds for the caller are more than the declared ones.
+    reached = make_reached_sum_objects()
     return combine_texts([read_sum_fact(program, "sum_twice"), ", ", read_sum_fact(program, "sum_all")]) ==
-           combine_texts([describe_write_fact(FACT_NO, all, all, String[]), ", ", describe_write_fact(FACT_NO, all, all, String[])])
+           combine_texts([describe_write_fact(FACT_NO, reached, reached, String[]), ", ", describe_write_fact(FACT_NO, reached, reached, String[])])
 end
 
 # The declaration of the caller says less, so it counts. The result stays the one that the compiler finds.
@@ -1532,27 +1686,27 @@ function test_question_declaration_of_a_caller_that_says_less_counts()
     read_all_sum_facts(program)
     declare_in!(program, "sum_twice", ["writes, counter"])
     counter = add_part_bits(2)
-    all = add_part_bits(1) | add_part_bits(2) | add_part_bits(4)
     if read_sum_fact(program, "sum_twice") != describe_write_fact(FACT_DECLARED_NO, counter, counter, String[])
         return read_sum_fact(program, "sum_twice") == describe_write_fact(FACT_DECLARED_NO, counter, counter, String[])
     end
     if read_sum_result(program, "sum_twice") != "0 0"
         return read_sum_result(program, "sum_twice") == "0 0"
     end
-    return read_sum_fact(program, "sum_all") == describe_write_fact(FACT_NO, all, all, String[])
+    reached = make_reached_sum_objects()
+    return read_sum_fact(program, "sum_all") == describe_write_fact(FACT_NO, reached, reached, String[])
 end
 
 # A declared field can be in each object that the method reaches, so each argument can change, and only by this field.
 function test_question_declared_field_can_change_each_argument()
     program = make_sum_program()
     read_all_sum_facts(program)
-    all = add_part_bits(1) | add_part_bits(2) | add_part_bits(4)
+    reached = make_reached_sum_objects()
     declare_in!(program, "sum_shapes", ["writes, Counter.total"])
-    if read_sum_fact(program, "sum_shapes") != describe_write_fact(FACT_DECLARED_NO, all, 0, ["Counter.total"])
-        return read_sum_fact(program, "sum_shapes") == describe_write_fact(FACT_DECLARED_NO, all, 0, ["Counter.total"])
+    if read_sum_fact(program, "sum_shapes") != describe_write_fact(FACT_DECLARED_NO, reached, 0, ["Counter.total"])
+        return read_sum_fact(program, "sum_shapes") == describe_write_fact(FACT_DECLARED_NO, reached, 0, ["Counter.total"])
     end
     declare_in!(program, "sum_shapes", ["writes, Counter.total, values"])
-    return read_sum_fact(program, "sum_shapes") == describe_write_fact(FACT_DECLARED_NO, all, add_part_bits(4), ["Counter.total"])
+    return read_sum_fact(program, "sum_shapes") == describe_write_fact(FACT_DECLARED_NO, reached, add_part_bits(4), ["Counter.total"])
 end
 
 # `reads_only` says that the method changes nothing. Then its callers change only what their own steps change. Where the compiler finds no more
@@ -1607,6 +1761,12 @@ function make_ending_methods_text()::String
         " for number in numbers\n  total = total + number\n end\n return total\nend\n",
         "function copy_made(count::Int)\n numbers = Int[]\n push!(numbers, count)\n result = Int[]\n for number in numbers\n  push!(result, number)\n",
         " end\n return result\nend\n",
+        "function make_lists()\n return [[1]]\nend\n",
+        "function fill_inner()\n lists = make_lists()\n inner = lists[1]\n for item in inner\n  push!(inner, item)\n end\n return nothing\nend\n",
+        "function fill_shared(first::Holder, second::Holder)\n items = [1]\n first.items = items\n for item in second.items\n  push!(items, item)\n end\n",
+        " return nothing\nend\n",
+        "function fill_each_pass(count::Int)\n last = [count]\n for number in 1:count\n  items = [number]\n  for item in last\n   push!(items, item)\n  end\n",
+        "  last = items\n end\n return last\nend\n",
         "function count_down(count::Int)\n while count > 0\n  count = count - 1\n end\n return count\nend\n",
         "function count_nodes(depth::Int)::Int\n if depth == 0\n  return 1\n end\n return 1 + count_nodes(depth - 1)\nend\n",
         "function is_even(number::Int)::Bool\n if number == 0\n  return true\n end\n return is_odd(number - 1)\nend\n",
@@ -1663,18 +1823,19 @@ end
 
 # A `for` over a range ends, and so does a `for` over an array that its body does not change, also when the body changes another array. No body
 # makes a tuple longer, also when it makes the parts longer. A write after the loop is no write of its body. A loop over an array that the
-# method made ends when its body writes no array. A C function can wait for the outside, unless the program declares it pure. A fault ends the
+# method made ends when its body writes no array, or only one that another step of the method made. A C function can wait for the outside, unless the program declares it pure. A fault ends the
 # run, so a method that can stop with a fault ends.
 function test_question_method_with_loops_that_have_a_last_pass_ends()
     program = make_program_of_text(make_ending_methods_text())
     slots = ["sum_range(Int)", "copy_items(Vector{Int})", "push_to_both!(Tuple{Vector{Int},Vector{Int}})", "fill_after!(Vector{Int})", "read_made(Int)",
-             "get_parent()", "stop_at(Int)", "measure(Square)"]
+             "copy_made(Int)", "get_parent()", "stop_at(Int)", "measure(Square)"]
     return find_first_slot_without_end(program, slots, FACT_YES) == ""
 end
 
 # The body of the `for` can give the array more elements: with a write, and with a call of a method that writes. Two arguments can be one array,
-# and an argument can be a part of another one: `add_all!(items, items)` gets a new element at each pass. All objects that the method made are
-# one object, so the compiler can not say it when the body writes another array that the method made. A `while` has no known last pass. A method
+# and an argument can be a part of another one: `add_all!(items, items)` gets a new element at each pass. All values that one step makes are one
+# object: the arrays of two passes of a loop, and the new values that a call leaves behind. A caller can give one holder for both arguments of
+# `fill_shared`, and the loop then reads the array that its body writes. A `while` has no known last pass. A method
 # in a cycle of calls is not known to end, and the cause is its call of a method of the cycle. A method that calls a method which is not known to
 # end is not known to end, and the cause is the call. A call that selects its method when the program runs is a call about which nothing is
 # known.
@@ -1683,7 +1844,8 @@ function test_question_method_that_is_not_known_to_end_has_the_step_that_is_its_
     return find_first_wrong_endless(program, [
         EndlessCase("double_items!(Vector{Int})", STEP_FOR, ""), EndlessCase("double_by_call!(Vector{Int})", STEP_FOR, ""),
         EndlessCase("add_all!(Vector{Int}, Vector{Int})", STEP_FOR, ""), EndlessCase("add_to_holder!(Holder, Vector{Int})", STEP_FOR, ""),
-        EndlessCase("copy_made(Int)", STEP_FOR, ""), EndlessCase("count_down(Int)", STEP_WHILE, ""),
+        EndlessCase("fill_each_pass(Int)", STEP_FOR, ""), EndlessCase("fill_inner()", STEP_FOR, ""),
+        EndlessCase("fill_shared(Holder, Holder)", STEP_FOR, ""), EndlessCase("count_down(Int)", STEP_WHILE, ""),
         EndlessCase("count_nodes(Int)", STEP_CALL, "count_nodes(Int)"), EndlessCase("is_even(Int)", STEP_CALL, "is_odd(Int)"),
         EndlessCase("is_odd(Int)", STEP_CALL, "is_even(Int)"), EndlessCase("use_all(Int)", STEP_CALL, "count_down(Int)"),
         EndlessCase("use_cycle(Int)", STEP_CALL, "is_even(Int)"), EndlessCase("get_process()", STEP_EFFECT, ""),
@@ -1903,11 +2065,27 @@ function make_part_and_call_steps()::Vector{OpenStep}
         OpenStep("function compare_pairs(pair::Tuple{Int,Any}, other::Tuple{Int,Any})\n return pair === other\nend", STEP_OPEN_USE, "==="),
         OpenStep("function compare_open_pair(value::Any, pair::Tuple{Int,Any})\n return value === pair\nend", STEP_OPEN_USE, "==="),
         OpenStep("function get_pair_number(pair::Tuple{Int,Any})\n return objectid(pair)\nend", STEP_OPEN_USE, "objectid"),
+        # The type of a tuple with names is exact also with a part of an open type, but the run finds this part. The same holds for a tuple that
+        # holds such a tuple.
+        OpenStep("function open_names(value::Any)\n if value isa @NamedTuple{a, b::Int}\n  return value.b\n end\n return 0\nend", STEP_OPEN_USE,
+                 "NamedTuple{:a,:b,Tuple{Any,Int}}"),
+        OpenStep("function open_typed_names(value::Any)\n names = value::@NamedTuple{a::Int, b::Union{Int,Nothing}}\n return names.a\nend",
+                 STEP_OPEN_USE, "NamedTuple{:a,:b,Tuple{Int,Union{Nothing,Int}}}"),
+        OpenStep("function open_inner_names(value::Any)\n names = value::@NamedTuple{a::Int, b::@NamedTuple{c, d::Int}}\n return names.a\nend",
+                 STEP_OPEN_USE, "NamedTuple{:a,:b,Tuple{Int,NamedTuple{:c,:d,Tuple{Any,Int}}}}"),
+        OpenStep("function open_pair_of_names(value::Any)\n if value isa Tuple{@NamedTuple{a, b::Int}, Int}\n  return value[2]\n end\n return 0\nend",
+                 STEP_OPEN_USE, "Tuple{NamedTuple{:a,:b,Tuple{Any,Int}},Int}"),
+        OpenStep("function compare_names(value::Any, names::@NamedTuple{a, b::Int})\n return value === names\nend", STEP_OPEN_USE, "==="),
+        OpenStep("function compare_inner_names(names::Tuple{Int, @NamedTuple{a, b::Int}}, value::Any)\n return names === value\nend",
+                 STEP_OPEN_USE, "==="),
         OpenStep("function list_open(text::String, count::Int)\n return Any[text, count]\nend", STEP_BOX, "Int"),
         OpenStep("function make_shapes(box::Box)\n return Shape[box]\nend", STEP_BOX, "Box"),
         OpenStep("function list_union(count::Int)\n return Union{Float64,Nothing}[nothing, 1.5]\nend", STEP_BOX, "Float64"),
         OpenStep("function set_open_level(count::Int)\n return with(read_level, OPEN_LEVEL => count)\nend", STEP_BOX, "Int"),
         OpenStep("function call_with_level(compute::Function)\n return with(compute, LEVEL => 1)\nend", STEP_SELECT, "the call of a value"),
+        # The run finds a field by its name when the compiler does not know the struct of the object.
+        OpenStep("function read_open_field(object::Any)\n return object.size\nend", STEP_OPEN_USE, "field size"),
+        OpenStep("function set_open_field(object::Any, count::Int)\n object.value = count\nend", STEP_OPEN_USE, "field value"),
         OpenStep("function check_open(count::Int)\n requires(is_open(count))\n return count\nend", STEP_BOX, "Int"),
         OpenStep("function use_select(shape::Shape)\n return select(shape) + 1\nend", STEP_SELECT, "select(Shape)"),
         OpenStep("function use_holder(count::Int)\n holder = make_holder(count)\n return 1\nend", STEP_CALL, "make_holder(Int)"),
@@ -1925,6 +2103,9 @@ function make_exact_method_texts()::Vector{String}
         combine_texts(["function hold_text(text::String, place::Place)\n place.value = text\n place.value = place\n place.value = nothing\n",
                        " return Holder([1])\nend"]),
         "function measure(shape::Shape)\n if shape isa Box\n  return describe(shape)\n end\n return 0\nend",
+        # A union with one struct says which field the use means.
+        "function read_union_field(object::Union{Nothing,Box})\n return object.size\nend",
+        "function set_union_field(object::Union{Nothing,Place}, text::String)\n object.value = text\nend",
         "function pass_open(value::Any)::Any\n other = value\n return other\nend",
         "function make_place(value::Any)\n return Place(value)\nend",
         "function compare_exact(value::Any)\n return value === 1 || value === nothing || typeof(value) === Int\nend",
@@ -1939,6 +2120,9 @@ function make_exact_method_texts()::Vector{String}
         "function read_pair(value::Any)\n if value isa Tuple{Int,Int}\n  return value[1] + value[2]\n end\n return 0\nend",
         "function pass_part(value::Any, pair::Tuple{Int,Any})\n if value isa Tuple{Int,Any}\n  return nothing\n end\n return pair[2]\nend",
         "function compare_exact_pair(value::Any, pair::Tuple{Int,String})\n return value === pair || pair === (1, \"a\")\nend",
+        combine_texts(["function read_names(value::Any, names::@NamedTuple{a::Int, b::Int})\n if value isa @NamedTuple{a::Int, b::Int}\n",
+                       "  names = value\n end\n return names.a\nend"]),
+        "function test_names(value::Any, names::@NamedTuple{a, b::Int})\n if value isa @NamedTuple{a, b::Int}\n  return nothing\n end\n return names.a\nend",
         "function read_weak(reference::WeakRef)\n return reference.value\nend",
         "function set_level(count::Int)\n return with(() -> read_level() + count, LEVEL => count + 1)\nend",
         "function read_open_level()\n return OPEN_LEVEL[]\nend",

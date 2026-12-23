@@ -245,6 +245,33 @@ function test_language_run_c_arrays()
     return run_c_arrays("") == "yes,yes,257,16843009,72340172838076673,no,6"
 end
 
+function test_language_run_c_memory()
+    declares(outside_effect)
+    return run_c_memory("") == "224788,200,-2,-7,-9223372036854775807,1069547520,6910773628200026112*2+0,yes,-5,yes,1075838976,yes,-2,yes"
+end
+
+function test_language_run_c_texts()
+    declares(outside_effect)
+    # The fourth text has the two bytes 0 of the memory in it.
+    return run_c_texts("") == combine_texts(["wörd|örd|w|wörd", make_text([UInt8(0), UInt8(0)]), "A|||BBBBBBBB|8"])
+end
+
+function test_language_run_open_fields()
+    return run_open_fields("") == "apple 70 5 no nothing; pear small 80 6 yes nothing; the symbol cherry 1075838976 1 yes a text; apple 70 5 no nothing; pear small 80 6 yes nothing; the symbol cherry 1075838976 1 yes a text; [1 2 3]; yes"
+end
+
+function test_language_run_union_fields()
+    return run_union_fields("") == "small 9; found; fruit apple; 8; yes"
+end
+
+function test_language_run_open_field_writes()
+    return run_open_field_writes("") == "green small 3 11 no fruit green [1 2 3] 2306405959167115264*2+0 nothing; another symbol 1083179008 11 no fruit another symbol [1 2 3] 2304154159353430016*2+0 nothing"
+end
+
+function test_language_run_many_open_fields()
+    return run_many_open_fields("") == "9100"
+end
+
 function test_language_run_inner_methods()
     return run_inner_methods("") == "0, , 0, b, 3, cd, 3, xyz"
 end
@@ -602,8 +629,16 @@ function test_language_run_fault()
         LanguageCase("zero", "ArgumentError,Symbol name may not contain \\0", ""),
         LanguageCase("point", "another", ""),
         LanguageCase("bytes", "another", ""),
+        LanguageCase("field", "FieldError,Seed,core", ""),
+        LanguageCase("open field", "FieldError,Seed,name", ""),
+        LanguageCase("other field", "no fault", ""),
+        LanguageCase("new field", "FieldError,Seed,name", ""),
+        LanguageCase("union field", "FieldError,Nothing,size", ""),
+        LanguageCase("new union field", "FieldError,Nothing,size", ""),
         LanguageCase("missing", "ErrorException,could not load symbol \"missing_function\":\n/usr/lib/x86_64-linux-gnu/libc.so.6: undefined symbol: missing_function", ""),
         LanguageCase("library", "ErrorException,could not load library \"libmissing.so\"\nlibmissing.so: cannot open shared object file: No such file or directory", ""),
+        LanguageCase("null", "ArgumentError,cannot convert NULL to string", ""),
+        LanguageCase("count", "ArgumentError,cannot convert NULL to string", ""),
         LanguageCase("error", "ErrorException,a reason", ""),
         LanguageCase("none", "no fault", ""),
         LanguageCase("requires", "ConditionError,requires,nothing", ""),
@@ -648,8 +683,16 @@ function test_language_fail_fault()
         LanguageCase("zero", "", "ArgumentError"),
         LanguageCase("point", "", "Base.CodePointError{UInt32}"),
         LanguageCase("bytes", "", "Base.InvalidCharError{Char}"),
+        LanguageCase("field", "", "FieldError"),
+        LanguageCase("open field", "", "FieldError"),
+        LanguageCase("other field", "no fault", ""),
+        LanguageCase("new field", "", "FieldError"),
+        LanguageCase("union field", "", "FieldError"),
+        LanguageCase("new union field", "", "FieldError"),
         LanguageCase("missing", "", "ErrorException"),
         LanguageCase("library", "", "ErrorException"),
+        LanguageCase("null", "", "ArgumentError"),
+        LanguageCase("count", "", "ArgumentError"),
         LanguageCase("error", "", "ErrorException"),
         LanguageCase("none", "no fault", ""),
         LanguageCase("requires", "", "ConditionError"),
@@ -694,8 +737,16 @@ function test_language_fail_fault_again()
         LanguageCase("zero", "", "ArgumentError"),
         LanguageCase("point", "", "Base.CodePointError{UInt32}"),
         LanguageCase("bytes", "", "Base.InvalidCharError{Char}"),
+        LanguageCase("field", "", "FieldError"),
+        LanguageCase("open field", "", "FieldError"),
+        LanguageCase("other field", "no fault", ""),
+        LanguageCase("new field", "", "FieldError"),
+        LanguageCase("union field", "", "FieldError"),
+        LanguageCase("new union field", "", "FieldError"),
         LanguageCase("missing", "", "ErrorException"),
         LanguageCase("library", "", "ErrorException"),
+        LanguageCase("null", "", "ArgumentError"),
+        LanguageCase("count", "", "ArgumentError"),
         LanguageCase("error", "", "ErrorException"),
         LanguageCase("none", "no fault", ""),
         LanguageCase("requires", "", "ConditionError"),
@@ -740,8 +791,16 @@ function test_language_run_kept_calls()
         LanguageCase("zero", "ArgumentError,Symbol name may not contain \\0", ""),
         LanguageCase("point", "another", ""),
         LanguageCase("bytes", "another", ""),
+        LanguageCase("field", "FieldError,Seed,core", ""),
+        LanguageCase("open field", "FieldError,Seed,name", ""),
+        LanguageCase("other field", "no fault", ""),
+        LanguageCase("new field", "FieldError,Seed,name", ""),
+        LanguageCase("union field", "FieldError,Nothing,size", ""),
+        LanguageCase("new union field", "FieldError,Nothing,size", ""),
         LanguageCase("missing", "ErrorException,could not load symbol \"missing_function\":\n/usr/lib/x86_64-linux-gnu/libc.so.6: undefined symbol: missing_function", ""),
         LanguageCase("library", "ErrorException,could not load library \"libmissing.so\"\nlibmissing.so: cannot open shared object file: No such file or directory", ""),
+        LanguageCase("null", "ArgumentError,cannot convert NULL to string", ""),
+        LanguageCase("count", "ArgumentError,cannot convert NULL to string", ""),
         LanguageCase("error", "ErrorException,a reason", ""),
         LanguageCase("none", "no fault", ""),
         LanguageCase("requires", "ConditionError,requires,nothing", ""),
@@ -786,8 +845,16 @@ function test_language_fail_caught()
         LanguageCase("zero", "", "Caught"),
         LanguageCase("point", "", "Caught"),
         LanguageCase("bytes", "", "Caught"),
+        LanguageCase("field", "", "Caught"),
+        LanguageCase("open field", "", "Caught"),
+        LanguageCase("other field", "no fault", ""),
+        LanguageCase("new field", "", "Caught"),
+        LanguageCase("union field", "", "Caught"),
+        LanguageCase("new union field", "", "Caught"),
         LanguageCase("missing", "", "Caught"),
         LanguageCase("library", "", "Caught"),
+        LanguageCase("null", "", "Caught"),
+        LanguageCase("count", "", "Caught"),
         LanguageCase("error", "", "Caught"),
         LanguageCase("none", "no fault", ""),
         LanguageCase("requires", "", "Caught"),
@@ -810,6 +877,7 @@ function test_language_run_made_exception()
         LanguageCase("domain", "DomainError,the domain,6", ""),
         LanguageCase("argument", "ArgumentError,the argument", ""),
         LanguageCase("keyword", "UndefKeywordError,factor", ""),
+        LanguageCase("field", "FieldError,Seed,size", ""),
         LanguageCase("error", "ErrorException,error", "")
     ]) == ""
 end
@@ -822,6 +890,7 @@ function test_language_fail_made_exception()
         LanguageCase("domain", "", "DomainError"),
         LanguageCase("argument", "", "ArgumentError"),
         LanguageCase("keyword", "", "UndefKeywordError"),
+        LanguageCase("field", "", "FieldError"),
         LanguageCase("error", "", "ErrorException")
     ]) == ""
 end

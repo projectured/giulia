@@ -199,6 +199,34 @@ function make_tuple_program()::String
         "end"])
 end
 
+# Each form of a tuple with names: its types, its values, and the places that get its parts.
+function make_named_tuple_program()::String
+    return make_lines([
+        "struct Frame",
+        "    size::@NamedTuple{width::Int,height::Int}",
+        "    style::NamedTuple",
+        "    notes::Vector{@NamedTuple{text::String,value}}",
+        "    empty::@NamedTuple{}",
+        "    mixed::Union{Nothing,@NamedTuple{a::Tuple{Int,@NamedTuple{b::Label}}}}",
+        "end",
+        "",
+        "# Make a frame.",
+        "function make_frame(width::Int, frame::Frame, style::NamedTuple)::@NamedTuple{width::Int,frame}",
+        "    size = (width = width + 1, height = 4)   # its size",
+        "    note = (text = \"a\",)",
+        "    rows = [(name = :a, list = nothing), (name = :b, list = (; width))]",
+        "    size = (; width, height = size.height)",
+        "    style isa @NamedTuple{color::Int} && return (; width, frame)",
+        "    for row in rows",
+        "        show((size[1], row.name))",
+        "    end",
+        "    found = @NamedTuple{name::Symbol,list::Union{Nothing,Symbol}}[]",
+        "    show((;))",
+        "    draw((a = (b = (c = 1,),),), (1, (d = 2,)); style = (line = 1, fill = x -> x))",
+        "    return (; width = size.width, frame)",
+        "end"])
+end
+
 # Each piece comes into the place of the `|` in each text of `make_places`.
 function make_pieces()::Vector{String}
     return [

@@ -8,6 +8,11 @@ struct Box <: Shape
 end
 struct Disk <: Shape
     name::String
+    text::String
+end
+mutable struct Page
+    depth::Int
+    text::String
 end
 struct Link
     value::Any
@@ -20,10 +25,16 @@ struct Way
     name::String
     value::Any
     other::Any
+    page::Any
 end
 
 function make_way()
-    return Way([UInt8(65), UInt8(66)], Int[], 1, 1.0, "name", Disk("a disk"), Disk("a disk"))
+    return Way([UInt8(65), UInt8(66)], Int[], 1, 1.0, "name", Disk("a disk", "a text"), Disk("a disk", "a text"), Page(1, "a text"))
+end
+
+function write_page!(page::Any, depth::Int)
+    page.depth = depth
+    return 1
 end
 
 function measure(box::Box)
@@ -442,6 +453,57 @@ function run_text(text::String)
     for index in 1:3
         try
             dig_text(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_field(way::Way, depth::Int)::Int
+    return ncodeunits(way.value.text) - dig_field(way, depth + 1)
+end
+
+function run_field(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_field(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_open_field(way::Way, depth::Int)::Int
+    return count_true(is_same(way.value.text, way.page.text)) - dig_open_field(way, depth + 1)
+end
+
+function run_open_field(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_open_field(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
+function dig_new_field(way::Way, depth::Int)::Int
+    return write_page!(way.page, depth) - dig_new_field(way, depth + 1)
+end
+
+function run_new_field(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_new_field(way, 1)
         catch exception
             count = count + count_true(is_full_stack(exception))
         end

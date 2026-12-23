@@ -65,5 +65,7 @@ test/Checking.gl
 test/CheckerTest.gl
 test/CheckedProgramTest.gl
 test/QuestionTest.gl
+test/MadeValueTest.gl
+test/KeptObjectTest.gl
 test/BinderTest.gl
 test/CodeTextTest.gl

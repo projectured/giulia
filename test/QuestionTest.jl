@@ -146,3 +146,147 @@ end
     # A program from before the new start gives its definitions again.
     @test Giulia.compute_function_key(Giulia.use_questions!(first_check), "wrap(Int)") == first_check.keys["wrap(Int)"] != known.keys["wrap(Int)"]
 end
+
+const MEMORY_OF_PLACES = """
+    const LEVEL = ScopedValue(0)
+    const OPEN_LEVEL = ScopedValue{Union{Int, Nothing}}(nothing)
+    const NUMBER_LEVEL = ScopedValue{Union{Int, Nothing}}(1)
+    const TEXT_LEVEL = ScopedValue{Any}("a text")
+    function reads_level(count::Int)
+        return LEVEL[] + count
+    end
+    function reads_open_level(count::Int)
+        return OPEN_LEVEL[] === nothing || TEXT_LEVEL[] === nothing
+    end
+    function reads_text_in_level(text::String)
+        return with(reads_text_level, TEXT_LEVEL => text)
+    end
+    function reads_text_level()
+        return TEXT_LEVEL[] isa String
+    end
+    function makes_box_of_first_value()
+        return NUMBER_LEVEL[] === nothing
+    end
+    function makes_box_of_level(count::Int)
+        return with(() -> count, LEVEL => count)
+    end
+    function reads_first_item(items::Vector{Int})
+        return popfirst!(items)
+    end
+    function makes_box_for_invoke(count::Int)
+        return invoke(reads_exact_parts, Tuple{Any}, count)
+    end
+    abstract type Table end
+    struct Row <: Table
+        values::Vector{Int}
+    end
+    struct Grid
+        values::Vector{Int}
+    end
+    struct Line
+        values::Vector{Int}
+    end
+    function Base.setindex!(table::Table, value::Int, index::Int)
+        return nothing
+    end
+    function Base.setindex!(grid::Grid, value, index::Int)
+        return nothing
+    end
+    function Base.setindex!(line::Line, value::Int, index)
+        return nothing
+    end
+    function makes_box_of_object(row::Row)
+        row[1] = 2
+        return 0
+    end
+    function makes_box_of_value(grid::Grid)
+        grid[1] = 2
+        return 0
+    end
+    function makes_box_of_index(line::Line)
+        line[1] = 2
+        return 0
+    end
+    function makes_box_of_argument(count::Int)
+        size = count
+        count = nothing
+        return size
+    end
+    function makes_box_of_typed_value(value)
+        return (value::Tuple{Int,Any})[1]
+    end
+    function makes_box_for_call(action::Function, count::Int)
+        return action(count) isa Int
+    end
+    function makes_box_of_inner_part(value)
+        if value isa Tuple{Int,Tuple{Int,Any}}
+            return value[1]
+        end
+        return 0
+    end
+    function makes_symbol(text::String)
+        return Symbol(text) === :name
+    end
+    function makes_exception(items::Vector{Int})
+        try
+            return items[1]
+        catch exception
+            return 0
+        end
+    end
+    struct Near
+        pair::Tuple{Int,Any}
+        place::Tuple{Int,Int}
+    end
+    struct Far
+        pair::Tuple{Int,Any}
+        place::Tuple{Int,Int}
+    end
+    function makes_box_of_found_pair(value)
+        return value.pair[1]
+    end
+    function reads_found_place(value)
+        return value.place[1]
+    end
+    function reads_symbol(name::Symbol)
+        return name === :name
+    end
+    function reads_exact_parts(value)
+        if value isa Tuple{Int,Tuple{Int,Int}}
+            return value[1]
+        end
+        return 0
+    end
+    function reads_typed_value(count::Int)
+        return (count::Any) + 1
+    end
+    function finds_item(items::Vector{String}, name::String)
+        for index in 1:length(items)
+            if items[index] == name
+                return index
+            end
+        end
+        text = String(copy([UInt8(110), UInt8(111)]))
+        error(text)
+    end
+    function makes_text_before_return(items::Vector{String}, name::String)
+        text = String(copy([UInt8(110), UInt8(111)]))
+        for index in 1:length(items)
+            if items[index] == name
+                return index
+            end
+        end
+        error(text)
+    end
+    """
+
+@testset "a method takes memory in each place where its fact says so, and in no other one" begin
+    program = ask_about(MEMORY_OF_PLACES)
+    @test find_memory_differences(program) == []
+    slots = filter(slot -> occursin(r"^(makes|reads|finds)_", slot), get_slots(program))
+    @test length(slots) == 24
+    for slot in slots
+        expected = startswith(slot, "makes_") ? Compiler.FACT_NO : Compiler.FACT_YES
+        @test (slot, Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot))) == (slot, expected)
+    end
+end

@@ -1,0 +1,857 @@
+# The tests of what a method keeps of the objects of its arguments, and of a fresh result.
+
+# The helpers
+
+# The only method of a program with a name, or "" when the name has no method or more than one.
+function find_only_slot(program::Program, name::String)::String
+    start = combine_texts([name, "("])
+    found = String[]
+    for slot in list_all_methods(program)
+        if starts_with(slot, start)
+            push!(found, slot)
+        end
+    end
+    if length(found) != 1
+        return ""
+    end
+    return found[1]
+end
+
+# The objects of the summaries: the first and the second argument, their parts, and the new values.
+const FIRST_OBJECT = 1
+const SECOND_OBJECT = 2
+const FIRST_PARTS = 2147483648                  # 1 << 31
+const SECOND_PARTS = 4294967296                 # 1 << 32
+const NEW_VALUES = 4611686018427387904          # 1 << 62
+
+# What a method keeps: the fact, the objects that its result can be or hold, each keeper with what it keeps, and the kind of the step that is the cause.
+struct KeepCase
+    name::String
+    value::Int
+    result_objects::Int
+    keepers::Vector{Int}
+    kind::Int
+end
+
+function describe_keep(value::Int, result_objects::Int, keepers::Vector{Int}, kind::Int)::String
+    return combine_texts(["value ", make_number_text(value), " result ", make_number_text(result_objects), " keepers [", describe_numbers(keepers),
+                          "] kind ", make_number_text(kind)])
+end
+
+function read_keep_fact(program::Program, name::String)::String
+    slot = find_only_slot(program, name)
+    if slot == ""
+        return "not one method"
+    end
+    answer = get_answer_of(program, ASK_KEEPS_NOTHING, slot)
+    summary = read_slot_summary(program, slot)
+    cause = find_cause_step(program, get_number!(program.names, slot), summary.causes[FACT_KEEPS_NOTHING])
+    return describe_keep(read_fact_value(answer), read_fact_result_objects(answer), read_fact_keepers(answer), cause.kind)
+end
+
+# The first method whose answer is not the expected one, or "".
+function find_wrong_keep(program::Program, cases::Vector{KeepCase})::String
+    for case in cases
+        found = read_keep_fact(program, case.name)
+        if found != describe_keep(case.value, case.result_objects, case.keepers, case.kind)
+            return combine_texts([case.name, ": ", found])
+        end
+    end
+    return ""
+end
+
+# A method keeps nothing when nothing new holds an object of an argument after a call
+
+const KEPT_OBJECTS_TEXT = """
+    const LIBC = "libc.so.6"
+    const LIBC_strlen_is_pure = true
+    mutable struct Group
+        name::String
+        items::Vector{Int}
+        other::Vector{Int}
+    end
+    mutable struct Cell
+        next::Any
+    end
+    function add_total!(totals::Vector{Int}, items::Vector{Int})
+        push!(totals, length(items))
+        return nothing
+    end
+    function add_group!(groups::Vector{Vector{Int}}, group::Vector{Int})
+        push!(groups, group)
+        return nothing
+    end
+    function add_through!(groups::Vector{Vector{Int}}, group::Vector{Int})
+        add_group!(groups, group)
+        return nothing
+    end
+    function add_copy!(groups::Vector{Vector{Int}}, group::Vector{Int})
+        push!(groups, copy(group))
+        return nothing
+    end
+    function add_first!(groups::Vector{Vector{Int}}, others::Vector{Vector{Int}})
+        push!(groups, others[1])
+        return nothing
+    end
+    function set_name!(group::Group, name::String)
+        group.name = name
+        return nothing
+    end
+    function swap!(group::Group, name::String)
+        items = group.items
+        group.items = group.other
+        group.other = items
+        return nothing
+    end
+    function call_swap!(group::Group, name::String)
+        swap!(group, name)
+        return nothing
+    end
+    function get_items(group::Group, name::String)
+        return group.items
+    end
+    function get_name(group::Group, name::String)
+        return name
+    end
+    function wrap(group::Group, name::String)
+        return [name]
+    end
+    function count_name(group::Group, name::String)
+        wrapped = [name, group.name]
+        return length(wrapped)
+    end
+    function read_bytes!(group::Group, name::String)
+        ccall((:read, LIBC), Int, (Int32, Ptr{Int}, Int), Int32(0), group.items, 8)
+        return nothing
+    end
+    function count_bytes(group::Group, name::String)
+        return ccall((:strlen, LIBC), Int, (Ptr{UInt8},), name)
+    end
+    function put_cell!(cell::Cell, value::Vector{Int})
+        inner = Cell(nothing)
+        cell.next = inner
+        inner.next = value
+        return nothing
+    end
+    function put_through!(cell::Cell, value::Vector{Int})
+        put_cell!(cell, value)
+        return nothing
+    end
+    function get_through(cell::Cell, value::Vector{Int})
+        own = Cell(nothing)
+        put_cell!(own, value)
+        inner = own.next
+        if inner isa Cell
+            return inner.next
+        end
+        return nothing
+    end
+    function add_cell!(cells::Vector{Cell}, count::Int)::Cell
+        cell = Cell(nothing)
+        push!(cells, cell)
+        return cell
+    end
+    function link_new!(cells::Vector{Cell}, value::Vector{Int})
+        cell = add_cell!(cells, 1)
+        cell.next = value
+        return nothing
+    end
+    function add_each!(groups::Vector{Vector{Int}}, group::Vector{Int}, count::Int)::Int
+        if count == 0
+            push!(groups, group)
+            return 0
+        end
+        return add_each!(groups, group, count - 1)
+    end
+    """
+
+function make_keep_cases()::Vector{KeepCase}
+    yes = FACT_YES
+    no = FACT_NO
+    first = FIRST_OBJECT
+    second = SECOND_OBJECT
+    nothing_kept = Int[]
+    return [KeepCase("add_total!", yes, 0, nothing_kept, 0),
+            KeepCase("add_group!", no, 0, [1, second], STEP_STORE),
+            KeepCase("add_through!", no, 0, [1, second], STEP_CALL),
+            # A copy is a new value, and it holds nothing of the array.
+            KeepCase("add_copy!", yes, 0, [1, NEW_VALUES], 0),
+            KeepCase("add_first!", no, 0, [1, SECOND_PARTS], STEP_STORE),
+            KeepCase("set_name!", no, 0, [1, second], STEP_STORE),
+            # An argument that keeps its own parts keeps nothing new.
+            KeepCase("swap!", yes, 0, [1, FIRST_PARTS], 0),
+            KeepCase("call_swap!", yes, 0, [1, FIRST_PARTS], 0),
+            KeepCase("get_items", no, FIRST_PARTS, nothing_kept, STEP_RETURN),
+            KeepCase("get_name", no, second, nothing_kept, STEP_RETURN),
+            KeepCase("wrap", no, second, nothing_kept, STEP_RETURN),
+            KeepCase("count_name", yes, 0, nothing_kept, 0),
+            # C can keep the address of an array, unless the program says that the function is pure.
+            KeepCase("read_bytes!", no, 0, [KEEPER_C, FIRST_PARTS], STEP_KEEP),
+            KeepCase("count_bytes", yes, 0, nothing_kept, 0),
+            # The new value in the first argument holds the second one, also when the method puts it there later.
+            KeepCase("put_cell!", no, 0, [1, second | NEW_VALUES], STEP_STORE),
+            KeepCase("put_through!", no, 0, [1, second | NEW_VALUES], STEP_CALL),
+            KeepCase("get_through", no, second, nothing_kept, STEP_RETURN),
+            # The first argument holds the result of the call, so it holds what goes into this result later.
+            KeepCase("link_new!", no, 0, [1, second | NEW_VALUES], STEP_CALL),
+            # A cycle of calls has the facts of its methods together.
+            KeepCase("add_each!", no, 0, [1, second], STEP_STORE)]
+end
+
+function test_kept_method_keeps_nothing_when_nothing_new_holds_an_object_of_an_argument()
+    program = make_program_of_text(KEPT_OBJECTS_TEXT)
+    return find_wrong_keep(program, make_keep_cases()) == ""
+end
+
+# A result is fresh when each object that it gives is new, and when nothing else holds one of them
+
+# Each method of this text has the answer about its result in the tests below.
+const FRESH_RESULTS = """
+const LIBC = "libc.so.6"
+const NAME = "constant"
+mutable struct Item
+    name::String
+    next::Any
+end
+mutable struct List
+    items::Vector{Item}
+end
+struct Both
+    items::Vector{Int}
+    name::String
+end
+struct Nobody
+end
+abstract type Action end
+struct Push <: Action
+    list::List
+end
+struct Skip <: Action
+    list::List
+end
+function act!(action::Push, item::Item)
+    push!(action.list.items, item)
+    return nothing
+end
+function act!(action::Skip, item::Item)
+    return nothing
+end
+function act_only!(action::Action, item::Item)
+    declares(reads_only)
+    act!(action, item)
+    return nothing
+end
+function make_array(count::Int)::Vector{Int}
+    return [count, 2]
+end
+function copy_items(items::Vector{Item})::Vector{Item}
+    return copy(items)
+end
+function make_item(name::String)::Item
+    return Item(name, nothing)
+end
+function call_make(name::String)::Item
+    item = make_item(name)
+    return item
+end
+function make_text(bytes::Vector{UInt8})::String
+    return String(copy(bytes))
+end
+function count_items(items::Vector{Item})::Int
+    return length(items)
+end
+function make_or_nothing(count::Int)::Union{Item,Nothing}
+    if count > 0
+        return Item("a", nothing)
+    end
+    return nothing
+end
+function make_and_drop(name::String)::Item
+    list = List(Item[])
+    item = make_item(name)
+    push!(list.items, item)
+    return item
+end
+function take_part(name::String)::Vector{Item}
+    list = List([make_item(name)])
+    return list.items
+end
+function take_last(name::String)::Item
+    items = [make_item(name)]
+    return pop!(items)
+end
+function make_box(count::Int)::Any
+    return count
+end
+function make_tuple(items::Vector{Int})::Tuple{Vector{Int},Int}
+    return (copy(items), length(items))
+end
+function make_empty(count::Int)::Tuple{Any,Bool}
+    return (nothing, true)
+end
+function make_deep(count::Int)::Tuple{Tuple{Vector{Int},Int},Vector{Int}}
+    return (([count], 1), [count])
+end
+function call_tuple(items::Vector{Int})::Vector{Int}
+    pair = make_tuple(items)
+    return pair[1]
+end
+function pass_tuple(items::Vector{Int})::Tuple{Vector{Int},Int}
+    pair = make_tuple(items)
+    return pair
+end
+function make_both(bytes::Vector{UInt8})::Both
+    return Both([1], make_text(bytes))
+end
+function make_again(count::Int)::Vector{Int}
+    if count == 0
+        return [count]
+    end
+    return make_again(count - 1)
+end
+function choose_new(items::Vector{Int})::Vector{Int}
+    inner = [1]
+    outer = [inner]
+    if length(items) > 0
+        return inner
+    end
+    return outer[1]
+end
+function make_reader(items::Vector{Int})::Function
+    own = copy(items)
+    return () -> length(own)
+end
+function make_exact_reader(items::Vector{Int})
+    own = copy(items)
+    return () -> length(own)
+end
+
+function give_argument(item::Item)::Item
+    return item
+end
+function give_part(list::List)::Vector{Item}
+    return list.items
+end
+function give_text(count::Int)::String
+    return "written"
+end
+function give_constant(count::Int)::String
+    return NAME
+end
+function choose_text(bytes::Vector{UInt8})::String
+    text = "none"
+    if length(bytes) > 0
+        text = String(copy(bytes))
+    end
+    return text
+end
+function call_text(count::Int)::String
+    return give_text(count)
+end
+function add_item!(list::List, name::String)::Item
+    item = make_item(name)
+    push!(list.items, item)
+    return item
+end
+function put_item!(list::List, item::Item)
+    push!(list.items, item)
+    return nothing
+end
+function add_through!(list::List, name::String)::Item
+    item = make_item(name)
+    put_item!(list, item)
+    return item
+end
+function give_through(list::List)::Vector{Item}
+    return give_part(list)
+end
+function read_bytes(count::Int)::Vector{Int}
+    bytes = [0]
+    ccall((:read, LIBC), Int, (Int32, Ptr{Int}, Int), Int32(0), bytes, 8)
+    return bytes
+end
+function share_box!(values::Vector{Any}, count::Int)::Any
+    cell = nothing
+    if count > 0
+        cell = count
+    end
+    push!(values, cell)
+    return cell
+end
+# A value without data has no box of its own, so nothing is shared here.
+function share_nobody!(values::Vector{Any}, count::Int)::Any
+    cell = nothing
+    if count > 0
+        cell = Nobody()
+    end
+    push!(values, cell)
+    return cell
+end
+function choose_part!(values::Vector{Any}, index::Int)::Any
+    pair = (1, 2.5)
+    value = pair[index]
+    push!(values, value)
+    return value
+end
+function give_reader(items::Vector{Int})
+    return () -> length(items)
+end
+mutable struct Wide
+    pair::Tuple{Int,Any}
+end
+function make_numbers(count::Int)::Tuple{Int,Int}
+    return (count, count)
+end
+function share_part!(values::Vector{Any}, count::Int)::Any
+    wide = Wide(make_numbers(count))
+    push!(values, wide.pair[2])
+    return wide.pair[2]
+end
+function share_pass!(values::Vector{Any}, count::Int)::Any
+    last = nothing
+    for index in 1:count
+        if index > 3
+            index = nothing
+        end
+        push!(values, index)
+        last = index
+    end
+    return last
+end
+function remember!(references::Vector{WeakRef}, name::String)::Item
+    item = make_item(name)
+    push!(references, WeakRef(item))
+    return item
+end
+function pair_argument(items::Vector{Int})::Tuple{Vector{Int},Int}
+    return (items, 1)
+end
+function change_pair!(items::Vector{Int})
+    pair = pair_argument(items)
+    push!(pair[1], 5)
+    return nothing
+end
+function pair_text(count::Int)::Tuple{String,Int}
+    return ("written", count)
+end
+function give_two(count::Int)::Tuple{Vector{Int},Vector{Vector{Int}}}
+    inner = [count]
+    outer = [inner]
+    return (inner, outer)
+end
+function push_pair!(pairs::Vector{Tuple{Vector{Int},Int}}, count::Int)::Tuple{Vector{Int},Int}
+    pair = ([count], count)
+    push!(pairs, pair)
+    return pair
+end
+function share_variable!(list::List, name::String)::Item
+    item = make_item(name)
+    put = () -> push!(list.items, item)
+    put()
+    return item
+end
+
+function make_chain(count::Int)::Item
+    item = Item("a", nothing)
+    for index in 1:count
+        item = Item("b", item)
+    end
+    return item
+end
+function make_circle(name::String)::Item
+    item = make_item(name)
+    item.next = item
+    return item
+end
+function give_twice(count::Int)::Tuple{Vector{Int},Vector{Int}}
+    items = [count]
+    return (items, items)
+end
+function make_lists(count::Int)::Vector{Vector{Int}}
+    inner = [count]
+    return [inner, inner]
+end
+function take_first(count::Int)::Vector{Int}
+    return make_lists(count)[1]
+end
+function call_twice(count::Int)::Tuple{Vector{Int},Vector{Int}}
+    return give_twice(count)
+end
+struct Box
+    action::Action
+end
+function act_box!(box::Box, item::Item)
+    declares(reads_only)
+    act!(box.action, item)
+    return nothing
+end
+function trust_box!(box::Box, name::String)::Item
+    item = make_item(name)
+    act_box!(box, item)
+    return item
+end
+function trust!(action::Action, name::String)::Item
+    item = make_item(name)
+    act_only!(action, item)
+    return item
+end
+function catch_error(items::Vector{Int})::Any
+    try
+        pop!(items)
+    catch exception
+        return exception
+    end
+    return nothing
+end
+"""
+
+# What the compiler says about the result of a method: the fact, the kind of the step that is its cause, and the method that a call calls. A yes has
+# no cause, so its kind is 0.
+struct FreshCase
+    name::String
+    value::Int
+    kind::Int
+    called::String
+end
+
+function describe_fresh(value::Int, kind::Int, called::String)::String
+    return combine_texts(["value ", make_number_text(value), " kind ", make_number_text(kind), " calls ", called])
+end
+
+function read_fresh_fact(program::Program, name::String)::String
+    slot = find_only_slot(program, name)
+    if slot == ""
+        return "not one method"
+    end
+    summary = read_slot_summary(program, slot)
+    value = read_fact_value(get_answer_of(program, ASK_FRESH_RESULT, slot))
+    if value != summary.values[FACT_FRESH_RESULT]
+        return "the summary and the question differ"
+    end
+    if value == FACT_YES
+        return describe_fresh(value, 0, "")
+    end
+    cause = find_cause_step(program, get_number!(program.names, slot), summary.causes[FACT_FRESH_RESULT])
+    called = ""
+    if cause.kind == STEP_CALL
+        called = get_method_name(get_text(program.names, cause.name))
+    end
+    return describe_fresh(value, cause.kind, called)
+end
+
+# The first method whose answer is not the expected one, or "".
+function find_wrong_fresh(program::Program, cases::Vector{FreshCase})::String
+    for case in cases
+        found = read_fresh_fact(program, case.name)
+        if found != describe_fresh(case.value, case.kind, case.called)
+            return combine_texts([case.name, ": ", found])
+        end
+    end
+    return ""
+end
+
+function test_kept_fresh_results_program_has_no_error()
+    return find_wrong_check_errors(FRESH_RESULTS, SlotError[]) == ""
+end
+
+function make_fresh_names()::Vector{String}
+    return ["make_array", "copy_items", "make_item", "call_make", "make_text", "count_items", "make_or_nothing", "make_and_drop", "take_part", "take_last",
+            "make_box", "make_tuple", "make_empty", "make_deep", "call_tuple", "pass_tuple", "make_both", "make_again", "choose_new", "make_reader",
+            "make_exact_reader", "make_lists", "share_nobody!"]
+end
+
+function test_kept_result_is_fresh_when_each_object_is_new_and_nothing_else_holds_one()
+    program = make_program_of_text(FRESH_RESULTS)
+    cases = FreshCase[]
+    for name in make_fresh_names()
+        push!(cases, FreshCase(name, FACT_YES, 0, ""))
+    end
+    return find_wrong_fresh(program, cases) == ""
+end
+
+# A change of the array in the tuple is one of the argument.
+function test_kept_change_of_the_array_in_a_tuple_changes_the_argument()
+    program = make_program_of_text(FRESH_RESULTS)
+    return read_fact_value(get_answer_of(program, ASK_READS_ONLY, "change_pair!(Vector{Int})")) == FACT_NO
+end
+
+function make_shared_result_cases()::Vector{FreshCase}
+    return [FreshCase("give_argument", FACT_NO, STEP_RETURN, ""),
+            FreshCase("give_part", FACT_NO, STEP_RETURN, ""),
+            FreshCase("give_text", FACT_NO, STEP_RETURN, ""),
+            FreshCase("give_constant", FACT_NO, STEP_RETURN, ""),
+            FreshCase("choose_text", FACT_NO, STEP_RETURN, ""),
+            FreshCase("call_text", FACT_NO, STEP_CALL, "give_text"),
+            FreshCase("add_item!", FACT_NO, STEP_STORE, ""),
+            FreshCase("add_through!", FACT_NO, STEP_CALL, "put_item!"),
+            FreshCase("give_through", FACT_NO, STEP_RETURN, ""),
+            FreshCase("read_bytes", FACT_NO, STEP_KEEP, ""),
+            FreshCase("share_box!", FACT_NO, STEP_STORE, ""),
+            FreshCase("choose_part!", FACT_NO, STEP_RETURN, ""),
+            FreshCase("give_reader", FACT_NO, STEP_RETURN, ""),
+            FreshCase("share_part!", FACT_NO, STEP_STORE, ""),
+            FreshCase("share_pass!", FACT_NO, STEP_STORE, ""),
+            FreshCase("remember!", FACT_NO, STEP_HOLD, ""),
+            FreshCase("pair_argument", FACT_NO, STEP_RETURN, ""),
+            FreshCase("pair_text", FACT_NO, STEP_RETURN, ""),
+            FreshCase("give_two", FACT_NO, STEP_HOLD, ""),
+            FreshCase("push_pair!", FACT_NO, STEP_STORE, ""),
+            FreshCase("share_variable!", FACT_NO, STEP_CALL, "Closure {1, share_variable!"),
+            # The steps do not follow a thrown value, so a caught exception can be each object of the method.
+            FreshCase("catch_error", FACT_NO, STEP_RETURN, "")]
+end
+
+function test_kept_result_is_not_fresh_when_something_else_holds_it()
+    program = make_program_of_text(FRESH_RESULTS)
+    return find_wrong_fresh(program, make_shared_result_cases()) == ""
+end
+
+function make_unknown_result_cases()::Vector{FreshCase}
+    return [FreshCase("make_chain", FACT_UNKNOWN, STEP_RETURN, ""),
+            FreshCase("make_circle", FACT_UNKNOWN, STEP_RETURN, ""),
+            FreshCase("give_twice", FACT_UNKNOWN, STEP_HOLD, ""),
+            FreshCase("take_first", FACT_UNKNOWN, STEP_RETURN, ""),
+            FreshCase("call_twice", FACT_UNKNOWN, STEP_CALL, "give_twice"),
+            # A wrong declaration must not break the memory, so the fact does not trust it.
+            FreshCase("trust!", FACT_UNKNOWN, STEP_CALL, "select act_only!"),
+            FreshCase("trust_box!", FACT_UNKNOWN, STEP_CALL, "act_box!")]
+end
+
+function test_kept_fresh_result_is_unknown_when_the_compiler_can_not_say()
+    program = make_program_of_text(FRESH_RESULTS)
+    return find_wrong_fresh(program, make_unknown_result_cases()) == ""
+end
+
+# A summary has 63 objects at most. All values after them share the last one, so the compiler can not tell them apart, and its answer must stay careful.
+
+# The program of three methods that each make 70 arrays.
+function make_many_values_text()::String
+    parts = String[]
+    for index in 1:70
+        push!(parts, combine_texts(["items", make_number_text(index), " = [count]\n"]))
+    end
+    lines = combine_texts(parts)
+    return combine_texts(["function make_first(count::Int)::Vector{Int}\n", lines, "return items1\nend\n",
+                          "function make_last(count::Int)::Vector{Int}\n", lines, "return items70\nend\n",
+                          "function share_other!(lists::Vector{Vector{Int}}, count::Int)::Vector{Int}\n", lines, "push!(lists, items69)\nreturn items70\nend\n"])
+end
+
+function test_kept_method_with_more_values_than_a_summary_has_objects_gets_a_careful_answer()
+    program = make_program_of_text(make_many_values_text())
+    first = read_fact_value(get_answer_of(program, ASK_FRESH_RESULT, "make_first(Int)"))
+    last = read_fact_value(get_answer_of(program, ASK_FRESH_RESULT, "make_last(Int)"))
+    other = read_fact_value(get_answer_of(program, ASK_FRESH_RESULT, "share_other!(Vector{Vector{Int}}, Int)"))
+    return first == FACT_YES && last == FACT_YES && other == FACT_NO
+end
+
+# A closure takes memory for a box, and what it puts into a box stays with the method that made the box
+
+const CLOSURE_BOXES_TEXT = """
+    mutable struct Holder
+        values::Vector{Int}
+        action::Function
+    end
+    struct Plain
+    end
+    function call_known(values::Vector{Int}, others::Vector{Int})
+        read = (index::Int) -> values[index]
+        return read(1)
+    end
+    function count_shared(values::Vector{Int}, others::Vector{Int})
+        count = 0
+        step = () -> begin
+            count = count + 1
+        end
+        step()
+        return count
+    end
+    function call_named(values::Vector{Int}, others::Vector{Int})
+        action = count_plain
+        return action(values, others)
+    end
+    function count_plain(values::Vector{Int}, others::Vector{Int})
+        return count_any(Plain())
+    end
+    function count_any(value)
+        return 1
+    end
+    function call_open(action::Function, others::Vector{Int})
+        action()
+        return 1
+    end
+    function call_open_with(action::Function, others::Vector{Int})
+        action(1)
+        return 1
+    end
+    function call_wide(values::Vector{Int}, others::Vector{Int})
+        is_number = (value::Union{Int, Nothing}) -> value isa Int
+        return is_number(3)
+    end
+    function make_reader(values::Vector{Int}, others::Vector{Int})
+        return () -> values
+    end
+    function put_reader!(holder::Holder, others::Vector{Int})
+        holder.action = () -> others
+        return 1
+    end
+    function put_plain!(holder::Holder, others::Vector{Int})
+        holder.action = () -> 1
+        return 1
+    end
+    function put_in_box(values::Vector{Int}, others::Vector{Int})
+        list = values
+        put = (items::Vector{Int}) -> begin
+            list = items
+        end
+        put(others)
+        return length(list)
+    end
+    function get_from_box(values::Vector{Int}, others::Vector{Int})
+        list = Int[]
+        put = (items::Vector{Int}) -> begin
+            list = items
+        end
+        put(others)
+        return list
+    end
+    function put_through_box!(holder::Holder, others::Vector{Int})
+        list = Int[]
+        put = (items::Vector{Int}) -> begin
+            list = items
+        end
+        put(others)
+        holder.values = list
+        return 1
+    end
+    function put_by_closure!(holder::Holder, others::Vector{Int})
+        function put()
+            holder.values = others
+        end
+        put()
+        return 1
+    end
+    """
+
+function test_kept_closure_boxes_program_has_no_error()
+    return find_wrong_check_errors(CLOSURE_BOXES_TEXT, SlotError[]) == ""
+end
+
+# Whether a method takes memory: "yes" for one that makes nothing, or else the fact, and the kind and the name of the step that is its cause.
+function read_make_fact(program::Program, name::String)::String
+    slot = find_only_slot(program, name)
+    if slot == ""
+        return "not one method"
+    end
+    summary = read_slot_summary(program, slot)
+    value = summary.values[FACT_MAKES_NOTHING]
+    if value == FACT_YES
+        return "yes"
+    end
+    cause = find_cause_step(program, get_number!(program.names, slot), summary.causes[FACT_MAKES_NOTHING])
+    return describe_make_cause(value, cause.kind, get_text(program.names, cause.name))
+end
+
+function describe_make_cause(value::Int, kind::Int, name::String)::String
+    return combine_texts(["value ", make_number_text(value), " kind ", make_number_text(kind), " ", name])
+end
+
+struct MakeFactCase
+    name::String
+    expected::String
+end
+
+function make_box_make_cases()::Vector{MakeFactCase}
+    put_reader = describe_make_cause(FACT_NO, STEP_MAKE_BOX, "Closure {1, put_reader!(Holder, Vector{Int})}")
+    cases = [MakeFactCase("count_shared", describe_make_cause(FACT_NO, STEP_MAKE, "Shared {Int}")),
+             MakeFactCase("call_open", describe_make_cause(FACT_UNKNOWN, STEP_CALL, OPEN_CALL_SLOT)),
+             MakeFactCase("call_open_with", describe_make_cause(FACT_NO, STEP_MAKE_BOX, "Int")),
+             MakeFactCase("call_wide", describe_make_cause(FACT_NO, STEP_MAKE_BOX, "Int")),
+             MakeFactCase("put_reader!", put_reader)]
+    # A closure is a part of its place, and a value without data is a constant.
+    for name in ["call_known", "call_named", "count_plain", "make_reader", "put_plain!", "put_by_closure!"]
+        push!(cases, MakeFactCase(name, "yes"))
+    end
+    return cases
+end
+
+# The first method whose answer is not the expected one, or "".
+function find_wrong_make_fact(program::Program, cases::Vector{MakeFactCase})::String
+    for case in cases
+        found = read_make_fact(program, case.name)
+        if found != case.expected
+            return combine_texts([case.name, ": ", found])
+        end
+    end
+    return ""
+end
+
+function test_kept_closure_takes_memory_for_a_box()
+    program = make_program_of_text(CLOSURE_BOXES_TEXT)
+    return find_wrong_make_fact(program, make_box_make_cases()) == ""
+end
+
+function test_kept_box_of_a_shared_variable_has_its_text()
+    program = make_program_of_text(CLOSURE_BOXES_TEXT)
+    text = describe_make(program.names, STEP_MAKE, get_number!(program.names, "Shared {Int}"))
+    return text == "makes the box of a variable of the type `Int`, which a closure shares"
+end
+
+# What a closure keeps: the fact, what the result can be or hold, and the arguments that keep an object of the second argument.
+struct BoxKeepCase
+    name::String
+    value::Int
+    given::Int
+    held::Int
+    keepers::Vector{Int}
+end
+
+function describe_box_keep(value::Int, given::Int, held::Int, keepers::Vector{Int})::String
+    return combine_texts(["value ", make_number_text(value), " given ", make_number_text(given), " held ", make_number_text(held),
+                          " keepers [", describe_numbers(keepers), "]"])
+end
+
+function read_box_keep(program::Program, name::String)::String
+    slot = find_only_slot(program, name)
+    if slot == ""
+        return "not one method"
+    end
+    summary = read_slot_summary(program, slot)
+    keepers = Int[]
+    for index in 1:length(summary.keepers)
+        if summary.kept_objects[index] & SECOND_OBJECT != 0
+            push!(keepers, summary.keepers[index])
+        end
+    end
+    return describe_box_keep(summary.values[FACT_KEEPS_NOTHING], summary.given, summary.held, keepers)
+end
+
+function make_box_keep_cases()::Vector{BoxKeepCase}
+    none = Int[]
+    cases = [BoxKeepCase("call_open", FACT_UNKNOWN, 0, 0, none),
+             BoxKeepCase("make_reader", FACT_NO, 0, 1, none),
+             BoxKeepCase("put_reader!", FACT_NO, 0, 0, [1]),
+             BoxKeepCase("put_through_box!", FACT_NO, 0, 0, [1]),
+             BoxKeepCase("get_from_box", FACT_NO, 2, 2, none),
+             # The objects that a closure holds are one object of its summary, so the parts of the holder count too.
+             BoxKeepCase("put_by_closure!", FACT_NO, 0, 0, [1, 32])]
+    for name in ["call_known", "count_shared", "call_wide", "put_plain!", "put_in_box"]
+        push!(cases, BoxKeepCase(name, FACT_YES, 0, 0, none))
+    end
+    return cases
+end
+
+# The first method whose answer is not the expected one, or "".
+function find_wrong_box_keep(program::Program, cases::Vector{BoxKeepCase})::String
+    for case in cases
+        found = read_box_keep(program, case.name)
+        if found != describe_box_keep(case.value, case.given, case.held, case.keepers)
+            return combine_texts([case.name, ": ", found])
+        end
+    end
+    return ""
+end
+
+function test_kept_box_stays_with_the_method_that_made_it()
+    program = make_program_of_text(CLOSURE_BOXES_TEXT)
+    return find_wrong_box_keep(program, make_box_keep_cases()) == ""
+end

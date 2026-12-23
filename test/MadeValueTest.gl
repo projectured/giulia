@@ -1,0 +1,489 @@
+# The tests of the fact that a method makes no value.
+
+# The program of the first tests: methods that make no value, and methods that make one.
+const MADE_VALUE_PROGRAM = """
+const LIBC = "libc.so.6"
+abstract type Shape end
+struct Box <: Shape
+    size::Int
+end
+mutable struct Ring <: Shape
+    size::Int
+end
+struct Pair
+    first::Int
+    second::Any
+end
+mutable struct Holder
+    value::Any
+end
+function sum_items(items::Vector{Int}, count::Int)
+    sum = 0
+    for item in items
+        sum = sum + item * count
+    end
+    items[1] = sum
+    return Box(sum)
+end
+function call_sum(items::Vector{Int}, count::Int)
+    return sum_items(items, count).size + pop!(items)
+end
+function get_text(items::Vector{Int}, count::Int)
+    return "a text of the program"
+end
+function check_count(items::Vector{Int}, count::Int)
+    if count < 0
+        throw(ArgumentError("below 0"))
+    end
+    return ncodeunits("abc") + div(count, items[1])
+end
+struct Refused <: Exception
+    items::Vector{Int}
+end
+function refuse_new(items::Vector{Int}, count::Int)
+    if count < 0
+        left = copy(items)
+        if length(left) > 1
+            add_item!(left, count)
+        end
+        throw(Refused(left))
+    end
+    return count
+end
+function refuse_each(items::Vector{Int}, count::Int)
+    throw(Refused([count]))
+end
+function refuse_in_finally(items::Vector{Int}, count::Int)
+    try
+        if count < 0
+            throw(Refused([count]))
+        end
+    finally
+        items[1] = count
+    end
+    return count
+end
+# These blocks have a way out that is no exception.
+function refuse_or_return(items::Vector{Int}, count::Int)
+    if count < 0
+        left = copy(items)
+        if length(left) > 1
+            return 0
+        end
+        throw(Refused(left))
+    end
+    return count
+end
+function refuse_or_stop(items::Vector{Int}, count::Int)
+    for item in items
+        if item == count
+            add_item!(items, count)
+            if length(items) > 1
+                break
+            end
+            throw(Refused(items))
+        end
+    end
+    return count
+end
+function refuse_later(items::Vector{Int}, count::Int)
+    left = [count]
+    if count < 0
+        throw(Refused(left))
+    end
+    return count
+end
+function make_array(items::Vector{Int}, count::Int)
+    return [count]
+end
+function make_empty(items::Vector{Int}, count::Int)
+    return Int[]
+end
+function make_ring(items::Vector{Int}, count::Int)
+    return Ring(count)
+end
+function make_copy(items::Vector{Int}, count::Int)
+    return copy(items)
+end
+function make_text(items::Vector{UInt8}, count::Int)
+    return String(copy(items))
+end
+function make_symbol(items::Vector{Int}, count::Int)
+    return Symbol("abc")
+end
+function add_item!(items::Vector{Int}, count::Int)
+    push!(items, count)
+    return nothing
+end
+function call_add!(items::Vector{Int}, count::Int)
+    add_item!(items, count)
+    return nothing
+end
+function catch_fault(items::Vector{Int}, count::Int)
+    try
+        return div(1, count)
+    catch
+        return 0
+    end
+end
+function get_number(items::Vector{Int}, count::Int)
+    return objectid(items)
+end
+function take_shape(shape::Shape)
+    return 1
+end
+function give_box(items::Vector{Int}, count::Int)
+    return take_shape(Box(count))
+end
+function give_ring(ring::Ring, count::Int)
+    return take_shape(ring)
+end
+function return_box(items::Vector{Int}, count::Int)::Any
+    return count
+end
+function return_array(items::Vector{Int}, count::Int)::Any
+    return items
+end
+function store_box!(holder::Holder, count::Int)
+    holder.value = count
+    return nothing
+end
+function store_nothing!(holder::Holder, count::Int)
+    holder.value = nothing
+    return nothing
+end
+function make_pair(items::Vector{Int}, count::Int)
+    return Pair(count, count)
+end
+function pair_array(items::Vector{Int}, count::Int)
+    return Pair(count, items).first
+end
+function set_element!(items::Vector{Any}, count::Int)
+    items[1] = count
+    return nothing
+end
+function change_type(items::Vector{Int}, count::Int)
+    value = 1
+    if count > 0
+        value = nothing
+    end
+    return value === nothing
+end
+function change_argument(items::Vector{Int}, count::Int)
+    if count > 0
+        count = nothing
+    end
+    return count === nothing
+end
+function check_copy(items::Vector{Int}, count::Int)
+    requires(length(copy(items)) > 0)
+    return count
+end
+function is_small(items::Vector{Int})
+    return length(copy(items)) < 3
+end
+function check_small(items::Vector{Int}, count::Int)
+    requires(is_small(items))
+    return count
+end
+function width(shape::Box)
+    return shape.size
+end
+function width(shape::Ring)
+    return 1
+end
+function select_width(shape::Shape, count::Int)
+    return width(shape)
+end
+function select_declared(shape::Shape, count::Int)
+    declares(makes_nothing)
+    return width(shape)
+end
+# A caller of a method that declares makes no value by this declaration, and so does a caller of the caller, also in a cycle of calls.
+function call_declared(ring::Ring, count::Int)
+    return select_declared(ring, count)
+end
+function call_twice(ring::Ring, count::Int)
+    return call_declared(ring, count) + select_declared(ring, count)
+end
+function call_down(ring::Ring, count::Int)::Int
+    if count == 0
+        return call_declared(ring, count)
+    end
+    return call_down(ring, count - 1)
+end
+function call_and_make(ring::Ring, count::Int)
+    return call_declared(ring, count) + length([count])
+end
+function call_and_select(ring::Ring, count::Int, shape::Shape)
+    return call_declared(ring, count) + width(shape)
+end
+# What only an exception needs is no part of the fact, so no promise is in it.
+function refuse_declared(ring::Ring, count::Int)
+    if count > 0
+        return count
+    end
+    throw(call_declared(ring, count))
+end
+function check_declared(ring::Ring, count::Int)
+    requires(call_declared(ring, count) == 1)
+    return count
+end
+function get_parent(items::Vector{Int}, count::Int)
+    return ccall((:getppid, LIBC), Int32, ())
+end
+function sum_down(items::Vector{Int}, count::Int)::Int
+    if count == 0
+        return 0
+    end
+    return items[count] + sum_down(items, count - 1)
+end
+function add_down!(items::Vector{Int}, count::Int)::Int
+    if count == 0
+        return 0
+    end
+    push!(items, count)
+    return add_down!(items, count - 1)
+end
+"""
+
+# The value of the fact of the method with a name, and the kind and the name of the step that is its cause, or on which a yes rests as a promise.
+# A yes without a promise is the number of the yes alone.
+function describe_made_value(program::Program, name::String)::String
+    slot = find_slot_of_method(program, name)
+    summary = read_slot_summary(program, slot)
+    value = read_fact_value(get_answer_of(program, ASK_MAKES_NOTHING, slot))
+    if value != summary.values[FACT_MAKES_NOTHING]
+        return "the summary and the question differ"
+    end
+    promise = summary.promises[FACT_MAKES_NOTHING]
+    if value == FACT_YES && promise == 0
+        return make_number_text(value)
+    end
+    step = summary.causes[FACT_MAKES_NOTHING]
+    if value == FACT_YES
+        step = promise
+    end
+    cause = find_cause_step(program, get_number!(program.names, slot), step)
+    return make_made_text(value, cause.kind, get_text(program.names, cause.name))
+end
+
+function make_made_text(value::Int, kind::Int, name::String)::String
+    return combine_texts([make_number_text(value), " ", make_number_text(kind), " ", name])
+end
+
+# A method, and what `describe_made_value` gives.
+struct MadeCase
+    name::String
+    found::String
+end
+
+function make_no_case(name::String, kind::Int, cause::String)::MadeCase
+    return MadeCase(name, make_made_text(FACT_NO, kind, cause))
+end
+
+# The first method whose fact is not the expected one, or "".
+function find_wrong_made_value(cases::Vector{MadeCase})::String
+    program = make_program_of_text(MADE_VALUE_PROGRAM)
+    for entry in cases
+        found = describe_made_value(program, entry.name)
+        if found != entry.found
+            return combine_texts([entry.name, " gives ", found])
+        end
+    end
+    return ""
+end
+
+# A struct that can not change is a part of its place. A written text is a part of the program. An exception ends the call.
+function test_made_value_method_without_a_step_that_takes_memory_makes_none()
+    cases = MadeCase[]
+    for name in ["sum_items", "call_sum", "get_text", "check_count", "refuse_new", "refuse_each", "refuse_declared", "refuse_in_finally", "sum_down",
+                 "give_ring", "return_array", "store_nothing!", "pair_array", "get_parent"]
+        push!(cases, MadeCase(name, make_number_text(FACT_YES)))
+    end
+    return find_wrong_made_value(cases) == ""
+end
+
+function test_made_value_step_that_makes_a_value_is_the_cause()
+    return find_wrong_made_value([
+        make_no_case("make_array", STEP_MAKE, "Vector{Int}"), make_no_case("make_empty", STEP_MAKE, "Vector{Int}"),
+        make_no_case("make_ring", STEP_MAKE, "Ring"), make_no_case("make_copy", STEP_MAKE, "Vector{Int}"),
+        make_no_case("make_text", STEP_MAKE, "String"), make_no_case("make_symbol", STEP_MAKE, "Symbol"),
+        make_no_case("add_item!", STEP_MAKE, "Vector{Int}"), make_no_case("call_add!", STEP_CALL, "add_item!(Vector{Int}, Int)"),
+        make_no_case("catch_fault", STEP_MAKE, "Exception"), make_no_case("get_number", STEP_MAKE, "objectid")]) == ""
+end
+
+function test_made_value_step_on_a_way_out_without_an_exception_is_the_cause()
+    return find_wrong_made_value([
+        make_no_case("add_down!", STEP_MAKE, "Vector{Int}"), make_no_case("refuse_or_return", STEP_MAKE, "Vector{Int}"),
+        make_no_case("refuse_or_stop", STEP_CALL, "add_item!(Vector{Int}, Int)"), make_no_case("refuse_later", STEP_MAKE, "Vector{Int}"),
+        make_no_case("check_copy", STEP_MAKE, "Vector{Int}"), make_no_case("check_small", STEP_SIDE_CALL, "is_small(Vector{Int})")]) == ""
+end
+
+# A value of an exact type gets a box in a place of an open type, but not an address, and not `nothing`.
+function test_made_value_value_of_an_exact_type_gets_a_box_in_a_place_of_an_open_type()
+    return find_wrong_made_value([
+        make_no_case("give_box", STEP_MAKE_BOX, "Box"), make_no_case("return_box", STEP_MAKE_BOX, "Int"),
+        make_no_case("store_box!", STEP_MAKE_BOX, "Int"), make_no_case("make_pair", STEP_MAKE_BOX, "Int"),
+        make_no_case("set_element!", STEP_MAKE_BOX, "Int"), make_no_case("change_type", STEP_MAKE_BOX, "Int"),
+        make_no_case("change_argument", STEP_MAKE_BOX, "Int")]) == ""
+end
+
+function test_made_value_call_that_selects_its_method_is_unknown()
+    return find_wrong_made_value([MadeCase("select_width", make_made_text(FACT_UNKNOWN, STEP_CALL, "select width(Shape)"))]) == ""
+end
+
+# A declaration counts where the compiler can not say, and the yes of a caller rests on it.
+function test_made_value_yes_of_a_caller_rests_on_a_declaration()
+    return find_wrong_made_value([
+        MadeCase("select_declared", make_made_text(FACT_DECLARED_YES, STEP_CALL, "select width(Shape)")),
+        MadeCase("call_declared", make_made_text(FACT_YES, STEP_CALL, "select_declared(Shape, Int)")),
+        MadeCase("call_twice", make_made_text(FACT_YES, STEP_CALL, "call_declared(Ring, Int)")),
+        MadeCase("call_down", make_made_text(FACT_YES, STEP_CALL, "call_declared(Ring, Int)")),
+        MadeCase("check_declared", make_made_text(FACT_YES, STEP_SIDE_CALL, "call_declared(Ring, Int)"))]) == ""
+end
+
+# A no and an unknown are stronger than a yes by a declaration.
+function test_made_value_no_and_unknown_are_stronger_than_a_declared_yes()
+    return find_wrong_made_value([
+        make_no_case("call_and_make", STEP_MAKE, "Vector{Int}"),
+        MadeCase("call_and_select", make_made_text(FACT_UNKNOWN, STEP_CALL, "select width(Shape)"))]) == ""
+end
+
+# The forms with a text, a new array, an open field and a tuple with names say which memory they take
+
+const MADE_FORMS_PROGRAM = """
+abstract type Item end
+struct Small <: Item
+    size::Int
+    name::String
+    next::Union{Item, Nothing}
+    tags::Vector{Int}
+    value::Int
+end
+mutable struct Large <: Item
+    size::Int
+    name::String
+    next::Union{Item, Nothing}
+    tags::Vector{Int}
+    value::Any
+end
+function join_two(name::String, count::Int)
+    return "\$name: \$count"
+end
+function call_string(name::String, count::Int)
+    return string(count)
+end
+function join_one(name::String, count::Int)
+    return "\$name"
+end
+function join_none(name::String, count::Int)
+    return string()
+end
+function make_undefined(name::String, count::Int)
+    return Vector{String}(undef, count)
+end
+function make_typed(name::String, count::Int)
+    return Float64[count, 2]
+end
+function name_parts(name::String, count::Int)
+    return (name = name, count = count)
+end
+function get_last(name::String, items::Vector{Int})
+    return items[end]
+end
+function read_size(item::Item, other::Item)
+    return item.size
+end
+function read_name(item::Item, other::Item)
+    return item.name
+end
+function read_next(item::Item, other::Item)
+    return item.next
+end
+function read_value(item::Item, other::Item)
+    return item.value
+end
+function write_tags!(item::Item, tags::Vector{Int})
+    item.tags = tags
+    return nothing
+end
+function write_size!(item::Item, size::Int)
+    item.size = size
+    return nothing
+end
+function read_known(options::@NamedTuple{name::String, count::Int}, name::Symbol)
+    return getfield(options, :name)
+end
+function read_part(options::NamedTuple, name::Symbol)
+    return options.name
+end
+function find_part(options::NamedTuple, name::Symbol)
+    return getfield(options, name)
+end
+"""
+
+# The value of the fact "makes nothing" of the method with a name, with the kind and the name of the step that is the cause when it is not a yes,
+# and the value of the fact "fresh result".
+function describe_memory_of_form(program::Program, name::String)::String
+    slot = find_slot_of_method(program, name)
+    summary = read_slot_summary(program, slot)
+    makes = summary.values[FACT_MAKES_NOTHING]
+    fresh = summary.values[FACT_FRESH_RESULT]
+    if makes == FACT_YES
+        return make_form_text(makes, fresh)
+    end
+    cause = find_cause_step(program, get_number!(program.names, slot), summary.causes[FACT_MAKES_NOTHING])
+    return make_form_cause_text(makes, cause.kind, get_text(program.names, cause.name), fresh)
+end
+
+function make_form_text(makes::Int, fresh::Int)::String
+    return describe_numbers([makes, fresh])
+end
+
+function make_form_cause_text(makes::Int, kind::Int, name::String, fresh::Int)::String
+    return combine_texts([make_made_text(makes, kind, name), " ", make_number_text(fresh)])
+end
+
+# The first method whose memory is not the expected one, or "".
+function find_wrong_memory_of_form(cases::Vector{MadeCase})::String
+    program = make_program_of_text(MADE_FORMS_PROGRAM)
+    for entry in cases
+        found = describe_memory_of_form(program, entry.name)
+        if found != entry.found
+            return combine_texts([entry.name, " gives ", found])
+        end
+    end
+    return ""
+end
+
+function test_made_value_forms_with_a_text_and_a_new_array_have_no_error()
+    return is_each_slot_valid(MADE_FORMS_PROGRAM)
+end
+
+# The text of one text is this text, and the text of no value is a part of the program.
+function test_made_value_new_text_and_new_array_take_memory()
+    return find_wrong_memory_of_form([
+        MadeCase("join_two", make_form_cause_text(FACT_NO, STEP_MAKE, "String", FACT_YES)),
+        MadeCase("call_string", make_form_cause_text(FACT_NO, STEP_MAKE, "String", FACT_YES)),
+        MadeCase("make_undefined", make_form_cause_text(FACT_NO, STEP_MAKE, "Vector{String}", FACT_YES)),
+        MadeCase("make_typed", make_form_cause_text(FACT_NO, STEP_MAKE, "Vector{Float64}", FACT_YES)),
+        MadeCase("join_one", make_form_text(FACT_YES, FACT_NO)), MadeCase("join_none", make_form_text(FACT_YES, FACT_NO)),
+        MadeCase("name_parts", make_form_text(FACT_YES, FACT_NO)), MadeCase("get_last", make_form_text(FACT_YES, FACT_YES))]) == ""
+end
+
+# The run gives a field in a box only when the place of the result needs one. A `Small` in the place of an open type lies in a box already.
+function test_made_value_open_field_takes_memory_when_its_place_needs_a_box()
+    return find_wrong_memory_of_form([
+        MadeCase("read_size", make_form_text(FACT_YES, FACT_YES)), MadeCase("read_name", make_form_text(FACT_YES, FACT_NO)),
+        MadeCase("read_value", make_form_cause_text(FACT_NO, STEP_MAKE_BOX, "Int", FACT_NO)),
+        MadeCase("read_next", make_form_text(FACT_YES, FACT_NO)), MadeCase("write_tags!", make_form_text(FACT_YES, FACT_YES)),
+        MadeCase("write_size!", make_form_cause_text(FACT_NO, STEP_MAKE_BOX, "Int", FACT_YES))]) == ""
+end
+
+function test_made_value_part_of_a_tuple_with_names_at_a_place_of_the_run_takes_memory()
+    return find_wrong_memory_of_form([
+        MadeCase("read_known", make_form_text(FACT_YES, FACT_NO)),
+        MadeCase("read_part", make_form_cause_text(FACT_NO, STEP_MAKE, "getfield", FACT_NO)),
+        MadeCase("find_part", make_form_cause_text(FACT_NO, STEP_MAKE, "getfield", FACT_NO))]) == ""
+end

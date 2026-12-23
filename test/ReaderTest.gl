@@ -190,9 +190,36 @@ end
 function test_reader_refuses_a_bad_signature()
     return are_refused([
         RefusedText("function f(x::Int...)\n return 1\nend", 1, "`name::Type`"),
-        RefusedText("function (x::Int)\n return 1\nend", 1, "write a function as"),
         RefusedText("function f(x::Int) where {T}::Int\n return 1\nend", 1, "write a function as"),
         RefusedText("function f", 1, "an `end` is missing")])
+end
+
+# A method of the call of a value belongs to one struct or to one abstract type of the program.
+
+function test_reader_takes_a_method_of_the_call_of_a_value()
+    texts = String[]
+    for signature in ["(x::Row)()", "(x::Row)(y::Int)", "(::Row)(y, z::Int = 1; k::Bool = false)", "(x::Box{Int})(y)::Bool", "((x::Row))(y)", "(x::Shape)(y, x2)"]
+        push!(texts, combine_texts(["function ", signature, "\n return true\nend"]))
+    end
+    return are_read(texts)
+end
+
+function test_reader_refuses_a_call_of_a_value_of_a_type_that_is_no_struct_of_the_program()
+    part = "needs a struct or an abstract type of the program"
+    return are_refused([
+        make_refused_signature("(x::Int)(y)", part), make_refused_signature("(x::Any)(y)", part), make_refused_signature("(f::Function)(y)", part),
+        make_refused_signature("(x::Vector{Row})(y)", part), make_refused_signature("(x::Union{Row,Shape})(y)", part),
+        make_refused_signature("(x::T)(y) where {T<:Row}", part)])
+end
+
+function test_reader_refuses_a_bad_form_of_the_call_of_a_value()
+    form = "write a method of the call of a value as"
+    return are_refused([
+        make_refused_signature("(x::Row)", form), make_refused_signature("(x::Int)", form), make_refused_signature("(Row)(y)", form),
+        make_refused_signature("(x::Row = Row(1))(y)", form), make_refused_signature("(x::Row, y)(z)", form), make_refused_signature("(x::Row,)(y)", form),
+        make_refused_signature("(; x::Row)(y)", form), make_refused_signature("(x::Row)(y)(z)", form),
+        make_refused_signature("Base.:(::)(x::Row)", "write a method of a function of the language as"),
+        make_refused_signature("(x::Row)(x::Int)", "two arguments")])
 end
 
 # A method of a function of the language
@@ -362,7 +389,7 @@ function test_reader_refuses_a_type_of_c_as_a_name()
 end
 
 function test_reader_refuses_a_function_of_the_language_as_a_function_name()
-    for name in ["push!", "length", "error", "div", "codeunit", "string"]
+    for name in ["push!", "length", "error", "div", "codeunit", "string", "print", "println"]
         text = combine_texts(["function ", name, "(x::Int)\n return 1\nend"])
         if !is_rejected(text, 1, combine_texts([name, " is a function of the language"]))
             return false
@@ -429,6 +456,18 @@ function test_reader_refuses_a_call_of_the_language_with_a_wrong_count_of_values
         make_refused_body("GC.gc(true, true)\nreturn 1", 2, "`GC.gc` needs 0 or 1 values")])
 end
 
+function test_reader_refuses_a_bad_read_and_write_of_the_memory_of_c()
+    one_or_two = "needs 1 or 2 values"
+    return are_refused([
+        make_refused_return("unsafe_load()", combine_texts(["`unsafe_load` ", one_or_two])),
+        make_refused_return("unsafe_load(a, 1, 2)", combine_texts(["`unsafe_load` ", one_or_two])),
+        make_refused_return("unsafe_string(a, 1, 2)", combine_texts(["`unsafe_string` ", one_or_two])),
+        make_refused_return("unsafe_store!(a, 1)", "this call gives no value"),
+        make_refused_return("unsafe_load(a; place = 1)", "`unsafe_load` takes no keyword"),
+        make_refused_body("unsafe_store!(a)\nreturn 1", 2, "`unsafe_store!` needs 2 or 3 values"),
+        make_refused_body("unsafe_store!(a, 1, 1, 1)\nreturn 1", 2, "`unsafe_store!` needs 2 or 3 values")])
+end
+
 # The last three cases are the byte 1, the character U+202E and the byte 255, each one in quotes.
 function test_reader_refuses_a_bad_character()
     form = "a character has the form"
@@ -445,6 +484,7 @@ function test_reader_refuses_a_bad_form_of_a_value()
     return are_refused([
         make_refused_return("2a", ""), make_refused_return("a .+ a", ""),
         make_refused_return("f{}(a)", ""), make_refused_return("true(1)", "write `*`"), make_refused_return("2true", "write `*`"),
+        make_refused_return("0true", "write `*`"),
         make_refused_return("1.5false", "write `*`"), make_refused_return("(5)(a)", "write `*`"),
         make_refused_return("[a b]", ""), make_refused_return("[x for x in a]", ""),
         make_refused_return("a[1:2]", ""), make_refused_return("a[begin]", "`1` for `begin`"),
@@ -490,6 +530,10 @@ function test_reader_refuses_a_bad_value_in_a_text()
         make_refused_body("return \"a\n\$(1 +)\"", 3, "a value is missing before `)`"),
         make_refused_body("return \"a\$(\"", 2, "this text has no end"),
         make_refused_body("return \"\$(c = c)\"", 2, "gives no value")])
+end
+
+function test_reader_refuses_a_keyword_of_println()
+    return is_rejected(wrap_in_function("println(a; b = 1)\nreturn a"), 2, "`println` takes no keyword")
 end
 
 function test_reader_refuses_a_bad_keyword_of_a_call()
@@ -578,6 +622,7 @@ end
 function test_reader_refuses_bad_default_values()
     return are_refused([
         RefusedText("function g(a::Int = 1, b::Int)\n return a\nend", 1, "write the arguments with a default value after the others"),
+        RefusedText("function g(a, b = 1, ::String)\n return a\nend", 1, "`::String`: write the arguments with a default value after the others"),
         RefusedText("function g(a::Int; a::Int = 1)\n return a\nend", 1, "two arguments with the name a"),
         make_refused_body("Inf = 1.0\nreturn 1", 2, "`Inf` is a value of the language")])
 end
@@ -874,12 +919,11 @@ end
 
 function test_reader_refuses_a_bad_place_of_a_value_that_is_taken_apart()
     part = "each part of a tuple goes to"
-    named = "a tuple with names is not in the language yet"
     dots = "`...` in a tuple is not in the language yet"
     cases = [
         ExpectedText("(x, y), z = f(a)", part), ExpectedText("x, 1 = f(a)", part), ExpectedText("() = f(a)", "only a variable, a field or an element"),
-        ExpectedText("x, rest... = f(a)", dots), ExpectedText("(; x, y) = f(a)", named), ExpectedText("x = (a, f(a)...)", dots),
-        ExpectedText("x = f(a)..., a", dots), ExpectedText("x = (y = 1, z = 2)", named), ExpectedText("x = (; y = 1)", named),
+        ExpectedText("x, rest... = f(a)", dots), ExpectedText("(; x, y) = f(a)", "only a variable, a field or an element"),
+        ExpectedText("x = (a, f(a)...)", dots), ExpectedText("x = f(a)..., a", dots),
         ExpectedText("Cint, x = f(a)", "`Cint` is a type of the language, so it can not be a variable"),
         ExpectedText("x, y += f(a)", "write the whole assignment"), ExpectedText("a, b", "nothing uses this value"),
         ExpectedText("x = - (a, a)", "no space stands between an operator and the values of its call")]
@@ -934,6 +978,75 @@ end
 
 function test_reader_takes_an_ntuple_of_0_to_100_values()
     return is_read("function f(x::NTuple{0,Int}, y::NTuple{100,Tuple{Int,f}})::Tuple{}\n return ()\nend")
+end
+
+# A tuple with names
+
+function test_reader_takes_a_tuple_with_names()
+    return are_read(wrap_each_in_function([
+        "return (x = a, y = a)", "return (x = a,)", "return (;)", "return (; a)", "return (; a, x = 1)", "return (; b.c, x = b.d[1])",
+        "return (length = a, requires = 1)", "x = (y = (z = a,), w = (1, (; a)))\nreturn x.y.z", "x, y = (z = 1, w = 2)\nreturn x",
+        "return f((; a); b = (c = a,))", "return @NamedTuple{x::Int,y}[]", "return f(@NamedTuple{a,b::Int}, NamedTuple)",
+        "return a isa @NamedTuple{x::Tuple{Int,Any}} || a isa NamedTuple", "return NamedTuple[]"]))
+end
+
+# Whether the reader gives one error for each value that a function returns, on the line of the `return`, with the message of the value.
+function are_refused_values(values::Vector{ExpectedText})::Bool
+    for value in values
+        if !is_rejected(wrap_in_function(combine_texts(["return ", value.text])), 2, value.expected)
+            return false
+        end
+    end
+    return true
+end
+
+function test_reader_refuses_a_bad_part_of_a_tuple_with_names()
+    name = "each part of a tuple with names has a name"
+    dots = "`...` and `=>` in a tuple with names"
+    return are_refused_values([
+        ExpectedText("(x = 1, a)", name), ExpectedText("(1, x = 1)", name), ExpectedText("(a.b = 1,)", name), ExpectedText("(; a[1])", name),
+        ExpectedText("(x = 1, z = 3; y = 2)", name), ExpectedText("(; a...)", dots), ExpectedText("(; :a => 1)", dots),
+        ExpectedText("(x = 1, x = 2)", "there are two parts with the name x"), ExpectedText("(; a, a = 2)", "there are two parts with the name a"),
+        ExpectedText("(_ = 1,)", "`_` can not be a name"), ExpectedText("(x = y = 1,)", "an assignment is a statement")])
+end
+
+function test_reader_refuses_a_bad_type_of_a_tuple_with_names()
+    form = "write the type of a tuple with names as"
+    outside = "this is not in the language"
+    write = "write a tuple with names as `(width = 3, height = 4)`"
+    return are_refused_values([
+        ExpectedText("@NamedTuple{x::Int, x::Int}[]", "there are two parts with the name x"), ExpectedText("@NamedTuple{1}[]", form),
+        ExpectedText("NamedTuple{(:x,),Tuple{Int}}[]", form), ExpectedText("@ NamedTuple{x::Int}[]", outside),
+        ExpectedText("@#= c =#NamedTuple{x::Int}[]", outside), ExpectedText("@NamedTuple {x::Int}[]", outside),
+        ExpectedText("NamedTuple(b)", write), ExpectedText("@NamedTuple{x::Int}((1,))", write)])
+end
+
+# A struct in the type of a part is a use, and the name of a part is none.
+function test_reader_takes_a_struct_in_the_type_of_a_part_for_a_use()
+    names = make_names()
+    reading = read_definitions("function f(x::@NamedTuple{Box::Vector{Item},y::Int})\n return (Box = 1, Other = x.y)\nend", names)
+    if length(reading.error_lines) != 0 || length(reading.definitions) != 1
+        return false
+    end
+    tree = reading.definitions[1].tree
+    uses = collect_uses(names, tree)
+    types = String[]
+    type_uses = Use[]
+    for use in uses
+        name = get_text(names, get_used_name(names, use))
+        if use.role == USE_TYPE
+            push!(types, name)
+            push!(type_uses, use)
+        end
+        if name == "Box" || name == "Other"
+            return false
+        end
+    end
+    if join_texts(types, ", ") != "Item"
+        return false
+    end
+    set_used_name!(names, type_uses[1], get_number!(names, "Thing"))
+    return get_text(names, tree.children[1].children[1].children[1].name) == "NamedTuple{:Box,:y,Tuple{Vector{Thing},Int}}"
 end
 
 # Each path returns, and each statement can run
@@ -1121,6 +1234,14 @@ function test_reader_refuses_a_declares_without_the_name_of_a_fact()
     return are_refused([
         make_refused_body("declares()\nreturn a", 2, "a `declares` starts with the name of a fact, as in `declares(terminates)`"),
         make_refused_body("declares(1)\nreturn a", 2, "a `declares` starts with the name of a fact")])
+end
+
+function test_reader_refuses_a_value_as_the_start_of_a_declares()
+    cases = RefusedText[]
+    for value in ["is_positive(a)", "a > 0", "a.b", "f() do\n return 1\n end"]
+        push!(cases, make_refused_body(combine_texts(["declares(", value, ")\nreturn a"]), 2, "a `declares` starts with the name of a fact"))
+    end
+    return are_refused(cases)
 end
 
 # A value without a name stands before each value with a name.

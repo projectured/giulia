@@ -12,6 +12,18 @@ function test_full_stack_run_exception()
     return run_exception("") == "good"
 end
 
+function test_full_stack_run_field()
+    return run_field("") == "good"
+end
+
+function test_full_stack_run_open_field()
+    return run_open_field("") == "good"
+end
+
+function test_full_stack_run_new_field()
+    return run_new_field("") == "good"
+end
+
 function test_full_stack_run_float()
     return run_float("") == "good"
 end

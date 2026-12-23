@@ -613,6 +613,21 @@ function test_printer_keeps_each_form_of_a_tuple()
     return print_text(make_tuple_program()) == make_tuple_program()
 end
 
+function test_printer_keeps_each_form_of_a_tuple_with_names()
+    return print_text(make_named_tuple_program()) == make_named_tuple_program()
+end
+
+# A part whose value is the variable with its name makes the form with a `;`, and a part without a type has the type `Any`.
+function test_printer_writes_the_parts_of_a_tuple_with_names_in_one_form()
+    return print_text("function f(a, b)\n(;a=1, b=2); (;a); (a=a,); (a=a, b=1); (;a=1,); (a=b, b=b); (;); return (a=1, ).x\nend") ==
+           "function f(a, b)\n    (a = 1, b = 2)\n    (; a)\n    (; a)\n    (; a, b = 1)\n    (a = 1,)\n    (; a = b, b)\n    (;)\n    return (a = 1,).x\nend\n"
+end
+
+function test_printer_writes_the_type_of_a_tuple_with_names_in_one_form()
+    return print_text("function f(x::@NamedTuple{a ::Int , b::Any, c, })\nreturn @NamedTuple{ }[]\nend") ==
+           "function f(x::@NamedTuple{a::Int,b,c})\n    return @NamedTuple{}[]\nend\n"
+end
+
 # Two values or more stand without parentheses beside a tuple of places, and with them in each other place and where the line is too short.
 function test_printer_writes_the_parentheses_of_values_only_where_they_are_needed()
     return print_text("function f(p)\n(a, b) = (1, 2); (a,) = p; c = 1, 2; return a, b\nend") ==
@@ -633,6 +648,12 @@ function test_printer_keeps_a_method_with_type_parameters()
     return print_text(generic) == generic
 end
 
+function test_printer_writes_a_method_of_the_call_of_a_value_in_one_form()
+    text = "function(limit::AtLeast)( value::Int,more::Int=2;k::Int )::Bool\n return value>=limit.bound;end; @noinline function (::Box{ Int })( )\n return 1;end"
+    return print_text(text) ==
+           "function (limit::AtLeast)(value::Int, more::Int = 2; k::Int)::Bool\n    return value >= limit.bound\nend\n\n@noinline function (::Box{Int})()\n    return 1\nend\n"
+end
+
 function test_printer_writes_the_type_parameters_in_one_form()
     return print_text("function Base.:(==)(x::Box{ T },y::Box{S}) where T where S<:Item\n return x.value==y.value;end") ==
            "function Base.:(==)(x::Box{T}, y::Box{S}) where {S<:Item, T}\n    return x.value == y.value\nend\n" &&
@@ -648,6 +669,40 @@ end
 
 function test_printer_breaks_a_longer_signature_with_type_parameters()
     return find_long_signature_fault(7, 12) == ""
+end
+
+function make_long_tuple_type()::String
+    return "Tuple{S2,Union{Nothing,S2},Vector{Tuple{Int,Ptr{Nothing}}},S3}"
+end
+
+# The first line of a value beside two names is too long, so the value starts a new line.
+function test_printer_starts_a_new_line_before_a_long_value_beside_two_names()
+    type = make_long_tuple_type()
+    return print_text(combine_texts(["function f()\n first_name, second_name = (length(", type, "[]), 1)\n return first_name\nend"])) ==
+           combine_texts(["function f()\n    first_name, second_name =\n            (length(", type, "[]), 1)\n    return first_name\nend\n"])
+end
+
+# What is wrong with a signature of the function `name` whose arguments have long default values, or "". The last value of the first one has
+# each length from 1 to 5.
+function find_long_default_fault(name::String)::String
+    for last in ["C", "C1", "C10", "C100", "C1000"]
+        text = combine_texts(["function ", name, "(a::Tuple{Int,Ptr{Ptr{Float64}},Int} = (C1000, Ptr{Ptr{Float64}}(C_NULL), length(values), ", last,
+                              "), b::Vector{Tuple{Vector{Int},", make_long_tuple_type(), "}} = [S1(), S2()])\n return a\nend"])
+        fault = find_printer_fault(text)
+        if fault != ""
+            return combine_texts([fault, ": ", text])
+        end
+    end
+    return ""
+end
+
+# Each argument that does not fit starts a new line, also when the one before it ends in the column of the first argument.
+function test_printer_breaks_each_long_argument_of_a_short_name()
+    return combine_texts([find_long_default_fault("f"), find_long_default_fault("f1")]) == ""
+end
+
+function test_printer_breaks_each_long_argument_of_a_longer_name()
+    return combine_texts([find_long_default_fault("f10"), find_long_default_fault("f100"), find_long_default_fault("f1000")]) == ""
 end
 
 # The first place for a new line can be far behind the `:` of a range. Each test takes a part of the sizes of the name in it.
@@ -677,6 +732,10 @@ end
 
 function test_printer_gives_the_same_definitions_for_the_tuple_program()
     return find_printer_fault(make_tuple_program()) == ""
+end
+
+function test_printer_gives_the_same_definitions_for_the_named_tuple_program()
+    return find_printer_fault(make_named_tuple_program()) == ""
 end
 
 function test_printer_gives_the_same_definitions_for_the_type_parameter_program()
