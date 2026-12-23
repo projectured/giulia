@@ -271,7 +271,7 @@ end
 function find_slot_thing(bound::BoundProgram, slot::Int)
     name = find_function_name(bound.program, slot)
     if name == 0
-        return find_known_thing!(bound, slot)
+        return find_known_thing!(bound, get_shown_slot(bound.program.names, slot))
     end
     owner = find_known_thing!(bound, name)
     if owner != 0
@@ -294,10 +294,10 @@ function find_code_thing(bound::BoundProgram, slot::Int)
     return find_slot_thing(bound, definition)
 end
 
-# Whether the text of a group has a thing. The line of a function without a comment says nothing that its methods do not say.
+# Whether the text of a group has a thing. The line of a function without a comment and without a set says nothing that its methods do not say.
 function has_shown_text(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
-    return thing.kind != NODE_FUNCTION_NAME || length(load_members!(bound, index)) == 0 || find_byte(thing.content, 35) != 0
+    return thing.kind != NODE_FUNCTION_NAME || length(load_members!(bound, index)) == 0 || has_function_text(thing)
 end
 
 # The comment in the content of a group, without its signs. The last line of the content has the number of the group.

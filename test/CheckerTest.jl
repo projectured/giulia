@@ -1214,6 +1214,98 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors(broken) == Dict("g(Int)" => [(3, "`g(Int)` keeps `reads_only`, and `GC.gc` changes the memory of the run")])
     end
 
+    @testset "each method of a function keeps the set of the function, and so does each default value" begin
+        head = "const LIBC = \"libc.so.6\"\nconst Algorithm = restrictions(no_outside_effect)\nkeeps(area, Algorithm)\n"
+        noisy, effect = "Int(ccall((:getppid, LIBC), Cint, ()))", "`ccall((:getppid, LIBC))` has an effect outside of the program"
+        method(type, kept, body) = "function area(size::$type)\n$kept$body\nend\n"
+        good = method("Bool", "", " return 1")
+        word = "`no_outside_effect` of `Algorithm`, which the function `area` keeps"
+        @test find_check_errors(head * method("Int", "", " return size * size") * good) == Dict()
+        @test find_check_errors(head * method("Int", "", " return $noisy") * good) == Dict("area(Int)" => [(2, "`area(Int)` keeps $word, and $effect")])
+        @test find_check_errors(replace(head, "area, Algorithm" => "area, Algorithm, ends") * method("Int", "", " while size > 0\n  size = size - 1\n end\n return 1")) ==
+              Dict("area(Int)" => [(2, "`area(Int)` keeps `ends`, which the function `area` keeps, and a `while` has no known last pass")])
+        # The method can keep more words. The error names its own `keeps` first.
+        @test find_check_errors(head * method("Int", " keeps(no_outside_effect, reads_only)\n", " return $noisy")) ==
+              Dict("area(Int)" => [(3, "`area(Int)` keeps `no_outside_effect`, and $effect")])
+        @test find_check_errors(head * method("Int", " keeps(reads_only)\n", " objectid([size])\n return 1")) ==
+              Dict("area(Int)" => [(3, "`area(Int)` keeps `reads_only`, and `objectid` changes the memory of the run")])
+        # A caller relies on the set, so only the method that breaks it has an error.
+        caller = "function use(size::Int)\n keeps(Algorithm)\n return area(size)\nend\n"
+        @test find_check_errors(head * method("Int", "", " return $noisy") * caller) == Dict("area(Int)" => [(2, "`area(Int)` keeps $word, and $effect")])
+        # An error in the line stands at the line, and each method waits for it.
+        @test find_check_errors("keeps(area, Missing)\n" * good) == Dict("keeps area" => [(1, "there is no restriction and no set Missing")], "area(Bool)" => "keeps area")
+        @test find_check_errors("const Algorithm = restrictions(Missing)\nkeeps(area, Algorithm)\n" * good) ==
+              Dict("Algorithm" => [(1, "there is no restriction and no set Missing")], "keeps area" => "Algorithm", "area(Bool)" => "keeps area")
+        # A call can leave out an argument with a default value, so the default value counts, with the first word that it breaks.
+        defaults(count, scale, rest = "") = "function area(size::Int, count::Int = $count; $(rest)scale::Int = $scale)\n return size * count * scale\nend\n"
+        broken(name) = Dict("area(Int, Int)" => [(1, "`area(Int, Int)` keeps $word, and in the default value of `$name`, $effect")])
+        @test find_check_errors(head * defaults("1", "2")) == Dict()
+        @test find_check_errors(head * defaults(noisy, "2")) == broken("count")
+        @test find_check_errors(head * defaults("1", noisy)) == find_check_errors(head * defaults(noisy, noisy)) == find_check_errors(head * defaults("1", noisy, "width::Int, ")) == broken("scale")
+        @test find_check_errors("const LIBC = \"libc.so.6\"\nfunction f(size::Int = $noisy)\n keeps(no_outside_effect)\n return size\nend") ==
+              Dict("f(Int)" => [(1, "`f(Int)` keeps `no_outside_effect`, and in the default value of `size`, $effect")])
+        # A default value can reach the function without the argument. This is a cycle of calls.
+        cycle = "function area(size::Int, is_small::Bool = size < 1 || other(size))::Bool\n return is_small\nend\nfunction other(size::Int)::Bool\n return area(size - 1)\nend\n"
+        @test find_check_errors("keeps(area, no_outside_effect, reads_only)\n" * cycle) == Dict()
+        @test find_check_errors("keeps(area, ends)\n" * cycle) ==
+              Dict("area(Int, Bool)" => [(1, "`area(Int, Bool)` keeps `ends`, which the function `area` keeps, and in the default value of `is_small`, " *
+                                             "the compiler can not say that this call ends: other(Int) is in the same cycle of calls")])
+    end
+
+    @testset "a call that selects its method keeps the set of the function" begin
+        shapes = "abstract type Shape end\nmutable struct Box <: Shape\n size::Int\nend\nmutable struct Group <: Shape\n items::Vector{Shape}\nend\n" *
+                 "function describe(shape::Box)\n return shape.size\nend\n"
+        method(words) = "function f(shape::Shape)\n keeps($words)\n return describe(shape)\nend\n"
+        keeps(word, name = "f(Shape)") = "`$name` keeps `$word`, and "
+        selects = "it selects its method when the program runs"
+        four = "no_outside_effect, reads_only, ends, same_result"
+        @test find_check_errors("keeps(describe, $four)\n" * shapes * method(four)) == Dict()
+        # The call can find no method that fits, and it is the step that selects.
+        @test find_check_errors("keeps(describe, $four, throws_nothing, exact_types)\n" * shapes * method("throws_nothing, exact_types")) ==
+              Dict("f(Shape)" => [(3, keeps("throws_nothing") * "this call can throw an exception: $selects"),
+                                  (3, keeps("exact_types") * "the call describe(Shape) selects its method when the program runs")])
+        # The result of the call can get a box, and no word says which objects something holds after the call.
+        @test find_check_errors("keeps(describe, $four, makes_nothing, keeps_nothing)\n" * shapes * method("makes_nothing, keeps_nothing")) ==
+              Dict("f(Shape)" => [(3, keeps("makes_nothing") * "the compiler can not say whether this call makes a value: $selects"),
+                                  (3, keeps("keeps_nothing") * "the compiler can not say who holds an object of an argument after this call: $selects")])
+        copies = replace(shapes, "return shape.size" => "return Box(shape.size)")
+        @test find_check_errors("keeps(describe, fresh_result)\n" * copies * method("fresh_result")) ==
+              Dict("f(Shape)" => [(3, keeps("fresh_result") * "the compiler can not say whether the result is fresh after this call: $selects")])
+        # A word that the set does not have is still unknown.
+        @test find_check_errors("keeps(describe, no_outside_effect)\n" * shapes * method("no_outside_effect, reads_only")) ==
+              Dict("f(Shape)" => [(3, keeps("reads_only") * "the compiler can not say what this call changes: $selects")])
+        # A call with keywords, and one that leaves them out.
+        scale = "function scale(shape::Box; times::Int = 1)\n return shape.size * times\nend\nfunction f(shape::Shape)\n keeps($four)\n return scale(shape; times = 3) + scale(shape)\nend\n"
+        @test find_check_errors("keeps(scale, $four)\n" * shapes * scale) == Dict()
+        # The result of a method that only reads can be its argument.
+        pick = "function pick(shape::Box)\n return shape\nend\nfunction f(shape::Shape)\n keeps(reads_only)\n found = pick(shape)\n if found isa Box\n  found.size = 3\n end\n return 1\nend\n"
+        @test find_check_errors("keeps(pick, reads_only)\n" * shapes * pick) == Dict("f(Shape)" => [(5, keeps("reads_only") * "this assignment changes shape")])
+        # A condition can have such a call.
+        condition(words) = "keeps(describe, $words)\n" * shapes * "function f(shape::Shape)\n requires(describe(shape) > 0)\n return 1\nend\n"
+        @test find_check_errors(condition(four)) == Dict()
+        @test find_check_errors(condition("reads_only")) ==
+              Dict("f(Shape)" => [(2, "a `requires` only reads, and the compiler can not say whether the call describe(Shape) has an effect outside of the program; " *
+                                      "the function `describe` can keep `no_outside_effect` too")])
+        @test find_check_errors(condition("reads_only, no_outside_effect")) ==
+              Dict("f(Shape)" => [(2, "a `requires` ends, and the compiler can not say that the call describe(Shape) ends; the function `describe` can keep `ends` too")])
+        # The call reaches each method that the run can select. So a method that calls its own function through it is in a cycle, and does not keep `ends`.
+        group = "function describe(shape::Group)::Int\n return describe(shape.items[1])\nend\n"
+        in_cycle = "the compiler can not say that this call ends: $selects, and one that it can select is in the same cycle of calls"
+        of_function = "`describe(Group)` keeps `ends`, which the function `describe` keeps, and "
+        @test find_check_errors("keeps(describe, $four)\n" * shapes * group * method(four)) == Dict("describe(Group)" => [(2, of_function * in_cycle)])
+        @test find_check_errors("keeps(describe, no_outside_effect, reads_only, same_result)\n" * shapes * group * method("no_outside_effect, reads_only, same_result")) == Dict()
+        through = "function describe(shape::Group)::Int\n return measure(shape)\nend\nfunction measure(shape::Group)::Int\n keeps(ends)\n return describe(shape.items[1])\nend\n"
+        @test find_check_errors("keeps(describe, ends)\n" * shapes * through) ==
+              Dict("describe(Group)" => [(2, of_function * "the compiler can not say that this call ends: measure(Group) is in the same cycle of calls")],
+                   "measure(Group)" => [(3, keeps("ends", "measure(Group)") * in_cycle)])
+        # The measure of the method changes nothing here.
+        measured = replace(group, "::Int\n" => "::Int\n declares(ends, measure = length(shape.items))\n")
+        @test find_check_errors("keeps(describe, ends)\n" * shapes * measured) == Dict("describe(Group)" => [(3, of_function * in_cycle)])
+        # The types say that the call can not come back to the method.
+        items = "abstract type Item end\nstruct Leaf <: Item\n size::Int\nend\nfunction describe(item::Leaf)\n return item.size\nend\n"
+        @test find_check_errors("keeps(describe, ends)\n" * items * replace(shapes, "Vector{Shape}" => "Vector{Item}") * group) == Dict()
+    end
+
     @testset "an operation of a struct counts for a set as each other call" begin
         card = "const LIBC = \"libc.so.6\"\nstruct Card\n number::Int\nend\n"
         order(effect) = "function Base.isless(left::Card, right::Card)\n$effect return left.number < right.number\nend\n"

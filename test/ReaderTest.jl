@@ -656,6 +656,14 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("while a > 0\na = a - 1\ndeclares(ends, measure = a)\nend\nreturn a"), 4, place)
         @test is_rejected(in_function("while a > 0\ndeclares(ends, measure = a)\ndeclares(ends, measure = a)\na = a - 1\nend\nreturn a"), 4, place)
         @test is_rejected(in_function("for x in 1:a\ndeclares(ends, measure = x)\na = x\nend\nreturn a"), 3, place)
+        # The line of a function with its set. Its first name is the function.
+        @test isempty(find_read_errors("function area end\nkeeps(width, Algorithm, ends)\nkeeps(height, reads_only)"))
+        for text in ("keeps(area)", "keeps()", "keeps(area, 1)", "keeps(area; ends)")
+            @test is_rejected(text, 1, "write the restrictions of a function as `keeps(area, Algorithm, ends)`")
+        end
+        @test is_rejected("function area end\nkeeps(area, ends)", 2, "the text defines area two times")
+        @test is_rejected("keeps(length, ends)", 1, "length is a function of the language")
+        @test is_rejected("keeps(area, ends) + 1", 1, "the top level holds only")
         # `declares` is no name of a variable or of a function, but a field can have it.
         @test is_rejected(in_function("x = declares(a)\nreturn a"), 2, "`declares` can not be a name here")
         @test is_rejected("function declares(a::Int)\n    return a\nend", 1, "`declares` can not be a name here")

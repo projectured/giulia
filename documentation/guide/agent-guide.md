@@ -124,6 +124,8 @@ The language is a part of Julia, so not all of Julia works. An error names the f
   a `wait` for each task.
 - A method can start with what it needs and gives, which a run checks: `requires(count >= 0)` and `provides(result -> result > 0)`. `declares(makes_nothing)` says a fact about the method
   that the compiler or a run checks ([the list of the facts](../package/compiler/language.md)). No method needs one of them.
+- `keeps(reads_only, ends)` at the start of a method forbids each code for which the compiler can not show these facts. `keeps(area, reads_only)` outside of a function says it for each method of
+  `area`, also for a later one. Then an edit that breaks the set is an error: change the code, and not the set.
 - A program calls a C library with `ccall((:strlen, LIBC), Csize_t, (Ptr{UInt8},), text)`, where `const LIBC = "libc.so.6"` names the library. `unsafe_load`, `unsafe_store!` and
   `unsafe_string` read and write the memory of C, and a wrong address ends the run. A test that writes there needs `declares(outside_effect)`. There is no `Ref`.
 - A comment above a definition is its documentation, and a text above it is an error.
