@@ -764,8 +764,9 @@ the rules from `merges`.
   has, and a new store gives the same answers.
 - `exchange` stays with the server in Julia, and `git-merges` tests small merges between two stores.
 
-**It found seven faults.** The repair of each one has a test that fails without it. The faults 1, 4 and 6 can lose a change of an agent without a question, and fault 5 stores a
-wrong text. The repairs of the faults 1 to 5 are on `main` since 2026-12-23 (01edaa21), and those of the faults 6 and 7 since the evening of the same day.
+**It found eight faults.** The repair of each one has a test that fails without it. The faults 1, 4 and 6 can lose a change of an agent without a question, fault 5 stores a
+wrong text, and fault 8 can give a condition another function without a question. The repairs of the faults 1 to 5 are on `main` since 2026-12-23 (01edaa21), and those of the
+faults 6 and 7 since the evening of the same day (c334c216).
 
 **1. A small merge could lose a method.** Alice deletes `f(Int)` and writes it again, so her method has a new number. `main` still has the old one.
 
@@ -828,7 +829,32 @@ condition uses it. `merge alice main --only 'c(Int)'` changed nothing, and said 
 `missing`. The compiler has now one rule for both: when the target changed nothing, it takes the version of the source (`choose_side_part!` in [Merge.gl](../../compiler/Merge.gl)).
 Before, the name could later get another thing than in the source, also after a full merge.
 
+**8. A merge could give a condition the function of the other agent without a question,** also a full merge, in both servers. This fault is older than this plan. `main` has `c(Int)`
+with `requires(x < limit())`, and no function has the name `limit`. Alice writes `limit` with the value 10, and Bob writes his own with the value 99.
+
+| | Before the repair | Now |
+|---|---|---|
+| `merge alice bob` | `c` uses the `limit` of Bob, and there was no question about `c`. | The answer has the conflict of `c(Int)`. |
+| the same call in the body of a function | A conflict. | A conflict. |
+
+Two agents wrote a thing with the same name for each place of a definition that can hold an open name, 18 places. Five of them had the fault: `requires`, `provides`, `declares` and
+`keeps` in a method, and the line `keeps(f, …)` of a function. Each of these is a part of its own. The other 13 places are in the content, and they had the question already: a call in a
+body, the value of a keyword, the type of an argument, of a result and of a field, a member of a union, the limit of a type parameter of a method and of a struct, the type above a
+struct and above an abstract type, a `maintains`, and a type or a set in a constant. Now all 18 places have it.
+
+The first run of 100,000 steps (seeds 30000 to 30499) found this fault in one round of 500, because only the check of two orders of the merges saw it. The second description of the
+rules allowed each version when no side had an edit. It now asks for a conflict when an open name got two things (`has_two_things` in
+[MergeComparison.jl](../../test/MergeComparison.jl)), and so finds the fault in 7 rounds of 40. The compiler now has the rule of a body for the conditions too: it joins the things of
+both sides, and one name with two things is a conflict (`choose_side_part!` in [Merge.gl](../../compiler/Merge.gl)).
+
 **The comparison was wrong and not the server** in some other cases. It now knows them: a question that is not necessary because a name is open in one version only
 ([Limits of today](../../documentation/package/compiler/program.md#limits-of-today)), a union whose members stand in another order, and a deleted function that stays for a method in
 another group and has the new name of the source.
 
+**Measure 7 holds: 0 differences in 100,000 random steps** (limit 0), on 2026-12-24 with all eight repairs. These are 500 rounds of `program-merges` with 200 steps each, the seeds 30000 to
+30499, in 9 min 20 s with three processes. They have 25,500 edits, 25,100 small merges with names, 5,000 with `--known`, 10,000 full merges, 5,000 comparisons of two orders of the merges, and
+5,100 times `collect`. 9,300 merges had conflicts, and an agent decided 2,200 of them. The code is `main` 1bd54ab4 with the repair of fault 8 (a3b798c9).
+
+The other random comparisons with merges have no difference on the same code: `merges`, `small-merges`, `git-merges`, `exchange`, `store`, `forms` and `servers`.
+
+**The repair of fault 8 costs nothing that the exact measures show.** No count of instructions is more than 0.2 % above the one of `main` 1bd54ab4 in a run beside it.

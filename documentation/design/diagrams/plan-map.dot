@@ -7,8 +7,9 @@ digraph plan_map {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  CP [label="The check on all processors\n0 of 5 steps\n(in work)"];
+  R [label="Restrictions of a function\n2 of 4 steps\n(in work)"];
   D [label="D · fields by name\n2 of 6 steps\n(in work)"];
-  S8 [label="Stage 8 · the common\nprogram of a team\n2 of 6 steps\n(in work)"];
   E [label="E · tasks and files\n2 of 7 steps\n(in work)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n4 of 6 steps\n(in work)"];
   Y [label="Tests of a land run on GitHub\n4 of 5 steps\n(in work)"];
@@ -19,20 +20,20 @@ digraph plan_map {
   S5 [label="Stage 5 · the copy\nof a live program\n3 of 6 steps"];
   B [label="B · calls and closures\n1 of 6 steps\n(in work)"];
   C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];
-  F [label="Facts of a method\n8 of 12 steps\n(in work)"];
   G [label="Measures\n4 of 7 steps\n(in work)"];
   S2 [label="Stage 2 · the compiler\nin its own cycle\n(in work)"];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  R [label="Restrictions of a function\n2 of 4 steps\n(step 3 can start now)"];
-  WH [label="Memory without a search\n1 of 6 steps\n(step 2 can start now)"];
+  F [label="Facts of a method\n9 of 12 steps\n(step 10 can start now)"];
+  WH [label="Memory without a search\n1 of 7 steps\n(step 2 can start now)"];
   PF [label="Profile of a program\n2 of 6 steps\n(step 3 can start now)"];
   I [label="New version of a store\n1 of 3 steps\n(step 2 can start now)"];
   N [label="Same answers in each store\n0 of 3 steps\n(step 1 can start now)"];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  S8 [label="Stage 8 · the common\nprogram of a team\n3 of 6 steps"];
   H [label="A struct as a function,\nfirst item of a list\n2 of 3 steps"];
   W [label="Window, C libraries\n3 of 4 steps"];
   S1 [label="Stage 1 · one server, no Julia\ncompiler 6 of 8,\nno Julia 3 of 6 steps"];
@@ -80,4 +81,5 @@ digraph plan_map {
   B -> N [label="step 2"];
   F -> G [style=invis];
   G -> PF [style=invis];
+  PF -> CP [style=invis];
 }

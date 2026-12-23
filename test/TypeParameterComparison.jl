@@ -215,7 +215,7 @@ function make_random_method(random, name, count)
         parameters = ["T" * rand(random, LIMIT_TYPES)]
         types = [rand(random, 1:4) == 1 ? rand(random, PLAIN_ARGUMENT_TYPES) : rand(random, OPEN_ARGUMENT_TYPES) for _ in 1:count]
     else
-        parameters = ["T" * rand(random, LIMIT_TYPES), "S" * rand(random, ["", "", "<:T", "<:Item", "<:Vector{T}", "<:Union{Nothing,T}"])]
+        parameters = ["T" * rand(random, LIMIT_TYPES), "S" * rand(random, ["", "", "<:T", "<:Item", "<:Vector{T}", "<:Union{Nothing,Vector{T}}"])]
         types = [(open = rand(random, OPEN_ARGUMENT_TYPES); part = rand(random, 1:4);
                   part == 1 ? rand(random, TWO_NAME_TYPES) : part == 2 ? replace(open, "T}" => "S}", r"^T$" => "S") : open) for _ in 1:count]
     end

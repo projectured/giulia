@@ -602,6 +602,14 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             @test find_check_errors("abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\n" * text) ==
                   Dict("f(Vector{Shape}, Shape)" => [(2, "f(Vector{Shape}, Shape) calls itself and has no written result type")])
         end
+        # A call that closes the circle and whose method the run can not select has both errors, whatever questions the compiler asked before.
+        refused = "function f(value::Any)\n again = f(value)\n return value == value\nend\nfunction f(values::Vector{T}) where {T}\n return 1\nend\n"
+        asked = "function a(value::Any)\n return value == value\nend\n"
+        for text in (refused, asked * refused)
+            errors = find_check_errors(text)["f(Any)"]
+            @test [line for (line, message) in errors] == [2, 2]
+            @test "f(Any) calls itself and has no written result type" in last.(errors)
+        end
     end
 
     @testset "a call with keywords can select its method when the program runs" begin

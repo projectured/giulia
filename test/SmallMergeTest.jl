@@ -384,6 +384,12 @@ end
             # Each agent gives the call a function, and one function then gets the open name in the target.
             ask("set", "carol"; input = make_call("u")), ask("set", "dan"; input = make_call("v")), ask("rename", "dan", "u", "g")
             @test find_conflicts(ask("merge", "carol", "dan", "--only", "f")) == find_conflicts(ask("merge", "carol", "dan")) == ["f(Int)"]
+            # A condition asks as a body does. When each side has the function of another one of two open names, there is no question.
+            ask("set", "main"; input = make_function("c", "x"; first_line = "    requires(low() < high())\n")), foreach(name -> ask("branch", name, "main"), ("erin", "finn", "gina"))
+            foreach((branch, name) -> ask("set", branch; input = make_value(name)), ("erin", "finn", "gina"), ("low", "low", "high"))
+            @test find_conflicts(ask("merge", "erin", "finn", "--only", "c")) == find_conflicts(ask("merge", "erin", "finn")) == ["c(Int)"]
+            answer = ask("merge", "erin", "gina")
+            @test isempty(find_conflicts(answer)) && !contains(answer, "{\"slot\": \"c(Int)\", \"line\"")
         end
     end
 

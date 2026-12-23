@@ -124,6 +124,10 @@ A request takes effect completely, or not at all. So the merge of a request refu
 | one changed the name or the place of a thing, the other one deleted it | the thing stays deleted | refused |
 | one deleted a function or a group, the other one put something into it | it stays | refused |
 | a use got its thing by itself, because now one thing has the name | no change | no change |
+| both did this for one use, and each side has another thing with the name | refused | refused |
+
+A method that comes into a program without its struct or its function brings this owner back. The owner comes with all that its text names: a struct with the
+names of its fields, and both with the names of the things that they use. A used thing itself stays deleted, and the use has an error.
 
 The source of a merge can have a thing with the small number of another thing of the target, because the two came from two stores. This is never a
 conflict: the thing of the source gets a new small number ([Merge.gl](../../../compiler/Merge.gl)).
