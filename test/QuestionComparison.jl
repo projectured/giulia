@@ -451,7 +451,7 @@ function make_programs(random)
 end
 
 """
-Make random edits of a program, of the compiler and of its setting. After each edit, compare each answer and its record with those
+Make random edits of a program, of the compiler and of its setting. The first program has definitions of all kinds. After each edit, compare each answer and its record with those
 of an empty program. Return how many answers were compared, and how many edits gave a difference. Return also what the edits gave the facts
 to do: the edits that changed the cycles of calls, and as sums over the edits the functions, those in a cycle, those that can change an
 argument, those with an effect outside of the program, those that only print, those about which nothing is known, and those whose declaration gives
@@ -475,6 +475,7 @@ function compare_questions(random, edit_count)
     set_counts = Dict(:kept => 0, :broken => 0, :exact => 0, :open => 0, :selected => 0)
     programs = make_programs(random)
     set_copy_limit!(questions, limit)        # new questions take the settings of the environment, and a test file can have one
+    Giulia.set_program!(questions, Giulia.Program(rand(random, programs)))
     try
         for _ in 1:edit_count
             choice = rand(random)
@@ -565,6 +566,8 @@ function compare_questions(random, edit_count)
         # The next random edits start from the same compiler. After a fault, the memory of the questions is not complete, so new questions get the change.
         foreach(index -> switch_compiler!(Giulia.Questions(), index), findall(IS_CHANGED))
     end
+    # The garbage collector does not see how large the memory of the questions is, and the next round needs as much.
+    Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(questions.program))
     return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, prints, unknown, declared_yes, declared_no, field_changes,
             declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends, other_results, declared_same, unordered,
             throw_nothing, declared_nothing, declared_throws, make_nothing, make_values, declared_makes, keep_nothing, keep_objects,
