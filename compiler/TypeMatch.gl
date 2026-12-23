@@ -79,6 +79,10 @@ function put_exact_types!(names::TextTable, slot::Int, tree::Node)
         return
     end
     parameters = tree.children[place].children
+    slot_types = get_exact_types(names, slot)
+    if length(parameters) != length(slot_types)
+        return
+    end
     kept = Node[]
     for index in 1:length(tree.children)
         if index != place
@@ -86,16 +90,18 @@ function put_exact_types!(names::TextTable, slot::Int, tree::Node)
         end
     end
     tree.children = kept
-    found = Node[]
-    types = Int[]
-    slot_types = get_exact_types(names, slot)
-    for index in 1:length(parameters)
-        if index <= length(slot_types) && slot_types[index] != 0
-            push!(found, parameters[index])
-            push!(types, slot_types[index])
+    replace_tree_parameters!(names, tree, parameters, list_found_types(parameters, slot_types))
+end
+
+# The type of each type parameter, or the type parameter itself where the call leaves it without a type.
+function list_found_types(parameters::Vector{Node}, types::Vector{Int})
+    found = copy(types)
+    for index in 1:length(types)
+        if types[index] == 0
+            found[index] = parameters[index].name
         end
     end
-    replace_tree_parameters!(names, tree, found, types)
+    return found
 end
 
 # The tree of an exact code, or a `NODE_NONE` when an edit took the type parameters or the method away.
@@ -156,7 +162,7 @@ function list_argument_nodes(tree::Node)
 end
 
 # The signature of a method, of a method of default values, or of a default constructor.
-function ask_signature(program::Program, method::Int)
+function ask_signature(program::Program, method::Int)::MethodSignature
     names = program.names
     if has_slot_start(names, method, NEW_SLOT_START)
         return find_constructor_signature(program, method)
@@ -181,7 +187,7 @@ function ask_signature(program::Program, method::Int)
 end
 
 # The signature of the default constructor in a slot `new Row(String, Int)`, or `new Box(Any)` for a struct with type parameters.
-function find_constructor_signature(program::Program, slot::Int)
+function find_constructor_signature(program::Program, slot::Int)::MethodSignature
     names = program.names
     name = find_function_name(program, get_inner_slot(names, slot))
     if has_braces(names, name) || !takes_type_parts(program, name)

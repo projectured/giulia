@@ -1322,7 +1322,7 @@ function add_method_call_step!(facts::LocalFacts, checker::FunctionChecker, node
     if has_slot_start(names, slot, SELECT_SLOT_START)
         add_open_step!(facts, STEP_SELECT, get_inner_slot(names, slot), node.number)
     else
-        add_boxed_arguments!(facts, checker, nodes, types, get_slot_types(names, slot))
+        add_boxed_arguments!(facts, checker, nodes, types, get_method_types(checker.program, slot))
     end
     value = 0
     if can_hold_object(checker.program, node.type)

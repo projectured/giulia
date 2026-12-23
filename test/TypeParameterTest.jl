@@ -401,3 +401,202 @@ const VALUE_PROGRAM = TEXT_FUNCTIONS * TYPE_DEFINITIONS * """
     names = ["show_values", "show_nodes", "show_names", "show_own", "show_selected", "show_open", "show_same", "throw_box", "throw_slot"]
     @test find_differences(VALUE_PROGRAM, [(name, text) for name in names for text in ("a", "text")]) == []
 end
+
+# ------------------------------------------------------------------------------------------------------------ the methods with type parameters
+
+const METHOD_PROGRAM = TEXT_FUNCTIONS * TYPE_DEFINITIONS * """
+    mutable struct Channel{T}
+        values::Vector{T}
+        count::Int
+    end
+    struct Pair{T,S}
+        first::T
+        second::S
+    end
+    struct Tree{T<:Union{Int,String}}
+        value::T
+        children::Vector{Tree{T}}
+    end
+    function get_largest(items::Vector{T}) where {T}
+        largest = items[1]
+        for place in 2:length(items)
+            if largest < items[place]
+                largest = items[place]
+            end
+        end
+        return largest
+    end
+    function put!(channel::Channel{T}, value) where {T}
+        push!(channel.values, value::T)
+        channel.count = channel.count + 1
+        return channel
+    end
+    function take!(channel::Channel{T})::T where {T}
+        value = channel.values[channel.count]
+        channel.count = channel.count - 1
+        return value
+    end
+    function make_channel(first::T, second::T) where {T}
+        channel = Channel{T}(T[], 0)
+        put!(channel, first)
+        return put!(channel, second)
+    end
+    function make_list(value::T, count::Int = 2) where {T}
+        values = T[]
+        for place in 1:count
+            push!(values, value)
+        end
+        return values
+    end
+    function find_pair(value::T, other::S) where {T,S}
+        return Pair(value, other)
+    end
+    function turn(pair::Pair{T,S}) where {T,S}
+        return Pair{S,T}(pair.second, pair.first)
+    end
+    function make_text(value::Int)
+        return make_number_text(value)
+    end
+    function make_text(value::String)
+        return value
+    end
+    function make_text(values::Vector{T}) where {T}
+        texts = String[]
+        for value in values
+            push!(texts, make_text(value))
+        end
+        return join_texts(["[", join_texts(texts, " "), "]"], "")
+    end
+    function make_text(pair::Pair{T,S}) where {T,S}
+        return join_texts([make_text(pair.first), make_text(pair.second)], "=")
+    end
+    function make_text(box::Box{T}) where {T<:Item}
+        return "an item"
+    end
+    function make_text(box::Box{T}) where {T}
+        return make_text(box.value)
+    end
+    function make_text(value)
+        return "a value"
+    end
+    function draw(value::T; times::Int = 2, other::T = value) where {T}
+        values = make_list(value, times)
+        push!(values, other)
+        return make_text(values)
+    end
+    function apply(compute, value::T)::T where {T}
+        return compute(value)::T
+    end
+    function make_changer(value::T) where {T}
+        kept = [value]
+        return (other::T) -> begin
+            push!(kept, other)
+            return kept
+        end
+    end
+    function find_place(values::Vector{T}, value::T, place::Int)::Int where {T}
+        if place > length(values)
+            return 0
+        elseif values[place] == value
+            return place
+        end
+        return find_place(values, value, place + 1)
+    end
+    function is_type(value::T, other) where {T}
+        return other isa T
+    end
+    function is_int(value::T) where {T}
+        return T === Int
+    end
+    function count_nodes(tree::Tree{T})::Int where {T}
+        count = 1
+        for child in tree.children
+            count = count + count_nodes(child)
+        end
+        return count
+    end
+    function fill_empty(value::Union{Nothing,T}, other::T) where {T}
+        if value === nothing
+            return other
+        end
+        return value
+    end
+    function Base.length(box::Box{T}) where {T}
+        return 1
+    end
+    function Base.:(==)(a::Pair{T,S}, b::Pair{T,S}) where {T,S}
+        return a.first == b.first
+    end
+    function show_largest(text::String)
+        return join_texts([make_text(get_largest([3, ncodeunits(text), 2])), make_text(get_largest([2]))], " ")
+    end
+    function show_channel(text::String)
+        channel = make_channel(text, "b")
+        numbers = make_channel(1, 2)
+        put!(numbers, ncodeunits(text))
+        return join_texts([take!(channel), take!(channel), make_text(take!(numbers) + take!(numbers))], " ")
+    end
+    function show_lists(text::String)
+        return join_texts([make_text(make_list(text)), make_text(make_list(3, 4)), make_text(make_list([1, 2]))], " ")
+    end
+    function show_pairs(text::String)
+        pair = find_pair(text, 5)
+        other = turn(turn(find_pair(pair, [1])))
+        return join_texts([make_text(pair), make_text(turn(pair)), make_text(other)], " ")
+    end
+    function show_boxes(text::String)
+        return join_texts([make_text(Box(text)), make_text(Box(3)), make_text(Box(Label(3))), make_text(Box(Box(4))), make_text(Label(3)),
+            make_text(length(Box(3)))], " ")
+    end
+    function show_keywords(text::String)
+        return join_texts([draw(text), draw(text; times = 3), draw(1, other = 5), draw(1; other = 4, times = 1)], " ")
+    end
+    function show_closures(text::String)
+        change = make_changer(text)
+        change("b")
+        return join_texts([make_text(change("c")), make_text(apply((x::Int) -> x + 1, 4)), apply((x::String) -> join_texts([x, x], ""), text)], " ")
+    end
+    function show_places(text::String)
+        return join_texts([make_text(find_place(["a", text, "b"], text, 1)), make_text(find_place([1, 2, 3], 3, 1)), make_text(find_place([1], 3, 1))], " ")
+    end
+    function show_tests(text::String)
+        texts = String[]
+        if is_type(text, text)
+            push!(texts, "text")
+        end
+        if is_type(1, text)
+            push!(texts, "wrong")
+        end
+        if is_int(1)
+            push!(texts, "int")
+        end
+        if is_int(text)
+            push!(texts, "wrong")
+        end
+        if Pair(1, text) == Pair(1, "other")
+            push!(texts, "same")
+        end
+        if Pair(1, text) != Pair(2, text)
+            push!(texts, "different")
+        end
+        return join_texts(texts, " ")
+    end
+    function show_tree(text::String)
+        leaf = Tree(text, Tree{String}[])
+        tree = Tree("top", [leaf, Tree("inner", [leaf, leaf])])
+        return join_texts([make_text(count_nodes(tree)), fill_empty(nothing, text), fill_empty(text, "b"), make_text(fill_empty(3, 4))], " ")
+    end
+    function throw_exact(text::String)::String
+        throw(find_pair([text], Box(3)))
+    end
+    function throw_place(text::String)::String
+        return make_text(get_largest(Int[]))
+    end
+    """
+
+@testset "methods with type parameters" begin
+    @test compare_random_selections(Xoshiro(1), 300)[1] == []
+    names = ["show_largest", "show_channel", "show_lists", "show_pairs", "show_boxes", "show_keywords", "show_closures", "show_places", "show_tests", "show_tree",
+             "throw_exact", "throw_place"]
+    @test find_differences(METHOD_PROGRAM, [(name, text) for name in names for text in ("a", "text")]) == []
+end

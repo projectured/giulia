@@ -508,9 +508,22 @@ function put_node_meanings!(program::Program, node::Node, type_names::Vector{Int
     end
 end
 
-# The types in the slot of a method. The slot has the types as the text of the method writes them.
-function get_method_types(program::Program, method::Int)
+# The types of the arguments and of the keywords of a method or of an exact code of it. The slot has the types as the text of the method writes them, and that of an
+# exact code has the types of the method.
+function get_method_types(program::Program, method::Int)::Vector{Int}
     types = get_slot_types(program.names, method)
+    if is_exact_slot(program.names, method)
+        signature = ask_signature(program, get_general_slot(program.names, get_positional_slot(program.names, method)))
+        exact_types = get_exact_types(program.names, method)
+        if length(signature.parameters) != length(exact_types)
+            return types
+        end
+        exact_types = list_found_types(signature.parameters, exact_types)
+        for index in 1:length(signature.types)
+            types[index] = replace_parameters(program.names, signature.types[index], signature.parameters, exact_types)
+        end
+        return types
+    end
     type_names = ask_type_names(program)
     if length(type_names) > 0
         for index in 1:length(types)

@@ -104,7 +104,9 @@ function compile_program(text::String; settings...)
         # Each argument is a text, so the run process needs the number of its type.
         slots = [filter(endswith(')'), get_slots(program)); TEXT_SLOT]
         for slot in slots
-            code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
+            code_text = get_answer(program, Compiler.ASK_CODE, slot)
+            code_text == "" && continue                                  # a method with type parameters: only its exact codes run
+            code = Compiler.read_code(program, code_text)
             numbers = [number_slot!(program.names.texts[name]) for name in code.slots]
             offsets[slot] = append_block!(file, Compiler.fill_slot_numbers(code.text, numbers))
             append!(slots, filter(name -> Giulia.is_made_slot(name) && !(name in slots), keys(slot_numbers)))         # the loop also comes to them
