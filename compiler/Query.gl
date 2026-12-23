@@ -69,9 +69,14 @@ end
 
 # The questions that the answer about the body of each caller of a function read: its result type, or only the methods of its name when the caller has an obstacle
 # before the call. A caller with an obstacle that calls a method of a function of the language read only the selection for the types of its call,
-# and a caller that calls `select f(T)` read the selection for this slot.
+# and a caller that calls `select f(T)` read the selection for this slot. A caller of `language >(Color, Int)` or of `default draw(Int)` read the questions about
+# the function `>` or `draw`.
 function list_call_questions!(program::Program, slot::Int)
-    name = find_function_name(program, slot)
+    called = slot
+    if has_slot_start(program.names, slot, LANGUAGE_SLOT_START) || has_slot_start(program.names, slot, DEFAULT_SLOT_START)
+        called = get_inner_slot(program.names, slot)
+    end
+    name = find_function_name(program, called)
     methods = get_question!(program, ASK_METHODS, name)
     questions = [get_question!(program, ASK_RESULT_TYPE, slot), methods]
     for reader in load_readers!(program, methods)
