@@ -136,6 +136,23 @@ end
                 @test contains(refuse(send, "move", "main", "LIMIT", "other.gl"), "\"refused\": {\"setting\": \"tests=all-pass\", \"tests\": [\"test_one()\", \"test_two()\"], \"errors_in\": [\"test_two()\"]}")
                 @test contains(accept(send, "set", "main"; input = "function test_two()\n    return true\nend\n\nfunction test_one()\n    return true\nend"), "\"tests\": {\"passed\": 2,")
                 @test contains(last(send("branch-settings", "main", "tests=red")), "is no-worse or all-pass, and not red")
+                # A `bind` gives the same function another type of an argument.
+                accept(send, "branch-settings", "main", "tests=")
+                accept(send, "set", "main"; input = """
+                    struct Box
+                        size::Int
+                    end
+
+                    struct Crate
+                        size::Int
+                    end
+
+                    function find_box(box::Box)
+                        return missing_name(box)
+                    end
+                    """)
+                accept(send, "branch-settings", "main", "tests=no-worse")
+                @test contains(accept(send, "bind", "main", "Box", "Crate"), "\"errors_before\": [\"find_box(Crate)\"]")
             end
         end
     end
@@ -143,7 +160,7 @@ end
     # The program has a test that waits for a file. So a request stays between the write of its program and the move of the branch until the test makes this file.
     @testset "a request that runs its tests" begin
         with_followed_store() do followed
-            folder, go = followed.folder, joinpath(followed.folder, "go")
+            folder, go, flag = followed.folder, joinpath(followed.folder, "go"), joinpath(followed.folder, "flag")
             wait_program = """
                 const LIBC = "libc.so.6"
 
@@ -157,6 +174,27 @@ end
                         ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(1000))
                     end
                     return true
+                end
+
+                const LIBC_euidaccess_is_pure = true
+
+                function has_flag(path::String)
+                    return ccall((:euidaccess, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0)) == Int32(0)
+                end
+
+                function test_flag()
+                    if has_flag("$flag")
+                        return true
+                    end
+                    return count_flags(3) == 1
+                end
+
+                function count_flags(limit::Int)
+                    total = 0
+                    for index in 1:limit
+                        total = total + rem(index * 7, 5)
+                    end
+                    return total
                 end
 
                 function get_one()
@@ -181,7 +219,7 @@ end
                 touch(go)
                 return fetch.(edits)
             end
-            touch(go)
+            touch(go), touch(flag)
             text, lost = "", Task(() -> nothing)
             with_new_server(folder) do send
                 accept(send, "set", "main"; input = wait_program), accept(send, "branch-settings", "main", "tests=no-worse")
@@ -193,15 +231,27 @@ end
                     @test count_candidates(folder) == 1 && send("show", "main") == state[1]
                 end
                 @test first.(answers) == [0, 0] && contains(last(send("show", "main")), "const A = 1") && contains(last(send("show", "main")), "const B = 1")
-                # An edit read its program, and then waits for one that is refused. A `collect` between the two changes what the store has of this program.
+                # A test has a kept result that says it passed, and it does not pass now, also not in the program before. So the edit is not the reason, and it is good.
+                # The new result takes the place of the kept one, although other functions ran.
+                accept(send, "branch", "before", "main"), rm(flag)
+                @test contains(accept(send, "set", "main"; input = "const LIBC = \"libc.so.6\"\n\nfunction has_flag(path::String)\n    return Int32(0) == ccall((:euidaccess, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0))\nend"),
+                               "\"failed_before\": [\"test_flag()\"]")
+                @test run_store_query(folder, "SELECT test FROM runs JOIN results ON run = number GROUP BY test HAVING COUNT(DISTINCT outcome) > 1") == []
+                accept(send, "delete-branch", "before")
+                accept(send, "delete", "main", "test_flag")
+                # An edit brings an old text back. It read its program, and then waits for an edit that is refused. A `collect` between the two deletes what the store had of the old text.
+                accept(send, "set", "main"; input = "function get_one()\n    return 1.0\nend")
                 late = Task(() -> nothing)
                 answers = edit_and_wait(["function test_bad()\n    return false\nend"]) do
-                    late = @async send("set", "main"; input = "function get_one()\n    return 1.0\nend")
+                    late = @async send("set", "main"; input = "function get_one()\n    return 1\nend")
                     sleep(0.1)
                     accept(send, "collect")
                 end
+                fetch(late)
+                @test run_store_query(folder, "SELECT question, record FROM states WHERE record != 0 AND ABS(record) NOT IN (SELECT number FROM records)") == []
                 @test first(only(answers)) == 1 && first(fetch(late)) == 0 && contains(last(fetch(late)), "\"callers\": [\"use_one()\"]") && contains(last(fetch(late)), "\"tests\": {\"passed\": 2,")
-                # The same for a merge, whose program no holder has. Git gets the whole program.
+                # The same for a merge, whose program no holder has. Git gets the whole program. The `collect` deletes the first program of the line.
+                foreach(index -> accept(send, "set", "main"; input = "const B$index = $index"), 1:3)
                 accept(send, "branch", "agent", "main"), accept(send, "branch-settings", "main", "git=$(followed.repository):main:program")
                 foreach(index -> accept(send, "set", "agent"; input = "const C$index = $index"), 1:3)
                 rm(go)

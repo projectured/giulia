@@ -695,6 +695,10 @@ Step 3 started on 2026-12-23, with the word of the owner, on the branch `branch-
 
 - **A `collect` during a merge gave git a program without most of its definitions.** Step 2 had this fault, and the merges before it answered `"passed": 0` in the same case. The memory of a request reads a thing
   when it needs it, by the line of its program, and `collect` changes the lines. Without the setting `tests`, a `collect` had to end in the few milliseconds between the read and the commit. With it, the tests
-  run in this time. In trials that force this order, 2 of 11 merges had a wrong commit before the repair, and none of 11 after it. An edit could end with `the store has no such record`, and it now begins again.
-- **The random comparison `git-moves`** has 212 moves with a setting in 16 rounds, and 60 of them are refused. No answer, commit or program differs from the model, also with 25 stopped servers and 27
-  stopped clients.
+  run in this time. In trials that force this order, 2 of 11 merges had a wrong commit before the repair, and none of 11 after it. An edit that
+  brings an old text back could also write a state that names a deleted record, or end with `the store has no such record`. A request that finds a `collect` in its transaction now begins again.
+- **The random comparison `git-moves`** ran 32 rounds in two runs. It checked 502 moves against the setting of their time, and 82 of them were refused. No answer, commit or program differs from the model, also with
+  39 stopped servers and 65 stopped clients.
+- **14 faults that were put into the new code** are all found by `BranchRuleTest`. Five of them were missed at first. Four got a case, and one was in a condition that could never decide anything, so the condition is gone.
+- **With `no-worse`, no `move` of a definition is refused,** because it changes no result. The tests have a refused `move` only with `all-pass`, where a fault of before counts. Each other command has an edit that passes
+  and one that is refused, for both values.

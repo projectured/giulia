@@ -94,7 +94,7 @@ function list_left_test_slots(bound::BoundProgram, changed::ChangedThings)
     for place in 1:length(changed.indices)
         thing = load_thing!(bound, changed.indices[place])
         before = changed.befores[place]
-        if before.kind == NODE_FUNCTION && before.slot != 0 && (thing.content == "" || thing.slot != before.slot)
+        if before.kind == NODE_FUNCTION && before.slot != 0 && thing.content == ""
             slot = get_text(names, before.slot)
             if ends_with(slot, "()")
                 push!(slots, slot)
