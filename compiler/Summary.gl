@@ -1131,6 +1131,11 @@ function add_operation_throws!(facts::LocalFacts, checker::FunctionChecker, node
         add_throw!(facts, checker, node.children[1].type, node)
     elseif name == NAME_UNSAFE_STRING
         add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
+    elseif name == NAME_PARSE
+        add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
+        if !is_float_type(node.type)
+            add_throw!(facts, checker, NAME_OVERFLOW_ERROR, node)
+        end
     elseif name == NAME_RETHROW
         add_step!(facts, STEP_RETHROW, 0, facts.open_catch, node)
     end
@@ -1884,6 +1889,9 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         # The text has a copy of the bytes. A value of `unsafe_load` is a plain value, which is no object.
         add_make!(facts, checker, name, node)
         return add_new_value!(facts, 0, node)
+    elseif name == NAME_TRYPARSE
+        # The number gets a box, because the value can also be `nothing`.
+        return place_value!(facts, checker, 0, node.children[1].name, node.type, node)
     elseif can_hold_object(program, node.type)
         return get_constant_value!(facts, node)
     end

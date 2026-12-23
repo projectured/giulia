@@ -24,7 +24,7 @@ digraph plan_map_language {
   D1 [label="D · fields by name\nstep 1", group=D];
   W1 [label="Window, C libraries\nsteps 1 and 2", group=W];
   J1 [label="Operations 1 · probe", group=J];
-  A2 [label="A2 · plain tuples\n(part 6.1 of step 2)", group=A];
+  A2 [label="A2 · plain tuples and\nnamed tuples\n(parts 6.1, 6.3 of step 2)", group=A];
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
@@ -56,7 +56,7 @@ digraph plan_map_language {
   H3 [label="Struct as a function 3 ·\nshort forms, such as ==(x)"];
   C4D [label="C4 · dictionaries,\niterate", group=C];
   C5 [label="C5 · check before\nan update", group=C];
-  A2N [label="A2 · tuples of\neach length", group=A];
+  A2N [label="A2 · tuples of\neach length\n(the design is approved)", group=A];
   A3 [label="A3 · arguments\nwith tuples", group=A];
   A4R [label="A4 · ranges, lists\nfrom a rule", group=A];
   A4P [label="A4 · print"];

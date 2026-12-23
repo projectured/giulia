@@ -265,6 +265,11 @@ function gives_no_value(node::Node)
                                       name == NAME_THROW || name == NAME_RETHROW || name == NAME_UNSAFE_STORE || is_print_name(name))
 end
 
+# Whether a name is `parse` or `tryparse`.
+function is_parse_name(name::Int)
+    return name == NAME_PARSE || name == NAME_TRYPARSE
+end
+
 # Whether a name is `print` or `println`.
 function is_print_name(name::Int)
     return name == NAME_PRINT || name == NAME_PRINTLN

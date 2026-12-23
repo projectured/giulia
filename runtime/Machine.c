@@ -180,7 +180,8 @@ static const char *get_exception_name(int64_t kind) {
     case FAULT_DIVISION: return "DivideError";
     case FAULT_NUMBER: case FAULT_FLOAT: return "InexactError";
     case FAULT_SQRT: case FAULT_EXPONENT: return "DomainError";
-    case FAULT_EMPTY_ARRAY: case FAULT_SYMBOL: case FAULT_ARGUMENT: return "ArgumentError";
+    case FAULT_EMPTY_ARRAY: case FAULT_SYMBOL: case FAULT_ARGUMENT: case FAULT_NO_NUMBER: return "ArgumentError";
+    case FAULT_OVERFLOW: return "OverflowError";
     case FAULT_CODE_POINT: return "Base.CodePointError{UInt32}";
     case FAULT_CHARACTER: return "Base.InvalidCharError{Char}";
     case FAULT_METHOD: return "MethodError";
@@ -287,7 +288,9 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     fault = (Fault){.kind = kind, .first = first, .second = second, .text = fault_text, .size = 0};
     if (is_exception(kind)) fault.calls = thrown_calls;
     switch ((enum FaultKind)kind) {
-    case FAULT_ERROR: {
+    case FAULT_ERROR:
+    case FAULT_NO_NUMBER:
+    case FAULT_OVERFLOW: {
         const Text *text = (const Text *)first;
         fault.text = text->bytes;
         fault.size = text->count;
@@ -552,6 +555,9 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
         if (has_text((const Text *)fields[0], STEP_MESSAGE)) end_run(table, FAULT_ARGUMENT, ARGUMENT_STEP, 0);
         if (has_text((const Text *)fields[0], COUNT_MESSAGE)) end_run(table, FAULT_ARGUMENT, ARGUMENT_COUNT, 0);
         if (has_text((const Text *)fields[0], NULL_MESSAGE)) end_run(table, FAULT_NULL_ADDRESS, 0, 0);
+        if (is_number_message((const Text *)fields[0], NUMBER_MISSED)) end_run(table, FAULT_NO_NUMBER, fields[0], 0);
+    } else if (has_type_name(table, exception, "OverflowError")) {
+        if (is_number_message((const Text *)fields[0], NUMBER_OVERFLOW)) end_run(table, FAULT_OVERFLOW, fields[0], 0);
     } else if (has_type_name(table, exception, "UndefRefError")) {
         end_run(table, FAULT_UNDEFINED, 0, 0);
     } else if (has_type_name(table, exception, "MethodError")) {
@@ -874,6 +880,18 @@ static void print_parts(char **table, TextPart *parts, int64_t count, int64_t ha
     if (written != small) free(written);
 }
 
+// The message of the last `parse` that found no number. It lives until the next one.
+static Text *number_message;
+
+static bool parse_number(char **table, const Text *text, int64_t kind, int64_t bits, bool can_miss, int64_t *word) {
+    Text *message = NULL;
+    enum NumberEnd end = find_text_number(text, kind, bits, word, can_miss ? NULL : &message);
+    if (end == NUMBER_FOUND || can_miss) return end == NUMBER_FOUND;
+    free(number_message);
+    number_message = message;
+    stop(table, end == NUMBER_OVERFLOW ? FAULT_OVERFLOW : FAULT_NO_NUMBER, (int64_t)message, 0);
+}
+
 // A method that declares `same_result` gives no value of this run, and none of the memory of C. So `objectid` of a value that can change and `unsafe_string`
 // end the run while such a declaration is active. The code of a method has the same check before `unsafe_load` and before a read of the value of a `WeakRef`,
 // and `read_field` makes it for a use by a name.
@@ -1082,7 +1100,8 @@ static char *take_named_part(char **table, const Tuple *tuple, const Text *name)
 // The places of the types in the list of `take_exception`: the types that the compiler defines after `Exception`, in their order, and the types of
 // the values in them.
 enum ExceptionType { ERROR_EXCEPTION, BOUNDS_ERROR, STRING_INDEX_ERROR, DIVIDE_ERROR, INEXACT_ERROR, DOMAIN_ERROR, ARGUMENT_ERROR, METHOD_ERROR,
-                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, FIELD_ERROR, CONDITION_ERROR, TYPE_ERROR, UNDEF_REF_ERROR, TEXT_TYPE,
+                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, FIELD_ERROR, CONDITION_ERROR, TYPE_ERROR, UNDEF_REF_ERROR, OVERFLOW_ERROR,
+                     TEXT_TYPE,
                      INT_TYPE, FLOAT64_TYPE, FLOAT32_TYPE, NOTHING_TYPE };
 
 // Gives a value with one word or with two words. The words of the caller can be the only place that names a value, and the search for free
@@ -1175,6 +1194,8 @@ static char *make_exception(char **table, const int64_t *types) {
     case FAULT_ARGUMENT: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, first == ARGUMENT_STEP ? STEP_MESSAGE : COUNT_MESSAGE));
     case FAULT_UNDEFINED: return make_object(table, types[UNDEF_REF_ERROR], 0);
     case FAULT_NULL_ADDRESS: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, NULL_MESSAGE));
+    case FAULT_NO_NUMBER: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, number_message->bytes));
+    case FAULT_OVERFLOW: return make_word(table, types[OVERFLOW_ERROR], copy_message(table, types, number_message->bytes));
     case FAULT_CODE_POINT: return make_half_word(table, types[CODE_POINT_ERROR], (uint32_t)first);
     case FAULT_CHARACTER: return make_half_word(table, types[INVALID_CHAR_ERROR], (uint32_t)first);
     case FAULT_METHOD: return make_word(table, types[METHOD_ERROR], copy_message(table, types, fault_text));
@@ -2129,6 +2150,7 @@ MAKE_ENTRY(make_undefined_array, "");
 MAKE_ENTRY(make_text, "");
 MAKE_ENTRY(join_parts, "");
 MAKE_ENTRY(print_parts, "");
+MAKE_ENTRY(parse_number, "");
 MAKE_ENTRY(copy_c_text, "");
 MAKE_OPEN_ENTRY(find_c_function, "");
 MAKE_ENTRY(fix_address, "");
@@ -2195,6 +2217,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .count_memory = enter_count_memory,
                      .copy_c_text = enter_copy_c_text,
                      .print_parts = enter_print_parts,
+                     .parse_number = enter_parse_number,
                      .region = region, .leave = leave};
 }
 
