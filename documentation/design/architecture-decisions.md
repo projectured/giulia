@@ -3292,8 +3292,9 @@ block of code and no description of a type holds the name of a field.
   on in another way than in Julia. The variable that a closure uses is such a field, and so is each name in a tuple, because the type of its `FieldError` has no value in the language.
 - **A use such as `item.value` can read a `WeakRef`,** so the fact "the same result each time" of its method is unknown. The method can declare `same_result`, and the run looks at the value.
 - **Shown by:** "a field that a use finds by its name" in [BinderTest.jl](../../test/BinderTest.jl), and in [LanguageTest.jl](../../test/LanguageTest.jl) the functions
-  `run_open_fields`, `run_union_fields`, `run_open_field_writes` and `run_many_open_fields`, and the test "a field that a run finds holds a tuple, a function or a weak reference", each with the result of stock Julia. "a test runs again only when a field that it found by its
-  name changes" in [ServerTest.jl](../../test/ServerTest.jl) and in [NewServerTest.jl](../../test/NewServerTest.jl) shows the record.
+  `run_open_fields`, `run_union_fields`, `run_open_field_writes` and `run_many_open_fields`, each with the result of stock Julia.
+  [OpenFieldTest.jl](../../test/OpenFieldTest.jl) has the fields that hold a tuple, a function or a weak reference, and each use that ends the run. "a test runs again only
+  when a field that it found by its name changes" in [ServerTest.jl](../../test/ServerTest.jl) and in [NewServerTest.jl](../../test/NewServerTest.jl) shows the record.
 
 ## Open decisions
 
