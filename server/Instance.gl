@@ -599,6 +599,13 @@ function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, bound
             find_old_values!(found, walked, bound, new, functions, variable, get_text(old.names, below), way)
         end
         return
+    elseif is_tuple_type(old.names, old_type)
+        parts = get_part_types(old.names, old_type)
+        for index in 1:length(parts)
+            part_way = combine_texts([way, "[", make_number_text(index), "]"])
+            find_old_values!(found, walked, bound, new, functions, variable, get_text(old.names, parts[index]), part_way)
+        end
+        return
     elseif is_function
         if has_number(functions.old_types, old_type) || !has_number(functions.types, old_type) && is_old_function(old, old_type, new)
             push!(found, OldValue(variable, way, type))
@@ -784,6 +791,8 @@ function can_type_hold_function(walked::Vector{Int}, bound::BoundProgram, type::
             return true
         end
         parts = list_types_below!(bound, type)
+    elseif is_tuple_type(program.names, type)
+        parts = get_part_types(program.names, type)
     elseif is_function_type(program.names, type) || !is_plain_type(type) && type != NAME_STRING && has_layout(program, type)
         parts = find_layout!(program, type).field_types
     end

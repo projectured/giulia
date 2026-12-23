@@ -1762,3 +1762,16 @@ functions of the compiler that are not known to end now get a yes.
 - A closure that writes a shared variable has the box as a keeper in its summary. So the caller knows what the box holds, and not only that it can hold everything that the call reaches.
 - **An object that can hold no other one is no keeper.** Without this rule, a method that put two arrays into one shared variable had a no for "keeps nothing", but no keeper.
 - The random programs of objects have four functions with closures, and 6 more faults on purpose, one for each new rule, are all found by 40 programs. `ClosureTest` runs its programs with both proofs too.
+
+**The tuples, which came to `main` after them.** A tuple is a part of its place and needs no memory. The merge gave the fact "makes nothing" the places where it does:
+
+- A tuple in a place of an open type lies in memory. A part of an exact type gets a box in a place such as `Tuple{Int,Any}`, also when the tuple comes out of an open place.
+- `pair[index]` with an index that only the run knows, and a loop over a tuple, put a tuple whose parts have more than one type into memory.
+- **Two wrong answers "yes" came out:** a loop variable with an open type, because the body gives it values of other types, and a tuple behind a test such as `value isa Tuple{Int,Any}`.
+  The run of level 2 found the second one, but only in a program written for it.
+- **So the fact has a second proof, a proposal:** the machine code of a method shows each step that takes memory. `find_memory_differences` compares it with the fact, in both directions. It
+  needs no run, so it covers each method of a program: the 1,724 methods of the compiler in 1.3 s, and 1,500 random programs. No difference stays. `TupleTest`, `ClosureTest`,
+  `QuestionTest` and the comparison `language` use it. **The rejected way:** more programs for the run of level 2, which finds a fault only when a call reaches it.
+- The check showed one place where the fact was less exact than it can be: an `error("no field " * name)` after a loop with a `return`. The rule for a value that only an exception needs now starts after the
+  last statement that can jump, and not only in a block without a jump.
+- 40 faults on purpose, one for each place of a rule, are all found: 37 by the machine code, and 3 by the assertions of `QuestionTest`. Two rules said nothing new, and went away.

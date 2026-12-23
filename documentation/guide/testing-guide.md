@@ -11,9 +11,9 @@ This guide says which command to run after a change, how the test command works,
 | a function of `library/` | `julia --project test/runtests.jl LibraryFunctionTest`, and the random comparison `library` |
 | one file of `compiler/`, `server/`, `src/` or `runtime/` | the test files of this part: `julia --project test/runtests.jl <Name>Test …` |
 | a document | `julia --project test/runtests.jl DocumentationTest` |
-| a part of the compiler, the server or the run process, before a merge into `main` | the short random comparison of the part, such as `julia --project test/run-comparisons.jl proof` ([the table](#the-random-comparisons)) |
+| a part of the compiler, the server or the run process, before a land | the short random comparison of the part, which GitHub runs when the land names it, such as `--compare proof` ([the table](#the-random-comparisons)) |
 | a test | `test/run-faults.jl` with `random 20` for the code that the test must guard ([The faults](#the-faults)). The report of the next night has more faults |
-| before a merge into `main` | `julia --project test/runtests.jl`, which runs each file and checks [the budget](#the-budget-of-all-test-files) |
+| before a land | nothing more here: GitHub runs all test files ([the land on GitHub](#the-land-on-github)) |
 
 Run the smallest set of files that covers the change first.
 
@@ -76,8 +76,16 @@ Do not start a second command that builds the server in the same folder during a
 the files in `build/seed`, also with the same bytes. Then the check in [HolderTest.jl](../../test/HolderTest.jl) that a holder has the same open files
 before and after a fault can fail. Use a worktree for each command that runs at the same time.
 
-When the budget is nearly full, the agent that adds a test makes room. It makes a test cheaper, or it moves random rounds from a test file to
-the [random comparison](#the-random-comparisons) of the part, or it asks the owner. Only the owner changes the budget, in a commit of its own.
+**The check of each day.** GitHub can not count instructions, and a complete run on this machine before each land makes the lands wait. So one job each day checks the
+budget of `main`: `test/check-budget.sh <folder>`, in a job with 4 cores and 8 GB. It runs all test files two times and takes the second run. The first run of new code also
+pays for the work of Julia to compile it, which was 24 points of the budget in one case. [check-budget.sh](../../test/check-budget.sh) keeps the shares of each run in
+`budget.tsv` in this folder. When all files need more than the limit, or a file did not pass, it writes a finding with the files that grew and the lands since the last run.
+
+- **The session whose land added the most makes room,** in a commit of its own, before the next branch with more test work lands. It makes a test cheaper, or it moves random
+  rounds from a test file to the [random comparison](#the-random-comparisons) of the part, or it asks the owner.
+- **The budget stops no land.** So it can be over the limit for one day.
+- **Only the owner changes the budget,** in a commit of its own.
+
 A count holds for one processor and one version of Julia and of LLVM, so a change of one of them measures the budget again. A machine that can
 not count says so, and the command checks no budget there.
 
@@ -86,6 +94,33 @@ loop uses the budget, and the load of the machine decides if it is long enough.
 
 A test file has no check of a time, because the load of the machine decides it. A time is a row of
 [run-measures.jl](../../test/run-measures.jl).
+
+## The land on GitHub
+
+Many sessions change Giulia at the same time, and the tests of each land would wait for free cores of one machine. So GitHub tests each land, and `main` moves only to a
+commit that GitHub tested. After the owner approved the land of a branch, run this in the checkout of `main`:
+
+```
+.github/land.sh facts --compare conditions,proof
+```
+
+1. The command merges the branch with `main`, or with the last branch that waits, and pushes the merge as a temporary branch `queue/<number>-facts`. It needs no checkout
+   of the branch.
+2. GitHub runs all test files in three parts, and the comparisons that `--compare` names. For a branch that changes only documents, it runs only their check.
+3. When all are green, `main` moves to exactly this commit, and the checkout of `main` follows.
+
+| Exit code | What it means | What you do |
+|---|---|---|
+| 0 | the branch is on `main` | remove its worktree and the branch |
+| 1 | a test did not pass, and the command printed it | correct the branch, and start again |
+| 2 | the branch has a conflict with `main`, or it is there already | merge `main` into the branch by hand, and start again |
+| 3 | GitHub gave no result | look at the state of GitHub, and start again |
+
+- **A red branch leaves the queue,** and the branches behind it enter again without it. So they need the time of two runs.
+- **No kind with an open fault on `main` is in `--compare`,** because its result would be red without a fault of the branch.
+- **GitHub refuses each other push to `main`,** also from the owner. So nobody commits on `main` or merges a branch there by hand.
+- **A branch with a new seed** gets the merge with `main` first, and then its seed. Such branches land one after the other.
+- **The exact measures stay on this machine** ([before a land](#before-a-land)).
 
 ## The run on GitHub
 
@@ -103,16 +138,11 @@ the same time, each with a third of them (`runtests.jl --part 1/3`). The limit o
 | by hand, with `gh workflow run tests.yml` | the check of the documents, and all test files |
 
 So a green commit always means that its code passed all tests.
+The last job of each run has the name `green`, and it passes when all others passed. GitHub refuses a push to `main` when its newest commit does not have this check.
+So each change lands with [land.sh](../../.github/land.sh), also one that changes only documents.
 
-After a push to `main`:
-
-1. Go on with other work. Nobody waits for the run.
-2. Before the session ends, read the result: `gh run list --commit <the full number of the commit>`.
-3. If the run is red, read its summary on the page that `gh run view <number> --web` opens. It has the output of the test command, with each test that
-   did not pass. `gh run view <number> --log-failed` prints the log.
-4. A red run is a fault of `main`. Correct it before more work lands, also when the tests pass on your machine.
-
-GitHub can not count instructions, so [the budget](#the-budget-of-all-test-files) is checked only on this machine, before a merge into `main`.
+When a run is red, read its summary on the page that `gh run view <number> --web` opens. It has the output of the test command, with each test that did not pass.
+`gh run view <number> --log-failed` prints the log. A test that fails by chance is a fault of `main`: correct it before more work lands, also when it passes on your machine.
 
 ## The run of each night
 
@@ -153,11 +183,12 @@ A test file starts with the names of the helper files that it uses, for example
 | `JuliaComparison.jl`, `JuliaReader.jl`, `StockJulia.jl` | the same program in stock Julia; the same text with the parser of Julia; the functions of the language that stock Julia does not have |
 | `GitUse.jl` | a git repository for a test, and the stores that share their programs through it |
 | `LanguageRun.jl`, `MachineCode.jl` | the calls of compiled functions, in the run process and in the test process |
-| `KeptObjects.jl` | the check in stock Julia that the result and the arguments of a call hold only what the summary of the method says, and random programs of objects for it |
+| `KeptObjects.jl` | the check in stock Julia that the result and the arguments of a call hold only what the summary of the method says, random programs of objects for it, and the check that the machine code of a method takes memory only where the fact "makes nothing" says so |
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
 | `RandomOperation.jl` | the own methods of operations in a random program, such as `Base.:(==)(a::S1, b::S1)`: their names, their calls, and which values a function can compare without a call that never ends |
 | `LanguageComparison.jl`, `LibraryComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `LoadComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl`, `ServerComparison.jl`, `ExchangeComparison.jl`, `ExecutableComparison.jl`, `ConditionComparison.jl`, `AgainComparison.jl`, `InstanceComparison.jl` | the random comparisons: of the language, of the functions of the library, of the kept answers of the compiler, of the names of things, of the merge, of the files in git, of the queries, of the edits with a whole text, of the whole system, of the two servers, of two servers that share a program through git, of the executables, of the conditions and the declarations at the safety levels, of the kept results with a new run of each test, and of the instances with the REPL of Julia |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
+| `Depot.jl` | not a helper of a test: each process of the tests keeps the compiled code of the packages in `build/depot`, so a build in another worktree does not delete it |
 | `Workers.jl`, `TestFiles.jl`, `run-test-file.jl` | not a helper of a test: the processes of the three commands, the list of the test files, and the run of one test file in a process |
 | `make-printable.jl` | writes `runtime/Printable.h` with the version of Julia that the tests compare with |
 | `make-character-tables.jl` | writes the tables of characters of `library/character.gl` from the functions of Julia ([library.md](../package/library/library.md#the-tables-of-characters)) |
@@ -256,7 +287,7 @@ what it printed, and each other one names the file with what it printed. The sec
 | `kills` | about 90 kills of a process of a holder, each before one of its system calls: the agent gets one answer, the store has the whole edit or nothing of it, one process at most did the request, and the server goes on. 8 rounds reach nearly each call | the messages between the server and a holder, the end of a request |
 | `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
-| `language` | 20 programs give the results of stock Julia, and the compiler selects for the functions with more than one method the method that `which` of stock Julia gives. A call that stops for two methods without a winner where Julia finds one counts as a `no_winner`, not as a difference. Each method that makes no value declares it, so a run ends when such a method made one. Stock Julia also checks after each call of a method that the result and the objects of the arguments hold only what the summary of the method says, and does the same for 20 programs whose functions put objects into each other | the checker, the machine code, the selection of a method, the facts `makes_nothing` and `keeps_nothing` |
+| `language` | 20 programs give the results of stock Julia, and the compiler selects for the functions with more than one method the method that `which` of stock Julia gives. A call that stops for two methods without a winner where Julia finds one counts as a `no_winner`, not as a difference. Each method that makes no value declares it, so a run ends when such a method made one. The machine code of each method takes memory only where this fact says so. Stock Julia also checks after each call of a method that the result and the objects of the arguments hold only what the summary of the method says, and does the same for 20 programs whose functions put objects into each other | the checker, the machine code, the selection of a method, the facts `makes_nothing` and `keeps_nothing` |
 | `library` | 1,250 calls of each function of the library give the same results in Giulia, in stock Julia with the same code, and with the function of stock Julia; and 10 programs as `language` call them too | `library/`, the calls of C functions |
 | `memory` | 20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value, with a search at each check of the code, and with the normal start, and the result of stock Julia | the search, the moves, the checks, the run process |
 | `questions` | 150 edits, of which some make and break cycles of calls, some change a field of an argument and some give a method a declaration: each kept answer is equal to a new one | the questions of the compiler, what an answer reads, the facts of a method |
@@ -358,7 +389,8 @@ or when a measure finds a fault in the work of the server, such as a rename that
 ### Before a land
 
 The exact run is the guard of the numbers before a land, as the test files are the guard of the results
-([decision 126](../design/architecture-decisions.md#126-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)).
+([decision 126](../design/architecture-decisions.md#126-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)). A branch needs it when it changes the
+compiler, the server, the run process or the library.
 
 1. Run `julia --project test/run-measures.jl exact` in a job with 4 cores and 8 GB. It takes about one minute.
 2. If a value is better than its record by more than the step, write the new record: `run-measures.jl record <measure>`. Then the gain stays.
@@ -366,7 +398,7 @@ The exact run is the guard of the numbers before a land, as the test files are t
    `record <measure> --reason <text>`. A loss of more than 2 % against the record on `main`, or one that goes over a limit which holds on `main`, needs
    the word of the owner first, and then `--owner`. The losses of one branch count together.
 4. The end of the run lists each record that the branch makes worse. Name these records and the gains in the report of the land.
-5. After a merge of `main` into the branch, run the exact run again. A conflict in `measure/record.tsv` says that two branches moved one number,
+5. A merge of `main` into the branch needs no second run. But a conflict in `measure/record.tsv` says that two branches moved one number,
    so measure the merged code again and write the record of the merged code.
 
 The group `instances` measures the limits of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md#11-the-proof-and-the-measures):

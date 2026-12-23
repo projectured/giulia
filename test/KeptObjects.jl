@@ -1,7 +1,7 @@
 # Checks in stock Julia what the summary of a method says about the objects of its arguments: which of them the result can be or hold, and which
 # object can hold another one after the call. An object is an array, a struct that can change, or a text. A struct that can not change is no
-# object, because Julia can copy it, so the objects that it holds belong to the object or to the argument that holds the struct. A second proof is here too: a
-# run at level 2 checks that a method makes no value when the compiler says so.
+# object, because Julia can copy it, so the objects that it holds belong to the object or to the argument that holds the struct. The proofs of the fact
+# "makes nothing" are here too: a run at level 2 checks each yes, and the machine code of a method shows each call that takes memory.
 
 load_helpers("LanguageRun")
 
@@ -212,6 +212,66 @@ function declare_made_nothing(program, text)
         declared += 1
     end
     return join(lines, '\n'), declared
+end
+
+# A call of a function of the machine that takes memory for a value, in a text for LLVM. A symbol is a number, so `make_symbol` is not here.
+const MEMORY_CALL = r"call [^\n]*@(make_object|make_array|allocate|add_element|copy_array|make_text|make_tuple|take_part|fix_address|compute_object_number|compute_open_object_id)\("
+
+"""
+Whether the code of a method takes memory. This includes the functions that LLVM copies into it. With `comes_back` it counts only the blocks from which the end of the
+function can be reached, and else each block that does not end in an exception.
+"""
+function takes_memory(text; comes_back)
+    functions = Dict(match(r"@[^(]*", part).match => first(split(part, "\n}")) for part in split(text, r"^define "m)[2:end])
+    method = match(r"^define (?!internal)[^@\n]*(@[^(]*)"m, text)[1]
+    pending, seen = [method], Set([method])
+    while !isempty(pending)
+        # The first block of a function of the machine can have no name.
+        blocks = Dict("" => "")
+        name = ""
+        for line in split(functions[pop!(pending)], '\n')[2:end]
+            label = match(r"^([\w.$]+):", line)
+            if label === nothing
+                blocks[name] *= line * "\n"
+            else
+                name = String(label[1])
+                blocks[name] = ""
+            end
+        end
+        ending = Set(name for (name, block) in blocks if comes_back ? occursin(r"^\s*ret "m, block) : !occursin(r"^\s*unreachable"m, block))
+        while true
+            before = length(ending)
+            union!(ending, name for (name, block) in blocks if any(label -> label[1] in ending, eachmatch(r"label %([\w.$]+)", block)))
+            length(ending) == before && break
+        end
+        for name in ending
+            occursin(MEMORY_CALL, blocks[name]) && return true
+            for called in eachmatch(r"call [^@\n]*(@f\$\d+)\(", blocks[name])
+                haskey(functions, called[1]) && !(called[1] in seen) && push!(pending, called[1])
+                push!(seen, called[1])
+            end
+        end
+    end
+    return false
+end
+
+"""
+The methods of a program whose fact "makes nothing" is not that of their code. A yes is wrong if a call that comes back takes memory. A no because of a step of the method
+itself is wrong if no step takes memory. Two causes of a no do not count: a `catch`, which takes the exception from a function that no other step calls, and `Symbol(text)`,
+which has the code of a symbol in the text of the program.
+"""
+function find_memory_differences(program)
+    return filter(filter(endswith(')'), get_slots(program))) do slot
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        value, step = summary.values[Compiler.FACT_MAKES_NOTHING], summary.causes[Compiler.FACT_MAKES_NOTHING]
+        value in (Compiler.FACT_YES, Compiler.FACT_NO) || return false
+        if value == Compiler.FACT_NO
+            cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), step)
+            Compiler.is_make_step(cause.kind) && !(cause.name in (Compiler.NAME_EXCEPTION, Compiler.NAME_SYMBOL)) || return false
+        end
+        text = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot)).text
+        return value == Compiler.FACT_YES ? takes_memory(text; comes_back = true) : !takes_memory(text; comes_back = false)
+    end
 end
 
 # The random programs of this check. Their values are objects of a few types, and their functions put them into each other, so many calls let an object of an

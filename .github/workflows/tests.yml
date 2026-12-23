@@ -112,3 +112,19 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: if [ -f tests.txt ]; then { echo '```'; head -c 900000 tests.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
+
+  # GitHub takes a commit on `main` only when it has this check, because the names of the other jobs change with each entry.
+  green:
+    needs: [documents, tests]
+    if: ${{ always() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    steps:
+      - name: The results of the other jobs
+        env:
+          DOCUMENTS: ${{ needs.documents.result }}
+          TESTS: ${{ needs.tests.result }}
+          WORK: ${{ needs.documents.outputs.work }}
+        run: |
+          echo "the documents: $DOCUMENTS, the tests: $TESTS, the work: $WORK"
+          [ "$DOCUMENTS" = success ] && { [ "$TESTS" = success ] || [ "$TESTS $WORK" = 'skipped []' ]; }

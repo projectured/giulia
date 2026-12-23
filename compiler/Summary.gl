@@ -21,10 +21,12 @@ const STEP_SIDE_CALL = 12                    # a call of a method in a condition
 const STEP_THROW = 13                        # an operation that can throw an exception, whose type is the field; the source is as that of a `STEP_SIDE_CALL`
 const STEP_TRY = 14                          # a `try` with a `catch`; the target is the last step of its block
 const STEP_RETHROW = 15                      # `rethrow()`; the source is the step of the `try` of its `catch`
-const STEP_MAKE = 16                         # the method makes a value in the memory of the program; the field is its type, or the function of the
+const STEP_RUN_READ = 16                     # a read of a value that the run can change without a write of the program; the source is the name of the
+                                             # type that holds it, `WeakRef`
+const STEP_MAKE = 17                         # the method makes a value in the memory of the program; the field is its type, or the function of the
                                              # language that takes memory. Only the first step of a method that makes a value has one
-const STEP_BOX = 17                          # as `STEP_MAKE`, for a value that gets a box because its place has an open type; the field is its type
-const STEP_KEEP = 18                         # C can keep the address of the objects of the source after the call
+const STEP_BOX = 18                          # as `STEP_MAKE`, for a value that gets a box because its place has an open type; the field is its type
+const STEP_KEEP = 19                         # C can keep the address of the objects of the source after the call
 
 # An object of the solution is an argument, the parts of an argument, or all values that one step of the method makes. The object `n` is the bit
 # `n - 1` of a number: the argument `n` is the object `n`, its parts are the object `n + ARGUMENT_LIMIT`, and the steps that make values have the
@@ -74,7 +76,7 @@ const FACT_READS_ONLY = 1                    # the method changes no object of i
 const FACT_NO_OUTSIDE_EFFECT = 2             # the method has no effect outside of the program: it reaches no C function without the pure declaration
 const FACT_ENDS = 3                          # each call of the method ends: each loop has a last pass, and each method that it calls ends
 const FACT_SAME_RESULT = 4                   # the result and what the method changes depend only on the values of its arguments: it reaches no C function
-                                             # without the pure declaration, and no `objectid` of a value that can change
+                                             # without the pure declaration, no `objectid` of a value that can change, and no value of a `WeakRef`
 const FACT_THROWS_NOTHING = 5                # no exception leaves a call of the method that keeps its `requires`; an unknown has the types of those that
                                              # can. A full stack and full memory are no part of it, because they do not come from the method
 const FACT_MAKES_NOTHING = 6                 # a call of the method that comes back makes no value in the memory of the program: no array, no struct that can
@@ -623,10 +625,13 @@ end
 
 function add_block_steps!(facts::LocalFacts, checker::FunctionChecker, block::Node)
     is_leaving = facts.is_leaving
-    # A `catch` can take the exception, but its `try` makes a value in each case.
-    facts.is_leaving = is_leaving || leaves_by_exception(block)
-    for statement in block.children
-        add_statement_steps!(facts, checker, statement)
+    leaving = find_leaving_statement(block)
+    for index in 1:length(block.children)
+        # A `catch` can take the exception, but its `try` makes a value in each case.
+        if index == leaving
+            facts.is_leaving = true
+        end
+        add_statement_steps!(facts, checker, block.children[index])
     end
     facts.is_leaving = is_leaving
 end
@@ -662,7 +667,6 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
     elseif kind != NODE_BREAK && kind != NODE_CONTINUE && !is_condition(statement) && kind != NODE_DECLARES
         value = add_value_steps!(facts, checker, statement)
         if kind == NODE_CLOSURE && statement.target != 0
-            add_box!(facts, checker, statement.type, checker.variable_types[statement.target], statement)
             if value != 0
                 add_variable_step!(facts, checker, STEP_COPY, statement.target, value, statement)
             end
@@ -706,9 +710,14 @@ function add_throw!(facts::LocalFacts, checker::FunctionChecker, type::Int, node
     facts.fields[length(facts.fields)] = get_text(checker.program.names, type)
 end
 
-# The read or the write of an element, or of a character of a text, which also needs the start of a character.
+# The read or the write of an element, or of a character of a text, which also needs the start of a character. The checker knows that a tuple has a part whose
+# number is in the text.
 function add_index_throws!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     requires(node.kind == NODE_INDEX)
+    type = node.children[1].type
+    if type != 0 && is_tuple_type(checker.program.names, type) && node.children[2].kind == NODE_INTEGER
+        return
+    end
     add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
     if node.children[1].type == NAME_STRING
         add_throw!(facts, checker, NAME_STRING_INDEX_ERROR, node)
@@ -755,7 +764,7 @@ function add_operation_throws!(facts::LocalFacts, checker::FunctionChecker, node
         add_throw!(facts, checker, NAME_INEXACT_ERROR, node)
     elseif name == NAME_HASMETHOD && node.target != 0
         add_throw!(facts, checker, NAME_METHOD_ERROR, node)
-    elseif name == NAME_ERROR
+    elseif name == NAME_ERROR || name == NAME_TYPEOF && can_be_open_tuple(checker.program, node.children[1].type)
         add_throw!(facts, checker, NAME_ERROR_EXCEPTION, node)
     elseif name == NAME_THROW
         add_throw!(facts, checker, node.children[1].type, node)
@@ -766,15 +775,57 @@ end
 
 function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     target = node.children[1]
-    value = add_value_steps!(facts, checker, node.children[2])
+    source = node.children[2]
+    if target.kind != NODE_TUPLE
+        add_given_value_steps!(facts, checker, node, target, node.target, add_value_steps!(facts, checker, source), source.type)
+        return
+    end
+    # The steps have no order, so the values in the text go to their places one after the other, also in `a, b = b, a`.
+    values = Int[]
+    value = 0
+    if source.kind == NODE_TUPLE
+        for part in source.children
+            push!(values, add_value_steps!(facts, checker, part))
+        end
+    else
+        value = add_value_steps!(facts, checker, source)
+        add_part_throws!(facts, checker, source.type, node)
+    end
+    for index in 1:length(target.children)
+        place = target.children[index]
+        part = 0
+        type = 0
+        if source.kind == NODE_TUPLE
+            part = values[index]
+            type = source.children[index].type
+        elseif source.type != 0
+            type = get_read_type(checker, source.type, index)
+            if value != 0 && can_hold_object(checker.program, type)
+                part = make_value!(facts)
+                add_step!(facts, STEP_LOAD, part, value, node)
+            end
+        end
+        add_given_value_steps!(facts, checker, node, place, place.target, part, type)
+    end
+end
+
+# An array that is taken apart can have too few elements. The checker knows the count of the parts of a tuple.
+function add_part_throws!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
+    if type != 0 && is_vector_type(checker.program.names, type)
+        add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
+    end
+end
+
+# A variable, a field or an element gets a value of a type. The value is 0 when it can hold no object. `variable` is the number of the variable.
+function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, target::Node, variable::Int, value::Int, type::Int)
     if target.kind == NODE_NAME
-        if node.target != 0 && is_shared_type(checker.program.names, node.children[2].type)
+        if variable != 0 && type != 0 && is_shared_type(checker.program.names, type)
             # The code of a closure takes the box of a shared variable out of the closure.
-            add_step!(facts, STEP_COPY, node.target, value, node)
-        elseif node.target != 0
-            add_box!(facts, checker, node.children[2].type, checker.variable_types[node.target], node)
-            if value != 0 || is_shared(checker, node.target)
-                add_variable_step!(facts, checker, STEP_COPY, node.target, value, node)
+            add_step!(facts, STEP_COPY, variable, value, node)
+        elseif variable != 0
+            add_box!(facts, checker, type, checker.variable_types[variable], node)
+            if value != 0 || is_shared(checker, variable)
+                add_variable_step!(facts, checker, STEP_COPY, variable, value, node)
             end
         end
         return
@@ -782,16 +833,17 @@ function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node
     object = add_value_steps!(facts, checker, target.children[1])
     if calls_method(target)
         arguments = [object, value]
-        given = [target.children[1], node.children[2]]
+        types = get_called_types(checker, checker.called_slots[target.target])
+        add_box!(facts, checker, target.children[1].type, types[1], target)
+        add_box!(facts, checker, type, types[2], node)
         for index in 2:length(target.children)
             push!(arguments, add_value_steps!(facts, checker, target.children[index]))
-            push!(given, target.children[index])
+            add_box!(facts, checker, target.children[index].type, types[index + 1], target)
         end
-        add_argument_boxes!(facts, checker, checker.called_slots[target.target], given)
         add_method_call_step!(facts, checker, target, arguments)
         return
     end
-    add_box!(facts, checker, node.children[2].type, target.type, node)
+    add_box!(facts, checker, type, target.type, node)
     if target.kind == NODE_INDEX
         add_value_steps!(facts, checker, target.children[2])
         add_index_throws!(facts, checker, target)
@@ -821,23 +873,65 @@ end
 # its body, because the body can give the array more elements.
 function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     values = node.children[1]
+    type = get_pass_type(checker, values)
     loop = 0
     if values.kind == NODE_CALL && values.name == NAME_COLON
         add_value_steps!(facts, checker, values.children[1])
         add_value_steps!(facts, checker, values.children[2])
     else
         array = add_value_steps!(facts, checker, values)
-        if array != 0 && values.type != NAME_STRING
+        # No body makes a text or a tuple longer, so only a loop over an array says in which array its elements are.
+        if array != 0 && values.type != NAME_STRING && !is_tuple_type(checker.program.names, values.type)
             add_step!(facts, STEP_FOR, 0, array, node)
             loop = length(facts.kinds)
         end
         if array != 0 && can_hold_object(checker.program, checker.variable_types[node.target])
             add_variable_step!(facts, checker, STEP_LOAD, node.target, array, node)
         end
+        if node.name == 0
+            add_part_throws!(facts, checker, checker.variable_types[node.target], node)
+            places = list_given_places(node)
+            for index in 1:length(places)
+                place = places[index]
+                if place.target != 0 && can_hold_object(checker.program, checker.variable_types[place.target])
+                    add_variable_step!(facts, checker, STEP_LOAD, place.target, node.target, node)
+                end
+                if place.target != 0 && type != 0
+                    add_box!(facts, checker, get_read_type(checker, type, index), checker.variable_types[place.target], node)
+                end
+            end
+        end
+        if values.type != 0 && is_tuple_type(checker.program.names, values.type)
+            add_choice!(facts, checker, values.type, node)
+        end
     end
+    # The variable has an open type when the body gives it values of other types.
+    add_box!(facts, checker, type, checker.variable_types[node.target], node)
     add_block_steps!(facts, checker, node.children[2])
     if loop != 0
         facts.targets[loop] = length(facts.kinds)
+    end
+end
+
+# The type of the value that each pass of a loop over some values gets, or 0 when an error hides it.
+function get_pass_type(checker::FunctionChecker, values::Node)
+    names = checker.program.names
+    if values.kind == NODE_CALL && values.name == NAME_COLON
+        return NAME_INT
+    elseif values.type == NAME_STRING
+        return NAME_CHAR
+    elseif values.type != 0 && is_vector_type(names, values.type)
+        return get_element_type(names, values.type)
+    elseif values.type != 0 && is_tuple_type(names, values.type) && length(get_part_types(names, values.type)) > 0
+        return find_common_type(get_part_types(names, values.type))
+    end
+    return 0
+end
+
+# The run chooses a part of a tuple. When the parts have more than one type, the tuple lies in memory for this, as in `write_part_memory!`.
+function add_choice!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
+    if !has_one_type(get_part_types(checker.program.names, type))
+        add_make!(facts, checker, type, node)
     end
 end
 
@@ -847,12 +941,55 @@ function add_make!(facts::LocalFacts, checker::FunctionChecker, name::Int, node:
     add_make_step!(facts, checker, STEP_MAKE, name, node)
 end
 
-# A value of an exact type goes to a place of another type. It gets a box when the place has an open type, as in `write_converted!`.
+# A value of one type goes to a place of another type, as in `write_converted!`, and can get a box there.
 function add_box!(facts::LocalFacts, checker::FunctionChecker, from::Int, to::Int, node::Node)
-    program = checker.program
-    if !facts.has_make && from != to && from != 0 && to != 0 && is_open_type(program, to) && !is_open_type(program, from) && needs_box(program, from) &&
-       has_data(checker, from)
+    if facts.has_make || !takes_box(checker, from, to)
+        return
+    elseif is_open_type(checker.program, from)
+        # Only the run knows the types of the parts that get a box, so the step names the tuple.
+        add_make_step!(facts, checker, STEP_MAKE, to, node)
+    else
         add_make_step!(facts, checker, STEP_BOX, from, node)
+    end
+end
+
+# Whether a value of one type takes memory in a place of another type. A value of an exact type gets a box in a place of an open type, unless it is an address or
+# has no data. A tuple does the same for each of its parts, in a place such as `Tuple{Int,Any}`. A tuple that comes out of a place of an open type into this
+# place gets its second part in a box.
+function takes_box(checker::FunctionChecker, from::Int, to::Int)::Bool
+    program = checker.program
+    names = program.names
+    if from == to || from == 0 || to == 0
+        return false
+    end
+    is_from_open = is_open_type(program, from)
+    if is_open_type(program, to)
+        if !is_from_open && is_tuple_type(names, from)
+            return length(get_part_types(names, from)) > 0
+        end
+        return !is_from_open && needs_box(program, from) && has_data(checker, from)
+    elseif !is_tuple_type(names, to)
+        return false
+    end
+    parts = get_part_types(names, to)
+    for index in 1:length(parts)
+        if is_from_open && (is_open_type(program, parts[index]) || takes_box(checker, NAME_ANY, parts[index])) ||
+           !is_from_open && takes_box(checker, get_part_types(names, from)[index], parts[index])
+            return true
+        end
+    end
+    return false
+end
+
+# A read of a variable behind a test with `isa` gives a value of the tested type. A tuple with a part of an open type then gets this part in a box. The name of the
+# result in a `provides` is behind the variables of the method.
+function add_read_box!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    type = checker.result_type
+    if node.target <= length(checker.variable_types)
+        type = checker.variable_types[node.target]
+    end
+    if node.type != 0 && !is_shared_type(checker.program.names, node.type)
+        add_box!(facts, checker, type, node.type, node)
     end
 end
 
@@ -881,6 +1018,9 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     program = checker.program
     kind = node.kind
     if kind == NODE_NAME
+        if node.target != 0
+            add_read_box!(facts, checker, node)
+        end
         if node.target == 0 || !can_hold_object(program, node.type)
             return 0
         end
@@ -902,9 +1042,17 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return add_method_call_step!(facts, checker, node, arguments)
     elseif kind == NODE_FIELD || kind == NODE_INDEX
         object = add_value_steps!(facts, checker, node.children[1])
+        if kind == NODE_FIELD && node.children[1].type == NAME_WEAK_REFERENCE
+            # A search for free memory can make the reference empty between two reads.
+            add_step!(facts, STEP_RUN_READ, 0, NAME_WEAK_REFERENCE, node)
+        end
         if kind == NODE_INDEX
             add_value_steps!(facts, checker, node.children[2])
             add_index_throws!(facts, checker, node)
+            type = node.children[1].type
+            if type != 0 && is_tuple_type(program.names, type) && node.children[2].kind != NODE_INTEGER
+                add_choice!(facts, checker, type, node)
+            end
         end
         if object == 0 || !can_hold_object(program, node.type)
             return 0
@@ -912,11 +1060,19 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         value = make_value!(facts)
         add_step!(facts, STEP_LOAD, value, object, node)
         return value
-    elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY
-        add_make!(facts, checker, node.type, node)
+    elseif kind == NODE_TUPLE && !can_hold_object(program, node.type)
+        for child in node.children
+            add_value_steps!(facts, checker, child)
+        end
+        return 0
+    elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY || kind == NODE_TUPLE
+        # A tuple is a part of its place, as a struct that can not change.
+        if kind != NODE_TUPLE
+            add_make!(facts, checker, node.type, node)
+        end
         value = make_value!(facts)
         add_step!(facts, STEP_NEW, value, 0, node)
-        if kind == NODE_ARRAY
+        if kind != NODE_EMPTY_ARRAY
             for child in node.children
                 add_held_value!(facts, checker, child, value, node)
             end
@@ -1103,7 +1259,6 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
             return 0
         elseif name == NAME_PUSH
             # The array gets more memory when it has no room for the element.
-            add_box!(facts, checker, node.children[2].type, get_element_type(program.names, node.children[1].type), node)
             add_make!(facts, checker, node.children[1].type, node)
         end
         add_step!(facts, STEP_STORE, array, element, node)
@@ -1651,7 +1806,7 @@ function read_last_texts!(reader::TextReader)
 end
 
 # The step of a method that is the cause of a fact: its kind, its node, and a name: the called method of a call, the C function or the
-# function of the language of a `STEP_EFFECT`, the type of the exception of a `STEP_THROW`, and of a `STEP_STORE` the function that writes, or 0 for
+# function of the language of a `STEP_EFFECT`, the type of a `STEP_RUN_READ`, the type of the exception of a `STEP_THROW`, and of a `STEP_STORE` the function that writes, or 0 for
 # an assignment.
 struct CauseStep
     kind::Int                                # 0 when the method has no such step
@@ -1675,7 +1830,7 @@ function find_cause_step(program::Program, slot::Int, step::Int)::CauseStep
         name = facts.slots[step]
     elseif kind == STEP_EFFECT && facts.slots[step] != 0
         name = facts.slots[step]
-    elseif kind == STEP_EFFECT
+    elseif kind == STEP_EFFECT || kind == STEP_RUN_READ
         name = facts.sources[step]
     elseif kind == STEP_THROW || is_make_step(kind)
         name = get_number!(program.names, facts.fields[step])
@@ -1944,6 +2099,8 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
         return apply_called_value!(solution, FACT_MAKES_NOTHING, step, summaries[facts.places[step]].values[FACT_MAKES_NOTHING])
     elseif kind == STEP_EFFECT
         return apply_effect!(solution, step, source)
+    elseif kind == STEP_RUN_READ
+        return keep_no_cause!(solution, FACT_SAME_RESULT, step)
     elseif is_make_step(kind)
         return keep_no_cause!(solution, FACT_MAKES_NOTHING, step)
     elseif solution.is_known && kind == STEP_KEEP
@@ -2773,11 +2930,13 @@ function add_cause_error!(checker::FunctionChecker, fact::Int, step::Int, ending
     insert_check_error!(checker, node, combine_texts([cause, ending]))
 end
 
-# What a function of the language or a C function does against a fact, for a person.
+# What a function of the language, a C function or a read does against a fact, for a person.
 function describe_no_step(names::TextTable, name::Int, fact::Int)
     subject = combine_texts(["`", get_text(names, name), "`"])
     if name == NAME_OBJECTID
         subject = combine_texts([subject, " of a value that can change"])
+    elseif name == NAME_WEAK_REFERENCE
+        subject = combine_texts(["the value of a ", subject])
     end
     return combine_texts([subject, describe_no(fact, false)])
 end

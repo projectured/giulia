@@ -2,7 +2,7 @@
 
 using Giulia: run_branch_tests!
 
-load_helpers("Example", "NamedProgram", "QuestionComparison", "ServerUse")
+load_helpers("Example", "KeptObjects", "NamedProgram", "QuestionComparison", "ServerUse")
 
 "What a change made the system do: the functions that it analysed and compiled, and the tests that it ran."
 function run_change!(change, server)
@@ -1329,6 +1329,91 @@ end
     @test read_keep("put_by_closure!") == (no, 0, 0, [1, 32])
 end
 
+@testset "an object in a tuple is a part of it, and a value that is taken apart gives its objects to the variables" begin
+    source = """
+        mutable struct Counter
+            total::Int
+        end
+        struct Both
+            first::Counter
+            second::Counter
+        end
+        function swap(first::Counter, second::Counter)
+            return (second, first)
+        end
+        function make_both(first::Counter, second::Counter)
+            return Both(second, first)
+        end
+        function count_both(first::Counter, second::Counter)
+            pair = (first.total, second.total)
+            count, other = pair
+            return (count + other, count)
+        end
+        function change_part!(first::Counter, second::Counter)
+            pair = (first, 1)
+            pair[1].total = 2
+            return nothing
+        end
+        function change_taken!(first::Counter, second::Counter)
+            taken, _ = swap(first, second)
+            taken.total = 2
+            return nothing
+        end
+        function change_field_taken!(first::Counter, second::Counter)
+            taken = make_both(first, second).first
+            taken.total = 2
+            return nothing
+        end
+        function change_swapped!(first::Counter, second::Counter)
+            first, second = second, first
+            first.total = 2
+            return nothing
+        end
+        function change_named!(first::Counter, second::Counter)
+            taken, number = (second, 1)
+            taken.total = number
+            return nothing
+        end
+        function change_each!(pairs::Vector{Tuple{Counter,Int}}, second::Counter)
+            for (counter, number) in pairs
+                counter.total = number
+            end
+            return nothing
+        end
+        function change_field!(first::Counter, second::Counter)
+            count, first.total = (1, 2)
+            return count
+        end
+        function change_new!(first::Counter, second::Counter)
+            pair = (Counter(1), first.total)
+            pair[1].total = pair[2]
+            return pair
+        end
+        """
+    program = ask_about(source)
+    read_summary(slot) = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+    both = "(Counter, Counter)"
+    first, second = 1, 2
+    # The result holds the two objects of the arguments, and is none of them, as with a struct in place of the tuple.
+    summary, with_struct = read_summary("swap$both"), read_summary("make_both$both")
+    @test (summary.is_known, summary.changed, summary.given, summary.held & (first | second)) == (true, 0, 0, first | second)
+    @test (summary.given, summary.held, summary.values) == (with_struct.given, with_struct.held, with_struct.values)
+    # A tuple of numbers holds no object.
+    summary = read_summary("count_both$both")
+    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values) == (true, 0, 0, 0, fill(Compiler.FACT_YES, Compiler.FACT_COUNT))
+    read_changed(slot) = (summary = read_summary(slot); (summary.is_known, summary.changed, summary.fields))
+    @test read_changed("change_part!$both") == (true, first, ["Counter.total"])
+    @test read_changed("change_named!$both") == (true, second, ["Counter.total"])
+    @test read_changed("change_field!$both") == (true, first, ["Counter.total"])
+    # The steps of a method have no order, so the object that a part can be is each object that the tuple holds.
+    @test read_changed("change_swapped!$both") == (true, first | second, ["Counter.total"])
+    @test read_changed("change_taken!$both") == read_changed("change_field_taken!$both")
+    @test read_changed("change_taken!$both")[2] & (first | second) == first | second
+    @test read_changed("change_each!(Vector{Tuple{Counter,Int}}, Counter)") == (true, first << 31, ["Counter.total"])
+    # A write into an object that the method made is no change.
+    @test read_changed("change_new!$both") == (true, 0, [])
+end
+
 @testset "the exception of a `catch` can be each object that its method reaches" begin
     source = """
         mutable struct Counter
@@ -1428,6 +1513,12 @@ end
              ("read_number(a::Char)", "UInt32(a)", ["Base.InvalidCharError{Char}"], step_throw),
              ("make_symbol(text::String)", "Symbol(text)", ["ArgumentError"], step_throw),
              ("call_outside()", "Int(ccall((:getppid, LIBC), Cint, ()))", ["ErrorException"], step_throw),
+             # The checker knows that a tuple has a part with a written number.
+             ("read_second(pair::Tuple{Int,Int})", "pair[2]", String[], 0),
+             ("read_part(pair::Tuple{Int,Int}, i::Int)", "pair[i]", ["BoundsError"], step_throw),
+             # `typeof` of a value that can be a tuple has no result yet when the type of the tuple is open.
+             ("is_number(value)", "typeof(value) === Int", ["ErrorException"], step_throw),
+             ("is_box(kind::Kind)", "typeof(kind) === Box", String[], 0),
              ("select(kind::Kind)", "describe(kind)", ["Any"], step_call),
              # A caller has the types of the method that it calls.
              ("read_twice(values::Vector{Int}, i::Int)", "div(read(values, i), i)", ["BoundsError", "DivideError"], step_call),
@@ -1442,6 +1533,11 @@ end
               ("count_down(a::Int)", " while a > 0\n  declares(ends, measure = div(a, a))\n  a = a - 1\n end\n return a", ["DivideError"], step_throw),
               ("walk(a::Int)::Int", " declares(ends, measure = div(10, a))\n if a > 0\n  return walk(a - 1)\n end\n return 0", ["DivideError"], step_call),
               ("write!(values::Vector{Int}, i::Int)", " values[i] = 1\n return 0", ["BoundsError"], step_throw),
+              # An array can have fewer elements than the left side has places, and a tuple can not.
+              ("add_pair(pair::Tuple{Int,Int})", " a, b = pair\n return a + b", String[], 0),
+              ("add_two(values::Vector{Int})", " a, b = values\n return a + b", ["BoundsError"], step_throw),
+              ("add_pairs(pairs::Vector{Tuple{Int,Int}})", " total = 0\n for (a, b) in pairs\n  total = total + a * b\n end\n return total", String[], 0),
+              ("add_rows(rows::Vector{Vector{Int}})", " total = 0\n for (a, b) in rows\n  total = total + a * b\n end\n return total", ["BoundsError"], step_throw),
               # A `catch` takes each exception of its `try`, and none of its own block.
               ("catch_all(values::Vector{Int})", " try\n  return pop!(values) + read(values, 1)\n catch\n  return 0\n end", String[], 0),
               ("catch_and_divide(a::Int)", " try\n  return div(1, a)\n catch\n  return Int(UInt8(a))\n end", ["InexactError"], step_throw),
@@ -1675,6 +1771,11 @@ end
     @test edit("even(Vector{Int}, Int)", "function even(values::Vector{Int}, count::Int)::Bool\n return objectid(values) == UInt64(count) || odd(values, count - 1)\nend") ==
           ([yes, no, unknown, yes, no, no, no, unknown], [yes, yes, declared_yes, yes, yes, yes, no, yes])
     @test find_cause("odd(Vector{Int}, Int)") == (Compiler.STEP_CALL, "even(Vector{Int}, Int)")
+    # So does the read of the value of a weak reference, which a search can make empty. It changes nothing, and it is no effect outside.
+    @test edit("odd(Vector{Int}, Int)", "function odd(values::Vector{Int}, count::Int)::Bool\n return WeakRef(values).value === nothing\nend")[2][6] == yes
+    @test read_values(Compiler.ASK_SAME_RESULT)[6] == no
+    @test find_cause("odd(Vector{Int}, Int)") == (Compiler.STEP_RUN_READ, "WeakRef")
+    @test Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, "odd(Vector{Int}, Int)")).values[Compiler.FACT_READS_ONLY] == yes
 end
 
 @testset "a declaration of what a method changes counts where the compiler can not say" begin
@@ -1819,6 +1920,12 @@ end
             end
             return nothing
         end
+        function push_to_both!(pair::Tuple{Vector{Int},Vector{Int}})
+            for items in pair
+                push!(items, length(items))
+            end
+            return nothing
+        end
         mutable struct Holder
             items::Vector{Int}
         end
@@ -1941,6 +2048,8 @@ end
     # The body of the `for` can give the array more elements: with a write, and with a call of a method that writes.
     @test (read_end("double_items!(Vector{Int})"), read_cause("double_items!(Vector{Int})")) == (unknown, (Compiler.STEP_FOR, ""))
     @test (read_end("double_by_call!(Vector{Int})"), read_cause("double_by_call!(Vector{Int})")) == (unknown, (Compiler.STEP_FOR, ""))
+    # No body makes a tuple longer, also when it makes the parts longer.
+    @test read_end("push_to_both!(Tuple{Vector{Int},Vector{Int}})") == yes
     # A write after the loop is no write of its body.
     @test read_end("fill_after!(Vector{Int})") == yes
     # Two arguments can be one array, and an argument can be a part of another one: `add_all!(items, items)` gets a new element at each pass.
@@ -2374,4 +2483,107 @@ end
     @test Compiler.read_function_answer(program, Compiler.compute_function(program, slot)) isa Compiler.FunctionAnswer
     program.needed = 0
     program.circle = Int[]
+end
+
+# Each place where a value of an exact type goes to a place of an open type, and the values that only an exception needs. The name of a method says whether it takes memory.
+const MEMORY_OF_PLACES = """
+    abstract type Table end
+    struct Row <: Table
+        values::Vector{Int}
+    end
+    struct Grid
+        values::Vector{Int}
+    end
+    struct Line
+        values::Vector{Int}
+    end
+    function Base.setindex!(table::Table, value::Int, index::Int)
+        return nothing
+    end
+    function Base.setindex!(grid::Grid, value, index::Int)
+        return nothing
+    end
+    function Base.setindex!(line::Line, value::Int, index)
+        return nothing
+    end
+    function makes_box_of_object(row::Row)
+        row[1] = 2
+        return 0
+    end
+    function makes_box_of_value(grid::Grid)
+        grid[1] = 2
+        return 0
+    end
+    function makes_box_of_index(line::Line)
+        line[1] = 2
+        return 0
+    end
+    function makes_box_of_argument(count::Int)
+        size = count
+        count = nothing
+        return size
+    end
+    function makes_box_of_typed_value(value)
+        return (value::Tuple{Int,Any})[1]
+    end
+    function makes_box_for_call(action::Function, count::Int)
+        return action(count) isa Int
+    end
+    function makes_box_of_inner_part(value)
+        if value isa Tuple{Int,Tuple{Int,Any}}
+            return value[1]
+        end
+        return 0
+    end
+    function makes_symbol(text::String)
+        return Symbol(text) === :name
+    end
+    function makes_exception(items::Vector{Int})
+        try
+            return items[1]
+        catch exception
+            return 0
+        end
+    end
+    function reads_symbol(name::Symbol)
+        return name === :name
+    end
+    function reads_exact_parts(value)
+        if value isa Tuple{Int,Tuple{Int,Int}}
+            return value[1]
+        end
+        return 0
+    end
+    function reads_typed_value(count::Int)
+        return (count::Any) + 1
+    end
+    function finds_item(items::Vector{String}, name::String)
+        for index in 1:length(items)
+            if items[index] == name
+                return index
+            end
+        end
+        text = String(copy([UInt8(110), UInt8(111)]))
+        error(text)
+    end
+    function makes_text_before_return(items::Vector{String}, name::String)
+        text = String(copy([UInt8(110), UInt8(111)]))
+        for index in 1:length(items)
+            if items[index] == name
+                return index
+            end
+        end
+        error(text)
+    end
+    """
+
+@testset "a method takes memory in each place where its fact says so, and in no other one" begin
+    program = ask_about(MEMORY_OF_PLACES)
+    @test find_memory_differences(program) == []
+    slots = filter(slot -> occursin(r"^(makes|reads|finds)_", slot), get_slots(program))
+    @test length(slots) == 14
+    for slot in slots
+        expected = startswith(slot, "makes_") ? Compiler.FACT_NO : Compiler.FACT_YES
+        @test (slot, Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot))) == (slot, expected)
+    end
 end

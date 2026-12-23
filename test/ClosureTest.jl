@@ -904,6 +904,7 @@ end
         declared_text, declared = declare_made_nothing(program, text)
         @test find_differences(declared_text, calls; safety_level = 2, change = add_kept_check) == []
         @test unique(check.faults) == []
+        @test find_memory_differences(program) == []
         @test declared >= least && sum(values(check.calls)) >= 5 * least
     end
 end

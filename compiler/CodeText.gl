@@ -10,14 +10,14 @@
 const COPY_LIMIT = 20
 
 # The answer about a small function, or "". A method of default values, a slot with keywords and the definition of a method with keywords are
-# never copied, so that a new default value or a new keyword reaches no caller.
+# never copied, so that a new default value or a new keyword reaches no caller. A method with `@noinline` is never copied either.
 function compute_copy(program::Program, slot::Int)
     if has_slot_start(program.names, slot, DEFAULT_SLOT_START) || has_keyword_part(program.names, slot)
         return ""
     end
     tree = ask_tree(program, slot)
     # LLVM can not copy each function that holds the start of a handler, so a function with a `try` has no copies.
-    if has_keywords(tree) || has_try(tree)
+    if has_noinline(tree) || has_keywords(tree) || has_try(tree)
         return ""
     end
     limit = COPY_LIMIT

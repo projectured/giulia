@@ -8,10 +8,10 @@
 #
 # The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, the number of the places of the call, and the place
 # in bytes of the names from the start of the block. Then for each method: the slot of its entry, or in the block `has f(T)` the place of
-# the method in the block, counted from 1, and for each place the number of the types
-# that the method accepts there, 0 for each type, and their type numbers. Then for each method a row of bits, one number for each 64
-# methods: the bit of another method says that this method accepts fewer types than that one. The names are those of the call and of each
-# method, with a line end between two, and a zero byte at the end. `runtime/Machine.c` reads the block.
+# the method in the block, counted from 1, and for each place the number of the types that the method accepts there, 0 when it accepts each
+# value that the call can have there, and their type numbers. Then for each method a row of bits, one number for each 64 methods: the bit of
+# another method says that this method accepts fewer types than that one. The names are those of the call and of each method, with a line end
+# between two, and a zero byte at the end. `runtime/Machine.c` reads the block.
 #
 # The code of these slots for a traced run copies no function, so the method runs its traced code. `select f(T)` then also tells the machine
 # the start and the end of its call, with the pointers that it gets as its arguments.
@@ -45,8 +45,8 @@ end
 
 # A writer of the code of a slot. Traced code tells the machine the start and the end of its call.
 function make_slot_writer(checker::FunctionChecker, is_traced::Bool)
-    return LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], Int[], 0, "",
-                      Int[], false, "", "", make_writes_check(), "", String[], Node[], Int[], Int[], String[], Bool[], "", "", "", "", "", "")
+    return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], Int[], 0, "",
+                      Int[], false, "", "", make_writes_check(), "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], "", "", "", "", "", "")
 end
 
 # The result type of a call or of a method, or 0 while it is not known.
@@ -86,11 +86,6 @@ function has_boxed_results(program::Program, call::Int, result::Int)
     return false
 end
 
-function write_slot_start!(writer::LlvmWriter)
-    append_text!(writer.bytes, "{\nstart:\n")
-    write_slot_mark!(writer)
-end
-
 function write_slot_mark!(writer::LlvmWriter)
     mark = add_value!(writer, ["getelementptr i8, ptr %table, i64 -\$0"])
     add_line!(writer, ["store i8 1, ptr ", mark])
@@ -127,7 +122,6 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool)
     for type in types
         push!(pointers, "ptr")
     end
-    append_text!(writer.bytes, "{\nstart:\n")
     if is_traced
         write_call_record!(writer, pointers, llvm_result)
         add_line!(writer, ["store volatile i64 ", make_number_text(SELECTION_NODE), ", ptr %node"])
@@ -195,7 +189,7 @@ function compute_entry_code(program::Program, slot::Int, is_traced::Bool)
     checker = make_slot_checker(program, slot)
     writer = make_slot_writer(checker, false)
     target = make_number_text(add_slot!(checker, method))
-    write_slot_start!(writer)
+    write_slot_mark!(writer)
     if !can_have_call(checker, types, result)
         # The entry calls the method all the same, so the error of the type reaches each function that can select it.
         add_line!(writer, ["unreachable"])
@@ -267,7 +261,7 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
     checker = make_slot_checker(program, slot)
     writer = make_slot_writer(checker, false)
     count = length(get_slot_types(names, call))
-    write_slot_start!(writer)
+    write_slot_mark!(writer)
     if result == 0
         write_wrong_methods!(writer, methods, count)
         return write_slot_module(program, slot, checker, writer, "ptr", make_pointer_types(count + 1), String[], is_traced)
@@ -343,7 +337,7 @@ function compute_tested_code(program::Program, slot::Int, method::Int, is_traced
     written = get_slot_types(names, method)
     count = length(written)
     pointers = make_pointer_types(count + 1)
-    write_slot_start!(writer)
+    write_slot_mark!(writer)
     if result == 0
         write_wrong_methods!(writer, [method], count)
         return write_slot_module(program, slot, checker, writer, "ptr", pointers, String[], is_traced)
@@ -409,11 +403,10 @@ end
 # holds the callers of the first called slots; each other one is a type. The code for a traced run copies no function.
 function write_slot_module(program::Program, slot::Int, checker::FunctionChecker, writer::LlvmWriter, result::String, types::Vector{String},
                            callers::Vector{String}, is_traced::Bool)
-    append_text!(writer.bytes, "}\n")
     code = make_function_code()
     code.constants = make_text(writer.constants)
     code.signature = write_signature(result, "\$0", get_table_name(writer.is_traced), types)
-    code.body = make_text(writer.bytes)
+    code.body = make_body_text(writer)
     code.helpers = writer.helpers
     for index in 1:length(checker.called_slots)
         if index <= length(callers)
@@ -469,7 +462,8 @@ function compute_methods_block(program::Program, slot::Int)
         end
     end
     methods = find_possible_methods(program, call)
-    place_count = length(get_slot_types(names, call))
+    types = get_slot_types(names, call)
+    place_count = length(types)
     checker = make_slot_checker(program, slot)
     words = [make_number_text(length(methods)), make_number_text(place_count), ""]
     for index in 1:length(methods)
@@ -482,7 +476,8 @@ function compute_methods_block(program::Program, slot::Int)
         method_types = get_slot_types(names, method)
         for place in 1:place_count
             accepted = method_types[place]
-            if accepted == NAME_ANY
+            # All tuples have one type number here. The checker refuses a call that would select by the types in a tuple.
+            if accepted == NAME_ANY || names_tuple(names, accepted) && is_subtype(program, types[place], accepted)
                 push!(words, "0")
             else
                 members = get_member_types(names, accepted)
