@@ -307,6 +307,12 @@ function print_simple_statement!(printer::Printer, node::Node)
             print!(printer, " ")
             print_value!(printer, node.children[1], false, 0)
         end
+    elseif node.kind == NODE_FUNCTION_NAME && has_function_set(node)
+        print!(printer, "keeps(")
+        print_name!(printer, node.name)
+        print!(printer, ", ")
+        print_list!(printer, node.children[1].children, 1, 1)
+        print!(printer, ")")
     elseif node.kind == NODE_FUNCTION_NAME
         print!(printer, "function ")
         print_name!(printer, node.name)

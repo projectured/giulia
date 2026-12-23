@@ -1,7 +1,8 @@
 # A program as things. A thing is a struct, an abstract type, a field, a function, a method of a function, a constant or a group. It has a long
 # number that never changes, and up to eight parts, which have versions of their own: its name, its place, its content, a short number for the
-# people and the agents who read the program, and the `requires`, the `provides`, the `declares` and the `keeps` of a method. A field has only a
-# name and a short number: its long number stands in the content of its struct. A method has no name and no short number, because its function has them.
+# people and the agents who read the program, and the `requires`, the `provides`, the `declares` and the `keeps` of a method. A function has a `keeps`
+# too: its content is its line, `function wrap end`, and its `keeps` is the set of its methods. A field has only a name and a short number: its long
+# number stands in the content of its struct. A method has no name and no short number, because its function has them.
 #
 # The content of a definition is its text, as the printer writes it, with the long numbers of the things in the place of their names. The
 # compiler gets this text, so a new name changes nothing for it.
@@ -134,6 +135,12 @@ end
 function has_global_name(thing::Thing)
     return thing.kind == NODE_STRUCT || thing.kind == NODE_MUTABLE_STRUCT || thing.kind == NODE_ABSTRACT_TYPE ||
            thing.kind == NODE_FUNCTION_NAME || thing.kind == NODE_CONSTANT
+end
+
+# Whether the line of a function says more than its name: it has a comment or the set of the function. The text of its group then shows it, also
+# directly before the first method.
+function has_function_text(thing::Thing)
+    return thing.keeps != "" || find_byte(thing.content, 35) != 0
 end
 
 function is_field(thing::Thing)
@@ -499,7 +506,7 @@ function add_links!(bound::BoundProgram, index::Int, definition::Definition)
         end
     end
     set_kind!(bound, index, tree.kind)
-    if tree.kind != NODE_FUNCTION_NAME
+    if tree.kind != NODE_FUNCTION_NAME || has_function_set(tree)
         thing.slot = find_slot(names, tree)
         set_definition!(bound.program, thing.slot, get_definition_text(bound, index))
     end

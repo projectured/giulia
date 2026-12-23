@@ -432,7 +432,8 @@ so each caller keeps its answer. Without `ends` in the set, the call is unknown 
 
 **The cost of a program without a set.** The local facts of a method ask one more input, the text of the slot `keeps area`. The rows of the guard for `load` and for an edit measure it.
 
-- [ ] **Part 1:** the text: the reader, the printer, the parts of the thing, the line in a group, a whole text, and the load from git.
+- [x] **Part 1:** the text: the reader, the printer, the parts of the thing, the line in a group, a whole text, and the load from git.
+  A whole text that takes the line away reports `changed area` and not `bound area`, also for a line with only a comment.
 - [ ] **Part 2:** the check of the line, and the rule of a method with the set of its function.
 - [ ] **Part 3:** the call that selects its method, and the cycles.
 - [ ] **Part 4:** the server and the tools: `show`, `explain --facts`, `compare`, a merge, and stock Julia.

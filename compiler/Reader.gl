@@ -306,7 +306,7 @@ function find_slots!(reading::Reading)
     count = 0
     for definition in reading.definitions
         if definition.slot != 0
-            slot = get_text(reading.names, definition.slot)
+            slot = get_text(reading.names, get_shown_slot(reading.names, definition.slot))
             count = count + 1
             if get_number!(slots, slot) != count
                 add_error!(reading, definition.tree.line, combine_texts(["the text defines ", slot, " two times"]))
@@ -316,9 +316,12 @@ function find_slots!(reading::Reading)
     end
 end
 
-# The number of the place of a definition in a program: `State` for a struct, `LIMIT` for a constant, `wrap(Int)` for a function.
+# The number of the place of a definition in a program: `State` for a struct, `LIMIT` for a constant, `wrap(Int)` for a method, and `keeps wrap` for the
+# set of a function.
 function find_slot(names::TextTable, tree::Node)
-    if tree.kind != NODE_FUNCTION
+    if has_function_set(tree)
+        return get_function_set_slot(names, tree.name)
+    elseif tree.kind != NODE_FUNCTION
         return tree.name
     end
     types = Int[]
@@ -437,6 +440,7 @@ function check_definition_parts!(reading::Reading, node::Node)
         add_error!(reading, node.line, combine_texts(["`", name, "` is a restriction of the language, so it can not be the name of a set"]))
     elseif node.kind == NODE_FUNCTION_NAME
         check_function_name!(reading, node)
+        check_function_set!(reading, node)
     end
     if node.kind == NODE_CONSTANT
         check_type_name!(reading, node)
@@ -676,7 +680,8 @@ function describe_condition_place(name::Int)
         return combine_texts(["a `declares` stands only at the start of the body of a method, after each condition and before each other statement, ",
                               "and as the first statement of a `while`"])
     elseif name == NAME_KEEPS
-        return "a `keeps` stands only at the start of the body of a method, one time, after each `declares` and before each other statement"
+        return combine_texts(["a `keeps` stands only at the start of the body of a method, one time, after each `declares` and before each other statement, ",
+                              "and outside of a function as the line of a function, `keeps(area, Algorithm)`"])
     elseif name == NAME_RESTRICTIONS
         return "`restrictions(…)` stands only as the value of a constant"
     end
@@ -845,6 +850,15 @@ function check_function_name!(reading::Reading, node::Node)
     name = get_text(reading.names, node.name)
     if is_julia_name(name) && !(node.kind == NODE_FUNCTION && takes_methods(node.name))
         add_error!(reading, node.line, combine_texts(["a function can not have the name ", name, ", because Julia uses it"]))
+    end
+end
+
+# Check the names in the set of a function. No name of a method is there.
+function check_function_set!(reading::Reading, node::Node)
+    if has_function_set(node)
+        for restriction in node.children[1].children
+            check_name!(reading, restriction.name, restriction.line)
+        end
     end
 end
 

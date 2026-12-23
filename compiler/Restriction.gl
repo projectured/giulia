@@ -1,6 +1,6 @@
 # The restrictions that a method keeps. A restriction is a fact of a method that must be a yes, and its word is the one that `declares` uses for this
 # yes. A set is a constant, as `const Algorithm = restrictions(no_outside_effect, exact_types)`, and it can hold other sets. A method names words and
-# sets in its `keeps`.
+# sets in its `keeps`. The line of a function can name them too, as `keeps(area, Algorithm)`, and then each method of the function keeps them.
 
 # The fact that a restriction names with its word, or 0 for a text that is no restriction of the language.
 function find_restricted_fact(word::String)
@@ -18,6 +18,27 @@ function is_restriction_word(word::String)
     return find_restricted_fact(word) != 0
 end
 
+# The slot of the line of a function with its set. A caller of the function does not read it.
+const FUNCTION_SET_SLOT_START = "keeps "
+
+function get_function_set_slot(names::TextTable, name::Int)
+    return get_number!(names, combine_texts([FUNCTION_SET_SLOT_START, get_text(names, name)]))
+end
+
+# The slot that a person sees: `area` for the slot of the line of `area`, and each other slot as it is.
+function get_shown_slot(names::TextTable, slot::Int)
+    text = get_text(names, slot)
+    if starts_with(text, FUNCTION_SET_SLOT_START)
+        return get_number!(names, get_text_part(text, ncodeunits(FUNCTION_SET_SLOT_START) + 1, ncodeunits(text)))
+    end
+    return slot
+end
+
+# Whether a definition is the line of a function with its set.
+function has_function_set(tree::Node)
+    return tree.kind == NODE_FUNCTION_NAME && length(tree.children) > 0
+end
+
 # Whether a definition is a constant with a set of restrictions.
 function is_restriction_set(tree::Node)
     if tree.kind != NODE_CONSTANT
@@ -27,8 +48,8 @@ function is_restriction_set(tree::Node)
     return value.kind == NODE_RESTRICTIONS
 end
 
-# Check a set of restrictions: each name is a word of the language or another set, and the set is not in itself. A set in it with an error is the
-# obstacle of the set.
+# Check a set of restrictions, or the set of a function, whose `name` is 0: each name is a word of the language or another set, and the set is not in
+# itself. A set in it with an error is the obstacle of the set.
 function check_restriction_set!(program::Program, layout::Layout, node::Node, name::Int)
     for restriction in node.children
         if is_restriction_word(get_text(program.names, restriction.name))

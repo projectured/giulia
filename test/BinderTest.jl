@@ -678,6 +678,36 @@ end
     @test isempty(Giulia.edit_program(Giulia.make_edit("set", String[], shown), hidden).changes) && isempty(get_errors(hidden))
 end
 
+@testset "the line of a function has the set of the function" begin
+    line = "# The size of a shape.\nkeeps(area, Algorithm, reads_only)"
+    method = "function area(size::Int)\n    return size * size\nend"
+    parts(edited) = sort!([change.part for change in edited.changes])
+    start = start_program("const Algorithm = restrictions(no_outside_effect)\n\n$line\n\n$method")
+    thing = only(Giulia.find_things(start, "area"))
+    show_line(checked) = Giulia.show_text(checked, thing)
+    @test show_line(start) == line && isempty(get_errors(start))
+    @test replace(start.program.contents[thing].text, r"~[a-z0-9]+" => "~N") == "# The size of a shape.\nfunction var\"~N\" end"
+    @test replace(start.program.keeps[thing], r"~[a-z0-9]+" => "~N") == "    keeps(var\"~N\", reads_only)"
+    # The set and the comment are parts of their own, and a method changes neither.
+    @test isempty(change(start, "set"; input = line)[2].changes) && isempty(change(start, "set"; input = method)[2].changes)
+    @test parts(change(start, "set"; input = replace(line, ", reads_only" => ""))[2]) == [Giulia.PART_KEEPS]
+    @test parts(change(start, "set"; input = replace(line, "size" => "area"))[2]) == [Giulia.PART_CONTENT]
+    other, edited = change(start, "set"; input = "function area(size::Float64)\n    return size * size\nend")
+    @test show_line(other) == line && !(thing in [change.thing for change in edited.changes])
+    # The line without the set takes the set away, and a line with a set gives a function one.
+    without, edited = change(start, "set"; input = "# The size of a shape.\nfunction area end")
+    @test parts(edited) == [Giulia.PART_KEEPS] && show_line(without) == "# The size of a shape.\nfunction area end"
+    @test parts(change(without, "set"; input = line)[2]) == [Giulia.PART_KEEPS]
+    # A set has the line as its use: a new name is in the line, and the line has the error about a deleted set.
+    renamed = first(change(first(change(start, "rename", "Algorithm", "Computation")), "rename", "area", "surface"))
+    @test show_line(renamed) == replace(line, "Algorithm" => "Computation", "area" => "surface") && isempty(get_errors(renamed))
+    @test get_errors(first(change(start, "delete", "Algorithm"))) == ["Algorithmₙ was deleted"]
+    @test get_errors(set(start, "keeps(area, Missing)")) == ["there is no restriction and no set Missing"]
+    @test get_errors(set(start, "const Algorithm = 1")) == ["Algorithm is no set of restrictions"]
+    # A struct and a type have no set.
+    @test contains(refuse(set(start, "struct Box\n    size::Int\nend"), "set"; input = "keeps(Box, ends)"), "Box is a struct, and the text has a function with this name")
+end
+
 @testset "the commands" begin
     @testset "each edit of the table of the plan" begin
         with_server() do server

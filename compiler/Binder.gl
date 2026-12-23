@@ -443,7 +443,7 @@ function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int
     if bound.fault != ""
         return 0
     elseif has_number(bound.given_things, index)
-        refuse!(bound, combine_texts(["the text defines ", get_text(names, definition.slot), " two times"]))
+        refuse!(bound, combine_texts(["the text defines ", get_text(names, get_shown_slot(names, definition.slot)), " two times"]))
         return 0
     end
     push!(bound.given_things, index)

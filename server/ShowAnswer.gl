@@ -37,7 +37,7 @@ function show_name(bound::BoundProgram, name::Int)
     if name == 0
         return ""
     end
-    return show_names(bound, get_text(bound.program.names, name))
+    return show_names(bound, get_text(bound.program.names, get_shown_slot(bound.program.names, name)))
 end
 
 function show_sorted_names(bound::BoundProgram, names::Vector{Int})
@@ -54,9 +54,9 @@ function get_thing_slot(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
     stored = get_stored_thing!(bound, index)
     if thing.content != "" && thing.slot != 0
-        return get_text(names, thing.slot)
+        return get_text(names, get_shown_slot(names, thing.slot))
     elseif thing.content == "" && stored.content != "" && stored.slot != 0
-        return get_text(names, stored.slot)
+        return get_text(names, get_shown_slot(names, stored.slot))
     elseif is_field(thing)
         owner = load_thing!(bound, thing.owner)
         return combine_texts([get_text(names, owner.number), ".", get_text(names, thing.number)])
@@ -466,7 +466,7 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_n
     if thing.kind == NODE_FUNCTION_NAME
         methods = load_members!(bound, index)
         # A function with one method is this method.
-        if length(methods) == 1 && peek_byte(show_definition(bound, index), 1) != 35
+        if length(methods) == 1 && !has_function_text(thing)
             index = methods[1]
             thing = load_thing!(bound, index)
         end
@@ -482,10 +482,13 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_n
             push!(slots, show_names(bound, get_thing_slot(bound, method)))
         end
         write_texts_field!(writer, "methods", sort_shown_texts(slots))
-        return
+        if thing.slot == 0
+            return
+        end
     end
     is_function = thing.kind == NODE_FUNCTION
-    # A constant has a check only when it is a set of restrictions, a name for a type or a scoped value. Each other one has no layout.
+    # A constant has a check only when it is a set of restrictions, a name for a type or a scoped value. Each other one has no layout. The line of a
+    # function comes here only with a set.
     has_layout_answer = !is_function && ask(bound.program, ASK_LAYOUT, thing.slot) != ""
     obstacle = 0
     if is_function

@@ -439,7 +439,7 @@ function describe_messages(checked::CheckedProgram, slot::String, messages::Vect
         nodes = get_nodes(read_answer(questions, slot))
         Compiler.find_shown_lines(bound, Compiler.find_slot_thing(bound, number), nodes)
     end
-    return show_names(checked, [(; slot, line, message.message) for (line, message) in zip(lines, messages)])
+    return show_names(checked, [(; slot = get_shown_slot(slot), line, message.message) for (line, message) in zip(lines, messages)])
 end
 
 describe_conflict(conflict::MergeConflict) =
@@ -480,14 +480,18 @@ function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Boo
         [get_text(bound, bound.things[index].number) for index in members if kind == Compiler.NODE_FUNCTION_NAME]
     end
     # A function with one method is this method.
-    length(methods) == 1 && !startswith(show_text(checked, thing), '#') && (thing = only(methods); methods = String[])
+    has_text = haskey(program.keeps, thing) || startswith(show_text(checked, thing), '#')
+    length(methods) == 1 && !has_text && (thing = only(methods); methods = String[])
     slot, text, group = get_thing_slot(program, thing), show_text(checked, thing, has_numbers), get_group(program, thing)
-    haskey(checks, slot) || return show_names(checked, (; slot, group, text, methods = sort_by_names!(checked, [get_thing_slot(program, method) for method in methods])))
-    check = checks[slot]
-    errors = [(; error.line, error.message) for error in describe_errors(checked, slot)]
-    check isa StructCheck && return show_names(checked, (; slot, group, text, errors, check.blocked_by))
+    definition_slot = something(find_definition_slot(program, thing), "")
+    is_function_line = program.contents[thing].definition === nothing
+    line = is_function_line ? (; slot, group, text, methods = sort_by_names!(checked, [get_thing_slot(program, method) for method in methods])) : (; slot, group, text)
+    haskey(checks, definition_slot) || return show_names(checked, line)
+    check = checks[definition_slot]
+    errors = [(; error.line, error.message) for error in describe_errors(checked, definition_slot)]
+    check isa StructCheck && return show_names(checked, (; line..., errors, blocked_by = get_shown_slot(check.blocked_by)))
     callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [slot])))))
-    return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, check.blocked_by))
+    return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, blocked_by = get_shown_slot(check.blocked_by)))
 end
 
 function answer_tests!(server::Server, branch::String)
@@ -501,7 +505,7 @@ function describe_tests(report::TestReport)
     passed_count = count(result -> result.outcome == passed, report.results)
     show(values) = sort!(show_names(checked, values); by = value -> value isa String ? value : value.test)
     problems = show([describe_problem(checked, result) for result in report.results if result.outcome != passed])
-    blocked = show([(; test, error_in) for (test, error_in) in report.obstacles])
+    blocked = show([(; test, error_in = get_shown_slot(error_in)) for (test, error_in) in report.obstacles])
     return (; passed = passed_count, problems, blocked, compiled = show(report.compiled), ran = show(report.ran))
 end
 
