@@ -26,7 +26,7 @@ struct NewestRows
     answers::Vector{Int}                     # the answer of a question
 end
 
-const PART_ROOM = 16                         # a key of a part is `thing * PART_ROOM + part`
+const PART_ROOM = 256                        # a key of a part is `thing * PART_ROOM + part`, so each part of each version of Giulia is below 256
 
 # Delete what no branch needs, and say how many programs, contents, blocks and results went away and how many stay.
 function answer_collect(store::Store)
@@ -111,10 +111,12 @@ function find_kept_work(store::Store, instances::Vector{Int})
         bound = open_program(store, number)
         program = bound.program
         keep_answer!(work, find_question_answer!(program, ASK_CALLER, get_number!(program.names, TEST_SIGNATURE)))
+        has_builds = false
         for signature in list_executable_signatures()
             caller = find_question_answer!(program, ASK_CALLER, get_number!(program.names, signature))
             keep_answer!(work, caller)
             # The store has this code only after a build. An executable with arguments also has the types of its arguments.
+            has_builds = has_builds || caller > 0
             if caller > 0 && length(read_lines(program, signature)) > 1
                 for slot in list_argument_slots(program.names)
                     keep_answer!(work, find_question_answer!(program, ASK_CODE, slot))
@@ -128,23 +130,27 @@ function find_kept_work(store::Store, instances::Vector{Int})
             thing = load_thing!(bound, index)
             if is_live(thing) && thing.kind == NODE_FUNCTION && thing.slot != 0
                 keep_answer!(work, find_question_answer!(program, ASK_CODE, thing.slot))
-                add_made_slots!(program, made_slots, waiting, thing.slot)
+                add_made_slots!(program, made_slots, waiting, ASK_CODE, thing.slot)
             end
         end
         # The code of a slot without a definition can need more of them, such as the block and the entries behind a call with values of open types.
         while length(waiting) > 0
             slot = pop!(waiting)
             keep_answer!(work, find_question_answer!(program, ASK_CODE, slot))
-            add_made_slots!(program, made_slots, waiting, slot)
+            add_made_slots!(program, made_slots, waiting, ASK_CODE, slot)
+            if has_builds && has_slot_start(program.names, slot, SELECT_SLOT_START)
+                keep_answer!(work, find_question_answer!(program, ASK_DIRECT_CODE, slot))
+                add_made_slots!(program, made_slots, waiting, ASK_DIRECT_CODE, slot)
+            end
         end
         add_kept_results!(work, program)
     end
     return work
 end
 
-# Add each slot without a definition that the code of a slot needs, and that `made_slots` does not have yet.
-function add_made_slots!(program::Program, made_slots::NumberMap, waiting::Vector{Int}, slot::Int)
-    for called in list_called_slots(program, ask(program, ASK_CODE, slot))
+# Add each slot without a definition that the code of a slot needs, and that `made_slots` does not have yet. `kind` is `ASK_CODE` or `ASK_DIRECT_CODE`.
+function add_made_slots!(program::Program, made_slots::NumberMap, waiting::Vector{Int}, kind::Int, slot::Int)
+    for called in list_called_slots(program, ask(program, kind, slot))
         if is_made_slot(program.names, called) && find_value(made_slots, called) == 0
             set_value!(made_slots, called, 1)
             push!(waiting, called)
@@ -317,8 +323,12 @@ function write_code_file!(store::Store)
     ccall((:fdatasync, LIBC), Int32, (Int32,), Int32(new_file))
     close_file(new_file)
     close_file(old_file)
+    set_code_file_number!(store, number + 1)
+end
+
+function set_code_file_number!(store::Store, number::Int)
     statement = prepare_query!(store, QUERY_SET_CODE_FILE, "UPDATE code_file SET number = ?")
-    bind_number!(statement, 1, number + 1)
+    bind_number!(statement, 1, number)
     run_statement!(statement)
 end
 
@@ -386,24 +396,32 @@ end
 # ----------------------------------------------------------------------------------------------------------------------------------- programs
 
 # Delete the programs between those that a branch needs. A branch needs its own program, and each program that a merge can start from. A program that git
-# has stays like the one of a branch, because a later commit can start from it, and so does the program of an instance. A program whose parent goes away gets
-# its changes from its new parent. `OriginGraph.gl` finds the programs that stay.
+# has stays like the one of a branch, because a later commit can start from it, and so does the program of an instance, and each one in the table `kept`. A
+# program whose parent goes away gets its changes from its new parent. `OriginGraph.gl` finds the programs that stay.
 function collect_programs!(store::Store, instances::Vector{Int})
     stored = read_stored_lines(store, "SELECT number, parent, line FROM programs ORDER BY number")
-    # Each program has the same place in `stored` and in the graph.
     graph = read_origin_graph!(prepare_query!(store, QUERY_ALL_ORIGINS, "SELECT programs.number, IFNULL(origins.origin, 0), IFNULL(origins.definition, 0)
         FROM programs LEFT JOIN origins ON origins.program = programs.number ORDER BY programs.number"))
-    statement = prepare_query!(store, QUERY_HEADS, "SELECT program FROM branches UNION SELECT program FROM saves")
-    kept = find_needed_programs(graph, add_new_numbers!(take_numbers!(statement), instances))
-    kept_origins = find_kept_origins(graph, kept)
+    statement = prepare_query!(store, QUERY_HEADS, "SELECT program FROM branches UNION SELECT program FROM saves UNION SELECT program FROM kept")
+    needed = find_needed_programs(graph, add_new_numbers!(take_numbers!(statement), instances))
+    kept_origins = find_kept_origins(graph, needed)
+    # The graph can have the programs in another order than `stored`.
+    graph_places = Int[]
+    kept = Bool[]
+    for number in stored.numbers
+        graph_place = find_value(graph.places, number)
+        push!(graph_places, graph_place)
+        push!(kept, needed[graph_place])
+    end
     parents = Int[]
     for place in 1:length(stored.numbers)
         parent = stored.parents[place]
         if parent != 0 && !kept[find_value(stored.places, parent)]
-            # The parent has all edits of its program, so only an entry for all definitions gives one.
+            # The program has all edits of its parent, so only an entry for all definitions gives one. The newest row of a part is the one with the
+            # largest number, so a parent has a smaller number than its program.
             parent = 0
-            for key in kept_origins[place]
-                if key < ORIGIN_ROOM && key > parent
+            for key in kept_origins[graph_places[place]]
+                if key < ORIGIN_ROOM && key > parent && key < stored.numbers[place]
                     parent = key
                 end
             end
@@ -453,15 +471,16 @@ function collect_programs!(store::Store, instances::Vector{Int})
                 bind_number!(statement, 2, number)
                 run_statement!(statement)
             end
+            graph_place = graph_places[place]
             is_changed = false
-            for entry in graph.starts[place]:(graph.starts[place + 1] - 1)
-                is_changed = is_changed || !kept[graph.origins[entry]]
+            for entry in graph.starts[graph_place]:(graph.starts[graph_place + 1] - 1)
+                is_changed = is_changed || !needed[graph.origins[entry]]
             end
             if is_changed
                 statement = prepare_query!(store, QUERY_DELETE_ORIGINS, "DELETE FROM origins WHERE program = ?")
                 bind_number!(statement, 1, number)
                 run_statement!(statement)
-                for key in kept_origins[place]
+                for key in kept_origins[graph_place]
                     definition = 0
                     if key >= ORIGIN_ROOM
                         definition = graph.definitions[div(key, ORIGIN_ROOM)]

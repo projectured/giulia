@@ -143,7 +143,8 @@ const TYPE_KINDS = Dict("nothing" => 1, "Nothing" => 1, "Int" => 2, "UInt8" => 3
                         "UInt16" => 9, "Float64" => 10, "Float32" => 11, "Char" => 12, "Symbol" => 13, "Bool" => 14, "String" => 15,
                         "DataType" => 21)
 const KIND_ADDRESS = 16
-const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN, KIND_FUNCTION, KIND_TUPLE, KIND_OPEN_TUPLE = 17, 18, 19, 20, 22, 23, 24
+const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN, KIND_FUNCTION, KIND_TUPLE, KIND_OPEN_TUPLE, KIND_NAMED_TUPLE, KIND_OPEN_NAMED_TUPLE =
+    17, 18, 19, 20, 22, 23, 24, 25, 26
 
 """
 The definitions of the types that the compiler defines, such as `ErrorException`. No program holds them. A field that no program sees has no name,
@@ -184,7 +185,7 @@ function list_type_fields(checked::CheckedProgram, type::String)
     definition = find_type_definition(checked.program, type)
     definition isa StructDefinition && return definition.fields
     is_shared_type(type) && return [TypedName("", String(chopprefix(chopsuffix(type, "}"), Compiler.SHARED_TYPE_START)), 0)]
-    startswith(type, Compiler.TUPLE_TYPE_START) && return list_tuple_parts(checked, type)
+    (startswith(type, Compiler.TUPLE_TYPE_START) || startswith(type, Compiler.NAMED_TUPLE_TYPE_START)) && return list_tuple_parts(checked, type)
     startswith(type, Compiler.CLOSURE_TYPE_START) || return TypedName[]
     return @lock COMPILER_LOCK begin
         (; program) = use_questions!(checked)
@@ -195,29 +196,33 @@ function list_type_fields(checked::CheckedProgram, type::String)
     end
 end
 
-"The parts of a tuple type. The name of each one is its place."
+"The parts of a tuple type. The name of each one is its place in a tuple without names."
 list_tuple_parts(checked::CheckedProgram, type::String) = @lock COMPILER_LOCK begin
     (; names) = use_questions!(checked).program
-    [TypedName(string(index), names.texts[part], 0) for (index, part) in enumerate(Compiler.get_part_types(names, Compiler.get_number!(names, type)))]
+    number = Compiler.get_number!(names, type)
+    [TypedName(names.texts[name], names.texts[part], 0) for (name, part) in zip(Compiler.list_layout_names(names, number), Compiler.get_part_types(names, number))]
 end
 
-"The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types."
+"The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types, but each value of `NamedTuple` is a tuple."
 function get_type_kind(program::Program, type::String)
     is_function_type(type) && return KIND_FUNCTION
     is_shared_type(type) && return KIND_MUTABLE_STRUCT
+    type == "NamedTuple" && return KIND_OPEN_NAMED_TUPLE
     definition = find_type_definition(program, type)
     definition isa StructDefinition && return definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
     (definition isa AbstractTypeDefinition || type == "Any" || startswith(type, "Union{")) && return KIND_OPEN
     startswith(type, "Ptr{") && return KIND_ADDRESS
     startswith(type, Compiler.TUPLE_TYPE_START) && return KIND_TUPLE
+    startswith(type, Compiler.NAMED_TUPLE_TYPE_START) && return KIND_NAMED_TUPLE
     type == "Tuple" && return KIND_OPEN_TUPLE
     return get(TYPE_KINDS, type, KIND_ARRAY)
 end
 
 is_select_slot(slot::String) = startswith(slot, Compiler.SELECT_SLOT_START)
 
-"Whether a slot is data that code reads: the description of a type, or a block `methods f(T)` or `has f(T)`."
-is_data_slot(slot::String) = is_type_slot(slot) || startswith(slot, Compiler.METHODS_SLOT_START) || startswith(slot, Compiler.HAS_SLOT_START)
+"Whether a slot is data that code reads: the description of a type, a block `methods f(T)` or `has f(T)`, or the name of a field."
+is_data_slot(slot::String) = is_type_slot(slot) || startswith(slot, Compiler.METHODS_SLOT_START) || startswith(slot, Compiler.HAS_SLOT_START) ||
+                              startswith(slot, Compiler.FIELD_SLOT_START)
 
 "The slot `methods f(T)` of the block that the slot `select f(T)` reads."
 get_methods_slot(slot::String) = Compiler.METHODS_SLOT_START * chopprefix(slot, Compiler.SELECT_SLOT_START)
@@ -253,11 +258,9 @@ struct CallList
     calls::Vector{TracedCall}
 end
 
-"The slots `type X` of the abstract types that are above a type of the runs in one program and not in another one."
-function list_moved_supertypes(programs)
-    types = intersect((filter(is_type_slot, collect(String, find_reached_slots(program.checked.checks, program.slots))) for program in programs)...)
-    return unique!(String[supertype for type in types for supertype in list_different(list_supertype_slots.(programs, type))])
-end
+"The slots `type X` of the abstract types that are above one of the types in one program and not in another one."
+list_moved_supertypes(programs, types::Vector{String}) =
+    unique!(String[supertype for type in types for supertype in list_different(list_supertype_slots.(programs, type))])
 
 "The items that not each of some lists has."
 list_different(lists) = setdiff(union(lists...), intersect(lists...))
@@ -272,16 +275,27 @@ end
 get_code_slots(checked::CheckedProgram, slot::String, kind::Int) = @lock COMPILER_LOCK last(get_llvm_text(use_questions!(checked), slot, kind))
 
 """
-Whether a slot does the same work in each program: its code of a kind is the same, and so are the data that this code reads. These are the block of
-methods of a slot `select f(T)`, each block `has f(T)`, and the supertypes of a value. Code that reads supertypes names the abstract type that it looks
-for, also a copy of a small function in the code of its caller. `moved` has the slots of `list_moved_supertypes`.
+Whether the use of a field by its name finds the same in each of the types that the runs of all programs can have. A write also reads the description of a
+type.
 """
-function has_same_work(programs, slot::String, kind::Int, moved::Vector{String})
+finds_same_field(programs, slot::String, types::Vector{String}) =
+    all(type -> allequal(program -> get(program.checked.keys, type, nothing), programs), types) &&
+    allequal(program -> compute_selection_keys(program.checked, [make_selected_name(slot, [type]) for type in types]), programs)
+
+"""
+Whether a slot does the same work in each program: its code of a kind is the same, and so are the data that this code reads. These are the block of
+methods of a slot `select f(T)`, each block `has f(T)`, the field that a use finds by its name, and the supertypes of a value. Code that reads
+supertypes names the abstract type that it looks for. The normal code of a function also names the data of the functions whose copies it holds.
+`types` has the slots of the types that the runs of all programs can have, and `moved` those of `list_moved_supertypes`.
+"""
+function has_same_work(programs, slot::String, kind::Int, types::Vector{String}, moved::Vector{String})
     get_key(program) = get(kind == Compiler.ASK_CODE ? program.checked.keys : program.keys, slot, nothing)
     allequal(get_key, programs) || return false
-    is_select_slot(slot) && return has_same_work(programs, get_methods_slot(slot), Compiler.ASK_CODE, moved)
-    return !any(get_code_slots(last(programs).checked, slot, kind)) do called
-        called in moved || startswith(called, Compiler.HAS_SLOT_START) && called != slot && !has_same_work(programs, called, Compiler.ASK_CODE, moved)
+    is_select_slot(slot) && return has_same_work(programs, get_methods_slot(slot), Compiler.ASK_CODE, types, moved)
+    return all(get_code_slots(last(programs).checked, slot, kind)) do called
+        !(called in moved) &&
+            (!startswith(called, Compiler.HAS_SLOT_START) || called == slot || has_same_work(programs, called, Compiler.ASK_CODE, types, moved)) &&
+            (!startswith(called, Compiler.FIELD_SLOT_START) || finds_same_field(programs, called, types))
     end
 end
 
@@ -305,24 +319,29 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
     (; store) = server
     programs = (old_programs..., new_program)
     common_slots = intersect((program.slots for program in programs)...)
-    # A function that did not change can hold a copy of one that did. Then its normal code is another one, but not its traced code. A call that
-    # selects its method changes with its block of methods, and a function that asks `hasmethod` in the run changes with its block `has f(T)`.
-    # Each of them changes too when a type has another supertype that its code or its block names. Then it needs its traced code in both tables.
-    moved = list_moved_supertypes(programs)
-    normal_slots = filter(slot -> has_same_work(programs, slot, Compiler.ASK_CODE, moved), common_slots)
+    # The descriptions, the names of fields and the blocks `methods f(T)` and `has f(T)` that the code of the functions that ran can read. They mark no slot,
+    # and they have only normal code.
+    data_slots = [sort!(collect(String, filter(is_data_slot, find_reached_slots(program.checked.checks, program.slots)))) for program in programs]
+    # A function that did not change can hold a copy of one that did. Then its normal code is another one or reads other data, but not its traced
+    # code. A call that selects its method changes with its block of methods, a function that asks `hasmethod` in the run changes with its block
+    # `has f(T)`, and a function that finds a field by its name changes with the field. Each of them changes too when a type has another supertype
+    # that its code or its block names. Then it needs its traced code in both tables.
+    common_types = filter(is_type_slot, intersect(data_slots...))
+    moved = list_moved_supertypes(programs, common_types)
+    normal_slots = filter(slot -> has_same_work(programs, slot, Compiler.ASK_CODE, common_types, moved), common_slots)
     other_slots = setdiff(common_slots, normal_slots)
     foreach(program -> add_traced_keys!(program, other_slots), programs)
-    changed_slots = filter(slot -> !has_same_work(programs, slot, Compiler.ASK_TRACED_CODE, moved), other_slots)
+    changed_slots = filter(slot -> !has_same_work(programs, slot, Compiler.ASK_TRACED_CODE, common_types, moved), other_slots)
     # A run that gives no result can end in each function. A call that selects needs its traced code only when it changed.
     traced_slots = [filter(slot -> !is_select_slot(slot) || slot in changed_slots,
                            result.outcome == failed ? find_traced_slots(program, changed_slots, test) : program.slots) for program in programs]
     foreach(add_traced_keys!, programs, traced_slots)
     select_signatures = [Dict(slot => find_select_signature(program.checked, slot) for slot in slots if is_select_slot(slot))
                          for (program, slots) in zip(programs, traced_slots)]
-    # The descriptions and the blocks `methods f(T)` and `has f(T)` that the code of the functions that ran can read. They are no
-    # functions, so `slots` does not have them, and they have only normal code.
-    data_slots = [sort!(collect(String, filter(is_data_slot, find_reached_slots(program.checked.checks, program.slots)))) for program in programs]
-    type_names = [find_type_names(slots) for slots in data_slots]
+    run_names = map(programs, data_slots) do program, slots
+        slot_numbers = @lock store.lock SlotNumbers(slot => get_slot_number!(store, slot) for slot in slots)
+        find_run_names(program.checked, slot_numbers)
+    end
     uses = CodeUse[]
     try
         for (index, program) in enumerate(programs)
@@ -335,7 +354,7 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
             shown_names = merge((program.checked.program.names for program in programs)...)
             for (index, program) in enumerate(programs)
                 write_program!(inputs, store, program, shown_names, traced_slots[index], uses[2index-1].offsets, uses[2index].offsets, changed_slots,
-                               data_slots[index], type_names[index], select_signatures[index])
+                               data_slots[index], run_names[index], select_signatures[index])
             end
             test_number = get_slot_number!(store, test)
             header = IOBuffer()
@@ -368,7 +387,7 @@ A call of `select f(T)` gets each argument as a pointer, and its arguments have 
 """
 function write_program!(io::IO, store::Store, traced::TracedProgram, type_names::Dict{String,String}, traced_slots::Vector{String},
                         normal_offsets::Dict{String,Int}, traced_offsets::Dict{String,Int}, changed_slots::Vector{String}, data_slots::Vector{String},
-                        printed_names::Dict{String,String}, select_signatures::Dict{String,Tuple{String,Int}})
+                        run_names::Vector{Pair{Int,String}}, select_signatures::Dict{String,Tuple{String,Int}})
     (; program, checks) = traced.checked
     types = String[]
     get_number!(slot) = get_slot_number!(store, slot)
@@ -377,7 +396,7 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
         write(io, length(fields))
         foreach(field -> (write_text(io, get(type_names, field.name, field.name)); write(io, get_type_number!(field.type))), fields)
     end
-    type_slots = sort!(collect(keys(printed_names)))
+    type_slots = filter(is_type_slot, data_slots)
     write(io, length(traced.slots) + length(data_slots))
     foreach(slot -> write(io, get_number!(slot), get(normal_offsets, slot, -1), get(traced_offsets, slot, -1), Int(slot in changed_slots)), traced.slots)
     foreach(slot -> write(io, get_number!(slot), normal_offsets[slot], -1, 0), data_slots)
@@ -404,7 +423,7 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
         write(io, get_number!(slot), get_type_number!(get_result_type(slot)))
         write_fields(get_arguments(slot))
     end
-    write_slot_names(io, Pair{Int,String}[get_number!(slot) => printed_names[slot] for slot in type_slots])
+    write_slot_names(io, run_names)
 end
 
 get_element_type(type::String) = type[ncodeunits("Vector{")+1:end-1]
@@ -428,7 +447,7 @@ end
 # -------------------------------------------------------------------------------------------------------------------------- the answer
 
 "A call with the values of its arguments, as the program wrote it."
-describe_call(call::TracedCall) = Compiler.get_called_name(call.slot) * call.arguments
+describe_call(call::TracedCall) = Compiler.show_call(call.slot, call.arguments)
 
 """
 The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is `nothing` when the

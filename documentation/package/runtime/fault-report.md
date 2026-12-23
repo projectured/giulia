@@ -71,6 +71,10 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
 - **The way to a place** goes through a value of an open type with the type of the value, such as `result[2].size` in a `Vector{Shape}`.
 - **A tuple is compared part by part,** and the way to a part has its place: `result[2]`, or `pairs[1][1].total` for a tuple in an array. A tuple in a place of an
   open type is compared with the types in it. Two such tuples with different counts of parts are a difference of the whole tuple.
+- **A tuple with names** is described as `(width = 3, height = 6)`, and the way to a part has its name: `result.height`. Two tuples with other names, or with the same
+  names in another order, are a difference of the whole tuple in a place of an open type.
+- **Two values can show the same and have two types,** as the part `value` of `@NamedTuple{value}` and of `@NamedTuple{value::Int}`. The report then writes `1 of another type` for
+  the new value. Two objects of one type that show the same are `[1, 2]` and `[1, 2] in another object`.
 - **A changed method that a call selects** runs its traced code, because the traced code of `open f(M)` and `boxed f(M)` holds no copy of it.
 - **A new method that wins, or a method that is gone,** changes the block `methods f(T)`. The server then marks `select f(T)` as changed, so the
   call that selects gets traced code, and the report names it with the name of the function and the results of both methods. A place in its
@@ -80,6 +84,8 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
 - **A struct with another supertype** changes no text of a function. When a type of the runs is not below `Shape` any more, a function whose code names `Shape`
   is a changed call: one with an `isa`, or one with a `declares(throws)`. A call that selects its method and a function that asks `hasmethod` are changed when
   one of their methods names `Shape`. The report then names, for example, `read_shape(Box(2))`.
+- **A function that finds a field by its name** is a changed call when the name finds another field in one of the types that both runs can have, although its
+  code is the same. Each of the two programs has names of its own for its types and fields, because a field can have another name in each.
 - **The callers** list a call that selects only once: its record and the record of the method that it selected are one call of the program.
 - **The call of a closure** is a call of its own, such as `closure 1 of make_adder(Int)(4)`. A place in the variables of the closure is the name of the variable, such
   as `limit`, also when the closure and its method share it. The expression comes from the text of the method. A value whose type is that of a closure or of a

@@ -1,5 +1,6 @@
-# A program whose state has a symbol and addresses of C, and the first lines of its run, for the tests of both servers.
+# Programs with addresses of C for the tests of both servers.
 
+# A program whose state has a symbol and addresses of C, and the first lines of its run.
 const ADDRESS_STATE_PROGRAM = """
     struct Link
         next::Ptr{Link}
@@ -32,3 +33,42 @@ const ADDRESS_STATE_EDIT = "struct Link\n    next::Ptr{Link}\n    size::Int\n   
 
 "The next line of a run that is no state."
 read_edit_line(process) = (while startswith((line = readline(process);), "{\"step\": ") end; line)
+
+# Tests that read or write the memory of C. An address comes from a pure function of C, or from a number, so only the use of the memory says that
+# a test can give something else each time. `test_address` uses no memory, so its result is kept.
+const C_MEMORY_PROGRAM = """
+    const LIBC = "libc.so.6"
+    const LIBC_strchr_is_pure = true
+
+    struct Mark
+    end
+
+    function find_letter(text::String, letter::Char)
+        return ccall((:strchr, LIBC), Ptr{UInt8}, (Ptr{UInt8}, Cint), text, Cint(letter))
+    end
+
+    function test_address()
+        return find_letter("abc", 'x') == C_NULL
+    end
+
+    function test_read()
+        return unsafe_load(find_letter("abc", 'b')) == UInt8(98)
+    end
+
+    function test_text()
+        return unsafe_string(find_letter("abc", 'b')) == "bc"
+    end
+
+    function test_number()
+        return unsafe_load(Ptr{Mark}(C_NULL + 8)) === Mark()
+    end
+
+    function test_write()
+        declares(outside_effect)
+        unsafe_store!(Ptr{Mark}(C_NULL + 8), Mark())
+        return true
+    end
+    """
+
+const C_MEMORY_ANSWER =
+    """{"passed": 5, "problems": [], "blocked": [], "compiled": [], "ran": ["test_number()", "test_read()", "test_text()", "test_write()"]}\n"""

@@ -1,0 +1,290 @@
+# The move of a branch that a git branch follows. Such a branch has the setting `git`. One request at a time moves it, and each move adds a commit to a list in the
+# store. `GitBranch.gl` makes the commits of the list. A branch without the setting takes no lock and adds no commit.
+#
+#   start_move!     waits for the lock of the branch, and reads the store again
+#   move_branch!    moves the branch, and adds the commit to the list in the same transaction
+#   finish_move!    makes the commits of the list, and gives the lock free
+
+const MOVE_LOCKS = "moves"                   # a folder in the store with one file for each branch, whose name is the number of the branch
+const GIT_SETTING = "git"                    # the setting with the git branch that follows a branch
+const NAME_LINE_LIMIT = 72                   # the most characters of the first line of a commit that has no text of an agent
+const COMMIT_NAME_LIMIT = 100                # the most names of definitions in the text of a commit
+const STORE_AUTHOR = "Giulia <giulia>"       # the committer of each commit, and the author when the settings of git have no name
+
+# What a request knows about the move of its branch.
+mutable struct BranchMove
+    lock::Int                                # the open file whose lock the request has, or -1
+    branch::Int                              # the number of the branch of the lock, or 0
+    source::String                           # what moves the branch, such as `set` or `merge agent-a`
+    message::String                          # the text of the option `--message`, or ""
+    changed::Vector{String}                  # the names of the definitions that the move changes
+    removed::Vector{String}
+    author::String                           # `<name> <address>`, or "" before the request asked git for it
+    entry::Int                               # the number of the entry of the move in the list, or 0
+    commit::String                           # the commit of the move, or "" when git does not have it
+    waiting_count::Int                       # the commits that wait at the end of the move
+    fault::String                            # why they wait
+end
+
+function make_branch_move()
+    return BranchMove(0 - 1, 0, "", "", String[], String[], "", 0, "", 0, "")
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the settings
+
+# The number of a branch, or 0.
+function find_branch_number(store::Store, branch::String)
+    statement = prepare_query!(store, QUERY_BRANCH_NUMBER, "SELECT number FROM branches WHERE name = ?")
+    bind_text!(statement, 1, branch)
+    return take_number!(statement)
+end
+
+# The value of a setting of the branch with a number, or "".
+function find_branch_setting(store::Store, branch::Int, name::String)
+    statement = prepare_query!(store, QUERY_SETTING, "SELECT value FROM branch_settings WHERE branch = ? AND name = ?")
+    bind_number!(statement, 1, branch)
+    bind_text!(statement, 2, name)
+    return take_text!(statement)
+end
+
+# The first column of the next row of a statement, or "". The statement is then at its end.
+function take_text!(statement::Int)
+    text = ""
+    if next_row!(statement)
+        text = read_text_column(statement, 1)
+        end_rows!(statement)
+    end
+    return text
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------------- the lock
+
+# Begin a request that moves a branch. `source` says what moves it.
+function start_move!(store::Store, branch::String, source::String)
+    store.move.source = source
+    lock_branch!(store, branch, false)
+end
+
+# Wait until no other request moves a branch, and then read the newest state of the store. What this request read before is still true, because no row changes. When
+# `is_always` is false, only a branch with the setting `git` has a lock. While this request waits, another one can delete the branch and make it again.
+function lock_branch!(store::Store, branch::String, is_always::Bool)
+    while true
+        number = find_branch_number(store, branch)
+        if number == store.move.branch
+            return
+        end
+        end_move_lock!(store)
+        if number == 0 || !is_always && find_branch_setting(store, number, GIT_SETTING) == ""
+            return
+        end
+        take_move_lock!(store, number)
+    end
+end
+
+function take_move_lock!(store::Store, branch::Int)
+    if !make_folder(MOVE_LOCKS)
+        check_call(-1, "make the folder of the moves")
+    end
+    move = store.move
+    move.lock = check_call(open_file(combine_texts([MOVE_LOCKS, "/", make_number_text(branch)]), OPEN_READ_WRITE | OPEN_CREATE), "open the lock of a branch")
+    move.branch = branch
+    lock_file(move.lock, LOCK_ALONE)
+    run_commands!(store.database, "COMMIT; BEGIN")
+end
+
+# A copy of this process has the open file too, so a close alone does not end the lock.
+function end_move_lock!(store::Store)
+    move = store.move
+    if move.lock >= 0
+        lock_file(move.lock, LOCK_END)
+        close_file(move.lock)
+        move.lock = 0 - 1
+    end
+    move.branch = 0
+end
+
+# Make the commits that wait for the branch of this request, and let the next request move it. `bound` is the program `number`, which the branch mostly has now. A
+# request whose branch got the setting after its start takes the lock here.
+function finish_move!(store::Store, number::Int, bound::BoundProgram)
+    move = store.move
+    if move.lock < 0
+        if move.entry == 0
+            return
+        end
+        take_move_lock!(store, move.branch)
+    end
+    make_waiting_commits!(store, move.branch, number, [bound])
+    end_move_lock!(store)
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------------- the list
+
+# A commit that a git branch does not have yet.
+struct WaitingCommit
+    number::Int
+    program::Int
+    author::String
+    time::Int                                # seconds since 1970
+    message::String
+    start::String                            # the newest commit of the git branch when a try started, or `NO_COMMIT`, or "" before the first try
+end
+
+# Add the commit of a program to the list of a branch, when a git branch follows it. The request writes into the store now.
+function add_waiting_commit!(store::Store, branch::String, program::Int)
+    move = store.move
+    number = find_branch_number(store, branch)
+    setting = find_branch_setting(store, number, GIT_SETTING)
+    if setting == ""
+        return
+    end
+    move.branch = number
+    if move.author == ""
+        move.author = find_git_author(read_git_setting(setting))
+    end
+    statement = prepare_query!(store, QUERY_ADD_WAITING, "INSERT INTO waiting_commits (branch, program, author, time, message, start) VALUES (?, ?, ?, ?, ?, '')")
+    bind_number!(statement, 1, number)
+    bind_number!(statement, 2, program)
+    bind_text!(statement, 3, move.author)
+    bind_number!(statement, 4, get_time_of_day())
+    bind_text!(statement, 5, make_commit_message(move))
+    run_statement!(statement)
+    move.entry = get_last_row(store)
+    statement = prepare_query!(store, QUERY_KEEP_PROGRAM, "INSERT INTO kept VALUES (?, ?)")
+    bind_number!(statement, 1, program)
+    bind_text!(statement, 2, make_waiting_reason(move.entry))
+    run_statement!(statement)
+end
+
+# Why `collect` keeps the program of a commit that waits.
+function make_waiting_reason(entry::Int)
+    return combine_texts(["waiting commit ", make_number_text(entry)])
+end
+
+function delete_waiting_commit!(store::Store, entry::WaitingCommit)
+    statement = prepare_query!(store, QUERY_DELETE_WAITING, "DELETE FROM waiting_commits WHERE number = ?")
+    bind_number!(statement, 1, entry.number)
+    run_statement!(statement)
+    statement = prepare_query!(store, QUERY_KEEP_NO_PROGRAM, "DELETE FROM kept WHERE program = ? AND reason = ?")
+    bind_number!(statement, 1, entry.program)
+    bind_text!(statement, 2, make_waiting_reason(entry.number))
+    run_statement!(statement)
+end
+
+# The commits that wait for a branch, the oldest first.
+function list_waiting_commits(store::Store, branch::Int)
+    statement = prepare_query!(store, QUERY_WAITING, "SELECT number, program, author, time, message, start FROM waiting_commits WHERE branch = ? ORDER BY number")
+    bind_number!(statement, 1, branch)
+    entries = WaitingCommit[]
+    while next_row!(statement)
+        push!(entries, WaitingCommit(read_number_column(statement, 1), read_number_column(statement, 2), read_text_column(statement, 3),
+                                     read_number_column(statement, 4), read_text_column(statement, 5), read_text_column(statement, 6)))
+    end
+    return entries
+end
+
+function count_waiting_commits(store::Store, branch::Int)
+    statement = prepare_query!(store, QUERY_WAITING_COUNT, "SELECT COUNT(*) FROM waiting_commits WHERE branch = ?")
+    bind_number!(statement, 1, branch)
+    return take_number!(statement)
+end
+
+# ----------------------------------------------------------------------------------------------------------------------- the text of a commit
+
+# Keep the names of the definitions that a move changes, for the text of its commit. Only a branch with a git branch needs them. A definition whose names only got
+# another thing is in the text when nothing else changed, as after `bind`.
+function describe_move!(store::Store, bound::BoundProgram, changed::ChangedThings)
+    move = store.move
+    if move.branch == 0
+        return
+    end
+    names = String[]
+    removed = String[]
+    bound_names = String[]
+    for kind in find_change_kinds(bound, changed)
+        name = show_changed_names(bound, changed, kind.slot)
+        if kind.change == "removed"
+            push!(removed, name)
+        elseif kind.change == "renamed"
+            push!(names, combine_texts([get_text(bound.program.names, changed.befores[kind.place].name), " to ", name]))
+        elseif kind.change == "bound"
+            push!(bound_names, name)
+        elseif kind.change != "renumbered"
+            push!(names, name)
+        end
+    end
+    if length(names) == 0 && length(removed) == 0
+        names = bound_names
+    end
+    move.changed = sort_shown_texts(names)
+    move.removed = sort_shown_texts(removed)
+end
+
+# The text of the agent, or a line with what moved the branch and the names of what changed. Then a line for the source of a merge, and all names.
+function make_commit_message(move::BranchMove)
+    lines = [remove_spaces(move.message)]
+    if lines[1] == ""
+        lines[1] = make_name_line(move)
+    end
+    push!(lines, "")
+    if starts_with(move.source, "merge ")
+        push!(lines, combine_texts(["from: ", get_text_part(move.source, 7, ncodeunits(move.source))]))
+    end
+    if length(move.changed) > 0
+        push!(lines, combine_texts(["changed: ", list_commit_names(move.changed)]))
+    end
+    if length(move.removed) > 0
+        push!(lines, combine_texts(["removed: ", list_commit_names(move.removed)]))
+    end
+    if length(lines) == 2
+        pop!(lines)
+    end
+    push!(lines, "")
+    return join_texts(lines, "\n")
+end
+
+# A line such as `set: wrap(Int), wrap_all() and 3 more`.
+function make_name_line(move::BranchMove)
+    names = copy(move.changed)
+    for name in move.removed
+        push!(names, name)
+    end
+    line = move.source
+    separator = ": "
+    for index in 1:length(names)
+        if index > 1 && ncodeunits(line) + ncodeunits(separator) + ncodeunits(names[index]) > NAME_LINE_LIMIT
+            return combine_texts([line, " and ", make_number_text(length(names) - index + 1), " more"])
+        end
+        line = combine_texts([line, separator, names[index]])
+        separator = ", "
+    end
+    return line
+end
+
+function list_commit_names(names::Vector{String})
+    shown = names
+    if length(names) > COMMIT_NAME_LIMIT
+        shown = get_texts_before(names, COMMIT_NAME_LIMIT + 1)
+        push!(shown, combine_texts(["and ", make_number_text(length(names) - COMMIT_NAME_LIMIT), " more"]))
+    end
+    return join_texts(shown, ", ")
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the answer
+
+# Write what became of the commit of a move. Without a git branch, the answer says nothing about it.
+function write_commit_fields!(writer::JsonWriter, move::BranchMove)
+    if move.commit != ""
+        write_text_field!(writer, "commit", move.commit)
+    end
+    if move.waiting_count > 0
+        write_waiting_field!(writer, move.waiting_count, move.fault)
+    end
+end
+
+function write_waiting_field!(writer::JsonWriter, count::Int, fault::String)
+    write_key!(writer, "waiting_commits")
+    open_object!(writer)
+    write_number_field!(writer, "count", count)
+    write_text_field!(writer, "reason", fault)
+    close_object!(writer)
+end

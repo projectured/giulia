@@ -168,7 +168,7 @@ function note_called_slots!(calls::Vector{Int}, checker::FunctionChecker, called
         return
     elseif node.kind == NODE_CLOSURE
         slots = find_checked_closure(checker, node.type).called_slots
-    elseif calls_method(node)
+    elseif calls_method(node) || node.kind == NODE_VALUE_CALL && node.target != 0
         calls[node.number] = slots[node.target]
     end
     for child in node.children

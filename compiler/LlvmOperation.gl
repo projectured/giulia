@@ -393,6 +393,11 @@ end
 
 function write_open_identity!(writer::LlvmWriter, open_value::String, value::String, type::Int)::String
     checker = writer.checker
+    if is_tuple_type(checker.program.names, type) && !is_exact_type(checker.program, type)
+        # Only the run process knows the types of the parts of both.
+        other = write_box!(writer, value, type)
+        return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_IS_SAME_VALUE), "(ptr %table, ptr ", open_value, ", ptr ", other, ")"])
+    end
     test = write_type_test!(writer, open_value, type)
     if !has_data(checker, type)
         return test
@@ -665,6 +670,8 @@ end
 function write_language_call!(writer::LlvmWriter, node::Node)
     if node.name == NAME_XOR
         return write_operation!(writer, node, "xor ")
+    elseif is_memory_slot(node.name)
+        return write_memory_call!(writer, node)
     elseif node.name == NAME_DIV || node.name == NAME_REM
         return write_division!(writer, node)
     elseif node.name == NAME_LENGTH
@@ -698,6 +705,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_object_id!(writer, write_value!(writer, node.children[1]), node.children[1].type)
     elseif node.name == NAME_TYPEOF
         return write_typeof!(writer, node)
+    elseif node.name == NAME_GETFIELD
+        return write_getfield!(writer, node)
     elseif node.name == NAME_HASMETHOD
         return write_question!(writer, node)
     elseif node.name == NAME_CATCH_BACKTRACE
@@ -761,7 +770,9 @@ function write_typeof!(writer::LlvmWriter, node::Node)::String
     type = write_value_type_number!(writer, value)
     if can_be_open_tuple(writer.checker.program, value_node.type)
         number = make_label_number!(writer)
-        is_tuple = add_value!(writer, ["icmp eq i64 ", type, ", ", get_type_number!(writer, NAME_TUPLE)])
+        is_plain = add_value!(writer, ["icmp eq i64 ", type, ", ", get_type_number!(writer, NAME_TUPLE)])
+        is_named = add_value!(writer, ["icmp eq i64 ", type, ", ", get_type_number!(writer, NAME_NAMED_TUPLE)])
+        is_tuple = add_value!(writer, ["or i1 ", is_plain, ", ", is_named])
         add_line!(writer, ["br i1 ", is_tuple, ", label %is_tuple", number, ", label %no_tuple", number])
         add_label!(writer, "is_tuple", number)
         note_node!(writer, node)
@@ -776,7 +787,7 @@ end
 # the first ask, a symbol from the bytes of its text and its type, and each other value from its bits and its type: `nothing` has no bits, and
 # a type is the address of its description. A struct that can not change mixes the numbers of its fields into the type number of its type, so
 # two such structs with the same shown fields have the same number. Each tuple starts from the number of `type Tuple`, because `Tuple{Int,Any}` and
-# `Tuple{Int,Int}` can be the type of one value. The run process gives the number of a value of an open type from the description
+# `Tuple{Int,Int}` can be the type of one value. One with names starts from `type NamedTuple` and the symbol with its names. The run process gives the number of a value of an open type from the description
 # of the type of the value, as this code does.
 function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
     checker = writer.checker
@@ -814,6 +825,10 @@ function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
     end
     layout = get_layout!(checker, type)
     id = get_part_number!(writer, type)
+    if is_tuple_type(checker.program.names, type) && count_form_names(checker.program.names, type) > 0
+        names_id = write_object_id!(writer, write_names_symbol!(writer, type), NAME_SYMBOL)
+        id = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", names_id, ", i64 ", id, ")"])
+    end
     for index in 1:count_shown_fields(type, length(layout.field_types))
         field = add_value!(writer, ["extractvalue ", layout.fields_type, " ", value, ", ", make_number_text(index - 1)])
         field_id = write_object_id!(writer, field, layout.field_types[index])
@@ -1119,12 +1134,7 @@ const PART_BOOL = 6
 # `"$a: $b"` and `string(a, b)`. The run process joins the texts of the parts, which lie in `%parts`: for each one its kind and 8 bytes. All values
 # have their places before the first part is there, because a value can be such a text too. The text of one text is this text.
 function write_joined_text!(writer::LlvmWriter, node::Node)::String
-    parts = Node[]
-    for child in node.children
-        if child.kind != NODE_TEXT || get_text(writer.checker.program.names, child.name) != ""
-            push!(parts, child)
-        end
-    end
+    parts = list_joined_parts(writer.checker.program.names, node)
     if length(parts) == 0
         return write_constant_text!(writer, "")
     elseif length(parts) == 1 && parts[1].type == NAME_STRING
@@ -1143,6 +1153,17 @@ function write_joined_text!(writer::LlvmWriter, node::Node)::String
     note_node!(writer, node)
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_JOIN_PARTS), "(ptr %table, ptr %parts, i64 ", make_number_text(length(parts)), ", i64 ",
         get_type_number!(writer, NAME_STRING), ")"])
+end
+
+# The parts of a joined text, without each written text that is empty.
+function list_joined_parts(names::TextTable, node::Node)
+    parts = Node[]
+    for child in node.children
+        if child.kind != NODE_TEXT || get_text(names, child.name) != ""
+            push!(parts, child)
+        end
+    end
+    return parts
 end
 
 function get_part_kind(type::Int)

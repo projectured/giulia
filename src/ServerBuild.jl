@@ -7,7 +7,7 @@ const BLOCK_FILES = ["server/Llvm.gl", "server/CodeBlock.gl", "server/CallTable.
 const SERVER_FOLDER = joinpath(ROOT_FOLDER, "server")
 
 # The functions of the compiler have the slots before this one, so that a new one changes no number of the server.
-const FIRST_SERVER_SLOT = 2049
+const FIRST_SERVER_SLOT = 4097
 
 # The server keeps no text, array or struct between two events, so its state holds only numbers.
 const SERVER_STATE = "ServerState"
@@ -82,14 +82,15 @@ function write_server(folder::String)
     state = Compiler.ask_layout(program, get_name(SERVER_STATE))
     entries = Iterators.flatten((numbers[slot], offset) for (slot, offset) in zip(slots, offsets))
     table = Int[maximum(values(numbers)), length(slots), part_count, numbers[make_slot], offsets[end-2], numbers[advance_slot], offsets[end-1], 8 * length(state.field_names), entries...]
-    # The server prints for the person, so each type and each block of methods has the names of the source, which have no long numbers.
+    # The server prints for the person, so each type, each field and each block of methods has the names of the source, which have no long numbers.
     type_names = Pair{Int,String}[numbers[slot] => Compiler.get_julia_type_name(program, get_name(chopprefix(slot, Compiler.TYPE_SLOT_START)))
                                   for slot in filter(is_type_slot, slots)]
     block_names = Pair{Int,String}[numbers[slot] => Compiler.make_methods_names(program, get_name(slot))
                                    for slot in filter(slot -> startswith(slot, Compiler.METHODS_SLOT_START), slots)]
     table_bytes = IOBuffer()
     write(table_bytes, table)
-    write_slot_names(table_bytes, [type_names; block_names])
+    field_names = find_field_names(program, Dict{String,Int}(slot => numbers[slot] for slot in slots))
+    write_slot_names(table_bytes, [type_names; block_names; field_names])
     write_file!(joinpath(folder, "seed", "code"), code)
     write_file!(joinpath(folder, "seed", "table"), take!(table_bytes))
     block_source = bytes2hex(sha256(join(read(joinpath(ROOT_FOLDER, name), String) for name in BLOCK_FILES)))

@@ -63,7 +63,7 @@
 //              functions that the code of its requests reached, and the slot of each
 //   stop:      the process
 //   update:    0, or -1 when the instance refuses the update; the process; a text: why the instance refuses, or nothing
-//   types:     the count of the types that the code of its requests reached, and the slot of each
+//   types:     the count of the slots with a name, and each one: the types that the code of its requests reached, and the fields that a run finds by a name
 //   copy:      0 and the process of the copy, which the copy sends when it takes requests, or -1 and the process of the instance; a text: why the instance
 //              can not make a copy, or nothing. The instance closes the connection, so a copy that ends before gives no answer
 // During the code of an evaluate, the instance can send a question: -2 in the place of the outcome, and a text. Its answer is 1 when the command was
@@ -384,7 +384,7 @@ static void free_evaluation(Evaluation *evaluation) {
     free(evaluation->results);
 }
 
-// The names of the types in a request: the slot and the text of each one.
+// The names in a request: the place of each one, as `set_name` has it, and its text.
 typedef struct {
     int64_t count;
     int64_t *slots;
@@ -402,31 +402,20 @@ static Names take_names(Reader *reader) {
     return names;
 }
 
-// The slots of the types of functions that the code of a request reached when a variable could keep one after the request. A place of an open type in a
-// variable can hold only a function whose type is here, because the code that makes a value of an open type reaches the type of the value.
-static int64_t *function_types;
-static int64_t function_type_count;
+// The slots of the types of functions and structs that a variable can keep in a place of an open type, as the server says with each request.
+static int64_t *kept_types;
+static int64_t kept_type_count;
 
-static bool is_function_type_name(const Text *name) {
-    static const char *const starts[] = {"typeof(", "closure "};
-    for (int index = 0; index < 2; index++) {
-        int64_t size = (int64_t)strlen(starts[index]);
-        if (name->count > size && memcmp(name->bytes, starts[index], size) == 0) return true;
-    }
-    return false;
+static void add_kept_type(int64_t slot) {
+    for (int64_t index = 0; index < kept_type_count; index++)
+        if (kept_types[index] == slot) return;
+    kept_types = reallocate(kept_types, (kept_type_count + 1) * sizeof *kept_types);
+    kept_types[kept_type_count++] = slot;
 }
 
-static void add_function_type(int64_t slot) {
-    for (int64_t index = 0; index < function_type_count; index++)
-        if (function_types[index] == slot) return;
-    function_types = reallocate(function_types, (function_type_count + 1) * sizeof *function_types);
-    function_types[function_type_count++] = slot;
-}
-
-// Give each slot its name. The slots are in the table. `can_keep` says whether a variable can keep a function after the request.
-static void set_names(Names *names, bool can_keep) {
+// Put each name into its place. The places are in the table.
+static void set_names(Names *names) {
     for (int64_t index = 0; index < names->count; index++) {
-        if (can_keep && is_function_type_name(names->texts[index])) add_function_type(names->slots[index]);
         set_name(&program, names->slots[index], names->texts[index]);
         names->texts[index] = NULL;
     }
@@ -438,30 +427,37 @@ static void free_names(Names *names) {
     free(names->texts);
 }
 
-// Why the entries and the names of a request do not fit a table with `slot_count` slots and the code file, or NULL.
-static const char *find_entries_refusal(const char *entries, int64_t entry_count, const Names *names, int64_t slot_count) {
+// Why the entries, the names and the kept types of a request do not fit a table with `slot_count` slots and the code file, or NULL.
+static const char *find_entries_refusal(const char *entries, int64_t entry_count, const Names *names, const char *kept, int64_t kept_count, int64_t slot_count) {
     for (int64_t index = 0; index < entry_count; index++) {
         int64_t entry[2];
         memcpy(entry, entries + index * sizeof entry, sizeof entry);
         if (entry[0] < 1 || entry[0] > slot_count || !has_code(&program, entry[1])) return "an entry of the request is outside the table or the code";
     }
     for (int64_t index = 0; index < names->count; index++)
-        if (names->slots[index] < 1 || names->slots[index] > slot_count) return "a name of the request is outside the table";
+        if (!has_name_place(names->slots[index], slot_count)) return "a name of the request is outside the table";
+    for (int64_t index = 0; index < kept_count; index++) {
+        int64_t slot;
+        memcpy(&slot, kept + index * sizeof slot, sizeof slot);
+        if (slot < 1 || slot > slot_count) return "a kept type of the request is outside the table";
+    }
     return NULL;
 }
 
-// Read the new slots, entries and names of a request into the table. Return why they do not fit the code file, or NULL.
+// Read the new slots, entries and names of a request into the table, and the types that a variable can keep. Return why they do not fit the code file, or NULL.
 static const char *take_entries(Reader *reader) {
     int64_t slot_count = take_number(reader);
     int64_t entry_count = take_count(reader, 2 * 8);
     const char *entries = reader->bytes + reader->place;
     reader->place += entry_count * 2 * 8;
     Names names = take_names(reader);
-    bool can_keep = take_number(reader) != 0;
+    int64_t kept_count = take_count(reader, 8);
+    const char *kept = reader->bytes + reader->place;
+    reader->place += kept_count * 8;
     const char *refusal = NULL;
     if (!reader->is_short && slot_count > SLOT_LIMIT) refusal = "the request has too many slots";
     if (slot_count < program.slot_count) slot_count = program.slot_count;
-    if (!reader->is_short && !refusal) refusal = find_entries_refusal(entries, entry_count, &names, slot_count);
+    if (!reader->is_short && !refusal) refusal = find_entries_refusal(entries, entry_count, &names, kept, kept_count, slot_count);
     if (!reader->is_short && !refusal) {
         grow_table(&program, slot_count);
         for (int64_t index = 0; index < entry_count; index++) {
@@ -469,7 +465,12 @@ static const char *take_entries(Reader *reader) {
             memcpy(entry, entries + index * sizeof entry, sizeof entry);
             program.table[entry[0]] = (char *)get_code(&program, entry[1]);
         }
-        set_names(&names, can_keep);
+        set_names(&names);
+        for (int64_t index = 0; index < kept_count; index++) {
+            int64_t slot;
+            memcpy(&slot, kept + index * sizeof slot, sizeof slot);
+            add_kept_type(slot);
+        }
     }
     free_names(&names);
     return refusal;
@@ -843,7 +844,7 @@ static bool update(int connection, Reader *reader) {
     return true;
 }
 
-// The slots of the types that the code of the requests reached. Each value of the instance has one of these types. Only types have names here.
+// The slots with names: the types that the code of the requests reached, of which each value of the instance has one, and the fields that a run finds by a name.
 static void answer_types(int connection) {
     Writer answer = make_answer();
     int64_t count = 0;
@@ -871,8 +872,11 @@ static void answer_state(int connection) {
         add_text(&answer, variables[index].name->bytes, variables[index].name->count);
         add_text(&answer, variables[index].type->bytes, variables[index].type->count);
     }
-    add_number(&answer, function_type_count);
-    for (int64_t index = 0; index < function_type_count; index++) add_number(&answer, function_types[index]);
+    add_number(&answer, kept_type_count);
+    for (int64_t index = 0; index < kept_type_count; index++) {
+        add_number(&answer, kept_types[index]);
+        add_number(&answer, ((const TypeDescription *)program.table[kept_types[index]])->calls_place != 0);
+    }
     send_answer(connection, &answer, 0);
 }
 

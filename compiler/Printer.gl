@@ -86,6 +86,8 @@ function get_printed_name(names::TextTable, name::Int)::String
     text = get_text(names, name)
     if is_limit(names, name)
         return combine_texts(["<:", get_printed_name(names, get_limit_type(names, name))])
+    elseif is_named_tuple_type(names, name)
+        return get_printed_named_tuple_type(names, name)
     elseif is_tuple_type(names, name)
         return get_printed_tuple_type(names, name)
     elseif has_braces(names, name)
@@ -511,7 +513,11 @@ end
 # Print the head of a method, or that of a closure, which can be without a name.
 function print_signature!(printer::Printer, node::Node)
     print!(printer, "function ")
-    if node.kind == NODE_FUNCTION
+    if is_value_method(node)
+        print!(printer, "(")
+        print_list!(printer, [node.children[1].children[1]], 1, 0)
+        print!(printer, ")")
+    elseif node.kind == NODE_FUNCTION
         print!(printer, get_method_name(printer.names, node.name))
     elseif node.name != 0
         print_name!(printer, node.name)
@@ -546,6 +552,9 @@ end
 # because `((a, b)) -> a` has two arguments in Julia.
 function print_arguments!(printer::Printer, node::Node, rest::Int)
     arguments = node.children[1].children
+    if is_value_method(node)
+        arguments = list_call_values(node.children[1])
+    end
     if node.kind == NODE_CLOSURE && node.name == 0 && length(arguments) == 1 && has_part_names(arguments[1])
         print_list!(printer, arguments, 1, rest + 1)
         print!(printer, ",")
@@ -822,6 +831,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print!(printer, "[]")
     elseif node.kind == NODE_LIST || node.kind == NODE_TUPLE
         print_type_list!(printer, node.children, rest)
+    elseif node.kind == NODE_NAMED_TUPLE
+        print_named_tuple!(printer, node, rest)
     elseif node.kind == NODE_PARAMETERS
         print_name!(printer, node.name)
         print!(printer, "{")
@@ -883,10 +894,15 @@ function print_keyword!(printer::Printer, node::Node, rest::Int)
         return
     end
     print_name!(printer, node.name)
-    if length(node.children) == 1 && (node.children[1].kind != NODE_NAME || node.children[1].name != node.name)
+    if !is_short_keyword(node)
         print!(printer, " = ")
         print_value!(printer, node.children[1], false, rest)
     end
+end
+
+# Whether the value of a keyword or of a named part is the variable with its name.
+function is_short_keyword(node::Node)
+    return length(node.children) == 0 || node.children[1].kind == NODE_NAME && node.children[1].name == node.name
 end
 
 function print_call!(printer::Printer, node::Node, rest::Int)
@@ -1263,6 +1279,7 @@ end
 # Whether a field, an index, a call or a type can follow a value without parentheses.
 function can_have_suffix(node::Node)
     return node.kind == NODE_NAME || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
+           node.kind == NODE_NAMED_TUPLE ||
            node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_CALL && !is_operation(node) && node.name != NAME_NOT
 end
 

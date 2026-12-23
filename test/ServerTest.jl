@@ -1,6 +1,6 @@
 using Giulia: get_branch_state!, open_server, write_json
 
-load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "RandomProgram", "ServerUse")
+load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgram", "OpenValueProgram", "RandomProgram", "ServerUse")
 
 @testset "server" begin
     @testset "the commands give the table of the plan" begin
@@ -101,6 +101,22 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "RandomProg
             with_server_process(folder) do send
                 exit_code, answer = send("test", "main")
                 @test exit_code == 1 && read_list(answer, "ran") == Set()
+            end
+        end
+    end
+
+    @testset "a test runs again only when a field that it found by its name changes" begin
+        mktempdir() do folder
+            with_open_server(folder) do _, send
+                @test first(send("set", "main"; input = FOUND_FIELD_PROGRAM)) == 0
+                @test [arguments => send_tested_edit(send, arguments, input) for ((arguments, input), _) in FOUND_FIELD_EDITS] ==
+                      [arguments => expected for ((arguments, _), expected) in FOUND_FIELD_EDITS]
+            end
+            # A new server finds what a kept result found by a name in the store.
+            with_server_process(folder) do send
+                @test send("test", "main") == (0, """{"passed": 3, "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+                @test send_tested_edit(send, MORE_FIELDS_EDIT, "") == (0, 1, ["test_box()"])
+                @test contains(last(send("test", "main")), "\"reason\": \"Box has more than one field size\"")
             end
         end
     end
@@ -409,6 +425,14 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "RandomProg
                 answer = ask_server(server, "test", "main").text
                 @test startswith(answer, "{\"passed\": 2, \"problems\": []") && endswith(answer, "\"ran\": $ran}\n")
             end
+        end
+    end
+
+    @testset "a test that uses the memory of C runs each time" begin
+        with_server() do server
+            set_without_tests(server, "main", C_MEMORY_PROGRAM)
+            @test startswith(ask_server(server, "test", "main").text, "{\"passed\": 5, \"problems\": [], ")
+            @test ask_server(server, "test", "main").text == C_MEMORY_ANSWER
         end
     end
 

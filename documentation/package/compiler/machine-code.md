@@ -37,7 +37,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
 - **Descriptions.** The entry of the slot of a type is its description: the kind, the size of a value or of one element, the place of each pointer in it,
   the abstract types above it, how `===` compares two values of the type, the place and the size of each part of a value that is no pointer, and for the type of a function the list of its calls
   ([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). A struct that can not change lies inside another value, so it adds its places and its parts to those of the value. Its own description is that
-  of its box. An abstract type and `Any` have the kind 4, and no value has it. `WeakRef` has the kind 6, because the search for free
+  of its box. An abstract type has the kind 4. A union and `Any` have the kind 7, and the types of a union stand in the place of the abstract types. No value has one of these
+  two kinds. `WeakRef` has the kind 6, because the search for free
   memory does not follow its pointer ([memory.md](../runtime/memory.md#weak-references)). Its description ends with the type number of `Nothing`, which the search writes for an empty reference. The compiler writes a description as a constant in a text for
   LLVM, so its block is made in the same way as the block of a C function. The search for free memory reads the descriptions up to the places. `isa` and a
   call with values of open types read the abstract types, and `===` with two values of open types reads the parts ([decision 90](../../design/architecture-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type)).
@@ -58,10 +59,23 @@ machine. So a block has the same bytes in each process, and its key can be the h
   A part that is a text, an array, a struct that can change or a tuple is an address. No part has an open type, because the form holds the type that the value has. The slot `type Tuple` has a
   description of its own kind, which says only this form, so a new list of types makes nothing that stays in the process. The code makes an open tuple when it knows the type of each part, and
   else `make_tuple` of the machine does. `isa` compares the count and then the types of the parts. `find_part` and `take_part` read a part whose place depends on a type that only the run knows.
+- **Tuples with names.** The code of a tuple with names is that of its parts. The names are only in its type. In a place of an open type, the first word is the number of the slot `type NamedTuple`, and the
+  first part is a symbol with all names ([decision 164](../../design/architecture-decisions.md#164-a-tuple-with-names-has-the-type-of-julia)):
+
+  ```
+  type NamedTuple | 3 | Symbol, Int, String | :width,height | 3 | "a"
+  ```
+
+  So the search, `===`, `objectid` and `isa` read the names as they read a part. `(;)` has the count 0. A part of a written type such as `@NamedTuple{a::Any}` has the number of this open type, because
+  `typeof` gives it, and its value is an address with the number of its own type before it. The slot is also the abstract type `NamedTuple`, so `isa NamedTuple` and a method with this type
+  only read the number. In a field or in an array, a tuple with names has no word with its type: the description of its type has the names as a text, for the print and for `objectid`. It also says
+  whether only the run knows the type of a part, because the print of `(a = item,)` shows no type, and the print of a value of `@NamedTuple{a}` does.
 - **Calls with values of open types.** `width(item)` with `item::Item` calls the slot `select width(Item)`. Its code gives the run process the type
   at each place, and calls the entry `open width(M)` or `boxed width(M)` that the run process gives, with each argument as one pointer. The block
   `methods width(Item)` lists the methods that can fit, the types that each accepts, and which one accepts fewer types than which other one
   ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)).
+  The code of an executable and of the server compares the type of the value itself, and calls the method without the run process
+  ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)).
   `hasmethod(width, Tuple{typeof(item)})` gives the run process the type at each place in memory at the start of the function, and the block
   `has width(Item)`. This block has the form of `methods width(Item)`, with the place of each method in place of its entry ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
 - **`invoke`.** `invoke(width, Tuple{Item}, label)` calls the slot `width(Item)`, as a direct call. The code computes all values, and then it tests each value of an
@@ -78,7 +92,10 @@ machine. So a block has the same bytes in each process, and its key can be the h
   The entry gets the called value and each argument as a pointer to a value of an open type. It gives the result in the same form, and the address 0 when the function gives no value.
   The entry of a closure is `called Closure {1, f(Int)}(Any)`, which tests the types that the closure writes, and calls its code. The entry of a function is
   `called width(Any)`. With one method for this number of arguments it tests the types and calls the method, and else it selects as `select width(Any)` does. A new
-  closure adds a description, and no list of all closures changes ([decision 142](../../design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)).
+  closure adds a description, and no list of all closures changes. A struct with a method of its call has such a list too, and its entry is `called ::(AtLeast, Any)` ([decision 142](../../design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)).
+- **A struct that is a function.** `function (limit::AtLeast)(value::Int)` is a method of the function `::` of the language, in the slot `::(AtLeast, Int)`, and the struct is its first argument. An answer shows the slot
+  as `(::AtLeast)(Int)`. The call `limit(5)` calls this slot, or holds a copy of its code, and the call of a `shape::Shape` calls `select ::(Shape, Int)`
+  ([decision 168](../../design/architecture-decisions.md#168-the-call-of-a-struct-is-a-call-of-a-function-of-the-language-with-the-struct-as-its-first-value)).
 - **The default constructor.** The slot `new Row(String, Int)` has the code of `function Row(text::String, count::Int) return new(text, count) end`,
   which the compiler makes from the fields of `Row`. When the compiler selects it for a call, the code of the caller makes the value in place
   ([decision 109](../../design/architecture-decisions.md#109-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).
@@ -123,7 +140,7 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 112 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 118 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
@@ -147,6 +164,7 @@ and the 106th is the list of the scoped values ([Scoped values](#scoped-values))
 | `note_c_address` | for a `ccall` with the address of a text or of the elements of an array |
 | `compute_object_number` | for `objectid` of a value that can change |
 | `select_method`, `is_same_value`, `has_method` | for a call with values of open types, for `===` of two values of open types, and for `hasmethod` with `typeof` of such a value |
+| `find_field`, `read_field`, `write_field` | for a field of a value of an open type ([A field that the run finds](#a-field-that-the-run-finds)) |
 | `compute_float_power`, `compute_single_power`, `compute_whole_power` | for `^` of a `Float64`, of a `Float32` and of a whole number, but for the exponents 0, 1, 2, 3, -1 and -2 written as numbers |
 | `compute_float_rest` | for `rem` of two floats, also when one of them was a whole number |
 | `find_symbol` | gives the symbol of a text: the address of its record in the table of symbols of the process ([Symbols](#symbols)) |
@@ -154,9 +172,12 @@ and the 106th is the list of the scoped values ([Scoped values](#scoped-values))
 | `compute_open_object_id` | for `objectid` of a value of an open type |
 | `compute_content` | gives a number of the content of an argument, for a method that declares what it changes ([The content of an argument](#the-content-of-an-argument)) |
 | `make_tuple`, `find_part`, `take_part` | make an open tuple from values of open types; give the place of a part in it; give a part as a value of an open type |
+| `count_memory` | gives the bytes that the run took for its values until now, for a method that declares `makes_nothing` ([The memory that a method takes](#the-memory-that-a-method-takes)) |
 | `throw` | continues the run at the handler of the last `try` that waits, or ends the run; it never returns |
 | `rethrow`, `make_backtrace` | throws an exception again with the calls that waited at its first throw; gives the value of `catch_backtrace()` |
 | `set_scoped_value`, `leave_scoped_values` | gives a scoped value a new value at the start of a `with`; takes the last changes back at its end |
+| `take_named_part` | gives the part of an open tuple with a name as a value of an open type, or ends the run: for `options.width` with `options::NamedTuple`, and for `getfield` with a name that is a value |
+| `copy_c_text` | for `unsafe_string`: gives a text with the bytes at an address of C, or ends the run for the null address |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
@@ -164,6 +185,21 @@ numbers in `LlvmHelper.gl` and in `Machine.c`.
 A function with a large frame touches each page of the frame. So a full stack always reaches the page without access at its end, and the signal handler
 throws a `StackOverflowError` ([runtime.md](../runtime/runtime.md#a-full-stack)). No function keeps a frame pointer, because it costs up to 14 % more instructions in
 a program with many small calls. [The table of the calls](#the-table-of-the-calls) says where the frame of a function ends. The code calls no function of the C library by itself, because it can hold no address.
+
+## A field that the run finds
+
+The code of `item.size` for a value of an open type gives the machine the number of the slot `field size` and the value
+([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)). The block of this slot is one empty number: only the number of the slot has a
+meaning. The run process keeps the name of the field for it ([runtime.md](../runtime/runtime.md#the-fields-that-a-run-finds)).
+
+| Entry | When the code calls it |
+| --- | --- |
+| `find_field` | All fields with this name have one exact type. The entry gives the address of the field in the value, and the code reads it as for a known struct. |
+| `read_field` | The fields have more than one type. The entry gives a value of an open type, and makes a box for a number or a struct that lies inside the value, and an open tuple for a tuple. |
+| `write_field` | For `item.size = value`. The code gives the new value as one of an open type, and the machine compares its type with the type of the field. For a tuple, it compares the types of the parts, and puts each part into its place. |
+
+For a use that holds the number of a field, with an object of `Union{Nothing,Label}`, the code tests the type of the value itself. It calls `find_field` only for a value of
+another type, with the slot `field ~k3f9a2m7qd`, and the machine then throws the `FieldError`.
 
 ## The entries of the machine
 
@@ -178,7 +214,8 @@ enter_grow_array:
 ```
 
 So a function of the machine never stops in the middle of its work, and a call of it costs three instructions more: one write, one comparison and one jump. The functions of the machine call
-each other without the entry. `compare` and `move_bytes` need no entry, because `memcmp` and `memmove` of the C library use no stack. The process of a traced run sets no limit.
+each other without the entry. `compare` and `move_bytes` need no entry, because `memcmp` and `memmove` of the C library use no stack. Only a process that takes samples gives them one, and
+one to each C function ([profile.md](../runtime/profile.md#a-sample-outside-of-the-code)). The process of a traced run sets no limit.
 
 ## The checks
 
@@ -234,7 +271,9 @@ The word `active_declaration` of the machine holds the slot of the method whose 
 | --- | --- |
 | a method that declares `no_outside_effect` or `same_result`, and a test that does not declare `outside_effect` | `write_declaration_start!` keeps the old value at the start and writes the slot of the method with the number of its fact. The word of an active `same_result` stays when the method declares only `no_outside_effect`, because `same_result` is the stronger one. `write_end!` writes the old value back at each end, after the checks of the `provides`. |
 | a C function without the pure declaration | `write_declaration_check` reads the word before the code asks for the address of the function. When the word is not 0, the run ends with the fault `FAULT_DECLARES`: the word, and the address of the name of the C function. |
-| `objectid` of a value that can change | `check_same_result` of the machine ends the run with the same fault when the word has the number of `same_result` |
+| `unsafe_store!` | `@check_effect` reads this word and the word `active_writes_declaration` ([The memory of C](#the-memory-of-c)) |
+| `unsafe_load` | `@check_read` looks in this word for the number of `same_result` |
+| `objectid` of a value that can change, `unsafe_string` | `check_same_result` of the machine ends the run with the same fault when the word has the number of `same_result` |
 | a `try` | keeps the word at its start, and writes it back at the start of its `catch` and of its `finally` ([Exceptions](#exceptions)) |
 | each other code, and all code at the levels 1 and 0 | nothing |
 
@@ -330,6 +369,18 @@ whose exception the declaration has, and the numbers of the declared types. A fa
 A `try` in a method with a declaration that takes the exception is no fault, because the exception does not leave the method. `start_run` gives each run
 the word 0, and `start_call` of a traced run gives the inner machine the word of the outer one.
 
+### The memory that a method takes
+
+At the safety level 2, the run also checks the declaration `makes_nothing` of a method
+([decision 160](../../design/architecture-decisions.md#160-a-summary-says-whether-a-call-makes-a-value-and-what-keeps-an-object-of-an-argument)).
+`write_memory_start!` asks `count_memory` for the bytes that the run took for its values, before the conditions of the method. `write_memory_end!` asks
+again at each end, after the checks of the `provides`. The run ends with the fault `FAULT_DECLARES` when the two numbers are different: the slot of the method
+with the number of the fact. An exception that leaves the method skips the check, because the fact speaks about a call that comes back.
+
+The number only grows, also when a search for free memory gives pages back or moves a value. In a run of `call_function` it has the bytes of each page that
+the run closed, those of each large value, and those of the room from its start to `next`. In a traced run it has the bytes of both regions of the side.
+A method without this declaration, and all code at the levels 1 and 0, does not ask for the number.
+
 ## Floats
 
 Each operation with floats is an instruction of LLVM without a flag that lets LLVM join or reorder two of them. So a
@@ -374,6 +425,31 @@ content of an argument know the address 0 too.
 
 `for i in first:step:last` counts its passes from 0 to the count of the last pass, which is `(last - first) ÷ step` as a number without a sign. The value of a pass is `first + pass * step`. So no
 addition goes over the largest `Int`, and the loop has the same head as one with the step 1.
+
+## The memory of C
+
+`unsafe_load` is one `load` and `unsafe_store!` one `store` of LLVM, with the type of the address and with the alignment of one byte. A place moves the address with
+`getelementptr` first. A plain struct is a struct of LLVM, so its fields have the places that C gives them on x86-64. A value without data needs no instruction.
+
+LLVM takes a read or a write of the null address for code that never runs, and can then remove the test before it. So a function that uses the memory of C has the
+attribute `null_pointer_is_valid`, and a caller gets it with a copy of the function. The run then ends at the read or the write, with the outcome `crashed`.
+
+Each of `unsafe_load`, `unsafe_store!` and `unsafe_string` has a slot with its own name, such as `unsafe_load`, which counts as the slot of a C function without the pure
+declaration ([decision 147](../../design/architecture-decisions.md#147-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
+The code of a function that uses one of them marks its slot at the start of the function, before the first loop. So a loop of reads holds no
+mark, and LLVM makes vector instructions from it:
+
+```text
+define i64 @f$0(ptr %table, ptr %numbers, i64 %count) {
+  call void @f$3(ptr %table)                 the mark of the slot `unsafe_load`, as an inline function
+  …
+  %5 = getelementptr i32, ptr %4, i64 %3     unsafe_load(numbers, index)
+  %6 = load i32, ptr %5, align 1
+```
+
+At the safety level 2, the helper `@check_effect` reads the two words of [the active declaration](#the-declaration-that-is-active) before each write. When one
+of them is not 0, it calls the code of the slot `unsafe_store!`, which ends the run with the reason. The helper `@check_read` does this before each `unsafe_load`
+when the declaration `same_result` is active, and `copy_c_text` has this check for `unsafe_string`. A run calls the code of a slot of the memory only there.
 
 ## Symbols
 
@@ -555,6 +631,7 @@ A test that needs the exact calls of a program sets the limit to 0. [testing-gui
 | [LlvmOperation.gl](../../../compiler/LlvmOperation.gl) | the code of the operators and of the functions of the language |
 | [LlvmTuple.gl](../../../compiler/LlvmTuple.gl) | the code of tuples: their parts, the open tuple, `isa` and `===`, a loop over the parts, and a value that is taken apart |
 | [CFunction.gl](../../../compiler/CFunction.gl) | the slot and the block of a C function, and the code of a `ccall` |
+| [CMemory.gl](../../../compiler/CMemory.gl) | the check and the code of `unsafe_load`, `unsafe_store!` and `unsafe_string`, and their slots |
 | [Description.gl](../../../compiler/Description.gl) | the description of a type as a constant for LLVM |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types, and the block of their methods |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function with its copies, and the text of each slot without a definition |

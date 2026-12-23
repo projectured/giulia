@@ -46,17 +46,21 @@ function make_random_definition(random, program; operation_chance = 0.0)
         # In some programs a struct and a function have the same name, which is an error.
         return "struct $(rand(random) < 0.05 ? "f" : rand(random, ("A", "B", "C")))\n" * join(" x$i::$(type())\n" for i in 1:rand(random, 0:2)) * "end"
     end
+    # A function with an argument of the type `Any` can find a field by its name.
+    argument_type() = rand(random) < 0.3 ? "Any" : type()
     is_operation = operation_chance > 0 && rand(random) < operation_chance
-    arguments = is_operation ? [rand(random, ("A", "B", "C")), rand(random) < 0.7 ? rand(random, ("A", "B", "C")) : type()] : [type() for _ in 1:rand(random, 0:1)]
+    arguments = is_operation ? [rand(random, ("A", "B", "C")), rand(random) < 0.7 ? rand(random, ("A", "B", "C")) : type()] : [argument_type() for _ in 1:rand(random, 0:1)]
     make_values(names, depth) = join((make_value(name.type, depth - 1) for name in names), ", ")
     function make_value(type, depth)
         type in arguments && return "a$(findfirst(==(type), arguments))"
+        type == "Any" && return make_value(rand(random, ("Int", "A", "B", "C")), depth)
         type == "Int" && return string(rand(random, 0:9))
         type == "Bool" && return rand(random, ("true", "(1 < 2)"))
         position = findfirst(definition -> definition.name == type, structs)
         return position === nothing || depth < 0 ? "1" : "$type($(make_values(structs[position].fields, depth)))"
     end
     function make_any_value()
+        "Any" in arguments && rand(random) < 0.5 && return "a$(findfirst(==("Any"), arguments)).x$(rand(random, 1:2))"
         operation_chance > 0 && rand(random) < operation_chance &&
             return write_call(rand(random, COMPARISON_NAMES), [make_value(rand(random, ("A", "B", "C")), 2) for _ in 1:2])
         choice = rand(random)
@@ -64,15 +68,19 @@ function make_random_definition(random, program; operation_chance = 0.0)
             callee = rand(random, functions)
             # An assignment gives no value.
             callee.name == "setindex!" && return "missing(1)"
-            return write_call(callee.name, [make_value(argument.type, 1) for argument in callee.arguments]) * (rand(random) < 0.1 ? ".x1" : "")
+            values = [make_value(argument.type, 1) for argument in callee.arguments]
+            # Without the struct, the value that is called is a number, and `1(8)` is a product in Julia.
+            callee.name == "::" && first(values) == "1" && return "missing(1)"
+            return write_call(callee.name, values) * (rand(random) < 0.1 ? ".x1" : "")
         end
         return choice < 0.97 ? make_value(type(), 2) : "missing(1)"
     end
-    name = is_operation ? write_method_name(rand(random, ("==", "==", "!=", "<", "isless", "+", "getindex"))) : rand(random, ("f", "g", "h", "i", "j", "k"))
+    name = rand(random, is_operation ? ("==", "==", "!=", "<", "isless", "+", "getindex", "::", "::") : ("f", "g", "h", "i", "j", "k"))
     written = rand(random) < 0.2 ? "::$(type())" : ""
     value = make_any_value()
     block = rand(random) < 0.7 ? "" : " if 1 < 2\n  return $(rand(random, (value, make_any_value())))\n end\n"
-    return "function $name($(join(("a$i::$argument" for (i, argument) in enumerate(arguments)), ", ")))$written\n x = $(make_any_value())\n$block return $value\nend"
+    head = write_method_head(name, join(("a$i::$argument" for (i, argument) in enumerate(arguments)), ", "))
+    return "function $head$written\n x = $(make_any_value())\n$block return $value\nend"
 end
 
 is_struct(definition) = definition isa StructDefinition
@@ -96,18 +104,20 @@ function make_narrower_method(random, program)
               for (place, argument) in enumerate(definition.arguments) for narrower in list_narrower_types(argument.type)]
     isempty(places) && return nothing
     definition, place, narrower = rand(random, places)
-    arguments = join(("$(argument.name)::$(index == place ? narrower : argument.type)" for (index, argument) in enumerate(definition.arguments)), ", ")
-    written = definition.result_type === nothing ? "" : "::$(definition.result_type)"
+    # A definition has the type of a tuple with names as the compiler has it.
+    write_type = Compiler.show_function_types
+    arguments = join(("$(argument.name)::$(write_type(index == place ? narrower : argument.type))" for (index, argument) in enumerate(definition.arguments)), ", ")
+    written = definition.result_type === nothing ? "" : "::$(write_type(definition.result_type))"
     body = replace(definition.text, r"^function [^\n]*\n" => ""; count = 1)
     # The conditions stay as they are, because a number there can be the level of the condition.
     conditions = match(r"^(\s*(requires|provides)\([^\n]*\n)*", body).match
     body = conditions * replace(chopprefix(body, conditions), r"(?<![\w.])\d{1,3}(?![\w.])" => (number -> string(parse(Int, number) + 1)); count = 1)
-    return "function $(write_method_name(definition.name))($arguments)$written\n$body"
+    return "function $(write_method_head(definition.name, arguments))$written\n$body"
 end
 
 "A random program with tests of each function. Each test compares a call with the value that Julia gives, so it passes."
 function make_tested_program(random; condition_chance = 0.0, operation_chance = 0.0)
-    program = make_program(make_random_program(random; function_count = 12, condition_chance, operation_chance))
+    program = make_program(make_random_program(random; function_count = 12, condition_chance, operation_chance, has_open_fields = true))
     julia_module = load_in_julia(program)
     parts = [definition.text for (_, definition) in sort!(collect(program.definitions); by = first)]
     # The compiler has slots of its own too, such as `select f(T)`, which no test calls, and a condition makes the checker add the type `String` of its
@@ -165,7 +175,7 @@ function make_test(random, program, julia_module, name, slot, type)
     value = try
         Core.eval(julia_module, Meta.parse(call))
     catch exception
-        exception isa MethodError && return nothing
+        exception isa Union{MethodError,FieldError} && return nothing
         # A call that breaks a condition or a declaration stops in each system, so the test compares with any value of its type.
         exception isa Union{ConditionError,DeclarationError} || rethrow()
         type in ("Int", "Bool") && return "function $name()\n return $call == $(type == "Int" ? 0 : false)\nend"
@@ -190,11 +200,14 @@ is_broken_condition(message) = startswith(message, "the caller broke `") || occu
 """
 Whether the message of an error in stock Julia is the reason of a run that broke a declaration: it reached a C function while a declaration
 `no_outside_effect` was active, it reached another result while a `same_result` was active, it changed what a declaration `reads_only` or `writes` keeps, or the measure of a declaration `ends` was
-below 0 or did not get smaller, or an exception left a method whose declaration does not name it.
+below 0 or did not get smaller, an exception left a method whose declaration does not name it, or a method that declares `makes_nothing` made a value.
 """
 is_broken_declaration(message) =
     occursin(", and its run called the C function `", message) || is_broken_result(message) || is_broken_writes(message) || is_broken_measure(message) || is_broken_loop(message) ||
-    is_broken_throws(message)
+    is_broken_throws(message) || is_broken_makes(message)
+
+"Whether the message is the reason of a run in which a method that declares `makes_nothing` made a value. Stock Julia has no such error."
+is_broken_makes(message) = endswith(message, "` declares `makes_nothing`, and its run made a value")
 
 "Whether the message of an error in stock Julia is the reason of a run in which an exception left a method whose declaration does not name its type."
 is_broken_throws(message) = occursin("`, and its run threw `", message)
