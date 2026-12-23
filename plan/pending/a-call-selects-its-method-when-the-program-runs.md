@@ -2235,6 +2235,24 @@ the last kind, question kinds 44 and 45 with their place in `list_row_constants(
 - A test compares with stock Julia: a read and a write of a field through `Box`, `Box{<:Item}`, `Holder{Int}` and `Union{Box{Int},Box{String}}`, with the fields `T`, `Vector{T}`, `Tuple{T,Int}` and `Int`.
 - Another test has a struct that holds itself through its type parameter, with a field `next::Union{Nothing,Node{T}}`, so that the search for the type of a field has an end.
 
+**What the merge must do for the tuples with names,** from a look at `compiler/NamedTuple.gl` of `struct-functions` c24dedb3 on 2026-12-23. No code of this exists yet, and no test ran. The type is
+`NamedTuple{:a,:b,Tuple{Int,Int}}`, `is_tuple_type` says yes for it, and it does not grow with its parts, so my functions that go through the parts of each tuple type are wrong for it:
+
+- `fit_type!` takes each tuple type to `fit_tuple!`. For a tuple with names it must compare the names, and then the tuple of the parts as a type in braces: by `equal_type!`, or by `fit_type!` when the type of
+  the method has a limit.
+- `find_widest_type`, `close_value_type`, `open_filled_type`, `needs_type_form` and `share_limit!` go through `get_type_arguments`, where the names `:a` and `:b` stand too. They must change only the tuple of the
+  parts.
+- `find_widest_type` and `open_filled_type` must give the form with a limit, `NamedTuple{:a,<:Tuple{Any}}`, when a part becomes open. `@NamedTuple{a::Any}` is another type in Julia.
+- A field `names::@NamedTuple{a::T}` of an object `x::Box` needs this form too. `is_exact_type` says yes for `@NamedTuple{a::Any}`, so the code would read a value of `@NamedTuple{a::Int}` with the wrong layout.
+- `open_filled_type` has the same gap for a type in the braces of another type: `Vector{Tuple{#1 {Any},Int}}` becomes `Vector{Tuple{Any,Int}}`, and the right type is `Vector{<:Tuple{Any,Int}}`. A field
+  `rows::Vector{Tuple{T,Int}}` of `x::Box` needs it. The tests of the open fields must have this field, a field `Vector{Box{T}}` and a field with a tuple with names.
+- `holds_open_type` in `compiler/Summary.gl` needs no change: it asks `is_exact_type`, and `Box` and an unknown type are open types there. My lines that ask `is_exact_type` must be read again, because a tuple with
+  names and an open part is exact now. The random types of `test/TypeParameterComparison.jl` get tuples with names.
+
+**The documents at the last merge,** from the session "Giulia coordinator" on 2026-12-23: `README.md` is the one of `main`, without the line of this branch. The state of the plan stands only in
+`documentation/requirement/delivery-roadmap.md`. The section "The language" of `documentation/guide/agent-guide.md` says that there are no type parameters; one or two sentences there say what works. `KeptAnswerTest`
+adds the counts of two rounds, so it needs no search for a count.
+
 **What step 2.1 decided:**
 
 - **The name of a type is above it in its description:** the list of `Box{Int}` is `Box`, `AbstractBox{Int}`, `AbstractBox`. So `value isa Box` and a call of `f(box::Box)` work in the run today. Only a type
