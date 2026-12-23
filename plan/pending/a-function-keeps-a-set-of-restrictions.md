@@ -1,9 +1,8 @@
 # A function keeps a set of restrictions
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P7 (section 2), after a discussion on the same day. Part 1
-> of step 1, the probe, is done ([section 14](#14-the-results-of-the-probe)). Parts 2 to 4 wait for step 4 of
-> [the summary of a method holds its facts](the-summary-of-a-method-holds-its-facts.md), because both change the same files, and for the correction of
-> the branch `facts-cost` (section 13).
+> **Status (2026-12-23):** approved by the owner on 2026-12-22, with its proposals P1 to P7 (section 2), after a discussion on the same day. Step 1 is
+> done: a method keeps a set ([section 15](#15-the-text-and-the-store-as-built) to [section 17](#17-the-proof-as-built)). The steps 2 to 4 are open, and
+> each one needs the word of the owner before it starts.
 
 ## 1. The goal
 
@@ -216,13 +215,13 @@ They become the words `condition` and `test`: sets of the language, which stand 
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and its commits.
 
-- [ ] **Step 1: a set on a method.** It needs step 4 of the facts. Four parts:
+- [x] **Step 1: a set on a method.** It needs step 4 of the facts. Four parts:
   1. *The probe,* before any other code. **Done on 2026-12-22, [section 14](#14-the-results-of-the-probe).** The assistant writes a set for 50 methods of the compiler, at random with a fixed seed, from their names, arguments and
      comments, without their bodies. The probe then compares each set with the facts, for each word: right, broken by the method, or true but not shown by the
      compiler. This measures the assumption that an agent knows which set is enough.
   2. *The text and the store:* the three forms, the part `keeps`, its merge, and the computed table `contents`. **Done on 2026-12-22, [section 15](#15-the-text-and-the-store-as-built).**
   3. *The rule:* the mark of a promise in the summary, the fact `exact_types`, the rule with its errors, and `explain --facts`. **Done on 2026-12-22, [section 16](#16-the-rule-as-built).**
-  4. *The proof,* the measures and the seed.
+  4. *The proof,* the measures and the seed. **Done on 2026-12-23, [section 17](#17-the-proof-as-built).**
 
   *Done when* each word has a test with an edit that breaks it, in the method itself and in a callee, a promise in the reach gives an error, and two methods that
   call each other can not keep `ends`.
@@ -247,7 +246,7 @@ that a test takes.
 |---|---|---|
 | 1 | the 50 methods of the probe: the words other than `ends` that are true for the method, and that the compiler does not show | at most one third. With more, the plan stops for the owner. |
 | 2 | the machine code of a program with sets, against the same program without them | equal. **Holds:** 4 random programs, where each method keeps each word that the compiler shows for it ("a method keeps each fact that the compiler shows, and its machine code stays the same" in QuestionTest). |
-| 3 | an edit of a program of 10,000 functions without a set, in instructions | no more than the step of [the guard](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) |
+| 3 | an edit of a program of 10,000 functions without a set, in instructions | no more than the step of [the guard](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md). **Holds:** the six rows of the guard for an edit in this program grew by 0.3 % to 0.7 %, with a step of 0.5 % or 1 % (section 17). |
 | 4 | an edit of the body of a method that keeps a set: the callers whose rule runs again for a word of this set | 0. **Holds:** 0 callers for three edits, of which two break the set (QuestionTest). |
 
 Measure 1 counts `ends` apart, because its answer is partly known. Of the 1,212 methods of the compiler, 354 are known to end. A `while` is the last cause for
@@ -395,3 +394,8 @@ The rule is [decision 154](../../documentation/design/architecture-decisions.md#
   kept its set and 34 times a method broke it, with 0 differences.
 - **The proof found three faults,** all in section 16. The random programs found the word `same_result` without its second fact. The test of measure 4 found the rule that read the whole
   summary. The machine code of random programs showed no box for a value without data, for which the fact counted one.
+- **What the step costs.** The numbers are instructions against the branch of the scoped values, on 2026-12-23. The compiler needs 0.3 % more for the same source. Its own source grew by
+  4.4 %, and a compile of this source needs 9.2 % more: the growth gives 4.4 %, and one more search for free memory, the fifth in place of the fourth, gives the rest. Each source that
+  passes this limit pays this search one time.
+- **One query reads the side parts of a method.** The part `keeps` made the read of a stored method one query longer, and the `load` of a commit and `compare` needed 2 % to 4 % more. Now
+  one query gives the versions of the `requires`, the `provides`, the `declares` and the `keeps`, and the same commands need 3 % to 6 % less than before the step.
