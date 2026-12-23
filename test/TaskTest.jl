@@ -1680,6 +1680,89 @@ const CLOCK_TEXT = DECLARED_TEXT * """
     end
     """
 
+# The texts with values, the arrays without values, `end` in an index, the loops with a step and two kinds of numbers, in tasks and with tasks.
+const FORM_TEXT = """
+    struct Measure
+        value::Float64
+        kind::UInt8
+    end
+    function make_tasks(count::Int)
+        tasks = Vector{Task}(undef, count)
+        for number in count:-1:1
+            tasks[number] = @async begin
+                yield()
+                return string(number, "-", number * 2.0)
+            end
+        end
+        return tasks
+    end
+    function run_text(text::String)
+        count = ncodeunits(text)
+        task = @async return "\$text has \$count bytes and \$(count + 1) places"
+        return fetch(task)::String
+    end
+    function run_array(text::String)
+        all = text
+        for task in make_tasks(ncodeunits(text) + 2)
+            all = "\$all \$(fetch(task)::String)"
+        end
+        return all
+    end
+    function run_last(text::String)
+        tasks = make_tasks(ncodeunits(text) + 2)
+        return "\$(fetch(tasks[end])::String) \$(fetch(tasks[end - 1])::String)"
+    end
+    function name_failure(action::Function)
+        task = Task(action)
+        schedule(task)
+        try
+            wait(task)
+        catch exception
+            if exception isa TaskFailedException
+                inner = exception.task.exception
+                return string(inner isa UndefRefError, " ", inner isa ArgumentError)
+            end
+        end
+        return "no failure"
+    end
+    function run_undefined(text::String)
+        tasks = Vector{Task}(undef, 2)
+        return name_failure(() -> begin
+            wait(tasks[2])
+            return nothing
+        end)
+    end
+    function run_step(text::String)
+        step = ncodeunits(text)
+        return name_failure(() -> begin
+            for number in 1:step:3
+                yield()
+            end
+            return nothing
+        end)
+    end
+    function run_count(text::String)
+        count = ncodeunits(text) - 1
+        return name_failure(() -> begin
+            tasks = Vector{Base.Condition}(undef, count)
+            return nothing
+        end)
+    end
+    function run_numbers(text::String)
+        condition = Base.Condition()
+        task = @async begin
+            value = wait(condition)::Int
+            sleep(0.0f0)
+            return Measure(value, 3)
+        end
+        yield()
+        count = notify(condition, ncodeunits(text))
+        sleep(0)
+        measure = fetch(task)::Measure
+        return "\$count \$(measure.value + measure.kind) \$(rem(measure.value + 7, 2.5))"
+    end
+    """
+
 "The messages about the method `f(Int)` with a body, or those of the reader."
 function find_messages(body)
     text = "struct Own\n x::Int\nend\nconst DEPTH = ScopedValue(0)\nconst LIBC = \"libc.so.6\"\nfunction g()\n return 1\nend\nfunction h(y::Int)\n return y\nend\n" *
@@ -1700,6 +1783,14 @@ end
     @test find_differences(PLAY_TEXT, [calls; make_seeds(30)]; copy_limit = 0) == []
     @test find_differences(PLAY_TEXT, [calls; make_seeds(30)]; safety_level = 2) == []
     withenv(() -> (@test find_differences(PLAY_TEXT, [calls; make_seeds(30, 301)]) == []), EACH_CHECK...)
+
+    @testset "the other forms of the language in a task" begin
+        calls = [String(m.captures[1]) => argument for m in eachmatch(r"^function (run_\w+)\(text::String\)"m, FORM_TEXT) for argument in ("", "a", "abc")]
+        @test length(calls) == 21
+        for safety_level in (1, 2)
+            @test find_differences(FORM_TEXT, calls; safety_level) == []
+        end
+    end
 
     @testset "a task that nobody can wake goes away with its stack" begin
         program = compile_program(LOST_TEXT)

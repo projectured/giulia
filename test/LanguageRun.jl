@@ -83,19 +83,24 @@ make_stored_block(llvm_text) = get!(() -> with_target_machine(machine -> compile
 "The block of a text for LLVM alone."
 make_block(llvm_text) = (block = make_stored_block(llvm_text); block[9:8+only(reinterpret(Int, block[1:8]))])
 
-"Write the block of a text for LLVM at the end of a code file, and return its offset."
-function append_block!(file, llvm_text)
+"Write the block of a text for LLVM at the end of a code file, and return its offset. `get_block` gives the block of the text."
+function append_block!(file, llvm_text, get_block = make_stored_block)
     write(file, zeros(UInt8, mod(-8 - position(file), 64)))
     offset = position(file) + 8
-    write(file, make_stored_block(llvm_text))
+    write(file, get_block(llvm_text))
     return offset
 end
 
-function compile_program(text::String; settings...)
+compile_program(text::String; settings...) = compile_program(make_stored_block, text, Dict{String,Int}(); settings...)
+
+"""
+Compile a program with the function that gives the block of a text for LLVM. The slots in `slot_numbers` keep their numbers there, and the other slots of the
+program get the next ones.
+"""
+function compile_program(get_block::Function, text::String, slot_numbers::Dict{String,Int}; settings...)
     program = ask_about(text; settings...)
     errors = find_errors(program)
     isempty(errors) || error(join(("$slot, line $line: $message" for (slot, line, message) in errors), '\n'))
-    slot_numbers = Dict{String,Int}()
     number_slot!(slot) = get!(() -> length(slot_numbers) + 1, slot_numbers, slot)
     offsets = Dict{String,Int}()
     code_path = tempname()
@@ -106,10 +111,10 @@ function compile_program(text::String; settings...)
         for slot in slots
             code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
             numbers = [number_slot!(program.names.texts[name]) for name in code.slots]
-            offsets[slot] = append_block!(file, Compiler.fill_slot_numbers(code.text, numbers))
-            append!(slots, filter(name -> Giulia.is_made_slot(name) && !(name in slots), keys(slot_numbers)))         # the loop also comes to them
+            offsets[slot] = append_block!(file, Compiler.fill_slot_numbers(code.text, numbers), get_block)
+            append!(slots, filter(name -> Giulia.is_made_slot(name) && !(name in slots), unique(program.names.texts[code.slots])))         # the loop also comes to them
         end
-        caller_offset = append_block!(file, get_answer(program, Compiler.ASK_CALLER, "String\nString"))
+        caller_offset = append_block!(file, get_answer(program, Compiler.ASK_CALLER, "String\nString"), get_block)
     end
     return CompiledProgram(program, code_path, slot_numbers, offsets, caller_offset)
 end
@@ -228,13 +233,24 @@ function describe_in_julia(exception, program_module::Module)
     exception isa DomainError && startswith(exception.msg, "Cannot raise") && return "the negative exponent "
     exception isa ArgumentError && startswith(exception.msg, "Symbol name") && return "the text of a symbol "
     exception isa ArgumentError && startswith(exception.msg, "array must be") && return "`pop!`"
+    exception isa ArgumentError && startswith(exception.msg, "step cannot be") && return "the step of the loop is 0"
+    exception isa ArgumentError && startswith(exception.msg, "invalid GenericMemory size") && return "the count of a new array "
+    exception isa UndefRefError && return "the program reads an element "
     # The message reads the functions of the program, which are newer than the world of a test set.
     exception isa TypeError && exception.func === :typeassert && return "the value has the type "
     exception isa MethodError && return occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
     # The `expected` and the `got` of Julia are tuples of all values here. In the language they are the first wrong value and its type.
     exception isa TypeError && exception.func === Symbol("invoke: argument type error") && return "TypeError($(repr(exception.func)), \"\", "
     # Another exception is a value of the program, and the reason is its print.
-    return repr(exception; context = :module => program_module)
+    try
+        return repr(exception; context = :module => program_module)
+    catch
+        # Julia prints a value below `AbstractChar` or `AbstractString` by its letters, and a struct of the program has none. So the value of the
+        # exception of a keyword can have no print in Julia, and the reason is the print up to this value.
+        exception isa TypeError || rethrow()
+        without_value = TypeError(exception.func, exception.context, exception.expected, nothing)
+        return chopsuffix(repr(without_value; context = :module => program_module), "nothing)")
+    end
 end
 
 "Define a program in a new module of Julia. `known` is a module whose functions the program can call. To interpret saves the time of the compiler."
@@ -254,16 +270,45 @@ end
 # them, so it compiles the program one time and runs each call each time.
 const JULIA_PROGRAMS = Dict{String,Module}()
 
+"""
+A text with the types of each `Union{…}` in the order of their names. The print of a `TypeError` can name them in another order than Julia, because the order
+of Julia depends on the fields of each type.
+"""
+function sort_unions(text::String)
+    place = findlast("Union{", text)
+    while place !== nothing
+        parts, start, depth, index = String[], last(place) + 1, 0, last(place) + 1
+        while index <= ncodeunits(text) && depth >= 0
+            byte = codeunit(text, index)
+            depth += (byte in (UInt8('{'), UInt8('('))) - (byte in (UInt8('}'), UInt8(')')))
+            if depth < 0 || depth == 0 && byte == UInt8(',')
+                push!(parts, strip(text[start:prevind(text, index)]))
+                start = index + 1
+            end
+            index += 1
+        end
+        depth < 0 && (text = text[1:last(place)] * join(sort!(parts), ", ") * text[index - 1:end])
+        place = findprev("Union{", text, first(place))
+    end
+    return text
+end
+
 "Whether a call gives the same as in stock Julia."
 is_same((outcome, text, exception), result::CallResult) =
-    outcome == result.outcome && exception == result.exception && (outcome == Giulia.passed ? text == result.text : startswith(result.text, text))
+    outcome == result.outcome && exception == result.exception &&
+    (outcome == Giulia.passed ? text == result.text : startswith(result.text, text) || exception == "TypeError" && startswith(sort_unions(result.text), sort_unions(text)))
 
 """
 Compile a program and compare each call with stock Julia. Return the calls that differ. `known` holds the functions of `known_text`,
 which belongs to the program. A call that reaches a limit of its run is not compared, because Julia has no such limits.
 """
 function find_differences(text::String, calls; known_text = "", known = nothing, is_interpreted = false, time_limit = 10.0, settings...)
-    results = run_calls(compile_program(known_text * text; settings...), calls; time_limit)
+    return find_differences(compile_program(known_text * text; settings...), text, calls; known, is_interpreted, time_limit)
+end
+
+"The same for a program that is compiled already. `text` is its text for stock Julia."
+function find_differences(program::CompiledProgram, text::String, calls; known = nothing, is_interpreted = false, time_limit = 10.0)
+    results = run_calls(program, calls; time_limit)
     is_kept = known === nothing && !is_interpreted
     program_module = is_kept ? get!(() -> define_in_julia(text), JULIA_PROGRAMS, text) : define_in_julia(text; known, is_interpreted)
     return [(call, expected, result) for (call, result) in zip(calls, results) if !has_reached_limit(result)

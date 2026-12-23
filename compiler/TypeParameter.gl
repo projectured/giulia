@@ -136,7 +136,7 @@ function check_whole_type!(reading::Reading, type::Node)
     end
 end
 
-# Check the type that a call makes a value of, such as `Box{Int}` of `Box{Int}(3)`, `Val{:dark}` of `Val{:dark}()`, `Ptr{T}`, or `new{T}`.
+# Check the type that a call makes a value of, such as `Box{Int}` of `Box{Int}(3)`, `Val{:dark}` of `Val{:dark}()`, `Vector{T}`, `Ptr{T}`, or `new{T}`.
 function check_made_type!(reader::PathReader, type::Node)
     reading = reader.reading
     check_whole_type!(reading, type)
@@ -148,7 +148,7 @@ function check_made_type!(reader::PathReader, type::Node)
         type.kind = NODE_NAME
         type.children = Node[]
         return
-    elseif type.name == NAME_NEW || type.name >= NAME_VECTOR && type.name <= NAME_TYPE_TYPE && type.name != NAME_PTR
+    elseif type.name == NAME_NEW || type.name > NAME_PTR && type.name <= NAME_TYPE_TYPE
         add_code_error!(reading, type, NOT_IN_LANGUAGE)
     end
     check_inner_type!(reader, type)
