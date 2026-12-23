@@ -2315,9 +2315,12 @@ parameters showed four faults that came before this merge. Each rule below is a 
 - *The stored layout of a struct leaves out the type of LLVM when a field names a closure* (`lacks_closures`). The variables of a closure come from the check of the method around it, and this check can make a value of
   the struct, so the answer about the struct must not wait for them. `ask_layout` adds them for each other method, and `get_layout!` adds them from the closures of the checker, as for a tuple. Before, the compiler
   stopped with "the index 0 is outside".
-- *The rule for an element without a value reads the layouts of the checker.* A method that reads its own closure from an array, such as `tests = [x -> x < limit]` and then `tests[1](2)`, had no code and no error.
+- *The rule for an element without a value reads the layouts of the checker.* A method that reads its own closure from an array, such as `test = [x -> x < limit][1]` and then `test(2)`, had no code and no error.
   This fault is on `main` too. `run_arrays` in `test/ClosureTest.jl` tests it.
 - *The own check knows no result of an operation on a value such as `Box{T}` or a closure* (`has_hidden_value`), because a method of the program can take it. `!inner` counted as a `Bool`.
+
+The checks of this merge, on 2026-12-23: 67 of 69 test files pass (43,257 checks). `MergeTest` has the count that is too small by chance, and `DocumentationTest` had a wrong link in this plan. `CloneTest` and
+`KeptAnswerTest` wait for the seed.
 
 **The form of `KeptAnswerTest`** at the last merge, from the session "Giulia coordinator" on 2026-12-23: `struct-conditions` gives it eight rounds of 10 edits, numbers 7501 to 7508, and a round starts with a program. The
 merge takes this form, and no search for other seeds comes before it. A call that selects its method takes `reads_only` from the set of its function there, so the run does not check the condition of a struct after it.
