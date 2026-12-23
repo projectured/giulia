@@ -401,7 +401,7 @@ The owner agreed to the four decisions and to the smaller points on 2026-12-22. 
 
 ## 16. The design of step 3
 
-Written on 2026-12-23 by the assistant, before the code. The points are decisions of the assistant inside sections 2, 4 and 6. One point is a question to the owner, and it stands at the end of this section.
+Written on 2026-12-23 by the assistant, before the code. The points are decisions of the assistant inside sections 2, 4 and 6. The owner decided one point, [what `fieldnames` gives](#the-decision-of-the-owner) when only the run knows the type.
 The rules follow stock Julia 1.14, from a run of 120 calls on this day.
 
 **What the editor uses.** A count with the parser of Julia in its 934 source files:
@@ -452,18 +452,18 @@ The rules follow stock Julia 1.14, from a run of 120 calls on this day.
 - `hasfield`, `fieldnames`, `fieldcount` and `fieldtype` only read a type. `getfield` reads the object, and `setfield!` changes the whole object when the compiler does not know the field.
 - A name that is a value breaks `exact_types`, as a field that the run finds by its name does. `getfield(x, name)` of a value that can be a `WeakRef` can give another result each time.
 
-### The question to the owner
+### The decision of the owner
 
-**What does `fieldnames(typeof(x))` give when only the run knows the type of `x`?** Julia gives a tuple with one symbol for each field. The language has no type for a tuple of unknown length yet. It comes with part 6.2 of
+**When only the run knows the type of `x`, `fieldnames(typeof(x))` gives the tuple of Julia with the type `Any`.** The owner decided this on 2026-12-23. A `for` over the call itself gets symbols. Julia gives a tuple with one symbol for each field. The language has no type for a tuple of unknown length yet. It comes with part 6.2 of
 [the values](the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples), which waits for the type parameters. For a known type, such as `fieldnames(Label)`, there is no question: the result is `Tuple{Symbol,Symbol}`.
 
 | | Way | What works in this step |
 |---|---|---|
-| A | the tuple of Julia with the type `Any`; a loop over the call itself gets symbols | `for name in fieldnames(typeof(x))`: 44 of the 85 uses are a `for`. The 14 comprehensions need a form that the language does not have. `names[1]` and `name in names` come with part 6.2. |
-| B | this form is refused until part 6.2 | none of them |
-| C | a `Vector{Symbol}` | all of them, but `fieldnames(T) == (:size,)` and `isa` give another result than Julia |
+| chosen | the tuple of Julia with the type `Any` | `for name in fieldnames(typeof(x))`: 44 of the 85 uses are a `for`. The 14 comprehensions need a form that the language does not have. `names[1]` and `name in names` come with part 6.2. |
+| rejected | this form is refused until part 6.2 | none of them |
+| rejected | a `Vector{Symbol}` | more of them, but `fieldnames(T) == (:size,)` and `isa` give another result than Julia |
 
-The proposal is A. The value is the same as after part 6.2, so no program changes then: only its type gets more exact. C breaks the rule that each accepted program gives the result of Julia.
+The value is the same as after part 6.2, so no program changes then: only its type gets more exact. An array breaks the rule that each accepted program gives the result of Julia.
 
 ### The parts
 
