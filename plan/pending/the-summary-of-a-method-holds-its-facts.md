@@ -1914,7 +1914,23 @@ names each of them.
 
 **The work has four parts.**
 
-- [ ] **Part 1: the text.** The word, the reader, the printer, the binder, the shown and the saved text, and the check that it gives a `Bool`.
+- [x] **Part 1: the text.** The word, the reader, the printer, the binder, the shown and the saved text, and the check that it gives a `Bool`.
 - [ ] **Part 2: the rule of the condition.** It only reads, it ends, and it reads only what the struct holds.
 - [ ] **Part 3: the methods that can break it,** in the summary and in `explain`.
 - [ ] **Part 4: the check at level 2,** in a normal run, a traced run, an instance and an executable. Then the check in stock Julia, the random programs, the measures 1, 3 and 4, the documents and the decision.
+
+**What part 1 found.** The store, the merge, the queries and the files of git needed one change: the load of a file must know that a line `maintains(` starts a method. The random edits, merges, queries and
+whole texts write such definitions now, and they found no fault in them. They found one fault of step 7, which stopped the compiler (the last point of section 22).
+
+- **A `maintains` can stand before its struct,** as each definition. The reader checks the name only for a type of the language, and the checker says that an abstract type is no struct.
+- **A condition holds no closure,** as a `requires`. **Rejected:** a closure that reads only the value. A function of its own says the same, and the rule stays one rule for all conditions.
+- **The name of the value is a part of the condition.** When one branch changes the name and the other one the condition, the two conflict, as two bodies of a method do.
+
+**The rule of the condition in detail (part 2).** All points are proposals of the assistant.
+
+- **The condition does not give the value itself to a method.** `is_good(list)` is an error, and `is_good(list.items, list.count)` is right. The method would get a value whose condition is not checked yet, and at
+  level 2 its own check of this value would call the condition again, without an end.
+- **The condition reads no other object:** no field of another struct that can change, and no item of an array that is no array of the struct itself. It can compare such an object with `===` and test it with `isa`,
+  because this does not read it. An array of the struct whose items are such objects can give its length and its items, but no method gets it.
+- **The condition gives the same result each time,** so it reads no scoped value, and each method that it calls gives the same result each time, by the fact or by a `declares(same_result)`. Else a condition that
+  was true can be false later, without a step that changes the value.

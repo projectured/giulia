@@ -1584,6 +1584,29 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                    "b(Vector{Int})" => [(2, "b(Vector{Int}) calls itself through a(Vector{Int}), and none of them has a written result type")])
     end
 
+    @testset "the condition of a struct names a struct and gives a Bool" begin
+        list = "mutable struct List\n items::Vector{Int}\n count::Int\nend\n"
+        for condition in ("list.count <= length(list.items)", "is_full(list.count, list.items)", "true")
+            @test find_check_errors(list * "function is_full(count::Int, items::Vector{Int})\n return count == length(items)\nend\nmaintains(List, list -> $condition)") == Dict()
+        end
+        for (condition, message) in ("list.count + 1" => "`maintains` needs Bool, the value gives Int", "list.size > 1" => "List has no field size", "list > 1" => "there is no method isless(Int, List)",
+                                     "count > 1" => "there is no variable or constant count", "is_full(list)" => "there is no function or struct is_full")
+            errors = find_check_errors(list * "maintains(List, list -> $condition)")
+            @test collect(keys(errors)) == ["maintains(List)"] && startswith(only(errors["maintains(List)"])[2], message) && only(errors["maintains(List)"])[1] == 1
+        end
+        # A name that is no struct. A struct with an error blocks its condition.
+        for (start, name, errors) in (("", "Missing", Dict("maintains(Missing)" => [(1, "there is no type Missing")])),
+                                      ("abstract type Shape end\n", "Shape", Dict("maintains(Shape)" => [(1, "a `maintains` names a struct, Shape is an abstract type")])),
+                                      ("struct Box\n size::Gone\nend\n", "Box", Dict("Box" => [(2, "there is no type Gone")], "maintains(Box)" => "Box")))
+            @test find_check_errors(start * "maintains($name, value -> value.size > 0)") == errors
+        end
+        errors = find_check_errors("struct Box{T}\n size::T\nend\nmaintains(Box, box -> true)")
+        @test startswith(only(errors["Box"])[2], "a struct with type parameters is not in the language yet") && errors["maintains(Box)"] == "Box"
+        # The condition of a struct that holds others reads their fields too. A condition of a condition is none.
+        shelf = list * "struct Shelf\n list::List\n limit::Int\nend\nmaintains(List, list -> 0 <= list.count)\nmaintains(Shelf, shelf -> shelf.list.count < shelf.limit)"
+        @test find_check_errors(shelf) == Dict()
+    end
+
     @testset "a field of an exception that the language does not have gives an error" begin
         read_field(type, field) = "function f(x::Any)\n x isa $type || return 0\n y = x.$field\n return 1\nend"
         tuple = "is not in the language yet, because it is a tuple: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
