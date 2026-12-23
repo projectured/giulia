@@ -7,6 +7,7 @@ digraph plan_map_language {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  C4W [label="C4 · weak references\n(part 1 of step 4)"];
   PR1 [label="Print 1 · output\nin a test", group=PR];
   J2 [label="Operations 2 · brackets and\noperations of a struct", group=J];
   B1 [label="B · calls and closures\nstep 1, and parts 1 to 5\nof step 2", group=B];
@@ -22,7 +23,6 @@ digraph plan_map_language {
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   A4F [label="A4 · small forms,\ntypes above others\n(done on a branch)"];
   J3 [label="Operations 3 ·\nkeywords, invoke\n(done on a branch)"];
-  C4W [label="C4 · weak references\n(done on a branch)"];
   W3 [label="Window 3 · the\nmemory of C\n(done on a branch)", group=W];
 
   // in work on a branch
@@ -35,7 +35,7 @@ digraph plan_map_language {
   D2 [label="D2 · open uses\n(in work)", group=D];
   B2 [label="B2 · abstract types\npart 6.3 of 6 is done,\n6.4 needs a quiet machine\n(in work)", group=B];
   B3 [label="B3 · closures\nparts 1 to 4 of 5 are done,\nthe proof comes later", group=B];
-  C3 [label="C3 · exceptions\nparts 1 to 3 of 6 are\ndone, 4 is on a branch", group=C];
+  C3 [label="C3 · exceptions\nparts 1 to 4 of 6 are done,\nthe proof comes later", group=C];
 
   B4 [label="B4 · type parameters\npart 1 of 6 is on a branch\n(in work)", group=B];
 
