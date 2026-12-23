@@ -748,7 +748,23 @@ third server has all four. Each merge must give the same answer and the same pro
 
 ## 13. What step 5 built
 
-In work since 2026-12-23. The new random comparison `program-merges` found five faults of the server on its first day. A repair of each one is in this branch, with a test that
+In work since 2026-12-23.
+
+**The new random comparison `program-merges`** is the proof of section 5 ([ProgramMergeComparison.jl](../../test/ProgramMergeComparison.jl)). Section 5 gives small merges to the comparison
+`merges`. But `merges` runs the server in Julia, which has no small merges. So a kind of its own does this work in the server in the language, and it takes the second description of
+the rules from `merges`.
+
+- A round has 200 steps in three branches: edits of all kinds of definitions, small merges with `--only`, `--known`, `--with-used` and `--replace`, full merges, decisions of an agent, and
+  `collect`.
+- After each merge, it reads the program from the store. A slow search finds the programs from which the merge of each thing starts. The rules then say which versions each part can have.
+- A thing that a small merge did not look at has the version of the target, and each thing that a definition uses has a name.
+- A second branch gets one full merge in place of some small merges and a full one, and both programs must be equal.
+- `small-merges` stays: it has a plain model of the program and checks the report of the answer.
+- `store` and `forms` make 15 small merges after their commands, in the server in the language alone. Then the checks of the store follow: the compiler makes no answer that the store
+  has, and a new store gives the same answers.
+- `exchange` stays with the server in Julia, and `git-merges` tests small merges between two stores.
+
+**It found five faults of the server** on its first day. A repair of each one is in this branch, with a test that
 fails without it. The faults 1 and 4 can lose a change of an agent without a question, and fault 5 stores a wrong text.
 
 **1. A small merge could lose a method.** Alice deletes `f(Int)` and writes it again, so her method has a new number. `main` still has the old one.
