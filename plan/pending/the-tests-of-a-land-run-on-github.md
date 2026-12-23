@@ -244,5 +244,9 @@ The entry `queue/1182-waiting-calls` hung in the job of the comparisons `again` 
 - **`harmless` and `reports` plan 5 GB for each process,** so two or three run at the same time on GitHub.
 - **A run of chosen test files builds the server first,** in a process of its own, when one of the files uses it. Such a file made the build itself before, and came to
   3,300 to 3,400 MB of its 3,500 MB.
-- **`times` in the workflow has the seconds of twelve kinds,** measured in two runs on GitHub. The one of `harmless` is an estimate until an entry measures it.
+- **`times` in the workflow has the seconds of twelve kinds,** measured in runs on GitHub.
 - **The testing guide says what a session does** when a job on GitHub does not answer.
+
+**A check of `WorkersTest` failed by chance** in the entry `queue/1217-plain-tuples` on the same day. A process that crashes must end within 5 s there, and it did not. The runner
+of the tests did not switch off the report of a crash, which takes seconds on GitHub (section 15 of
+[the plan of the short tests](../done/the-tests-stay-short-and-github-does-the-heavy-work.md) has the same cause for an instance). Now it does, and the check has 8 s.
