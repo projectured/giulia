@@ -326,7 +326,7 @@ function compare_selections(random, program, text, program_module)
     for (name, argument_count) in sort!(collect(families))
         for _ in 1:8
             types = [rand(random, exact_types) for _ in 1:argument_count]
-            call = "$name($(join(types, ", ")))"
+            call = "$name($(join(write_slot_type.(types), ", ")))"
             selected = Set(normalize_signature.(filter(!isempty, split(get_answer(program, Compiler.ASK_SELECTION, call), '\n'))))
             winner, fitting = find_julia_selection(program_module, name, types)
             compared += 1
@@ -370,10 +370,24 @@ function write_julia_signature(name, method)
         type === Int && return "Int"
         type isa Union && return "Union{$(join(sort!(write_type.(Base.uniontypes(type))), ","))}"
         type isa DataType && type <: Vector && return "Vector{$(write_type(eltype(type)))}"
+        type isa TypeVar && return "<:$(write_type(type.ub))"
+        if type <: NamedTuple && type !== NamedTuple
+            names, parts = Base.unwrap_unionall(type).parameters
+            return "NamedTuple{$(join([map(repr, names)...; write_type(parts)], ","))}"
+        end
         parts = type isa DataType ? write_type.(type.parameters) : String[]
         return isempty(parts) ? string(nameof(type)) : "$(nameof(type)){$(join(parts, ","))}"
     end
     return "$name($(join(write_type.(fieldtypes(method.sig)[2:end]), ", ")))"
+end
+
+"The text of an exact type of a program as it stands in a slot: `P1{NamedTuple{:a,Tuple{Int}}}` for `P1{@NamedTuple{a::Int}}`."
+function write_slot_type(type)
+    contains(type, "@NamedTuple{") || return type
+    parts = strip.(get_braces_parts(type))
+    startswith(type, "@NamedTuple{") || return "$(first(split(type, '{'))){$(join(write_slot_type.(parts), ","))}"
+    names, types = first.(split.(parts, "::"; limit = 2)), [contains(part, "::") ? last(split(part, "::"; limit = 2)) : "Any" for part in parts]
+    return "NamedTuple{$(join([":" .* names; "Tuple{$(join(write_slot_type.(types), ","))}"], ","))}"
 end
 
 "The text of the slot of a method, with the members of a union in the order of their names."

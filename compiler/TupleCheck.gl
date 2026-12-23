@@ -331,8 +331,38 @@ function needs_tuple_test(program::Program, type::Int, method_type::Int)
     return !is_subtype(program, type, method_type) && can_hold_tuple(names, type) && can_meet(program, type, method_type)
 end
 
-# Refuse the slot of a call that selects its method by the types of the parts of a tuple, which only the run knows. A written type of an `invoke` selects
-# itself. Return whether the call is not one.
+# Whether a method needs the whole type of a tuple at a place of a call. In Julia, `f((x, 1))` finds the type of the value of `x` for `f(pair::T) where {T}`. A code for
+# `T = Tuple{Any,Int}` does the same work only when nothing else names `T`: no other place, no limit, and neither the result nor the body.
+function needs_tuple_type(program::Program, method::Int, place::Int)
+    names = program.names
+    signature = ask_signature(program, method)
+    for index in 1:length(signature.parameters)
+        name = signature.parameters[index].name
+        if count_uses(names, signature.types[place], name, USE_AT_EACH_PLACE) == 0
+            continue
+        elseif signature.types[place] != name || has_slot_start(names, method, NEW_SLOT_START)
+            return true
+        end
+        count = 0
+        for type in signature.types
+            count = count + count_uses(names, type, name, USE_AT_EACH_PLACE)
+        end
+        for parameter in signature.parameters
+            count = count + count_uses(names, parameter.children[1].name, name, USE_AT_EACH_PLACE)
+        end
+        definition = method
+        if find_made_method(program, method) != 0
+            definition = find_made_method(program, method)
+        end
+        if count > 1 || find_parameter_use(names, ask_tree(program, definition), name).kind != NODE_NONE
+            return true
+        end
+    end
+    return false
+end
+
+# Refuse the slot of a call that selects its method by the types of the parts of a tuple, which only the run knows, or whose method needs these types for its type
+# parameters. A written type of an `invoke` selects itself. Return whether the call is not one.
 function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
     program = checker.program
     names = program.names
@@ -344,7 +374,12 @@ function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
     for method in find_possible_methods(program, call)
         method_types = find_widest_types(program, get_positional_slot(names, method))
         for place in 1:length(types)
-            if !has_number(written, place) && needs_tuple_test(program, types[place], method_types[place])
+            if names_tuple(names, types[place]) && !is_open_type(program, types[place]) && !is_exact_type(program, types[place]) &&
+               needs_tuple_type(program, get_positional_slot(names, method), place)
+                add_check_error!(checker, node, combine_texts(["the selection of ", get_text(names, get_shown_method(names, get_positional_slot(names, method))), " for a value of the type ",
+                    get_text(names, types[place]), NOT_IN_RUN_YET]))
+                return false
+            elseif !has_number(written, place) && needs_tuple_test(program, types[place], method_types[place])
                 if length(ask_signature(program, get_positional_slot(names, method)).parameters) > 0 && add_form_error!(checker, node, call)
                     return false
                 end
