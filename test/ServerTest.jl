@@ -285,9 +285,11 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "OpenValueP
         with_server() do server
             test(text) = (set_without_tests(server, "main", text); ask_server(server, "test", "main"))
             text = "function f(x::Int)::Int\n return 0 - f(x + 1)\nend\nfunction test_stack()\n return f(1) == 1\nend\n"
+            # The answer without the list of the calls that waited.
+            test_alone(text) = replace(test(text).text, r"\"calls\": \[.*?\], \"more_calls\": \d+, " => "")
             expected = """{"passed": 0, "problems": [{"test": "test_stack()", "outcome": "stack_full", "signal": 0, "used": ["f(Int)", "test_stack()"]}], "blocked": [], """
-            @test test(text).text == expected * """"compiled": ["f(Int)", "test_stack()"], "ran": ["test_stack()"]}\n"""
-            @test test(text).text == expected * """"compiled": [], "ran": ["test_stack()"]}\n"""
+            @test test_alone(text) == expected * """"compiled": ["f(Int)", "test_stack()"], "ran": ["test_stack()"]}\n"""
+            @test test_alone(text) == expected * """"compiled": [], "ran": ["test_stack()"]}\n"""
             failing = "function test_stack()\n return false\nend"
             @test occursin("\"ran\": [\"test_stack()\"]", test(failing).text) && occursin("\"ran\": []", test(failing).text)
             # A test whose stack was full runs each time, also when it caught the exception and passed.

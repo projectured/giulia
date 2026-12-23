@@ -313,7 +313,9 @@ const LETTER_PROGRAM = """
             end
             """
         answer = explain_edits("test_report()", program)
-        @test contains(answer, "\"reason\": \"the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\", \"passed_in\": null, " *
+        @test contains(answer, "\"reason\": \"the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\", " *
+                               "\"calls\": [{\"method\": \"get_share(Int, Int)\", \"expression\": \"requires(0 <= part && part <= whole)\"}, " *
+                               "{\"method\": \"test_report()\", \"expression\": \"get_share(500, 100)\"}], \"passed_in\": null, " *
                                "\"ended\": {\"exception\": \"ConditionError\", \"reason\": \"the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\", " *
                                "\"call\": \"get_share(500, 100)\", \"expression\": \"requires(0 <= part && part <= whole)\", " *
                                "\"callers\": [{\"call\": \"test_report()\", \"expression\": \"get_share(500, 100)\"}]}")

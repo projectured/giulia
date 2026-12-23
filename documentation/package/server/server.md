@@ -121,7 +121,7 @@ this program, and reads from the store only what the holder does not have.
   program a check of its own ([Library.gl](../../../server/Library.gl)).
 - **The machine code.** A request that needs machine code makes a copy of itself for each processor, and each copy compiles a share of the
   functions. The blocks go into the code file behind the last one ([Code.gl](../../../server/Code.gl), [Llvm.gl](../../../server/Llvm.gl),
-  [CodeBlock.gl](../../../server/CodeBlock.gl)).
+  [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl)).
 - **The tests.** A copy of the request runs the tests with `giulia run-tests`, so a fault in the run ends only the copy, and the answer of the edit
   says why under `tests`. A result of a test that passed or failed holds for the answers `ASK_CODE` of the functions that ran. With `--again`, the copy runs
   also the tests with a kept result. It reads the old outcome of each one before the run. Then one transaction deletes each old result that holds in the program and
@@ -132,7 +132,7 @@ this program, and reads from the store only what the holder does not have.
 | Command | How it works | File |
 | --- | --- | --- |
 | `uses`, `list`, `compare` | read the things of the programs from the store | [QueryAnswer.gl](../../../server/QueryAnswer.gl) |
-| `merge` | reads the programs behind both branches with one query of SQLite, finds the last common programs of each definition, and merges the things that changed since them. With `--only`, it merges the things of the named definitions. | [MergeAnswer.gl](../../../server/MergeAnswer.gl), [OriginGraph.gl](../../../server/OriginGraph.gl) |
+| `merge` | reads the programs behind both branches with one query of SQLite, finds the last common programs of each definition, and merges the things that changed since them. With `--only`, it merges the things of the named definitions, and with `--known` those that both programs have. The answer of these two says what they left out. | [MergeAnswer.gl](../../../server/MergeAnswer.gl), [MergeReport.gl](../../../server/MergeReport.gl), [OriginGraph.gl](../../../server/OriginGraph.gl) |
 | `run` | The request stays with its client. It waits with `poll` for the client and for a change of the file `news`, and sends each new program of the branch. A request that adds or moves a branch writes one byte into `news` after its commit. A copy of the request makes each message, so a fault in it gives a refused line, and the program runs on. A run holds a shared lock of a file for its branch in `runs/`, so `delete-branch` refuses while a program runs with the branch ([decision 79](../../design/architecture-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)). | [ProgramRun.gl](../../../server/ProgramRun.gl) |
 | `explain` | makes the traced code of the functions that changed, and runs `giulia compare-test-runs` | [Explanation.gl](../../../server/Explanation.gl) |
 | `explain --facts` | reads the summary of each method that the name gives, and follows the cause of a fact through the summaries of the called methods | [FactsAnswer.gl](../../../server/FactsAnswer.gl) |
@@ -211,11 +211,12 @@ last process that closes the store brings the log into the database.
 | [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change, with the answers of the slots with keywords and of default values that its functions call |
 | [OpenProgram.gl](../../../server/OpenProgram.gl) | makes the store ready when the server starts, and opens a program of it for a request |
 | [Library.gl](../../../server/Library.gl) | the libraries of C that a program calls, and their versions |
-| [Llvm.gl](../../../server/Llvm.gl), [CodeBlock.gl](../../../server/CodeBlock.gl), [Code.gl](../../../server/Code.gl) | the library of LLVM; the block of machine code out of an object file; the machine code of the functions of a program in the code file |
+| [Llvm.gl](../../../server/Llvm.gl), [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl), [Code.gl](../../../server/Code.gl) | the library of LLVM; the block of machine code out of an object file; the table of its calls; the machine code of the functions of a program in the code file |
+| [WaitingCalls.gl](../../../server/WaitingCalls.gl) | the calls that waited when a run ended, with the expression of each one, for the answers |
 | [TestRun.gl](../../../server/TestRun.gl) | runs the tests of a program with the run process, and keeps their results |
 | [ShowAnswer.gl](../../../server/ShowAnswer.gl) | what the answers say about the definitions of a program: their names, their errors, what calls them, and which can not run |
 | [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |
-| [EditAnswer.gl](../../../server/EditAnswer.gl), [MergeAnswer.gl](../../../server/MergeAnswer.gl), [QueryAnswer.gl](../../../server/QueryAnswer.gl) | the edits of a branch; `merge`; `uses`, `list` and `compare` |
+| [EditAnswer.gl](../../../server/EditAnswer.gl), [MergeAnswer.gl](../../../server/MergeAnswer.gl), [MergeReport.gl](../../../server/MergeReport.gl), [QueryAnswer.gl](../../../server/QueryAnswer.gl) | the edits of a branch; `merge`; `uses`, `list` and `compare` |
 | [ProgramRun.gl](../../../server/ProgramRun.gl), [Explanation.gl](../../../server/Explanation.gl) | the programs that run; `explain` |
 | [FactsAnswer.gl](../../../server/FactsAnswer.gl) | `explain --facts`: the facts of a method, each with its cause |
 | [SaveAnswer.gl](../../../server/SaveAnswer.gl), [LoadAnswer.gl](../../../server/LoadAnswer.gl) | the files of a program in a folder of git; the programs of the commits of a repository |

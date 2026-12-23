@@ -98,9 +98,10 @@ function answer_explanation!(server::Server, branch::String, reference::String)
 end
 
 function describe_outcome(checked::CheckedProgram, result::TestResult)
-    result.outcome == stopped && return (; outcome = string(stopped), describe_stop(checked, result.fault)...)
+    calls = describe_waiting_calls(checked, result.calls)
+    result.outcome == stopped && return (; outcome = string(stopped), describe_stop(checked, result.fault)..., calls...)
     result.outcome == crashed && return (; outcome = string(crashed), result.signal)
-    return (; outcome = string(result.outcome))
+    return (; outcome = string(result.outcome), calls...)
 end
 
 "The kept result of a test, or that of a new run."
@@ -415,12 +416,15 @@ The text of the expression that a function computes in a call, on one line, with
 function ended before its first call and before its first operation that can end the run, and for a function without a definition
 whose text has the expression, such as `==` of two arrays or the small code of a method with keywords.
 """
-function get_expression(program::TracedProgram, call::TracedCall)
-    call.node <= 0 && return nothing
+get_expression(program::TracedProgram, call::TracedCall) = show_expression(program.checked, call.slot, call.node)
+
+"The same for the expression with a number in the code of a slot. It is `nothing` for code that the compiler makes."
+function show_expression(checked::CheckedProgram, slot::String, node::Int)
+    node <= 0 && return nothing
     text = @lock COMPILER_LOCK begin
-        questions = use_questions!(program.checked)
-        slot = Compiler.get_number!(questions.program.names, call.slot)
-        Compiler.find_code_thing(questions.bound, slot) == 0 ? "" : Compiler.find_shown_expression(questions.bound, slot, call.node)
+        questions = use_questions!(checked)
+        number = Compiler.get_number!(questions.program.names, slot)
+        Compiler.find_code_thing(questions.bound, number) == 0 ? "" : Compiler.find_shown_expression(questions.bound, number, node)
     end
     isempty(text) && return nothing
     line = replace(text, r"\s+" => " ")

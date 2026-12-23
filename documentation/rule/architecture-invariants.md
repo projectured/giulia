@@ -147,7 +147,7 @@ each process, and the hash of its text for LLVM can be its key.
   [decision 29](../design/architecture-decisions.md#29-the-text-for-llvm-is-the-key-of-the-machine-code).
 - **In the code:** the text for LLVM must not name a function of the C library, and each thing in the text that can differ between two runs
   must be a part of the text ([machine-code.md](../package/compiler/machine-code.md)).
-- **Kept by:** [CodeBlock.gl](../../server/CodeBlock.gl) and [CodeBlock.jl](../../src/CodeBlock.jl), which refuse a block that needs something
+- **Kept by:** [CodeBlock.gl](../../server/CodeBlock.gl) in both servers, which refuses a block that needs something
   outside it, and [SelfCompileTest.jl](../../test/SelfCompileTest.jl), which compiles the compiler two times to the same bytes.
 
 ### GAR-CODE-STAYS-WHILE-CALLED

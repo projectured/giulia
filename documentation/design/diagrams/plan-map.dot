@@ -7,8 +7,9 @@ digraph plan_map {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  S9 [label="Stage 9 · a merge brings\nsingle definitions\n3 of 6 steps\n(in work)"];
   H [label="A struct as a function,\nfirst item of a list\n0 of 3 steps\n(in work)"];
-  Y [label="Tests of a land run on GitHub\n2 of 5 steps\n(in work)"];
+  Y [label="Tests of a land run on GitHub\n4 of 5 steps\n(in work)"];
   R [label="Restrictions of a function\n0 of 4 steps\n(in work)"];
   S8 [label="Stage 8 · the common\nprogram of a team\n1 of 6 steps\n(step 2 is in work)"];
   P [label="The port of the editor\n0 of 6 steps\n(in work)"];
@@ -19,7 +20,6 @@ digraph plan_map {
   S10 [label="Stage 10 · the test results\ngo with a version\n3 of 5 steps"];
   W [label="Window, C libraries\n2 of 4 steps\n(in work)"];
   PR [label="Print of plain values\n1 of 4 steps\n(in work)"];
-  S9 [label="Stage 9 · a merge brings\nsingle definitions\n2 of 6 steps\n(in work)"];
   S5 [label="Stage 5 · the copy\nof a live program\n3 of 6 steps"];
   B [label="B · calls and closures\n1 of 6 steps\n(in work)"];
   C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];
@@ -33,6 +33,7 @@ digraph plan_map {
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  WH [label="Memory without a search\n1 of 6 steps"];
   S1 [label="Stage 1 · one server, no Julia\ncompiler 6 of 8,\nno Julia 3 of 6 steps"];
   S4 [label="Stage 4 · a live program\ntakes a changed struct\n1 of 7 steps"];
   E [label="E · tasks and files\n1 of 7 steps"];
@@ -76,6 +77,8 @@ digraph plan_map {
   E -> F [label="step 11"];
   F -> R [label="step 4"];
   B -> R [label="step 3"];
+  R -> WH [label="step 5"];
+  F -> WH [label="steps 2, 4"];
   B -> N [label="step 2"];
   F -> G [style=invis];
 }

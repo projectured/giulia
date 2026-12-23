@@ -70,7 +70,7 @@ ends as `stack_full`, with the reason `the stack is full`.
 ```
 
 - **The code of the program** can use the 8 MB and the reserve. It touches each page of its frames, so it always reaches the page without access.
-  The signal handler `handle_full_stack` of [Call.c](../../../runtime/Call.c) then writes the frame pointer, the place and the stack pointer of the
+  The signal handler `handle_full_stack` of [Call.c](../../../runtime/Call.c) then writes the place and the stack pointer of the
   last handler into the registers of the signal, and returns. So the run continues at the `catch`, as after a `throw`.
 - **A function of the machine** must not stop in the middle of its work, because a list or a table can then be wrong. So the code calls it through an
   entry that uses no stack: it compares the stack pointer with `stack_limit`, and below it, it reads the page without access. The same signal
@@ -153,7 +153,8 @@ The marks lie in memory that the copy shares with the run process, so they are k
 of the copy lies in such memory too. A test that needs more than 1,048,576 numbers for its rows stops.
 
 ```json
-{"test": "test_last()", "outcome": "stopped", "exception": "BoundsError", "reason": "the index 4 is outside, the number of elements is 3", "used": ["test_last()"]}
+{"test": "test_last()", "outcome": "stopped", "exception": "BoundsError", "reason": "the index 4 is outside, the number of elements is 3",
+ "calls": [{"method": "test_last()", "expression": "values[4]"}], "used": ["test_last()"]}
 ```
 
 The store keeps the outcomes `passed` and `failed`. A kept result holds in each program in which the slots that ran
@@ -169,6 +170,38 @@ such as `const LIBC_strlen_is_pure = true`. In the server in the language, a kep
 
 The run process of the tests is in [TestRun.c](../../../runtime/TestRun.c). The server that starts it decides how many copies run at the same time, and
 it gives the time limit: `TEST_TIME_LIMIT` in [TestRun.gl](../../../server/TestRun.gl), and the same number in the server in Julia.
+
+## The calls that waited
+
+A run that ends with an exception or with a full stack has a list of the calls that waited for its last call. The answers of `test`, `explain` and `evaluate` give it in the field `calls`, the
+innermost call first:
+
+```text
+function check(x::Int)                      "calls": [{"method": "check(Int)", "expression": "throw(TooLarge(x))"},
+    if x > 3                                          {"method": "outer(Int)", "expression": "check(x + 1)"},
+        throw(TooLarge(x))                            {"method": "test_outer()", "expression": "outer(5)"}]
+    …
+```
+
+- **The list belongs to the throw.** `rethrow()` and the end of a `finally` throw the exception with the list of its first throw, and `throw(exception)` starts a new one. A throw writes the calls
+  up to the function with the `catch`. The calls that wait for this function follow when the exception goes on, or when the program calls `catch_backtrace()`
+  ([machine-code.md](../compiler/machine-code.md#exceptions)). A throw that a `catch` 10 calls up takes needs 0.05 to 0.11 µs.
+- **How the walk works.** The code of a call does nothing for the list. [WaitingCalls.c](../../../runtime/WaitingCalls.c) starts with a place in the code and the stack pointer there: that of the last entry of
+  the machine, or that of the signal of a full stack. The [table of the block](../compiler/machine-code.md#the-table-of-the-calls) says where the frame ends. The word there is the place in the
+  function before it, and so on until the start of the run.
+- **The run process knows no name.** It gives each call as two numbers: the slot of the method, and the place of the call among the calls of the method. The server asks the compiler for the expression
+  only when it writes an answer (`ASK_CALL_NODES`).
+- **A long list.** Of more than 20 calls, the answer has the first 15 and the last 5, and `more_calls` is the number of the others. The walk goes over all of them, but the list holds only
+  these 20, so it has one size and needs no memory of the program. It remembers what the table says
+  about 1,024 places, so a recursion reads the table one time for each of its calls in the text.
+- **A closure and an operator of a program** are calls as each other one. A closure has the name that each answer gives it, such as `closure 1 of test_sum()(Int)`, and the expression comes from
+  the text of its method. An expression with a `do` block of many lines ends after the first line with ` …`. The code between the call of a function as a value and the function has no line.
+- **A call without an expression** is one in code that the compiler makes, such as the method of a default value, and one in a closure of a request, whose text is in no method.
+- **No list** has a run that ends in another way: at a limit of the language, a broken declaration, the time limit or a crash. A full stack in a function of a C library has none either, because the
+  walk knows no frame of such a function.
+- **A call can be missing.** The call at the end of a function can be a jump, and then the function does not wait any more. The code of a request is in no list, because it is no method.
+- **An executable and the server itself** have no tables, so a run there has no list, and `catch_backtrace()` gives a value without calls. The run process of an executable
+  does not have the code of the walk, because only `open_program` of the code file of a store names it.
 
 ## A program that runs
 
@@ -233,8 +266,9 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Client.c](../../../runtime/Client.c) | sends a command and prints the answer |
 | [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types, of the fields and of the blocks of methods beside it |
 | [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |
+| [WaitingCalls.c](../../../runtime/WaitingCalls.c) | the list of the calls that waited when a run ended |
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
-| [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers and a text, and the rows that each test added to the table of selections |
+| [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers, a text and the calls that waited, and the rows that each test added to the table of selections |
 | [FunctionRun.c](../../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
 | [TracedRun.c](../../../runtime/TracedRun.c), [TracedRun.h](../../../runtime/TracedRun.h), [Comparison.c](../../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
 | [ProgramRun.c](../../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |

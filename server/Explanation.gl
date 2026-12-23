@@ -89,6 +89,7 @@ function write_outcome!(writer::JsonWriter, bound::BoundProgram, result::TestRes
     elseif result.outcome == OUTCOME_CRASHED
         write_number_field!(writer, "signal", result.signal)
     end
+    write_waiting_calls!(writer, bound, result.calls)
 end
 
 # The kept result of a test, or that of a new run.
@@ -102,7 +103,7 @@ end
 
 function find_passed_program(store::Store, number::Int, bound::BoundProgram, test::Int, level::Int)
     end_time = get_time() + SEARCH_TIME
-    none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault()))
+    none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault(), make_waiting_calls(0)))
     # No program before the first one that got the name of the test has it.
     statement = prepare_query!(store, QUERY_FIRST_CHANGE, "SELECT MIN(program) FROM changes WHERE thing = ?")
     bind_number!(statement, 1, find_name_number!(bound.program, find_function_name(bound.program, test)))
@@ -807,11 +808,15 @@ end
 # call and before its first operation that can end the run, and for a function without a definition whose text has the expression, such as
 # `==` of two arrays or the small code of a method with keywords.
 function get_expression(bound::BoundProgram, call::TracedCall)
-    thing = find_code_thing(bound, call.slot)
-    if call.node <= 0 || thing == 0
+    return show_expression(bound, call.slot, call.node)
+end
+
+# The same for the expression with a number in the code of a slot. It is "" for code that the compiler makes.
+function show_expression(bound::BoundProgram, slot::Int, node::Int)
+    if node <= 0 || find_code_thing(bound, slot) == 0
         return ""
     end
-    text = make_one_line(find_shown_expression(bound, call.slot, call.node))
+    text = make_one_line(find_shown_expression(bound, slot, node))
     bytes = UInt8[]
     append_text!(bytes, text)
     if count_characters(bytes) <= 100

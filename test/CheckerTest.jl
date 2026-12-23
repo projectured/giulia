@@ -1195,6 +1195,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors(read_field("ConditionError", "condition")) == Dict("f(Any)" => [(3, "the field condition of ConditionError $condition")])
         @test find_check_errors("function f()\n throw(ConditionError(:requires, 1))\nend") ==
               Dict("f()" => [(2, "ConditionError takes no values yet: the field condition $condition")])
+        @test find_check_errors("function f()\n try\n  error(\"a\")\n catch\n  calls = catch_backtrace()\n  return calls.calls\n end\nend") ==
+              Dict("f()" => [(6, "the field calls of Base.Backtrace is not for a program: it names the calls by numbers of the store")])
         for (call, field, reason) in [("BoundsError([1], 2)", "i", tuple), ("InexactError(:Int8, 300)", "args", tuple), ("MethodError(1, 2)", "f", value)]
             type = first(split(call, '('))
             @test find_check_errors("function f()\n throw($call)\nend") == Dict("f()" => [(2, "$type takes no values yet: the field $field $reason")])
