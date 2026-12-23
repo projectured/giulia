@@ -1265,8 +1265,10 @@ One difference stayed: the reader took `x,` with `= value` in the next line, whi
 tuple, `pair[end]`, and an array with elements without a value keep the word. `QuestionTest` compares these cases with the machine code. The printer put `f(1, 2)["$name"]` into one line that was longer than the limit. It
 now breaks the line in the call before the bracket.
 
-**The exact measures.** Of the 91 rows, 22 break a rule, and 12 are more than 3 % worse than their records: `Bodies` 6.6 %, the first build of the compiler 6.4 %, the machine code and the size of the compiler 5.0 % to
-5.4 %, the compiler on its own source 4.7 % and 5.1 %, the functions of the first build 3.7 % (42 more functions), a build without an edit and after an edit 3.4 % and 3.0 %, and `evaluate` 3.0 % and 3.3 %.
+**The exact measures, 2026-12-23.** The run of f7ff06e1 has 23 rows that are worse than the records of `text-with-values` by more than their step. Each one is inside its bound and has a new record. The largest are the round of
+the compiler in `CompilerRounds` and the program `Bodies` with 6.6 %, the machine code and the first build of the compiler with 6.3 %, its size with 5.6 % and the seed with 5.1 %. The compiler on its own source costs 4.1 %
+more, and on the same source as before, that of `2bb1785`, 2.0 % more. `evaluate` costs 2.9 % and 3.0 % more, and each other row at most 3.6 %. The compiler has 49 functions more, and a read of an element of an array checks
+that the element has a value.
 **The bounds that the owner approved on 2026-12-22:** up to 7 % for `Bodies` and for the size, the builds and the speed of the compiler, up to 4 % for `evaluate`, and up to 3 % for each other row. A row
 that is worse than its bound after the last merge needs the word of the owner again.
 
