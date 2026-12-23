@@ -143,6 +143,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
   The text of this block has the version of the library, so a new library gives it another key. In the text of a function, the line `; C gets or gives a float` stands before each
   call that gives C a float or takes one from it. The server reads it for the key of a test result
   ([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)).
+- **A test that declares `outside_effect`.** Its text has the line `; a test with the clocks of the system`, because its machine code can be equal to that of the test without the declaration. So a result
+  that the store keeps for one of them does not hold for the other one ([decision 180](../../design/architecture-decisions.md#180-a-test-has-a-clock-of-its-own)).
 - **Fixed values.** A `ccall` that gives C the address of a text or of the elements of an array sets the bit of C in the value, so the value does not
   move any more, as in Julia ([decision 96](../../design/architecture-decisions.md#96-a-value-whose-address-c-saw-does-not-move)). A constant text lies in the block of the code, so it gets no bit, and it never
   moves. When C gets an address in another way, for example in a struct, the program calls `fix_address!(x)` before. `free_address!(x)` ends a fix or

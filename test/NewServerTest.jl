@@ -2274,6 +2274,17 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 send("set", "main"; input = "function test_start()\n    return time() == 1.7672256e9\nend")
                 send("set", "main"; input = "function test_start()\n    return wait_long(5.0) == 1.0\nend")
                 @test contains(last(send("explain", "main", "test_start()")), "{\"call\": \"wait_long(5.0)\", \"result\": \"10.000004053115845\"}")
+                # A result that the store keeps at a safety level does not hold for the same test with the declaration.
+                send("set", "main"; input = "function test_start()\n    return time() == 1.7672256e9\nend")
+                for level in 0:2
+                    @test contains(last(send("test", "main", "--safety", string(level))), "\"passed\": 3, \"outside_count\": 1, \"problems\": []")
+                end
+                send("set", "main"; input = "function test_start()\n    declares(outside_effect)\n    return time() == 1.7672256e9\nend")
+                for level in 0:2
+                    answer = last(send("test", "main", "--safety", string(level)))
+                    @test contains(answer, "\"passed\": 2, \"outside_count\": 2, \"problems\": [{\"test\": \"test_start()\", \"outcome\": \"failed\"")
+                    @test contains(answer, "\"ran\": [\"test_start()\", \"test_system()\"]")
+                end
             end
         end
     end

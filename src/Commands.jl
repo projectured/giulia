@@ -553,9 +553,9 @@ end
 
 count_passed(report::TestReport) = count(result -> result.outcome == passed, report.results)
 
-"How many tests of a report declare an effect outside of the program, and so run each time. An answer has the number when it is not 0."
+"How many tests of a report declare an effect outside of the program. The store keeps no result of them, so each one ran. An answer has the number when it is not 0."
 function describe_outside_tests(report::TestReport)
-    outside_count = count(result -> declares_outside_effect(report.checked, result.test), report.results)
+    outside_count = count(test -> declares_outside_effect(report.checked, test), report.ran)
     return outside_count == 0 ? (;) : (; outside_count)
 end
 
