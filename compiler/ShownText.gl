@@ -214,9 +214,14 @@ end
 
 # The name of the function that a call of a slot means for an agent. A slot that the compiler makes, such as `select f(T)`, `default f(Int)` and
 # `language ==(Color, Color)`, stands for a call of the function behind it. The name of a closure is its type, and `first DEPTH` gives the first value
-# of the scoped value `DEPTH`.
-function get_called_name(slot::String)
-    name = get_text_part(slot, 1, find_slot_byte(slot, 40) - 1)
+# of the scoped value `DEPTH`. The slot `Box{#1}(Any) where {Int}` is a call of `Box{Int}`.
+function get_called_name(program::Program, slot::Int)
+    called = find_exact_called_type(program, slot)
+    if called != 0
+        return get_text(program.names, called)
+    end
+    text = get_text(program.names, slot)
+    name = get_text_part(text, 1, find_slot_byte(text, 40) - 1)
     for start in [SELECT_SLOT_START, DEFAULT_SLOT_START, LANGUAGE_SLOT_START]
         if starts_with(name, start)
             return get_text_part(name, ncodeunits(start) + 1, ncodeunits(name))
@@ -231,7 +236,8 @@ function find_slot_thing(bound::BoundProgram, slot::Int)
     if name == 0
         return find_known_thing!(bound, slot)
     end
-    owner = find_known_thing!(bound, name)
+    # A method of `Box{T}` belongs to the struct `Box`.
+    owner = find_known_thing!(bound, get_type_name(bound.program.names, name))
     if owner != 0
         for index in load_members!(bound, owner)
             if load_thing!(bound, index).slot == slot

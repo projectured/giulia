@@ -58,11 +58,16 @@ end
 function describe_exact_slot(program::Program, slot::Int)
     names = program.names
     method = get_positional_slot(names, get_general_slot(names, slot))
-    texts = String[]
-    for type in ask_signature(program, method).types
-        push!(texts, get_text(names, type))
+    signature = ask_signature(program, method)
+    name = find_function_name(program, method)
+    if has_braces(names, name)
+        name = get_made_type(names, signature)
     end
-    return combine_texts([get_text(names, find_function_name(program, method)), "(", join_texts(texts, ", "), ") ", describe_exact_types(program, slot)])
+    texts = String[]
+    for index in 1:count_arguments(program, method, signature)
+        push!(texts, get_text(names, signature.types[index]))
+    end
+    return combine_texts([get_text(names, name), "(", join_texts(texts, ", "), ") ", describe_exact_types(program, slot)])
 end
 
 # The types of an exact code: `with T = Label`.

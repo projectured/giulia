@@ -326,6 +326,29 @@ function fits_method(program::Program, name::Int, types::Vector{Int}, method::In
     return fits_signature(program, add_called_type(program.names, types, name), ask_signature(program, method), Int[])
 end
 
+# The type in braces at the end of the signature of a method that has one, such as `Box{T}`.
+function get_made_type(names::TextTable, signature::MethodSignature)
+    return get_element_type(names, signature.types[length(signature.types)])
+end
+
+# The type in braces that a call of an exact code names: `Box{Int}` for `Box{#1}(Any) where {Int}`, or 0 for each other slot.
+function find_exact_called_type(program::Program, slot::Int)
+    names = program.names
+    if !is_exact_slot(names, slot) || is_closure_slot(names, slot)
+        return 0
+    end
+    method = get_general_slot(names, get_positional_slot(names, slot))
+    if !has_braces(names, find_function_name(program, method))
+        return 0
+    end
+    signature = ask_signature(program, method)
+    types = get_exact_types(names, slot)
+    if length(signature.parameters) != length(types)
+        return 0
+    end
+    return replace_parameters(names, get_made_type(names, signature), signature.parameters, list_found_types(signature.parameters, types))
+end
+
 # Whether a call of `name` can go to a method, by the type in braces that both name. An unknown type can be each type.
 function fits_called_type(program::Program, name::Int, method::Int)
     names = program.names

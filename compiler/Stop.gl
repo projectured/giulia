@@ -430,6 +430,19 @@ end
 
 # -------------------------------------------------------------------------------------------------------------- the check and the code of a stop
 
+# Whether a node or a node in it is a stop.
+function has_stop(node::Node)::Bool
+    if node.kind == NODE_STOP
+        return true
+    end
+    for child in node.children
+        if has_stop(child)
+            return true
+        end
+    end
+    return false
+end
+
 # Check the parts of a stop. Its last part can be the call that never comes back, and this call needs no stop again.
 function check_stop!(checker::FunctionChecker, node::Node)
     count = length(checker.never_calls)

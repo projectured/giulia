@@ -597,6 +597,10 @@ function check_function_once!(checker::FunctionChecker)
     end
     check_result_conditions!(checker)
     if is_test_method(program, slot, tree)
+        if checker.result_type == NAME_NOTHING && has_result(tree.children[3]) && (length(checker.never_calls) > 0 || has_stop(tree.children[3]))
+            # Each path of the test has a call that never comes back. The run says where it stops.
+            checker.result_type = NAME_BOOL
+        end
         if checker.result_type != 0 && checker.result_type != NAME_BOOL
             result_name = get_text(program.names, checker.result_type)
             add_check_error!(checker, tree, combine_texts(["a test gives a Bool, ", get_text(program.names, slot), " gives ", result_name]))
@@ -609,14 +613,15 @@ end
 function check_default_methods!(checker::FunctionChecker, tree::Node)
     program = checker.program
     names = program.names
+    name = find_function_name(program, checker.slot)
     types = get_slot_types(names, checker.slot)
     count = 0
     for argument in tree.children[1].children
         if argument.kind != NODE_KEYWORD && length(argument.children) == 2
-            plain = get_slot!(names, tree.name, copy_first_types(types, count))
+            plain = get_slot!(names, name, copy_first_types(types, count))
             made = make_selection_slot(names, DEFAULT_SLOT_START, plain)
             found = 0
-            for method in list_call_methods(program, tree.name, count)
+            for method in list_call_methods(program, name, count)
                 if method == plain || method == made
                     found = found + 1
                 end

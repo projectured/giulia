@@ -400,7 +400,10 @@ end
 # -------------------------------------------------------------------------------------------------------------------------- the answer
 
 "A call with the values of its arguments, as the program wrote it."
-describe_call(call::TracedCall) = Compiler.get_called_name(call.slot) * call.arguments
+describe_call(program::TracedProgram, call::TracedCall) = @lock COMPILER_LOCK begin
+    compiled = use_questions!(program.checked).program
+    Compiler.get_called_name(compiled, Compiler.get_number!(compiled.names, call.slot)) * call.arguments
+end
 
 """
 The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is `nothing` when the
@@ -422,7 +425,7 @@ function show_expression(checked::CheckedProgram, slot::String, node::Int)
     return length(line) > 100 ? first(line, 99) * "…" : line
 end
 
-describe_calls(program::TracedProgram, calls) = [(; call = describe_call(call), expression = get_expression(program, call)) for call in calls]
+describe_calls(program::TracedProgram, calls) = [(; call = describe_call(program, call), expression = get_expression(program, call)) for call in calls]
 
 "The calls that wait for the first call of a list, the innermost one first, and how many more there are. The last call is the one at `last`."
 function describe_callers(program::TracedProgram, list::CallList, last::Int = length(list.calls))
@@ -442,7 +445,7 @@ end
 function describe_difference(report::RunReport, program::TracedProgram)
     if report.state == 1
         call = first(report.difference_calls.calls)
-        return (; first_difference = (; call = describe_call(call), (isempty(report.place) ? (;) : (; report.place))...,
+        return (; first_difference = (; call = describe_call(program, call), (isempty(report.place) ? (;) : (; report.place))...,
                                         before = report.old_value, now = describe_new_value(report), describe_callers(program, report.difference_calls)...))
     end
     c_slots = filter(slot -> is_c_slot(slot) && !depends_only_on_arguments(program.checked, slot), program.slots)
@@ -476,12 +479,12 @@ function describe_run(report::RunReport)
         call = first(report.fault_calls.calls)
         # The report has the callers of the call that differs already.
         common = report.state == 1 ? find_common_call(report) : nothing
-        ended = (; describe_stop(program.checked, report.fault, describe_end_of_run(program, report.fault, call))..., call = describe_call(call), expression = get_expression(program, call),
+        ended = (; describe_stop(program.checked, report.fault, describe_end_of_run(program, report.fault, call))..., call = describe_call(program, call), expression = get_expression(program, call),
                    describe_callers(program, report.fault_calls, something(common, length(report.fault_calls.calls)))...)
         parts = (; parts..., ended)
     end
     isempty(report.last_calls.calls) && return parts
-    last_calls = [(; call = describe_call(call), result = isempty(call.result) ? nothing : call.result) for call in report.last_calls.calls]
+    last_calls = [(; call = describe_call(program, call), result = isempty(call.result) ? nothing : call.result) for call in report.last_calls.calls]
     more_count = report.last_calls.total_count - length(last_calls)
     return more_count == 0 ? (; parts..., last_calls) : (; parts..., last_calls, more_calls = more_count)
 end

@@ -121,9 +121,6 @@ function check_name_braces!(checker::FunctionChecker, tree::Node)
             return false
         elseif find_type!(checker, made, tree) == 0
             return false
-        elseif leaves_part_open(program, made)
-            add_sure_error!(checker, tree, combine_texts(["a method of ", get_text(names, tree.name), " with fewer types in the braces than the type has", NOT_CHECKED_YET]))
-            return false
         end
     end
     if replaces_default_constructor(program, get_general_slot(names, get_positional_slot(names, checker.slot)), tree)
