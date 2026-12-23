@@ -105,6 +105,54 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "RandomProg
         end
     end
 
+    # No code of a function has the abstract types above `Box`: the run reads them in the description of the type.
+    @testset "a new supertype runs again only the tests that read the supertypes of the struct: $reader" for (reader, reads, outcome) in
+            (("isa", "return value isa Shape", "failed"), ("declares", "try\n    leave(value)\ncatch\n    return true\nend\nreturn false", "stopped"))
+        program = """
+            abstract type Shape <: Exception end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function throw_value(value::Exception)
+                throw(value)
+            end
+            function leave(value::Exception)
+                declares(throws, Shape)
+                throw_value(value)
+            end
+            function read_shape(value::Exception)
+                $reads
+            end
+            function test_box()
+                return read_shape(Box(2))
+            end
+            function test_circle()
+                return read_shape(Circle(3))
+            end
+            """
+        make_box(supertype) = "struct Box <: $supertype\n    size::Int\nend\n"
+        mktempdir() do folder
+            with_open_server(folder) do server, send
+                @test set_without_tests(server, "main", program)
+                exit_code, answer = send("test", "main")
+                @test exit_code == 0 && read_list(answer, "ran") == Set(["test_box()", "test_circle()"])
+                @test set_without_tests(server, "main", make_box("Exception"))
+                exit_code, answer = send("test", "main")
+                @test exit_code == 1 && read_list(answer, "ran") == Set(["test_box()"])
+                @test contains(answer, "\"test\": \"test_box()\", \"outcome\": \"$outcome\"") && !contains(answer, r"\"used\": \[[^\]]*\"type ")
+                @test set_without_tests(server, "main", make_box("Shape"))
+            end
+            # A new server finds the types of the kept results in the store.
+            with_server_process(folder) do send
+                exit_code, answer = send("test", "main")
+                @test exit_code == 0 && read_list(answer, "ran") == Set()
+            end
+        end
+    end
+
     # The run process answers the `hasmethod` of both tests. The new method changes its answer only for a `Box`.
     @testset "a new method runs again only the tests whose hasmethod it changes" begin
         program = """

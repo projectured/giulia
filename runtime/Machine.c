@@ -186,6 +186,9 @@ static const char *get_exception_name(int64_t kind) {
     }
 }
 
+// Marks a type whose description a function of the machine read for the program, so a kept result of a test goes when the type gets another description.
+static void mark_type(char **table, int64_t type) { *((char *)table - type) = 1; }
+
 _Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t second);
 static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int64_t count);
 
@@ -200,6 +203,7 @@ static void leave_throws(char **table, int64_t kind, const char *exception) {
         const char *name = get_exception_name(kind);
         if (exception) {
             int64_t type = *(const int32_t *)(exception - HEADER_SIZE);
+            mark_type(table, type);
             if (is_accepted(table, type, declaration->types, declaration->count)) continue;
             name = machine->names[type] ? machine->names[type]->bytes : "";
         }

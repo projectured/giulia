@@ -4,7 +4,8 @@
 // their own.
 //
 // The entry of the slot `n` is the address at `table + 8n`, and the mark of the slot is the byte at
-// `table - n`. A function writes 1 into its mark when it starts. The marks lie in pages of their own,
+// `table - n`. A function writes 1 into its mark when it starts, and a read of the abstract types above a type
+// writes 1 into the mark of this type. The marks lie in pages of their own,
 // directly before the table. The first slot is 1, and the entry of the slot 0 holds the machine of
 // `Machine.c`.
 

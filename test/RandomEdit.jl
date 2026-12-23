@@ -123,7 +123,8 @@ end
 """
 A test of one call of a function with random values, or `nothing` when a type has no value, when the call stops in Julia, or when its result has no `Int`
 and no `Bool`. A value of an open type mostly goes through the function `as_<type>` of the program, so the call selects its method when the program runs.
-A result of an open type goes into a variable, because the checker narrows a variable, and the test asks for the type that Julia gives.
+A result of an open type goes into a variable, because the checker narrows a variable, and the test asks for the type that Julia gives. Some tests ask only
+for the abstract type above it, which the run reads in the description of the type.
 """
 function make_test(random, program, julia_module, name, slot, type)
     structs = Dict(definition.name => definition for definition in values(program.definitions) if is_struct(definition))
@@ -173,6 +174,8 @@ function make_test(random, program, julia_module, name, slot, type)
     if !is_exact(type)
         exact = value isa Bool ? "Bool" : value isa Int ? "Int" : value === nothing ? "Nothing" : string(nameof(typeof(value)))
         exact == "Nothing" && return "function $name()\n value = $call\n return value === nothing\nend"
+        above = haskey(structs, exact) ? structs[exact].supertype : "Any"
+        above != "Any" && rand(random) < 0.3 && return "function $name()\n value = $call\n return value isa $above\nend"
         reads = find_reads("value", exact, value)
         test = reads === nothing ? "true" : "$(first(reads)) == $(last(reads))"
         return "function $name()\n value = $call\n if value isa $exact\n  return $test\n end\n return false\nend"
