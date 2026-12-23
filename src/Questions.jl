@@ -224,21 +224,30 @@ function get_made_slots(checks::Dict{String,Check}, slots)
 end
 
 """
-A check without errors for a slot without a definition. Its called slots are those of its code and of its tree. A slot with keywords, a method of default values or a
+The check for a slot without a definition. Its called slots are those of its code and of its tree. A slot with keywords, a method of default values or a
 default constructor whose answer is not valid is blocked by the definition that the compiler makes it from, which has the errors, or by the struct of a
-field with an error, and a method of the language by the definition that its body needs.
+field with an error, and a method of the language by the definition that its body needs. An exact code has the errors and the warnings that its types bring.
 """
 function make_made_check(questions::Questions, slot::String)
     (; program) = questions
     number = Compiler.get_number!(program.names, slot)
-    called_slots, value_slots = filter(!=(slot), last(get_llvm_text(questions, slot))), String[]
+    called_slots, value_slots = last(get_llvm_text(questions, slot)), String[]
+    errors, warnings = CodeError[], CodeError[]
+    code_definition = Compiler.find_code_definition(program, number)
     if has_made_tree(slot) && !isempty(get_answer_text(questions, slot))
+        # The text for LLVM has copies of small functions, with the slots that these call. The answer has only the calls of the function itself.
         answer = read_answer(questions, slot)
-        union!(called_slots, (program.names.texts[name] for name in answer.called_slots))
+        called_slots = program.names.texts[answer.called_slots]
         append!(value_slots, (program.names.texts[name] for name in answer.value_slots))
+        # The other slots have the errors and the warnings of their definitions.
+        if is_exact_slot(slot) && code_definition != 0
+            append!(errors, map(CodeError, Compiler.find_lines(program, code_definition, answer.error_nodes), answer.error_messages))
+            append!(warnings, map(CodeError, Compiler.find_lines(program, code_definition, answer.warning_nodes), answer.warning_messages))
+        end
     end
     definition = find_name(questions, Compiler.find_made_method(program, number))
-    return FunctionCheck(nothing, called_slots, [], find_made_obstacle(questions, slot), [], value_slots, definition, Compiler.find_code_definition(program, number) != 0)
+    obstacle = isempty(errors) ? find_made_obstacle(questions, slot) : nothing
+    return FunctionCheck(nothing, filter(!=(slot), called_slots), errors, obstacle, warnings, value_slots, definition, code_definition != 0)
 end
 
 """

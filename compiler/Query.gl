@@ -188,11 +188,15 @@ end
 
 # The nodes of a method that call one of some slots, in the order of the text.
 function find_calling_nodes(bound::BoundProgram, index::Int, slots::Vector{Int})
-    slot = load_thing!(bound, index).slot
-    tree = ask_tree(bound.program, slot)
+    return list_calling_nodes(bound.program, load_thing!(bound, index).slot, slots)
+end
+
+# The same for the code in a slot, which can also be an exact code.
+function list_calling_nodes(program::Program, slot::Int, slots::Vector{Int})
+    tree = ask_tree(program, slot)
     # The check takes the code that never runs out of the tree, and the other nodes keep their numbers.
     calls = make_zeros(count_nodes(tree))
-    checker = check_function(bound.program, slot, tree)
+    checker = check_function(program, slot, tree)
     note_called_slots!(calls, checker, checker.called_slots, tree)
     nodes = Int[]
     add_calling_nodes!(nodes, calls, slots, tree)

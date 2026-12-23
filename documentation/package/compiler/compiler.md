@@ -96,6 +96,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [ShownText.gl](../../../compiler/ShownText.gl) | the names that an agent sees, and the inner methods in the text of a struct |
 | [SavedText.gl](../../../compiler/SavedText.gl) | the text of each thing and of each group, for an agent and for git, which is made again only when a part of it changed |
 | [Query.gl](../../../compiler/Query.gl) | where a thing is used, what the groups hold, where a text stands, and which lines of a text are new |
+| [ExactMessage.gl](../../../compiler/ExactMessage.gl) | what a server says about the exact codes of the methods with type parameters: a warning at the call that leads to a stop, and an error in the method |
 | [Load.gl](../../../compiler/Load.gl) | the way back from the files to the things |
 | [WholeText.gl](../../../compiler/WholeText.gl) | the text of a whole program with a line for each group, and the edit that makes the program equal to such a text |
 | [Merge.gl](../../../compiler/Merge.gl) | brings the edits of one program into another one: of a branch, or of a request that names an older program |

@@ -50,6 +50,7 @@ compiler/Edit.gl
 compiler/ShownText.gl
 compiler/SavedText.gl
 compiler/Query.gl
+compiler/ExactMessage.gl
 compiler/Load.gl
 compiler/WholeText.gl
 compiler/Merge.gl

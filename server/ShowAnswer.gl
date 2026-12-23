@@ -186,7 +186,8 @@ function list_faults(bound::BoundProgram)
                 # An error in a method of the language is an error of each call. The errors of another slot that the compiler makes are those of the
                 # definition that it makes the slot from.
                 if !has_errors || !has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
-                    push!(faults, Fault(slot, is_function, has_errors && find_made_definition(program, slot) == 0))
+                    is_own = find_made_definition(program, slot) == 0 || is_exact_slot(program.names, slot)
+                    push!(faults, Fault(slot, is_function, has_errors && is_own))
                 end
             end
         end
@@ -211,6 +212,9 @@ end
 
 # The errors of the definition in a slot. The lines are those of the text that an agent reads.
 function list_errors(bound::BoundProgram, slot::Int, is_function::Bool)
+    if is_exact_slot(bound.program.names, slot)
+        return show_exact_messages(bound, list_exact_errors(bound, slot))
+    end
     nodes = Int[]
     messages = String[]
     if is_function
@@ -234,9 +238,21 @@ function list_errors(bound::BoundProgram, slot::Int, is_function::Bool)
     return errors
 end
 
+# The messages about an exact code of a method with type parameters, which stand at definitions.
+function show_exact_messages(bound::BoundProgram, messages::Vector{ExactMessage})
+    shown = ShownError[]
+    for message in messages
+        push!(shown, ShownError(show_name(bound, message.slot), message.line, show_names(bound, message.message)))
+    end
+    return shown
+end
+
 # The definition whose error stops a function that is not valid. A slot that the compiler makes stands for the definition that blocks it.
 function find_error_slot(bound::BoundProgram, slot::Int)
     while true
+        if is_exact_slot(bound.program.names, slot) && count_errors(bound, slot, true) > 0
+            return slot
+        end
         definition = find_blocking_method(bound.program, slot)
         if definition != 0
             slot = definition
@@ -295,7 +311,7 @@ function write_faults!(writer::JsonWriter, bound::BoundProgram)
     keys = String[]
     own_count = 0
     for fault in faults
-        if fault.is_function && fault.has_errors
+        if fault.is_function && fault.has_errors && !is_made_slot(bound.program.names, fault.slot)
             own_count = own_count + 1
         end
         if fault.has_errors
@@ -327,6 +343,23 @@ function write_faults!(writer::JsonWriter, bound::BoundProgram)
     write_warnings!(writer, bound)
 end
 
+# The warnings of the function in a slot, as its errors.
+function list_warnings(bound::BoundProgram, slot::Int)
+    warnings = ShownError[]
+    thing = find_slot_thing(bound, slot)
+    if is_exact_slot(bound.program.names, slot)
+        return show_exact_messages(bound, list_exact_warnings(bound, slot))
+    elseif thing == 0
+        return warnings                      # a made slot, such as a call with keywords, has the warnings of its method, which the method names
+    end
+    answer = ask_function_answer(bound, slot)
+    lines = find_shown_lines(bound, thing, answer.warning_nodes)
+    for index in 1:length(lines)
+        push!(warnings, ShownError(show_name(bound, slot), lines[index], show_names(bound, answer.warning_messages[index])))
+    end
+    return warnings
+end
+
 # Write the warnings of the functions, when there are some: each call that can stop the run.
 function write_warnings!(writer::JsonWriter, bound::BoundProgram)
     program = bound.program
@@ -336,13 +369,8 @@ function write_warnings!(writer::JsonWriter, bound::BoundProgram)
         slot = load_name!(program, div(item, KIND_ROOM))
         number = load_stored_question!(program, item)
         question = program.questions[number]
-        thing = find_slot_thing(bound, slot)
-        # A made slot, such as a call with keywords, has the warnings of its method, which the method names.
-        if question.answer != 0 && get_question_state(program, number) == STATE_VALID && has_warning(program, question) && thing != 0
-            answer = ask_function_answer(bound, slot)
-            lines = find_shown_lines(bound, thing, answer.warning_nodes)
-            for index in 1:length(lines)
-                warning = ShownError(show_name(bound, slot), lines[index], show_names(bound, answer.warning_messages[index]))
+        if question.answer != 0 && get_question_state(program, number) == STATE_VALID && has_warning(program, question)
+            for warning in list_warnings(bound, slot)
                 push!(warnings, warning)
                 push!(keys, make_error_key(warning))
             end

@@ -36,7 +36,11 @@ function write_general_method(program::Program, slot::Int)
     for index in 1:length(lost_node)
         add_check_error!(checker, lost_node[index], lost_messages[index])
     end
-    answer = FunctionAnswer(NAME_ANY, checker.error_nodes, checker.error_messages, checker.obstacle, remove_unknown_names(names, checker.called_slots), make_function_code(),
+    type = NAME_ANY
+    if length(checker.error_nodes) > 0 || checker.obstacle != 0
+        type = 0                             # the answer about a function that is not valid has no type
+    end
+    answer = FunctionAnswer(type, checker.error_nodes, checker.error_messages, checker.obstacle, remove_unknown_names(names, checker.called_slots), make_function_code(),
                             checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages, String[],
                             remove_unknown_names(names, checker.value_slots))
     return write_function_answer(program, answer)
