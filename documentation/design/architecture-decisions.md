@@ -3586,6 +3586,32 @@ end
   compiler were all found. The random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) mix the types of numbers in operations and places, and the rules that refuse a program are
   in [CheckerTest.jl](../../test/CheckerTest.jl).
 
+## 168. The call of a struct is a call of a function of the language, with the struct as its first value
+
+**Built** in step 2 of [the plan of the two gaps](../../plan/pending/a-struct-is-a-function-and-a-list-drops-its-first-item.md) ([Parser.gl](../../compiler/Parser.gl), [Reader.gl](../../compiler/Reader.gl),
+[ClosureCheck.gl](../../compiler/ClosureCheck.gl), [Description.gl](../../compiler/Description.gl), [SelectionCode.gl](../../compiler/SelectionCode.gl)). **The owner** approved the plan with the form `(limit::AtLeast)(value)` on
+2026-12-22. The model below is a proposal of the assistant in the work on the step. [language.md](../package/compiler/language.md#a-struct-that-is-a-function) has the rules.
+
+- **`limit(5)` calls the function `::`, and `limit` is its first value.** Its slot is `::(AtLeast, Int)`. `function (limit::AtLeast)(value::Int)` is a method of `::`, as `function Base.length(stack::Stack)` is one of `length`
+  ([decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). Julia has the same model: the called value is the first type in the signature of each method. So the
+  selection, the default values, the keywords, the conditions, the facts, the copies of small methods, git and a merge need no rule for it.
+- **A person sees `(::AtLeast)(Int)`,** in each answer and in each command. `::` is no name that a program can write.
+- **The first type is one struct or one abstract type of the program.** So no edit changes what the call of a closure or of a function with a name means. Julia refuses `Any` and `Function` there too.
+- **The description of a struct with such a method has a list of calls,** as that of a closure ([decision 142](#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)). A struct without one has the same
+  description as before, so a program without this form has the same code.
+- **An edit of such a method** checks this method, and compiles it with its entry `called ::(AtLeast, Any)`. The first method of a struct also compiles the description of this struct, and of no other one.
+- **An error in such a method** blocks each function whose code has the description of the struct. No question leads from a description back to its callers. So the server in the language finds them in the answers about
+  all functions of the program, but only while a method of the call of a struct can not run ([ShowAnswer.gl](../../server/ShowAnswer.gl)). In a program with 10,000 functions, an edit
+  that gives such a method an error takes 135 ms, and 60 ms for a plain function. **Rejected:** a question for each description that a body uses. It
+  adds work to each check of each program.
+- **An instance** keeps the structs that a variable can hold in a place of an open type, beside the types of functions, because an update can change the calls of a value that is there already
+  ([instance.md](../package/runtime/instance.md#an-update)).
+- **Rejected:** a slot `value AtLeast(Int)` with one list of methods for each struct. The call of a `Shape` must then find the methods of each struct below `Shape`, a type parameter of the struct has no place in the slot, and each part of the selection gets
+  a second form. **Rejected:** the text `(::AtLeast)(Int)` as the slot in the compiler. Each function that reads a slot searches its first parenthesis.
+- **Cost:** a new method of `::` asks again for each selection of a call of a struct, and for the list of calls of each struct. Their answers stay, so nothing else compiles.
+- **Shown by:** [StructFunctionTest.jl](../../test/StructFunctionTest.jl), which compares a program with stock Julia; [OperationServerTest.jl](../../test/OperationServerTest.jl) for the commands in both servers and for the cost of an edit;
+  [LoadTest.jl](../../test/LoadTest.jl) and [MergeTest.jl](../../test/MergeTest.jl) for git and two branches; and the random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl).
+
 ## 171. A small build leaves out the names for a debugger
 
 **Built in [Build.gl](../../server/Build.gl)** for [section 21](../../plan/pending/a-program-becomes-an-executable.md#21-a-study-of-the-size-of-an-executable) of the plan
@@ -3642,29 +3668,3 @@ of `giulia merge … --only` names what a merged definition uses and the target 
 - **Cost:** the time grows with the number of open edits of the source, and with the number of callers of the merged definitions.
   [The plan](../../plan/pending/a-merge-brings-single-definitions.md#11-what-step-3-built) has the times.
 - **Shown by:** [SmallMergeTest.jl](../../test/SmallMergeTest.jl), and the random comparison `small-merges`, whose model gives the same fields.
-
-## 168. The call of a struct is a call of a function of the language, with the struct as its first value
-
-**Built** in step 2 of [the plan of the two gaps](../../plan/pending/a-struct-is-a-function-and-a-list-drops-its-first-item.md) ([Parser.gl](../../compiler/Parser.gl), [Reader.gl](../../compiler/Reader.gl),
-[ClosureCheck.gl](../../compiler/ClosureCheck.gl), [Description.gl](../../compiler/Description.gl), [SelectionCode.gl](../../compiler/SelectionCode.gl)). **The owner** approved the plan with the form `(limit::AtLeast)(value)` on
-2026-12-22. The model below is a proposal of the assistant in the work on the step. [language.md](../package/compiler/language.md#a-struct-that-is-a-function) has the rules.
-
-- **`limit(5)` calls the function `::`, and `limit` is its first value.** Its slot is `::(AtLeast, Int)`. `function (limit::AtLeast)(value::Int)` is a method of `::`, as `function Base.length(stack::Stack)` is one of `length`
-  ([decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). Julia has the same model: the called value is the first type in the signature of each method. So the
-  selection, the default values, the keywords, the conditions, the facts, the copies of small methods, git and a merge need no rule for it.
-- **A person sees `(::AtLeast)(Int)`,** in each answer and in each command. `::` is no name that a program can write.
-- **The first type is one struct or one abstract type of the program.** So no edit changes what the call of a closure or of a function with a name means. Julia refuses `Any` and `Function` there too.
-- **The description of a struct with such a method has a list of calls,** as that of a closure ([decision 142](#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)). A struct without one has the same
-  description as before, so a program without this form has the same code.
-- **An edit of such a method** checks this method, and compiles it with its entry `called ::(AtLeast, Any)`. The first method of a struct also compiles the description of this struct, and of no other one.
-- **An error in such a method** blocks each function whose code has the description of the struct. No question leads from a description back to its callers. So the server in the language finds them in the answers about
-  all functions of the program, but only while a method of the call of a struct can not run ([ShowAnswer.gl](../../server/ShowAnswer.gl)). In a program with 10,000 functions, an edit
-  that gives such a method an error takes 135 ms, and 60 ms for a plain function. **Rejected:** a question for each description that a body uses. It
-  adds work to each check of each program.
-- **An instance** keeps the structs that a variable can hold in a place of an open type, beside the types of functions, because an update can change the calls of a value that is there already
-  ([instance.md](../package/runtime/instance.md#an-update)).
-- **Rejected:** a slot `value AtLeast(Int)` with one list of methods for each struct. The call of a `Shape` must then find the methods of each struct below `Shape`, a type parameter of the struct has no place in the slot, and each part of the selection gets
-  a second form. **Rejected:** the text `(::AtLeast)(Int)` as the slot in the compiler. Each function that reads a slot searches its first parenthesis.
-- **Cost:** a new method of `::` asks again for each selection of a call of a struct, and for the list of calls of each struct. Their answers stay, so nothing else compiles.
-- **Shown by:** [StructFunctionTest.jl](../../test/StructFunctionTest.jl), which compares a program with stock Julia; [OperationServerTest.jl](../../test/OperationServerTest.jl) for the commands in both servers and for the cost of an edit;
-  [LoadTest.jl](../../test/LoadTest.jl) and [MergeTest.jl](../../test/MergeTest.jl) for git and two branches; and the random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl).
