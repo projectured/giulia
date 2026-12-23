@@ -296,7 +296,7 @@ also need a new seed.
 - [ ] **Step 4: `parse` and `tryparse`, and the proof.** Section 5.4.
   *Done when* 10,000 random texts for each type, half of them wrong, give the number, the exception with the same `msg`, or the `nothing` of stock Julia; and the program of section 1 comes into
   the repository as `test/HanoiProgram.gl`. Its executable gives the output of stock Julia for 1 to 10 disks. The report of the step has the measures of section 7.
-  *Built on 2026-12-23.* The new seed and the run of all tests on it are open.
+  *Built on 2026-12-23.* The final seed comes after the last merge, and then the tests of the seed and the exact measures.
   [Decision 176](../../documentation/design/architecture-decisions.md#176-the-run-process-reads-a-number-from-a-text-as-julia-does) has the design, and
   [NumberTextTest.jl](../../test/NumberTextTest.jl) the tests. It uses the fixed numbers 139 for the entry of the machine, 91 for the helper, and 36 and 37 for the faults, because other
   branches have the numbers before them.
@@ -307,6 +307,10 @@ also need a new seed.
     faster than the C library. So the run process got a short way too.
   - The short way for floats gave the bits of `strtod` and `strtof` in each of 8.9 million random reads.
   - `isspace` of Julia accepts some characters with too many bytes, such as `"\xe0\x80\xa0"`, so `parse` accepts them too.
+  - Each of the 64 test files passes. The random programs of `KeptAnswerTest` call `parse` too, so the test got the seeds 7056 and 7066. Their counts are at least two times each limit.
+  - The comparisons `language`, `executables`, `conditions` and `memory` with 8 rounds each, and `questions` with 16 rounds, give no difference. Their seeds start at 5101.
+  - `instances` with 8 rounds stops at the seed 5107, by a fault of its model that `main` has too: the print of Julia asks for `sizeof`, which stops for a struct below `AbstractString`.
+    With the correction of the branch `instance-faults`, the seeds 5107 to 5111 give no difference.
 
   [number-text-times.jl](../../probe/number-text-times.jl) gave these times on 2026-12-23, one run on 2 cores beside other jobs:
 
