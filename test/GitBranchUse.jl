@@ -4,15 +4,13 @@ load_helpers("GitUse", "NewServerUse")
 
 const REAL_GIT = something(Sys.which("git"))
 
-# Stop the parent of a shell when it runs the program with this name for the same test: its environment has the same file of the faults. The parent can end before its
-# shell starts. The shell then has another one, which can be the service manager of the user, and a KILL of that one ends all work of the user. The shell then stops
-# nothing, and it notes this in a file beside the faults.
+# Ends the parent of a script, but only when it is a process of this test: the server and each git that it starts have the path of the file with the faults in their
+# environment, and no other process has it. The parent can end before the script starts. Then the script has another one, which can be the service manager of the user,
+# and the end of that one stops everything that the user runs. A fault without a process of the test ends nothing, and adds a line to a file beside the faults.
 const STOP_PARENT = raw"""
 stop_parent() {
-    case "$(readlink "/proc/$PPID/exe")" in */"$1" | */"$1 (deleted)")
-        tr '\0' '\n' < "/proc/$PPID/environ" | grep -qxF "GIT_FAULTS=$GIT_FAULTS" && kill -9 "$PPID" && return;;
-    esac
-    echo "$1" >> "$GIT_FAULTS-missed"
+    grep -qzxF "GIT_FAULTS=$GIT_FAULTS" "/proc/$PPID/environ" 2> /dev/null && kill -9 "$PPID" && return
+    echo missed >> "$GIT_FAULTS-missed"
 }
 """
 
@@ -30,7 +28,7 @@ read -r fault value < "\$GIT_FAULTS" 2> /dev/null || exec $REAL_GIT "\$@"
 : > "\$GIT_FAULTS"
 case \$fault in
 cut) head -c "\$value" | $REAL_GIT "\$@";;
-starter) $REAL_GIT "\$@"; stop_parent giulia;;
+starter) $REAL_GIT "\$@"; stop_parent;;
 other)
     printf 'commit refs/heads/main\\ncommitter Eve <eve> 1800000000 +0000\\ndata 6\\nother\\n\\nfrom refs/heads/main^0\\nM 100644 inline %s\\ndata 2\\nx\\n\\n' "\$value" | $REAL_GIT -C "\$2" fast-import --quiet
     exec $REAL_GIT "\$@";;
@@ -41,7 +39,7 @@ const LOCK_HOOK = """
 #!/bin/sh
 $STOP_PARENT
 read -r fault < "\$GIT_FAULTS" 2> /dev/null
-[ "\$fault" = lock ] && [ "\$1" = prepared ] && : > "\$GIT_FAULTS" && stop_parent $(basename(REAL_GIT))
+[ "\$fault" = lock ] && [ "\$1" = prepared ] && : > "\$GIT_FAULTS" && stop_parent
 exit 0
 """
 
@@ -52,7 +50,7 @@ struct FollowedStore
     faults::String
 end
 
-"How many faults stopped no process, because the parent of the shell was another one."
+"How many faults ended no process, because the process that they were for had ended before."
 count_missed_faults(followed) = (path = followed.faults * "-missed"; isfile(path) ? countlines(path) : 0)
 
 "Call a function with a store and an empty repository without files. A server that starts in it uses the `git` with faults, and the settings of git name Bob."
