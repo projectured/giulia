@@ -1898,6 +1898,21 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
   [NewServerTest.jl](../../test/NewServerTest.jl). Of two tests that call `area` through one function, only the one with a `Box` runs again after
   `area(box::Box)`, and a new server finds both results in the store.
 
+**A type whose abstract types the run read is such a name too,** as `type Box`. **A proposal** of 2026-12-23.
+
+- **What reads them:** `value isa Shape` for a value of an open type, and the check that a declaration such as `declares(throws, Shape)` names the type of an exception.
+  Both find the abstract types above the type of the value in its description, and write the mark of the slot of the type. The servers put a marked type beside the
+  names `selected f(M)`, because it is no function that ran: `used` in an answer does not have it.
+- **The key of such a name** is the code of the slot `type Box`, which is the description.
+- **Why:** the code of no function has the abstract types above `Box`. The code of `value isa Shape` is the same after `struct Box <: Shape` became `struct Box`, and so is
+  the code that makes the `Box`. Without the name, a kept result of the old program stayed valid.
+- **What needs no mark:** a call that selects its method has the key of its row. `===` and `objectid` read only parts of the description that also change the code
+  that makes the value.
+- **Rejected:** a row in the table of selections for each `isa`. An `isa` then costs a search in this table, in place of the write of one byte.
+- **Cost:** a test also runs again when another part of the description changes, such as a new field of `Box`. The test made a value of this type, so mostly its code changed too.
+- **Shown by:** the test "a new supertype runs again only the tests that read the supertypes of the struct" of [ServerTest.jl](../../test/ServerTest.jl) and of
+  [NewServerTest.jl](../../test/NewServerTest.jl), and the comparison `proof`, whose random edits change the abstract type above a struct.
+
 ## 108. `===` with two values of open types compares them by the descriptions of their types
 
 **Built** in part 3 of step 2 of the same plan, which gives this compare to the run process. The form of the description is **a proposal** of the

@@ -109,7 +109,7 @@ end
 """
 The result of a test. `signal` is the signal of a crash, or 0. `used_slots` holds the function in each
 slot that ran for the test, also when the test did not end. `selections` names each method that a call with values of open types
-selected, as `selected f(M)`, and each field that the run found by its name, as `found size(Item)`. `fault` says why a test stopped.
+selected, as `selected f(M)`, each field that the run found by its name, as `found size(Item)`, and each type whose description the run read, as `type Box`. `fault` says why a test stopped.
 `depends_on_memory` says that the test called too deep, also when a `catch`
 took the exception and the test passed, or that a search for free memory made a `WeakRef` empty. `calls` has the
 calls that waited when a fault or a full stack ended the test.
@@ -151,9 +151,10 @@ function run_tests(runtime_path::String, store::Store, checked::CheckedProgram, 
     position = 1
     while position <= length(numbers)
         test, outcome, signal, depends_on_memory, kind, first_number, _, size, count, selection_size = numbers[position:position+9]
-        used_slots = Set(slots[number] for number in numbers[position+10:position+9+count])
+        marked_slots = Set(slots[number] for number in numbers[position+10:position+9+count])
+        used_slots = filter(!is_type_slot, marked_slots)
         position += 10 + count
-        selections = read_selections(slots, numbers[position:position+selection_size-1])
+        selections = union!(filter(is_type_slot, marked_slots), read_selections(slots, numbers[position:position+selection_size-1]))
         calls, position = read_waiting_calls(slots, numbers, position + selection_size)
         fault = read_run_fault(slots, kind, first_number, String(reinterpret(UInt8, numbers[position:position+cld(size, 8)-1])[1:size]))
         results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, depends_on_memory == 1, used_slots, selections, fault, calls)

@@ -195,6 +195,9 @@ static const char *get_exception_name(int64_t kind) {
     }
 }
 
+// Marks a type whose description a function of the machine read for the program, so a kept result of a test goes when the type gets another description.
+static void mark_type(char **table, int64_t type) { *((char *)table - type) = 1; }
+
 _Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t second);
 static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int64_t count);
 
@@ -209,6 +212,7 @@ static void leave_throws(char **table, int64_t kind, const char *exception) {
         const char *name = get_exception_name(kind);
         if (exception) {
             int64_t type = *(const int32_t *)(exception - HEADER_SIZE);
+            mark_type(table, type);
             if (is_accepted(table, type, declaration->types, declaration->count)) continue;
             name = name_type(table, type);
         }
@@ -1644,16 +1648,6 @@ static char *read_field(char **table, int64_t slot, char *value) {
     return make_open_value(table, field[1], value + field[0]);
 }
 
-// Puts a row without types into the table, for a description that a write read. So the record of a test has the slot of the type, whose key is this
-// description.
-static void note_description(char **table, int64_t type) {
-    if (!selection_record) return;
-    const int64_t *description = (const int64_t *)table[type];
-    if (selection_room && find_selection_row(description, &type, 0)->methods) return;
-    add_to_record(table, type, &type, 0);
-    add_selection_row(description, &type, 0, 0);
-}
-
 // Whether a field of a type can hold a value of the type `type`.
 static bool can_hold_type(char **table, int64_t field_type, int64_t type) {
     if (field_type == type) return true;
@@ -1669,7 +1663,7 @@ static bool can_hold_type(char **table, int64_t field_type, int64_t type) {
     for (int64_t index = 0; index < count; index++) {
         if (accepted[index] == 0 || accepted[index] == type) return true;
     }
-    note_description(table, type);
+    mark_type(table, type);
     return is_accepted(table, type, accepted, count);
 }
 
@@ -1719,7 +1713,7 @@ static void write_field(char **table, int64_t slot, char *value, char *new_value
     int64_t type = get_type(value);
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     const char *field_name = get_machine(table)->names[slot]->bytes;
-    note_description(table, type);
+    mark_type(table, type);
     if (part->kind != VALUE_MUTABLE_STRUCT)
         stop_field(table, "%s is no `mutable struct`, so its field %s can not change", name_type(table, type), field_name);
     if (!can_hold_value(table, field[1], new_value))

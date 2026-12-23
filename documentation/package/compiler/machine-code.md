@@ -11,7 +11,8 @@ in a test, in a program that runs, in the server in the language and in an execu
 Each function gets the address of the **program table** as a hidden first argument:
 
 - The entry of slot `n` is the address of its function, at `table + 8n`.
-- The mark of slot `n` is the byte at `table - n`. A function writes 1 there when it starts.
+- The mark of slot `n` is the byte at `table - n`. A function writes 1 there when it starts. What reads the abstract types above the type of a value, such as
+  `value isa Shape`, writes 1 into the mark of the slot of this type.
 - A call loads the address from the entry of the slot.
 
 A block starts at a multiple of 64 bytes in the code file. The 8 bytes before it hold the size of its code, and

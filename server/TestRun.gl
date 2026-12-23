@@ -70,9 +70,10 @@ function write_shown_fault!(writer::JsonWriter, bound::BoundProgram, fault::RunF
 end
 
 # The result of a test. `used` has each slot whose function ran, also when the test did not end. `selections` has the name `selected f(M)` of each method
-# that a call with values of open types selected. `signal` is that of a crash, and `fault` says why a test stopped. `depends_on_memory` says that the test
-# called too deep, also when a `catch` took the exception and the test passed, or that a search for free memory made a `WeakRef` empty. `calls` has the
-# calls that waited when a fault or a full stack ended the test. The slots are names in the memory.
+# that a call with values of open types selected, and the slot `type Box` of each type whose description the run read. `signal` is that of a crash, and
+# `fault` says why a test stopped. `depends_on_memory` says that the test called too deep, also when a `catch` took the exception and the test passed, or
+# that a search for free memory made a `WeakRef` empty. `calls` has the calls that waited when a fault or a full stack ended the test. The slots are names
+# in the memory.
 struct TestResult
     test::Int
     outcome::Int
@@ -246,13 +247,22 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
     place = 1
     while place <= length(words)
         used = Int[]
+        read_types = Int[]
         for offset in 1:words[place + 8]
-            push!(used, find_value(slots, words[place + 9 + offset]))
+            slot = find_value(slots, words[place + 9 + offset])
+            if is_type_slot(program.names, slot)
+                push!(read_types, slot)
+            else
+                push!(used, slot)
+            end
         end
         size = words[place + 7]
         selections_start = place + 10 + words[place + 8]
         start = selections_start + words[place + 9]
         selections = read_selections(program, slots, words, selections_start, start)
+        for type in read_types
+            push!(selections, type)
+        end
         calls = read_waiting_calls(slots, words, start)
         start = start + 1 + 2 * length(calls.slots)
         text = read_memory(get_text_address(ending.output) + 8 * (start - 1), size)
