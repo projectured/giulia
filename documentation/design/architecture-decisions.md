@@ -4196,6 +4196,27 @@ of a method of the library, and the rule for the own methods of an operation get
   [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl) and [PrinterTest.jl](../../test/PrinterTest.jl); the edits in [OperationServerTest.jl](../../test/OperationServerTest.jl); and the comparisons `operations` and `language`,
   which have own comparisons with one value and own operations on functions.
 
+## 178. A branch says what its tests must show, and a program is a candidate until then
+
+**Built in [server/BranchRule.gl](../../server/BranchRule.gl). That a branch can have the setting `tests` with the values `no-worse` and `all-pass`: the owner, with the approval of
+[the plan](../../plan/pending/a-team-has-a-common-program.md), 2026-12-22. All that follows here: choices of the assistant.** With the setting, a request writes its new program,
+runs the tests, and only then moves the branch ([server.md](../package/server/server.md#a-branch-whose-tests-must-pass)).
+
+- **Why:** a common program with a broken test stops each member who merges it. Without the setting, the answer names the broken test, but the branch has the program already.
+- **A candidate is a program with a row in `kept`,** and no branch has it. So `collect` needs no new rule, and an older server keeps the program too. The row names the branch, so the next
+  request with the lock of this branch deletes what a crash left. **Rejected:** a table of its own, which would say the same as the row.
+- **The tests run with the lock of the branch, and without the lock of the store.** So all other branches go on, and each request that moves this branch waits. **Rejected:** tests without the
+  lock, and a second look at the branch after them. Then a long run of tests loses against many short edits, and never ends.
+- **`no-worse` compares two runs of now.** A test that does not pass runs again in the program before, also when it has a kept result there. A test near its limit of time can pass at a quiet moment, and
+  it would then refuse a good edit beside other work.
+- **A test is the same one when its function is the same thing,** so a rename makes no new test. A new test must pass. A test that goes away stops nothing, but the answer and the text of the commit
+  name it, because it is the way to come around the setting.
+- **Each command that moves the branch runs the tests,** also `rename` and `move`, whose answers have no results without the setting. A rename can make a function a test.
+- **A fault in the process of the tests refuses the move,** because nobody knows then whether the setting holds.
+- **Cost:** a request that is refused leaves its program in the store until the next `collect`. A branch without the setting pays nothing.
+- **Shown by:** [BranchRuleTest.jl](../../test/BranchRuleTest.jl), and the kind `git-moves` of [run-comparisons.jl](../../test/run-comparisons.jl), whose model knows for each move whether the
+  setting holds.
+
 ## Open decisions
 
 | Question | Used now |
