@@ -24,7 +24,7 @@ digraph plan_map_language {
   D1 [label="D · fields by name\nstep 1", group=D];
   W1 [label="Window, C libraries\nsteps 1 and 2", group=W];
   J1 [label="Operations 1 · probe", group=J];
-  A2 [label="A2 · plain tuples\n(part 6.1 of step 2)", group=A];
+  A2 [label="A2 · plain tuples and\nnamed tuples\n(parts 6.1, 6.3 of step 2)", group=A];
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
