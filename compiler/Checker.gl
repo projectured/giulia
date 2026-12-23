@@ -122,6 +122,9 @@ function compute_method_result_type(program::Program, slot::Int, tree::Node)
         end
         result = read_field!(TextReader(answer, 1))
         if result == get_text(program.names, NAME_NOTHING)
+            if is_closure_slot(program.names, slot) && !is_closure_without_end(program, slot)
+                return result                # a short closure with the call of a function without a value
+            end
             # Each result is in code that never runs, so each path ends with `error` or never ends.
             return NEVER_RESULT
         end
@@ -1892,10 +1895,14 @@ end
 # and then the call gives no value. The result of a short closure such as `x -> show!(x)` is the one of its call too.
 function check_made_result!(checker::FunctionChecker, node::Node)
     call = node.children[1]
+    type = 0
     if call.kind == NODE_VALUE_CALL
-        keep_call_type!(call, find_value_call_type!(checker, call))
+        type = keep_call_type!(call, find_value_call_type!(checker, call))
     else
-        keep_call_type!(call, find_call_type!(checker, call))
+        type = keep_call_type!(call, find_call_type!(checker, call))
+    end
+    if type == NEVER
+        push!(checker.never_calls, call)
     end
     checker.result_type = call.type
 end

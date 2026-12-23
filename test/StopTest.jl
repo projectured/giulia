@@ -281,6 +281,27 @@ const STOP_PROGRAM = TEXT_FUNCTIONS * """
         end
         return "not whole"
     end
+    function use_twice(compute, value::T) where {T}
+        compute(value)
+        compute(value)
+        return "twice"
+    end
+    function make_note(log::Vector{String}, text::String)
+        push!(log, text)
+        return
+    end
+    function short_nothing(value::T, log::Vector{String}) where {T}
+        return use_twice(x -> make_note(log, "short"), value)
+    end
+    function short_never(value::T, log::Vector{String}) where {T}
+        return use_twice(x -> use_order(value, log), value)
+    end
+    function short_own(value::T, log::Vector{String}) where {T}
+        run = () -> make_note(log, "own")
+        run()
+        run()
+        return use_twice(x -> show_number(x), value)
+    end
     """
 
 const STOP_VALUES = ["text", "3", "2.5", "true", "nothing", "Label(4)", "[1, 2]"]
@@ -296,7 +317,7 @@ const STOP_CALLS = [
     "add" => "is_done(add_all(_, 1))", "largest" => "is_done(get_largest([_, _]))", "second" => "is_done(get_second(_))", "never" => "never_back(_, log)",
     "never_value" => "never_in_value(_, log)", "never_condition" => "never_in_condition(_, log)", "never_try" => "never_in_try(_, log)", "never_closure" => "never_in_closure(_, log)",
     "never_result" => "never_as_result(_, log)", "never_statement" => "never_as_statement(_, log)", "type" => "get_type_text(_)", "types" => "get_type_text(_, 3; more = 2)",
-    "invoke" => "invoke(get_type_text, Tuple{Any}, _)"]
+    "invoke" => "invoke(get_type_text, Tuple{Any}, _)", "short_nothing" => "short_nothing(_, log)", "short_never" => "short_never(_, log)", "short_own" => "short_own(_, log)"]
 
 "A function that calls a method with one value, and gives what the method did, and its result or the type of its exception."
 make_stop_call(name, call) = """
@@ -314,7 +335,17 @@ make_stop_call(name, call) = """
 
 # The calls that stop because the language does not have what Julia does there.
 const NOT_YET_CALLS = Set([
-    ])
+    "add_3" => "`+` needs two numbers of one type, it gets Float64 and Int", "add_4" => "`+` needs two numbers of one type, it gets Bool and Int",
+    "add_7" => "`+` needs two numbers of one type, it gets Vector{Int} and Int", "largest_1" => "`<` needs two numbers of one type, it gets String and String",
+    "largest_4" => "`<` needs two numbers of one type, it gets Bool and Bool",
+    "largest_7" => "`<` needs two numbers of one type, it gets Vector{Int} and Vector{Int}", "length_1" => "length needs an array, value gives String",
+    "length_2" => "length needs an array, value gives Int", "length_3" => "length needs an array, value gives Float64",
+    "length_4" => "length needs an array, value gives Bool", "push_number_3" => "this array needs Int, value gives Float64",
+    "push_number_4" => "this array needs Int, value gives Bool", "second_2" => "an index needs an array or a text, value gives Int",
+    "second_3" => "an index needs an array or a text, value gives Float64", "second_4" => "an index needs an array or a text, value gives Bool",
+    "size_1" => "String has no field size", "size_2" => "Int has no field size", "size_3" => "Float64 has no field size", "size_4" => "Bool has no field size",
+    "size_5" => "Nothing has no field size", "size_7" => "Vector{Int} has no field size", "walk_2" => "`for` needs an array or a text, value gives Int",
+    "walk_3" => "`for` needs an array or a text, value gives Float64", "walk_4" => "`for` needs an array or a text, value gives Bool"])
 
 @testset "an exact code stops where its types do not fit" begin
     names = String[]
@@ -323,5 +354,8 @@ const NOT_YET_CALLS = Set([
         push!(names, "stop_$(name)_$index")
         text *= make_stop_call(last(names), replace(call, "_," => "$value,", "(_" => "($value", "_)" => "$value)", "[_" => "[$value", "_]" => "$value]"))
     end
-    @test Set(call => result.text for ((call, _), expected, result) in find_differences(text, [(name, "ab") for name in names])) == NOT_YET_CALLS
+    differences = find_differences(text, [(name, "ab") for name in names])
+    @test Set(chopprefix(call, "stop_") => result.text for ((call, _), _, result) in differences) == NOT_YET_CALLS
+    # No `catch` takes such a stop, so it has no type of an exception.
+    @test all(((_, _, result),) -> result.outcome == Giulia.stopped && result.exception == "ErrorException", differences)
 end

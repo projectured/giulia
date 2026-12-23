@@ -16,14 +16,14 @@ function write_general_method(program::Program, slot::Int)
     tree = ask_tree(program, slot)
     parameters = get_type_parameters(tree)
     lost_node = Node[]
-    lost_names = Int[]
+    lost_messages = String[]
     signature = MethodSignature(list_node_names(list_argument_nodes(tree)), parameters)
     for index in 1:length(parameters)
         if !is_always_found(names, signature, index)
             use = find_parameter_use(names, tree, parameters[index].name)
             if use.kind != NODE_NONE
                 push!(lost_node, use)
-                push!(lost_names, parameters[index].name)
+                push!(lost_messages, describe_lost_parameter(names, tree, parameters[index].name))
             end
         end
     end
@@ -34,12 +34,23 @@ function write_general_method(program::Program, slot::Int)
         return ""
     end
     for index in 1:length(lost_node)
-        add_check_error!(checker, lost_node[index], combine_texts(["a call can leave ", get_text(names, lost_names[index]), " without a type, and this place uses it"]))
+        add_check_error!(checker, lost_node[index], lost_messages[index])
     end
     answer = FunctionAnswer(NAME_ANY, checker.error_nodes, checker.error_messages, checker.obstacle, remove_unknown_names(names, checker.called_slots), make_function_code(),
                             checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages, String[],
                             remove_unknown_names(names, checker.value_slots))
     return write_function_answer(program, answer)
+end
+
+# Why a type parameter can have no type. In Julia the value of a keyword gives its type too.
+function describe_lost_parameter(names::TextTable, tree::Node, parameter::Int)
+    name = get_text(names, parameter)
+    for argument in tree.children[1].children
+        if argument.kind == NODE_KEYWORD && count_uses(names, get_argument(argument).children[1].name, parameter, USE_AT_EACH_PLACE) != 0
+            return combine_texts(["the value of a keyword gives ", name, " no type in the language yet, so name ", name, " in the type of an argument before the `;`"])
+        end
+    end
+    return combine_texts(["a call can leave ", name, " without a type, and this place uses it"])
 end
 
 # The answer about an exact code whose method has an error of its own, or "": the method is the obstacle. While the check of the method waits, the answer is "" too.

@@ -38,7 +38,7 @@ const ASK_GROUP_CALLS = 31                   # the calls of each method of a gro
 const ASK_ENDS = 32                          # the fact that each call of the method in a slot ends
 const ASK_SAME_RESULT = 33                   # the fact that the method in a slot gives the same result each time
 const ASK_THROWS_NOTHING = 34                # the fact that no exception leaves the method in a slot, and the types of those that can
-const ASK_CLOSURE = 35                       # the slot of the code of the closure with a type, and its layout, or "" for a closure in code that never runs
+const ASK_CLOSURE = 35                       # the slot of the code of the closure with a type, whether its calls never come back, and its layout, or "" for a closure in code that never runs
 const ASK_CALL_NODES = 36                    # the number of the expression of each call in the text for LLVM of the function in a slot, one in each line
 const ASK_EXACT_TYPES = 37                   # the fact that the method in a slot has no step whose cost depends on a type that only the run knows
 const ASK_TYPE_NAMES = 38                    # an input: the constants that are names for types, such as `Cell` of `const Cell = Box{Any}`, one in each line; its name is

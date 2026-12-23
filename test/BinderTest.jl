@@ -654,12 +654,12 @@ end
     # An argument with the name of a word changes nothing in the part.
     named = set(start, replace(method, "part" => "reads_only"))
     @test named.program.keeps[thing] == start.program.keeps[thing] && show_thing(named, "get_share(Int, Int)") == replace(method, "part" => "reads_only")
-    # A type parameter with the name of a word changes nothing either. A method with type parameters has only the error about them.
+    # A type parameter with the name of a word changes nothing either.
     generic = "function hold(value::reads_only)::reads_only where {reads_only}\n    keeps(Algorithm, reads_only)\n    return value\nend"
     held = set(start, generic)
     @test show_thing(held, "hold(Any)") == generic && isempty(change(held, "set"; input = generic)[2].changes)
     @test replace(held.program.keeps[only(Giulia.find_things(held, "hold(Any)"))], r"~[a-z0-9]+" => "~N") == "    keeps(var\"~N\", reads_only)"
-    @test length(get_errors(held)) == 1 && startswith(only(get_errors(held)), "a method with type parameters is not in the language yet")
+    @test isempty(get_errors(held))
     # A set has uses as each other thing: a new name is in the text, and each method that keeps a deleted set gets an error.
     renamed, edited = change(start, "rename", "Algorithm", "Computation")
     @test parts(edited) == [Giulia.PART_NAME] && show_thing(renamed, "get_share(Int, Int)") == replace(method, "Algorithm" => "Computation")

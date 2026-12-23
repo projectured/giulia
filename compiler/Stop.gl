@@ -30,6 +30,22 @@ function keep_call_type!(node::Node, type::Int)
     return type
 end
 
+# Whether the block of a checked closure without a value never comes to its end: its text has a result, and no path reaches one. The `return` of a short closure such as
+# `x -> show!(x)` can be the call of a function without a value, so it counts only when this call never comes back.
+function never_gives_result(checker::FunctionChecker, node::Node)::Bool
+    if node.kind == NODE_RETURN && length(node.children) > 0
+        return node.name != NAME_NOTHING || node.children[1].kind == NODE_STOP || is_listed(checker.never_calls, node.children[1])
+    elseif node.kind == NODE_CLOSURE
+        return false
+    end
+    for child in node.children
+        if never_gives_result(checker, child)
+            return true
+        end
+    end
+    return false
+end
+
 # The stops that a check puts into its tree.
 mutable struct StopPlan
     checker::FunctionChecker

@@ -178,12 +178,10 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test !haskey(errors, "g()")
     end
 
-    @testset "each form of a type parameter is refused, with one error where it stands" begin
+    @testset "each form of a type that waits for a later step is refused, with one error where it stands" begin
         not_yet = " is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
         box = "struct Box\n size::Int\nend\n"
         definition_errors(text) = Dict(slot => errors isa Vector{Tuple{Int,String}} ? [(line, replace(message, not_yet => "")) for (line, message) in errors] : errors for (slot, errors) in find_check_errors(text))
-        # The lines are those of the definition. Each definition that calls a method with type parameters is blocked by it.
-        @test definition_errors("function f(x::T) where {T}\n return x\nend\nfunction g()\n return f(1)\nend") == Dict("f(Any)" => [(1, "a method with type parameters")], "g()" => "f(Any)")
         # A type in the arguments, the result, a keyword, a field and an expression.
         for (type, refused) in ("Type{Box}" => "Type{Box}", "Val{:a}" => "Val{:a}", "Union{Nothing,Type}" => "Type", "Vector{Val{:a}}" => "Val{:a}", "Tuple{Int,Type{Box}}" => "Type{Box}", "NTuple{2,Val{1}}" => "Val{1}")
             error = "the type $refused"
@@ -200,41 +198,82 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         for (value, type) in ("Val(:a)" => "Val", "Val{:a}()" => "Val{:a}", "typeof(x) === Val{1}" => "Val{1}", "f(Val(:a))" => "Val")
             @test definition_errors(box * "function f(x)\n return $value\nend") == Dict("f(Any)" => [(2, "the type $type")])
         end
-        # A call does not run another method when a refused one can be the method that Julia selects.
+    end
+
+    @testset "a call with a value of an open type waits for part 3, when a method with type parameters can take it" begin
+        wait_for(method, type) = [(2, "the selection of $method for a value of the type $type$(Compiler.NOT_IN_RUN_YET)")]
+        @test find_check_errors("function f(x::T) where {T}\n return x\nend\nfunction g()\n return f(1)\nend") == Dict()
         methods = "function f(x::Vector{T}) where {T}\n return 1\nend\nfunction f(x)\n return 2\nend\nfunction f(x::Int)\n return 3\nend\n"
-        for (call, blocked) in ("f([1])" => "f(Vector)", "f(x)" => "", "hasmethod(f, Tuple{Bool})" => nothing, "hasmethod(f, Tuple{typeof(x)})" => "", "f(1)" => nothing,
-                                "invoke(f, Tuple{Bool}, true)" => nothing, "invoke(f, Tuple{typeof(x)}, x)" => "", "invoke(f, Tuple{Any}, x)" => nothing)
-            selection = [(2, "the selection of f(Vector) for a value of the type Any$(Compiler.NOT_IN_RUN_YET)")]
-            blocked == "" && (blocked = selection)
-            @test definition_errors(methods * "function g(x)\n return $call\nend") == Dict("f(Vector)" => [(1, "a method with type parameters")], (blocked === nothing ? () : ("g(Any)" => blocked,))...)
+        for (call, waits) in ("f([1])" => false, "f(x)" => true, "hasmethod(f, Tuple{Bool})" => false, "hasmethod(f, Tuple{typeof(x)})" => true, "f(1)" => false,
+                              "invoke(f, Tuple{Bool}, true)" => false, "invoke(f, Tuple{typeof(x)}, x)" => true, "invoke(f, Tuple{Any}, x)" => false)
+            @test find_check_errors(methods * "function g(x)\n return $call\nend") == (waits ? Dict("g(Any)" => wait_for("f(Vector)", "Any")) : Dict())
         end
         # The slot has a limit before the use of its number, and the name of the limit can have one letter.
         for name in ("T", "Item"), (type, value) in ("A" => "x", "Vector{A}" => "$name[]")
-            errors = definition_errors("abstract type $name end\nfunction f(x::A, y::$type) where {A<:$name}\n return 1\nend\nfunction g(x::$name)\n return f(x, $value)\nend")
-            slot = "f(#1<:$name, $(replace(type, "A" => "#1")))"
-            @test errors == Dict(slot => [(1, "a method with type parameters")], "g($name)" => slot)
+            errors = find_check_errors("abstract type $name end\nfunction f(x::A, y::$type) where {A<:$name}\n return 1\nend\nfunction g(x::$name)\n return f(x, $value)\nend")
+            @test errors == Dict("g($name)" => wait_for("f(#1<:$name, $(replace(type, "A" => "#1")))", name))
         end
-        # Only a method with a keyword takes a call with keywords, so a refused method without one does not block the call.
-        for (keyword, is_blocked) in ("; k = 1" => true, "" => false), call in ("f(true; k = 2)", "f(x; k = 2)")
-            errors = definition_errors("function f(x::Vector{T}$keyword) where {T}\n return 1\nend\nfunction f(x; k = 1)\n return k\nend\nfunction g(x)\n return $call\nend")
-            @test errors["f(Vector)"] == [(1, "a method with type parameters")] && haskey(errors, "g(Any)") == (is_blocked && call != "f(true; k = 2)")
+        # Only a method with a keyword takes a call with keywords.
+        for (keyword, waits) in ("; k = 1" => true, "" => false), call in ("f(true; k = 2)", "f(x; k = 2)")
+            errors = find_check_errors("function f(x::Vector{T}$keyword) where {T}\n return 1\nend\nfunction f(x; k = 1)\n return k\nend\nfunction g(x)\n return $call\nend")
+            @test errors == (waits && call == "f(x; k = 2)" ? Dict("g(Any)" => wait_for("f(Vector)", "Any")) : Dict())
         end
-        # The same for a method of a function of the language. A call with only types of the language never runs it.
-        methods = box * "function Base.length(x::T) where {T<:Box}\n return 1\nend\nfunction Base.:(==)(x::Box, y::Vector{T}) where {T}\n return true\nend\n"
-        for (call, slot) in ("length(b)" => "length(Box)", "b == [1]" => "==(Box, Vector)", "b != [1]" => "==(Box, Vector)", "length([1])" => "", "[1] == [2]" => "")
-            errors = definition_errors(methods * "function g(b::Box)\n return $call\nend")
-            @test errors["length(Box)"] == errors["==(Box, Vector)"] == [(1, "a method with type parameters")] && get(errors, "g(Box)", "") == slot
+        # The slots that the compiler makes for default values and for keywords, a closure, and a method of a function of the language.
+        errors = find_check_errors("function f(x::T, y::T = x; z::T) where {T}\n return 1\nend\nfunction g()\n return f(1; z = 2)\nend\nfunction h()\n return (x -> f(x; z = 1))(1)\nend")
+        @test errors == Dict("h()" => wait_for("f(#1)", "Any"), "Closure {1, h()}(Any)" => "h()")
+    end
+
+    @testset "a method with type parameters has a check of its own" begin
+        definitions = """
+            abstract type Item end
+            struct Label <: Item size::Int end
+            struct Box{T} value::T end
+            mutable struct Slot{T} value::T end
+            struct Bag{T<:Item} value::T end
+            function find_first(items::Vector{T}) where {T} return items[1] end
+            function hold(box::Box{T}) where {T} return box end
+            """
+        own_errors(text) = [message for (_, message) in get(find_check_errors(definitions * text), "f($(match(r"\((.*?)[:;)]", text).match == "()" ? "" : match(r"^function f\(\w+::(\w+)", text)[1] |> name -> name == "T" ? "Any" : name))", [])]
+        # An error that no type of `T` takes away.
+        for (text, message) in (
+                "function f(box::Box{T}) where {T} return box.size end" => "Box{T} has no field size",
+                "function f(box::Box{T}) where {T} return size end" => "there is no variable or constant size",
+                "function f(box::Box{T}) where {T} return missing_function(box.value) end" => "there is no function or struct missing_function",
+                "function f(box::Box{T}) where {T} return hold(box, box) end" => "there is no hold(Box{T}, Box{T}); hold exists as hold(Box)",
+                "function f(box::Box{T}) where {T} return hold(box.value, 1) end" => "there is no hold(T, Int); hold exists as hold(Box)",
+                "function f(box::Box{T}) where {T} return find_first(box) end" => "there is no find_first(Box{T}); find_first exists as find_first(Vector)",
+                "function f(box::Box{T}) where {T} box.value = 3; return box end" => "Box{T} is no `mutable struct`, so its fields can not change",
+                "function f(box::Box{T}) where {T} if box isa Box{Int} return box.value + \"a\" end; return 2 end" => "`+` needs two numbers of one type, it gets Int and String",
+                "function f(item::T) where {T} return Box{T}(item, item) end" => "Box{T} has 1 fields, it gets 2 values",
+                "function f(item::T) where {T} return Box{T}(item).size end" => "Box{T} has no field size",
+                "function f(items::Vector{T}) where {T} add = item -> begin return items.size end; return add(1) end" => "Vector{T} has no field size",
+                "function f(item::T; size::Int = 3) where {T} return size.x end" => "Int has no field x",
+                "function f(box::Box{T}) where {T} count = 0; count = \"a\"; return count end" => "count is Int, the value gives String")
+            @test own_errors(text) == [message]
         end
-        # A closure in a refused method has no error of its own, and a closure that calls a refused method blocks the method around it.
-        @test definition_errors("function f(x::T) where {T}\n g = (y::T) -> y + z\n return g(x)\nend") == Dict("f(Any)" => [(1, "a method with type parameters")])
-        @test definition_errors("function f(x::T) where {T}\n return x\nend\nfunction g()\n h = x -> f(x)\n return h(1)\nend")["g()"] == "f(Any)"
-        # The slots that the compiler makes for default values and for keywords have the method as their obstacle too.
-        for (signature, slot, call) in ("f(x::T, y::T = x; z::T) where {T}" => "f(#1, #1)" => "f(1; z = 2)", "f(x::Int; z::T = 1) where {T}" => "f(Int)" => "f(1; z = 2)", "f(x::Int; z::T = 1) where {T}" => "f(Int)" => "f(1)") .|> ((signature, rest),) -> (signature, rest...)
-            errors = definition_errors("function $signature\n return 1\nend\nfunction g()\n return $call\nend")
-            @test errors[slot] == [(1, "a method with type parameters")] && all(==(slot), [errors[other] for other in keys(errors) if other != slot]) && haskey(errors, "g()")
+        # A type of `T` can make each of these right, so the exact code of a call says it.
+        for text in ("function f(slot::Slot{T}) where {T} slot.value = 3; return slot end",
+                     "function f(items::Vector{T}) where {T} best = 0; for item in items best = item end; return best + 1 end",
+                     "function f(items::Vector{T}) where {T} best = nothing; for item in items best = item end; if best === nothing return 0 end; return best.size end",
+                     "function f(item::T) where {T} if T === Int return 1 end; return \"another\" end",
+                     "function f(items::Vector{T}) where {T} add = item -> items[1]; return add(1) + 1 end",
+                     "function f(item::T)::T where {T} return 3 end",
+                     "function f(item::T) where {T} return Bag{T}(item) end",
+                     "function f(box::Box{T}) where {T} return hasmethod(hold, Tuple{T}) end")
+            @test own_errors(text) == []
         end
-        @test definition_errors("function f(x::Int, y::Int; z = 2)\n return 1\nend\nfunction f(x::T, y::T) where {T}\n return 1\nend\nfunction g()\n return f(1, 2; z = 3)\nend") == Dict("f(#1, #1)" => [(1, "a method with type parameters")])
-        @test definition_errors("function f(x::Int; z::T = 1) where {T}\n return 1\nend\nfunction g()\n return f(1; q = 2)\nend")["g()"] == [(2, "f(Int) has no keyword q")]
+        for text in ("function f(item::Int; size::T = 1) where {T} return 1 end", "function f(item::Int; size::T) where {T} return T[] end")
+            @test own_errors(text) == ["the value of a keyword gives T no type in the language yet, so name T in the type of an argument before the `;`"]
+        end
+        # The limit of `T` says more, and a call can leave `T` without a type.
+        limited(text, slot) = get(find_check_errors(definitions * text), slot, [])
+        @test limited("function f(item::T) where {T<:Item} return item::Int end", "f(Item)") == [(1, "item gives T, which is never a Int")]
+        @test limited("function f(item::T) where {T<:Item} return item::Label end", "f(Item)") == []
+        lost = [(1, "a call can leave T without a type, and this place uses it")]
+        @test limited("function f(item::Union{Nothing,T}) where {T} return T[] end", "f(Any)") == lost
+        @test limited("function f(items::Vector{Union{Nothing,T}}) where {T} return T[] end", "f(Vector{Union{Nothing,#1}})") == lost
+        @test limited("function f(items::Vector{Union{Nothing,Vector{T}}}) where {T} return T[] end", "f(Vector{Union{Nothing,Vector{#1}}})") == []
+        @test limited("function f(item::Union{Nothing,T}) where {T} return item end", "f(Any)") == []
     end
 
     @testset "the errors of a type with type parameters" begin
@@ -676,8 +715,9 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             """
         @test find_check_errors(ending_finally) == Dict()
         @test find_types(make_program(ending_finally)) == Dict("dead_after_finally(Box)" => "nothing")
-        @test find_check_errors(ending * "function g()\n return end_here(Box(1), 1; name = \"b\")\nend") ==
-              Dict("g()" => [(2, "end_here(Box, Int; name::String) gives no value")])
+        # The call of such a method can stand in a value, because the run ends there, as in Julia. The function around it gives no value either.
+        ending_value = make_program(ending * "function g()\n return end_here(Box(1), 1; name = \"b\")\nend\nfunction h()\n return [g(), 1]\nend")
+        @test find_check_errors(ending_value) == Dict() && find_types(ending_value)["g()"] == find_types(ending_value)["h()"] == "nothing"
         # A type without a value decides no test, so the function has the error or the obstacle of the type.
         @test find_check_errors("struct Wrong\n self::Wrong\nend\nfunction f(x::Int)\n x isa Wrong && return 1\n return 0\nend")["f(Int)"] == "Wrong"
     end

@@ -21,7 +21,7 @@ end
 function describe_closure(program::Program, closure::CheckedClosure)
     bytes = UInt8[]
     append_name_field!(bytes, program, closure.slot)
-    append_name_field!(bytes, program, closure.result_type)
+    append_field!(bytes, make_number_text(closure.result_type))
     append_text!(bytes, write_layout(program, closure.layout))
     return make_text(bytes)
 end
@@ -48,6 +48,11 @@ function list_closure_answers(checker::FunctionChecker)
         bytes = UInt8[]
         if closure.type != 0
             append_name_field!(bytes, program, closure.slot)
+            if closure.result_type == NEVER
+                append_field!(bytes, NEVER_RESULT)
+            else
+                append_field!(bytes, "")
+            end
             append_text!(bytes, write_layout(program, closure.layout))
         end
         push!(answers, make_text(bytes))
@@ -141,7 +146,7 @@ function find_closure_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     closure.result_type = inner.result_type
-    if inner.result_type == NAME_NOTHING && node.children[2].kind == NODE_NONE && has_result(node.children[3])
+    if inner.result_type == NAME_NOTHING && node.children[2].kind == NODE_NONE && never_gives_result(checker, node.children[3])
         closure.result_type = NEVER
     end
     closure.is_open = false
