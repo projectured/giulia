@@ -55,8 +55,8 @@ The small run process comes from [compile.sh](../../../runtime/compile.sh), with
 ([decision 99](../../design/architecture-decisions.md#99-an-executable-carries-only-the-code-of-a-run)):
 
 1. It compiles each C file of `runtime/` with `-ffunction-sections -fdata-sections`.
-2. It links the small run process from `ExecutableMain.c` and each other file but `Main.c`, with `-Wl,--gc-sections` and without `-rdynamic`. The linker
-   keeps only the code that `run_executable` reaches: 114,472 bytes on 2026-12-22. The tables of `show` of a `Symbol` in `SymbolText.h` take 26,896
+2. It links the small run process from `ExecutableMain.c` and each other file but `Main.c`, with `-s -Wl,--gc-sections` and without `-rdynamic`. The linker
+   keeps only the code that `run_executable` reaches: 125,208 bytes on 2026-12-23. `-s` leaves out the names of its functions, which took 14,136 bytes and which only a debugger reads. The tables of `show` of a `Symbol` in `SymbolText.h` take 26,896
    bytes of them, and they have no pointers, because each pointer needs 24 more bytes for its correction at the start. The row "the small run process that `giulia` carries" of [run-measures.jl](../../../test/run-measures.jl) has
    the size.
 3. `ExecutableBytes.S` puts these bytes into `giulia` with `.incbin`, between the names `executable_run_process` and `executable_run_process_end`.
@@ -100,6 +100,7 @@ loader, and in a container of Ubuntu 22.04 that has no LLVM and no SQLite. The f
 
 ## Limits of today
 
+- A debugger and `perf` show no names for the functions of the run process in an executable. In `giulia`, they show them.
 - `strip` removes the program from an executable, because the program lies behind the end of the file that the linker wrote.
 - An executable needs the GNU C library 2.34 or newer and its loader. It does not start on a system with musl, such as Alpine.
 - The start function takes `Vector{String}` or nothing. It reads no input and no file by itself: the program does that through C functions.
