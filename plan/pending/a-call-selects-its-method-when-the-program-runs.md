@@ -2554,6 +2554,9 @@ What the language has for open values then does the work: a field by its name, a
     with open elements. `[value]` needs a type that the run makes, so it follows step 3.3.
   - *A text and a `print` with an open value* come with the own `show` methods of the branch `own-show` ([the language gets the values of Julia](the-language-gets-the-values-of-julia.md)): there, `"$value"` with an open
     `value` selects the method of `show` in the run. *Rejected:* a kind of a part here that takes the text by the type of the value. It would be a second way to the same text, and it would not find an own `show`.
+  - *What the merge with `own-show` must do,* from its session on 2026-12-24 (`1121c18a`, not on `main`): a text of an open value calls `language %text(Any)`, and `print`, `show` and `showerror` call their selections
+    for `(IO, Any)`. Code that can end a run with a value calls `add_ended_slot!(writer, type)`, and `find_ended_slot` must give `ended Any` for a value of a type parameter. A value in a general code has an open type,
+    which `is_open_type` accepts, so a test must show this and no new rule is expected. The branch that merges second also does `find_run_code(program, method)`, and `record_slot_name` for a type above `SLOT_LIMIT`.
   - *`for` over an open array* reads each element with the index operation of the run process. The loop keeps its blocks of passes, and it reads the length before each pass, as a loop over an exact array does.
 - [ ] **Step 3.5: the other ways to a method:** a closure in such a method, keywords, default values, a method of a type in braces, the call of a struct value, a function as a value, `invoke` and `hasmethod`.
 - [ ] **Step 3.6: the ends.** A call that selects in the run takes the exact code when the test reaches this code by its text. The random comparisons run each program with exact codes and with only general codes, and the
