@@ -254,7 +254,7 @@ _Noreturn static RARE void throw_missing_method(char **table, int64_t operation,
 // Whether the type `type` is below an abstract type.
 static RARE bool is_below(char **table, int64_t type, int64_t supertype) {
     mark_type(table, type);
-    return is_accepted(table, type, &supertype, 1);
+    return is_accepted(table, type, &supertype, 1, NULL);
 }
 
 // Whether a value is a struct below an abstract type of the language.
@@ -653,7 +653,7 @@ static RARE bool converts_value(char **table, int64_t needed, const JuliaPart *p
         int64_t above = place->kind == VALUE_OPEN ? needed : 0;
         const int64_t numbers[] = {types[TYPE_INT], types[TYPE_UINT64], types[TYPE_FLOAT64], types[TYPE_CHAR]};
         for (int index = 0; index < 4; index++) {
-            if (above && is_accepted(table, numbers[index], &above, 1)) return true;
+            if (above && is_accepted(table, numbers[index], &above, 1, NULL)) return true;
         }
         return is_struct_kind(place->kind) && (is_below(table, needed, types[TYPE_NUMBER]) || is_below(table, needed, types[TYPE_ABSTRACT_CHAR]));
     }

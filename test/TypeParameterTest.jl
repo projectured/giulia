@@ -8,6 +8,10 @@ using Random: Xoshiro
     @test compare_random_types(Xoshiro(1), 4000) == []
 end
 
+@testset "the test of the run process for a type that leaves a type parameter open" begin
+    @test compare_random_tests(Xoshiro(1), 60, 60) == []
+end
+
 # ----------------------------------------------------------------------------------------------------------------------------------- the values
 
 const VALUE_PROGRAM = TEXT_FUNCTIONS * TYPE_DEFINITIONS * """

@@ -357,7 +357,8 @@ static const char *get_exception_name(int64_t kind) {
 static void mark_type(char **table, int64_t type) { *((char *)table - type) = 1; }
 
 _Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t second);
-static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int64_t count);
+typedef struct TypeReads TypeReads;
+static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int64_t count, TypeReads *reads);
 
 // Takes away the records of the calls that an exception leaves and that declare which exceptions can leave them. The run ends at the first one whose
 // declaration does not name the type of the exception. `exception` is the value of a `throw`, or NULL for the exception of a fault.
@@ -371,7 +372,7 @@ static void leave_throws(char **table, int64_t kind, const char *exception) {
         if (exception) {
             int64_t type = *(const int32_t *)(exception - HEADER_SIZE);
             mark_type(table, type);
-            if (is_accepted(table, type, declaration->types, declaration->count)) continue;
+            if (is_accepted(table, type, declaration->types, declaration->count, NULL)) continue;
             name = name_type(table, type);
         }
         end_run(table, FAULT_DECLARES, declaration->slot + FACT_THROWS_NOTHING * CONDITION_PLACE_UNIT, (int64_t)name);
@@ -1674,7 +1675,9 @@ static const int64_t CHECKS_WITHOUT_STOP = (int64_t)1 << 62;
 // A call with values of open types asks `select_method` for the entry of the method that wins for the types of these values, and `hasmethod`
 // asks `has_method`. A row of the table holds the block of `methods` of the call, the descriptions of the types, and the slot of the entry, or 0 when no
 // method fits: `has_method` then gives false, and a call ends the run. The block of `compiler/SelectionCode.gl` names the methods that can fit, and
-// the description of a type its supertypes. Two programs with another block or with another supertype of a type have other rows, so a traced run, a program
+// the description of a type its supertypes. A comparison of the types in braces reads other descriptions too, as that of `Label` for the question whether
+// a `Vector{Label}` is a `Vector{<:Item}`. So the row has the number and the description of each type that the selection read, and it counts only while these types
+// have these descriptions. Two programs with another block or with another supertype of a type have other rows, so a traced run, a program
 // after an edit and an instance after an update never use a row of another program. The table lies outside the region, so a search does not see it. A
 // copy of the process of the tests starts with the table of this process, which ran no function.
 
@@ -1686,7 +1689,14 @@ typedef struct {
     const int64_t *methods;             // NULL for an empty row
     int64_t entry;                      // the slot of the entry, or 0 when no method fits; for the use of a field what `find_field_entry` gives
     int64_t key_place, count;           // the key of the row beside `methods`, in `selection_keys`
+    int64_t read_count;                 // the types that the selection read, after the key: the type number and the address of the description of each one
 } Selection;
+
+// The types whose descriptions a comparison reads, each one with the address of its description.
+struct TypeReads {
+    int64_t count, room, *items;
+};
+static TypeReads selection_reads;       // of the selection that the process makes now
 
 static Selection *selections;
 static int64_t selection_room;          // a power of 2
@@ -1726,13 +1736,28 @@ static bool has_same_key(const Selection *row, const int64_t *key) {
     return true;
 }
 
-static Selection *find_selection_row(const int64_t *methods, const int64_t *key, int64_t count) {
+// Whether each type that the selection of a row read has the same description now.
+static bool has_same_reads(char **table, const Selection *row) {
+    const int64_t *read = selection_keys + row->key_place + row->count;
+    for (int64_t index = 0; index < row->read_count; index++)
+        if ((int64_t)table[read[2 * index]] != read[2 * index + 1]) return false;
+    return true;
+}
+
+// The row of a call, or the empty row at its place.
+static Selection *find_selection_row(char **table, const int64_t *methods, const int64_t *key, int64_t count) {
     uint64_t index = hash_selection(methods, key, count) & (selection_room - 1);
     while (selections[index].methods) {
         Selection *row = &selections[index];
-        if (row->methods == methods && row->count == count && has_same_key(row, key)) return row;
+        if (row->methods == methods && row->count == count && has_same_key(row, key) && has_same_reads(table, row)) return row;
         index = (index + 1) & (selection_room - 1);
     }
+    return &selections[index];
+}
+
+static Selection *find_empty_row(const int64_t *methods, const int64_t *key, int64_t count) {
+    uint64_t index = hash_selection(methods, key, count) & (selection_room - 1);
+    while (selections[index].methods) index = (index + 1) & (selection_room - 1);
     return &selections[index];
 }
 
@@ -1744,42 +1769,62 @@ static void grow_selections(void) {
     memset(selections, 0, selection_room * sizeof *selections);
     for (int64_t index = 0; index < old_room; index++) {
         if (!old[index].methods) continue;
-        *find_selection_row(old[index].methods, selection_keys + old[index].key_place, old[index].count) = old[index];
+        *find_empty_row(old[index].methods, selection_keys + old[index].key_place, old[index].count) = old[index];
     }
     free(old);
 }
 
-// Whether a type in braces fits the type at the same place of another type. As in Julia, `Box{Int}` is not below `Box{Any}`, and it is below `Box{<:Any}`.
-static bool fits_part(char **table, bool is_limit, int64_t type, bool is_other_limit, int64_t other) {
-    return is_other_limit ? is_subtype(table, type, other) : !is_limit && type == other;
+// Marks a type whose description a comparison reads, and puts it into `reads` when this is not NULL.
+static const TypeDescription *read_type(char **table, int64_t type, TypeReads *reads) {
+    mark_type(table, type);
+    if (reads) {
+        bool is_known = false;
+        for (int64_t index = 0; index < reads->count; index++) is_known |= reads->items[2 * index] == type;
+        if (!is_known) {
+            if (reads->count == reads->room) {
+                reads->room = 2 * reads->room + 8;
+                reads->items = reallocate(reads->items, 2 * reads->room * sizeof *reads->items);
+            }
+            reads->items[2 * reads->count] = type;
+            reads->items[2 * reads->count++ + 1] = (int64_t)table[type];
+        }
+    }
+    return (const TypeDescription *)table[type];
 }
 
-static bool fits_braces(char **table, const BracesPart *braces, const BracesPart *other) {
+static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *reads);
+
+// Whether a type in braces fits the type at the same place of another type. As in Julia, `Box{Int}` is not below `Box{Any}`, and it is below `Box{<:Any}`.
+static bool fits_part(char **table, bool is_limit, int64_t type, bool is_other_limit, int64_t other, TypeReads *reads) {
+    return is_other_limit ? is_type_below(table, type, other, reads) : !is_limit && type == other;
+}
+
+static bool fits_braces(char **table, const BracesPart *braces, const BracesPart *other, TypeReads *reads) {
     for (int64_t index = 0; index < other->count; index++) {
-        if (!fits_part(table, braces->parts[index].is_limit, braces->parts[index].type, other->parts[index].is_limit, other->parts[index].type)) return false;
+        if (!fits_part(table, braces->parts[index].is_limit, braces->parts[index].type, other->parts[index].is_limit, other->parts[index].type, reads)) return false;
     }
     return true;
 }
 
 // Whether each value of the type `type` is also a value of the type `other`, as `is_subtype` of `compiler/Subtype.gl` says. Each type in braces has a
-// description, so the types can be unions and types that leave a part open. A test that reads a description takes note of it.
-static bool is_subtype(char **table, int64_t type, int64_t other) {
+// description, so the types can be unions and types that leave a part open.
+static bool is_type_below(char **table, int64_t type, int64_t other, TypeReads *reads) {
     if (type == other) return true;
     check_stack();
-    mark_type(table, type);
-    mark_type(table, other);
-    const TypeDescription *description = (const TypeDescription *)table[type], *other_description = (const TypeDescription *)table[other];
-    const int64_t *above = description->places + description->place_count, *other_above = other_description->places + other_description->place_count;
+    const TypeDescription *other_description = read_type(table, other, reads);
+    const int64_t *other_above = other_description->places + other_description->place_count;
     if (other_description->kind == DESCRIPTION_UNION && other_above[1] == 0) return true;
+    const TypeDescription *description = read_type(table, type, reads);
+    const int64_t *above = description->places + description->place_count;
     if (description->kind == DESCRIPTION_UNION) {
         // The list of a union has its members, and that of `Any` a 0.
         for (int64_t index = 1; index <= above[0]; index++)
-            if (above[index] == 0 || !is_subtype(table, above[index], other)) return false;
+            if (above[index] == 0 || !is_type_below(table, above[index], other, reads)) return false;
         return true;
     }
     if (other_description->kind == DESCRIPTION_UNION) {
         for (int64_t index = 1; index <= other_above[0]; index++)
-            if (is_subtype(table, type, other_above[index])) return true;
+            if (is_type_below(table, type, other_above[index], reads)) return true;
         return false;
     }
     for (int64_t index = 1; index <= above[0]; index++)
@@ -1788,27 +1833,36 @@ static bool is_subtype(char **table, int64_t type, int64_t other) {
     if (part->kind == VALUE_TUPLE && other_part->kind == VALUE_TUPLE) {
         if (part->count != other_part->count) return false;
         for (int64_t index = 0; index < part->count; index++)
-            if (!is_subtype(table, part->fields[2 * index + 1], other_part->fields[2 * index + 1])) return false;
+            if (!is_type_below(table, part->fields[2 * index + 1], other_part->fields[2 * index + 1], reads)) return false;
         return true;
     }
     const BracesPart *other_braces = find_braces_part(other_description);
     if (!other_braces) return false;
     if (description->kind == DESCRIPTION_ARRAY)
-        return other_braces->family == 0 && fits_part(table, false, part->count, other_braces->parts[0].is_limit, other_braces->parts[0].type);
+        return other_braces->family == 0 && fits_part(table, false, part->count, other_braces->parts[0].is_limit, other_braces->parts[0].type, reads);
     const BracesPart *braces = find_braces_part(description);
-    if (braces && braces->family == other_braces->family) return fits_braces(table, braces, other_braces);
+    if (braces && braces->family == other_braces->family) return fits_braces(table, braces, other_braces, reads);
     for (int64_t index = 1; index <= above[0]; index++) {
         // The name alone, such as `AbstractBox`, stands behind the type with its braces.
-        mark_type(table, above[index]);
-        braces = find_braces_part((const TypeDescription *)table[above[index]]);
-        if (braces && braces->family == other_braces->family) return fits_braces(table, braces, other_braces);
+        braces = find_braces_part(read_type(table, above[index], reads));
+        if (braces && braces->family == other_braces->family) return fits_braces(table, braces, other_braces, reads);
     }
+    return false;
+}
+
+static bool is_subtype(char **table, int64_t type, int64_t other) { return is_type_below(table, type, other, NULL); }
+
+// Whether a type leaves a part in its braces open. Only then can a type be below it that does not have it in the list of its supertypes.
+static bool has_open_part(const TypeDescription *description) {
+    const BracesPart *braces = find_braces_part(description);
+    for (int64_t index = 0; braces && index < braces->count; index++)
+        if (braces->parts[index].is_limit) return true;
     return false;
 }
 
 // Whether a value of the type `type` is of a type that a method accepts: the type itself or one above it. The supertypes follow the places
 // in the description of the type.
-static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int64_t count) {
+static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int64_t count, TypeReads *reads) {
     const TypeDescription *description = (const TypeDescription *)table[type];
     const int64_t *supertypes = description->places + description->place_count;
     for (int64_t index = 0; index < count; index++) {
@@ -1816,7 +1870,7 @@ static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int
         for (int64_t place = 1; place <= supertypes[0]; place++) {
             if (supertypes[place] == accepted[index]) return true;
         }
-        if (find_braces_part((const TypeDescription *)table[accepted[index]]) && is_subtype(table, type, accepted[index])) return true;
+        if (has_open_part((const TypeDescription *)table[accepted[index]]) && is_type_below(table, type, accepted[index], reads)) return true;
     }
     return false;
 }
@@ -1881,7 +1935,7 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
         fits[method] = true;
         for (int64_t place = 0; place < count; place++) {
             int64_t accepted_count = *word++;
-            if (accepted_count > 0 && !is_accepted(table, types[place], word, accepted_count)) fits[method] = false;
+            if (accepted_count > 0 && !is_accepted(table, types[place], word, accepted_count, &selection_reads)) fits[method] = false;
             word += accepted_count;
         }
     }
@@ -2060,11 +2114,15 @@ void clear_selections(void) {
     selection_room = selection_count = selection_keys_count = selection_keys_room = 0;
 }
 
-// Puts a new row into the table. Its key lies at the place that `make_key_room` gave.
-static void add_selection_row(const int64_t *methods, const int64_t *key, int64_t count, int64_t entry) {
+// Puts a new row into the table, with the types that its selection read. Its key lies at the place that `make_key_room` gave.
+static void add_selection_row(const int64_t *methods, int64_t count, int64_t entry, const TypeReads *reads) {
+    int64_t read_count = reads ? reads->count : 0;
+    const int64_t *key = make_key_room(count + 2 * read_count);
+    if (read_count) memcpy(selection_keys + selection_keys_count + count, reads->items, 2 * read_count * sizeof *reads->items);
     if (2 * (selection_count + 1) > selection_room) grow_selections();
-    *find_selection_row(methods, key, count) = (Selection){.methods = methods, .entry = entry, .key_place = selection_keys_count, .count = count};
-    selection_keys_count += count;
+    *find_empty_row(methods, key, count) =
+        (Selection){.methods = methods, .entry = entry, .key_place = selection_keys_count, .count = count, .read_count = read_count};
+    selection_keys_count += count + 2 * read_count;
     selection_count++;
 }
 
@@ -2076,13 +2134,14 @@ static int64_t find_entry(char **table, int64_t select_slot, int64_t methods_slo
     int64_t *key = make_key_room(count);
     for (int64_t index = 0; index < count; index++) key[index] = (int64_t)table[types[index]];
     if (selection_room) {
-        Selection *row = find_selection_row(methods, key, count);
+        Selection *row = find_selection_row(table, methods, key, count);
         if (row->methods) return row->entry;
     }
     int64_t entry = 0;
+    selection_reads.count = 0;
     find_winner(table, methods_slot, types, count, &entry);
     if (selection_record) add_to_record(table, select_slot, types, count);
-    add_selection_row(methods, key, count, entry);
+    add_selection_row(methods, count, entry, &selection_reads);
     return entry;
 }
 
@@ -2148,13 +2207,13 @@ static const int64_t *find_field_part(char **table, int64_t slot, const char *va
     key[0] = slot;
     key[1] = (int64_t)table[type];
     int64_t entry;
-    Selection *row = selection_room ? find_selection_row((const int64_t *)fields, key, 2) : NULL;
+    Selection *row = selection_room ? find_selection_row(table, (const int64_t *)fields, key, 2) : NULL;
     if (row && row->methods) {
         entry = row->entry;
     } else {
         entry = find_field_entry((const TypeDescription *)table[type], fields, name);
         if (selection_record) add_to_record(table, slot, &type, 1);
-        add_selection_row((const int64_t *)fields, key, 2, entry);
+        add_selection_row((const int64_t *)fields, 2, entry, NULL);
     }
     // The code of a use has the type of the fields of the structs, and a part of a tuple with names can have each type.
     if (entry == NO_FIELD && is_named_tuple(table, value))
@@ -2241,7 +2300,7 @@ static bool can_hold_type(char **table, int64_t field_type, int64_t type) {
         if (accepted[index] == 0 || accepted[index] == type) return true;
     }
     mark_type(table, type);
-    return is_accepted(table, type, accepted, count);
+    return is_accepted(table, type, accepted, count, NULL);
 }
 
 static bool can_hold_value(char **table, int64_t place_type, const char *value);

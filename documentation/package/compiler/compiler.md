@@ -94,7 +94,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [ScopedValue.gl](../../../compiler/ScopedValue.gl) | the scoped values: the errors of a definition, the method that gives the first value, and the check and the code of a read and of a `with` |
 | [Task.gl](../../../compiler/Task.gl) | the tasks: the forms of `Task`, `schedule`, `wait`, `fetch` and `notify`, and the check, the facts and the code of each one |
 | [Random.gl](../../../compiler/Random.gl) | the random numbers: the forms of `rand` and `Random.seed!`, and the check, the facts and the code of each one |
-| [Description.gl](../../../compiler/Description.gl) | the description of a type: its kind, its size, the place of each pointer in it, the abstract types above it, how `===` compares two of its values, and the kind, the name and the fields that the print and `objectid` read |
+| [Description.gl](../../../compiler/Description.gl) | the description of a type: its kind, its size, the place of each pointer in it, the abstract types above it, the types in its braces, how `===` compares two of its values, and the kind, the name and the fields that the print and `objectid` read |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function, with its copies |
 | [Request.gl](../../../compiler/Request.gl) | a request of an instance as a function: its reader, its check, its blocks in memory, and the slot of the type of its value |
 | [Place.gl](../../../compiler/Place.gl), [Use.gl](../../../compiler/Use.gl), [Thing.gl](../../../compiler/Thing.gl) | the keys of the places; the uses in a tree; the things of a program with their parts, and which thing uses which other one |

@@ -597,12 +597,99 @@ const CONSTRUCTOR_FORMS = """
 const CONSTRUCTOR_CALLS = ["use_int(3)", "use_int(3.0)", "use_int(3.5)", "use_int(\"x\")", "use_float(3, 2)", "use_float(2.5, UInt8(7))", "use_float(\"x\", 2)", "use_method(3)",
                            "use_method(\"x\")"]
 
+# The run process compares the types in the braces of a value with a type that leaves one open: in a test, in a change of a value, in a new value for a field and in
+# the selection of a method.
+const LIMIT_FORMS = """
+    abstract type Holder{T} end
+    struct Pair{T,S<:Vector{T}} <: Holder{S}
+        first::T
+        second::S
+    end
+    function make_value(number::Int)::Any
+        if number == 1
+            return [1, 2]
+        elseif number == 2
+            return [Label(1)]
+        elseif number == 3
+            return Box{Any}(Label(1))
+        elseif number == 4
+            return Box{Label}(Label(1))
+        elseif number == 5
+            return Pair{Int,Vector{Int}}(1, [2])
+        elseif number == 6
+            return (Box(1), [Label(1)])
+        elseif number == 7
+            return (a = Box(1), b = 2)
+        end
+        return Box{Vector{<:Item}}([Label(1)])
+    end
+    function test_value(number)::String
+        value = make_value(number)
+        if value isa Vector{<:Item}
+            return "Vector{<:Item}"
+        elseif value isa Vector
+            return "Vector"
+        elseif value isa Box{<:Item}
+            return "Box{<:Item}"
+        elseif value isa Holder{<:Vector{<:Integer}}
+            return "Holder{<:Vector{<:Integer}}"
+        elseif value isa Tuple{Box,Vector{<:Item}}
+            return "Tuple{Box,Vector{<:Item}}"
+        elseif value isa @NamedTuple{a::Box{<:Integer}, b::Int}
+            return "names"
+        elseif value isa Union{Nothing,Box{<:Vector}}
+            return "Union{Nothing,Box{<:Vector}}"
+        end
+        return "Box"
+    end
+    function select_value(value::Vector{<:Item})
+        return "Vector{<:Item}"
+    end
+    function select_value(value::Vector)
+        return "Vector"
+    end
+    function select_value(value::Box{<:Vector})
+        return "Box{<:Vector}"
+    end
+    function select_value(value::Union{Box,Holder})
+        return "Union{Box,Holder}"
+    end
+    function select_value(value)
+        return "other"
+    end
+    function return_value(value)::Vector{<:Item}
+        return value
+    end
+    function push_value(value)::String
+        items = Vector{<:Item}[]
+        push!(items, value)
+        return select_value(items[1])
+    end
+    function set_value(slot::Slot, value)::String
+        slot.items = value
+        return select_value(slot.items)
+    end
+    function set_open_value(slot, value)::String
+        slot.items = value
+        return set_value(slot, slot.items)
+    end
+    function make_slot(value)::String
+        slot = Slot{Int}(1, value)
+        return select_value(slot.items)
+    end
+    """
+const LIMIT_CALLS = [["test_value($number)" for number in 1:8]; ["select_value(make_value($number))" for number in 1:8];
+                     ["$name(make_value($number))" for number in (1, 2, 4) for name in ("push_value", "make_slot")];
+                     ["select_value(return_value(make_value($number)))" for number in (1, 2, 4)];
+                     ["$name(Slot{$type}(1, [2]), make_value($number))" for number in (1, 2, 4) for name in ("set_value", "set_open_value") for type in ("Int", "Any")]]
+
 @testset "$name" for (name, definitions, calls) in (("type parameters in the types of tuples with names", NAMED_FORMS, NAMED_CALLS),
                                                     ("the call of a value and the read of a field in an exact code", VALUE_FORMS, VALUE_CALLS),
                                                     ("operations with values of open types in an exact code", OPERATION_FORMS, OPERATION_CALLS),
                                                     ("the comparison with one value, the opposite of a function and the parts of a text in an exact code", TEST_FORMS, TEST_CALLS),
                                                     ("structs whose type parameter is the type of a closure", CLOSURE_FORMS, CLOSURE_CALLS),
-                                                    ("the default constructor of a type in braces with a value of an open type", CONSTRUCTOR_FORMS, CONSTRUCTOR_CALLS))
+                                                    ("the default constructor of a type in braces with a value of an open type", CONSTRUCTOR_FORMS, CONSTRUCTOR_CALLS),
+                                                    ("values of open types and a type with a limit in its braces", LIMIT_FORMS, LIMIT_CALLS))
     text, runs = make_form_program(definitions, calls)
     @test find_errors(ask_about(text)) == []
     @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
@@ -622,11 +709,6 @@ end
             select_part * "function use(value)\n return use_part((a = value,))\nend" =>
                 "the selection of use_part(NamedTuple{:a,Tuple{#1}}) for a value of the type NamedTuple{:a,<:Tuple{Any}}$NOT_IN_RUN",
             "function use(shape::Shape, value)\n return shape(value, value)\nend" => "the selection of ::(Shape{#1}, #1, #1) for a value of the type Shape$NOT_IN_RUN",
-            "function use(slot::Slot, value)\n slot.items = value\n return 1\nend" => "a new value for the field items of a value of the type Slot$NOT_IN_RUN",
-            "function use(slot, value)\n slot.items = value\n return 1\nend" => "a new value for the field items of a value of the type Any$NOT_IN_RUN",
-            "function use(value)::Vector\n return value\nend" => "the change of a value of the type Any into the type Vector$NOT_IN_RUN",
-            "function use(items::Vector{Vector{<:Item}}, value)\n push!(items, value)\n return 1\nend" =>
-                "the change of a value of the type Any into the type Vector{<:Item}$NOT_IN_RUN",
             "function Base.:(+)(box::Box{T}, other::T) where {T}\n return 1\nend\nfunction use(value)\n return value + 1\nend" =>
                 "the selection of +(Box{#1}, #1) for a value of the type Any$NOT_IN_RUN",
             "function Base.:(==)(box::Box{T}, other::Box{T}) where {T}\n return true\nend\nfunction use(value, other)\n return value == other\nend" =>

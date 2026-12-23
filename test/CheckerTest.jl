@@ -501,8 +501,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
               Dict("f(Row{Int})" => [(4 - 3, "Row{Int} has no value: T of Bag takes only a type below Item, and not Int")])
         # The values of a type.
         for (value, message) in ("Box{Int}()" => "Box{Int} has 1 fields, it gets 0 values", "Box{Int}(3).size" => "Box{Int} has no field size",
-                                 "Box{Int}(\"a\")" => "field value needs Int, the value gives String", "Vector" => "the type Vector as a value$(Compiler.NOT_CHECKED_YET)",
-                                 "value isa Vector{<:Item}" => "the test of a value of the type Any for Vector{<:Item}$(Compiler.NOT_IN_RUN_YET)")
+                                 "Box{Int}(\"a\")" => "field value needs Int, the value gives String", "Vector" => "the type Vector as a value$(Compiler.NOT_CHECKED_YET)")
             @test type_errors("function f(value)\n return $value\nend") == Dict("f(Any)" => [(2, message)])
         end
         # A struct of a program can have the name of a type that only the compiler makes, such as that of a closure.

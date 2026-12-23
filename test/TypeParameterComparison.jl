@@ -155,20 +155,15 @@ function compare_random_tests(random, type_count, value_count)
     types = String[]
     while length(types) < type_count
         type = make_random_type(random, 3)
-        is_type(type) && push!(types, type)
+        # The language has no tuple with an open part as a part of a tuple with names yet.
+        is_type(type) && !occursin(r"@NamedTuple.*::(Tuple|@NamedTuple|NamedTuple)", type) && push!(types, type)
     end
     text = string(TYPE_DEFINITIONS, "function make_values()::Vector{Any}\n return Any[", join(values, ",\n  "), "]\nend\n")
     for (index, type) in enumerate(types)
-        text *= """
-            function accepts_$index(value::$type)
-                return "+"
-            end
-            """
-        type == "Any" || (text *= """
-            function accepts_$index(value)
-                return "-"
-            end
-            """)
+        # The language has no selection by the types of the parts of a tuple yet. So the function takes each value for a tuple type.
+        has_other = type != "Any" && !occursin(r"^@?(Named)?Tuple", type)
+        text *= "function accepts_$index(value$(has_other ? "::" * type : ""))\n return \"+\"\nend\n"
+        has_other && (text *= "function accepts_$index(value)\n return \"-\"\nend\n")
         text *= """
             function run_$index(text::String)::String
                 for value in make_values()
@@ -519,9 +514,10 @@ function compare_type_parameters(random, count)
     selection_differences, selections = compare_random_selections(random, 2count)
     equal_differences, equal_count = compare_equal_methods(random, 2count)
     made_differences, made = compare_random_constructors(random, count)
-    differences = unique([type_differences; selection_differences; equal_differences; made_differences])
+    test_differences = compare_random_tests(random, count, count)
+    differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences])
     foreach(println, differences)
-    return (; different = length(differences), types = 10count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
+    return (; different = length(differences), types = 10count, tested = count * count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
             no_winner = selections["a winner only in Julia"] + made["a winner only in Julia"], equal = equal_count, made = made["a method"],
             made_by_default = made["the default constructor"])
 end
