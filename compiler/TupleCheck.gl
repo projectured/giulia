@@ -328,14 +328,19 @@ function selects_by_tuple(program::Program, name::Int)
     return false
 end
 
-# `typeof` of a tuple gives a type that the program names. A tuple with a part of an open type has a type that only the run knows.
+# `typeof` of a tuple gives a type that the program names. A tuple with a part of an open type has a type that only the run knows. In the question of a `hasmethod` and
+# in an `invoke`, `typeof(options)` with `options::NamedTuple` selects as a call with this value does, and gives no type.
 function check_known_type!(checker::FunctionChecker, node::Node, user::String)
     type = find_value_type!(checker, node)
     names = checker.program.names
-    if type != 0 && (type == NAME_NAMED_TUPLE || is_tuple_type(names, type)) && !is_exact_type(checker.program, type)
-        add_check_error!(checker, node, combine_texts([user, " needs a tuple whose parts have exact types, ", describe_value(checker, node), " gives ",
-            get_text(names, type), "; the type of such a tuple is not in the language yet"]))
+    if type != 0 && is_tuple_type(names, type) && !is_exact_type(checker.program, type)
+        add_unknown_type_error!(checker, node, user, type)
         return 0
     end
     return type
+end
+
+function add_unknown_type_error!(checker::FunctionChecker, node::Node, user::String, type::Int)
+    add_check_error!(checker, node, combine_texts([user, " needs a tuple whose parts have exact types, ", describe_value(checker, node), " gives ",
+        get_text(checker.program.names, type), "; the type of such a tuple is not in the language yet"]))
 end

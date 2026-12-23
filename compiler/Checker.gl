@@ -2800,7 +2800,9 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         find_value_type!(checker, first)
         return NAME_UINT64
     elseif node.name == NAME_TYPEOF
-        check_known_type!(checker, first, user)
+        if check_known_type!(checker, first, user) == NAME_NAMED_TUPLE
+            add_unknown_type_error!(checker, first, user, NAME_NAMED_TUPLE)
+        end
         return NAME_DATA_TYPE
     elseif node.name == NAME_REINTERPRET
         return find_reinterpret_type!(checker, node)

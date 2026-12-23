@@ -436,7 +436,13 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
         for value in make_values(text)
             push!(texts, pick(value))
         end
+        push!(texts, select_again(make_note(text)))
+        push!(texts, select_again((;)))
         return join_texts(texts, ", ")
+    end
+    # The type of the value selects, as in a call.
+    function select_again(options::NamedTuple)
+        return join_texts([invoke(pick, Tuple{typeof(options)}, options), show(hasmethod(pick, Tuple{typeof(options)})), show(hasmethod(pick, Tuple{typeof(options), String}))], " ")
     end
     function run_places(text::String)
         holder = Holder((a = 1, b = text), nothing)

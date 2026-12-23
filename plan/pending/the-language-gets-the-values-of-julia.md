@@ -841,7 +841,10 @@ The steps of part 6.3:
   - **A variable of the type `NamedTuple` can hold each struct and each function,** so an update of the instance walks from it as from `Any`.
   - **A request did not find the variable of a short keyword,** as in `draw(text; scale)`, and so not that of `(; scale)`. One line repaired both.
   - **The description of a tuple with names says whether only the run knows the type of a part.** The instance prints a variable from the description of its type, and `(a = item,)` prints without a type in Julia.
-- [ ] The random programs, the documents, the seed and the exact measures.
+- [ ] The random programs, the documents, the seed and the exact measures. The random programs are done on 2026-12-23: 40 % of the programs have types of tuples with names, half of them with a part of an open type, and the
+  type `NamedTuple`. The random numbers for them come from a generator of their own, so each other program of a seed stays the same.
+  - They found one fault: `invoke(f, Tuple{typeof(options)}, options)` with `options::NamedTuple` was refused, although it works with `options::Any`.
+  - The seed of `KeptAnswerTest.jl` no longer reaches each kind of question, and all answers are right. It gets a new seed after the last merge before the land, because each merge changes the programs of a seed.
 
 ### Part 7: the proof of the step
 
