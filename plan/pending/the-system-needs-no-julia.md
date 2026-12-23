@@ -464,6 +464,10 @@ The number of parts is fixed. Each part ends with its tests green, the documents
 7. **Measure 4** for 1,000 random faults in the compiler, with the tests in Julia beside the tests in Giulia. If it holds, the 12 files in Julia go away,
    with each helper that only they use. This large run is a job of the evening or of GitHub, as the order of the sessions says.
 
+**The order changed on 2026-12-23, and the owner agreed.** The measure of part 7 comes before part 6, and after it each Julia test set that has a version in Giulia
+goes away. The reason: each day brought large changes of these Julia files, and each change had to go into the Giulia files too. Part 6 and the rest of part 7
+stay as they are ([section 14](#part-7-first-half-the-measure-and-the-test-sets-that-go)).
+
 ### The other sessions
 
 The files in Giulia are new, and the files in Julia stay until part 7, so the parts 1 to 6 change no file that another branch changes, except
@@ -661,3 +665,38 @@ of the assistant.
   9.5 % of the budget of all test files. One file can use 13 %.
 - **The proof of the tests:** four wrong expected values in the three files of the language, and two in `CodeTextTest.gl`, failed in exactly their tests. `giulia explain` showed the
   wrong case, for example `the argument <4> gives <throws BoundsError>, not <throws DivideError>`.
+
+### Part 7, first half: the measure and the test sets that go
+
+This part ran on 2026-12-23, before part 6. Each choice below is a proposal of the assistant.
+
+- **Two more merges of `main`** brought texts with values, `popfirst!`, the end of an index, the kinds of Julia, and operations with two kinds of numbers. Two Sonnet agents brought the
+  Giulia files up to date. A script looked for each text of the changed Julia lines in the Giulia files, and I read the ones that it did not find. After the
+  merges, `tests` has 561 tests, `language-tests` 211 and `full-stack-tests` 21. No result of Giulia differed from the one of Julia.
+- **A random fault reaches the tests in Giulia as an edit.** `run-faults.jl` takes `TestProgramTest` as a file. A server without the fault holds two branches, the
+  compiler with its tests and the program of the server. An edit of the first one runs the tests that the fault reaches, in 0.6 to 3 s. If they all pass, the fault
+  goes into the second branch, `giulia write-seed` gives a server with the fault, and this server runs `language-tests` and `full-stack-tests`, in 10 to 17 s.
+- **What was tried and is not there:** the program `tests` in the server with the fault. It needed 32 to 40 s for a fault, and it found none of 7 faults that the two other
+  ways missed.
+- **The measure has two halves.** First, the tests in Giulia get 1,000 random faults. Then the 12 Julia files get the faults that the tests in Giulia missed. So
+  the measure answers one question: which fault does only a Julia file find, and does a test set find it that goes away?
+
+**What stays in the Julia files**, because a program of Giulia can not have it:
+
+| File | What stays |
+|---|---|
+| `ReaderTest.jl` | the print of a `ReadException` |
+| `PrinterTest.jl` | the print of the files of the compiler and of the programs of the language, of each piece at each place, and of random programs, all with the parser of Julia |
+| `NamesTest.jl` | the names that no function can have, and the order of the operators, both from Julia |
+| `RequestTest.jl` | LLVM compiles each request, and the types of each request are those of Julia |
+| `CheckerTest.jl` | the types of eight programs are those of Julia, and a chain of 10,000 calls |
+| `CheckedProgramTest.jl` | random edits, what an edit reaches, and what stops a function that can not run |
+| `QuestionTest.jl` | the table of section 3 of the first plan, the same machine code with each restriction, and the new start of the questions |
+| `BinderTest.jl` | all test sets but the one of the keys, because they edit with `src/Edit.jl` |
+| `LanguageTest.jl` | each comparison with stock Julia, each run that ends, and the settings of the memory |
+| `SelfCompileTest.jl`, `MutationTest.jl`, `CodeTest.jl` | all |
+
+- **A full stack that ends the run:** the Julia test set about a full stack also ran three functions that end their run. A test in Giulia can not see the end of its own process, so this
+  part stays in Julia. It reads its program from `FullStackProgram.gl`, so there is one copy.
+- **The check of the cut:** a script looked for each of the 3,369 texts of the deleted lines in the tests that stay. 74 were not there with the same bytes, and I found each of them
+  in another form, such as a message that a function builds from parts.

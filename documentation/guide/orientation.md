@@ -18,6 +18,9 @@ decision, with the way that was rejected.
 
 ## Find your place
 
+A name with `.gl` is a file of [the tests in Giulia](testing-guide.md#the-tests-in-giulia), and `julia --project test/runtests.jl TestProgramTest` runs all of these files. Each other name is
+a test file in Julia.
+
 | You change | Folder | Document | Tests to start with |
 | --- | --- | --- | --- |
 | what the language accepts | `compiler/Parser.gl`, `Reader.gl`, `Checker.gl` | [language.md](../package/compiler/language.md) | `ReaderTest.gl`, `CheckerTest.gl`, `LanguageTest` |

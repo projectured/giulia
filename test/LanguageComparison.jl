@@ -87,7 +87,6 @@ function describe_reading(reading)
 end
 
 read_text(text) = Compiler.read_definitions(text, Compiler.make_names())
-print_text(text) = Compiler.print_definitions(read_text(text))
 
 # A new line is possible after these tokens.
 const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>>"]

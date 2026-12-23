@@ -227,7 +227,8 @@ A test file starts with the names of the helper files that it uses, for example
 
 The tests of the compiler move from Julia into Giulia, one file after the other, in
 [step 4 of the plan that removes Julia](../../plan/pending/the-system-needs-no-julia.md#13-the-design-of-step-4). A test in Giulia is a function
-`test_…()` without arguments that gives a `Bool`, as in each program of Giulia.
+`test_…()` without arguments that gives a `Bool`, as in each program of Giulia. A test has one version. So a Julia file such as `CheckerTest.jl` keeps only the
+tests that a program of Giulia can not have: those that ask stock Julia, compile with LLVM, use a store or a server, or make random programs.
 
 There are three programs of tests. Each one has its own branch, and a file that names its files in their order:
 

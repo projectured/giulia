@@ -107,7 +107,7 @@ function find_place(text, line)
     end
 end
 
-# The parts of the compiler for a report: the files of each part, and the test files that must find a fault in them. The fastest test file comes first.
+# The parts of the compiler for a report: the files of each part, and the test files that must find a fault in them. The file that finds the most faults in the least time comes first.
 const COMPILER_PARTS = [
     "the reader" => (["Text", "TextTable", "FixedNames", "Token", "Node", "FloatBits", "Note", "Parser", "JuliaNames", "Reader"],
                      ["TestProgramTest", "NamesTest", "PrinterTest", "ReaderComparisonTest"]),
