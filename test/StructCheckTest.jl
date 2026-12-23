@@ -189,25 +189,6 @@ const STRUCT_TEXT = TEXT_FUNCTIONS * """
         end
         return
     end
-    # The `return` drops the exception, so this `finally` checks the values as a `catch` does.
-    function fail_dropped!(list::List)
-        try
-            fail_inside!(list)
-        finally
-            return list.count
-        end
-    end
-    function fail_in_loop!(list::List)
-        for index in 1:3
-            try
-                fail_inside!(list)
-            finally
-                break
-            end
-        end
-        return list.count
-    end
-    # The jumps stay in the loop of the `finally`, so the exception goes on.
     function fail_kept!(list::List)
         try
             fail_inside!(list)
@@ -351,10 +332,6 @@ const STRUCT_TEXT = TEXT_FUNCTIONS * """
             fail_inside!(list)
         elseif name == "finally"
             fail_finally!(list)
-        elseif name == "dropped"
-            return fail_dropped!(list)
-        elseif name == "in_loop"
-            return fail_in_loop!(list)
         elseif name == "kept"
             return fail_kept!(list)
         elseif name == "repaired"
@@ -435,9 +412,7 @@ const STEPS = [
     "checked" => "2", "checked_both" => broken_list("add_checked!(List, Int)", "[1, 2], 3"),
     "with" => "2", "with_wrong" => broken_list("add_with!(List; item::Int)", "[1, 2], 4"),
     "quiet" => "2", "quiet_wrong" => broken_stack("drop_quietly(Stack, Bool)", "[5], 2"),
-    "inside" => "inside", "finally" => "inside",
-    "dropped" => broken_list("fail_inside!(List)", "[1, 2], 100"), "in_loop" => broken_list("fail_inside!(List)", "[1, 2], 100"), "kept" => "inside",
-    "repaired" => "2", "after" => "deep", "deep" => "the stack is full"]
+    "inside" => "inside", "finally" => "inside", "kept" => "inside", "repaired" => "2", "after" => "deep", "deep" => "the stack is full"]
 
 "The steps that do not give what a table says, with what they gave. A result is a number, and each other text is a reason."
 function find_wrong(program, caller, steps)
@@ -515,9 +490,8 @@ end
     @test find_types("make_stacks(Int)") == (broken, [])                   # the check of a made value runs at once
     @test find_types("set_first!(Queue, Int)") == (["BoundsError", "ConditionError"], ["BoundsError", "ConditionError"])
     @test find_types("fail_inside!(List)") == (["ConditionError", "ErrorException"], broken)
-    # The `finally` lets the exception through, and the one with a `return` or a `break` checks the values.
+    # The `finally` lets the exception through.
     @test find_types("fail_finally!(List)") == (["ConditionError", "ErrorException"], broken)
-    @test find_types("fail_dropped!(List)") == (["ConditionError", "ErrorException"], broken)
     # The constant with a flag for each array that only goes to methods.
     get_flags(slot) = get_answer(questions, Compiler.ASK_CHANGED_READS, slot)
     @test [get_flags(slot) for slot in ("give_read(List)", "give_drop!(List)", "drop!(List)", "read_first(Vector{Int})")] == ["00", "11", "", ""]

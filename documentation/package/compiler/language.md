@@ -440,8 +440,7 @@ end
 - **A call that makes a value** checks it at once: `List([1], 2)` ends the run in the method that calls it.
 - **Each other step** is one of those that [`explain --facts`](../server/server.md#the-steps-that-can-break-the-condition-of-a-struct) gives. The check runs at the end of the method with the step. A method that
   only gets the array, as `clear!(list.items)`, has no check, and the method that gave the array to it has one.
-- **A `catch` checks the values of the methods that the exception left,** because the program can still use them. A `finally` lets the exception through and checks nothing, so it can make a condition true again. One that
-  drops the exception, with a `return`, a `break` or a `continue`, checks these values as a `catch` does, before its block.
+- **A `catch` checks the values of the methods that the exception left,** because the program can still use them. A `finally` lets the exception through and checks nothing, so it can make a condition true again.
 - **The exception** is a `ConditionError` with the kind `:maintains` and the broken value. An exception of the condition itself, such as the `BoundsError` of `queue.items[queue.first] > 0`, goes out of the method as it is.
 
 ## What the compiler says about a text that it rejects

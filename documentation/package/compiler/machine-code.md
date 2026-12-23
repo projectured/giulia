@@ -363,7 +363,7 @@ end
 - **A loop can touch one value many times.** `touch_value` looks at the last 8 entries first. When the list reaches 1 MB, the machine takes equal entries out, and it makes the list longer only when
   more than half of it is still there. A list of 256 MB ends the run as full memory does.
 - **An exception skips the end of a method,** so its values stay in the list. The code of a `catch` checks the values with a mark below the stack pointer of its handler, after it took the exception. A
-  `finally` checks none, because it throws the exception again. One with a `return`, a `break` or a `continue` that leaves it can drop the exception, so it checks them as a `catch` does.
+  `finally` checks none, because it throws the exception again.
 - **The run names a broken value one time.** When an exception ends the check of a value, the machine takes note that each other entry of this value which the exception leaves needs no check
   (`leave_touched_values` of [Machine.c](../../../runtime/Machine.c)).
 - **The fault `FAULT_MAINTAINS` has two numbers:** the slot of the method with the slot of the condition, and the address of the value. The search for free memory keeps each value of the list alive.
