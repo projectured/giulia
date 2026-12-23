@@ -16,12 +16,14 @@
 #   printer    60 programs and 1,260 other layouts: the printed text gives the same tree and the same comments again
 #   language   20 programs that use the whole language give the results of stock Julia, and the compiler selects the method that `which`
 #              of stock Julia gives
+#   scopes     20 programs with scoped values, exceptions and closures give the results of stock Julia
 #   library    1,250 calls of each function of the folder `library`, and 10 programs as `language` that call them too: Giulia, stock Julia with the
 #              same code, and the functions of stock Julia give the same results
 #   memory     20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value
 #              and at each check of the code, and with the normal start
 #   questions  150 edits of a program and of the compiler, of which some make and break cycles of calls, some change a field of an argument and
-#              some give a method a declaration: each kept answer is equal to a new one
+#              some give a method a declaration or a set of restrictions: each kept answer is equal to a new one, the rule of a set agrees with
+#              the facts, and the code of a method with exact types selects no method and makes no box
 #   binder     1,500 edits: each name keeps its thing
 #   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say
 #   loads      200 edits: the files for git give the same program again, whatever program was there before
@@ -40,9 +42,10 @@
 #   harmless   a change without an effect in a quarter of the functions of the compiler: the report of a broken test names none of them
 #   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
 #   builds     50 edits: a build with the kept code gives the answer and the bytes of a build after all code went away
-#   conditions 7 edits of a program with conditions and declarations in the server in the language: at each safety level, each test gives the
+#   conditions 7 edits of a program with conditions, declarations and sets in the server in the language: at each safety level, each test gives the
 #              outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no
-#              declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both
+#              declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both;
+#              and a method that keeps its set never breaks it in a run that checks each word
 #   again      50 edits as `conditions`: a new run of each test with `test --again` gives the kept outcome, and finds each wrong one in the store
 #
 # `--processes <number>` says how many processes run at the same time, `--limit <number>` how many seconds one round can take, and
@@ -60,6 +63,7 @@ const COMPARISONS = Dict(
     "reader" => (; helper = "LanguageComparison", short = 32, night = 1000, compare = random -> compare_random_texts(random, 1000)),
     "printer" => (; helper = "LanguageComparison", short = 40, night = 1400, compare = random -> compare_random_prints(random, 60)),
     "language" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_language_programs(random, 20)),
+    "scopes" => (; helper = "ScopedComparison", short = 24, night = 900, compare = random -> compare_scoped_programs(random, 20)),
     "library" => (; helper = "LibraryComparison", short = 16, night = 1000, compare = random -> compare_library(random, 1250, 10)),
     "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),
     "questions" => (; helper = "QuestionComparison", short = 8, night = 500, compare = random -> compare_questions(random, 150)),

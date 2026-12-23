@@ -18,6 +18,8 @@
 struct WaitingCalls;
 typedef void AddWaitingCalls(struct WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end);
 
+enum { SLOT_LIMIT = 1 << 24 };         // the most slots of a program
+
 typedef struct {
     int code_file;
     const char *code;
@@ -184,6 +186,23 @@ typedef struct ThrowsRecord {
     const struct ThrowsRecord *outer;   // the record of the call before it
 } ThrowsRecord;
 
+// What a `with` did: the new address of the scoped value of a slot, the one before, and a place in the stack below the frame of the `with`. The search
+// for free memory reads the first word.
+typedef struct {
+    char *value, *before;
+    int64_t slot;
+    const void *frame;
+} ScopedChange;
+
+// The scoped values of a run. The code reads the first word: the list with an address for each slot, or NULL before the first `with`. For the slot
+// `first DEPTH()` it is the address of the value that the innermost `with` gives `DEPTH`, in the form of a value of an open type. It is NULL when no
+// `with` gives it one, and for each other slot. The changes are those of each `with` that did not end yet.
+typedef struct {
+    char **values;
+    ScopedChange *changes;
+    int64_t change_count;
+} ScopedValues;
+
 // What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
 typedef struct {
     char *next, *end;                   // the free part of the region
@@ -265,6 +284,11 @@ typedef struct {
     WaitingCalls *thrown_calls;
     void (*rethrow)(char **table, char *exception, const WaitingCalls *calls);     // it does not return
     char *(*make_backtrace)(char **table, const WaitingCalls *calls, int64_t type, int64_t array_type);
+    // `with` and the read of a scoped value use these three. The number of a scoped value is that of the slot of its first value. The end of a `with`
+    // gives back what its changes replaced, and an exception that leaves it does so too.
+    ScopedValues *scoped_values;
+    void (*set_scoped_value)(char **table, int64_t slot, char *value);
+    void (*leave_scoped_values)(char **table, int64_t count);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;
@@ -341,10 +365,13 @@ const char *get_code(Program *program, int64_t offset);
 void prepare_calls(size_t memory_size);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 bool was_stack_full(void);
+// Each run after this one calls the function before its code starts, and at each way out of the run.
+void follow_runs(void (*follow)(const Program *program, bool is_start));
 int64_t read_processor_time(void);
 
 Machine make_machine(size_t size, void (*leave)(void));
 void set_c_address_bit(char *value);
+void leave_scopes(ScopedValues *scoped, const Handler *handler);
 void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
 void move_array(char **table, Array *array, int64_t size);
@@ -355,9 +382,22 @@ bool has_type_name(char **table, const char *value, const char *type_name);
 void set_stack_limit(const char *page, const char *limit);
 const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack);
 bool was_reference_emptied(void);
+// The stack pointer at the start of the last function of the machine that the code called, where the return address lies.
+extern const char *const *entry_stack;
+bool is_searching(void);
+typedef void *FindCFunction(char **table, int64_t slot, const char *library, const char *name);
+__attribute__((visibility("hidden"))) FindCFunction find_c_function;
+// After this, the code asks `find` for the address of a C function, and calls `compare` in place of `memcmp`.
+void replace_c_functions(FindCFunction *find, int (*compare)(const void *bytes, const void *other, size_t count));
 void start_run(Program *program, const char *stack_end);
 void prepare_walk(const Program *program, const char *start_code, const char *stack_end);
 AddWaitingCalls add_waiting_calls;
+// The calls that wait at a sample. The innermost call is the first one, with the number 0 when the run is in the code of its function. Of a deeper list, only
+// the first `SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS` calls and the last ones are here. `count` is the count of all calls.
+enum { SAMPLED_CALL_LIMIT = 1000, LAST_SAMPLED_CALLS = 100 };
+typedef struct { int32_t slot, call; } SampledCall;
+typedef struct { int64_t count; SampledCall calls[SAMPLED_CALL_LIMIT]; } SampledCalls;
+bool list_sampled_calls(SampledCalls *list, const char *instruction, bool is_waiting, const char *const *stack);
 void forget_frames(void);
 void keep_region(void);
 void search_kept_region(Program *program);

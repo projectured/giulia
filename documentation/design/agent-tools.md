@@ -16,8 +16,9 @@ An agent repeats a few steps. Each step is one command, and no step needs a file
 | 2 | change the code | `set`, `set --whole`, `rename`, `move`, `delete`, `bind` | built |
 | 3 | know whether the change is good | the answer of the edit, which has the results of the tests | built |
 | 4 | find why a test fails | `explain` | built |
-| 5 | try code on values that took long to make | `start`, `evaluate`, `copy-instance`, `exchange-instances`, `update`, `forget`, `stop`, `instances` | built in the server in the language |
-| 6 | change many definitions with code | the functions of the tools, called from code in an instance | built in the server in the language |
+| 5 | find why a program is slow | `profile` | built in the server in the language |
+| 6 | try code on values that took long to make | `start`, `evaluate`, `copy-instance`, `exchange-instances`, `update`, `forget`, `stop`, `instances` | built in the server in the language |
+| 7 | change many definitions with code | the functions of the tools, called from code in an instance | built in the server in the language |
 
 `merge` brings the work of a branch into another one, and `compare` shows what changed. `save` writes the program into git, and `load` reads it back.
 

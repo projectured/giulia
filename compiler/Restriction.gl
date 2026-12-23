@@ -1,0 +1,357 @@
+# The restrictions that a method keeps. A restriction is a fact of a method that must be a yes, and its word is the one that `declares` uses for this
+# yes. A set is a constant, as `const Algorithm = restrictions(no_outside_effect, exact_types)`, and it can hold other sets. A method names words and
+# sets in its `keeps`.
+
+# The fact that a restriction names with its word, or 0 for a text that is no restriction of the language.
+function find_restricted_fact(word::String)
+    if word == EXACT_TYPES_WORD
+        return FACT_EXACT_TYPES
+    end
+    fact = find_declared_fact(word)
+    if fact != 0 && get_declared_value(word) != FACT_YES
+        return 0
+    end
+    return fact
+end
+
+function is_restriction_word(word::String)
+    return find_restricted_fact(word) != 0
+end
+
+# Whether a definition is a constant with a set of restrictions.
+function is_restriction_set(tree::Node)
+    if tree.kind != NODE_CONSTANT
+        return false
+    end
+    value = tree.children[1]
+    return value.kind == NODE_RESTRICTIONS
+end
+
+# Check a set of restrictions: each name is a word of the language or another set, and the set is not in itself. A set in it with an error is the
+# obstacle of the set.
+function check_restriction_set!(program::Program, layout::Layout, node::Node, name::Int)
+    for restriction in node.children
+        if is_restriction_word(get_text(program.names, restriction.name))
+            continue
+        elseif !is_restriction_set(ask_tree(program, restriction.name))
+            add_layout_error!(layout, restriction, describe_missing_set(program, restriction.name))
+        elseif has_number(list_inner_sets(program, restriction.name), name)
+            add_layout_error!(layout, restriction, combine_texts([get_text(program.names, name), " holds itself"]))
+        elseif layout.obstacle == 0 && !is_layout_valid(ask_layout(program, restriction.name))
+            layout.obstacle = restriction.name
+        end
+    end
+end
+
+# A set and each set that it holds, also through another one. Each one is in the list one time, so a circle of sets has an end here.
+function list_inner_sets(program::Program, name::Int)
+    sets = [name]
+    index = 1
+    while index <= length(sets)
+        tree = ask_tree(program, sets[index])
+        for restriction in tree.children[1].children
+            other = restriction.name
+            if !is_restriction_word(get_text(program.names, other)) && !has_number(sets, other) && is_restriction_set(ask_tree(program, other))
+                push!(sets, other)
+            end
+        end
+        index = index + 1
+    end
+    return sets
+end
+
+function describe_missing_set(program::Program, name::Int)
+    return describe_missing_thing(program, name, "there is no restriction and no set ", "set of restrictions")
+end
+
+# Check the names in the `keeps` of a method. A set with an error is the obstacle of the method.
+function check_kept_sets!(checker::FunctionChecker, statement::Node)
+    program = checker.program
+    for restriction in statement.children
+        if is_restriction_word(get_text(program.names, restriction.name))
+            continue
+        elseif !is_restriction_set(ask_tree(program, restriction.name))
+            add_check_error!(checker, restriction, describe_missing_set(program, restriction.name))
+        elseif checker.obstacle == 0 && !is_layout_valid(ask_layout(program, restriction.name))
+            checker.obstacle = restriction.name
+        end
+    end
+end
+
+# ---------------------------------------------------------------------------------------------------------------------- the rule of a set
+
+# The facts that the `keeps` of a body names with its words and its sets, each as a bit.
+function find_kept_facts(program::Program, body::Node)
+    facts = 0
+    for statement in body.children
+        if statement.kind == NODE_KEEPS
+            for restriction in statement.children
+                facts = facts | find_restriction_facts(program, restriction.name)
+            end
+        elseif !is_side_statement(statement)
+            return facts
+        end
+    end
+    return facts
+end
+
+# The facts of a word, or of each word of a set and of the sets in it, each as a bit.
+function find_restriction_facts(program::Program, name::Int)
+    names = program.names
+    fact = find_restricted_fact(get_text(names, name))
+    if fact != 0
+        return get_fact_bit(fact)
+    elseif !is_restriction_set(ask_tree(program, name))
+        return 0
+    end
+    facts = 0
+    for set in list_inner_sets(program, name)
+        for restriction in ask_tree(program, set).children[1].children
+            fact = find_restricted_fact(get_text(names, restriction.name))
+            if fact != 0
+                facts = facts | get_fact_bit(fact)
+            end
+        end
+    end
+    return facts
+end
+
+function get_restriction_word(fact::Int)
+    requires(fact >= 1 && fact <= FACT_COUNT)
+    if fact == FACT_READS_ONLY
+        return READS_ONLY_WORD
+    elseif fact == FACT_ENDS
+        return ENDS_WORD
+    elseif fact == FACT_SAME_RESULT
+        return SAME_RESULT_WORD
+    elseif fact == FACT_THROWS_NOTHING
+        return THROWS_NOTHING_WORD
+    elseif fact == FACT_EXACT_TYPES
+        return EXACT_TYPES_WORD
+    end
+    return NO_OUTSIDE_EFFECT_WORD
+end
+
+# The rule of a method with a `keeps`: each fact of its set is a yes that rests on no promise. A fact that the compiler can not show breaks the rule too.
+# The error stands at the step that is the cause, or at the declaration that is the promise. A method that keeps its set reads only the answers about the
+# facts of the set, so a change of another fact does not run the rule again.
+function check_kept_facts!(checker::FunctionChecker)
+    program = checker.program
+    facts = list_facts(find_kept_facts(program, checker.tree.children[3]))
+    texts = String[]
+    for fact in facts
+        push!(texts, ask_also(program, get_fact_question(fact), checker.slot))
+    end
+    for index in 1:length(facts)
+        if program.needed != 0
+            return
+        elseif !is_shown_fact(texts[index])
+            add_restriction_error!(checker, facts[index])
+        end
+    end
+end
+
+# The facts of some bits.
+function list_facts(bits::Int)
+    facts = Int[]
+    for fact in 1:FACT_COUNT
+        if has_fact(bits, fact)
+            push!(facts, fact)
+        end
+    end
+    return facts
+end
+
+function add_restriction_error!(checker::FunctionChecker, fact::Int)
+    names = checker.program.names
+    tree = checker.tree
+    text = ask(checker.program, ASK_SUMMARY, checker.slot)
+    if checker.program.needed != 0
+        return
+    end
+    summary = read_summary(text)
+    parts = list_cause_parts(checker.program, checker.slot, fact)
+    if checker.program.needed != 0
+        return
+    end
+    value = summary.values[fact]
+    step = make_no_step()
+    if length(parts) > 0
+        step = parts[1].step
+    end
+    node = tree
+    if step.node != 0
+        node = find_node(tree, step.node)
+    end
+    declaration = find_declaration(names, tree.children[3], fact)
+    problem = "the compiler can not show it"
+    if value == FACT_DECLARED_YES && step.kind == STEP_WHILE
+        problem = "this `while` ends only by its measure, which is a promise"
+    elseif is_declared_value(value) && declaration.kind == NODE_DECLARES
+        node = declaration
+        problem = "this `declares` is only a promise"
+        if value == FACT_DECLARED_NO
+            problem = "this `declares` says the opposite"
+        end
+    elseif value == FACT_DECLARED_YES && fact == FACT_ENDS
+        problem = "this call ends only by the measures of the cycle of calls, which are a promise"
+    elseif is_call_step(step.kind)
+        problem = combine_texts([describe_called_break(checker, summary, fact), describe_way(names, parts, fact)])
+    elseif step.kind == STEP_STORE && fact == FACT_READS_ONLY
+        problem = combine_texts([describe_write(checker, node), " changes ", describe_changed_objects(checker, summary.causes[fact])])
+    elseif step.kind == STEP_THROW
+        problem = combine_texts(["this ", parts[1].text])
+    elseif step.kind != NO_CAUSE_STEP
+        problem = parts[1].text
+    end
+    if checker.program.needed != 0
+        return
+    end
+    insert_check_error!(checker, node, combine_texts(["`", get_text(names, checker.slot), "` keeps ", describe_restriction(checker, fact), ", and ", problem]))
+end
+
+# The word of a fact, with the name in the `keeps` of the method that brings it, when this is a set.
+function describe_restriction(checker::FunctionChecker, fact::Int)
+    program = checker.program
+    word = combine_texts(["`", get_restriction_word(fact), "`"])
+    for statement in checker.tree.children[3].children
+        if statement.kind == NODE_KEEPS
+            for restriction in statement.children
+                if has_fact(find_restriction_facts(program, restriction.name), fact)
+                    name = get_text(program.names, restriction.name)
+                    if is_restriction_word(name)
+                        return word
+                    end
+                    return combine_texts([word, " of `", name, "`"])
+                end
+            end
+        end
+    end
+    return word
+end
+
+# The `declares` at the start of a body that says something about a fact, or a node of the kind `NODE_NONE`. The word `same_result` also says a yes
+# about the effects outside of the program, and `outside_effect` a no about the result.
+function find_declaration(names::TextTable, body::Node, fact::Int)::Node
+    found = make_node(NODE_NONE, 0, Node[])
+    for statement in body.children
+        if statement.kind == NODE_DECLARES
+            declared = find_declared_fact(get_text(names, statement.name))
+            if declared == fact
+                return statement
+            elseif declared == FACT_SAME_RESULT && fact == FACT_NO_OUTSIDE_EFFECT || declared == FACT_NO_OUTSIDE_EFFECT && fact == FACT_SAME_RESULT
+                found = statement
+            end
+        elseif !is_side_statement(statement)
+            return found
+        end
+    end
+    return found
+end
+
+# What the call that is the cause does against a fact.
+function describe_called_break(checker::FunctionChecker, summary::Summary, fact::Int)
+    value = summary.values[fact]
+    if value == FACT_YES
+        return "this call keeps it only by a promise"
+    elseif fact == FACT_READS_ONLY && value == FACT_NO
+        return combine_texts(["this call can change ", describe_changed_objects(checker, summary.causes[fact])])
+    elseif fact == FACT_READS_ONLY
+        return "the compiler can not say what this call changes"
+    elseif fact == FACT_ENDS
+        return "the compiler can not say that this call ends"
+    elseif fact == FACT_THROWS_NOTHING
+        return "this call can throw an exception"
+    elseif fact == FACT_EXACT_TYPES && value == FACT_NO
+        return "this call has a step whose cost depends on a type that only the run knows"
+    elseif fact == FACT_EXACT_TYPES
+        return "the compiler can not say whether this call has a step whose cost depends on a type that only the run knows"
+    elseif value == FACT_NO
+        return combine_texts(["this call", describe_no(fact, true)])
+    end
+    return combine_texts(["the compiler can not say whether this call", describe_possible_no(fact)])
+end
+
+function describe_possible_no(fact::Int)
+    if fact == FACT_SAME_RESULT
+        return " gives the same result each time"
+    end
+    return " has an effect outside of the program"
+end
+
+# The objects of the arguments that a step of the method can change, or the memory of the run.
+function describe_changed_objects(checker::FunctionChecker, step::Int)
+    program = checker.program
+    facts = make_local_facts(length(checker.argument_types), length(checker.variables))
+    add_all_steps!(facts, checker)
+    summaries = read_called_summaries!(facts, program)
+    if program.needed != 0 || step < 1 || step > length(facts.kinds)
+        return ""
+    end
+    solution = make_fact_solution(facts)
+    solve_local_facts!(solution, facts, summaries)
+    objects = 0
+    if facts.kinds[step] == STEP_STORE
+        objects = solution.values[facts.targets[step]]
+    elseif facts.kinds[step] == STEP_CALL
+        objects = compute_called_objects(solution, facts, step, summaries[facts.places[step]].changed)
+    end
+    objects = objects & solution.arguments
+    if objects == 0
+        return RUN_MEMORY
+    end
+    return describe_objects(program.names, list_argument_names(checker), objects)
+end
+
+const WAY_LIMIT = 4                          # the most methods that an error names one after the other on the way to the cause
+
+# The way from the method that a call calls to the cause, as the end of a sentence about the call.
+function describe_way(names::TextTable, parts::Vector{CausePart}, fact::Int)
+    count = length(parts)
+    if count == 1 && is_open_call(names, parts[1].step)
+        return ": it is the call of a value, whose code the run finds"
+    elseif count == 1 && fact == FACT_ENDS
+        return combine_texts([": ", describe_method(names, parts[1].step.name), " is in the same cycle of calls"])
+    elseif count == 1 && fact == FACT_THROWS_NOTHING
+        return combine_texts([": ", describe_method(names, parts[1].step.name), " can throw before its body, as for a broken `requires`"])
+    elseif count < 2
+        return ""
+    end
+    last = parts[count]
+    is_selection = has_slot_start(names, last.method, SELECT_SLOT_START)
+    if is_selection && count == 2
+        return ": it selects its method when the program runs"
+    elseif count == 2 && last.text == ""
+        return ""
+    elseif count == 2 && last.is_about_method
+        return combine_texts([": ", describe_method(names, last.method), " ", last.text])
+    elseif count == 2
+        return combine_texts([": in ", describe_method(names, last.method), ", ", last.text])
+    end
+    way = combine_texts([": ", describe_method(names, parts[2].method)])
+    for index in 3:count
+        joint = ", which"
+        if index == 3
+            joint = ""
+        end
+        if index == count && is_selection
+            call = get_text(names, get_inner_slot(names, last.method))
+            return combine_texts([way, joint, " has the call ", call, ", which selects its method when the program runs"])
+        elseif index == count && count > WAY_LIMIT + 1
+            way = combine_texts([way, joint, " calls more methods down to ", describe_method(names, last.method)])
+        elseif index <= WAY_LIMIT || index == count
+            way = combine_texts([way, joint, " calls ", describe_method(names, parts[index].method)])
+        end
+    end
+    if last.text == ""
+        return way
+    elseif last.is_about_method
+        return combine_texts([way, ", which ", last.text])
+    end
+    return combine_texts([way, ", where ", last.text])
+end
+
+# The name of a method on the way, as a program writes it: `!=(Color, Color)` for the slot of a method that the language makes.
+function describe_method(names::TextTable, method::Int)
+    return get_text(names, get_shown_method(names, method))
+end

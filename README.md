@@ -87,6 +87,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | Code of an agent reads and changes the program, with the same functions as the commands | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), step 6 |
 | 🔶 | The proof and the measures of the tools. The comparison with agents is open | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), step 7 |
 | ✅ | `giulia explain` names the first call that gives another result than in the last program where the test passed | [the compiler](plan/pending/the-compiler-compiles-itself.md), step 5 |
+| 🔶 | `giulia profile` says which methods need the time of a function, and through which calls. Open: the memory, an executable, the server, and the expression inside of a method | [the profile](plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md), step 2 |
 | ✅ | The store keeps the version of each C library that a program uses | [the libraries](plan/done/the-store-keeps-the-version-of-each-library.md) |
 
 ### The language
@@ -120,7 +121,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | The list of the calls that waited at a throw, each with its method and its expression, in the answers of `test`, `explain` and `evaluate`, and `catch_backtrace()` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, part 4 |
 | ⬜ | The report of a fault with exceptions | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, parts 5 and 6 |
 | ✅ | `@noinline`, for a function whose code no caller copies | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 1 |
-| ⬜ | Scoped values and dictionaries | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, parts 2 to 5 |
+| ✅ | Scoped values: `const DEPTH = ScopedValue(0)`, `DEPTH[]` and `with(DEPTH => 1) do` … `end` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 2 |
+| ⬜ | Dictionaries and sets | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, parts 3 to 5 |
 | ⬜ | Macros, as a program of their own. An edit of a macro repeats only the work that used it | [the macros](plan/pending/the-macros-are-a-program-of-their-own.md) |
 | 🔶 | A program opens a window with the C library SDL2 and draws, and a test shows it without a screen. It uses the forms of Julia for an address, which are `Ptr{T}` and `C_NULL`, and the names of the types of C, such as `Cint`. Open: `unsafe_load`, `unsafe_store!`, `unsafe_string` and `Ref` | [the window](plan/pending/a-program-opens-a-window.md) |
 
@@ -132,7 +134,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | Three levels of checks, which the text of a condition or the option `--safety` sets | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), step 5 |
 | ✅ | The proof of the conditions in 10,000 random edits, their measures, and the conditions of the compiler in its own source | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), step 6 |
 | 🔶 | The summary of each method holds facts that the compiler computes or an agent declares: it terminates, what it writes, its faults, the same result each time, no effect outside the program, no allocation, bounds, no shared state, a fresh result, and the invariants of a struct. Three facts are done: what a method writes, that it has no effect outside of the program, and that it ends | [the facts](plan/pending/the-summary-of-a-method-holds-its-facts.md), steps 1 to 4 of 12 |
-| ⬜ | Named sets of restrictions, such as `Algorithm`. A function, or one method of it, keeps a set, and each edit that leaves the set is an error. A function that comes in as an argument must keep it too | [the restrictions](plan/pending/a-function-keeps-a-set-of-restrictions.md) |
+| 🔶 | Named sets of restrictions, such as `Algorithm`. A function, or one method of it, keeps a set, and each edit that leaves the set is an error. A function that comes in as an argument must keep it too. Done: a method keeps a set. Open: the set of a function, and an argument that is a function | [the restrictions](plan/pending/a-function-keeps-a-set-of-restrictions.md) |
 | ➖ | Conditions that make the code faster, conditions that limit the reach of an edit, and proved conditions | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), stages 2 to 4 |
 
 ### A program that runs

@@ -41,6 +41,9 @@ function make_language_calls()
     return [name => argument for name in names for argument in get(LANGUAGE_ARGUMENTS, name, [""])]
 end
 
+"The compiled language program, for the checks that only run it."
+const get_language_program = OncePerProcess(() -> compile_program(LANGUAGE_PROGRAM))
+
 @testset "the language" begin
     calls = make_language_calls()
     for (copy_limit, is_direct) in ((Compiler.COPY_LIMIT, false), (0, false), (Compiler.COPY_LIMIT, true))
@@ -55,12 +58,12 @@ end
         "UInt64" => "InexactError(:convert, -1)", "Int32" => "InexactError(:convert, 4294967045)", "half" => "InexactError(:Int64, 4.5)",
         "single" => "InexactError(:UInt8, 6.5f0)", "method" => "MethodError(\"no method fits the call join_parts(Part, Part) with the types of its values\")")
     calls = ["fail_caught" => fault for fault in keys(prints)]
-    results = run_calls(compile_program(LANGUAGE_PROGRAM), calls)
+    results = run_calls(get_language_program(), calls)
     @test [fault => result.text for ((_, fault), result) in zip(calls, results) if result.text != "Caught($(prints[fault]))"] == []
 end
 
 @testset "a search for free memory at each new value keeps the exception that a `catch` takes" begin
-    program = compile_program(LANGUAGE_PROGRAM)
+    program = get_language_program()
     calls = [name => fault for name in ("run_fault", "run_kept_calls", "fail_caught") for fault in [FAULTS; FAULTS_WITH_MISSING_FIELD]]
     get_ends(results) = [(result.outcome, result.text) for result in results]
     each_value = withenv(() -> run_calls(program, calls), "GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")
@@ -70,7 +73,7 @@ end
 # The comparison above has these results of stock Julia. With a search at each new value or at each check of the code, each reference becomes empty at
 # another place, and each value moves many times.
 @testset "a search at each place gives the weak references of stock Julia" begin
-    program = compile_program(LANGUAGE_PROGRAM)
+    program = get_language_program()
     calls = [name => "" for (name, _) in make_language_calls() if startswith(name, "run_weak_")]
     @test length(calls) == 6
     expected = [result.text for result in run_calls(program, calls)]
@@ -873,6 +876,12 @@ end
     end
 end
 
+@testset "stock Julia runs a program without its restrictions" begin
+    text = "const Algorithm = restrictions(no_outside_effect, ends)\n\nconst LIMIT = 8\n\nfunction run_half(text::String)\n    requires(LIMIT > 0)\n" *
+           "    keeps(Algorithm, reads_only)\n    if div(LIMIT, ncodeunits(text)) == 4\n        return \"half\"\n    end\n    return text\nend\n"
+    @test find_differences(text, ["run_half" => "ab", "run_half" => ""]) == []
+end
+
 @testset "stock Julia runs a method without its `declares`" begin
     text = "function get_half(whole::Int)\n    requires(whole >= 0)\n    declares(terminates, decreases = whole)\n    return div(whole, 2)\nend\n" *
            "function get_third(whole::Int)\n    declares(terminates)\n    return div(whole, 3)\nend"
@@ -991,7 +1000,7 @@ function make_number_program()
             append!(calls, ["convert_$(type)_$other" => String(UInt8[index]) for index in eachindex(values)])
         end
     end
-    return LANGUAGE_PROGRAM * join(parts), calls
+    return DESCRIPTION_FUNCTIONS * join(parts), calls
 end
 
 @testset "numbers" begin
@@ -1237,7 +1246,7 @@ function make_character_program()
     append!(calls, ["small_code_of" => String(UInt8[text, index, kind]) for text in (3, 4, 5, 8) for index in 1:2 for kind in 1:4])
     append!(calls, ["index_of" => String(UInt8[text, index]) for text in eachindex(character_counts) for index in 0:14])
     append!(calls, ["make_character" => String(UInt8[number, kind]) for number in 1:15 for kind in 1:4])
-    return LANGUAGE_PROGRAM * CHARACTER_PROGRAM, calls
+    return DESCRIPTION_FUNCTIONS * CHARACTER_PROGRAM, calls
 end
 
 @testset "characters" begin
@@ -1317,7 +1326,7 @@ const SYMBOL_PROGRAM = raw"""
 
 @testset "symbols" begin
     calls = ["compare_symbols" => "", "make_symbol" => "a", "make_symbol" => "b", "make_symbol" => "", "make_symbol" => "a\0", "make_symbol" => "\0"]
-    @test find_differences(LANGUAGE_PROGRAM * SYMBOL_PROGRAM, calls) == []
+    @test find_differences(DESCRIPTION_FUNCTIONS * SYMBOL_PROGRAM, calls) == []
 end
 
 @testset "the message of the fault of a symbol" begin

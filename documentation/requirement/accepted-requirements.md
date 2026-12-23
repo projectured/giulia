@@ -209,6 +209,9 @@ a condition is data of the store, a field of a thing, and that a method has it.
 - A method declares that it gives the same result each time. The compiler refuses this against a step that can give another one, and at the safety
   level 2 the run ends at such a step
   ([decision 140](../design/architecture-decisions.md#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one)).
+- A method keeps a set of restrictions, such as no effect outside of the program and exact types. The compiler shows each word of the set for the method
+  and for all that it calls, or the method has an error. A promise does not count, and a caller relies on the set of its callee
+  ([decision 154](../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)).
 - The compiler checks 79 conditions of its own source
   ([decision 116](../design/architecture-decisions.md#116-the-compiler-checks-the-conditions-of-its-own-source)). The proof of stage 1 holds in
   10,000 random edits, and its measures are in
@@ -226,6 +229,9 @@ compare Giulia with stock Julia for eleven kinds of work, and the run of the tim
 [the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) gives each ratio.
 In the quiet run of 2026-12-21, the compiler needs 0.57 times the processor time of Julia, four of the ten other programs
 need at most 1.01 times, and the slowest one, `Shapes.gl`, needs 3.1 times.
+`giulia profile` says which methods of a program need its time ([decision 166](../design/architecture-decisions.md#166-a-profile-is-a-walk-over-the-calls-that-wait-after-each-millisecond)). The owner chose this
+command on 2026-12-23. The memory, an executable and the server are open, by steps 3 and 4 of
+[a profile names the functions that cost time and memory](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md).
 
 ### GR-KEPT-GAIN
 
