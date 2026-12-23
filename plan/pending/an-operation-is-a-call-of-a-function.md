@@ -2,7 +2,8 @@
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P8. The owner decided its main points on the same day, one after the other
 > (section 2). Step 1, the probe, is done (2026-12-22): [what it showed](#what-the-probe-of-step-1-showed). The owner approved its seven
-> corrections C1 to C7 on the same day, and the rules below have them. Steps 2 and 3 are done (2026-12-22): [what step 2 gave](#what-step-2-gave). Step 4 is done (2026-12-23). Step 5 can start. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
+> corrections C1 to C7 on the same day, and the rules below have them. Steps 2 and 3 are done (2026-12-22): [what step 2 gave](#what-step-2-gave). Step 4 is done (2026-12-23). Of step 5, the parts 1 to 4
+> are built on the branch `open-operations`, and part 5, the proof, is in work (2026-12-23). They are not on `main` yet. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
 
 ## 1. The goal
 
@@ -567,11 +568,20 @@ The number of steps is fixed. Each step ends with its tests green, the documents
       The first form needed 333 and 280 for the two indexes, more than Julia. So the run process has a short way for an element that is an address, an `Int` or a `Float64`, and one for two `Float64`. The times of
       measure 2 come from a quiet machine.
   - *The parts:*
-    - [ ] Part 1: the operators and the comparisons, with the fallbacks and the message of P2.
-    - [ ] Part 2: `length`, `copy`, `pop!`, `push!`, an index, `sqrt`, `round` and the changes of a type.
-    - [ ] Part 3: the conditions, the places with a type, and the constructors.
-    - [ ] Part 4: a function of the language as a value.
-    - [ ] Part 5: the comparison of each pair of types with stock Julia, the random programs, both servers, the documents and the measures.
+    - [x] Part 1: the operators and the comparisons, with the fallbacks and the message of P2 (2026-12-23).
+    - [x] Part 2: `length`, `copy`, `pop!`, `push!`, an index, `sqrt`, `round` and the changes of a type (2026-12-23).
+    - [x] Part 3: the conditions, the places with a type, and the constructors (2026-12-23).
+    - [x] Part 4: a function of the language as a value (2026-12-23): each one that takes methods of a program, such as `==`, `<`, `!`, `+`, `isless`, `length` and `push!`, as in `reduce(+, items)`.
+      These stay out, and a program writes a closure for them: `getindex` and `setindex!`; each function that takes no own method, such as `string`; `===` and `isa`; a type as a function, as in
+      `map(Label, texts)`; and keywords in a call of a value.
+    - [ ] Part 5: the comparison of each pair of types with stock Julia, the random programs, both servers, the documents and the measures. The comparison, the random programs, both servers and the
+      documents are built. Open are the corrections of the first run of all tests, 3,000 random programs, the measures, and the times of measure 2.
+  - *The first run of all tests* (2026-12-23) found these points:
+    - *One fault of the run process.* `2 * String[]` threw a `MethodError`, and Julia gives an empty array. Julia has a method for a number and each array, and only an element can have none.
+    - *One gap of the random programs.* They asked `===` about a tuple that can hold a struct with a field of an open type, and the compiler refuses this question.
+    - *Four tests had the results from before this step.* A width that is an `Int` or `nothing` goes into `+` and `<` without an error now, so its callers compile and run. A struct without a method of its
+      own changes a value in the code of the caller, so its first method changes this code, and a field type with an error does not block the caller. The run says that no method changes a `Box` into a
+      `Shape`. For `wrap == 0`, Julia finds a wider type than the compiler, because it counts `missing`.
 - [ ] **Step 6: questions about types.** Section 9.
   *Done when* each function of section 9 has a test that compares with stock Julia, and the last two rows of section 10 come from the real server. *Needs* functions as values, step 3 of the plan of the calls, for
   `list_argument_types` and `nameof(f)`. `Type{T}` and `Val{key}` need its step 4.

@@ -1067,7 +1067,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             ask_json(send, "start", "main", "a")
             @test ask_json(send, "evaluate", "a", "box = hold(Box(4, 5))\nholder = hold(Holder(Round(1)))")["code"] == 0
             questions = ("read_width(box)", "box isa Shape", "put_item!(holder, box)", "read_width(holder.item)")
-            @test evaluate(questions...) == ["5", "false", "the field item of Holder is Shape, and the new value is Box; the run does not convert it", "1"]
+            @test evaluate(questions...) == ["5", "false", "no method changes a value of Box into Shape", "1"]
             set_program!(send, replace(program, "struct Box" => "struct Box <: Shape"))
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["changed"]) == (0, ["Box"])
