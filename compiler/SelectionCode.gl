@@ -307,13 +307,14 @@ end
 function find_sure_method(program::Program, slot::Int, covered::Vector{Int})
     types = get_selecting_types(program.names, slot)
     methods = find_possible_methods(program, slot)
-    for method in methods
-        wins = !has_number(covered, method) && fits_types(program, types, get_selecting_types(program.names, method))
-        for other in methods
-            wins = wins && (other == method || has_number(covered, other) || accepts_fewer_types(program, method, other))
+    signatures = list_compared_signatures(program, methods)
+    for index in 1:length(methods)
+        wins = !has_number(covered, methods[index]) && fits_types(program, types, get_selecting_types(program.names, methods[index]))
+        for other in 1:length(methods)
+            wins = wins && (other == index || has_number(covered, methods[other]) || accepts_fewer_types(program, signatures[index], signatures[other]))
         end
         if wins
-            return method
+            return methods[index]
         end
     end
     return 0
@@ -750,12 +751,13 @@ function compute_methods_block(program::Program, slot::Int)
         end
     end
     row_size = div(length(methods) + 63, 64)
-    for method in methods
+    signatures = list_compared_signatures(program, methods)
+    for index in 1:length(methods)
         for word in 1:row_size
             bits = 0
             for bit in 1:64
                 other = 64 * (word - 1) + bit
-                if other <= length(methods) && methods[other] != method && accepts_fewer_types(program, method, methods[other])
+                if other <= length(methods) && other != index && accepts_fewer_types(program, signatures[index], signatures[other])
                     bits = bits | (1 << (bit - 1))
                 end
             end

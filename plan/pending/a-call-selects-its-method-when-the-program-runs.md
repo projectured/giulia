@@ -2255,6 +2255,19 @@ error of the check itself is a fault of the round now, and no result of the prog
 stops with the `MethodError` of Julia. The random methods have tuples with names in the types of their arguments and results now. The generator knows that a field `x::T` of a value of the type `A1` has the type
 `Any`, because each `P1{T}` can be below `A1`.
 
+**The memory of the compiler,** measured on 2026-12-23 with the random programs of the base, where no method has a type parameter: a call with a value of an open type compares each pair of methods, and each
+comparison made the signatures of both methods again. For 45 methods this took 5.1 MB in place of 2.8 MB. Each list of methods gives its signatures one time now (`list_compared_signatures`), and the call
+takes 2.6 MB. A program takes 172 MB for all of its answers, and 163 MB in the base; it was 196 MB. *A known cost that stays:* a check that needs the result type of a function without an answer starts again
+after this answer. So a method that calls ten exact codes is checked up to ten times the first time, as in the base for ten functions. A random program with 88 exact codes takes about 500 MB of memory and 0.15 s.
+`test/QuestionComparison.jl` starts with a new memory when the old one has more than 1 GB, because the memory of a program in Julia only grows.
+
+**The start of a clone with an old seed,** measured on 2026-12-23: `CloneTest` uses 17.9 % of the budget, over the 13 % of one file, until the branch has a seed of its own. The two new kinds of questions change
+the number of the computed tables, so the second round of the start computes everything again: 222 G instructions in place of 37 G. With a seed of this branch, the start costs 242 G instructions and 226 G in the
+base with its own seed, which is 7 % more for 6 % more functions. So the land needs the new seed before the run of all tests.
+
+**The seeds of `KeptAnswerTest`** are 3041 and 3053. With the random methods of this branch, the two rounds of the base (3031 and 3036) had only 6 functions that keep their set. Both compilers give the same count for
+the same 96 programs, so this is chance: the 50 programs of one round are nearly the same. After the last merge the counts are others again, and another pair of seeds can be necessary.
+
 **The documents at the last merge,** from the session "Giulia coordinator" on 2026-12-23: `README.md` is the one of `main`, without the line of this branch. The state of the plan stands only in
 `documentation/requirement/delivery-roadmap.md`. The section "The language" of `documentation/guide/agent-guide.md` says that there are no type parameters; one or two sentences there say what works. `KeptAnswerTest`
 adds the counts of two rounds, so it needs no search for a count.

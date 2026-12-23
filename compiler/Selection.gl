@@ -47,16 +47,20 @@ function list_best_methods(program::Program, slot::Int)
     if refused != 0 && has_number(fitting, refused)
         return [refused]
     end
+    if length(fitting) < 2
+        return fitting
+    end
+    signatures = list_compared_signatures(program, fitting)
     best = Int[]
-    for method in fitting
+    for index in 1:length(fitting)
         is_best = true
-        for other in fitting
-            if other != method && accepts_fewer_types(program, other, method)
+        for other in 1:length(fitting)
+            if other != index && accepts_fewer_types(program, signatures[other], signatures[index])
                 is_best = false
             end
         end
         if is_best
-            push!(best, method)
+            push!(best, fitting[index])
         end
     end
     return best
@@ -556,14 +560,16 @@ function find_slot_without_winner(program::Program, call::Int)
     types = get_selecting_types(names, call)
     name = find_function_name(program, call)
     methods = find_possible_methods(program, call)
+    signatures = list_compared_signatures(program, methods)
+    method_types = Vector{Int}[]
+    for method in methods
+        push!(method_types, get_method_types(program, get_positional_slot(names, method)))
+    end
     asked = Int[]
     for index in 1:length(methods)
-        method = methods[index]
         for later in (index + 1):length(methods)
-            other = methods[later]
-            if !accepts_fewer_types(program, method, other) && !accepts_fewer_types(program, other, method)
-                for list in list_meet_lists(program, types, get_method_types(program, get_positional_slot(names, method)),
-                                             get_method_types(program, get_positional_slot(names, other)))
+            if is_covered(program, signatures[index], signatures[later]) == is_covered(program, signatures[later], signatures[index])
+                for list in list_meet_lists(program, types, method_types[index], method_types[later])
                     slot = copy_keywords(names, call, get_slot!(names, name, list))
                     if !has_number(asked, slot)
                         if length(asked) == MEET_LIST_LIMIT

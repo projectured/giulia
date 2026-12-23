@@ -326,6 +326,8 @@ function fits_method(program::Program, name::Int, types::Vector{Int}, method::In
         return length(types) == length(method_types)
     elseif length(types) != length(method_types) || !has_slot_mark(program.names, method_types) && !fits_types(program, types, method_types)
         return false
+    elseif !has_slot_mark(program.names, method_types) && !has_braces(program.names, name) && !has_braces(program.names, find_function_name(program, method))
+        return true
     end
     return fits_signature(program, add_called_type(program.names, types, name), ask_signature(program, method), Int[])
 end
@@ -878,12 +880,19 @@ function fits_each_call(program::Program, call::GeneralCall, signature::MethodSi
     return fits_signature(program, call.types, signature, call.single_types)
 end
 
-# Whether the method `method` accepts fewer types than `other`, which has the same number of arguments: each call of it fits the other one, and not the other
-# way around.
-function accepts_fewer_types(program::Program, method::Int, other::Int)
-    signature = find_compared_signature(program, method)
-    other_signature = find_compared_signature(program, other)
-    return is_covered(program, signature, other_signature) && !is_covered(program, other_signature, signature)
+# Whether the method with a signature accepts fewer types than the one with the signature `other`, which has the same number of arguments: each call of it fits the
+# other one, and not the other way around.
+function accepts_fewer_types(program::Program, signature::MethodSignature, other::MethodSignature)
+    return is_covered(program, signature, other) && !is_covered(program, other, signature)
+end
+
+# The signatures of some methods for `accepts_fewer_types`. A comparison of each pair of the methods makes them only one time.
+function list_compared_signatures(program::Program, methods::Vector{Int})
+    signatures = MethodSignature[]
+    for method in methods
+        push!(signatures, find_compared_signature(program, method))
+    end
+    return signatures
 end
 
 # Whether each call that fits a method also fits another one with the same number of arguments.
