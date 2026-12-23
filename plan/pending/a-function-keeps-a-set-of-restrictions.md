@@ -434,7 +434,9 @@ so each caller keeps its answer. Without `ends` in the set, the call is unknown 
 
 - [x] **Part 1:** the text: the reader, the printer, the parts of the thing, the line in a group, a whole text, and the load from git.
   A whole text that takes the line away reports `changed area` and not `bound area`, also for a line with only a comment.
-- [ ] **Part 2:** the check of the line, and the rule of a method with the set of its function.
+- [x] **Part 2:** the check of the line, and the rule of a method with the set of its function.
+  A call can leave out an argument with a default value. The code of this call is made by the compiler, and a call that selects its method can reach it. So the rule
+  also looks at each default value: "…, and in the default value of `count`, …". The own `keeps` of a method has this rule too, so there is one rule.
 - [ ] **Part 3:** the call that selects its method, and the cycles.
 - [ ] **Part 4:** the server and the tools: `show`, `explain --facts`, `compare`, a merge, and stock Julia.
 - [ ] **Part 5:** the proof: the comparisons `questions` and `conditions` give sets to functions; the measures, the documents and the seed.

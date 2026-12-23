@@ -341,7 +341,7 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
         facts.is_known = false
         return facts
     end
-    facts.kept = find_kept_facts(program, tree.children[3])
+    facts.kept = find_method_facts(program, slot, tree)
     add_all_steps!(facts, checker)
     return facts
 end

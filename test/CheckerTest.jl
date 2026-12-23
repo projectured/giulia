@@ -975,6 +975,44 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors(broken) == Dict("g(Int)" => [(3, "`g(Int)` keeps `reads_only`, and `GC.gc` changes the memory of the run")])
     end
 
+    @testset "each method of a function keeps the set of the function, and so does each default value" begin
+        head = "const LIBC = \"libc.so.6\"\nconst Algorithm = restrictions(no_outside_effect)\nkeeps(area, Algorithm)\n"
+        noisy, effect = "Int(ccall((:getppid, LIBC), Cint, ()))", "`ccall((:getppid, LIBC))` has an effect outside of the program"
+        method(type, kept, body) = "function area(size::$type)\n$kept$body\nend\n"
+        good = method("Bool", "", " return 1")
+        word = "`no_outside_effect` of `Algorithm`, which the function `area` keeps"
+        @test find_check_errors(head * method("Int", "", " return size * size") * good) == Dict()
+        @test find_check_errors(head * method("Int", "", " return $noisy") * good) == Dict("area(Int)" => [(2, "`area(Int)` keeps $word, and $effect")])
+        @test find_check_errors(replace(head, "area, Algorithm" => "area, Algorithm, ends") * method("Int", "", " while size > 0\n  size = size - 1\n end\n return 1")) ==
+              Dict("area(Int)" => [(2, "`area(Int)` keeps `ends`, which the function `area` keeps, and a `while` has no known last pass")])
+        # The method can keep more words. The error names its own `keeps` first.
+        @test find_check_errors(head * method("Int", " keeps(no_outside_effect, reads_only)\n", " return $noisy")) ==
+              Dict("area(Int)" => [(3, "`area(Int)` keeps `no_outside_effect`, and $effect")])
+        @test find_check_errors(head * method("Int", " keeps(reads_only)\n", " objectid([size])\n return 1")) ==
+              Dict("area(Int)" => [(3, "`area(Int)` keeps `reads_only`, and `objectid` changes the memory of the run")])
+        # A caller relies on the set, so only the method that breaks it has an error.
+        caller = "function use(size::Int)\n keeps(Algorithm)\n return area(size)\nend\n"
+        @test find_check_errors(head * method("Int", "", " return $noisy") * caller) == Dict("area(Int)" => [(2, "`area(Int)` keeps $word, and $effect")])
+        # An error in the line stands at the line, and each method waits for it.
+        @test find_check_errors("keeps(area, Missing)\n" * good) == Dict("keeps area" => [(1, "there is no restriction and no set Missing")], "area(Bool)" => "keeps area")
+        @test find_check_errors("const Algorithm = restrictions(Missing)\nkeeps(area, Algorithm)\n" * good) ==
+              Dict("Algorithm" => [(1, "there is no restriction and no set Missing")], "keeps area" => "Algorithm", "area(Bool)" => "keeps area")
+        # A call can leave out an argument with a default value, so the default value counts, with the first word that it breaks.
+        defaults(count, scale, rest = "") = "function area(size::Int, count::Int = $count; $(rest)scale::Int = $scale)\n return size * count * scale\nend\n"
+        broken(name) = Dict("area(Int, Int)" => [(1, "`area(Int, Int)` keeps $word, and in the default value of `$name`, $effect")])
+        @test find_check_errors(head * defaults("1", "2")) == Dict()
+        @test find_check_errors(head * defaults(noisy, "2")) == broken("count")
+        @test find_check_errors(head * defaults("1", noisy)) == find_check_errors(head * defaults(noisy, noisy)) == find_check_errors(head * defaults("1", noisy, "width::Int, ")) == broken("scale")
+        @test find_check_errors("const LIBC = \"libc.so.6\"\nfunction f(size::Int = $noisy)\n keeps(no_outside_effect)\n return size\nend") ==
+              Dict("f(Int)" => [(1, "`f(Int)` keeps `no_outside_effect`, and in the default value of `size`, $effect")])
+        # A default value can reach the function without the argument. This is a cycle of calls.
+        cycle = "function area(size::Int, is_small::Bool = size < 1 || other(size))::Bool\n return is_small\nend\nfunction other(size::Int)::Bool\n return area(size - 1)\nend\n"
+        @test find_check_errors("keeps(area, no_outside_effect, reads_only)\n" * cycle) == Dict()
+        @test find_check_errors("keeps(area, ends)\n" * cycle) ==
+              Dict("area(Int, Bool)" => [(1, "`area(Int, Bool)` keeps `ends`, which the function `area` keeps, and in the default value of `is_small`, " *
+                                             "the compiler can not say that this call ends: other(Int) is in the same cycle of calls")])
+    end
+
     @testset "an operation of a struct counts for a set as each other call" begin
         card = "const LIBC = \"libc.so.6\"\nstruct Card\n number::Int\nend\n"
         order(effect) = "function Base.isless(left::Card, right::Card)\n$effect return left.number < right.number\nend\n"
