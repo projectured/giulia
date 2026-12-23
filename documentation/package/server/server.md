@@ -228,7 +228,7 @@ last process that closes the store brings the log into the database.
 | [ProgramRun.gl](../../../server/ProgramRun.gl), [Explanation.gl](../../../server/Explanation.gl) | the programs that run; `explain` |
 | [FactsAnswer.gl](../../../server/FactsAnswer.gl) | `explain --facts`: the facts of a method, each with its cause |
 | [SaveAnswer.gl](../../../server/SaveAnswer.gl), [LoadAnswer.gl](../../../server/LoadAnswer.gl) | the files of a program in a folder of git; the programs of the commits of a repository |
-| [Collect.gl](../../../server/Collect.gl) | `collect` |
+| [Collect.gl](../../../server/Collect.gl), [ComputedTables.gl](../../../server/ComputedTables.gl) | `collect`; the computed tables of a store, in a new store and after another version of Giulia |
 | [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl) | the seed; an executable |
 | [BranchAnswer.gl](../../../server/BranchAnswer.gl) | `branch` and `delete-branch` |
 | [Keeper.gl](../../../server/Keeper.gl), [Server.gl](../../../server/Server.gl), [Holder.gl](../../../server/Holder.gl), [Instance.gl](../../../server/Instance.gl) | the keeper; the loop of the server; the holders; the instances |

@@ -134,13 +134,12 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         write_number(offset)
     end
     # The output goes to the person, so each type has the name of the source.
+    get_type(slot) = Compiler.get_number!(program.questions.names, chopprefix(slot, Compiler.TYPE_SLOT_START))
     type_slots = filter(Giulia.is_type_slot, collect(keys(program.offsets)))
-    write_number(length(type_slots))
-    for slot in type_slots
-        write_number(program.slot_numbers[slot])
-        type = Compiler.get_number!(program.questions.names, chopprefix(slot, Compiler.TYPE_SLOT_START))
-        write_text(Compiler.get_julia_type_name(program.questions, type))
-    end
+    names = [program.slot_numbers[slot] => Compiler.get_julia_type_name(program.questions, get_type(slot)) for slot in type_slots]
+    append!(names, Giulia.find_field_names(program.questions, Dict{String,Int}(slot => program.slot_numbers[slot] for slot in keys(program.offsets))))
+    write_number(length(names))
+    foreach(((place, name),) -> (write_number(place); write_text(name)), names)
     for (name, argument) in calls
         write_number(program.slot_numbers["$name(String)"])
         write_text(argument)
@@ -183,6 +182,8 @@ The reason of a fault, as a server writes it: a broken condition gets the text o
 declares. `slots` has the slot of each number.
 """
 function describe_fault(program::CompiledProgram, slots, kind, first, text)
+    # The name of a call holds the text of a type as the compiler has it.
+    kind == Compiler.FAULT_METHOD && return Compiler.show_function_types(text)
     Compiler.has_fault_method(kind) || return text
     slot = slots[mod(first, Compiler.CONDITION_PLACE_UNIT)]
     # The text of a closure is a part of the text of its method.
@@ -192,14 +193,15 @@ function describe_fault(program::CompiledProgram, slots, kind, first, text)
 end
 
 """
-The type of the exception that ended a run, as stock Julia names it. In the tests, Julia uses exceptions for the two faults that are no exceptions: a
-`DeclarationError` for a broken declaration, and `error` for `free_address!` of a value that is not fixed.
+The type of the exception that ended a run, as stock Julia names it. In the tests, Julia uses exceptions for three faults that are no exceptions: a
+`DeclarationError` for a broken declaration, `error` for `free_address!` of a value that is not fixed, and a `FieldError` for a name that no part of a tuple has.
 """
 function find_exception_name(program::CompiledProgram, slots, kind, first)
     kind == 0 && return ""
     (; names) = program.questions
     kind == Compiler.FAULT_THROWN && return Compiler.get_julia_type_name(program.questions, Compiler.get_slot_type(names, Compiler.get_number!(names, slots[first])))
     kind == Compiler.FAULT_DECLARES && return "DeclarationError"
+    kind == Compiler.FAULT_FIELD_LIMIT && return "FieldError"
     exception = Compiler.get_exception_name(names, kind, 0)
     return isempty(exception) ? "ErrorException" : exception
 end
@@ -214,7 +216,8 @@ function run_in_julia(program_module::Module, name, argument)
         while exception isa TaskFailedException
             exception = exception.task.exception
         end
-        type = replace(repr(typeof(exception); context = :module => program_module), "Main.Program." => "")
+        # A value of an open type knows only that it is a tuple, so the answer does not name the types of the parts.
+        type = exception isa Tuple ? "Tuple" : exception isa NamedTuple ? "NamedTuple" : replace(repr(typeof(exception); context = :module => program_module), "Main.Program." => "")
         return Giulia.stopped, describe_in_julia(exception, program_module), type
     end
 end
@@ -224,10 +227,12 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ErrorException && return exception.msg
     exception isa Union{ConditionError,DeclarationError} && return exception.reason
     exception isa BoundsError && return "the index "
+    exception isa FieldError && exception.type <: NamedTuple && return "no part of the tuple has the name $(exception.field), "
     exception isa StringIndexError && return "the byte "
     exception isa Base.CodePointError && return "the code point "
     exception isa Base.InvalidCharError && return "the character "
     exception isa DivideError && return "a division by zero"
+    exception isa FieldError && return "a value of $(repr(exception.type; context = :module => program_module)) has no field $(exception.field)"
     exception isa InexactError && return "the number "
     exception isa DomainError && startswith(exception.msg, "sqrt was called") && return "`sqrt` of the negative number "
     exception isa DomainError && startswith(exception.msg, "Cannot raise") && return "the negative exponent "

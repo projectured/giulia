@@ -20,6 +20,12 @@ function find_check_messages(text, slot)
     return (; errors = [(error.line, error.message) for error in check.errors], warnings = [(warning.line, warning.message) for warning in check.warnings])
 end
 
+"The result type of the method `f` of a program, or an empty text for a method without one, and its errors, each with its line."
+function find_check_answers(text)
+    check = only(check for (slot, check) in check_program(make_program(text)) if startswith(slot, "f("))
+    return something(check.result_type, ""), [(error.line, error.message) for error in check.errors]
+end
+
 const NO_MESSAGES = (; errors = [], warnings = [])
 const SHAPES = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Circle <: Shape\n size::Int\nend\n" *
                "function describe(shape::Box)\n return shape.size\nend\nfunction describe(shape::Circle)\n return 0\nend\n"
@@ -172,8 +178,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         find_box = "function find_box(x::Int)::Union{Nothing, Box}\n if x > 1\n return Box(x)\n end\n return nothing\nend\n"
         find_shared_errors(body) = get(find_check_errors(base * find_box * "function f(k::Int)\n$body\nend"), "f(Int)", [])
         @test find_errors_of_body("Int", "g = () -> k\nk = 2\nreturn g()") == find_errors_of_body("Int", "g = () -> (k = 2)\ng()\nreturn k") == []
-        @test find_shared_errors("box = find_box(k)\ng = () -> begin\n box = nothing\nend\nif box !== nothing\n g()\n return box.size\nend\nreturn 0") ==
-              [(8, "the field size needs a value of an exact type, box gives Union{Nothing,Box}$shared")]
+        # The run finds the field of a value of an open type, so such a use needs no other variable.
+        @test find_shared_errors("box = find_box(k)\ng = () -> begin\n box = nothing\nend\nif box !== nothing\n g()\n return box.size\nend\nreturn 0") == []
         @test find_shared_errors("box = find_box(k)\ng = () -> begin\n box = nothing\nend\nfound = box\nif found !== nothing\n g()\n return found.size\nend\nreturn 0") == []
         @test find_shared_errors("size = nothing\ng = () -> begin\n size = 1\nend\nreturn size + 1") ==
               [(6, "`+` needs a value of an exact type, size gives Union{Nothing,Int}$shared")]
@@ -440,13 +446,12 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         shapes = "abstract type Shape end\nabstract type Round <: Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Circle <: Round\n size::Int\nend\n"
         refused = [
             "function f(x)\n return x + 1\nend" => ("f(Any)", 2, "`+` needs a value of an exact type, x gives Any; test it with `isa` first"),
-            "function f(x::Shape)\n return x.size\nend" => ("f(Shape)", 2, "the field size needs a value of an exact type, x gives Shape; test it with `isa` first"),
             "function f(x)\n return [x]\nend" => ("f(Any)", 2, "an array takes the type of its values, x gives the open type Any; write `Any[]` and `push!`"),
             "function f()\n return Union{Box,Circle}\nend" => ("f()", 2, "a union is no value in the language; write each of its types"),
-            "function f(flag::Bool)\n x = nothing\n if flag\n  x = Box(1)\n end\n return x.size\nend" =>
-                ("f(Bool)", 6, "the field size needs a value of an exact type, x gives Union{Nothing,Box}; test it with `isa` first"),
-            "function f(x::Union{Nothing,Box}, y::Union{Nothing,Box})\n if x !== y\n  return x.size\n end\n return 0\nend" =>
-                ("f(Union{Nothing,Box}, Union{Nothing,Box})", 3, "the field size needs a value of an exact type, x gives Union{Nothing,Box}; test it with `isa` first"),
+            "function f(flag::Bool)\n x = nothing\n if flag\n  x = 1\n end\n return x + 1\nend" =>
+                ("f(Bool)", 6, "`+` needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first"),
+            "function f(x::Union{Nothing,Int}, y::Union{Nothing,Int})\n if x !== y\n  return x + 1\n end\n return 0\nend" =>
+                ("f(Union{Nothing,Int}, Union{Nothing,Int})", 3, "`+` needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first"),
             "struct Holder\n shape::Shape\nend\nfunction f(x::Holder, y::Holder)\n return x === y\nend" =>
                 ("f(Holder, Holder)", 2, "`===` compares no struct with a field of an open type, and Holder has one"),
             "struct Wrong <: Box\n size::Int\nend" => ("Wrong", 1, "Box is a struct, so it can not be a supertype"),
@@ -475,6 +480,34 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         for text in accepted
             @test find_check_errors(shapes * text) == Dict()
         end
+    end
+
+    @testset "the use of a field of an open value has the type of the fields with this name" begin
+        shapes = "abstract type Shape end\nabstract type Round <: Shape end\nstruct Box <: Shape\n size::Int\n label::Int\nend\n" *
+                 "mutable struct Circle <: Round\n size::Int\n label::String\n center::Union{Nothing,Box}\nend\n" *
+                 "struct Ball <: Round\n center::Nothing\nend\nstruct Point\n center::Box\n depth::Nothing\n shown::Shape\nend\nstruct Line\n shown::Box\nend\n"
+        read_field(type, field) = find_check_answers(shapes * "function f(x::$type)\n return x.$field\nend")
+        for (type, field, result) in [
+            # One type for each field with the name, in the structs that the value can be.
+            ("Shape", "size", "Int"), ("Any", "size", "Int"), ("Round", "label", "String"), ("Union{Nothing,Box}", "label", "Int"), ("Union{Int,Box}", "label", "Int"),
+            ("Any", "depth", "Nothing"),
+            # A type that has the values of all others, and a union with `Nothing`.
+            ("Any", "shown", "Shape"), ("Round", "center", "Union{Nothing,Box}"), ("Any", "center", "Union{Nothing,Box}"), ("Shape", "label", "Any"), ("Any", "label", "Any"),
+            # The exceptions of the language are structs too.
+            ("Exception", "var", "Symbol"), ("Exception", "msg", "String"), ("Exception", "field", "Symbol")]
+            @test read_field(type, field) == (result, [])
+        end
+        for (type, field) in ["Shape" => "width", "Any" => "width", "Round" => "shown", "Union{Nothing,Int}" => "size", "Exception" => "size",
+                              # A program can not read these fields of the exceptions.
+                              "Exception" => "args", "Exception" => "condition"]
+            advice = type == "Any" ? "; test a tuple with names with `isa` first" : ""
+            @test read_field(type, field) == ("", [(2, "a value of $(replace(type, ", " => ",")) can be no struct with a field $field$advice")])
+        end
+        @test read_field("Union{Nothing,Box}", "width") == ("", [(2, "Box has no field width")])
+        write_field(type, field, value) = find_check_answers(shapes * "function f(x::$type)\n x.$field = $value\n return nothing\nend")
+        @test write_field("Shape", "size", "3") == write_field("Any", "label", "3") == write_field("Union{Nothing,Circle}", "size", "3") == ("Nothing", [])
+        @test write_field("Shape", "size", "\"a\"") == ("", [(2, "field size is Int, the value gives String")])
+        @test write_field("Union{Nothing,Box}", "size", "3") == ("", [(2, "Box is no `mutable struct`, so its fields can not change")])
     end
 
     @testset "a branch whose test can never hold has no check and no result" begin
@@ -1037,6 +1070,11 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             [(3, "`f(Tuple{Int,String}, Int)` keeps `exact_types`, and the run finds the parts of a value of the type Tuple{Int,String}")])
         weak = "function f(reference::WeakRef)\n keeps(same_result, reads_only)\n return reference.value\nend"
         @test find_check_errors(weak) == Dict("f(WeakRef)" => [(3, "`f(WeakRef)` keeps `same_result`, and the value of a `WeakRef` can give another result each time")])
+        # The run finds a field by its name, and a field `value` can be the one of a `WeakRef`.
+        find = "struct Box\n value::Int\nend\nfunction f(object::Any)\n keeps(exact_types)\n return object.value\nend"
+        @test find_check_errors(find) == Dict("f(Any)" => [(3, "`f(Any)` keeps `exact_types`, and the run finds the field `value` by its name")])
+        @test find_check_errors(replace(find, "exact_types" => "same_result")) ==
+              Dict("f(Any)" => [(3, "`f(Any)` keeps `same_result`, and the value of a `WeakRef` can give another result each time")])
         # A measure is a promise too, of a loop and of a cycle of calls.
         loop = "function f(count::Int)\n keeps(ends)\n while count > 0\n  declares(ends, measure = count)\n  count = count - 1\n end\n return count\nend"
         @test find_check_errors(loop) == Dict("f(Int)" => [(3, "`f(Int)` keeps `ends`, and this `while` ends only by its measure, which is a promise")])
@@ -1219,6 +1257,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         # A search can make a weak reference empty between two reads. Its other uses give the same result.
         @test find_messages(declare("reference = WeakRef(values)\n return reference.value === nothing"), "f(Vector{Int})") ==
               errors((4, "the value of a `WeakRef`" * ending))
+        # Where the object only can be a weak reference, the compiler can not say, so the declaration counts.
+        @test find_messages("function f(item::Any)\n declares(same_result)\n return item.value\nend", "f(Any)") == none
         # The number of a value that can not change comes from its content, and the other functions of the memory of the run give no value.
         not_needed = (; errors = [], warnings = [(2, "the compiler finds that the method gives the same result each time, so this `declares` is not needed")])
         for line in ("return objectid(length(values))", "GC.gc()", "fix_address!(values)\n free_address!(values)", "push!(values, 1)", "return values === values",
@@ -1722,7 +1762,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("function f(x::A)::B\n return x\nend") == Dict("f(A)" => [(1, "there is no type A"), (1, "there is no type B")])
         # A test with a type that does not exist narrows nothing.
         @test find_check_errors("function f(x)\n x isa A || return 0\n return x.size\nend") == Dict("f(Any)" => [(2, "there is no type A"),
-              (3, "the field size needs a value of an exact type, x gives Any; test it with `isa` first")])
+              (3, "a value of Any can be no struct with a field size; test a tuple with names with `isa` first")])
         # A test with a type of which no value can exist narrows nothing too, so no check reads the fields of the type, and the method has its
         # obstacle.
         box = "struct Box\n part::Part\nend\n"

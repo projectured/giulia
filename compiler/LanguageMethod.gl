@@ -172,10 +172,11 @@ function make_float_division_body(names::TextTable, type::Int, other::Int)
     return combine_texts(["x = ", common, "(a)\ny = ", common, "(b)\nreturn round(x / y - rem(x, y) / y)"])
 end
 
-# Two tuples are equal when they have the same count of parts, and the two parts at each place are equal.
+# Two tuples are equal when they have the same count of parts, the same names or none, and the two parts at each place are equal.
 function make_equal_tuples_body(names::TextTable, type::Int, other::Int)
     count = length(get_part_types(names, type))
-    if count != length(get_part_types(names, other))
+    if count != length(get_part_types(names, other)) || is_named_tuple_type(names, type) != is_named_tuple_type(names, other) ||
+       is_named_tuple_type(names, type) && !has_same_names(names, type, other)
         return "return false"
     elseif count == 0
         return "return true"

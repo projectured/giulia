@@ -13,7 +13,7 @@
 //     needed), and whether it changed; a slot of a type has only normal code, its description;
 //     the number of types, with the number, the name, the kind, the type of the elements, and the fields;
 //     the number of functions with traced code, with the slot, the type of the result, and the arguments as the fields of a struct;
-//     the number of the names of the types for the print, with the slot and the text of each one
+//     the number of the names of the types and of the fields, with the place and the text of each one, as `set_name` takes them
 // Fields are their number, and then a name and a type for each. With one program, the report has no difference.
 //
 // The answer:
@@ -290,6 +290,7 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.note_write = note;
     machine.names = table->names;
     machine.name_count = table->slot_count;
+    machine.field_names = table->field_names;
     machine.scoped_values = &side->scoped_values;
     machine.tasks = &side->tasks;
     machine.switch_task = switch_side_task;
@@ -309,8 +310,8 @@ static void start_side_tasks(Side *side) {
 static void prepare_side(Side *side, const SideInput *input, bool is_all_traced) {
     bool is_first = !side->stack;
     if (is_first) {
-        side->outer = copy_program(&program);
-        side->inner = copy_program(&program);
+        side->outer = copy_program(&input->program);
+        side->inner = copy_program(&input->program);
         side->stack = map_memory(STACK_LIMIT_SIZE + STACK_SIZE, PROT_NONE, MAP_PRIVATE | MAP_NORESERVE);
         if (mprotect(side->stack + STACK_LIMIT_SIZE, STACK_SIZE, PROT_READ | PROT_WRITE) < 0) fail("cannot make a stack");
         side->partners = map_memory(MEMORY_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
@@ -537,7 +538,7 @@ static int64_t read_slot(void) {
 
 static void read_input(SideInput *input) {
     int64_t count = header.slot_count + 1;
-    *input = (SideInput){allocate(count, sizeof(int64_t)), allocate(count, sizeof(int64_t)), allocate(count, sizeof(bool)),
+    *input = (SideInput){copy_program(&program), allocate(count, sizeof(int64_t)), allocate(count, sizeof(int64_t)), allocate(count, sizeof(bool)),
                          allocate(count, sizeof(Type)), allocate(count, sizeof(Signature))};
     for (int64_t slot = 0; slot < count; slot++) input->normal_offsets[slot] = input->traced_offsets[slot] = -1;
     for (int64_t rest = read_number(); rest > 0; rest--) {
@@ -558,8 +559,8 @@ static void read_input(SideInput *input) {
         signature->result = read_number();
         read_fields(&signature->arguments);
     }
-    // A name depends only on the slot, so both programs give the names of the process, which the tables of both sides copy.
-    read_names(&program, STDIN_FILENO);
+    // A field can have another name in each program, so each one has names of its own, which the tables of its side copy.
+    read_names(&input->program, STDIN_FILENO);
     prepare_types(input, header.slot_count);
 }
 

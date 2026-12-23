@@ -383,7 +383,7 @@ static void free_evaluation(Evaluation *evaluation) {
     free(evaluation->results);
 }
 
-// The names of the types in a request: the slot and the text of each one.
+// The names in a request: the place of each one, as `set_name` has it, and its text.
 typedef struct {
     int64_t count;
     int64_t *slots;
@@ -422,7 +422,7 @@ static void add_function_type(int64_t slot) {
     function_types[function_type_count++] = slot;
 }
 
-// Give each slot its name. The slots are in the table. `can_keep` says whether a variable can keep a function after the request.
+// Put each name into its place. The places are in the table. `can_keep` says whether a variable can keep a function after the request.
 static void set_names(Names *names, bool can_keep) {
     for (int64_t index = 0; index < names->count; index++) {
         if (can_keep && is_function_type_name(names->texts[index])) add_function_type(names->slots[index]);
@@ -445,7 +445,7 @@ static const char *find_entries_refusal(const char *entries, int64_t entry_count
         if (entry[0] < 1 || entry[0] > slot_count || !has_code(&program, entry[1])) return "an entry of the request is outside the table or the code";
     }
     for (int64_t index = 0; index < names->count; index++)
-        if (names->slots[index] < 1 || names->slots[index] > slot_count) return "a name of the request is outside the table";
+        if (!has_name_place(names->slots[index], slot_count)) return "a name of the request is outside the table";
     return NULL;
 }
 

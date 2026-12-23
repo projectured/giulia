@@ -23,13 +23,14 @@ const STEP_RETHROW = 15                      # `rethrow()`; the source is the st
 const STEP_RUN_READ = 16                     # a read of a value that can differ between two equal calls without a write of the program; the slot is that
                                              # of a scoped value, or 0 with `WeakRef`, the type that holds the value, or a function of the tasks as the
                                              # source; the target, which can be 0, is an object from outside of the method that is no argument
-const STEP_START = 17                        # a task gets the function that it will run; the slot is that of the function. The task works for the
+const STEP_OPEN_READ = 17                    # a read of a field of an object that can be a `WeakRef`, which only the run knows; the source is as for `STEP_RUN_READ`
+const STEP_START = 18                        # a task gets the function that it will run; the slot is that of the function. The task works for the
                                              # method that makes it, so only its effect outside of the program and its open types count here
 # The kinds from here on are the steps whose cost depends on a type that only the run knows. A method has one such step at most, the first one.
-const STEP_SELECT = 18                       # a call that selects its method when the program runs; the slot is that of the call
-const STEP_BOX = 19                          # a value gets a box in a place of an open type; the slot is the type of the value
-const STEP_OPEN_USE = 20                     # the run process says something about a type or finds the parts of a tuple; the slot is the function of the
-                                             # language that asks, or the type of the tuple
+const STEP_SELECT = 19                       # a call that selects its method when the program runs; the slot is that of the call
+const STEP_BOX = 20                          # a value gets a box in a place of an open type; the slot is the type of the value
+const STEP_OPEN_USE = 21                     # the run process says something about a type, finds the parts of a tuple, or finds a field by its name;
+                                             # the slot is the function of the language that asks, the type of the tuple, or the slot `field size`
 
 # An object of the solution is an argument, the parts of an argument, or the objects that the method made. The object `n` is the bit `n - 1` of a
 # number: the argument `n` is the object `n`, its parts are the object `n + ARGUMENT_LIMIT`, and the objects that the method made are the last
@@ -1035,6 +1036,9 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         add_method_call_step!(facts, checker, target, nodes, types, arguments)
         return
     end
+    if target.kind == NODE_FIELD
+        add_field_steps!(facts, checker, target)
+    end
     add_boxed_value!(facts, checker, type, target.type, source)
     if target.kind == NODE_INDEX
         if target.name != 0 && object != 0
@@ -1046,17 +1050,46 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
     add_placed_throws!(facts, checker, type, target.type, node)
     if object != 0
         add_step!(facts, STEP_STORE, object, value, node)
-        if target.kind == NODE_FIELD
+        # The compiler does not know the field of an open use, so the whole object changes.
+        if target.kind == NODE_FIELD && find_field_struct(checker.program, target.children[1].type) != 0
             facts.fields[length(facts.fields)] = describe_field(checker, target)
         end
     end
 end
 
-# The struct and the field of a node that reads or writes a field, as `Counter.total`. The name of the field is the one of the struct.
+# The use of a field throws when the object can be of a type without the field. When the compiler does not know the struct of the object, the run finds
+# the field by its name.
+function add_field_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    program = checker.program
+    type = node.children[1].type
+    if type == 0 || !is_open_type(program, type)
+        return
+    end
+    add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+    if find_field_struct(program, type) == 0
+        add_open_step!(facts, STEP_OPEN_USE, make_field_slot(program.names, node.name), node.number)
+    end
+end
+
+# Add the step of a field that can be the value of a `WeakRef`. An object of an open type can be one, and only the run knows it.
+function add_reference_read!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    program = checker.program
+    type = node.children[1].type
+    if type != 0 && get_text(program.names, node.name) == "value" && is_subtype(program, NAME_WEAK_REFERENCE, type)
+        kind = STEP_OPEN_READ
+        if find_field_struct(program, type) == NAME_WEAK_REFERENCE
+            kind = STEP_RUN_READ
+        end
+        add_step!(facts, kind, 0, NAME_WEAK_REFERENCE, node)
+    end
+end
+
+# The struct and the field of a node that reads or writes a field of a struct that the compiler knows, as `Counter.total`. The name of the field is
+# the one of the struct.
 function describe_field(checker::FunctionChecker, node::Node)
     requires(node.kind == NODE_FIELD)
     names = checker.program.names
-    type = node.children[1].type
+    type = find_field_struct(checker.program, node.children[1].type)
     name = node.name
     layout = get_layout!(checker, type)
     if node.target >= 1 && node.target <= length(layout.field_names)
@@ -1172,10 +1205,6 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return add_method_call_step!(facts, checker, node, node.children, list_value_types(node.children), arguments)
     elseif kind == NODE_FIELD || kind == NODE_INDEX
         object = add_value_steps!(facts, checker, node.children[1])
-        if kind == NODE_FIELD && node.children[1].type == NAME_WEAK_REFERENCE
-            # A search for free memory can make the reference empty between two reads.
-            add_step!(facts, STEP_RUN_READ, 0, NAME_WEAK_REFERENCE, node)
-        end
         if kind == NODE_INDEX
             if node.name != 0 && object != 0
                 # The array gets a variable, which each `end` of the index reads.
@@ -1187,6 +1216,9 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
             if node.children[2].kind != NODE_INTEGER && node.children[1].type != 0 && is_tuple_type(program.names, node.children[1].type)
                 add_chosen_part_step!(facts, checker, node.children[1].type, node)
             end
+        else
+            add_reference_read!(facts, checker, node)
+            add_field_steps!(facts, checker, node)
         end
         if object == 0 || !can_hold_object(program, node.type)
             return 0
@@ -1197,17 +1229,17 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     elseif kind == NODE_LAST_INDEX
         add_value_steps!(facts, checker, node.children[1])
         return 0
-    elseif kind == NODE_TUPLE && !can_hold_object(program, node.type)
+    elseif (kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE) && !can_hold_object(program, node.type)
         for child in node.children
-            add_value_steps!(facts, checker, child)
+            add_value_steps!(facts, checker, get_argument(child))
         end
         return 0
-    elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY || kind == NODE_TYPED_ARRAY || kind == NODE_TUPLE
+    elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY || kind == NODE_TYPED_ARRAY || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE
         value = make_value!(facts)
         add_step!(facts, STEP_NEW, value, 0, node)
         if kind != NODE_EMPTY_ARRAY
             for child in node.children
-                add_held_value!(facts, checker, child, node)
+                add_held_value!(facts, checker, get_argument(child), node)
             end
         end
         if (kind == NODE_ARRAY || kind == NODE_TYPED_ARRAY) && node.type != 0
@@ -1473,6 +1505,19 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
             add_step!(facts, STEP_LOAD, element, array, node)
             add_step!(facts, STEP_HOLD, 0, element, node)
         end
+        return value
+    elseif name == NAME_GETFIELD
+        object = add_value_steps!(facts, checker, node.children[1])
+        add_value_steps!(facts, checker, node.children[2])
+        if find_part_place(program.names, node.children[1].type, node.children[2]) == 0
+            add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+            add_open_step!(facts, STEP_OPEN_USE, name, node.number)
+        end
+        if object == 0 || !can_hold_object(program, node.type)
+            return 0
+        end
+        value = make_value!(facts)
+        add_step!(facts, STEP_LOAD, value, object, node)
         return value
     elseif calls_first_value(name)
         # The call runs after the values of the pairs of a `with`. Each method that reads such a value says so in its own facts.
@@ -2205,6 +2250,8 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
         return apply_effect!(solution, step, source)
     elseif kind == STEP_RUN_READ
         return apply_run_read!(solution, step, target)
+    elseif kind == STEP_OPEN_READ
+        return apply_called_value!(solution, FACT_SAME_RESULT, step, FACT_UNKNOWN)
     elseif !solution.is_known || kind >= STEP_FOR
         return false                         # the kinds from `STEP_FOR` on give no value an object
     elseif kind == STEP_COPY
