@@ -1,0 +1,224 @@
+# The tests of the shop.
+
+function test_split_text()
+    parts = split_text("a;;bc", ';')
+    return length(parts) == 3 && parts[1] == "a" && parts[2] == "" && parts[3] == "bc"
+end
+
+function test_split_lines()
+    lines = split_lines("one\n\ntwo\n")
+    return length(lines) == 2 && lines[2] == "two"
+end
+
+function test_pad_text()
+    return pad_left("ab", 4) == "  ab" && pad_right("ab", 4) == "ab  " && pad_left("Öl", 3) == " Öl" && pad_left("abc", 2) == "abc"
+end
+
+function test_number_text()
+    return make_number_text(0) == "0" && make_number_text(1207) == "1207" && make_number_text(-45) == "-45" && make_two_digits(7) == "07"
+end
+
+function test_parse_number()
+    return parse_number("0") == 0 && parse_number("1207") == 1207
+end
+
+function test_leap_year()
+    return is_leap_year(2028) && !is_leap_year(2026) && !is_leap_year(2100) && is_leap_year(2000)
+end
+
+function test_is_before()
+    return is_before(Date(2026, 3, 1), Date(2026, 3, 2)) && is_before(Date(2025, 12, 31), Date(2026, 1, 1)) && !is_before(Date(2026, 3, 1), Date(2026, 3, 1))
+end
+
+function test_add_days()
+    return is_same_date(add_days(Date(2026, 2, 27), 14), Date(2026, 3, 13)) && is_same_date(add_days(Date(2026, 12, 28), 14), Date(2027, 1, 11))
+end
+
+function test_date_text()
+    return show_date(parse_date("2026-03-09")) == "2026-03-09"
+end
+
+function test_compute_part()
+    return compute_part(1000, 3) == 30 && compute_part(1250, 3) == 38 && compute_part(1249, 3) == 37 && compute_part(0, 20) == 0
+end
+
+function test_format_money()
+    return format_money(1205) == "12.05 EUR" && format_money(-50) == "-0.50 EUR"
+end
+
+function test_parse_money()
+    return parse_money("12.05") == 1205 && parse_money("0.80") == 80
+end
+
+function test_read_item()
+    item = read_item("B-1;Old maps;book;18.00;650")
+    return item.code == "B-1" && item.category === :book && item.price == 1800 && item.weight == 650
+end
+
+function test_get_item()
+    return get_item(make_sample_catalog(), "T-1").name == "Hammer"
+end
+
+function test_categories()
+    categories = list_categories(make_sample_catalog())
+    return length(categories) == 4 && categories[1] === :book && categories[4] === :gift
+end
+
+function test_show_item()
+    return show_item(get_item(make_sample_catalog(), "F-1")) == "F-1   Green tea                     6.20 EUR"
+end
+
+function test_price_list()
+    lines = split_lines(make_price_list(make_sample_catalog()))
+    return length(lines) == 12 && lines[2] == "Books" && lines[3] == "  B-1   Old maps                     18.00 EUR" && lines[11] == "Other"
+end
+
+function test_read_customer()
+    customer = read_customer("K1;Anna Berg;AT;2")
+    return customer.code == "K1" && customer.country === :AT && customer.level == 2
+end
+
+function test_show_customer()
+    return show_customer(get_customer(make_sample_customers(), "K3")) == "Clara Holz (K3)"
+end
+
+function test_reserve_stock()
+    stock = Stock(StockRow[])
+    add_stock!(stock, "A", 10)
+    add_stock!(stock, "A", 5)
+    reserve_stock!(stock, "A", 6)
+    release_stock!(stock, "A", 2)
+    return count_free(stock, "A") == 11
+end
+
+function test_take_stock()
+    stock = Stock(StockRow[])
+    add_stock!(stock, "A", 10)
+    reserve_stock!(stock, "A", 6)
+    take_stock!(stock, "A", 4)
+    return count_free(stock, "A") == 4 && get_stock_row(stock, "A").count == 6
+end
+
+function test_low_stock()
+    codes = list_low_stock(make_sample_shop().stock, 95)
+    return length(codes) == 2 && codes[1] == "F-2" && codes[2] == "G-1"
+end
+
+function test_stock_report()
+    lines = split_lines(make_stock_report(make_sample_shop().stock, make_sample_catalog()))
+    return length(lines) == 8 && lines[5] == "F-2 Honey                          100      90"
+end
+
+function test_change_count()
+    order = make_order(1, "K1", Date(2026, 1, 1))
+    add_line!(order, get_item(make_sample_catalog(), "T-1"), 1)
+    change_count!(order, "T-1", 4)
+    return count_pieces(order) == 4 && compute_subtotal(order) == 6000
+end
+
+function test_weight()
+    shop = make_sample_shop()
+    return compute_weight(get_order(shop, 1), shop.catalog) == 1010 && format_weight(1010) == "1.01 kg"
+end
+
+function test_count_percent()
+    return get_count_percent(9) == 0 && get_count_percent(10) == 5 && get_count_percent(50) == 10
+end
+
+function test_line_net()
+    line = OrderLine("F-2", 10, 890)
+    return compute_line_net(line, Customer("K1", "Anna Berg", :AT, 1)) == 8455 && compute_line_net(line, Customer("K3", "Clara Holz", :AT, 3)) == 8032
+end
+
+function test_tax_percent()
+    return get_tax_percent(:book) == 10 && get_tax_percent(:tool) == 20 && get_tax_percent(:gift) == 20
+end
+
+# The total of an order of the sample shop.
+function get_sample_total(number::Int)
+    shop = make_sample_shop()
+    order = get_order(shop, number)
+    return compute_total(order, get_customer(shop.customers, order.customer), shop.catalog)
+end
+
+function test_total_of_small_order()
+    return get_sample_total(1) == 4816 && get_sample_total(6) == 2290
+end
+
+function test_total_with_free_shipping()
+    return get_sample_total(2) == 20836
+end
+
+function test_total_with_both_discounts()
+    return get_sample_total(3) == 11191
+end
+
+function test_total_to_another_country()
+    return get_sample_total(4) == 10083
+end
+
+function test_due_date()
+    return show_date(get_due_date(get_order(make_sample_shop(), 6))) == "2027-01-11"
+end
+
+function test_invoice()
+    lines = split_lines(print_invoice(make_sample_shop(), 4))
+    return length(lines) == 9 && lines[2] == "Bruno Klein (K2)" && lines[3] == "Order of 2026-03-12, please pay until 2026-03-26" &&
+           lines[4] == "3 x Birds of the north                   73.50 EUR" && lines[6] == "Discount                                 -2.40 EUR" &&
+           lines[9] == "Total                                   100.83 EUR"
+end
+
+function test_reminder()
+    lines = split_lines(print_reminder(make_sample_shop(), 3, Date(2026, 4, 2)))
+    return lines[2] == "your invoice 3 is 10 days late." && lines[5] == "Total                                   116.91 EUR"
+end
+
+function test_states()
+    shop = make_sample_shop()
+    return count_orders(shop, :open) == 3 && count_orders(shop, :paid) == 1 && count_orders(shop, :sent) == 1 && count_orders(shop, :cancelled) == 1
+end
+
+function test_cancel_order()
+    shop = make_sample_shop()
+    cancel_order!(shop, 3)
+    return get_order(shop, 3).state === :cancelled && count_free(shop.stock, "F-2") == 100
+end
+
+function test_sales_of_month()
+    return compute_sales_of_month(make_sample_shop(), 2026, 3) == 16484
+end
+
+function test_sales_of_category()
+    shop = make_sample_shop()
+    return compute_sales_of_category(shop, :food, 2026, 3) == 8633 && compute_sales_of_category(shop, :tool, 2026, 3) == 0
+end
+
+function test_best_customer()
+    return find_best_customer(make_sample_shop()).name == "Bruno Klein"
+end
+
+function test_late_orders()
+    numbers = list_late_orders(make_sample_shop(), Date(2026, 4, 20))
+    return length(numbers) == 2 && numbers[1] == 3 && numbers[2] == 4
+end
+
+function test_month_report()
+    lines = split_lines(make_month_report(make_sample_shop(), 2026, 3))
+    return length(lines) == 6 && lines[1] == "Sales of 2026-03" && lines[2] == "Books                                    71.29 EUR" &&
+           lines[6] == "Total                                   164.84 EUR"
+end
+
+function test_customer_report()
+    lines = split_lines(make_customer_report(make_sample_shop()))
+    return length(lines) == 6 && lines[3] == "K2    Bruno Klein                 250.93 EUR" && lines[6] == "Best customer: Bruno Klein (K2)"
+end
+
+function test_late_report()
+    lines = split_lines(make_late_report(make_sample_shop(), Date(2026, 4, 20)))
+    return length(lines) == 4 && lines[2] == "   3  K3    Clara Holz                  111.91 EUR" && lines[4] == "Together 212.74 EUR"
+end
+
+function test_large_shop()
+    shop = make_large_shop(50)
+    return length(shop.orders) == 50 && length(shop.catalog.items) == 3000 && count_orders(shop, :paid) == 50
+end

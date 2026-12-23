@@ -425,14 +425,13 @@ end
 
 # ----------------------------------------------------------------------------------------------------------------------- the report
 
-# Make the fields of the answer that say what the merge did and what it left out. `bound` is the program after the merge, and it still knows its parts
-# from before. The store does not need to have it yet. `given` has the numbers of the things whose text came with the request.
-function make_merge_report(merge::SmallMerge, bound::BoundProgram, given::Vector{String})
-    writer = make_json_writer()
+# Say what the merge did and what it left out. `bound` is the program after the merge, and it still knows its parts from before. The store does not need to
+# have it yet. `given` has the numbers of the things whose text came with the request. The whole answer has at most `room` characters of entries.
+function make_merge_report(merge::SmallMerge, bound::BoundProgram, given::Vector{String}, room::Int)
+    lists = AnswerList[]
     source_bound = merge.source_bound
-    entries = AnswerEntries(ANSWER_LIMIT, 0, 0)
     if !merge.is_known
-        write_named_results!(writer, entries, merge, bound, given)
+        push!(lists, list_named_results(merge, bound, given, room))
     end
     merged = list_merged_definitions(merge, bound)
     missing_things = make_used_things()
@@ -443,17 +442,17 @@ function make_merge_report(merge::SmallMerge, bound::BoundProgram, given::Vector
         push!(merged_sources, find_stored_thing!(source_bound, number))
     end
     open_edits = find_open_edits(merge, bound)
-    write_used_things!(writer, entries, "missing", source_bound, missing_things)
-    write_number_field!(writer, "with_used", count_definitions(source_bound, list_needed_things(bound, source_bound, missing_things.things)))
-    write_used_things!(writer, entries, "differ", source_bound, other_things)
-    write_names!(writer, entries, "source_tests", source_bound, find_reaching_tests(source_bound, open_edits.tests, merged_sources))
+    push!(lists, list_shown_uses("missing", source_bound, missing_things, room))
+    push!(lists, list_shown_uses("differ", source_bound, other_things, room))
+    push!(lists, list_shown_names("source_tests", source_bound, find_reaching_tests(source_bound, open_edits.tests, merged_sources), room))
     if merge.is_known
-        write_names!(writer, entries, "new_methods", source_bound, open_edits.new_methods)
-        write_names!(writer, entries, "deleted", bound, open_edits.deleted)
+        push!(lists, list_shown_names("new_methods", source_bound, open_edits.new_methods, room))
+        push!(lists, list_shown_names("deleted", bound, open_edits.deleted, room))
     end
-    write_number_field!(writer, "still_open", open_edits.count)
-    write_left_out!(writer, entries)
-    return writer
+    numbers = make_json_writer()
+    write_number_field!(numbers, "with_used", count_definitions(source_bound, list_needed_things(bound, source_bound, missing_things.things)))
+    write_number_field!(numbers, "still_open", open_edits.count)
+    return ChangeReport(lists, numbers)
 end
 
 # The definitions at which the merge looked and that the program has now, by their numbers in the store.
@@ -468,7 +467,7 @@ function list_merged_definitions(merge::SmallMerge, bound::BoundProgram)
 end
 
 # Say what occurred to each named definition.
-function write_named_results!(writer::JsonWriter, entries::AnswerEntries, merge::SmallMerge, bound::BoundProgram, given::Vector{String})
+function list_named_results(merge::SmallMerge, bound::BoundProgram, given::Vector{String}, room::Int)
     given_names = make_text_table()
     for name in given
         get_number!(given_names, name)
@@ -500,17 +499,18 @@ function write_named_results!(writer::JsonWriter, entries::AnswerEntries, merge:
             push!(results, describe_named_result(merge, bound, number, is_given))
         end
     end
-    write_key!(writer, "only")
-    open_list!(writer)
+    list = make_answer_list("only", length(names))
     for place in compute_text_order(names)
-        entry = make_json_writer()
-        open_object!(entry)
-        write_text_field!(entry, "definition", names[place])
-        write_text_field!(entry, "result", results[place])
-        close_object!(entry)
-        add_open_entry!(writer, entries, entry)
+        if list.size <= room
+            entry = make_json_writer()
+            open_object!(entry)
+            write_text_field!(entry, "definition", names[place])
+            write_text_field!(entry, "result", results[place])
+            close_object!(entry)
+            add_long_entry!(list, entry)
+        end
     end
-    close_list!(writer)
+    return list
 end
 
 function describe_named_result(merge::SmallMerge, bound::BoundProgram, number::Int, is_given::Bool)
@@ -567,44 +567,38 @@ function list_result_parts(bound::BoundProgram, index::Int, names::Vector{Int}, 
     return parts
 end
 
-function write_used_things!(writer::JsonWriter, entries::AnswerEntries, field::String, source_bound::BoundProgram, used::UsedThings)
+# The things that merged definitions use, each one with these definitions.
+function list_shown_uses(field::String, source_bound::BoundProgram, used::UsedThings, room::Int)
     names = String[]
     for index in used.things
         push!(names, show_slot(source_bound, index))
     end
-    write_key!(writer, field)
-    open_list!(writer)
+    list = make_answer_list(field, length(names))
     for place in compute_text_order(names)
-        entry = make_json_writer()
-        open_object!(entry)
-        write_text_field!(entry, "definition", names[place])
-        write_texts_field!(entry, "used_by", sort_shown_texts(used.users[place]))
-        close_object!(entry)
-        add_open_entry!(writer, entries, entry)
+        if list.size <= room
+            entry = make_json_writer()
+            open_object!(entry)
+            write_text_field!(entry, "definition", names[place])
+            write_texts_field!(entry, "used_by", sort_shown_texts(used.users[place]))
+            close_object!(entry)
+            add_long_entry!(list, entry)
+        end
     end
-    close_list!(writer)
+    return list
 end
 
-function write_names!(writer::JsonWriter, entries::AnswerEntries, field::String, bound::BoundProgram, things::Vector{Int})
+function list_shown_names(field::String, bound::BoundProgram, things::Vector{Int}, room::Int)
     names = String[]
     for index in things
         push!(names, show_slot(bound, index))
     end
-    write_key!(writer, field)
-    open_list!(writer)
+    list = make_answer_list(field, length(names))
     for name in sort_shown_texts(names)
-        entry = make_json_writer()
-        write_text_value!(entry, name)
-        add_open_entry!(writer, entries, entry)
+        if list.size <= room
+            entry = make_json_writer()
+            write_text_value!(entry, name)
+            add_long_entry!(list, entry)
+        end
     end
-    close_list!(writer)
-end
-
-# Put an entry into a list of the answer, or count it when an entry before it did not fit.
-function add_open_entry!(writer::JsonWriter, entries::AnswerEntries, entry::JsonWriter)
-    if is_open(entries)
-        add_entry!(writer, entries, entry)
-    else
-        leave_out!(entries)
-    end
+    return list
 end

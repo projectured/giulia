@@ -269,7 +269,7 @@ function check_branch!(counts, send, twin_folder, branch, check)
     text = last(send("show", branch))
     program = read_shown_program(text)
     tests = sort!([slot for slot in keys(program.definitions) if Giulia.is_test(program, slot)])
-    outcomes = Dict(level => read_outcomes(last(send("test", branch, "--safety", string(level))), tests) for level in SAFETY_LEVELS)
+    outcomes = Dict(level => read_outcomes(last(send("test", branch, "--all", "--safety", string(level))), tests) for level in SAFETY_LEVELS)
     # 1. A server with an empty store at each level. A text with the number of a thing needs the store that has the thing.
     if !occursin(r"[₀-₉]", text)
         for level in SAFETY_LEVELS
@@ -375,7 +375,7 @@ function compute_empty_store_outcomes(folder, text, level, tests)
     try
         code, answer = send_command(folder, "set", "main"; input = text)
         code == 0 || error("the server refused the program: $answer\n$text")
-        return read_outcomes(last(send_command(folder, "test", "main", "--safety", string(level))), tests)
+        return read_outcomes(last(send_command(folder, "test", "main", "--all", "--safety", string(level))), tests)
     finally
         kill(process, Base.SIGKILL)
         wait(process)

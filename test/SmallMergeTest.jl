@@ -215,7 +215,7 @@ end
                 make_sizes(value) = join(("const SIZE_$index = $(value + index)" for index in 1:70), "\n")
                 ask("set", "main", "size.gl"; input = make_sizes(0)), ask("branch", "ivy", "main"), ask("branch", "jon", "main")
                 ask("set", "ivy"; input = make_sizes(100))
-                @test is_good(ask("merge", "ivy", "jon", "--only", "size.gl"))
+                @test is_good(ask("merge", "ivy", "jon", "--only", "size.gl", "--all"))
                 ask("set", "ivy"; input = make_sizes(200))
                 @test is_good(ask("merge", "ivy", "jon")) && show("jon") == show("ivy")
             end
@@ -491,8 +491,10 @@ make_test(name, value) = "function test_$name()\n    return $value\nend"
             names = ["name_" * "x"^150 * "_$index" for index in 1:60]
             ask("set", "alice"; input = join((make_function(name, "x") for name in names), "\n") * "\n" * make_function("wrap", join(("$name(x)" for name in names), " + ")))
             answer = ask("merge", "alice", "bob", "--only", "wrap", "--replace")
-            found = match(r"\"with_used\": 60, .*\"still_open\": \d+, \"left_out\": (\d+), \"changes\"", answer)
+            found = match(r"\"with_used\": 60, \"still_open\": \d+, \"changes\".*\"left_out\": \{\"missing\": (\d+)", answer)
             @test found !== nothing && 0 < parse(Int, found[1]) < 60 && length(findall("\"used_by\"", answer)) + parse(Int, found[1]) == 60
+            answer = ask("merge", "alice", "bob", "--only", "wrap", "--all")
+            @test length(findall("\"used_by\"", answer)) == 60 && !contains(answer, "left_out")
         end
     end
 end
