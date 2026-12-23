@@ -160,26 +160,28 @@ end
         set_answer(lines...) = write(joinpath(folder, "answer"), join(lines, '\n'), '\n')
         land_file(branch, file) = (run_git("checkout", "-q", "main"); add_branch(branch, file); run_git("merge", "-q", branch); run_git("push", "-q", "origin", "main"); run_git("rev-parse", "--short", "main"))
         first_commit = run_git("rev-parse", "--short", "main")
-        set_answer("the server: 8.6 s, 4.4 % beside the budget", "StoreTest   16,918 checks   3.2 s   0.9 %", "BinderTest   293 checks   9.0 s   2.0 %", "2 files passed, 17,211 checks, 9.1 s, 95.0 % of the budget")
-        @test check_budget(budget_folder) == (; code = 0, text = "main $first_commit needs 95.0 % of the budget, and the limit is 100 %\n")
+        set_answer("the server: 8.6 s, 4.4 % beside the budget", "StoreTest   16,918 checks   3.2 s   0.9 %", "BinderTest   293 checks   9.0 s   2.0 %", "2 files passed, 17,211 checks, 9.1 s, 95.0 % of the budget",
+                   "with the files that only GitHub runs: 115.0 % of the budget")
+        @test check_budget(budget_folder) == (; code = 0, text = "main $first_commit needs 95.0 % of the budget, and the limit is 100 %. With the files that only GitHub runs, it is 115.0 %\n")
         # The first run of new code costs more, so the second one counts.
         @test countlines(runs) == 2
         @test check_budget(budget_folder) == (; code = 0, text = "main is $first_commit, as in the last run\n") && countlines(runs) == 2
 
         commit = land_file("facts", "test/FactsTest.jl")
         set_answer("StoreTest   16,918 checks   3.2 s   1.0 %", "BinderTest   293 checks   9.0 s   3.5 %", "FactsTest   7 checks   9.0 s   8.0 %", "3 files passed, 17,218 checks, 9.1 s, 104.6 % of the budget",
-                   "the test files are over the budget. The files with the largest cost: FactsTest 8.0 %")
+                   "the test files are over the budget. The files with the largest cost: FactsTest 8.0 %", "with the files that only GitHub runs: 124.6 % of the budget")
         (; code, text) = check_budget(budget_folder)
-        @test code == 1 && contains(text, "main $commit needs 104.6 % of the budget, and the limit is 100 %\n")
+        @test code == 1 && contains(text, "main $commit needs 104.6 % of the budget, and the limit is 100 %. With the files that only GitHub runs, it is 124.6 %\n")
         finding = read(match(r"the finding is (.*)", text)[1], String)
-        @test contains(finding, "| File | Before | Now |\n|---|---|---|\n| all | 95.0 % | 104.6 % |\n| FactsTest | 0.0 % | 8.0 % |\n| BinderTest | 2.0 % | 3.5 % |\n\n")
+        @test contains(finding, "| File | Before | Now |\n|---|---|---|\n| here | 95.0 % | 104.6 % |\n| all | 115.0 % | 124.6 % |\n| FactsTest | 0.0 % | 8.0 % |\n| BinderTest | 2.0 % | 3.5 % |\n\n")
         @test contains(finding, "\n- $commit add test/FactsTest.jl: FactsTest.jl\n")
         @test contains(finding, "The files with the largest cost: FactsTest 8.0 %\n")
 
         commit = land_file("tasks", "tasks")
-        set_answer("StoreTest   16,918 checks   3.2 s   1.0 %", "FactsTest   failed   9.0 s   8.0 %", "1 of 2 files did not pass, 16,918 checks, 9.1 s, 104.0 % of the budget")
+        set_answer("StoreTest   16,918 checks   3.2 s   1.0 %", "FactsTest   failed   9.0 s   8.0 %", "1 of 2 files did not pass, 16,918 checks, 9.1 s, 104.0 % of the budget",
+                   "with the files that only GitHub runs: 124.0 % of the budget")
         (; code, text) = check_budget(budget_folder, "--limit", "110")
-        @test code == 1 && contains(read(match(r"the finding is (.*)", text)[1], String), "the limit is 110 %. 1 of 2 files did not pass")
+        @test code == 1 && contains(read(match(r"the finding is (.*)", text)[1], String), "all files need 124.0 %. 1 of 2 files did not pass")
 
         land_file("values", "values")
         set_answer("ERROR: no build")
