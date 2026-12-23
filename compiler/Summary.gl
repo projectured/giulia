@@ -910,7 +910,7 @@ function add_operation_throws!(facts::LocalFacts, checker::FunctionChecker, node
         if divisor.kind != NODE_INTEGER || divisor.name == 0 || divisor.name == -1 && name == NAME_DIV
             add_throw!(facts, checker, NAME_DIVIDE_ERROR, node)
         end
-    elseif name == NAME_POP
+    elseif name == NAME_POP || name == NAME_POPFIRST
         add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
     elseif name == NAME_CODEUNIT
         add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
@@ -1353,7 +1353,7 @@ end
 function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     program = checker.program
     name = node.name
-    if name == NAME_PUSH || name == NAME_POP
+    if name == NAME_PUSH || name == NAME_POP || name == NAME_POPFIRST
         array = add_value_steps!(facts, checker, node.children[1])
         element = 0
         if name == NAME_PUSH
