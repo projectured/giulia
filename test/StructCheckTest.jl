@@ -575,8 +575,340 @@ end
     @test [get_flags(slot) for slot in ("give_read(List)", "give_drop!(List)", "give_drop_open!(Any)", "drop!(List)", "read_first(Vector{Int})")] == ["00", "11", "11", "", ""]
 end
 
+const GIVEN_TEXT = TEXT_FUNCTIONS * """
+    mutable struct List
+        items::Vector{Int}
+        count::Int
+    end
+    maintains(List, list -> list.count <= length(list.items))
+    struct Stack
+        items::Vector{Int}
+        count::Int
+    end
+    maintains(Stack, stack -> stack.count == length(stack.items))
+    # The condition throws an exception when it is broken, and it makes a value only then.
+    mutable struct Meter
+        count::Int
+    end
+    maintains(Meter, meter -> check_meter(meter.count))
+    function check_meter(count::Int)
+        if count >= 5
+            error("the meter is high")
+        end
+        return true
+    end
+    mutable struct Node
+        value::Any
+        next::Union{Nothing, Node}
+    end
+    struct Box
+        name::Symbol
+        list::List
+    end
+    mutable struct Table
+        lists::Vector{List}
+    end
+    function Base.setindex!(table::Table, list::List, index::Int)
+        push!(table.lists, list)
+        return
+    end
+
+    # The result shows when one of these runs.
+    function read_count(list::List)
+        return 1000
+    end
+    function read_count(stack::Stack)
+        return 1000
+    end
+    function read_count(meter::Meter)
+        return 1000
+    end
+    function read_any(value)::Int
+        return 1000
+    end
+    function get_count(value)::Int
+        return value.count
+    end
+    function count_items(items::Vector{Int})
+        return length(items)
+    end
+    function count_boxes(boxes::Vector{Box})
+        return length(boxes)
+    end
+    function count_nodes(node::Node)
+        return 1
+    end
+    function count_lists(lists::Vector{List})
+        return length(lists)
+    end
+    function count_values(values::Vector{Any})
+        return length(values)
+    end
+    function get_first(pair::Tuple{Int, List})
+        return pair[1]
+    end
+    function run_function(f)::Int
+        return f()::Int
+    end
+
+    function give_holding!(list::List, name::String)::Int
+        list.count = 3
+        if name == "itself"
+            return read_count(list)
+        elseif name == "open"
+            return read_any(list)
+        elseif name == "box"
+            return count_boxes([Box(:a, List([1], 1)), Box(:b, list)])
+        elseif name == "node"
+            return count_nodes(Node(1, Node(list, nothing)))
+        elseif name == "cycle"
+            node = Node(1, nothing)
+            node.next = Node(node, node)
+            total = count_nodes(node)
+            node.value = list
+            return total + count_nodes(node)
+        elseif name == "vector"
+            return count_lists([List([1], 1), list])
+        elseif name == "values"
+            return count_values(Any[1, "a", (2, list)])
+        elseif name == "tuple"
+            return get_first((1, list))
+        elseif name == "closure"
+            return run_function(() -> list.count)
+        elseif name == "value"
+            f = Any[get_count][1]
+            return f(list)::Int
+        elseif name == "index"
+            table = Table(List[])
+            table[1] = list
+        elseif name == "again"
+            return give_holding!(list, "nothing")
+        end
+        list.count = 1
+        return list.count
+    end
+    # No argument is or holds the broken value.
+    function give_others!(list::List)
+        list.count = 3
+        total = count_items(list.items) + get_count(List([1], 1)) + count_boxes([Box(:a, List([1, 2], 2))])
+        total = total + count_nodes(Node(1, Node(List([1, 2], 2), nothing))) + count_values(Any[1, "a", (2, 3)]) + run_function(() -> 5)
+        list.count = 2
+        return total + get_count(list)
+    end
+    function give_stack(stack::Stack, is_other::Bool)
+        pop!(stack.items)
+        if is_other
+            return get_count(Stack(stack.items, 1)) + get_count(Stack([7], 1))
+        end
+        return count_values(Any[1, stack])
+    end
+    # The variable has the array, and the array changes after a call that got the value.
+    function give_after!(list::List, is_dropped::Bool)
+        items = list.items
+        total = get_count(list)
+        if is_dropped
+            pop!(items)
+        end
+        return total + get_count(list)
+    end
+    # The array of the first pass changes in the second one.
+    function give_earlier!(lists::Vector{List}, is_dropped::Bool)
+        total = 0
+        old = Int[]
+        for list in lists
+            items = list.items
+            total = total + get_count(list)
+            if is_dropped && length(old) > 0
+                pop!(old)
+            end
+            total = total + get_count(lists[1])
+            old = items
+        end
+        return total
+    end
+    function give_between!(list::List)
+        push!(list.items, get_count(list))
+        list.count = 3
+        total = get_count(list)
+        pop!(list.items)
+        return total + get_count(list)
+    end
+    function give_caught!(list::List, count::Int)
+        name = ""
+        list.count = 3
+        try
+            read_any(list)
+        catch exception
+            name = describe(exception)
+        end
+        list.count = count
+        return combine_texts([name, " ", make_number_text(get_count(list))])
+    end
+    # The end of the method checks the value again, because the method can go on after the `catch`.
+    function give_caught_only!(list::List)
+        list.count = 3
+        try
+            read_any(list)
+        catch
+        end
+        return "after"
+    end
+    function describe(exception::ConditionError)
+        return "maintains"
+    end
+    function describe(exception)
+        return "other"
+    end
+
+    function give_meter!(meter::Meter, others::Vector{Any}, count::Int, is_given::Bool)
+        declares(makes_nothing)
+        meter.count = count
+        total = count_values(others)
+        if is_given
+            total = get_meter(meter)
+        end
+        meter.count = 1
+        return total
+    end
+    function get_meter(meter::Meter)
+        return meter.count
+    end
+    # Each pass touches another value and gives it to a method.
+    function give_many!(count::Int, last::Int)
+        total = 0
+        for index in 1:count
+            list = List([index], 0)
+            list.count = 1
+            items = list.items
+            total = total + get_count(list)
+            if index == last
+                pop!(items)
+            end
+            total = total + get_count(list)
+        end
+        return total
+    end
+    # The values of the first passes stay in the list of the run, and the equal ones go out of it.
+    function give_same!(lists::Vector{List}, count::Int, last::Int)
+        total = 0
+        for index in 1:count
+            list = lists[(index & 63) + 1]
+            list.count = 1
+            total = total + get_count(list)
+            if index == last
+                list.count = 2
+                total = total + get_count(list)
+            end
+        end
+        return total
+    end
+
+    # Each call leaves a value with a broken condition, also the one at whose touch the run takes equal entries out of a long list.
+    function leave_broken!(list::List)
+        list.count = 5
+        return
+    end
+    function count_broken!(lists::Vector{List}, other::List, count::Int)
+        found = 0
+        for index in 1:count
+            lists[(index & 63) + 1].count = 1
+            try
+                leave_broken!(other)
+            catch
+                found = found + 1
+            end
+            other.count = 1
+        end
+        return found
+    end
+    function make_lists()
+        lists = List[]
+        for index in 1:100
+            push!(lists, List([1], 1))
+        end
+        return lists
+    end
+    function run_given(name::String)
+        list = List([1, 2], 2)
+        if name == "others"
+            return make_number_text(give_others!(list))
+        elseif name == "stack"
+            return make_number_text(give_stack(Stack([1, 2], 2), false))
+        elseif name == "stack_other"
+            stack = Stack([1, 2], 2)
+            try
+                return make_number_text(give_stack(stack, true))
+            catch exception
+                return combine_texts([describe(exception), " ", make_number_text(length(stack.items))])
+            end
+        elseif name == "after"
+            return make_number_text(give_after!(list, false))
+        elseif name == "after_dropped"
+            return make_number_text(give_after!(list, true))
+        elseif name == "earlier"
+            return make_number_text(give_earlier!([list, List([1], 1), List([1], 1)], false))
+        elseif name == "earlier_dropped"
+            return make_number_text(give_earlier!([list, List([1], 1), List([1], 1)], true))
+        elseif name == "between"
+            return make_number_text(give_between!(list))
+        elseif name == "caught"
+            return give_caught!(list, 2)
+        elseif name == "caught_wrong"
+            return give_caught!(list, 4)
+        elseif name == "caught_only"
+            return give_caught_only!(list)
+        elseif name == "meter"
+            return make_number_text(give_meter!(Meter(1), Any[1, 2], 9, false))
+        elseif name == "meter_given"
+            return make_number_text(give_meter!(Meter(1), Any[1, 2], 9, true))
+        elseif name == "meter_good"
+            return make_number_text(give_meter!(Meter(1), Any[1, 2], 4, true))
+        elseif name == "many"
+            return make_number_text(give_many!(30000, 0))
+        elseif name == "many_wrong"
+            return make_number_text(give_many!(30000, 29999))
+        elseif name == "same"
+            return make_number_text(give_same!(make_lists(), 60000, 0))
+        elseif name == "same_wrong"
+            return make_number_text(give_same!(make_lists(), 60000, 59999))
+        elseif name == "many_broken"
+            return make_number_text(count_broken!(make_lists(), list, 60000))
+        end
+        return make_number_text(give_holding!(list, name))
+    end
+    """
+
+# What gives a value with a broken condition, or a value that holds it, to a method.
+const HOLDING_STEPS = ["itself", "open", "box", "node", "cycle", "vector", "values", "tuple", "closure", "value", "index", "again"]
+
+const GIVEN_STEPS = [
+    (name => broken_list("give_holding!(List, String)", "[1, 2], 3") for name in HOLDING_STEPS)..., "nothing" => "1",
+    "others" => "15", "stack" => broken_stack("give_stack(Stack, Bool)", "[1], 2"), "stack_other" => "maintains 1",
+    "after" => "4", "after_dropped" => broken_list("give_after!(List, Bool)", "[1], 2"),
+    "earlier" => "10", "earlier_dropped" => broken_list("give_earlier!(Vector{List}, Bool)", "[1], 2"),
+    "between" => broken_list("give_between!(List)", "[1, 2], 3"),
+    "caught" => "maintains 2", "caught_wrong" => broken_list("give_caught!(List, Int)", "[1, 2], 4"),
+    "caught_only" => broken_list("give_caught_only!(List)", "[1, 2], 3"),
+    "meter" => "2", "meter_given" => "the meter is high", "meter_good" => "4",
+    "many" => "60000", "many_wrong" => broken_list("give_many!(Int, Int)", "Int64[], 1"),
+    "same" => "60000", "same_wrong" => broken_list("give_same!(Vector{List}, Int, Int)", "[1], 2"),
+    "many_broken" => "60000"]
+
+@testset "a run at level 2 stops when a method gives a value with a broken condition to another method" begin
+    for copy_limit in (100, 0)
+        program = compile_program(GIVEN_TEXT; copy_limit)
+        for (search, settings) in SEARCHES
+            steps = search == "the tests" ? GIVEN_STEPS : filter(((name, _),) -> !startswith(name, r"many|same"), GIVEN_STEPS)
+            is_result(text) = is_number_text(text) || startswith(text, "maintains ")
+            withenv(settings...) do
+                @test (search, find_wrong(is_result, program, "run_given", steps)) == (search, [])
+            end
+        end
+    end
+end
+
 # A small round. The comparison `structs` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "random programs name the broken value that a model names" begin
-    counts = compare_struct_programs(MersenneTwister(1), 10)
-    @test counts.different == 0 && counts.named > 0 && counts.caught > 0
+    counts = compare_struct_programs(MersenneTwister(8), 10)
+    @test (counts.different, counts.named > 0, counts.caught > 0) == (0, true, true)
 end

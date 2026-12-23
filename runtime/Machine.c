@@ -153,8 +153,8 @@ void leave_scopes(ScopedValues *scoped, const Handler *handler) {
 // The values whose conditions wait for a check.
 //
 // A method puts a value into the list before it changes a part that the condition reads. Its end checks the values that are newer than its start, and a `catch`
-// checks those of the calls that the exception left. A loop can touch one value many times, so a touch looks at the last entries first, and the run takes the
-// equal entries out when the list becomes long. A value of a struct that can not change lies in the list with its bytes, so the check makes no value in the memory
+// checks those of the calls that the exception left. A call of a method checks the values of the caller too, when the method can get one of them. A loop can touch
+// one value many times, so a touch looks at the last entries first, and the run takes the equal entries out when the list becomes long. A value of a struct that can not change lies in the list with its bytes, so the check makes no value in the memory
 // of the program.
 enum { TOUCHED_ROOM = 256 << 20, TOUCHED_LIMIT = 1 << 20, TOUCH_SEARCH_COUNT = 8 };
 
@@ -193,36 +193,44 @@ static uint64_t hash_touch(const TouchedValue *entry) {
     return hash;
 }
 
-// Takes out each entry that is equal to an older one. The other entries keep their order. While a check runs, its entry and the ones before it stay at their
-// places, because the check goes on there.
+// Takes out each entry that is equal to a newer one. The newer one stays, because a check before a call reads only the entries after the last check. The other
+// entries keep their order and their numbers. While a check runs, its entry and the ones before it stay at their places, because the check goes on there.
 static RARE void drop_equal_touches(TouchedValues *touched) {
     const char *end = get_touched_end(touched, touched->newest);
     size_t room = 1024;
     while (room < 2 * (size_t)(end - touched->memory) / sizeof(TouchedValue)) room *= 2;
     TouchedValue **found = map_memory(room * sizeof *found, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
-    while (touched->newest->number && touched->newest->condition) touched->newest = touched->newest->before;
+    for (; touched->newest->number && touched->newest->condition; touched->newest = touched->newest->before) {
+        size_t index = hash_touch(touched->newest) & (room - 1);
+        while (found[index] && !is_same_touch(found[index], touched->newest->mark, touched->newest->condition, touched->newest->value)) index = (index + 1) & (room - 1);
+        if (found[index]) touched->newest->condition = NULL;
+        else found[index] = touched->newest;
+    }
     char *target = get_touched_end(touched, touched->newest);
     for (char *place = target; place < end;) {
         TouchedValue *entry = (TouchedValue *)place;
         int64_t size = get_entry_size(entry);
         place += size;
-        size_t index = hash_touch(entry) & (room - 1);
-        while (found[index] && !is_same_touch(found[index], entry->mark, entry->condition, entry->value)) index = (index + 1) & (room - 1);
-        if (found[index]) continue;
+        if (!entry->condition) continue;
         TouchedValue *kept = memmove(target, entry, size);
         if (kept->size) kept->value = (char *)(kept + 1);
         kept->before = touched->newest;
-        touched->newest = found[index] = kept;
+        touched->newest = kept;
         target += size;
     }
     munmap(found, room * sizeof *found);
 }
 
-static void touch_value(char **table, const char *mark, const TouchedCondition *condition, char *value) {
+// Puts a value into the list, or finds its entry there, and gives the number of the entry. The value needs a check before the next call, also when the last check
+// read its entry: the second word of the mark goes back before it.
+static int64_t touch_value(char **table, int64_t *mark, const TouchedCondition *condition, char *value) {
     TouchedValues *touched = get_machine(table)->touched_values;
     const TouchedValue *other = touched->newest;
-    for (int count = 0; other->number && count < TOUCH_SEARCH_COUNT; count++, other = other->before)
-        if (is_same_touch(other, mark, condition, value)) return;
+    for (int count = 0; other->number && count < TOUCH_SEARCH_COUNT; count++, other = other->before) {
+        if (!is_same_touch(other, (const char *)mark, condition, value)) continue;
+        if (mark[1] >= other->number) mark[1] = other->number - 1;
+        return other->number;
+    }
     if (!touched->memory) {
         touched->memory = map_memory(TOUCHED_ROOM, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
         touched->limit = TOUCHED_LIMIT;
@@ -235,10 +243,11 @@ static void touch_value(char **table, const char *mark, const TouchedCondition *
         if (used + size > touched->limit) stop(table, FAULT_MEMORY, 0, 0);
     }
     TouchedValue *entry = (TouchedValue *)get_touched_end(touched, touched->newest);
-    *entry = (TouchedValue){touched->newest, mark, condition, value, condition->size, touched->newest->number + 1, condition->type};
+    *entry = (TouchedValue){touched->newest, (const char *)mark, condition, value, condition->size, ++touched->last_number, condition->type};
     if (condition->size) entry->value = memcpy(entry + 1, value, condition->size);
     __atomic_signal_fence(__ATOMIC_SEQ_CST);
     touched->newest = entry;
+    return entry->number;
 }
 
 // Takes note of the checks that an exception ends. The entry of such a check has a mark and no condition, and it stays in the list, because the exception can use
@@ -260,6 +269,7 @@ static void leave_touched_values(const TouchedValues *touched, const Handler *ha
 // Makes the list empty, and gives the system back the pages of a long one.
 void clear_touched_values(TouchedValues *touched) {
     touched->newest = &no_touched_value;
+    touched->last_number = touched->uncounted = 0;
     if (touched->limit > TOUCHED_LIMIT) madvise(touched->memory + TOUCHED_LIMIT, touched->limit - TOUCHED_LIMIT, MADV_DONTNEED);
     touched->limit = touched->memory ? TOUCHED_LIMIT : 0;
 }
@@ -1965,6 +1975,9 @@ static void write_field(char **table, int64_t slot, char *value, char *new_value
 // The declaration lets the method change each object that a declared argument reaches at the start of the call. A kept argument that reaches
 // one of these objects has no check: its number is 0 at the start, and the code asks for no number at the end.
 //
+// The same walk says whether the arguments of a call are or hold a value whose condition is broken (`is_given`). It then needs no number, and ends when it
+// reads this value.
+//
 // A search can make a weak reference empty between the two numbers of a kept argument, so the number does not read the value of a `WeakRef`. The walk
 // of a declared argument follows it, because the method can change an object that it finds there.
 
@@ -1995,6 +2008,8 @@ static struct {
     bool is_shared;                     // the walk of a kept argument found an object of a declared argument
     const int64_t *skipped;
     int64_t skipped_count;
+    const TouchedValue *sought;         // the walk looks for the value of this entry, or NULL
+    bool is_found;                      // it read this value
 } content;
 
 // One multiplication for each word, because the walk mixes each word of each value that an argument reaches.
@@ -2048,8 +2063,22 @@ static ContentPlace *find_content_place(const ContentSet *set, const char *objec
     return &set->places[index];
 }
 
+// Whether the walk looks for the value at `value`: for this object, or for a value of a struct that can not change with the same parts. A part without a value,
+// as in a new array, is the same only as another one without a value.
+static bool is_sought(char **table, int64_t type, const char *value) {
+    const TouchedValue *entry = content.sought;
+    if (!entry || entry->header != type) return false;
+    if (!entry->size) return value == entry->value;
+    const TypeDescription *description = find_description(table, (int32_t)type, value);
+    for (int64_t index = 0; index < description->place_count; index++) {
+        const int64_t place = description->places[index];
+        if (!*(const char *const *)(value + place) != !*(const char *const *)(entry->value + place)) return false;
+    }
+    return is_same_content(table, description, value, entry->value);
+}
+
 // The number of an object in the order of the walk. A new object gets the next number, and the walk reads its content later.
-static int64_t find_content_number(const char *object, int64_t type) {
+static int64_t find_content_number(char **table, const char *object, int64_t type) {
     ContentSet *set = content.found;
     if (2 * (set->count + 1) > set->room) {
         int64_t old_room = set->room;
@@ -2062,6 +2091,7 @@ static int64_t find_content_number(const char *object, int64_t type) {
     }
     ContentPlace *place = find_content_place(set, object);
     if (place->walk != content.walk) {
+        if (is_sought(table, type, object)) content.is_found = true;
         *place = (ContentPlace){object, ++set->count, content.walk};
         add_content_part(object, type, true);
         if (set == &content.objects && content.declared.count && find_content_place(&content.declared, object)->walk == content.walk)
@@ -2089,7 +2119,7 @@ static uint64_t mix_content_value(char **table, int64_t type, const char *value,
         int32_t held_type = get_type(held);
         int64_t kind = find_julia_part(find_description(table, held_type, held))->kind;
         number = mix_content(number, (uint64_t)held_type);
-        if (kind == VALUE_ARRAY || kind == VALUE_MUTABLE_STRUCT) return mix_content(number, (uint64_t)find_content_number(held, held_type));
+        if (kind == VALUE_ARRAY || kind == VALUE_MUTABLE_STRUCT) return mix_content(number, (uint64_t)find_content_number(table, held, held_type));
         if (kind == VALUE_TEXT) return mix_content(number, compute_text_hash((const Text *)held));
         // The part of a tuple is the place that holds its address, as in a tuple around it.
         add_content_part(kind == VALUE_OPEN_TUPLE ? value : held, held_type, false);
@@ -2113,9 +2143,12 @@ static uint64_t mix_content_value(char **table, int64_t type, const char *value,
     case VALUE_ARRAY:
     case VALUE_MUTABLE_STRUCT: {
         const char *object = *(const char *const *)value;
-        return mix_content(number, object ? (uint64_t)find_content_number(object, get_type(object)) : 0);
+        return mix_content(number, object ? (uint64_t)find_content_number(table, object, get_type(object)) : 0);
     }
     case VALUE_STRUCT:
+        if (is_sought(table, type, value)) content.is_found = true;
+        if (content.sought && has_text(get_machine(table)->names[type], "ConditionError")) return number;
+        __attribute__((fallthrough));
     case VALUE_TUPLE:
     case VALUE_NAMED_TUPLE:
     case VALUE_FUNCTION:
@@ -2141,11 +2174,9 @@ static uint64_t mix_content_value(char **table, int64_t type, const char *value,
     return mix_content(number, bits);
 }
 
-// Walks from the value at `value` into the set `found`, and gives the number of what it read.
-static uint64_t walk_content(char **table, int64_t type, const char *value) {
-    content.part_count = 0;
-    uint64_t number = mix_content_value(table, type, value, 0);
-    for (int64_t index = 0; index < content.part_count; index++) {
+// Walks through the parts that the walk still reads, and gives the number of what it read, after the number before them.
+static uint64_t walk_content_parts(char **table, uint64_t number) {
+    for (int64_t index = 0; index < content.part_count && !content.is_found; index++) {
         ContentPart found = content.parts[index];
         if (!found.is_object) {
             number = mix_content_value(table, found.type, found.value, number);
@@ -2171,8 +2202,16 @@ static uint64_t walk_content(char **table, int64_t type, const char *value) {
     return number;
 }
 
+// Walks from the value at `value` into the set `found`, and gives the number of what it read.
+static uint64_t walk_content(char **table, int64_t type, const char *value) {
+    content.part_count = 0;
+    return walk_content_parts(table, mix_content_value(table, type, value, 0));
+}
+
 static uint64_t compute_content(char **table, int64_t type, const char *value, const int64_t *skipped, int64_t count, const int64_t *declared,
                                 int64_t declared_count) {
+    content.sought = NULL;              // a full stack can end a walk of `is_given`
+    content.is_found = false;
     content.walk++;
     content.skipped = skipped;
     content.skipped_count = count;
@@ -2185,6 +2224,26 @@ static uint64_t compute_content(char **table, int64_t type, const char *value, c
     uint64_t number = walk_content(table, type, value);
     if (content.is_shared) return 0;
     return number ? number : 1;
+}
+
+// Whether one of `count` arguments, each one a pair of a type and an address, is or holds the value of an entry. The walk reads the arguments themselves before
+// what they hold. It does not read a `ConditionError`: this exception names a broken value, so a `catch` can give it to a method that describes it. `uncounted` is the bytes of the exception that ended the check of the value, or 0.
+static int64_t is_given(char **table, const TouchedValue *entry, const int64_t *values, int64_t count, int64_t uncounted) {
+    get_machine(table)->touched_values->uncounted += uncounted;
+    content.walk++;
+    content.skipped_count = 0;
+    content.declared.count = 0;
+    content.objects.count = 0;
+    content.found = &content.objects;
+    content.part_count = 0;
+    content.sought = entry;
+    content.is_found = false;
+    for (int64_t index = 0; index < count; index++) mix_content_value(table, values[2 * index], (const char *)values[2 * index + 1], 0);
+    walk_content_parts(table, 0);
+    const bool is_found = content.is_found;
+    content.sought = NULL;
+    content.is_found = false;
+    return is_found;
 }
 
 // The entries of the machine for the code of a program. A `catch` or a `finally` near the end of the stack can have no stack for a function, so the
@@ -2241,6 +2300,7 @@ MAKE_ENTRY(take_named_part, "");
 MAKE_ENTRY(allocate_in_pages, "");
 MAKE_ENTRY(count_memory, "");
 MAKE_ENTRY(touch_value, "");
+MAKE_ENTRY(is_given, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
@@ -2262,7 +2322,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_float_rest = enter_compute_float_rest,
                      .take_named_part = enter_take_named_part,
                      .count_memory = enter_count_memory,
-                     .touched_values = &main_touched_values, .touch_value = enter_touch_value,
+                     .touched_values = &main_touched_values, .touch_value = enter_touch_value, .is_given = enter_is_given,
                      .region = region, .leave = leave};
 }
 
@@ -2985,8 +3045,9 @@ static char *allocate_in_pages(char **table, int64_t size) {
 // The bytes that the run took for its values until now, also those that a search gave back.
 static int64_t count_memory(char **table) {
     const Machine *run = get_machine(table);
-    if (!has_pages(run)) return run->next - run->region;
-    return memory.taken + (run->next ? run->next - get_page_start(memory.room_page) : 0);
+    const int64_t uncounted = run->touched_values->uncounted;
+    if (!has_pages(run)) return run->next - run->region - uncounted;
+    return memory.taken + (run->next ? run->next - get_page_start(memory.room_page) : 0) - uncounted;
 }
 
 // ------------------------------------------------------------------------------------------------------------------------ the check

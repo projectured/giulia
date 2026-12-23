@@ -3932,10 +3932,10 @@ end
   [NewServerTest.jl](../../test/NewServerTest.jl). In the comparison `language`, stock Julia checks each fresh result after its call: no object of it is an old one or a written text, and no object that
   the arguments and the result reach holds it ([KeptObjects.jl](../../test/KeptObjects.jl)).
 
-## 175. A run at level 2 checks the condition of a struct where a method ends
+## 175. A run at level 2 checks the condition of a struct where a method ends or calls
 
-**The owner** decided the form and the word on 2026-12-23: `maintains(List, list -> list.count <= length(list.items))` is a definition of its own beside the struct. All points below are choices of the
-assistant inside [the plan of the facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), step 9.
+**The owner** decided the form and the word on 2026-12-23: `maintains(List, list -> list.count <= length(list.items))` is a definition of its own beside the struct. The owner also decided that a run stops
+when a method gives a value with a broken condition to another method. All other points below are choices of the assistant inside [the plan of the facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), step 9.
 
 ```julia
 function add!(list::List, item::Int)
@@ -3947,6 +3947,11 @@ end
 
 - **The end of a method checks each value that a step of the method can break,** and a call that makes a value checks it at once. The fault names the method, the condition and the value:
   `` `drop!(List)` broke `list.count <= length(list.items)` of `List`, with list = List([1], 2) ``. **Rejected: a check after each step,** because `push!` and the new count are two steps.
+- **A method gives no value with a broken condition to another method.** So a method can rely on the condition of each value that it gets, and a later proof can use it. The run checks the values that the
+  method can have broken before each call whose arguments can hold one. A value that lies inside an argument counts too, as the list in `show(program)`. **Rejected: only a value that is the argument itself.**
+  Then the called method could reach a broken list through its program.
+- **The method that broke the value gets the fault, and only when it gives this value.** It can call a method with another list while the condition is broken, or with the array `list.items` alone.
+- **A `ConditionError` can hold a broken value,** because it names it. So a `catch` can give the exception to a method that describes it, and the check does not look into this exception.
 - **The condition is the method `maintains(List)`** of a function of the language, as `length(Stack)` is for `length(stack)`. So the store, the merge and the names need no new form, and an edit of the
   condition does not change the struct. **Rejected: a part of the struct.** Then each reader of a struct reads again after an edit of the condition.
 - **The condition reads only what its value holds:** its fields and the arrays in them. A condition about another object is an error, because a method can change this object without the list.

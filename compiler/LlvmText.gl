@@ -89,6 +89,8 @@ mutable struct LlvmWriter
     outer_throws::String                     # and the value that the word had at the start of the body
     touch_mark::String                       # when the function can break the condition of a struct and the run checks it: an address in its frame, else ""
     touched_types::Vector{Int}               # the structs whose condition has a constant in the text
+    given_types::Vector{String}              # the type of each memory for the arguments of a call that `write_given_check!` can use again
+    given_memories::Vector{String}           # and its name
 end
 
 function make_writes_check()
@@ -110,7 +112,8 @@ end
 
 function make_llvm_writer(checker::FunctionChecker, is_traced::Bool, layout::RequestLayout)
     return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], false, "", "",
-                      make_writes_check(), "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], 0, false, Int[], "", "", "", "", "", "", "", Int[])
+                      make_writes_check(), "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], 0, false, Int[], "", "", "", "", "", "", "", Int[], String[],
+                      String[])
 end
 
 function write_function_code!(writer::LlvmWriter)
@@ -1379,13 +1382,13 @@ function write_field_store!(writer::LlvmWriter, node::Node, place::Node, object:
         end
         # A tuple with names gets the written types of the place here too.
         placed = write_placed!(writer, node, value, type, place.type)
-        write_field_touch!(writer, place, object)
+        write_field_touch!(writer, place, object, 0)
         write_open_field_store!(writer, place, object, write_converted!(writer, placed, place.type, NAME_ANY))
         return
     end
     address = write_field_address!(writer, place, object, struct_type)
     placed = write_placed!(writer, node, value, type, place.type)
-    write_field_touch!(writer, place, object)
+    write_field_touch!(writer, place, object, 0)
     add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address])
     note_write!(writer, struct_type, object, make_number_text(place.target))
 end
@@ -2378,6 +2381,7 @@ function write_call_of!(writer::LlvmWriter, node::Node, arguments::Vector{String
     end
     append_text!(call, ")")
     note_node!(writer, node)
+    write_given_check!(writer, get_called_types(writer.checker, writer.checker.called_slots[node.target]), arguments)
     return add_call_line!(writer, node, make_text(call))
 end
 
@@ -2446,21 +2450,26 @@ function write_value_call!(writer::LlvmWriter, node::Node)
         return write_call!(writer, node)
     end
     called = write_converted!(writer, write_value!(writer, node.children[1]), node.children[1].type, NAME_ANY)
-    values = UInt8[]
+    values = String[]
     for value in list_call_values(node)
-        append_text!(values, ", ptr ")
-        append_text!(values, write_converted!(writer, write_value!(writer, value), value.type, NAME_ANY))
+        push!(values, combine_texts(["ptr ", write_converted!(writer, write_value!(writer, value), value.type, NAME_ANY)]))
     end
-    return write_open_call!(writer, node, called, make_text(values))
+    return write_open_call!(writer, node, called, values)
 end
 
-# The call of a value of an open type, whose code the run finds. `values` are the arguments in LLVM, each one with a `, ` before it. The function gives a null
-# address when it has no value.
-function write_open_call!(writer::LlvmWriter, node::Node, called::String, values::String)
+# The call of a value of an open type, whose code the run finds. `values` are the arguments in LLVM. The function gives a null address when it has no value.
+function write_open_call!(writer::LlvmWriter, node::Node, called::String, values::Vector{String})
     note_node!(writer, node)
+    arguments = [combine_texts(["ptr ", called])]
+    types = [NAME_ANY]
+    for value in values
+        push!(arguments, value)
+        push!(types, NAME_ANY)
+    end
+    write_given_check!(writer, types, arguments)
     entry = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_FIND_ENTRY), "(ptr %table, ptr ", called, ", i64 ",
         make_number_text(length(node.children) - 1), ")"])
-    return add_value!(writer, ["call ptr ", entry, "(ptr %table, ptr ", called, values, ")"])
+    return add_value!(writer, ["call ptr ", entry, "(ptr %table, ", join_texts(arguments, ", "), ")"])
 end
 
 # `value::Type` gives the value, and throws a `TypeError` when it has another type.

@@ -559,7 +559,7 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 ## The check of the condition of a struct
 
 A run at the safety level 2 checks each value that a method makes or changes against the `maintains` of its struct
-([decision 175](../../design/architecture-decisions.md#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends)):
+([decision 175](../../design/architecture-decisions.md#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls)):
 
 ```julia
 mutable struct List
@@ -584,6 +584,8 @@ end
 - **Each other step** is one of those that [`explain --facts`](../server/server.md#the-steps-that-can-break-the-condition-of-a-struct) gives. The check runs at the end of the method with the step.
   A step through [a field that the run finds](#a-field-of-a-value-of-an-open-type), as `value.count = 5` with `value::Any`, counts too, for each struct whose condition reads a field with this name. A method that
   only gets the array, as `clear!(list.items)`, has no check, and the method that gave the array to it has one.
+- **A call of a method also checks the values that the method before it changed,** because a method gets no value with a broken condition. In `add!`, a call `show(list)` between the two steps ends the run: the
+  value is broken there. The same holds for a call that gets the list inside another value, as `show((1, list))` or a closure that uses the list. A call that gets only `list.items` or another list can stand there.
 - **A `catch` checks the values of the methods that the exception left,** because the program can still use them. A `finally` lets the exception through and checks nothing, so it can make a condition true again.
 - **The exception** is a `ConditionError` with the kind `:maintains` and the broken value. An exception of the condition itself, such as the `BoundsError` of `queue.items[queue.first] > 0`, goes out of the method as it is.
 

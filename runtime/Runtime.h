@@ -250,7 +250,8 @@ typedef struct {
     int64_t type, size;                 // the number of the struct, and the bytes of a value of a struct that can not change, else 0
 } TouchedCondition;
 
-// A value whose condition a method can break, in the list of the run. The frames of the methods that a method called are below its mark.
+// A value whose condition a method can break, in the list of the run. The frames of the methods that a method called are below its mark. A mark is two words in
+// the frame: the number of the newest entry at the start of the method, and the number up to which the entries need no check before the next call.
 typedef struct TouchedValue {
     struct TouchedValue *before;
     const char *mark;                   // an address in the frame of the method, or NULL when the value needs no check any more
@@ -267,6 +268,8 @@ typedef struct {
     TouchedValue *newest;               // or an entry with the number 0
     char *memory;
     int64_t limit;                      // the bytes that the entries can use before the run looks for equal ones
+    int64_t last_number;                // that of the last new entry; no other entry gets it, also when its entry goes out of the list
+    int64_t uncounted;                  // the bytes of the exceptions that ended a check before a call, which no method threw; `count_memory` leaves them out
 } TouchedValues;
 
 // What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
@@ -378,9 +381,11 @@ typedef struct {
     int64_t (*count_memory)(char **table);
     // The code of a method that can break the condition of a struct uses these two, at the safety level 2. The function puts a value into the list before the
     // method changes it, with an address in the frame of the method. The end of the method checks the values that are newer than its start, and takes them out. A
-    // `catch` does so for the calls that the exception left: the values that are newer than its `try`, with an address in the frames of these calls.
+    // `catch` does so for the calls that the exception left: the values that are newer than its `try`, with an address in the frames of these calls. A method
+    // gives no value with a broken condition to another method: `is_given` says whether arguments are or hold the value of an entry.
     TouchedValues *touched_values;
-    void (*touch_value)(char **table, const char *mark, const TouchedCondition *condition, char *value);
+    int64_t (*touch_value)(char **table, int64_t *mark, const TouchedCondition *condition, char *value);
+    int64_t (*is_given)(char **table, const TouchedValue *entry, const int64_t *values, int64_t count, int64_t uncounted);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     Text **field_names;

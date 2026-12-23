@@ -221,7 +221,7 @@ function write_with!(writer::LlvmWriter, node::Node)
         needed = get_called_types(checker, checker.called_slots[call.target])
         result = write_call_of!(writer, call, [write_argument!(writer, called, call.children[1].type, needed[1])])
     else
-        result = write_open_call!(writer, call, write_converted!(writer, called, call.children[1].type, NAME_ANY), "")
+        result = write_open_call!(writer, call, write_converted!(writer, called, call.children[1].type, NAME_ANY), String[])
     end
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_LEAVE_SCOPED_VALUES), "(ptr %table, i64 ", make_number_text(length(values)), ")"])
     return result

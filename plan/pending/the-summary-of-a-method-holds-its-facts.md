@@ -1979,10 +1979,22 @@ make_list() = List(Int[], 0)                      # it makes a value
 - **The list of the callers of a condition is larger than the list of the steps.** `delete main maintains(List)` also names a method that gives an array of the list to a method that only reads, because the called slots
   come from the check of the body, before the facts.
 
-**The check at level 2 (part 4).** All points are proposals of the assistant, but the check before a call is a decision of the owner (2026-12-23). *This check is not built yet.*
+**The check at level 2 (part 4).** All points are proposals of the assistant, but the check before a call is a decision of the owner (2026-12-23).
 
 - **The end of a method checks each value that the method touched,** before the `provides`. Before a call of a method whose arguments can hold a value of the struct, the run checks them too. A call that gets only a part, as
   `list.items`, does not. A call that makes a value of the struct checks it at once.
+- **The run stops only when the method gives the value that it broke** (built on 2026-12-23). The value can lie inside an argument, as the list in `show(program)`. So the check has two parts: the condition of each touched
+  value, and for a broken one a walk through the arguments. **Rejected:** a stop at each call while a value is broken. Then a method could not call `length_of(other)` between two steps. **Rejected:** only an argument that is
+  the value itself. The called method can reach a broken value through another one. **Rejected:** the walk first. It costs a walk at each call, and a program holds much.
+- **The condition of a value that the method does not give can throw,** as `queue.items[queue.first] > 0` does. So this check has a handler of its own, and the exception goes no further. For a given value the condition runs a second
+  time without the handler. The bytes of an exception that the handler took do not count for `makes_nothing`, because the method did not throw it.
+- **Each value has one check after each touch, not one at each call.** The mark of a method has a second number, and only entries after it need a check. **Rejected:** a check of each touched value at each call. A loop over 100,000 lists would
+  then need 5,000,000,000 checks. An array can change after the read that touched the value, as `items = list.items; show(list); pop!(items)`. So the frame keeps the number of the entry for each read of an array. When two
+  variables can hold arrays of one read, it keeps the smallest number.
+- **An entry has a number of its own for the whole run.** Before this part, a new entry got the number of the newest entry plus 1. After the run took equal entries out, a called method could then give its value a number that its
+  own check did not read.
+- **A `ConditionError` can hold a broken value,** and the walk does not look into it. The random programs showed the need: `describe(exception)` in a `catch` got the same fault again.
+- **After a `catch` in the method itself, the value waits for its check again.** The method can go on, so its end checks the value a second time.
 - **The run writes each touched value into a list of the machine,** before the step. An entry has the value, the slot of its condition, the method, and an address in the frame of the method. The frames of the methods that
   a method called lie below this address, so the end of a method takes its own entries and those that such a call left. **Rejected:** one hidden variable for each step in the text. A loop can touch many lists, one after another, and all of
   them must keep the condition only at the end. **Rejected:** a check directly after each step, because `push!` and the new count are two steps.

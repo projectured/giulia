@@ -110,11 +110,13 @@ is_same_model_value(value::ModelStack, other) = other isa ModelStack && value.it
 describe_model_value(value::ModelList) = ("list.count <= length(list.items)` of `List`, with list = List($(value.items), $(value.count))")
 describe_model_value(value::ModelStack) = ("stack.items[1] <= stack.limit` of `Stack`, with stack = Stack($(value.items), $(value.limit))")
 
-"Check the condition of a value that a method made or left."
+is_good_model_value(value::ModelList) = value.count <= length(value.items)
+is_good_model_value(value::ModelStack) = !isempty(value.items) && value.items[1] <= value.limit
+
+"Check the condition of a value that a method made, gives to another function, or leaves."
 function check_model_value(value::ModelValue, method)
     value isa ModelStack && isempty(value.items) && throw(ModelFault("bounds", () -> "the index 1 is outside, the number of elements is 0"))
-    is_good = value isa ModelList ? value.count <= length(value.items) : value.items[1] <= value.limit
-    is_good || throw(ModelFault("condition", () -> "`$method` broke `$(describe_model_value(value))"))
+    is_good_model_value(value) || throw(ModelFault("condition", () -> "`$method` broke `$(describe_model_value(value))"))
 end
 
 function touch_model_value!(call::ModelCall, value::ModelValue)
@@ -134,6 +136,23 @@ function check_model_entries!(run::ModelRun, old, depth)
     end
     while length(run.entries) > old && last(run.entries).state !== :waiting
         pop!(run.entries)
+    end
+end
+
+"""
+Check the values that a call touched before it gives some values to another function, the newest one first. The run stops when one of the given values has a broken condition. The value
+then waits again, because the call can go on after a `catch`.
+"""
+function check_given_values!(call::ModelCall, given)
+    for entry in reverse(call.run.entries)
+        entry.state === :waiting && entry.depth == call.depth && any(value -> is_same_model_value(entry.value, value), given) || continue
+        try
+            check_model_value(entry.value, entry.method)
+        catch
+            entry.state = :ended
+            touch_model_value!(call, entry.value)
+            rethrow()
+        end
     end
 end
 
@@ -293,8 +312,14 @@ function make_struct_statements!(generator::StructGenerator, names::StructNames,
             generator.call_count -= 1
             called, second, stack = choose(generator, generator.functions), choose(generator, names.lists), choose(generator, names.stacks)
             generator.is_open[] |= called.is_open[] || generator.open_name in (list, second)
-            add!("total = total + $(called.name)(log, $list, $second, $stack)") do call
-                call.total[] += run_model_function(called, call.run, call.depth + 1, call.variables[list], call.variables[second], call.variables[stack])
+            # A call that gets a value with a broken condition ends the run, so most calls look at their values first, and the programs run longer.
+            is_guarded, text = choose(generator, 1:4) > 1, "total = total + $(called.name)(log, $list, $second, $stack)"
+            guard = "$list.count <= length($list.items) && $second.count <= length($second.items) && length($stack.items) > 0 && $stack.items[1] <= $stack.limit"
+            add!(is_guarded ? "if $guard\n$indent    $text\n$(indent)end" : text) do call
+                given = [call.variables[name] for name in (list, second, stack)]
+                is_guarded && !all(is_good_model_value, given) && return
+                check_given_values!(call, given)
+                call.total[] += run_model_function(called, call.run, call.depth + 1, given...)
             end
         elseif kind == 15 && depth < 4
             text, action = make_block()
@@ -311,7 +336,10 @@ function make_struct_statements!(generator::StructGenerator, names::StructNames,
             selects = choose(generator, 1:2) == 1
             selects && (generator.is_open[] = true)
             name_exception = selects ? "$indent    push!(log, describe(exception))\n" : replace(NAME_EXCEPTION, r"^"m => "$indent    ") * "\n"
-            add!("try\n$text$(indent)catch exception\n$name_exception$caught_text$(has_finally ? "$(indent)finally\n$last_text" : "")$(indent)end") do call
+            # Half of the `catch` blocks make the lists true again, so the function can go on.
+            repaired = choose(generator, 1:2) == 1 ? copy(names.lists) : String[]
+            repair_text = join("$indent    $name.count = 0\n" for name in repaired)
+            add!("try\n$text$(indent)catch exception\n$name_exception$repair_text$caught_text$(has_finally ? "$(indent)finally\n$last_text" : "")$(indent)end") do call
                 old = length(call.run.entries)
                 try
                     try
@@ -320,6 +348,10 @@ function make_struct_statements!(generator::StructGenerator, names::StructNames,
                         exception isa ModelFault || rethrow()
                         catch_model_exception!(call.run, old, call.depth)
                         push!(call.run.log, exception.kind)
+                        for name in repaired
+                            touch_model_value!(call, call.variables[name])
+                            call.variables[name].count = 0
+                        end
                         caught_action(call)
                     end
                 finally

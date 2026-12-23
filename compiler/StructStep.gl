@@ -73,10 +73,26 @@ function find_struct_steps!(checker::FunctionChecker)
     while is_changed
         is_changed = add_variable_reads!(checker, held, body)
     end
+    checker.shared_reads = list_shared_reads(held)
     add_struct_steps!(checker, held, body)
     for step in checker.struct_steps
         add_slot!(checker, get_condition_slot(checker.program.names, step.type))
     end
+end
+
+# The reads whose arrays more than one variable can hold.
+function list_shared_reads(held::Vector{Vector{Int}})
+    seen = Int[]
+    shared = Int[]
+    for reads in held
+        for read in reads
+            if has_number(seen, read)
+                add_number!(shared, read)
+            end
+            add_number!(seen, read)
+        end
+    end
+    return shared
 end
 
 # The reads of a field with a condition that can give the array which an expression gives. A struct that can not change and that holds the array counts as the
@@ -257,6 +273,13 @@ function list_given_reads(checker::FunctionChecker)
             end
         end
     end
+    return found
+end
+
+# The reads that put a value into the list of the run.
+function list_touching_reads(checker::FunctionChecker)
+    found = list_changed_reads(checker)
+    add_numbers!(found, list_given_reads(checker))
     return found
 end
 

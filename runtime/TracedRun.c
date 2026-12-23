@@ -251,7 +251,7 @@ static void note_side_c_address(char **table, char *value) {
 // The values of a traced run lie in both regions of its side.
 static int64_t count_side_memory(char **table) {
     const Side *side = get_side(table);
-    return get_used_size(&side->outer_machine.machine) + get_used_size(&side->inner_machine.machine);
+    return get_used_size(&side->outer_machine.machine) + get_used_size(&side->inner_machine.machine) - side->touched_values.uncounted;
 }
 
 static void make_side_machine(SideMachine *side_machine, Side *side, Program *table, void (*note)(char **, char *, int64_t, int64_t)) {
