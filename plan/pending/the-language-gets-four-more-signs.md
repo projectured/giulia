@@ -140,6 +140,10 @@ The owner approved the design with the three proposals on 2026-12-23:
 - **A line has room for one letter more** than the bytes of the sign say, as the design expected.
 - **Older files do not load.** `giulia load` takes only files that are exactly what `giulia save` writes, and the design did not see this. A probe with two versions, one with this step and one without it:
 
+  The probe had a copy of the commit `87fb65e3` for the older version and the code of this step for the new one. Each version started its server with a fresh store of its own, and both used one git folder: the older one saved and
+  committed a function with `div(value, 2)`, the new one loaded it, saved its own text and committed, and the older one loaded this commit. The case of the older store used one store for both versions, one after the other.
+  [SignTest.jl](../../test/SignTest.jl) has a test of the files that the new version refuses. The case of the older version has no test, because it needs the code of that version.
+
   | Case | Result |
   |---|---|
   | the new version opens a store of the older one | it works, and `show` and `save` write `a ÷ b` |
@@ -153,5 +157,8 @@ The owner approved the design with the three proposals on 2026-12-23:
   check in [LoadAnswer.gl](../../server/LoadAnswer.gl) and tests with old files. It would hold for each later change of the printer too.
 - **The tests** at the commit `27ebae13`: the 61 local test files without `GitBranchTest` pass, and `ReaderComparisonTest` and `SeedTest` pass. The random comparisons `reader` (10 rounds), `printer` (4), `language` (2), `operations`,
   `numbers` and `library` (1 each) have no difference.
-- **`CloneTest` is over its limit:** it needs 18.1 % of the budget, and the limit is 13 %. Nobody measured the commit before this step, so the part of this step is not known.
+- **`CloneTest` is over its limit with the old seed:** it needs 18.1 % of the budget, and the limit is 13 %. The first start of the clone then has three rounds and not two. The machine code, the table and the parts of all three
+  results are equal, so the new numbers of the fixed names change no code. Only the two hashes of the program text in the file `source` differ. The old seed prints `div(a, b)`, the new compiler prints `a ÷ b`, and the
+  start compares these hashes too (`has_same_code` in [Seed.gl](../../server/Seed.gl)). So each change of the printer that reaches the text of the server costs one more round until a seed of the new version is in git.
+  With such a seed, in a copy and not in the repository, the start has two rounds, and `CloneTest` passes with 10.3 %.
 - **Open before a land:** the one merge of `main` after `compiler-tests-cut`, the decision about a new seed, the exact measures, and the word of the owner about the older files and the land.
