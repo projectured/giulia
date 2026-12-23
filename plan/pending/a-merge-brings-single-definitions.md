@@ -296,7 +296,7 @@ stops the plan and asks the owner.
   git does not have.
   *Needs* step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), which is done. This was a choice and not a need: only one server
   writes these files.
-- [ ] **Step 5: the proof and the measures.** Section 5, and the documents.
+- [ ] **Step 5: the proof and the measures.** Section 5, and the documents. In work ([section 13](#13-what-step-5-built)).
   *Done when* the comparison `merges` with small merges has no difference in 100,000 random steps, and the measures hold. Measure 2 runs again, on a
   machine with a load below 2.
 - [ ] **Step 6: another store.** The entries in the name of a version and in a copy, and `alice:main` as the source of a small merge. A copy looks at the
@@ -745,3 +745,70 @@ When the older server loads the program of an entry that waits, the entry still 
 
 **The comparison `git-merges`** is new ([GitMergeComparison.jl](../../test/GitMergeComparison.jl)). Two servers have two branches each, and exchange them through git. A
 third server has all four. Each merge must give the same answer and the same program in both ways, with a `collect` before 20 % of the commands.
+
+## 13. What step 5 built
+
+In work since 2026-12-23.
+
+**The new random comparison `program-merges`** is the proof of section 5 ([ProgramMergeComparison.jl](../../test/ProgramMergeComparison.jl)). Section 5 gives small merges to the comparison
+`merges`. But `merges` runs the server in Julia, which has no small merges. So a kind of its own does this work in the server in the language, and it takes the second description of
+the rules from `merges`.
+
+- A round has 200 steps in three branches: edits of all kinds of definitions, small merges with `--only`, `--known`, `--with-used` and `--replace`, full merges, decisions of an agent, and
+  `collect`.
+- After each merge, it reads the program from the store. A slow search finds the programs from which the merge of each thing starts. The rules then say which versions each part can have.
+- A thing that a small merge did not look at has the version of the target, and each thing that a definition uses has a name.
+- A second branch gets one full merge in place of some small merges and a full one, and both programs must be equal.
+- `small-merges` stays: it has a plain model of the program and checks the report of the answer.
+- `store` and `forms` make 15 small merges after their commands, in the server in the language alone. Then the checks of the store follow: the compiler makes no answer that the store
+  has, and a new store gives the same answers.
+- `exchange` stays with the server in Julia, and `git-merges` tests small merges between two stores.
+
+**It found five faults of the server** on its first day. A repair of each one is in this branch, with a test that
+fails without it. The faults 1 and 4 can lose a change of an agent without a question, and fault 5 stores a wrong text.
+
+**1. A small merge could lose a method.** Alice deletes `f(Int)` and writes it again, so her method has a new number. `main` still has the old one.
+
+| | Before the repair | Now |
+|---|---|---|
+| `merge alice main --only 'f(Int)'` | `main` keeps the old method, and gets an entry that the new one came. The answer says "main deleted it". | The new method comes, and the old one goes away. The answer says "from alice". |
+| then `merge alice main` | It brings the delete of the old method, and not the new method. `main` has no `f(Int)`, and there was no question. | Nothing changes. |
+
+Only a merge with the name of the method had the fault. A merge of the whole function `f` looks at all methods of both sides. The small merge now adds, for each of its methods, the
+method of the other side with the same types (`add_double_methods!` in [MergeAnswer.gl](../../server/MergeAnswer.gl)). With `--replace`, the version of the source holds for both.
+
+- `missing` and `--with-used` do not count such a method as one that the target does not have. When the texts differ, it is in `differ`.
+- An open name can get its thing in the merge, and give two methods the same types only then. The method of the source then does not come and gets no entry (`list_sure_entries`),
+  so a later merge compares both. After a decision, the method of the text has an entry too, and the entry says that the merge compared both. Without it, the later merge asks the
+  same question again.
+- An entry that a server wrote before this repair stays. When a small merge of steps 2 to 4 met this case, the next full merge still deletes the method. The older programs of the store
+  keep it.
+
+**2. A merged definition with an error in a condition stopped the request** with the message `a fault in the server: the index 1 is outside`. The report asks which functions a
+definition calls. Nobody had asked the questions behind this answer, so its text was empty. The report now makes these answers first (`ask_function_answer` in
+[ShowAnswer.gl](../../server/ShowAnswer.gl)).
+
+**3. The server in Julia gave a definition a wrong place** when a load of a merge commit brought it back. It took an older place of the store in place of the one in the other
+parent (`add_former_places!` in [Load.jl](../../src/Load.jl)). Step 4 made this fault. The server in the language was right, and only the comparisons use the server in Julia.
+
+**4. A merge could take one side without a question,** also a full merge, in both servers. This fault is older than this plan. `f` calls `g`, and no function has this name yet.
+
+| Step | What occurs |
+|---|---|
+| Alice changes the call to `u()`, and Bob changes it to `v()`. | This is a conflict, because both changed one line. |
+| Bob then gives the function `u` the name `g`, and merges Alice. | The merge saw the call of Alice to the thing that has now the name `g`. So it looked as if the open name `g` got its thing, which is no edit. |
+| Before the repair | `f` calls `v()`. The change of Alice is lost, and there was no question. |
+| Now | The answer has the conflict of `f(Int)`. |
+
+The merge now gets each thing that has two names in the source and in the target (`has_other_name` in [EditAnswer.gl](../../server/EditAnswer.gl), `merge_things` in
+[Merge.jl](../../src/Merge.jl)). It changes nothing of such a thing, and it knows the old name.
+
+**5. A small merge of a group could store a field without a name.** Alice moves `struct Box` from `main.gl` to `other.gl` and gives it the field `depth`.
+`merge alice main --only main.gl` then stored the struct with the line `::Int` in place of `depth::Int`. The group of `main` holds the struct, and only the group of Alice in
+which she put it knows the new field. Now each struct of a small merge comes with the fields that it has in each program (`add_struct_fields!`). A full merge had no such fault, and
+it gives a field without a name its name back.
+
+A smaller fault of the same search: a function without a method could stay. The source deleted a function, and the merge of one group brought the delete of the methods in this
+group. The function stayed for a method in another group, but it got an entry. The next full merge then deleted this method and not the function. A function that stays for something outside the
+merge gets no entry now.
+

@@ -215,6 +215,15 @@ A program without the library gets a message at `==(x)` that names the library, 
 **What an edit costs.** `Fix2{typeof(==), String}` is one type for all places that compare with a text. So a new `findfirst(==(name), names)` compiles its own method only, when the program has the same types
 at another place. With a closure, each place brings one more code of `findfirst`.
 
+### What step 3 found
+
+- **The text above gives what stock Julia gives** (2026-12-23). [short-forms.jl](../../probe/short-forms.jl) has it in a module of stock Julia 1.14 and compares ten forms, such as `==(x)`, `!test`, `!(!test)`, `f ∘ g ∘ h`
+  and `findfirst(==(x), items)`, 10,000 times each with random functions and values of 13 kinds. There is no difference, also in the type and the values of an exception. The values of `f` and `x` are equal too.
+- **Each of the six comparisons has exactly one method with one argument in Julia,** which takes each value. So the first addition to P1 takes no method of Julia away.
+- **One difference stays:** `==(1)()`, a call without a value, throws an `ArgumentError` in Julia 1.14 and a `MethodError` with this text. Julia has one struct `Fix` for `Fix1`, `Fix2` and the others there. A call with two values
+  throws a `MethodError` in both.
+- **The reader took a space in brackets for the end of a value also after the first comma,** so it refused `["a", b -c]`. Stock Julia reads `b - c` there, also when a new line stands before the `-`. It is corrected.
+
 ## 6. The first item of a list
 
 An array is the address of its items, their number and their room. The items lie in a block. Before them, the block holds the type of the array as a negative number, and the room of the block. A drop moves the
