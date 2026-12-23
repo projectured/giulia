@@ -243,11 +243,16 @@ end
 # Whether one of the types can have a value that is a tuple whose types only the run knows. An abstract type of a program has no tuple below it.
 function has_run_tuple(program::Program, types::Vector{Int})
     for type in types
-        if type == NAME_ANY || type != 0 && names_tuple(program.names, type) && !is_exact_type(program, type)
+        if type != 0 && can_hold_tuple(program.names, type) && !is_exact_type(program, type)
             return true
         end
     end
     return false
+end
+
+# Whether a value of a type can be a tuple, with names or without them.
+function can_hold_tuple(names::TextTable, type::Int)
+    return type == NAME_ANY || has_number(get_member_types(names, type), NAME_NAMED_TUPLE) || names_tuple(names, type)
 end
 
 # Whether a type is a tuple type, or a union with one.
@@ -265,17 +270,17 @@ end
 
 # Whether a value of a type can be a tuple whose type only the run knows. `typeof` gives no type for it.
 function can_be_open_tuple(program::Program, type::Int)
-    return is_open_type(program, type) && (type == NAME_ANY || names_tuple(program.names, type))
+    return is_open_type(program, type) && can_hold_tuple(program.names, type)
 end
 
 # Whether only the run knows if a value of a type fits a method because of the types of the parts of a tuple. The run selects a method by the type number of a
-# value, and all tuples in the place of an open type have one number.
+# value, and all tuples without names in the place of an open type have one number. So have all tuples with names.
 function needs_tuple_test(program::Program, type::Int, method_type::Int)
     names = program.names
     if !names_tuple(names, method_type)
         return false
     end
-    return !is_subtype(program, type, method_type) && (type == NAME_ANY || names_tuple(names, type)) && can_meet(program, type, method_type)
+    return !is_subtype(program, type, method_type) && can_hold_tuple(names, type) && can_meet(program, type, method_type)
 end
 
 # Refuse the slot of a call that selects its method by the types of the parts of a tuple, which only the run knows. A written type of an `invoke` selects
@@ -327,7 +332,7 @@ end
 function check_known_type!(checker::FunctionChecker, node::Node, user::String)
     type = find_value_type!(checker, node)
     names = checker.program.names
-    if type != 0 && is_tuple_type(names, type) && !is_exact_type(checker.program, type)
+    if type != 0 && (type == NAME_NAMED_TUPLE || is_tuple_type(names, type)) && !is_exact_type(checker.program, type)
         add_check_error!(checker, node, combine_texts([user, " needs a tuple whose parts have exact types, ", describe_value(checker, node), " gives ",
             get_text(names, type), "; the type of such a tuple is not in the language yet"]))
         return 0

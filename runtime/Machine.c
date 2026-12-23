@@ -238,6 +238,13 @@ static bool is_tuple(char **table, const char *value) {
     return type != 0 && ((const TypeDescription *)table[type])->kind == DESCRIPTION_TUPLE;
 }
 
+// How many parts a program sees in a tuple in the place of an open type.
+static int64_t count_shown_parts(char **table, const Tuple *tuple) {
+    int32_t type = *(const int32_t *)((const char *)tuple - HEADER_SIZE);
+    bool has_names = has_part_names(find_julia_part((const TypeDescription *)table[type]));
+    return has_names && tuple->count > 0 ? tuple->count - 1 : tuple->count;
+}
+
 // Each function of the machine that the code calls keeps the stack pointer of its start here, where the return address lies.
 __attribute__((used)) static const char *const *entry_stack;
 
@@ -275,7 +282,7 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     case FAULT_INDEX:
     case FAULT_TEXT_BOUNDS:
         if (kind == FAULT_TEXT_BOUNDS) fault.second = ((const Text *)second)->count;
-        else fault.second = is_tuple(table, (const char *)second) ? ((const Tuple *)second)->count : ((const Array *)second)->count;
+        else fault.second = is_tuple(table, (const char *)second) ? count_shown_parts(table, (const Tuple *)second) : ((const Array *)second)->count;
         set_fault(sprintf(fault_text, "the index %" PRId64 " is outside, the number of elements is %" PRId64, first, fault.second));
         break;
     case FAULT_DIVISION: set_fault(sprintf(fault_text, "a division by zero, or the smallest number divided by -1")); break;
@@ -489,7 +496,8 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
         end_run(table, FAULT_ERROR, fields[0], 0);
     } else if (has_type_name(table, exception, "BoundsError")) {
         const Text *type = get_machine(table)->names[*(const int32_t *)((const char *)fields[0] - HEADER_SIZE)];
-        end_run(table, type && strncmp(type->bytes, "Vector{", 7) == 0 ? FAULT_INDEX : FAULT_TEXT_BOUNDS, fields[1], fields[0]);
+        bool has_elements = is_tuple(table, (const char *)fields[0]) || (type && strncmp(type->bytes, "Vector{", 7) == 0);
+        end_run(table, has_elements ? FAULT_INDEX : FAULT_TEXT_BOUNDS, fields[1], fields[0]);
     } else if (has_type_name(table, exception, "StringIndexError")) {
         end_run(table, FAULT_TEXT_INDEX, fields[1], fields[0]);
     } else if (has_type_name(table, exception, "DivideError")) {
@@ -1260,7 +1268,8 @@ static int64_t compute_open_object_id(char **table, char *value);
 
 // `objectid` of the value at `value`, which has the type with the number `type`. A text, an array and a struct that can change are an address
 // at `value`. A struct that can not change and a tuple mix the numbers of their fields into the number with which their type starts. Each tuple
-// starts with the number of the slot `type Tuple`, so a tuple has one number in each place.
+// starts with the number of the slot `type Tuple`, so a tuple has one number in each place. One with names starts with that of `type NamedTuple`, and mixes
+// the symbol with its names first.
 static uint64_t compute_value_id(char **table, int64_t type, char *value) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     uint64_t bits = 0;
@@ -1278,8 +1287,13 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
     }
     case VALUE_STRUCT:
     case VALUE_TUPLE:
+    case VALUE_NAMED_TUPLE:
     case VALUE_FUNCTION: {
         uint64_t id = part->seed;
+        if (part->kind == VALUE_NAMED_TUPLE && part->count > 0) {
+            const Text *names = get_part_names(part);
+            id = mix_object_id(compute_value_id(table, part->fields[2 * part->count], (char *)&names), id);
+        }
         for (int64_t field = 0; field < part->count; field++)
             id = mix_object_id(compute_value_id(table, part->fields[2 * field + 1], value + part->fields[2 * field]), id);
         return id;
@@ -1519,7 +1533,7 @@ static uint64_t mix_content_value(char **table, int64_t type, const char *value,
         number = mix_content(number, (uint64_t)tuple_part.tuple->count);
         while (find_next_part(table, &tuple_part)) {
             number = mix_content(number, (uint64_t)tuple_part.type);
-            if (tuple_part.type == type) add_content_part(tuple_part.value, type, false);
+            if (find_julia_part(tuple_part.description)->kind == VALUE_OPEN_TUPLE) add_content_part(tuple_part.value, tuple_part.type, false);
             else number = mix_content_value(table, tuple_part.type, tuple_part.value, number);
         }
         return number;
@@ -1536,6 +1550,7 @@ static uint64_t mix_content_value(char **table, int64_t type, const char *value,
     }
     case VALUE_STRUCT:
     case VALUE_TUPLE:
+    case VALUE_NAMED_TUPLE:
     case VALUE_FUNCTION:
         for (int64_t field = 0; field < part->count; field++)
             number = mix_content_value(table, part->fields[2 * field + 1], value + part->fields[2 * field], number);

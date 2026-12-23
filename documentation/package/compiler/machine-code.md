@@ -57,6 +57,16 @@ machine. So a block has the same bytes in each process, and its key can be the h
   A part that is a text, an array, a struct that can change or a tuple is an address. No part has an open type, because the form holds the type that the value has. The slot `type Tuple` has a
   description of its own kind, which says only this form, so a new list of types makes nothing that stays in the process. The code makes an open tuple when it knows the type of each part, and
   else `make_tuple` of the machine does. `isa` compares the count and then the types of the parts. `find_part` and `take_part` read a part whose place depends on a type that only the run knows.
+- **Tuples with names.** The code of a tuple with names is that of its parts. The names are only in its type. In a place of an open type, the first word is the number of the slot `type NamedTuple`, and the
+  first part is a symbol with all names ([decision 164](../../design/architecture-decisions.md#164-a-tuple-with-names-has-the-type-of-julia)):
+
+  ```
+  type NamedTuple | 3 | Symbol, Int, String | :width,height | 3 | "a"
+  ```
+
+  So the search, `===`, `objectid` and `isa` read the names as they read a part. `(;)` has the count 0. A part of a written type such as `@NamedTuple{a::Any}` has the number of this open type, because
+  `typeof` gives it, and its value is an address with the number of its own type before it. The slot is also the abstract type `NamedTuple`, so `isa NamedTuple` and a method with this type
+  only read the number. In a field or in an array, a tuple with names has no word with its type: the description of its type has the names as a text, for the print and for `objectid`.
 - **Calls with values of open types.** `width(item)` with `item::Item` calls the slot `select width(Item)`. Its code gives the run process the type
   at each place, and calls the entry `open width(M)` or `boxed width(M)` that the run process gives, with each argument as one pointer. The block
   `methods width(Item)` lists the methods that can fit, the types that each accepts, and which one accepts fewer types than which other one

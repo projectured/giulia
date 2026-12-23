@@ -3423,6 +3423,12 @@ end
 - **`(a = item,)` with `item::Any` has a type that only the run knows.** The checker gives it the type `NamedTuple{:a,<:Tuple{Any}}`, which says each type with these names whose parts are below `Tuple{Any}`.
   No program can write it. Rejected: the written type `@NamedTuple{a}` for it, because then `typeof` would give this type, and Julia gives `@NamedTuple{a::Int64}`.
 - **Two tuples with names whose types do not join** have the type `NamedTuple` in one variable, as two functions have the type `Function`.
+- **In a place of an open type,** the names are one part more: a symbol such as `:width,height` before the parts. The process has each symbol one time, so a comparison of the names is one comparison of two
+  addresses, and the walk over the parts finds them as each other part. Rejected: a number for each list of names, because a program that runs for days meets always new lists, as in decision 151.
+  Rejected: the names beside the program table, because `isa` and `===` then need a second place to look.
+- **`NamedTuple` is a type that the compiler defines,** beside `Function`. Its slot is the number before each open tuple with names, and it is the abstract type above them. So `isa NamedTuple`, a method
+  `f(options::NamedTuple)` and an array `NamedTuple[]` need no rule of their own.
+- **Shown by:** [NamedTupleTest.jl](../../test/NamedTupleTest.jl), which compares each form and each print with stock Julia.
 
 ## Open decisions
 

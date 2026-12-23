@@ -268,6 +268,361 @@ const KNOWN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
     end
 end
 
+# ------------------------------------------------------------------------------------------------------- named tuples in the places of open types
+
+const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
+    # The reason of the end of the run is the print of this exception.
+    struct Shown <: Exception
+        value::Any
+    end
+    struct Holder
+        size::NamedTuple
+        other::Union{Nothing,NamedTuple}
+    end
+    struct Tree
+        parts::@NamedTuple{first,second}
+    end
+    function make_note(value)::@NamedTuple{value}
+        return (value = value,)
+    end
+    function make_pair(value)::@NamedTuple{value,count::Int}
+        return (value = value, count = 2)
+    end
+    function make_union(value::Int)::@NamedTuple{value::Union{Int,Nothing}}
+        return (value = value,)
+    end
+    function make_values(text::String)
+        count = ncodeunits(text)
+        values = Any[]
+        push!(values, (width = 3, height = 4))
+        push!(values, (height = 4, width = 3))
+        push!(values, (width = count, height = 4))
+        push!(values, (width = hide(3), height = 4))
+        push!(values, (width = text, height = hide(4)))
+        push!(values, (3, 4))
+        push!(values, (;))
+        push!(values, ())
+        push!(values, (value = 1,))
+        push!(values, make_note(1))
+        push!(values, make_note(text))
+        push!(values, (value = text,))
+        push!(values, make_pair((a = 1, b = make_note(nothing))))
+        push!(values, make_union(1))
+        push!(values, (value = (a = 1,),))
+        push!(values, (value = make_note(1),))
+        push!(values, (value = hide(make_note(1)),))
+        push!(values, make_note((value = 1,)))
+        push!(values, (a = UInt8(1), b = 2, c = UInt8(3), d = [1, 2], e = (1, (x = UInt8(4), y = text))))
+        push!(values, (hide((width = 3, height = 4)), 1))
+        push!(values, ((width = 3, height = 4), 1))
+        push!(values, nothing)
+        push!(values, 5)
+        return values
+    end
+    # Which types a value has.
+    function describe(value)::String
+        texts = String[]
+        if value isa NamedTuple
+            push!(texts, "names")
+        end
+        if value isa @NamedTuple{width::Int,height::Int}
+            push!(texts, show(value.width + value.height))
+        end
+        if value isa @NamedTuple{width,height}
+            push!(texts, "never")
+        end
+        if value isa @NamedTuple{width::String,height::Int}
+            push!(texts, value.width)
+        end
+        if value isa @NamedTuple{}
+            push!(texts, "empty")
+        end
+        if value isa @NamedTuple{value}
+            push!(texts, "a value of any type")
+            push!(texts, show(value.value))
+        end
+        if value isa Union{Nothing,@NamedTuple{value::Int}}
+            push!(texts, "nothing or an Int")
+        end
+        if value isa @NamedTuple{value::Union{Nothing,Int}}
+            push!(texts, "a union")
+            push!(texts, show(value.value))
+        end
+        if value isa @NamedTuple{value::@NamedTuple{value}}
+            push!(texts, "deep")
+            push!(texts, show(value.value.value))
+        end
+        if value isa @NamedTuple{value,count::Int}
+            push!(texts, show(value.count))
+        end
+        if value isa Tuple{Any,Any}
+            push!(texts, "two")
+        end
+        if value isa Tuple{NamedTuple,Any}
+            push!(texts, "names in a tuple")
+        end
+        if value isa Tuple{@NamedTuple{width::Int,height::Int},Union{Int,Nothing}}
+            push!(texts, show(value[1].height))
+        end
+        if value isa @NamedTuple{a::UInt8,b::Int,c::UInt8,d::Vector{Int},e::Tuple{Int,@NamedTuple{x::UInt8,y::String}}}
+            push!(texts, show(value.c))
+            push!(texts, show(value.d[2]))
+            push!(texts, value.e[2].y)
+        end
+        return join_texts(texts, ", ")
+    end
+
+    function run_describe(text::String)
+        texts = String[]
+        for value in make_values(text)
+            push!(texts, describe(value))
+        end
+        return join_texts(texts, "; ")
+    end
+    function run_identity(text::String)
+        values = make_values(text)
+        others = make_values(text)
+        texts = String[]
+        for value in values
+            for other in others
+                if value === other
+                    push!(texts, "1")
+                else
+                    push!(texts, "0")
+                end
+            end
+        end
+        return join_texts(texts, "")
+    end
+    function run_object_id(text::String)
+        values = make_values(text)
+        others = make_values(text)
+        texts = String[]
+        for index in 1:length(values)
+            push!(texts, show(objectid(values[index]) == objectid(others[index])))
+        end
+        size = (width = 4, note = (text, 2.5), other = (name = hide(text),))
+        push!(texts, show(objectid(size) == objectid(hide(size))))
+        push!(texts, show(objectid(make_pair(text)) == objectid(hide(make_pair(text)))))
+        push!(texts, show(objectid((a = 1,)) == objectid(hide((b = 1,)))))
+        push!(texts, show(objectid((a = 1,)) == objectid((1,))))
+        push!(texts, show(objectid((;)) == objectid(hide((;)))))
+        push!(texts, show(objectid((;)) == objectid(())))
+        return join_texts(texts, " ")
+    end
+    # `===` of a value of an open type and a tuple whose types only the run knows.
+    function run_mixed_identity(text::String)
+        known = (value = 1,)
+        open = (value = hide(1),)
+        note = make_note(1)
+        texts = [show(known === open), show(note === open), show(hide(known) === open), show(hide(note) === open), show(open === hide(open)),
+            show(hide(note) === note), show(hide(known) === note), show((open, 1) === (hide(known), 1)), show((open, 1) === (hide(note), 1)), show(hide((open, 1)) === (open, 1))]
+        return join_texts(texts, " ")
+    end
+    function pick(options::NamedTuple)
+        return "names"
+    end
+    function pick(options)
+        return "another value"
+    end
+    function pick(options::NamedTuple, other::Int)
+        return "names and a number"
+    end
+    function pick(options::Union{Nothing,NamedTuple}, other::String)
+        return "names or nothing"
+    end
+    function run_selection(text::String)
+        texts = [pick((a = 1,)), pick((a = hide(1),)), pick((1, 2)), pick(make_note(1)), pick((a = 1,), 1), pick(nothing, "")]
+        for value in make_values(text)
+            push!(texts, pick(value))
+        end
+        return join_texts(texts, ", ")
+    end
+    function run_places(text::String)
+        holder = Holder((a = 1, b = text), nothing)
+        other = Holder((;), (a = hide(text),))
+        found = NamedTuple[]
+        push!(found, holder.size)
+        push!(found, (b = 1,))
+        push!(found, make_note(2))
+        if ncodeunits(text) > 0
+            push!(found, other.size)
+        end
+        last = (a = 1,)
+        for value in found
+            last = value
+        end
+        texts = String[]
+        for value in found
+            push!(texts, describe(value))
+        end
+        push!(texts, describe(last))
+        held = other.other
+        if held !== nothing
+            push!(texts, show(held === (a = text,)))
+        end
+        push!(texts, show(holder.other === nothing))
+        return join_texts(texts, " ")
+    end
+    # The search for free memory finds and moves what an open tuple names.
+    function run_memory(text::String)
+        kept = Any[]
+        for index in 1:3000
+            value = hide((a = UInt8(rem(index, 200)), b = join_texts([text, "x"], "-"), c = (d = index, e = [index, hide(index)::Int]), f = hide(make_note([index]))))
+            if rem(index, 100) == 0
+                push!(kept, value)
+            end
+        end
+        total = 0
+        for value in kept
+            if value isa @NamedTuple{a::UInt8,b::String,c::@NamedTuple{d::Int,e::Vector{Int}},f::@NamedTuple{value}}
+                numbers = value.f.value
+                if numbers isa Vector{Int}
+                    total = total + Int(value.a) + ncodeunits(value.b) + value.c.d + value.c.e[2] + numbers[1]
+                end
+            end
+        end
+        return show(total)
+    end
+    function run_catch(text::String)
+        texts = String[]
+        for index in 0:3
+            try
+                push!(texts, show((a = 1, b = text)[index]))
+            catch exception
+                if exception isa BoundsError
+                    push!(texts, describe(exception.a))
+                end
+            end
+        end
+        for part in (a = 1, b = text, c = nothing)
+            push!(texts, show(part))
+        end
+        for index in 1:2
+            push!(texts, show((a = hide(text), b = 2)[index]))
+        end
+        return join_texts(texts, " ")
+    end
+    # The call of a value tests the type of the tuple that it gives.
+    function sum_two(size::@NamedTuple{a::Int,b::Int})
+        return size.a + size.b
+    end
+    function call_with(f, value)
+        return show(f(value))
+    end
+    function run_calls_of_values(text::String)
+        texts = [call_with(sum_two, (a = 1, b = 2)), call_with(pick, (a = text,)), call_with(pick, 1), call_with((options::NamedTuple) -> 5, (;))]
+        return join_texts(texts, " ")
+    end
+    function add_size(value::Int; size::@NamedTuple{a::Int} = (a = 1,), options::NamedTuple = (;))
+        return join_texts([show(value + size.a), describe(options)], " ")
+    end
+    function run_keywords(text::String)
+        return join_texts([add_size(1), add_size(1; size = (a = 5,)), add_size(1; options = (value = 1,)), add_size(1; size = (a = hide(7),), options = make_note(2)),
+            invoke(pick, Tuple{Any}, (a = 1,)), invoke(pick, Tuple{NamedTuple}, (a = 1,)), show(hasmethod(sum_two, Tuple{@NamedTuple{a::Int,b::Int}})),
+            show(hasmethod(sum_two, Tuple{NamedTuple}))], " ")
+    end
+    function fail_keyword(text::String)
+        return add_size(1; size = (a = hide(text),))
+    end
+    function fail_call_function(text::String)
+        return call_with(sum_two, (b = 1, a = 2))
+    end
+    function fail_assert(text::String)
+        value = hide((a = 1, b = text))
+        return show((value::@NamedTuple{a::Int,b::Int}).a)
+    end
+    function run_assert(text::String)
+        value = hide((a = 1, b = text))
+        return join_texts([show((value::@NamedTuple{a::Int,b::String}).a), describe(value::NamedTuple)], " ")
+    end
+    function fail_index(text::String)
+        return show((a = 1, b = text)[ncodeunits(text) + 3])
+    end
+
+    function fail_show_simple(text::String)
+        throw(Shown((a = 1, b = text, c = 'b', d = :c, e = 1.5f0, f = nothing, g = Int, h = [1], i = (x = 2,), j = (;), k = (1, 2), l! = true)))
+    end
+    function fail_show_small(text::String)
+        throw(Shown(((a = UInt8(1), b = true), (a = hide(text), b = hide(UInt8(2))), (a = make_note(true), b = 1), make_union(1), make_pair((true, 1.5f0)), (a = (b = make_note(text),),))))
+    end
+    function fail_show_arrays(text::String)
+        first = [(a = 1, b = 2), (a = 3, b = 4)]
+        second = [(a = 1, b = text)]
+        third = [(a = UInt8(1), b = 2.0f0)]
+        fourth = [(a = true, b = 1)]
+        fifth = @NamedTuple{a::Int}[]
+        sixth = [(;)]
+        seventh = @NamedTuple{a,b::Bool}[]
+        push!(seventh, (a = 1, b = true))
+        push!(seventh, (a = true, b = true))
+        push!(seventh, (a = (a = true, b = true), b = false))
+        push!(seventh, (a = hide((a = make_note(true), b = true))::@NamedTuple{a::@NamedTuple{value},b::Bool}, b = false))
+        eighth = Union{Nothing,@NamedTuple{a::Bool}}[]
+        push!(eighth, nothing)
+        push!(eighth, (a = true,))
+        ninth = [(a = (b = true,), c = text)]
+        tenth = [(a = [(b = true,)], c = 1)]
+        eleventh = NamedTuple[]
+        push!(eleventh, (a = true, b = 1.5f0))
+        push!(eleventh, make_note(true))
+        push!(eleventh, (;))
+        twelfth = [((a = true,), 1)]
+        thirteenth = [(a = nothing,)]
+        fourteenth = [(a = (),)]
+        fifteenth = Any[]
+        push!(fifteenth, (a = true,))
+        push!(fifteenth, [((a = 1,),)])
+        push!(fifteenth, [make_union(1)])
+        throw(Shown((first, second, third, fourth, fifth, sixth, seventh, eighth, ninth, tenth, eleventh, twelfth, thirteenth, fourteenth, fifteenth)))
+    end
+    function fail_show_any(text::String)
+        values = Any[]
+        for value in make_values(text)
+            if length(values) < 15
+                push!(values, value)
+            end
+        end
+        push!(values, Holder((a = true,), (a = true,)))
+        push!(values, Box((width = 1, height = 1.5), (value = text, count = 1), (value = true,)))
+        push!(values, Tree((first = 1, second = true)))
+        throw(Shown(values))
+    end
+    # An array in a tuple which is in the array.
+    function fail_show_circle(text::String)
+        values = Any[]
+        push!(values, (values = values, text = text))
+        push!(values, make_note(values))
+        push!(values, Tree((first = values, second = 1)))
+        throw(Shown((a = 1, b = values)))
+    end
+    # Where the print shows the parts of a tuple without their names, Julia looks for the same tuple around it.
+    function fail_show_same(text::String)
+        inner = make_note(1)
+        first = make_note((value = 1,))
+        second = make_note(make_note(make_note((1,))))
+        third = make_note(((1,), (hide(inner),)))
+        throw(Shown(((1,), inner, first, second, third, (inner, (inner, 1)), ((a = 1,), ((a = 1,), 2)))))
+    end
+    function fail_show_type(text::String)
+        throw(Shown((typeof((a = 1, b = text)), @NamedTuple{a,b::Int}, @NamedTuple{}, NamedTuple, typeof((a = (1, 2), b = (c = 1,))), Tuple{@NamedTuple{a::Int}},
+            Vector{@NamedTuple{a}}, @NamedTuple{a::Union{Nothing,Int}})))
+    end
+    function fail_thrown_assert(text::String)
+        return show(hide((1, (a = (1, 2), b = hide((c = make_note(1),)))))::Int)
+    end
+    function fail_equal_types(text::String)
+        a = (a = 1,)
+        return show(hide((a, a, a, a, a, (b = 1,), (b = 1,), (b = 1,), (b = 1,)))::Int)
+    end
+    """
+
+@testset "named tuples in the places of open types" begin
+    for copy_limit in (Compiler.COPY_LIMIT, 0)
+        @test find_differences(OPEN_NAMED_TUPLES, make_calls(OPEN_NAMED_TUPLES); copy_limit) == []
+    end
+end
+
 # ------------------------------------------------------------------------------------------------------------------------------------- the errors
 
 const CHECKED_FUNCTIONS = """
@@ -336,6 +691,10 @@ const WRONG_BODIES = [
          "test value 1 with `isa @NamedTuple{width::Int}` first"],
     "return typeof((a = get_open(x),))" =>
         ["typeof needs a tuple whose parts have exact types, the value gives @NamedTuple{a::Any}; the type of such a tuple is not in the language yet"],
+    "size = (a = x,)\nif x > 1\nsize = (b = x,)\nend\nreturn typeof(size)" =>
+        ["typeof needs a tuple whose parts have exact types, size gives NamedTuple; the type of such a tuple is not in the language yet"],
+    "value = get_open(x)\nif value isa NamedTuple\nreturn use(value)\nend\nreturn 0" =>
+        ["only the run knows whether use(NamedTuple) fits use(@NamedTuple{width::Int}), and a call selects no method by the types in a tuple yet; test value 1 with `isa @NamedTuple{width::Int}` first"],
     "return [(a = x,), (a = \"a\",)]" => ["this array needs @NamedTuple{a::Int}, the value gives @NamedTuple{a::String}"],
     "value = (1, 2)\nif x > 1\nvalue = (a = 1, b = 2)\nend\nreturn value" => ["value is Tuple{Int,Int}, the value gives @NamedTuple{a::Int,b::Int}"],
     "return @NamedTuple{a::Tuple{Int,Any}}[]" => ["a part with the type Tuple{Int,Any} in the type of a tuple with names is not in the language yet; write `Any`"],

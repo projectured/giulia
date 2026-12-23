@@ -826,7 +826,9 @@ The steps of part 6.3:
   so the checker treats it as an abstract type. A call of the type of a named tuple is refused with a message.
 - [x] The checker and the code for a named tuple whose types the code knows, compared with stock Julia. Done on 2026-12-23. `can_take` says where a value converts into the type of its place. Two tuples can be the same for `===` only with
   the same names, and with the same written types when a part has an open type. An index with a symbol, such as `size[:width]`, has a message that names `size.width` and `getfield`.
-- [ ] The form in a place of an open type, the type `NamedTuple`, and the print.
+- [x] The form in a place of an open type, the type `NamedTuple`, and the print. Done on 2026-12-23. The names stand as one symbol before the parts, so `find_next_part` reads them for the search, `===`, `objectid` and
+  the content of a value. The description of a type such as `@NamedTuple{a::Int}` has the names as a text, for a tuple in a field or in an array. Julia prints a tuple with a part of an open type with its type, as
+  `@NamedTuple{a}((1,))`, and the print follows it.
 - [ ] `getfield` with a name that is a value, and `FieldError`.
 - [ ] The requests of an instance, the facts of a method, the comparison of two runs, and the values of an instance after an edit of a struct, in both servers.
 - [ ] The random programs, the documents, the seed and the exact measures.

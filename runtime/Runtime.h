@@ -45,8 +45,8 @@ enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 // The entry of the slot of a type is its description. `compiler/Description.gl` writes it. The supertypes of the type follow the places: their
 // number and their type numbers. Then come how `===` compares two values, the number of the parts of a value that are no pointers, and the
 // place and the size of each part. Only `isa`, a call with values of open types, `===` and the walk over a tuple read what follows the places.
-// No value has the type of a description of the kind `DESCRIPTION_ABSTRACT`. `DESCRIPTION_TUPLE` is the kind of one description only, that of the
-// slot `type Tuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive.
+// No value has the type of a description of the kind `DESCRIPTION_ABSTRACT`. `DESCRIPTION_TUPLE` is the kind of two descriptions only, those of the
+// slots `type Tuple` and `type NamedTuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive.
 enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_TUPLE, DESCRIPTION_WEAK };
 enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
 typedef struct {
@@ -66,7 +66,8 @@ enum ValueKind {
     VALUE_OPEN,                         // an abstract type, `Any` or a union: an address with the type number of the value before it
     VALUE_FUNCTION,                     // a closure or a function with a name: as a struct, but the print shows no field
     VALUE_TUPLE,                        // a tuple in a field, in an array or as a result: as a struct whose type names its parts
-    VALUE_OPEN_TUPLE                    // a tuple in the place of an open type: the address of a `Tuple`
+    VALUE_OPEN_TUPLE,                   // a tuple in the place of an open type: the address of a `Tuple`
+    VALUE_NAMED_TUPLE                   // as `VALUE_TUPLE`, for a tuple whose parts have names
 };
 
 // Whether a value of a kind is the address of its data in each place. A value of another type lies in the place itself, and in the place of an
@@ -79,8 +80,9 @@ typedef struct {
     int64_t kind;
     int64_t type;                       // the type number of the type itself
     int64_t seed;                       // the number with which `objectid` starts for the type
-    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields
-    int64_t fields[];                   // for each field: its offset, and the type number of its type; for `WeakRef` also the type number of `Nothing`
+    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`
+    int64_t fields[];                   // for each field: its offset, and the type number of its type; for `WeakRef` also the type number of `Nothing`;
+                                        // for a tuple with names also the type number of `Symbol`, and a `Text` with the names
 } JuliaPart;
 
 static inline const JuliaPart *find_julia_part(const TypeDescription *description) {
@@ -101,8 +103,8 @@ static inline const int64_t *find_identity(const TypeDescription *description) {
 // type of a part is that of its value, so it is no open type. `compiler/LlvmTuple.gl` writes the same form.
 //
 // A tuple whose parts have names has the number of the slot `type NamedTuple`. Its first part is a symbol with all names, such as `width,height`, and the
-// parts follow. The empty one has no first part. A part has the type that the type of the tuple gives it, which can be an open type: the part is then the
-// address of a value with the number of its own type before it.
+// parts follow, so `count` is one more. The empty one has no part. A part has the type that the type of the tuple gives it, which can be an open type: the
+// part is then the address of a value with the number of its own type before it.
 typedef struct {
     int64_t count;
     int32_t types[];
@@ -125,6 +127,14 @@ typedef struct Text {
     int64_t count;
     char bytes[];
 } Text;
+
+// Whether the parts of a tuple of a type have names.
+static inline bool has_part_names(const JuliaPart *part) {
+    return part->kind == VALUE_NAMED_TUPLE || (part->kind == VALUE_OPEN_TUPLE && part->count == 1);
+}
+
+// The names of the parts of a tuple of the kind `VALUE_NAMED_TUPLE`, such as `width,height`.
+static inline const Text *get_part_names(const JuliaPart *part) { return (const Text *)&part->fields[2 * part->count + 1]; }
 
 typedef struct {
     char *elements;

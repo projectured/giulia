@@ -55,6 +55,15 @@ function get_parts_tuple(names::TextTable, type::Int)
     return parts
 end
 
+# The names of the parts in one text, such as `width,height`.
+function join_part_names(names::TextTable, type::Int)
+    texts = String[]
+    for name in get_part_names(names, type)
+        push!(texts, get_text(names, name))
+    end
+    return join_texts(texts, ",")
+end
+
 # ------------------------------------------------------------------------------------------------------------------- the rules of the types
 
 # Whether two types are those of named tuples with the same names in the same order.
