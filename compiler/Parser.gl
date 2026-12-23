@@ -1980,7 +1980,7 @@ function parse_language_name!(parser::Parser)
     token = take_token!(parser)
     if token.kind == TOKEN_NAME
         return token.name
-    elseif !is_sign(token, NAME_COLON)
+    elseif !is_sign(token, NAME_COLON) || !is_adjacent(parser)
         return 0
     end
     token = take_token!(parser)

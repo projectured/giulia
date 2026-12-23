@@ -181,6 +181,11 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
             @test only(read_definitions("function $name(x::Row, y::Row)\n return true\nend")).name == function_name
         end
         @test is_rejected("function Base.:==(x::Row, y::Row)\n return true\nend", 1, "write a method of a function of the language as")
+        # Nothing stands between the `:` and the name after it, but a space can stand at the other places.
+        for name in ("Base.: (+)", "Base.:#= c =#(+)", "Base.: +", "Base.: length", "Base.:\n(+)")
+            @test is_rejected("function $name(x::Row, y::Row)\n return true\nend", 1, "write a method of a function of the language as")
+        end
+        @test only(read_definitions("function Base. :( + )(x::Row, y::Row)\n return true\nend")).name == "+"
         @test is_rejected("function f", 1, "an `end` is missing")
         @test only(read_definitions("function f\nend")) isa Giulia.FunctionName                 # a function without a method
         @test is_rejected("function f(x::Int, x::Bool)\n return 1\nend", 1, "two arguments")
