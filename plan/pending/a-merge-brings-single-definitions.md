@@ -702,6 +702,8 @@ With this one change, both repairs together pass `SmallMergeTest` (373 checks), 
 
 **What an older server does with the two new tables:** it skips them, and their rows stay. It saves a program without the file `origins`, so another clone does not get these
 entries, and a later merge there starts from an older version. It refuses to load a commit that has the file. Both tables name only programs of `saves`, which each `collect` keeps.
+When the older server loads the program of an entry that waits, the entry still waits. So the start of a newer server looks for the program of each such entry (`give_waited_programs!` in
+[SavedOrigins.gl](../../server/SavedOrigins.gl)). A program of `saves` without a row in `saved_origins` has no file `origins` in git, whichever version saved it.
 
 **The comparison `git-merges`** is new ([GitMergeComparison.jl](../../test/GitMergeComparison.jl)). Two servers have two branches each, and exchange them through git. A
 third server has all four. Each merge must give the same answer and the same program in both ways, with a `collect` before 20 % of the commands.

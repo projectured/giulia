@@ -176,6 +176,31 @@ end
         end
     end
 
+    # An older version of Giulia skips the table of the entries that wait. When it loads the program of one, the entry still waits.
+    @testset "a store that an older server used" begin
+        with_shared_branches(1) do ask, commit, load, read_file, folder
+            ask(1, "set", "main"; input = START), commit(1, "main")
+            foreach(branch -> ask(1, "branch", branch, "main"), ("alice", "bob"))
+            ask(1, "set", "alice"; input = make_text("wrap", 2)), commit(1, "alice")
+            ask(1, "merge", "alice", "bob", "--only", "wrap"), ask(1, "set", "bob"; input = make_text("wrap", 3)), commit(1, "bob")
+            mktempdir() do store
+                read_rows(query) = (database = Giulia.open_database(joinpath(store, "store.sqlite")); Tuple.(Giulia.run_query!(database, query)))
+                entries = with_new_server(store) do send
+                    foreach(branch -> send("load", folder, branch, branch), ("bob", "alice"))
+                    read_rows("SELECT * FROM origins ORDER BY 1, 2, 3")
+                end
+                @test count(entry -> entry[3] != 0, entries) > 1 && isempty(read_rows("SELECT * FROM waiting_origins"))
+                read_rows("INSERT INTO waiting_origins SELECT saves.hash, origins.program, texts.text FROM origins JOIN saves ON saves.program = origins.origin
+                    JOIN texts ON texts.number = origins.definition")
+                read_rows("DELETE FROM origins WHERE definition != 0")
+                with_new_server(store) do send
+                    @test read_rows("SELECT * FROM origins ORDER BY 1, 2, 3") == entries && isempty(read_rows("SELECT * FROM waiting_origins"))
+                    @test is_good(String(last(send("merge", "bob", "alice")))) && contains(last(send("show", "alice")), "return x + 3")
+                end
+            end
+        end
+    end
+
     @testset "a load into a branch whose edit was taken back" begin
         with_shared_branches(2) do ask, commit, load, read_file, folder
             ask(1, "set", "main"; input = START), commit(1, "main")

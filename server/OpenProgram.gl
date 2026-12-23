@@ -52,6 +52,7 @@ function prepare_store(output::Int)
         add_check!(store, ProgramLine(Int[], Int[]), number, 0)
         add_branch!(store, "main", number)
     end
+    give_waited_programs!(store)
     # A request opens the code file of its state, so the file of a new store must be there before the first block.
     close_file(check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_WRITE | OPEN_CREATE), "make the code file"))
     end_writing!(store)

@@ -3508,7 +3508,8 @@ git. Each line names a definition and the hash of the files of a program that it
 - **A program always has the same files.** The store keeps the lines in the table `saved_origins`, when it writes or reads the program for the first time. **Rejected:** a new
   computation in each `save`. The file then changes when git gets a nearer program, although nobody edited the program.
 - **An entry can wait.** When a store reads a line about a program that it does not have, the entry waits in the table `waiting_origins`. The load or the save
-  that brings this program gives the entry its place. **Rejected:** a refusal of the load, because the other branch can come later.
+  that brings this program gives the entry its place. **Rejected:** a refusal of the load, because the other branch can come later. The start of a server
+  also looks for these programs, because an older version of Giulia brings one without a look at this table.
 - **Both tables are new, and no table got a column.** So a store that does not have them needs only two empty tables. A program without a row in `saved_origins`
   has no file `origins` in git, which is right for each program that a server without this file saved. Both tables hold texts and no numbers of texts, because a text goes
   away when only a table that `collect` does not know names it.

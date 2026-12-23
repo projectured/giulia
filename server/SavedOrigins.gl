@@ -268,8 +268,7 @@ function find_first_saved_program(store::Store, hash::String)
     return take_number!(statement)
 end
 
-# Say that git has a program: the hash of its files, and the text of its lines. A program that `collect` deleted gets no row. The entries that wait for a program
-# with this hash get this one. But no program can be made from itself, so an entry of a program that is behind this one waits for another program with the same files.
+# Say that git has a program: the hash of its files, and the text of its lines. A program that `collect` deleted gets no row.
 function add_save!(store::Store, hash::String, number::Int, origins::String)
     statement = prepare_query!(store, QUERY_ADD_SAVE, "INSERT OR IGNORE INTO saves SELECT ?, number FROM programs WHERE number = ?")
     bind_text!(statement, 1, hash)
@@ -284,6 +283,12 @@ function add_save!(store::Store, hash::String, number::Int, origins::String)
         bind_text!(statement, 2, origins)
         run_statement!(statement)
     end
+    give_waited_program!(store, hash, number)
+end
+
+# Give each entry that waits for a program with the hash of some files this program. But no program can be made from itself, so an entry of a program that is
+# behind this one waits for another program with the same files.
+function give_waited_program!(store::Store, hash::String, number::Int)
     statement = prepare_query!(store, QUERY_WAITING_FOR_HASH, "SELECT program, definition FROM waiting_origins WHERE hash = ?")
     bind_text!(statement, 1, hash)
     programs = Int[]
@@ -301,6 +306,21 @@ function add_save!(store::Store, hash::String, number::Int, origins::String)
             bind_text!(statement, 3, definitions[index])
             run_statement!(statement)
         end
+    end
+end
+
+# Give each entry that waits its program, when the store has it. An older version of Giulia loads and saves a program without a look at these entries, so the
+# start of a server does this.
+function give_waited_programs!(store::Store)
+    statement = prepare_statement(store.database, "SELECT DISTINCT saves.hash, saves.program FROM waiting_origins JOIN saves ON saves.hash = waiting_origins.hash ORDER BY 2")
+    hashes = String[]
+    numbers = Int[]
+    while next_row!(statement)
+        push!(hashes, read_text_column(statement, 1))
+        push!(numbers, read_number_column(statement, 2))
+    end
+    for index in 1:length(numbers)
+        give_waited_program!(store, hashes[index], numbers[index])
     end
 end
 
