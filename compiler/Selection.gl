@@ -6,9 +6,18 @@
 # The methods of a function that fit a slot of a call best, one in each line. One line names the method that wins. No line says that no
 # method fits. Two or more lines are methods that fit, where none accepts fewer types than the others. When the language has instructions for the
 # types, its method is one of them, as in `push!(colors, color)`.
+#
+# For the slot of a call with values of open types, such as `select f(T)`, it is the slot of the first list of types without a winner, or "". So a new method
+# of `f` runs the check of a caller again only when it changes this list or the result type of the call.
 function compute_selection(program::Program, slot::Int)
     names = program.names
-    if has_keyword_part(names, slot)
+    if has_slot_start(names, slot, SELECT_SLOT_START)
+        list = find_slot_without_winner(program, get_inner_slot(names, slot))
+        if list == 0
+            return ""
+        end
+        return get_text(names, list)
+    elseif has_keyword_part(names, slot)
         return compute_keyword_selection(program, slot)
     end
     texts = String[]

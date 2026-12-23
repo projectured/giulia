@@ -52,7 +52,7 @@ function convert_definition(names::TextTable, definition::Compiler.Definition, t
         return StructDefinition(get_name(tree), supertype, tree.kind == Compiler.NODE_MUTABLE_STRUCT, fields, get_line(tree), text)
     end
     tree.kind == Compiler.NODE_CONSTANT && return ConstantDefinition(get_name(tree), get_line(tree), text)
-    tree.kind == Compiler.NODE_FUNCTION_NAME && return FunctionName(get_name(tree), get_line(tree), text)
+    tree.kind == Compiler.NODE_FUNCTION_NAME && return FunctionName(get_name(tree), Compiler.has_function_set(tree), get_line(tree), text)
     result_type = tree.children[2].kind == Compiler.NODE_NONE ? nothing : get_name(tree.children[2])
     arguments = tree.children[1].children
     positional = filter(argument -> argument.kind != Compiler.NODE_KEYWORD, arguments)

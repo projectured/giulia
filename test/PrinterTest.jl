@@ -341,6 +341,8 @@ end
     kept = "# the smaller language\nconst Algorithm = restrictions(no_outside_effect, ends) # of a sort\nconst Query = restrictions(Algorithm, reads_only)\n\n" *
            "function f(a::Int)\n    declares(pure)\n    # why\n    keeps(Query, ends)                       # both\n    return a\nend\n"
     @test print_text(kept) == kept
+    line = "# The size of a shape.\nkeeps(area, Algorithm, ends)                 # both\n\nfunction area(a::Int)\n    return a\nend\n"
+    @test print_text(line) == line && print_text("keeps( area,A,\n ends ) # both") == "keeps(area, A, ends)                         # both\n"
     @test print_text("const A=restrictions( ends,reads_only ); function f(a::Int) keeps( A,ends ) ; return a end") ==
           "const A = restrictions(ends, reads_only)\n\nfunction f(a::Int)\n    keeps(A, ends)\n    return a\nend\n"
     long = join(("SetOfRestrictions$index" for index in 1:9), ", ")

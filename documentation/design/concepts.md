@@ -9,7 +9,7 @@ documents of the parts say how each concept is built, and the last section lists
 
 A program of Giulia is not a set of text files. It is a set of **things** in a **store**. A thing is a struct, a field, a function, a method, a
 constant or a group. Each thing has a number that never changes, and up to eight parts: a name, a place, a content, a small number, and the `requires`, the
-`provides`, the `declares` and the `keeps` of a method.
+`provides`, the `declares` and the `keeps` of a method. The line of a function can have a `keeps` too.
 
 ```
  what an agent sees                            what the store has
