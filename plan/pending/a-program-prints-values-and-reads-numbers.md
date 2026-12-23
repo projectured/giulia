@@ -267,7 +267,7 @@ also need a new seed.
 - [ ] **Step 3: `print` and `println`.** Section 5.2.
   *Done when* each row of the two tables of section 5.2 has a test with the real server; a request that crashes shows its output; and the output of an executable equals that of stock
   Julia for the same program.
-  *Built on 2026-12-23,* for the values of P2. On that day the owner decided that tuples stay out of this step. The new seed and the run of all tests on it are open.
+  *Built on 2026-12-23,* for the values of P2. On that day the owner decided that tuples stay out of this step. The step keeps the seed of the branch `c-memory`, which goes to `main` first.
   [Decision 173](../../documentation/design/architecture-decisions.md#173-a-print-is-an-effect-of-a-method-and-not-of-a-test) has the design, and
   [PrintTest.jl](../../test/PrintTest.jl) the tests. These points were open in section 5.2, and the work on the step decided them:
 
@@ -309,6 +309,16 @@ The limits are proposals of the assistant. Nobody measured them.
 | 4 | 1,048,575 calls of `println` to `/dev/null` | a report. The program with an own call of `write` for each line took 0.16 s, one run on 2026-12-22. |
 
 If a limit does not hold, the report names the cause. The owner then decides how to continue.
+
+**The limit of measure 3 does not hold, and the owner accepted the larger sizes on 2026-12-23.** The small run process without its symbols has these sizes:
+
+| | Bytes of the file | More than before the step | More bytes of code |
+|---|---|---|---|
+| Before step 3 | 141,592 | | |
+| With step 3 | 149,784 | 8,192 | 1,242 |
+| With step 4 | 153,880 | 4,096 | 6,581 |
+
+The linker puts code and data on pages of their own, so a file grows in steps of 4,096 bytes. In step 4, 2,664 bytes of the code make `parse` about as fast as in Julia.
 
 ## 8. Not in this plan
 
