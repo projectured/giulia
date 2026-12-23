@@ -11,8 +11,8 @@ function make_report(; only = nothing, missing_things = [], with_used = length(m
     make_uses(things) = make_list("{\"definition\": \"$name\", \"used_by\": $(make_names(users))}" for (name, users) in things)
     results = only === nothing ? "" : "\"only\": $(make_list("{\"definition\": \"$name\", \"result\": \"$result\"}" for (name, result) in only)), "
     known = only === nothing ? "\"new_methods\": $(make_names(new_methods)), \"deleted\": $(make_names(deleted)), " : ""
-    return "$results\"missing\": $(make_uses(missing_things)), \"with_used\": $with_used, \"differ\": $(make_uses(differ)), " *
-           "\"source_tests\": $(make_names(source_tests)), $(known)\"still_open\": $still_open"
+    return "$results\"missing\": $(make_uses(missing_things)), \"differ\": $(make_uses(differ)), " *
+           "\"source_tests\": $(make_names(source_tests)), $(known)\"with_used\": $with_used, \"still_open\": $still_open"
 end
 
 "The part of an answer that `make_report` makes, or the whole answer when it has no such part."

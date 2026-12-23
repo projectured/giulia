@@ -418,7 +418,7 @@ function set_branch_from_files!(store::Store, branch::String, folder::String, gr
     add_check!(store, ProgramLine(Int[], Int[]), number, 0)
     add_branch!(store, branch, number)
     end_writing!(store)
-    return answer_edit(store, make_holder(), branch, make_number_text(number), EditCommand("set --whole", String[], combine_texts(texts)))
+    return answer_edit(store, make_holder(), branch, make_number_text(number), EditCommand("set --whole", String[], combine_texts(texts)), ANSWER_LIMIT)
 end
 
 # Start this program again with the code of the store. The round of the start goes up by one.

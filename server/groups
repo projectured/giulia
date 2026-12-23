@@ -70,6 +70,7 @@ server/CodeBlock.gl
 server/CallTable.gl
 server/Code.gl
 server/WaitingCalls.gl
+server/AnswerList.gl
 server/TestRun.gl
 server/ShowAnswer.gl
 server/EditAnswer.gl

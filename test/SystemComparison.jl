@@ -27,7 +27,7 @@ const MAXIMUM_CALL_COUNT, MAXIMUM_STACK_SIZE = 1_000_000, 4_000_000
 """
 The outcome of some tests in stock Julia, each with the slots of the functions that ran. A test that calls too deep or
 too often has the outcome "no end". A test has the outcome "stopped" when no method or constructor fits a call, or two without a winner, when a value does not have the
-field that a use finds by its name, or when a write finds a field of a struct that can not change.
+field that a use finds by its name, when a write finds a field of a struct that can not change, or when a number does not fit into the type of a field.
 """
 function run_tests_in_julia(program, tests)
     used_slots, call_count, stack_address = Set{String}(), Ref(0), get_stack_address()
@@ -46,11 +46,18 @@ function run_tests_in_julia(program, tests)
                         Base.invokelatest(run_test) ? "passed" : "failed"
                     catch exception
                         # These stop the run, as in the language.
-                        is_stop = exception isa Union{MethodError,FieldError} || exception isa ErrorException && startswith(exception.msg, "setfield!: immutable struct")
+                        is_stop = exception isa Union{MethodError,FieldError,InexactError} ||
+                                  exception isa ErrorException && startswith(exception.msg, "setfield!: immutable struct")
                         is_stop ? "stopped" : exception isa NoEndException ? "no end" : rethrow()
                     end
                     (outcome, copy(used_slots))
                 end for test in tests)
+end
+
+"Whether a slot is the selection of the constructor of a struct when the program runs, such as `select S1(Union{Bool,Int})`."
+function selects_constructor(program, slot)
+    found = match(r"^select (\w+)\(", slot)
+    return found !== nothing && any(definition -> definition isa StructDefinition && definition.name == found[1], values(program.definitions))
 end
 
 "A program without the definitions that have an error or need one that has an error."
@@ -284,7 +291,7 @@ Sometimes the server starts again, and it deletes what it does not need. With `k
 happened.
 """
 function compare_three_systems(random, edit_count; known_store = nothing)
-    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :passed, :failed, :stopped, :no_end, :crashed, :blocked, :kept, :ran, :compiled, :changed, :merges, :late, :restarts, :renames, :moves))
+    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :passed, :failed, :stopped, :no_end, :crashed, :blocked, :kept, :ran, :compiled, :changed, :merges, :late, :restarts, :renames, :moves, :limited))
     folder = mktempdir()
     cp(get_runtime_path(), joinpath(folder, "giulia"))
     draw_seed = make_seed_source(1)
@@ -305,12 +312,12 @@ function compare_three_systems(random, edit_count; known_store = nothing)
         if choice < 0.12
             source = rand(random, branches)
             push!(sources, get_checked(source).program)
-            answer = ask("merge", source, branch)
+            answer = ask("merge", source, branch, "--all")
             if !answer.is_good
                 definitions = get_definitions(source)
                 slots = [match[1] for match in eachmatch(r"\{\"slot\": \"([^\"]*)\"", answer.text)]
                 removed = filter(slot -> !haskey(definitions, slot), slots)
-                answer = ask("merge", source, branch, removed..., "-"; input = join((definitions[slot].text for slot in setdiff(slots, removed)), "\n"))
+                answer = ask("merge", source, branch, removed..., "-", "--all"; input = join((definitions[slot].text for slot in setdiff(slots, removed)), "\n"))
                 has_text = true
             end
             counts[:merges] += 1
@@ -335,13 +342,13 @@ function compare_three_systems(random, edit_count; known_store = nothing)
                     choice < 0.60 && !isempty(old_texts) ? rand(random, old_texts) :
                     choice < 0.69 ? make_struct_edit(random, read_program) : make_function_edit(random, read_program, read_checks)
             input === nothing && continue
-            answer, has_text = ask("set", branch, "--from", "$from"; input), true
+            answer, has_text = ask("set", branch, "--from", "$from", "--all"; input), true
             counts[:late] += from != number && get_checked(branch) !== before
         end
         after = get_checked(branch)
         after === before && continue                                                          # nothing changed
         new_program = make_named_program(after)
-        # The answer names what came with a text.
+        # The answer names what came with a text, and `--all` gives the whole list.
         given_slots = [match[1] for match in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"change\": \"(added|changed)\"", answer.text)]
         check_kept_uses(sources, after, has_text ? union(String[], (Giulia.find_things(after, String(slot)) for slot in given_slots)...) : String[])
         check_load(random, after, make_checked_program(Giulia.EMPTY_PROGRAM.program))
@@ -376,7 +383,12 @@ function compare_three_systems(random, edit_count; known_store = nothing)
             # Where a test that never ends stops is not the same in each system. Julia runs only the functions of the program, and no slot that the
             # compiler makes, such as `select f(T)` or `language !=(S1, S1)`.
             ran = intersect!(Set(sort_selection_names(exact_slots[slot]) for slot in used_slots), definitions)
-            return outcome == "no end" == first(julia_outcome) || (outcome, ran) == (first(julia_outcome), Set(sort_selection_names.(last(julia_outcome))))
+            julia_ran = Set(sort_selection_names.(last(julia_outcome)))
+            (outcome == "no end" == first(julia_outcome) || (outcome, ran) == (first(julia_outcome), julia_ran)) && return true
+            # A default constructor changes no number in a value of an open type, and Julia does. So the run stops here, and goes on in Julia.
+            is_limited = outcome == "stopped" && issubset(ran, julia_ran) && any(slot -> selects_constructor(new_program, slot), used_slots)
+            counts[:limited] += is_limited
+            return is_limited
         end
         is_equal || @error "the three systems do not agree" counts[:edits] branch report new_report julia_outcomes program = write_program(after)
         counts[:different] += !is_equal
@@ -525,7 +537,7 @@ end
 function restore_program!(server, branch, program)
     known = get_branch_state!(server, branch)
     changes = Giulia.find_changes(known.checked.program, program)
-    return Giulia.put_branch_state!(server, branch, known, [known.number], Giulia.EditedProgram(program, changes, Set()))
+    return Giulia.put_branch_state!(server, branch, known, [known.number], Giulia.EditedProgram(program, changes, Set()), typemax(Int))
 end
 
 "The fields in a type of a program, each with its number and its type."
@@ -587,7 +599,7 @@ function compare_with_twin(random, command_count)
                 continue
             elseif choice < 0.5
                 source = rand(random, branches)
-                answer = ask("merge", source, branch)
+                answer = ask("merge", source, branch, "--all")
                 if !answer.is_good
                     counts.conflicts[] += 1
                     definitions = get_named_program(server.store, source).definitions
