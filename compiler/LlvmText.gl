@@ -1056,12 +1056,32 @@ end
 # The value of a type in a field, in an element or as a result, where a number changes into the type of the place. `node` is the one that throws when the
 # number does not fit.
 function write_placed!(writer::LlvmWriter, node::Node, value::String, from::Int, to::Int)::String
-    type = find_placed_type(writer.checker.program, from, to)
-    if type == 0
+    program = writer.checker.program
+    type = find_placed_type(program, from, to)
+    if needs_run_change(program, from, to)
+        note_node!(writer, node)
+        return write_run_change!(writer, value, from, to)
+    elseif type == 0
         return write_converted!(writer, value, from, to)
     end
     note_node!(writer, node)
     return write_converted!(writer, write_number_conversion!(writer, value, from, type), type, to)
+end
+
+# A value of an open type in a place of a type that can not hold each value of it. The code tests the type itself. The run process changes each other value as
+# `convert` of Julia does, or it throws.
+function write_run_change!(writer::LlvmWriter, value::String, from::Int, to::Int)::String
+    number = make_label_number!(writer)
+    fits = write_known_type_test!(writer, value, from, to)
+    start = writer.label
+    add_line!(writer, ["br i1 ", fits, ", label %placed", number, ", label %changes", number])
+    add_label!(writer, "changes", number)
+    changed = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_CONVERT_VALUE), "(ptr %table, i64 ", get_type_number!(writer, to), ", ptr ", value, ", ptr ",
+        write_language_types!(writer), ")"])
+    add_line!(writer, ["br label %placed", number])
+    add_label!(writer, "placed", number)
+    placed = add_value!(writer, ["phi ptr [ ", value, ", %", start, " ], [ ", changed, ", %changes", number, " ]"])
+    return write_converted!(writer, placed, NAME_ANY, to)
 end
 
 # The address of a value of a type that is not open, with the number of its type before it.
@@ -1357,7 +1377,7 @@ function write_field_store!(writer::LlvmWriter, node::Node, place::Node, object:
     program = writer.checker.program
     struct_type = find_field_struct(program, place.children[1].type)
     if struct_type == 0
-        if find_placed_type(program, type, place.type) != 0
+        if find_placed_type(program, type, place.type) != 0 || needs_run_change(program, type, place.type)
             write_field_search!(writer, HELPER_FIND_FIELD, place, object)
         end
         # A tuple with names gets the written types of the place here too.
@@ -1390,8 +1410,28 @@ function write_index_call!(writer::LlvmWriter, node::Node, value::String, type::
     write_call_of!(writer, node, arguments)
 end
 
+# A condition as a `Bool`. For a value of another type, the code throws the `TypeError` of Julia.
+function write_test!(writer::LlvmWriter, node::Node)::String
+    value = write_value!(writer, node)
+    if node.type == 0 || !is_open_type(writer.checker.program, node.type)
+        return value
+    end
+    note_node!(writer, node)
+    number = make_label_number!(writer)
+    type = write_value_type_number!(writer, value)
+    bool_type = get_type_number!(writer, NAME_BOOL)
+    is_bool = add_value!(writer, ["icmp eq i64 ", type, ", ", bool_type])
+    add_line!(writer, ["br i1 ", is_bool, ", label %bool", number, ", label %no_bool", number])
+    add_label!(writer, "no_bool", number)
+    address = add_value!(writer, ["ptrtoint ptr ", value, " to i64"])
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_TYPE), ", i64 ", address, ", i64 -", bool_type, ")"])
+    add_line!(writer, ["unreachable"])
+    add_label!(writer, "bool", number)
+    return write_unbox!(writer, value, NAME_BOOL)
+end
+
 function write_if!(writer::LlvmWriter, node::Node)::Bool
-    condition = write_value!(writer, node.children[1])
+    condition = write_test!(writer, node.children[1])
     number = make_label_number!(writer)
     add_line!(writer, ["br i1 ", condition, ", label %then", number, ", label %else", number])
     add_label!(writer, "then", number)
@@ -1425,7 +1465,7 @@ function write_while!(writer::LlvmWriter, node::Node)::Bool
     add_label!(writer, "loop", number)
     left = add_value!(writer, ["phi i64 [ ", make_number_text(CHECK_PASSES), ", %block", number, " ], [ ", next, ", %step", number, " ]"])
     if !is_endless(node)
-        condition = write_value!(writer, node.children[1])
+        condition = write_test!(writer, node.children[1])
         add_line!(writer, ["br i1 ", condition, ", label %body", number, ", label %end", number])
         add_label!(writer, "body", number)
     end
@@ -2182,7 +2222,7 @@ end
 function write_open_field_store!(writer::LlvmWriter, node::Node, object::String, value::String)
     note_node!(writer, node)
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_WRITE_FIELD), "(ptr %table, i64 ", get_field_slot_number!(writer, node), ", ptr ", object,
-        ", ptr ", value, ")"])
+        ", ptr ", value, ", ptr ", write_language_types!(writer), ")"])
 end
 
 function write_field_search!(writer::LlvmWriter, helper::Int, node::Node, object::String)

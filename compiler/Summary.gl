@@ -639,6 +639,7 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
             add_step!(facts, STEP_WHILE, 0, 0, statement)
         end
         add_value_steps!(facts, checker, statement.children[1])
+        add_test_throws!(facts, checker, statement.children[1])
         for index in 2:length(statement.children)
             add_block_steps!(facts, checker, statement.children[index])
         end
@@ -895,10 +896,41 @@ end
 
 # A value of the type `found` goes to a field, to an element or to the result, which has the type `type`. A number changes there.
 function add_placed_throws!(facts::LocalFacts, checker::FunctionChecker, found::Int, type::Int, node::Node)
-    placed = find_placed_type(checker.program, found, type)
+    program = checker.program
+    placed = find_placed_type(program, found, type)
     if placed != 0
         add_conversion_throws!(facts, checker, found, placed, node)
+    elseif needs_run_change(program, found, type)
+        add_throw!(facts, checker, NAME_METHOD_ERROR, node)
+        for number in FIRST_TYPE:NAME_BOOL
+            placed = 0
+            if can_meet(program, found, number)
+                placed = find_placed_type(program, number, type)
+            end
+            if placed != 0
+                add_conversion_throws!(facts, checker, number, placed, node)
+            end
+        end
+        add_open_step!(facts, STEP_OPEN_USE, get_number!(program.names, "convert"), node.number)
     end
+end
+
+# A condition of an open type throws for each value that is no `Bool`.
+function add_test_throws!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    if node.type != 0 && is_open_type(checker.program, node.type)
+        add_throw!(facts, checker, NAME_TYPE_ERROR, node)
+    end
+end
+
+# The steps of `a && b` and `a || b`, whose value can be the second one.
+function add_choice_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    add_value_steps!(facts, checker, node.children[1])
+    add_test_throws!(facts, checker, node.children[1])
+    value = add_value_steps!(facts, checker, node.children[2])
+    if !can_hold_object(checker.program, node.type)
+        return 0
+    end
+    return value
 end
 
 # A number of one type becomes a number, a `Bool` or a character of another one. The checks are those of `write_number_conversion!`. The type `from` is 0
@@ -1046,6 +1078,12 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         # The compiler does not know the field of an open use, so the whole object changes.
         if target.kind == NODE_FIELD && find_field_struct(checker.program, target.children[1].type) != 0
             facts.fields[length(facts.fields)] = describe_field(checker, target)
+        end
+    end
+    if target.kind == NODE_FIELD && target.children[1].type != 0 && find_field_struct(checker.program, target.children[1].type) == 0
+        # The run process changes the value into the type of the field, which can be each type of numbers.
+        for exception in [NAME_METHOD_ERROR, NAME_INEXACT_ERROR, NAME_CODE_POINT_ERROR, NAME_INVALID_CHAR_ERROR]
+            add_throw!(facts, checker, exception, node)
         end
     end
 end
@@ -1361,6 +1399,8 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     name = node.name
     if name >= FIRST_FUNCTION && name <= LAST_FUNCTION && name != NAME_NEW
         return add_language_call_steps!(facts, checker, node)
+    elseif name == NAME_AND || name == NAME_OR
+        return add_choice_steps!(facts, checker, node)
     elseif (name >= FIRST_SIGN && name <= LAST_SIGN) || is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_STRING ||
            is_address_type(program.names, name)
         for child in node.children

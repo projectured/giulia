@@ -89,7 +89,7 @@
 # The use of a field that the run process finds by its name uses the next three. `slot` is the slot `field X` of the name:
 #   113    find_field(table, slot, value)                gives the address of the field in a value of an open type, or throws a `FieldError`
 #   114    read_field(table, slot, value)                gives the value of the field, in a box when its type needs one
-#   115    write_field(table, slot, value, new_value)    writes a value of an open type into the field
+#   115    write_field(table, slot, value, new_value, types)   writes a value of an open type into the field, as a value of the type of the field
 # The read of a part by its name uses the last one, where only the run knows the names or the name:
 #   116    take_named_part(table, tuple, name)           gives the part of an open tuple with the symbol `name`, as a value of an open type, or ends the run
 # An operation of the language on values of open types uses the next three. `operation` is a number of `OpenOperation.gl`, and `types` has the numbers of the
@@ -136,7 +136,8 @@ const FAULT_METHOD = 22                      # a call that selects its method an
 const FAULT_STACK = 24                       # a full stack, which the run process finds
 const FAULT_CALL = 25                        # the call of a value that takes no such values: the address of the called value, and the number of
                                              # the values, or this number below 0 when a value has another type than the function takes
-const FAULT_TYPE = 26                        # `value::Type` of a value of another type: the address of the value, and the number of the type
+const FAULT_TYPE = 26                        # `value::Type` of a value of another type: the address of the value, and the number of the type, or
+                                             # for a condition the number of `Bool` with a `-` before it
 const FAULT_NO_VALUE = 27                    # a use of the value of a call whose function gives none
 const FAULT_ARGUMENT = 28                    # an argument that Julia refuses: `ARGUMENT_STEP`, or `ARGUMENT_COUNT`, which only the machine gives
 const FAULT_UNDEFINED = 29                   # an element of an array that the program reads before its first write
@@ -449,8 +450,8 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_READ_FIELD
         return write_field_helper("@read_field", 114)
     elseif helper == HELPER_WRITE_FIELD
-        return combine_texts(["define internal void @write_field(ptr %table, i64 %slot, ptr %value, ptr %new_value) alwaysinline #0 {\n", read_machine(115),
-            "  call void %f(ptr %table, i64 %slot, ptr %value, ptr %new_value)\n  ret void\n}\n"])
+        return combine_texts(["define internal void @write_field(ptr %table, i64 %slot, ptr %value, ptr %new_value, ptr %types) alwaysinline #0 {\n", read_machine(115),
+            "  call void %f(ptr %table, i64 %slot, ptr %value, ptr %new_value, ptr %types)\n  ret void\n}\n"])
     elseif helper == HELPER_TAKE_NAMED_PART
         return combine_texts(["define internal ptr @take_named_part(ptr %table, ptr %tuple, i64 %name) alwaysinline #0 {\n", read_machine(116),
             "  %part = call ptr %f(ptr %table, ptr %tuple, i64 %name)\n  ret ptr %part\n}\n"])

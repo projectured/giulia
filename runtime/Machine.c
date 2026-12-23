@@ -359,9 +359,12 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     case FAULT_CALL: break;             // it is a `FAULT_METHOD` now
     case FAULT_TYPE: {
         Text *const *names = get_machine(table)->names;
-        const Text *type = names ? names[second] : NULL;
-        snprintf(fault_text, sizeof fault_text, "the value has the type %s, and its place needs a value of the type %s", get_type_name(table, first),
-                 type ? type->bytes : "of an unknown type");
+        const Text *type = names && second > 0 ? names[second] : NULL;
+        if (second < 0)
+            snprintf(fault_text, sizeof fault_text, "non-boolean (%s) used in boolean context", get_type_name(table, first));
+        else
+            snprintf(fault_text, sizeof fault_text, "the value has the type %s, and its place needs a value of the type %s", get_type_name(table, first),
+                     type ? type->bytes : "of an unknown type");
         set_fault(strlen(fault_text));
         fault.first = fault.second = 0;
         break;
@@ -506,6 +509,7 @@ static const char SQRT_MESSAGE[] = "sqrt was called with a negative real argumen
 static const char EMPTY_ARRAY_MESSAGE[] = "array must be non-empty";
 static const char SYMBOL_MESSAGE[] = "Symbol name may not contain \\0";
 static const char STEP_MESSAGE[] = "step cannot be zero";
+#define INDEX_MESSAGE_START "invalid index: "       // the text goes on with the index and its type
 static const char COUNT_MESSAGE[] = "invalid GenericMemory size: the number of elements is either negative or too large for system address width";
 enum { EXPONENT_MESSAGE_ROOM = 500 };
 
@@ -552,6 +556,10 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
         if (has_text((const Text *)fields[0], SYMBOL_MESSAGE)) end_run(table, FAULT_SYMBOL, 0, 0);
         if (has_text((const Text *)fields[0], STEP_MESSAGE)) end_run(table, FAULT_ARGUMENT, ARGUMENT_STEP, 0);
         if (has_text((const Text *)fields[0], COUNT_MESSAGE)) end_run(table, FAULT_ARGUMENT, ARGUMENT_COUNT, 0);
+        if (strncmp(((const Text *)fields[0])->bytes, INDEX_MESSAGE_START, strlen(INDEX_MESSAGE_START)) == 0) {
+            snprintf(fault_text, sizeof fault_text, "%s", ((const Text *)fields[0])->bytes);
+            end_run(table, FAULT_ARGUMENT, ARGUMENT_INDEX, 0);
+        }
     } else if (has_type_name(table, exception, "UndefRefError")) {
         end_run(table, FAULT_UNDEFINED, 0, 0);
     } else if (has_type_name(table, exception, "MethodError")) {
@@ -559,6 +567,8 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
     } else if (has_type_name(table, exception, "TypeError")) {
         if (has_text((const Text *)fields[0], "typeassert") && has_text((const Text *)fields[1], ""))
             end_run(table, FAULT_TYPE, fields[3], find_julia_part((const TypeDescription *)fields[2])->type);
+        if (has_text((const Text *)fields[0], "if") && has_text((const Text *)fields[1], ""))
+            end_run(table, FAULT_TYPE, fields[3], -find_julia_part((const TypeDescription *)fields[2])->type);
     } else if (has_type_name(table, exception, "FieldError")) {
         const int64_t type = find_julia_part((const TypeDescription *)fields[0])->type;
         end_run(table, FAULT_FIELD, type, fields[1]);
@@ -1082,8 +1092,9 @@ static char *make_type_error(char **table, const int64_t *types, int64_t value, 
     int64_t *object = (int64_t *)make_object(table, types[TYPE_ERROR], 4 * sizeof value);
     // Each field has a value before the next allocation, which can start a search for free memory.
     object[1] = object[2] = object[3] = value;
-    object[0] = find_named_symbol(table, "typeassert");
-    object[2] = (int64_t)table[type];
+    // A condition gives the type `Bool` with a `-` before its number.
+    object[0] = find_named_symbol(table, type < 0 ? "if" : "typeassert");
+    object[2] = (int64_t)table[type < 0 ? -type : type];
     object[1] = copy_message(table, types, "");
     return (char *)object;
 }
@@ -1810,8 +1821,10 @@ static void write_open_value(char **table, int64_t type, char *place, char *valu
     }
 }
 
-// Julia converts the new value to the type of the field. The code does so when it knows this type, and the run process converts no value.
-static void write_field(char **table, int64_t slot, char *value, char *new_value) {
+static char *convert_value(char **table, int64_t type, char *value, const int64_t *types);
+
+// As Julia, converts the new value to the type of the field.
+static void write_field(char **table, int64_t slot, char *value, char *new_value, const int64_t *types) {
     const int64_t *field = find_field_part(table, slot, value);
     int64_t type = get_type(value);
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
@@ -1819,9 +1832,7 @@ static void write_field(char **table, int64_t slot, char *value, char *new_value
     mark_type(table, type);
     if (part->kind != VALUE_MUTABLE_STRUCT)
         stop_field(table, "%s is no `mutable struct`, so its field %s can not change", name_type(table, type), field_name);
-    if (!can_hold_value(table, field[1], new_value))
-        stop_field(table, "the field %s of %s is %s, and the new value is %s; the run does not convert it", field_name, name_type(table, type),
-                   name_type(table, field[1]), get_type_name(table, (int64_t)new_value));
+    new_value = convert_value(table, field[1], new_value, types);
     write_open_value(table, field[1], value + field[0], new_value);
     void (*note_write)(char **, char *, int64_t, int64_t) = get_machine(table)->note_write;
     if (note_write) note_write(table, value, (field - part->fields) / 2 + 1, type);

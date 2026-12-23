@@ -339,11 +339,11 @@ typedef struct {
     double (*compute_float_rest)(char **table, double x, double y);
     // The use of a field whose struct the compiler does not know, such as `item.size`, uses the next three. `slot` is the slot `field size` of the
     // name, and `value` is a value of an open type. `find_field` gives the address of the field in the value, and `read_field` gives the value of
-    // the field as a value of an open type. `write_field` writes the value `new_value` of an open type. A value without the field throws a
-    // `FieldError`.
+    // the field as a value of an open type. `write_field` writes the value `new_value` of an open type, and changes it into the type of the field as
+    // `convert` of Julia does, with the `types` of `convert_value`. A value without the field throws a `FieldError`.
     char *(*find_field)(char **table, int64_t slot, char *value);
     char *(*read_field)(char **table, int64_t slot, char *value);
-    void (*write_field)(char **table, int64_t slot, char *value, char *new_value);
+    void (*write_field)(char **table, int64_t slot, char *value, char *new_value, const int64_t *types);
     // The part of an open tuple with the name `name`, which is a symbol, as a value of an open type. The run ends when no part has the name.
     char *(*take_named_part)(char **table, const Tuple *tuple, const Text *name);
     void *free_entries[16];
@@ -375,7 +375,7 @@ typedef struct {
 //                                                      the block of a call that no method fits, or 0
 //   FAULT_CALL                                         the address of the called value, and the count of its arguments, below 0 when only
 //                                                      their types do not fit; the fault that a run gives is `FAULT_METHOD`
-//   FAULT_TYPE                                         the address of the value, and the number of the type that it needs
+//   FAULT_TYPE                                         the address of the value, and the number of the type that it needs, below 0 for a condition
 //   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
 //   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
 //   FAULT_LANGUAGE_LIMIT                               nothing, because the machine has the text of the reason

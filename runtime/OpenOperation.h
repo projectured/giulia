@@ -695,7 +695,7 @@ static int64_t read_index(char **table, int64_t operation, const Operand *array,
     size_t size;
     write_type_name(table, name, index);
     print_open_value(table, (const char *)&index->value, &text, &size);
-    snprintf(fault_text, sizeof fault_text, "invalid index: %.*s of type %s", (int)size, text, name);
+    snprintf(fault_text, sizeof fault_text, INDEX_MESSAGE_START "%.*s of type %s", (int)size, text, name);
     free(text);
     stop(table, FAULT_ARGUMENT, ARGUMENT_INDEX, 0);
 }

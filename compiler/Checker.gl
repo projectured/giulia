@@ -1311,7 +1311,7 @@ function check_if!(checker::FunctionChecker, node::Node)::Bool
         user = describe_operator(checker, node)
     end
     condition = node.children[1]
-    check_type_of!(checker, condition, NAME_BOOL, user)
+    check_condition!(checker, condition, user)
     before = copy(checker.now_types)
     then_continues = check_branch!(checker, condition, true, node.children[2])
     then_types = copy(checker.now_types)
@@ -1383,7 +1383,7 @@ end
 # At the start of a loop and after it, each variable that the loop assigns has its whole type. Return whether the loop can end.
 function check_while!(checker::FunctionChecker, node::Node)::Bool
     forget_assigned_types!(checker, node.children[2])
-    check_type_of!(checker, node.children[1], NAME_BOOL, "`while`")
+    check_condition!(checker, node.children[1], "`while`")
     before = copy(checker.now_types)
     if can_hold(checker, node.children[1], true)
         set_test_types!(checker, node.children[1], true)
@@ -1878,6 +1878,14 @@ function check_type_of!(checker::FunctionChecker, node::Node, type::Int, user::S
     check_found_type!(checker, node, find_value_type!(checker, node), type, user)
 end
 
+# Check that a condition can give a `Bool`. The code tests a value of an open type, and throws a `TypeError` for each other value.
+function check_condition!(checker::FunctionChecker, node::Node, user::String)
+    found = find_value_type!(checker, node)
+    if found == 0 || !is_open_type(checker.program, found) || !is_subtype(checker.program, NAME_BOOL, found)
+        check_found_type!(checker, node, found, NAME_BOOL, user)
+    end
+end
+
 # The same for a value whose type is found.
 function check_found_type!(checker::FunctionChecker, node::Node, found::Int, type::Int, user::String)
     if found != 0 && found != type && is_open_type(checker.program, found)
@@ -1903,12 +1911,12 @@ end
 
 # The same for a place that changes a number into its type, such as an element of an array.
 function check_placed_value!(checker::FunctionChecker, node::Node, found::Int, type::Int, user::String)
-    if found != 0 && type != 0 && find_placed_type(checker.program, found, type) == 0
+    if found != 0 && type != 0 && !fits_place(checker.program, found, type)
         check_found_fits!(checker, node, found, type, user)
     end
 end
 
-# A value of an open type can go to a place of an open type, and to `isa`, `===` and `typeof`. Each other use needs its exact type.
+# The form of the language does not take a value of an open type, such as `for` and a text with values in it.
 function add_open_value_error!(checker::FunctionChecker, node::Node, type::Int, user::String)
     advice = "; test it with `isa` first"
     if node.kind == NODE_NAME && node.target != 0 && is_shared(checker, node.target)
@@ -2426,17 +2434,7 @@ end
 
 function find_operation_type!(checker::FunctionChecker, node::Node)
     if node.name == NAME_AND || node.name == NAME_OR
-        # The right value knows what the left one tested. It never runs when the types say that the left one always decides.
-        check_type_of!(checker, node.children[1], NAME_BOOL, describe_operator(checker, node))
-        if !can_hold(checker, node.children[1], node.name == NAME_AND)
-            skip_code!(checker, node.children[2])
-            return NAME_BOOL
-        end
-        before = copy(checker.now_types)
-        set_test_types!(checker, node.children[1], node.name == NAME_AND)
-        check_type_of!(checker, node.children[2], NAME_BOOL, describe_operator(checker, node))
-        restore_types!(checker, before)
-        return NAME_BOOL
+        return find_choice_type!(checker, node)
     elseif node.name == NAME_ISA
         find_value_type!(checker, node.children[1])
         find_type!(checker, node.children[2].name, node.children[2])
@@ -2457,6 +2455,27 @@ function find_operation_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     return type
+end
+
+# The type of `a && b` and of `a || b`. The right value knows what the left one tested. It never runs when the types say that the left one always decides. As in
+# Julia, no test looks at a right value of an open type, so the result can be each value of this type.
+function find_choice_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    user = describe_operator(checker, node)
+    check_condition!(checker, node.children[1], user)
+    if !can_hold(checker, node.children[1], node.name == NAME_AND)
+        skip_code!(checker, node.children[2])
+        return NAME_BOOL
+    end
+    before = copy(checker.now_types)
+    set_test_types!(checker, node.children[1], node.name == NAME_AND)
+    type = find_value_type!(checker, node.children[2])
+    restore_types!(checker, before)
+    if type != 0 && is_open_type(program, type)
+        return join_results(program, NAME_BOOL, type)
+    end
+    check_found_type!(checker, node.children[2], type, NAME_BOOL, user)
+    return NAME_BOOL
 end
 
 # The type of an operation that the language computes itself, on values of the types `types`.
