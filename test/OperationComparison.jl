@@ -402,12 +402,19 @@ function list_actions()
     return calls
 end
 
-"Compare some actions with stock Julia. Return how many there are, how many stopped because the language does not have what Julia has, and how many differ."
+"""
+Compare some actions with stock Julia. Return how many there are, how many stopped because the language does not have what Julia has, and how many differ. The direct
+code of an executable, which calls the methods of the program itself, must give the same results.
+"""
 function compare_actions(calls)
-    program = compile_program(OPEN_PROGRAM)
     julia = define_in_julia(OPEN_PROGRAM; is_interpreted = true)
-    results = run_calls(program, [("run_action", join(call, ",")) for call in calls]; time_limit = 60.0)
+    runs = [("run_action", join(call, ",")) for call in calls]
+    results, direct_results = (run_calls(compile_program(OPEN_PROGRAM; is_direct), runs; time_limit = 60.0) for is_direct in (false, true))
     wrong, limits = Base.invokelatest(find_wrong_actions, julia, calls, results)
+    for (call, result, direct) in zip(calls, results, direct_results)
+        (result.outcome, result.text, result.exception) == (direct.outcome, direct.text, direct.exception) ||
+            push!(wrong, "$(OPEN_ACTIONS[call[1]]) for $(join((OPEN_VALUES[place] for place in call[2:end]), ", ")): $(result.text), and direct code gives $(direct.outcome) $(direct.text)")
+    end
     foreach(println, wrong)
     return (; actions = length(calls), limited = sum(values(limits); init = 0), different = length(wrong))
 end
