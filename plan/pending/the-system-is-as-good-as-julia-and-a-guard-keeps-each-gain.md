@@ -1231,4 +1231,9 @@ The first three compilers write the same text for LLVM, byte for byte. The last 
   grows with the square of the number of comments. So a text with one definition gains little; this is not measured.
 - **The size first gives nothing.** It needs 1 % more instructions than the early end alone, and 3.7 % more memory. The copies in the machine change this by 0.2 %. Both changes are out.
 
-**Not decided:** the owner says if the early end gets a branch of its own after the land. It changes four lines of the compiler, so it needs a new seed.
+**The owner, 2026-12-23:** the early end gets a branch of its own after the land of `measures`. The steps:
+
+- [ ] Make the branch from `main` when `measures` is there, and change `find_line_stop`.
+- [ ] Add a test of a text with comments before the limit, at it and behind it. Run the reader and printer tests and the comparisons `reader` and `printer`.
+- [ ] Measure an edit of one function too, because the probe measured only the source of the compiler.
+- [ ] Make the seed and the exact run, and ask the owner before the land.
