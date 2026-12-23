@@ -1134,8 +1134,8 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
     return finish_node(parser, start, kind, name, values)
 end
 
-# Read the values in the `[…]` or `{…}` that starts here. Return whether they are a list with a `,` between two values. In braces directly behind a name, a
-# space or a new line ends no value, as in parentheses.
+# Read the values in the `[…]` or `{…}` that starts here. Return whether they are a list with a `,` between two values. In braces directly behind a name and
+# after the first `,`, a space or a new line ends no value, as in parentheses: Julia reads `[a -b]` as two values, and `[a, b -c]` as `[a, b - c]`.
 function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int, is_behind_name::Bool)::Bool
     take_token!(parser)
     was_in_question = parser.is_in_question
@@ -1153,6 +1153,8 @@ function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int, is_beh
         push!(values, parse_expression!(parser, false))
         skip_new_lines!(parser)
         if is_sign(get_token(parser), NAME_COMMA)
+            parser.is_in_brackets = false
+            parser.parentheses = 1
             take_token!(parser)
             skip_new_lines!(parser)
         else
