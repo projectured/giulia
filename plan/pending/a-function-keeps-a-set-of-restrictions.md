@@ -511,3 +511,50 @@ so each caller keeps its answer. Without `ends` in the set, the call is unknown 
 QuestionTest.
 
 **What stays outside.** A method with keywords can not have a `keeps` of its own yet. The set of its function holds for it.
+
+## 19. Step 4, as designed
+
+Written on 2026-12-23, before the code. The points are decisions of the assistant inside the approved plan. The step has four parts, and this list does not grow. The branch stands on the branch of
+the condition of a struct, because that branch changes the same rules.
+
+**The two sets of the language.** They are words of the language, as `ends` is one, so a program can not give one of these names to a set of its own.
+
+| Set | Its restrictions | Who keeps it without a word in the text |
+|---|---|---|
+| `condition` | `reads_only`, `no_outside_effect`, `ends` | the expression of a `requires`, of a `provides` and of a measure; that of a `maintains`, which keeps `same_result` too |
+| `test` | `no_outside_effect` | a test without `declares(outside_effect)` |
+
+- **A method names them as each other set:** `keeps(condition)`, `keeps(area, condition)` for a function, and `restrictions(condition, exact_types)`. A caller then relies on the words of the set.
+- **Who keeps a set without a word accepts a promise,** as section 9 says. A `keeps` in the text does not, also in a test.
+- **A test can print, and `keeps(test)` can not.** The run process takes the text of a test, so a print is no fault of a test. But a set stands for its words, and a method that prints does not have
+  `no_outside_effect`. Rejected: a tenth fact, "no effect but a print", which each summary would hold for this one word.
+
+**One rule for both.** The rule of the restrictions checks a method today: it reads the value of each fact, and an error names the word, the set, and the way to the cause. Now it also checks
+
+- **an expression,** which has no slot. Its local facts have the variables that it reads as arguments, and the same solution and the same summary as those of a method give its values. The way to the cause
+  starts at the step of the expression, and goes on through the summaries of the called methods;
+- **a test,** by the question about its one fact.
+
+The rule of a condition with its messages goes away, and so does the half of the rule of a declaration that looks at a test. The rule of a `declares` stays, and so does the rule that a `maintains` reads only
+what its struct holds, which is no fact of a method.
+
+**The messages** have the form of the rule, and name the user in place of the method:
+
+| Before | Now |
+|---|---|
+| ``a `requires` only reads, add_zero!(Vector{Int}) can change values`` | ``a `requires` keeps `reads_only` of `condition`, and this call can change values: in add_zero!(Vector{Int}), `push!` changes a value`` |
+| ``a `requires` ends, and the compiler can not say that walk(Int) ends`` | ``a `requires` keeps `ends` of `condition`, and the compiler can not say that this call ends: in walk(Int), a `while` has no known last pass`` |
+| ``say() can have an effect outside of the program, and a test has none unless it declares `outside_effect` `` | ``a test keeps `no_outside_effect` of `test` unless it declares `outside_effect`, and this call can have an effect outside of the program: in say(), …`` |
+
+- **What helps is in the message.** A call about which the compiler knows nothing names the word that the called method can declare, because a promise counts here. A call that selects its method names the word
+  that its function can keep, and this holds for a `keeps` in the text too.
+- **One step has one error.** A call can break three words of `condition`. The error then names the first one, and a word that a step breaks for sure comes before one that is only unknown. The old rule did the same.
+- **One word has one error in an expression,** at its first step, as for a method. The old rule had one for each step. So the second of two such calls in one `requires` gets its error after the first one is right.
+
+**The proof.** The two old rules are in the compiler of `main`. So the old and the new compiler check the same random programs, and each method must have an error in both or in none, at the same line for the first one.
+The random comparisons get the two words.
+
+- [ ] **Part 1:** the two words, in a `keeps`, in the line of a function and in a set.
+- [ ] **Part 2:** the rule for an expression: conditions, measures and the condition of a struct.
+- [ ] **Part 3:** the rule for a test.
+- [ ] **Part 4:** the proof against the old rules, the random comparisons, the documents, and the measures.
