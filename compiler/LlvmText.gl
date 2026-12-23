@@ -468,6 +468,7 @@ end
 # with the number of the fact. Each end of the function writes back the value that the word had, so the declaration of a method that called this one is
 # active again. The code of a C function without the pure declaration reads the word, and so do `objectid` of a value that can change and the read of
 # the value of a `WeakRef`, which only `same_result` forbids. So the word keeps a `same_result` of a method that called this one, because it is the stronger declaration.
+# A print reads the word too. A test without the statement can print, so its word is this number below 0, and it keeps the word of each method that called it.
 function write_declaration_start!(writer::LlvmWriter)
     fact = find_active_declaration(writer.checker.program, writer.checker.slot, writer.checker.tree)
     if fact == 0
@@ -478,7 +479,12 @@ function write_declaration_start!(writer::LlvmWriter)
     writer.outer_declaration = add_value!(writer, ["load i64, ptr ", writer.declaration_address])
     own = add_value!(writer, ["add i64 \$0, ", make_number_text(fact * CONDITION_PLACE_UNIT)])
     if fact == FACT_NO_OUTSIDE_EFFECT
-        is_stronger = add_value!(writer, ["icmp sge i64 ", writer.outer_declaration, ", ", make_number_text(FACT_SAME_RESULT * CONDITION_PLACE_UNIT)])
+        weakest = FACT_SAME_RESULT * CONDITION_PLACE_UNIT
+        if find_declared_value(writer.checker.program.names, writer.checker.tree.children[3], fact) == 0
+            weakest = 1
+            own = add_value!(writer, ["sub i64 0, ", own])
+        end
+        is_stronger = add_value!(writer, ["icmp sge i64 ", writer.outer_declaration, ", ", make_number_text(weakest)])
         own = add_value!(writer, ["select i1 ", is_stronger, ", i64 ", writer.outer_declaration, ", i64 ", own])
     end
     add_line!(writer, ["store i64 ", own, ", ptr ", writer.declaration_address])

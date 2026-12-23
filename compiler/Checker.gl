@@ -37,7 +37,7 @@ mutable struct FunctionChecker
     value_variable::Int                      # in a request, the variable without a name that keeps the value of the last statement, or 0
     value_node::Int                          # the number of this statement
     question_size::Int                       # the most types of a `hasmethod` that the run process answers, or 0
-    text_size::Int                           # the most parts of a text that the run process joins from values, or 0
+    text_size::Int                           # the most parts of a text that the run process joins from values or prints, at least 1 for a number from a text, or 0
     warning_nodes::Vector{Int}               # the warnings: a call that can stop the run, which blocks nothing
     warning_messages::Vector{String}
     has_dead_code::Bool                      # the types decide a test, so a part of the tree never runs
@@ -3073,6 +3073,11 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return NAME_NOTHING
     elseif node.name == NAME_STRING_CALL
         return find_joined_text_type!(checker, node)
+    elseif is_print_name(node.name)
+        check_text_parts!(checker, node, combine_texts(["`", user, "`"]))
+        return NAME_NOTHING
+    elseif is_parse_name(node.name)
+        return find_parsed_type!(checker, node)
     elseif node.name == NAME_CATCH_BACKTRACE
         return NAME_BACKTRACE
     elseif node.name == NAME_GETFIELD
@@ -3101,12 +3106,18 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
     return NAME_NOTHING
 end
 
-# The type of `"$a: $b"` and of `string(a, b)`. The text of a value of another type would hold a name of the program, or the print of its fields.
+# The type of `"$a: $b"` and of `string(a, b)`.
 function find_joined_text_type!(checker::FunctionChecker, node::Node)
     user = "`string`"
     if node.kind == NODE_JOINED_TEXT
         user = "a text"
     end
+    check_text_parts!(checker, node, user)
+    return NAME_STRING
+end
+
+# The values whose texts `user` takes. The text of a value of another type would hold a name of the program, or the print of its fields.
+function check_text_parts!(checker::FunctionChecker, node::Node, user::String)
     for value in node.children
         type = find_value_type!(checker, value)
         if type != 0 && is_open_type(checker.program, type)
@@ -3119,7 +3130,6 @@ function find_joined_text_type!(checker::FunctionChecker, node::Node)
     if length(node.children) > checker.text_size
         checker.text_size = length(node.children)
     end
-    return NAME_STRING
 end
 
 # The type of a value that a function needs to be a number.
@@ -3134,7 +3144,7 @@ function check_real_type!(checker::FunctionChecker, value::Node, type::Int, user
     return 0
 end
 
-# A type of numbers as the first value of `round` or `reinterpret`. `round` needs a whole number type.
+# A type of numbers as the first value of `round`, `reinterpret`, `parse` or `tryparse`. `round` needs a whole number type.
 function find_number_type_argument!(checker::FunctionChecker, value::Node, user::String, accepts_float::Bool)
     value.type = NAME_DATA_TYPE
     if value.kind == NODE_NAME && (is_whole_type(value.name) || accepts_float && is_float_type(value.name))
@@ -3146,6 +3156,22 @@ function find_number_type_argument!(checker::FunctionChecker, value::Node, user:
     end
     add_check_error!(checker, value, combine_texts(["`", user, "` needs ", kind, " first, such as `", user, "(Int, x)`"]))
     return 0
+end
+
+# `parse(T, text)` gives a number of the type `T`, and `tryparse(T, text)` such a number or `nothing`. The run process writes the number into the room for
+# the parts of a text.
+function find_parsed_type!(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    user = get_text(names, node.name)
+    type = find_number_type_argument!(checker, node.children[1], user, true)
+    check_type_of!(checker, node.children[2], NAME_STRING, user)
+    if checker.text_size == 0
+        checker.text_size = 1
+    end
+    if type != 0 && node.name == NAME_TRYPARSE
+        return make_union_type(names, [NAME_NOTHING_TYPE, type])
+    end
+    return type
 end
 
 # `reinterpret(T, x)` gives the bits of the number `x` as a number of the type `T`, which has the same size.

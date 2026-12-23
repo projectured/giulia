@@ -23,6 +23,7 @@
 //   three lists of calls: the call that differs and those that wait for it; the calls that were open when the run ended; the last calls
 //     of the test itself, when no call in the test differs. A list is the number of all its calls, the number of those that follow, and
 //     for each the slot, the number of the expression that it computes, its arguments, and its result
+//   what the last run of the new program printed: the bytes of the whole text, its start, and its end
 
 #undef _FORTIFY_SOURCE                 // its check of `longjmp` does not know that a process can have more than one stack
 #include "TracedRun.h"
@@ -42,6 +43,7 @@ typedef struct {
     // In microseconds of processor time. The new program also gets `SLOWNESS` times as much as the old one used, because it can have more to do.
     int64_t old_time_limit, new_time_limit;
     int64_t has_no_result;              // whether the new program gave no result in a normal run
+    int64_t can_print;                  // whether the test can print, so that the new program runs to its end for the text
 } RequestHeader;
 
 enum Difference { NO_DIFFERENCE, CALL_DIFFERS, RUN_DIFFERS };
@@ -86,6 +88,7 @@ static CallList difference_calls, fault_calls;
 static CallList last_calls;
 static Call no_call;                    // a run that awaits this call stops only at its own end
 static bool is_alone;
+static KeptOutput output;               // what the run of the new program printed
 
 // ------------------------------------------------------------------------------------------------------------------------ the runs
 
@@ -201,6 +204,8 @@ static void enter_test(void) {
     leave_side(side, EVENT_COMPLETE);
 }
 
+static void keep_run_output(const char *bytes, int64_t size) { keep_output(&output, bytes, size); }
+
 static size_t get_used_size(const Machine *machine) { return machine->next - machine->region; }
 
 // A program with a fault can take memory without end. The old run, which did the same until now, shows how much is normal.
@@ -265,6 +270,7 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.names = table->names;
     machine.field_names = table->field_names;
     machine.scoped_values = &side->scoped_values;
+    if (side == &sides[1]) machine.take_output = keep_run_output;
     *side_machine = (SideMachine){machine, side};
     table->table[0] = (char *)side_machine;
 }
@@ -284,6 +290,7 @@ static void prepare_side(Side *side, const SideInput *input, bool is_all_traced)
         munmap(side->inner_machine.machine.region, MEMORY_SIZE);
     }
     leave_scopes(&side->scoped_values, NULL);
+    if (side == &sides[1]) output.size = 0;
     side->input = input;
     fill_table(&side->inner, input->traced_offsets, input->normal_offsets);
     if (is_all_traced) fill_table(&side->outer, input->traced_offsets, input->normal_offsets);
@@ -515,4 +522,10 @@ void compare_test_runs(const char *code_path) {
     write_calls(&difference_calls, 0);
     write_calls(&fault_calls, 0);
     write_calls(&last_calls, last_calls.count < CALL_LIMIT ? 0 : last_calls.total_count);
+    // The report is complete. The run still has the rest of its text.
+    if (header.can_print) continue_run(new_side, &no_call);
+    char end[OUTPUT_END];
+    write_number(output.size);
+    write_text(output.start, output.size < OUTPUT_START ? output.size : OUTPUT_START);
+    write_text(end, copy_output_end(&output, end));
 }

@@ -242,6 +242,9 @@ typedef struct {
     int64_t kind, word;
 } TextPart;
 
+// Takes the text of one `print` of a program.
+typedef void TakeOutput(const char *bytes, int64_t size);
+
 // What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
 typedef struct {
     char *next, *end;                   // the free part of the region
@@ -285,6 +288,7 @@ typedef struct {
     // the fact times `CONDITION_PLACE_UNIT`. At the safety level 2, the code of a method that declares one of them and of a test writes the word
     // at its start and writes the old value back at its end, and the code of a C function without the pure declaration ends the run when the
     // word is not 0. `objectid` of a value that can change and a read of the value of a `WeakRef` end the run when the fact is `FACT_SAME_RESULT`.
+    // A test that declares nothing about its effect can print, so its word is this number below 0.
     int64_t active_declaration;
     // The same for the declaration of what a method changes, `reads_only` or `writes`. `GC.gc`, `fix_address!`, `free_address!` and `objectid`
     // of a value that can change end the run when the word is not 0.
@@ -349,9 +353,20 @@ typedef struct {
     // The code of a method that declares `makes_nothing` uses this one, at the safety level 2, at its start and at each end. It gives the bytes that the run
     // took for its values until now. A search for free memory does not change the number.
     int64_t (*count_memory)(char **table);
-    // `unsafe_string` uses the last one. It gives a text with `count` bytes at an address of C, or without a count with those before the first byte 0.
+    // `unsafe_string` uses the next one. It gives a text with `count` bytes at an address of C, or without a count with those before the first byte 0.
     Text *(*copy_c_text)(char **table, const char *address, bool has_count, int64_t count, int64_t type);
+    // The entries 119 to 135 are empty.
+    void *empty_entries[17];
+    // `print` and `println` use the next one. It gives the texts of the parts, which it changes, and a line end after them to `take_output`. It ends the run
+    // when `active_declaration` is above 0.
+    void (*print_parts)(char **table, TextPart *parts, int64_t count, int64_t has_line_end);
+    // The entries 137 and 138 are empty.
+    void *more_empty_entries[2];
+    // `parse` and `tryparse` use the last one. It writes the number in the text to `word`. For a text without such a number it gives false when `can_miss` is
+    // true, and it ends the run else.
+    bool (*parse_number)(char **table, const Text *text, int64_t kind, int64_t bits, bool can_miss, int64_t *word);
     // Only the process uses the rest.
+    TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
     Text **names;                       // those of the program that runs, which the print reads
     Text **field_names;
     char *region;
@@ -376,6 +391,7 @@ typedef struct {
 //   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
 //   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
 //   FAULT_FIELD_LIMIT                                  nothing, because the machine has the text of the reason
+//   FAULT_NO_NUMBER, FAULT_OVERFLOW                    the same: the text of the exception is the reason
 // The fault that a run gives has the number of the elements, of the parts or of the bytes in place of an address.
 // `FAULT_DECLARES` is a run that broke the declaration of a method. Its first number is the word of the declaration in the machine. For a
 // method that changed an argument which it declares to keep, the place of this argument times `DECLARATION_ARGUMENT_UNIT` times
@@ -388,7 +404,7 @@ enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAU
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
              FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
-             FAULT_FIELD, FAULT_FIELD_LIMIT, FAULT_NULL_ADDRESS };
+             FAULT_FIELD, FAULT_FIELD_LIMIT, FAULT_NULL_ADDRESS, FAULT_NO_NUMBER = 36, FAULT_OVERFLOW };
 enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT };      // the step 0 of a loop, and a count of elements that is negative or too large
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
@@ -443,6 +459,7 @@ void set_c_address_bit(char *value);
 void leave_scopes(ScopedValues *scoped, const Handler *handler);
 void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
+void set_output(TakeOutput *take_output);
 void move_array(char **table, Array *array, int64_t size);
 void check_memory(char **table);
 void report_searches(void);
@@ -481,6 +498,17 @@ const Fault *get_fault(void);
 // of the condition.
 const char *get_fault_reason(int64_t *size);
 
+// What the programs of a request printed, for its answer: the bytes of the whole text, its first bytes, and the last ones of the rest, which go around in
+// their part.
+enum { OUTPUT_START = 5050, OUTPUT_END = 4950 };
+typedef struct {
+    int64_t size;
+    char start[OUTPUT_START], end[OUTPUT_END];
+} KeptOutput;
+void keep_output(KeptOutput *output, const char *bytes, int64_t size);
+// Copies the kept bytes after the start in their order, and gives their count.
+int64_t copy_output_end(const KeptOutput *output, char *bytes);
+
 void run_tests(const char *code_path);
 void run_functions(const char *code_path);
 _Noreturn void run_instance(const char *code_path);
@@ -504,11 +532,24 @@ const Array *find_backtrace_calls(char **table, int64_t type, const char *place)
 // The shortest text of a float that reads back as the float, as `show` of Julia writes it with `is_typed`, and as `string` without it. A
 // `Float32` has the value of `value`, and its exponent comes after `exponent_mark`. The text has at most 32 bytes.
 size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark);
+// The 64 highest bits of 5^exponent.
+enum { LEAST_POWER_OF_FIVE = -291, MOST_POWER_OF_FIVE = 308 };
+uint64_t get_power_of_five(int64_t exponent);
 // `rem(x, y)` of Julia for two floats, as `fmod` of C: `x - n * y`, where `n` is `x / y` without its fraction. The result is exact.
 double compute_remainder(double x, double y);
 // The text of a character with the 32 bits of `Char` in Julia, as `show` writes it, such as `'a'`, `'\n'`, `'\u200b'` and `'\xc0\x80'`. The
 // text has at most 18 bytes.
 size_t write_character_text(char *bytes, uint32_t bits);
+// The character at a place of a text, as the 32 bits of `Char` in Julia. The place moves behind it.
+uint32_t read_character(const unsigned char *bytes, int64_t count, int64_t *place);
+bool is_space(uint32_t bits);
+// A text of the process with `start`, the text as `show` writes it when it is not NULL, and `end`. It lies in memory of `reallocate`.
+Text *make_message(const char *start, const Text *text, const char *end);
+// Reads the number in a text, as `parse` of Julia does, and writes it to `word`: a number of `enum PartKind` with `bits` bits, in the lowest bits of the word.
+// When the text has no such number, `message` gets the message of the exception of Julia, as `make_message` gives it, unless it is NULL.
+enum NumberEnd { NUMBER_FOUND, NUMBER_MISSED, NUMBER_OVERFLOW };
+enum NumberEnd find_text_number(const Text *text, int64_t kind, int64_t bits, int64_t *word, Text **message);
+bool is_number_message(const Text *text, enum NumberEnd end);
 // The text of a symbol, which is the address of its record, as `show` writes it, such as `:size`, `:+`, `:(==)` and `Symbol("a b")`. The text
 // lies in memory of `reallocate`.
 char *make_symbol_text(const Text *symbol, size_t *size);

@@ -91,7 +91,7 @@ END
   result than in the last program where the test passed.
 - `store/giulia start agent-a work` starts an instance with the name `work`, which keeps variables as a REPL does. `store/giulia evaluate work 'items = make_sample_cart()'` runs
   code in it, and the answer has the value. For code with many lines, write `store/giulia evaluate work - <<'END'`. The code stops after 10 s, or after 60 s with `--time 60`
-  at the end of the command. The answer does not show a text that the code prints. So write a function that gives the text, and look at its value.
+  at the end of the command. The answer has the text that the code prints in the field `output`.
 - After an edit, `store/giulia update work` gives the instance the new program. The variables stay. The update is refused when a variable holds a value of a struct that changed.
   `store/giulia stop work` ends the instance.
 
@@ -110,7 +110,10 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - There are no dictionaries, comprehensions, broadcasts, macros, type parameters, modules and `using`.
 - Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`, and no `values[2:end]`. A loop is `for value in values`,
   `for index in 1:length(values)` or `while`. There is no `append!`, `sum`, `any`, `map`, `in`, `sort` and `enumerate`.
-- Make a text with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`, and not with `*`. A text has `ncodeunits` and no `length`. There is no `parse` and `println`.
+- Make a text with `"$name: $(count + 1)"` or `string(name, ": ", count + 1)`, and not with `*`. A text has `ncodeunits` and no `length`.
+- Read a number with `parse(Int, text)`, which throws for a wrong text, or with `tryparse(Int, text)`, which gives `nothing` then. Both also take the other types of numbers, and no `base`.
+- `print` and `println` write numbers, `Bool`s, characters, symbols, texts and `nothing`, and no array, tuple or struct. A call is a statement of its own, and there is no `println(stderr, …)`.
+  In a test, the answer of `set` does not show the text. `explain` shows it for a test that does not pass, and `evaluate` for each call.
 - The library has `isempty`, `startswith`, `endswith`, `occursin`, `join`, `repeat`, `lowercase`, `uppercase`, `lpad` and `rpad` for texts, and `max`, `min`, `clamp`, `abs`, `sign`,
   `mod`, `floor` and `ceil` for numbers. When `store/giulia list agent-a` shows no group `library/text.gl`, two commands bring it. Here `<giulia>` is the clone of Giulia, which has this guide:
   `store/giulia load <giulia>/library library`, and then `store/giulia merge library agent-a`.

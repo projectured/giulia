@@ -386,7 +386,11 @@ function make_open_value(generator, variables, type, depth)
         return "loose_$(make_tag(named))($(join((make_value(generator, variables, part, depth - 1) for part in get_parts(named)), ", ")))"
     end
     other = choose(generator, list_types_below(generator, type))
-    value = other == "Nothing" ? "nothing" : make_value(generator, variables, other, depth - 1)
+    # A number that can also be `nothing` comes from a text.
+    is_number = other in NUMBER_TYPES || other in FLOAT_TYPES
+    from_text = is_number && "Nothing" in list_types_below(generator, type) && has_chance(generator, 0.2)
+    value = from_text ? "tryparse($other, $(make_number_source(generator, other, part -> make_value(generator, variables, part, depth - 1))))" :
+            other == "Nothing" ? "nothing" : make_value(generator, variables, other, depth - 1)
     return has_chance(generator, 0.3) ? "as_$(make_tag(type))($value)" : value
 end
 
@@ -743,6 +747,8 @@ function make_statements(generator, variables, result_type, depth, must_return, 
             push!(lines, "$indent$(make_selecting_call(generator, variables, method, 2))\n")
         elseif kind == 17 && any(is_tuple, generator.types)
             push!(lines, make_taken_apart!(generator, variables, depth))
+        elseif kind == 18 && has_chance(generator, 0.5)
+            push!(lines, "$indent$(make_print(generator, variables))\n")
         else
             # The name of a variable tells its type, so it has one type on each path.
             type = choose(generator, generator.types)
@@ -983,6 +989,21 @@ function make_joined_text(generator, make_value_part)
     return "\"$text\""
 end
 
+"A text for `parse` and `tryparse`. Most often, it has a number of the type."
+function make_number_source(generator, type, make_value_part)
+    has_chance(generator, 0.03) && return make_value_part("String")
+    has_chance(generator, 0.03) && return "string($(make_value_part(choose(generator, [NUMBER_TYPES; FLOAT_TYPES]))))"
+    has_chance(generator, 0.7) && return "string($(make_value_part(type)))"
+    return repr(choose(generator, type in FLOAT_TYPES ? ("1.5", " -.5e2\n", "0x1p3", "Inf", "1e999", "1f0") : ("7", " +0012\n", "0x1f", "0b101", "127", "128", "1_0")))
+end
+
+"A call of `print` or `println` with zero to three values."
+function make_print(generator, variables)
+    make_value_part(type) = make_value(generator, variables, type, 2)
+    values = join((make_text_value(generator, make_value_part) for _ in 1:choose(generator, 0:3)), ", ")
+    return "$(choose(generator, ("print", "println")))($values)"
+end
+
 "The smallest values of a type, for the end of the depth."
 function make_smallest_value(generator, variables, type)
     is_open(type) && return make_smallest_open_value(generator, variables, type)
@@ -1039,7 +1060,7 @@ function make_value(generator, variables, type, depth)
         append!(choices, fill(() -> "($(part(type)) $(choose(generator, ("+", "-", "*", "&", "|"))) $(part(type)))", 3))
         push!(choices, () -> "xor($(part(type)), $(part(type)))", () -> "($(part(type)) $(choose(generator, ("<<", ">>>"))) $(choose(generator, (0, 1, 3, 8, 40, -2, part("Int")))))",
               () -> "$(choose(generator, ("div", "rem")))($(part(type)), $(type == "Int" ? choose(generator, (2, 3, 10, -1)) : "$type($(choose(generator, (2, 3, 10))))"))",
-              () -> make_conversion(generator, type, part), () -> "-($(part(type)))",
+              () -> make_conversion(generator, type, part), () -> "-($(part(type)))", () -> "parse($type, $(make_number_source(generator, type, part)))",
               () -> "($(part(type)) ^ $(choose(generator, (0, 1, 2, 3, "($(part("Int")) & 7)", "($(part("UInt16")) & 7)"))))",
               () -> "($(part(type)) $(choose(generator, ("<<", ">>>"))) $(part(choose(generator, NUMBER_TYPES))))")
         isempty(SMALLER_TYPES[type]) || append!(choices, fill(() -> write_mixed(("+", "-", "*", "&", "|")), 2))
@@ -1051,7 +1072,7 @@ function make_value(generator, variables, type, depth)
         append!(choices, fill(() -> "($(part(type)) $(choose(generator, ("+", "-", "*", "/"))) $(part(type)))", 3))
         # An exponent from -63 to 63, because Julia computes a power with another exponent with `log` and `exp`.
         push!(choices, () -> make_literal(generator, type), () -> choose(generator, type == "Float64" ? ("Inf", "NaN") : ("Inf32", "NaN32")),
-              () -> make_conversion(generator, type, part), () -> "-($(part(type)))", () -> "round($(part(type)))",
+              () -> make_conversion(generator, type, part), () -> "-($(part(type)))", () -> "parse($type, $(make_number_source(generator, type, part)))", () -> "round($(part(type)))",
               () -> "sqrt($(has_chance(generator, 0.9) ? (value = part(type); "$value * $value") : part(type)))",
               () -> "($(part(type)) ^ $(choose(generator, (0, 1, 2, 3, -1, -2, 5, -3, "rem($(part("Int")), 64)", "($(part("UInt8")) & 63)"))))",
               () -> "reinterpret($type, $(part(type == "Float64" ? "UInt64" : "UInt32")))",
@@ -1083,7 +1104,8 @@ function make_value(generator, variables, type, depth)
                   () -> ((one, other) = shuffle(generator.random, REAL_TYPES); "($(part(one)) $(choose(generator, ("<", "<=", ">", ">=", "==", "!=", "===", "!=="))) $(part(other)))"))
         end
         add_comparisons!(choices, generator, part)
-        push!(choices, () -> "($(part("String")) $(choose(generator, ("==", "!="))) $(part("String")))", () -> "is_before($(part("String")), $(part("String")))",
+        push!(choices, () -> (number = choose(generator, [NUMBER_TYPES; FLOAT_TYPES]); "(tryparse($number, $(make_number_source(generator, number, part))) $(choose(generator, ("===", "!=="))) nothing)"),
+              () -> "($(part("String")) $(choose(generator, ("==", "!="))) $(part("String")))", () -> "is_before($(part("String")), $(part("String")))",
               () -> "($(part("Symbol")) $(choose(generator, ("==", "!=", "===", "!=="))) $(part("Symbol")))",
               () -> "($(part(choose(generator, ADDRESS_TYPES))) $(choose(generator, ("==", "!="))) $(part(choose(generator, ADDRESS_TYPES))))",
               () -> (address = choose(generator, ADDRESS_TYPES); "($(part(address)) $(choose(generator, ("===", "!=="))) $(part(address)))"))

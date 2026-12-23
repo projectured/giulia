@@ -9,7 +9,7 @@ const OUTCOME_PATTERN = r"\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"(?:, \"e
 
 # The part of each program that no edit changes. `read_parent` calls a C function without the pure declaration, so the compiler finds its effect.
 # The call in `read_first` selects its method when the program runs, so the compiler can not say what it reaches: `read_first(1)` reaches the C
-# function, and a call with another number does not. The call in `change_first` selects its method too: `change_first(1, tally)` changes the
+# function, `read_first(3)` prints, which only the declaration of a method forbids, and a call with another number does none of the two. The call in `change_first` selects its method too: `change_first(1, tally)` changes the
 # field `total` of the tally, the number 2 changes the field `calls`, the number 3 changes the memory of the run, and each other number only
 # reads. An edit gives `use_tally` a declaration of what it changes. `step_down` and `step_other` are a cycle of calls: a call with a step above
 # 0 ends, and a call with another step and a number above 0 does not end. An edit gives `step_down` a measure, which is right for some calls
@@ -29,11 +29,18 @@ const OUTSIDE_PROGRAM = """
     struct Parent <: Source
         scale::Int
     end
+    struct Shown <: Source
+        number::Int
+    end
     function read_source(source::Fixed)
         return source.number
     end
     function read_source(source::Parent)
         return read_parent() + source.scale
+    end
+    function read_source(source::Shown)
+        println("read ", source.number)
+        return source.number
     end
     function read_parent()
         return Int(ccall((:getppid, LIBC), Int32, ())) * 0
@@ -42,6 +49,8 @@ const OUTSIDE_PROGRAM = """
         sources = Source[]
         if kind == 1
             push!(sources, Parent(0))
+        elseif kind == 3
+            push!(sources, Shown(0))
         else
             push!(sources, Fixed(0))
         end
@@ -65,6 +74,9 @@ const OUTSIDE_PROGRAM = """
     end
     function change_tally!(source::Parent, tally::Tally)
         return tally.total
+    end
+    function change_tally!(source::Shown, tally::Tally)
+        return tally.calls
     end
     function change_first(kind::Int, tally::Tally)
         sources = Source[]
@@ -107,6 +119,8 @@ const OUTSIDE_PROGRAM = """
             throw(Refused(kind))
         elseif kind == 3
             return div(1, kind - 3)
+        elseif kind >= 7
+            return parse(Int8, string(kind * 18))
         end
         return kind
     end
@@ -142,7 +156,7 @@ const OUTSIDE_PROGRAM = """
         return compute_area(shape)
     end
     """
-const OUTSIDE_NAMES = ("LIBC", "Quiet", "Careful", "Source", "Fixed", "Parent", "read_source", "read_parent", "read_first", "Tally", "change_tally!", "change_first",
+const OUTSIDE_NAMES = ("LIBC", "Quiet", "Careful", "Source", "Fixed", "Parent", "Shown", "read_source", "read_parent", "read_first", "Tally", "change_tally!", "change_first",
                        "use_tally", "step_down", "step_other", "step_loop", "Refused", "throw_by", "use_throws", "catch_throws",
                        "Shape", "Disk", "Grid", "compute_area", "use_shape")
 # What `use_tally` can declare about its changes. The compiler can not say what the method changes, so each declaration counts.
@@ -163,10 +177,11 @@ const LOOP_DECLARATIONS = ("", "", "        declares(ends, measure = 20 - count)
                            "        declares(ends, measure = number - 2)\n")
 # What `use_throws` can declare about its exceptions, with the conditions before it. A small method with a measure is one whose call the exception leaves.
 const THROWS_DECLARATIONS = ("", "    declares(throws_nothing)\n", "    declares(throws, BoundsError)\n", "    declares(throws, Refused, DivideError)\n",
+                             "    declares(throws, OverflowError)\n",
                              "    declares(throws, Exception)\n", "    requires(kind != 4)\n    declares(throws_nothing)\n",
                              "    provides(result -> result != 5)\n    declares(throws, DivideError)\n",
                              "    declares(ends, measure = kind)\n", "    declares(ends, measure = kind)\n    declares(throws, Refused)\n")
-const THROWS_KINDS = (1, 2, 3, 4, 5, 6)
+const THROWS_KINDS = (1, 2, 3, 4, 5, 6, 7, 8)
 # What `use_shape` can declare about the values that it makes. A `provides` that the size 1 breaks ends the run before the check of the declaration, and the
 # check of `reads_only` takes no memory of the program.
 const MAKES_DECLARATIONS = ("", "    declares(makes_nothing)\n", "    declares(makes_nothing)\n", "    declares(reads_only)\n    declares(makes_nothing)\n",
@@ -181,7 +196,7 @@ const STEP_SIZES = (1, 1, 1, 2, 0, -1)
 "A test of each method that an edit gives another declaration, so each declaration is right for some tests and wrong for others from the first edit."
 make_outside_tests(random) = """
     function test_read()
-        return read_first($(rand(random, (1, 1, 2)))) >= 0
+        return read_first($(rand(random, (1, 1, 2, 3, 3)))) >= 0
     end
     function test_tally()
         return use_tally($(rand(random, (1, 2, 3, 4))), Tally(0, 0)) >= 0
@@ -225,7 +240,7 @@ things must hold:
 Return what happened.
 """
 function compare_conditions(random, edit_count)
-    counts = Dict(name => 0 for name in (:different, :edits, :refused, :outcomes, :passed, :failed, :stopped, :declared, :test_declared, :result_declared,
+    counts = Dict(name => 0 for name in (:different, :edits, :refused, :outcomes, :passed, :failed, :stopped, :declared, :test_declared, :result_declared, :print_declared,
                                         :writes_declared, :measure_declared, :loop_declared, :throws_declared, :makes_declared, :no_end, :pairs, :levels_differ, :kept, :broken))
     folder, twin_folder = mktempdir(), mktempdir()
     process = start_new_server(folder; seed = 1)
@@ -330,9 +345,9 @@ function check_branch!(counts, send, twin_folder, branch, check)
         end
     end
     counts[:outcomes] += length(outcomes[2])
-    # The run of a test ends at the declaration of a method, or at the one that the test has without a statement. A declaration of what a method
-    # changes has a count of its own, and so have a measure of a method, a measure of a loop, a declaration of the exceptions and one of the made values.
-    count_declaration(outcome) = startswith(outcome, "the test `") ? :test_declared : is_broken_result(outcome) ? :result_declared : is_broken_writes(outcome) ? :writes_declared :
+    # The run of a test ends at the declaration of a method, or at the one that the test has without a statement. A print has a count of its own, and so have
+    # a declaration of what a method changes, a measure of a method, a measure of a loop, a declaration of the exceptions and one of the made values.
+    count_declaration(outcome) = endswith(outcome, "called the function `println`") ? :print_declared : startswith(outcome, "the test `") ? :test_declared : is_broken_result(outcome) ? :result_declared : is_broken_writes(outcome) ? :writes_declared :
                                  is_broken_measure(outcome) ? :measure_declared : is_broken_loop(outcome) ? :loop_declared :
                                  is_broken_throws(outcome) ? :throws_declared : is_broken_makes(outcome) ? :makes_declared : :declared
     count_outcome(outcome) = is_broken_condition(outcome) || is_missing_method(outcome) || is_missing_field(outcome) ? :stopped :
@@ -520,7 +535,8 @@ end
 
 """
 The text of a method or of a test with other declarations, or with one call more at the start of its body. The call `read_first(1)` reaches a C
-function, and the compiler can not say so; `read_first(2)` does not reach it; and the compiler finds the effect of `read_parent()`. A call of
+function, and the compiler can not say so; `read_first(3)` prints, and the compiler can not say so either; `read_first(2)` does none of the two; and the
+compiler finds the effect of `read_parent()` and of a `println`. A call of
 `use_tally` changes a field of its tally, asks for the number of its tally, which changes the memory of the run and is another result each time, or only
 reads, and the compiler can not say which. A call of `step_down`
 ends or not, and the measure of `step_down` is right for it or not. A call of `step_loop` ends, and the measure of its loop is right for it or
@@ -539,7 +555,7 @@ function change_declaration(random, text; can_require = false)
         rand(random) < 0.3 && push!(side_statements, "    declares($(rand(random, ("throws_nothing", "throws, Refused", "throws, ConditionError"))))")
         sort!(side_statements; by = get_side_order)
     elseif choice < 0.67
-        body = ["    " * rand(random, ("read_first(1)", "read_first(1)", "read_first(1)", "read_first(2)", "read_first(2)", "read_parent()")); body]
+        body = ["    " * rand(random, ("read_first(1)", "read_first(1)", "read_first(1)", "read_first(2)", "read_first(3)", "read_first(3)", "read_parent()", "println(\"seen\")")); body]
     elseif choice < 0.81
         body = ["    use_tally($(rand(random, (1, 2, 3, 3, 4))), Tally(0, 0))"; body]
     elseif choice < 0.93 || !can_require
@@ -563,7 +579,7 @@ function make_declaration_edit(random, branch, program, choice = rand(random))
         return "function use_tally(kind::Int, tally::Tally)\n$(rand(random, TALLY_DECLARATIONS))    return change_first(kind, tally)\nend", ["set", branch]
     elseif choice < 0.27
         return "function read_first(kind::Int)\n$(rand(random, READ_DECLARATIONS))    sources = Source[]\n    if kind == 1\n        push!(sources, Parent(0))\n" *
-               "    else\n        push!(sources, Fixed(0))\n    end\n    return read_source(sources[1])\nend", ["set", branch]
+               "    elseif kind == 3\n        push!(sources, Shown(0))\n    else\n        push!(sources, Fixed(0))\n    end\n    return read_source(sources[1])\nend", ["set", branch]
     elseif choice < 0.37
         return "function step_down(number::Int, step::Int)::Int\n$(rand(random, MEASURE_DECLARATIONS))    if number <= 0\n        return 0\n" *
                "    end\n    return step_other(number - step, step) + 1\nend", ["set", branch]

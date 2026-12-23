@@ -65,7 +65,7 @@ The stages are those of [the roadmap](../../plan/pending/the-roadmap.md#6-the-st
 | Operations | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md) |
 | Port | [the editor moves to Giulia](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md). Its step 2 is the language plans themselves, so it has no box. |
 | Window | [a program opens a window](../../plan/pending/a-program-opens-a-window.md) |
-| Print | [a program prints values and reads numbers](../../plan/pending/a-program-prints-values-and-reads-numbers.md) |
+| Print | [a program prints values and reads numbers](../../plan/done/a-program-prints-values-and-reads-numbers.md) |
 | First item, Struct as a function | [a struct is a function, and a list drops its first item](../../plan/pending/a-struct-is-a-function-and-a-list-drops-its-first-item.md) |
 
 ## After the JSON editor

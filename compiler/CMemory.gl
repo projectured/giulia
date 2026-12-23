@@ -160,9 +160,9 @@ function write_memory_function(program::Program, slot::Int)
     if slot != NAME_UNSAFE_STRING && get_safety_level(program) == 2
         append_c_text!(bytes, "@name", get_text(program.names, slot))
         if slot == NAME_UNSAFE_STORE
-            checks = combine_texts([write_declaration_check(ACTIVE_DECLARATION_PLACE, 1), write_declaration_check(ACTIVE_WRITES_DECLARATION_PLACE, 1)])
+            checks = combine_texts([write_declaration_check(ACTIVE_DECLARATION_PLACE, false), write_declaration_check(ACTIVE_WRITES_DECLARATION_PLACE, false)])
         else
-            checks = write_declaration_check(ACTIVE_DECLARATION_PLACE, FACT_SAME_RESULT * CONDITION_PLACE_UNIT)
+            checks = write_declaration_check(ACTIVE_DECLARATION_PLACE, true)
         end
     end
     append_text!(bytes, combine_texts(["define void @f\$0(ptr %table) #0 {\n  %k = getelementptr i8, ptr %table, i64 -\$0\n  store i8 1, ptr %k\n", checks,
