@@ -1,5 +1,5 @@
 # A program of the language with a function for each rule that a test compares with stock Julia. The functions of `Text.gl` of the
-# compiler belong to the program. A test calls each function that gets one text and whose name starts with `run_` or `fail_`.
+# compiler and those of `Descriptions.gl` belong to the program. A test calls each function that gets one text and whose name starts with `run_` or `fail_`.
 
 const LIMIT = 10
 const NEGATIVE = -7
@@ -39,72 +39,6 @@ mutable struct Tree
 end
 
 # ------------------------------------------------------------------------------------------------------------------- descriptions
-
-function describe(number::Int)
-    return make_number_text(number)
-end
-
-function describe(number::UInt8)
-    return make_number_text(Int(number))
-end
-
-function describe(number::Int32)
-    return make_number_text(Int(number))
-end
-
-function describe(number::UInt32)
-    return make_number_text(Int(number))
-end
-
-function describe(number::Int8)
-    return make_number_text(Int(number))
-end
-
-function describe(number::Int16)
-    return make_number_text(Int(number))
-end
-
-function describe(number::UInt16)
-    return make_number_text(Int(number))
-end
-
-function describe(number::UInt64)
-    return combine_texts([make_number_text(Int(number >>> 1)), "*2+", make_number_text(Int(number & UInt64(1)))])
-end
-
-# A float as the text of its bits. Each `NaN` gives the text `NaN`, because two `NaN`s are equal in a comparison with Julia.
-function describe(number::Float64)
-    if number != number
-        return "NaN"
-    end
-    return describe(reinterpret(UInt64, number))
-end
-
-function describe(number::Float32)
-    if number != number
-        return "NaN32"
-    end
-    return describe(reinterpret(UInt32, number))
-end
-
-function describe(flag::Bool)
-    if flag
-        return "yes"
-    end
-    return "no"
-end
-
-function describe(text::String)
-    return combine_texts(["<", text, ">"])
-end
-
-function describe(numbers::Vector{Int})
-    texts = String[]
-    for number in numbers
-        push!(texts, describe(number))
-    end
-    return combine_texts(["[", join_texts(texts, " "), "]"])
-end
 
 function describe(mixed::Mixed)
     return join_texts([describe(mixed.small), describe(mixed.number), describe(mixed.flag), describe(mixed.middle)], "/")
