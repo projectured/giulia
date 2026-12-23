@@ -11,7 +11,6 @@ digraph plan_map {
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n3 of 6 steps\n(in work)"];
   H [label="A struct as a function,\nfirst item of a list\n0 of 3 steps\n(in work)"];
   Y [label="Tests of a land run on GitHub\n4 of 5 steps\n(in work)"];
-  R [label="Restrictions of a function\n0 of 4 steps\n(in work)"];
   S8 [label="Stage 8 · the common\nprogram of a team\n1 of 6 steps\n(step 2 is in work)"];
   P [label="The port of the editor\n0 of 6 steps\n(in work)"];
   D [label="D · fields by name\n1 of 6 steps\n(in work)"];
@@ -31,6 +30,7 @@ digraph plan_map {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  R [label="Restrictions of a function\n1 of 4 steps\n(steps 2 and 4 can start)"];
   N [label="Same answers in each store\n0 of 3 steps\n(step 1 can start now)"];
 
   // waits for the steps that its arrows come from

@@ -18,8 +18,8 @@ const NODE_CALL = 13                         # the arguments; `name` is a functi
 const NODE_FIELD = 14                        # the object; `name` is the field
 const NODE_OTHER = 15                        # not in the language; `name` is the number of a message
 const NODE_MUTABLE_STRUCT = 16               # as `NODE_STRUCT`
-const NODE_CONSTANT = 17                     # its value, which is a literal or a type; for a scoped value, a call of `ScopedValue` with a literal or
-                                             # `nothing`, or with a typed value when its type is written
+const NODE_CONSTANT = 17                     # its value, which is a literal, a type or a set of restrictions; for a scoped value, a call of
+                                             # `ScopedValue` with a literal or `nothing`, or with a typed value when its type is written
 const NODE_TEXT = 18                         # `name` is the number of the text itself
 const NODE_ARRAY = 19                        # the elements, at least one
 const NODE_EMPTY_ARRAY = 20                  # the type of its elements; or the name of a scoped value, and then `DEPTH[]` is its value and calls a method
@@ -55,6 +55,9 @@ const NODE_NOINLINE = 45                     # the `@noinline` of a method. It i
 const NODE_INVOKE = 46                       # `invoke(f, Tuple{T...}, values...)`: the call `f(values...)`, and the `Tuple{T...}` that selects its method
 const NODE_TYPE_PARAMETERS = 47              # the type parameters of a method, a struct or an abstract type: for each one, a typed name whose type is its
                                              # limit, which is `Any` for `T` and `Item` for `T<:Item`. Only a `NODE_NOINLINE` stands after it.
+const NODE_KEEPS = 48                        # the restrictions that a method keeps, after its declarations: each child is a name, which is a word
+                                             # of the language or a constant with a set
+const NODE_RESTRICTIONS = 49                 # a set of restrictions, as the value of a constant; the children are those of a `NODE_KEEPS`
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an

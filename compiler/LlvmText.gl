@@ -1202,8 +1202,8 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
         memory = writer.catches[length(writer.catches)]
         write_rethrow!(writer, combine_texts(["%caught", memory]), combine_texts(["%catch_calls", memory]))
         return false
-    elseif node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES || node.kind == NODE_DECLARES
-        # `write_conditions!` writes the conditions of the method, and a declaration has no code.
+    elseif is_side_statement(node)
+        # `write_conditions!` writes the conditions of the method, and the other side statements have no code here.
     elseif node.kind == NODE_VALUE_CALL
         keep_request_value!(writer, node, write_value_call!(writer, node))
     elseif node.kind == NODE_CALL && node.name == NAME_WITH
