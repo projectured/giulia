@@ -131,6 +131,17 @@ a type that leaves no part open, the list of the supertypes in the description g
 Such an answer can change while the types at the places of the call stay the same: `Vector{Box}` is below `Vector{<:Shape}` until `Box` gets another supertype. So a row of the table also keeps each type that its
 selection read, with the address of its description. The row counts only while each of these addresses is still in the table of the program. A selection without such a type reads no other type, so its row has no list.
 
+### A method with type parameters
+
+`describe(values::Vector{T}) where {T}` accepts each array, so a list of types can not say what fits. When a method of a call has type parameters, the first word of the block of `methods` has the mark
+`FORMS_MARK`, and the block has the types of each method as *forms*: a list of numbers for a type, for a type parameter, or for a name with other forms in its braces. The match in
+[TypeMatch.h](../../../runtime/TypeMatch.h) compares the forms with the types of the values, finds a type for each type parameter and compares it with its limit. It has the rules of
+[TypeMatch.gl](../../../compiler/TypeMatch.gl), which does the same for the types that the compiler knows. The types that it reads are kept in the row of the table, as for a type that leaves a part open.
+A block without the mark is that of a call without such methods.
+
+The entry of the method in the block is that of its [general code](../compiler/machine-code.md#the-exact-codes-and-the-general-code-of-a-method). A tuple in the place of an open type has its types in its value, and
+not in its type number. When only these types say whether a method fits, the run stops with "not in the language yet".
+
 `===` with two values of open types asks the process too: `is_same_value` compares the two values by the description of their type. All tuples have one type number in such a place, so
 the process reads the types of the parts in the tuple itself (`Tuple` and `find_next_part` in [Runtime.h](../../../runtime/Runtime.h)). `===`, `objectid`, the print and the search use this one walk over the parts.
 All tuples with names have another number, and the first part of each one is a symbol with its names, so this walk compares the names too.
@@ -330,6 +341,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [WaitingCalls.c](../../../runtime/WaitingCalls.c) | the list of the calls that waited when a run ended, and that of the calls that wait at a sample |
 | [Samples.c](../../../runtime/Samples.c), [Samples.h](../../../runtime/Samples.h), [ProfileRun.c](../../../runtime/ProfileRun.c) | `giulia run-profile`: the samples of a run, and the runs of a function for its profile |
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
+| [TypeMatch.h](../../../runtime/TypeMatch.h) | the match of a call with a method with type parameters: a part of `Machine.c` in a file of its own |
 | [OpenOperation.h](../../../runtime/OpenOperation.h) | the operations of the language for values of open types, and `convert` for a place with a type |
 | [Random.c](../../../runtime/Random.c) | the random numbers: the generator, the ranges, the seeds and the state of a new task, with the rules of Julia ([tasks.md](tasks.md#the-line)) |
 | [Task.c](../../../runtime/Task.c) | the tasks of a run: the line, the switch, the stacks, and the functions of the language for them ([tasks.md](tasks.md)) |

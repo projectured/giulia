@@ -158,6 +158,18 @@ machine. So a block has the same bytes in each process, and its key can be the h
 
 Texts and other constants lie in the block, after the code.
 
+## The exact codes and the general code of a method
+
+A method with type parameters has more than one code. The slot of each code is that of the method with a list behind it:
+
+- **An exact code** holds for one list of types: `describe(Vector) where {Int}` for `describe([1, 2])`. The compiler checks and writes it as a method without type parameters.
+- **The general code** has the slot `describe(Vector) where {*}`, with one `*` for each type parameter. A call that selects its method when the program runs reaches this code, for each list of types. Each place of the method has its
+  open type there: `Vector` for `Vector{T}`, `Vector{<:Item}` for `Vector{T}` with `T<:Item`, and the limit of `T` for `T`. So each of these values is one pointer, and the operations with it are those of
+  each value of an open type.
+
+A general code stops where it needs what it does not have yet: at a place that names a type parameter, such as `T[]`, and at a form that needs a value of an exact type. The run ends there with
+"not in the language yet" ([Stop.gl](../../../compiler/Stop.gl)). A program can hold such a code without an error, and a run that does not come to the place gives its result.
+
 ## The machine
 
 The machine of a process holds 140 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the

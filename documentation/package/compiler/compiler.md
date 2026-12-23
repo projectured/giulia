@@ -72,9 +72,9 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [JuliaNames.gl](../../../compiler/JuliaNames.gl) | the names that Julia has already |
 | [Reader.gl](../../../compiler/Reader.gl) | the rules of one definition alone; a definition of each method inside a struct, and the text of each definition |
 | [BracesType.gl](../../../compiler/BracesType.gl) | the types with type parameters, such as `Box{Int}`, `Box` and `Box{<:Item}`: their trees, what they share, and the names for a type |
-| [TypeMatch.gl](../../../compiler/TypeMatch.gl) | the methods with type parameters: the slot of an exact code, the types that a call finds for the type parameters, and which of two methods accepts fewer types |
+| [TypeMatch.gl](../../../compiler/TypeMatch.gl) | the methods with type parameters: the slots of an exact code and of a general code, the types that a call finds for the type parameters, and which of two methods accepts fewer types |
 | [GeneralCheck.gl](../../../compiler/GeneralCheck.gl) | the own check of a method with type parameters: it finds what is wrong for each type, with an unknown type in the place of each type parameter |
-| [Stop.gl](../../../compiler/Stop.gl) | the places where an exact code stops because of its types, and the calls that never come back |
+| [Stop.gl](../../../compiler/Stop.gl) | the places where an exact code stops because of its types, those where a general code stops because it names a type parameter, and the calls that never come back |
 | [TypeParameter.gl](../../../compiler/TypeParameter.gl) | the type parameters of a definition, the types in braces, and the slot of a method with type parameters |
 | [Printer.gl](../../../compiler/Printer.gl) | a tree and its notes to a text. It decides each line end and each space of a content. |
 | [Field.gl](../../../compiler/Field.gl), [Question.gl](../../../compiler/Question.gl) | the parts of an answer; the questions, the records, and the way of an edit |

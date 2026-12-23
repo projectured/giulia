@@ -119,6 +119,9 @@ A struct, an abstract type and a method can have type parameters. A call gives t
   `T<:Item`. `function Base.length(x::T) where {T}` is an error, because it takes each value.
 - **The default constructor of `Box{Int}`** changes a number to the type of its field, as in `Box{Float64}(3)`. When the value has the type `Any`, the run changes it. `Box(3)` changes nothing, because the
   value gives the type.
+- **A call with values of open types** selects a method with type parameters when the program runs, with the rules of a call with exact types. The method then runs its
+  [general code](machine-code.md#the-exact-codes-and-the-general-code-of-a-method). This code does not have each form of the language yet: the run stops with "not in the language yet" where the method uses a type parameter as a type, as in
+  `T[]`, and where a form needs a value of an exact type, as `values[1]` with `values::Vector{T}` does.
 - **The operations of an exact code** are those of its types. `total + value` with `T = Any` selects its method when the program runs, as in each other method.
 
 ## The types
@@ -1059,7 +1062,7 @@ default constructor of a struct with an error is blocked by the struct. A functi
 | ``write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, …`` | another form of struct |
 | ``write an abstract type as `abstract type Name end`, …`` | another form of abstract type |
 | ``the type Type{Int} is not in the language yet: step 4 of …`` | each use of `Type` and `Val`, and of a type with braces as a value. The definition is right, and the checker does not know it yet. |
-| ``the selection of f(Vector{#1}) for a value of the type Any is not in the language yet: part 3 of …``, and the same for an `invoke` | a value of an open type in a call or an operation that can reach a method with type parameters |
+| ``the selection of f(Tuple{#1,#1}) for a value of the type Any is not in the language yet: part 3 of …``, and the same for an `invoke` | a value of an open type in a call that can reach a constructor of a struct with type parameters or a method of a type in braces, or a method that needs the types of the parts of a tuple for its type parameters |
 | ``write a method of a type in braces as `function Box{T}(value) where {T}` `` | other braces behind the name of a method, such as `function Box{}(value)` |
 | ``Box takes 1 type in its braces, and not 2`` | `Box{Int,Int}` for `struct Box{T}` |
 | ``Label has no type parameters, so nothing stands in braces behind it`` | `Label{Int}` |
