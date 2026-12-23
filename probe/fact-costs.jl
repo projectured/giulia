@@ -217,18 +217,17 @@ function count_ends(summaries, solutions, all_facts, component_of)
     throws_nothing = count(summary -> summary.is_known && isempty(summary.thrown), summaries)
     thrown_types = Dict{String,Int}()
     foreach(summary -> foreach(type -> thrown_types[type] = get(thrown_types, type, 0) + 1, summary.thrown), summaries)
-    # Why the body of a `for` can change its array: the objects of the method are not known, the array and the written array are both objects
-    # that the method made, which are one object for the compiler, or both come from outside of the method. Two objects from outside can be one
-    # array when a caller gives it for two arguments.
+    # Why the body of a `for` can change its array: the objects of the method are not known, the array and the written array are one object
+    # that the method made, or both come from outside of the method. Two objects from outside can be one array when a caller gives it for two arguments.
     for_causes = Dict{String,Int}()
-    outside = C.MADE_BIT - 1
     for method in eachindex(all_facts), step in eachindex(all_facts[method].kinds)
         facts, solution = all_facts[method], solutions[method]
         facts.kinds[step] == C.STEP_FOR && C.is_end_unknown(solution, facts, summaries, step) || continue
         writes = solution.is_known ? C.compute_array_writes(solution, facts, summaries, step + 1, facts.targets[step]) : 0
         array = solution.is_known ? solution.values[facts.sources[step]] : 0
+        outside = solution.arguments
         name = !solution.is_known ? "unknown objects" : (writes & array & outside) != 0 ? "one object from outside" :
-               (writes & outside) != 0 && (array & outside) != 0 ? "two objects from outside" : "two made objects"
+               (writes & outside) != 0 && (array & outside) != 0 ? "two objects from outside" : "one made object"
         for_causes[name] = get(for_causes, name, 0) + 1
     end
     return (; ends_yes, ends_unknown = length(summaries) - ends_yes, own_causes = write_counts(own_causes), last_causes = write_counts(last_causes),

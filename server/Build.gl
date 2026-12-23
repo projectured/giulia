@@ -119,7 +119,7 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
             push!(starts, slot)
         end
     end
-    reached = find_reached_slots(program, starts)
+    reached = find_reached_slots(program, ASK_DIRECT_CODE, starts)
     image = make_code_image(program, reached, [signature], get_general_target(program.store.store))
     if image.fault != ""
         return refuse_executable(image.fault)
@@ -186,6 +186,9 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
         end
         if tree.kind == NODE_FUNCTION && has_active_throws(program, tree)
             push!(active, FACT_THROWS_NOTHING)
+        end
+        if tree.kind == NODE_FUNCTION && has_active_makes(program, tree)
+            push!(active, FACT_MAKES_NOTHING)
         end
         for declared in active
             definition = show_definition(bound, find_code_thing(bound, slot))

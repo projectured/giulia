@@ -251,6 +251,9 @@ The number of steps is fixed. Each step ends with all tests green, a new seed wh
     `same_result` reaches one. A read is no effect outside of the program.
   - A count of `unsafe_string` that is negative, or that no memory can hold, ends the run as full memory does.
   - The program of the window reads its events as a struct, `KeyEvent`, from the memory of C, and the text of an error of SDL with `unsafe_string`.
+  - LLVM takes a read or a write of the null address for code that never runs, and can remove the test before it. So each function that uses the memory of C has the attribute
+    `null_pointer_is_valid`.
+  - `unsafe_string` makes a new text. So it is a no of the fact `makes_nothing`, and its result is fresh.
   - `explain` of a test that failed compares the calls of two runs. When a method gets an address of C as an argument, the two runs have different addresses. So the
     report finds no first call that differs, and names the C functions that can give something else each time. This limit is older than this step, and this
     plan does not remove it.

@@ -1,6 +1,6 @@
-# The proof of the conditions and of the declarations `no_outside_effect`, `same_result`, `reads_only`, `writes`, `ends`, `throws_nothing` and `throws`: random programs with conditions
-# and declarations get random edits in the server in the language, and each test gives the outcome that the plans of the conditions and of the
-# facts say, at the three safety levels.
+# The proof of the conditions and of the declarations `no_outside_effect`, `same_result`, `reads_only`, `writes`, `ends`, `throws_nothing`,
+# `throws` and `makes_nothing`: random programs with conditions and declarations get random edits in the server in the language, and each test
+# gives the outcome that the plans of the conditions and of the facts say, at the three safety levels.
 
 load_helpers("NewServerUse", "NamedProgram", "RandomEdit", "SystemComparison")
 
@@ -16,7 +16,8 @@ const OUTCOME_PATTERN = r"\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"(?:, \"e
 # and wrong for others, or no measure. `step_loop` has a loop that always ends, and an edit gives the loop such a measure. The exception that leaves
 # `throw_by` depends on its argument: there are three, and other numbers throw nothing. An edit gives `use_throws` a declaration of its exceptions, or a condition
 # that the numbers 4 and 5 break. `catch_throws` takes each exception and no broken declaration, and it makes the call two times, so the second call also
-# shows what the first exception left in the run.
+# shows what the first exception left in the run. The call in `use_shape` selects its method when the program runs: `compute_area` makes a value for a
+# `Grid` and none for a `Disk`. An edit gives `use_shape` the declaration that it makes no value.
 const OUTSIDE_PROGRAM = """
     const LIBC = "libc.so.6"
     const Quiet = restrictions(no_outside_effect, reads_only)
@@ -123,9 +124,27 @@ const OUTSIDE_PROGRAM = """
         end
         return sum
     end
+    abstract type Shape end
+    mutable struct Disk <: Shape
+        size::Int
+    end
+    mutable struct Grid <: Shape
+        size::Int
+    end
+    function compute_area(shape::Disk)::Int
+        return shape.size
+    end
+    function compute_area(shape::Grid)::Int
+        sizes = [shape.size]
+        return sizes[1]
+    end
+    function use_shape(shape::Shape)::Int
+        return compute_area(shape)
+    end
     """
 const OUTSIDE_NAMES = ("LIBC", "Quiet", "Careful", "Source", "Fixed", "Parent", "read_source", "read_parent", "read_first", "Tally", "change_tally!", "change_first",
-                       "use_tally", "step_down", "step_other", "step_loop", "Refused", "throw_by", "use_throws", "catch_throws")
+                       "use_tally", "step_down", "step_other", "step_loop", "Refused", "throw_by", "use_throws", "catch_throws",
+                       "Shape", "Disk", "Grid", "compute_area", "use_shape")
 # What `use_tally` can declare about its changes. The compiler can not say what the method changes, so each declaration counts.
 const TALLY_DECLARATIONS = ("", "    declares(reads_only)\n", "    declares(reads_only)\n", "    declares(writes, tally)\n",
                             "    declares(writes, Tally.total)\n", "    declares(writes, Tally.calls)\n")
@@ -148,8 +167,12 @@ const THROWS_DECLARATIONS = ("", "    declares(throws_nothing)\n", "    declares
                              "    provides(result -> result != 5)\n    declares(throws, DivideError)\n",
                              "    declares(ends, measure = kind)\n", "    declares(ends, measure = kind)\n    declares(throws, Refused)\n")
 const THROWS_KINDS = (1, 2, 3, 4, 5, 6)
+# What `use_shape` can declare about the values that it makes. A `provides` that the size 1 breaks ends the run before the check of the declaration, and the
+# check of `reads_only` takes no memory of the program.
+const MAKES_DECLARATIONS = ("", "    declares(makes_nothing)\n", "    declares(makes_nothing)\n", "    declares(reads_only)\n    declares(makes_nothing)\n",
+                            "    provides(area -> area > 1)\n    declares(makes_nothing)\n")
 # What a method or a test can keep, and the restrictions of the set `Quiet`.
-const RESTRICTION_WORDS = ("no_outside_effect", "same_result", "reads_only", "throws_nothing", "ends", "exact_types")
+const RESTRICTION_WORDS = ("no_outside_effect", "same_result", "reads_only", "throws_nothing", "ends", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result")
 const QUIET_RESTRICTIONS = ("no_outside_effect, reads_only", "reads_only", "same_result", "no_outside_effect, ends")
 # The arguments of a call of `step_down` or of `step_loop` that an edit adds.
 const STEP_NUMBERS = (3, 3, 4, 5, 0, -1)
@@ -171,6 +194,12 @@ make_outside_tests(random) = """
     end
     function test_throws()
         return catch_throws($(rand(random, THROWS_KINDS))) >= 0
+    end
+    function test_disk()
+        return use_shape(Disk($(rand(random, 1:2)))) >= 0
+    end
+    function test_grid()
+        return use_shape(Grid($(rand(random, 1:2)))) >= 0
     end
     """
 
@@ -197,7 +226,7 @@ Return what happened.
 """
 function compare_conditions(random, edit_count)
     counts = Dict(name => 0 for name in (:different, :edits, :refused, :outcomes, :passed, :failed, :stopped, :declared, :test_declared, :result_declared,
-                                        :writes_declared, :measure_declared, :loop_declared, :throws_declared, :no_end, :pairs, :levels_differ, :kept, :broken))
+                                        :writes_declared, :measure_declared, :loop_declared, :throws_declared, :makes_declared, :no_end, :pairs, :levels_differ, :kept, :broken))
     folder, twin_folder = mktempdir(), mktempdir()
     process = start_new_server(folder; seed = 1)
     send(arguments...; input = "") = send_command(folder, arguments...; input)
@@ -211,7 +240,7 @@ function compare_conditions(random, edit_count)
         first(send("set", "main"; input = make_tested_program(random; condition_chance = 0.5) * "\n" * OUTSIDE_PROGRAM * make_outside_tests(random))) == 0 || error("the first program was refused")
         # The random part of the first program has no declaration and reaches no C function, so some edits of the declarations come first: one of each
         # method of the other part that an edit changes, and then random ones.
-        for choice in [0.1; 0.2; 0.3; 0.4; 0.5; rand(random, 8)]
+        for choice in [0.1; 0.2; 0.3; 0.4; 0.5; 0.6; rand(random, 8)]
             input, arguments = make_declaration_edit(random, "main", read_shown_program(last(send("show", "main"))), choice)
             arguments === nothing || send(arguments...; input)
         end
@@ -302,10 +331,10 @@ function check_branch!(counts, send, twin_folder, branch, check)
     end
     counts[:outcomes] += length(outcomes[2])
     # The run of a test ends at the declaration of a method, or at the one that the test has without a statement. A declaration of what a method
-    # changes has a count of its own, and so have a measure of a method, a measure of a loop and a declaration of the exceptions.
+    # changes has a count of its own, and so have a measure of a method, a measure of a loop, a declaration of the exceptions and one of the made values.
     count_declaration(outcome) = startswith(outcome, "the test `") ? :test_declared : is_broken_result(outcome) ? :result_declared : is_broken_writes(outcome) ? :writes_declared :
                                  is_broken_measure(outcome) ? :measure_declared : is_broken_loop(outcome) ? :loop_declared :
-                                 is_broken_throws(outcome) ? :throws_declared : :declared
+                                 is_broken_throws(outcome) ? :throws_declared : is_broken_makes(outcome) ? :makes_declared : :declared
     count_outcome(outcome) = is_broken_condition(outcome) || is_missing_method(outcome) || is_missing_field(outcome) ? :stopped :
                              is_broken_declaration(outcome) ? count_declaration(outcome) : outcome == "no end" ? :no_end : Symbol(outcome)
     foreach(outcome -> counts[count_outcome(outcome)] += 1, values(outcomes[2]))
@@ -329,8 +358,8 @@ end
 
 """
 The text of a program with a `declares` in the place of each `keeps`, for each word of the set that the run checks at level 2: each word but `ends`, which
-needs a measure, and `exact_types`. A word whose fact the method declares already stays away, and so does `same_result` beside `outside_effect`, because no
-method can declare both.
+needs a measure, and `exact_types`, `keeps_nothing` and `fresh_result`, which no method declares. A word whose fact the method declares already stays away, and so does `same_result` in a method that declares
+`outside_effect`: the checker refuses both words together, and a method whose body has no effect can keep `same_result` beside this declaration.
 """
 function declare_restrictions(text)
     program = read_shown_program(text)
@@ -342,7 +371,7 @@ function declare_restrictions(text)
         found === nothing || push!(declared, get_fact(found[1]))
         found !== nothing && found[1] == "outside_effect" && push!(declared, "same_result")
         if occursin(r"^ +keeps\(", line)
-            words = filter(word -> !(word in ("ends", "exact_types")) && !(word in declared), list_restrictions(program, line))
+            words = filter(word -> !(word in ("ends", "exact_types", "keeps_nothing", "fresh_result")) && !(word in declared), list_restrictions(program, line))
             append!(lines, ("    declares($word)" for word in words))
         else
             push!(lines, line)
@@ -378,16 +407,21 @@ end
 "The outcome of some tests in stock Julia, as `read_outcomes` gives them. A test that calls too deep or too often has the outcome `no end`."
 function run_condition_tests_in_julia(program, tests)
     call_count, stack_address = Ref(0), get_stack_address()
+    # Stock Julia does not check the declaration `makes_nothing`. A test that calls `use_shape` does nothing after it, so the test ends as the method ends.
+    is_made, is_declared = Ref(false), occursin("declares(makes_nothing)", program.definitions["use_shape(Shape)"].text)
     function start_call(slot)
         call_count[] += 1
+        slot == "compute_area(Grid)" && (is_made[] = true)
         (call_count[] > MAXIMUM_CALL_COUNT || stack_address - get_stack_address() > MAXIMUM_STACK_SIZE) && throw(NoEndException())
         return nothing
     end
     julia_module = load_in_julia(make_julia_program(program, check_program(program)); is_interpreted = true, start_call)
     function run_test(test)
-        call_count[] = 0
+        call_count[], is_made[] = 0, false
         try
-            return Base.invokelatest(() -> getglobal(julia_module, Symbol(program.definitions[test].name))()) ? "passed" : "failed"
+            is_passed = Base.invokelatest(() -> getglobal(julia_module, Symbol(program.definitions[test].name))())
+            is_made[] && is_declared && return "`use_shape(Shape)` declares `makes_nothing`, and its run made a value"
+            return is_passed ? "passed" : "failed"
         catch exception
             exception isa NoEndException && return "no end"
             exception isa MethodError && return "no method"
@@ -520,7 +554,8 @@ end
 """
 The input and the arguments of a random edit of a declaration in a branch, or `nothing` for the arguments. One edit in six gives `use_tally`
 another declaration of what it changes, one in ten gives `read_first` another one of its effect, and two in ten give `step_down` or the loop of
-`step_loop` another measure, and one in ten gives `use_throws` another declaration of its exceptions. Of the others, two in three
+`step_loop` another measure, one in ten gives `use_throws` another declaration of its exceptions, and one in twelve gives `use_shape` another one of the values
+that it makes. Of the others, two in three
 are of a method. `choice` is the random number from 0 to 1 that selects the kind of the edit.
 """
 function make_declaration_edit(random, branch, program, choice = rand(random))
@@ -537,6 +572,8 @@ function make_declaration_edit(random, branch, program, choice = rand(random))
                "        number = number - step\n        count = count + 1\n    end\n    return count\nend", ["set", branch]
     elseif choice < 0.57
         return "function use_throws(kind::Int)\n$(rand(random, THROWS_DECLARATIONS))    return throw_by(kind)\nend", ["set", branch]
+    elseif choice < 0.65
+        return "function use_shape(shape::Shape)::Int\n$(rand(random, MAKES_DECLARATIONS))    return compute_area(shape)\nend", ["set", branch]
     end
     found = choose_method(random, program; is_test_usable = rand(random) < 0.33)
     found === nothing && return "", nothing

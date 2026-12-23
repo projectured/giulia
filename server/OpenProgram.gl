@@ -43,9 +43,7 @@ function prepare_store(output::Int)
     store = connect_to_store()
     start_reading!(store)
     start_writing!(store)
-    if is_new
-        run_commands!(store.database, MADE_TABLES)
-    end
+    run_commands!(store.database, MADE_TABLES)
     tables_number = compute_tables_number()
     has_other_tables = is_new || number != tables_number
     if has_other_tables
@@ -57,6 +55,7 @@ function prepare_store(output::Int)
         add_check!(store, ProgramLine(Int[], Int[]), number, 0)
         add_branch!(store, "main", number)
     end
+    give_waited_programs!(store)
     # A request opens the code file of its state, so the file of a new store must be there before the first block.
     close_file(check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_WRITE | OPEN_CREATE), "make the code file"))
     end_writing!(store)
@@ -136,12 +135,14 @@ function add_branch!(store::Store, branch::String, program::Int)
     run_statement!(statement)
 end
 
+# Let a branch have another program. When a git branch follows it, the list of the commits that wait gets an entry.
 function move_branch!(store::Store, branch::String, program::Int)
     store.has_news = true
     statement = prepare_query!(store, QUERY_MOVE_BRANCH, "UPDATE branches SET program = ? WHERE name = ?")
     bind_number!(statement, 1, program)
     bind_text!(statement, 2, branch)
     run_statement!(statement)
+    add_waiting_commit!(store, branch, program)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ programs

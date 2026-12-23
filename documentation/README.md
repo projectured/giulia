@@ -69,6 +69,7 @@ The folder [design/diagrams/](design/diagrams/) holds the pictures of these docu
 | [runtime/runtime.md](package/runtime/runtime.md) | design | What are the forms of the program `giulia`, and how do a test and a program run? |
 | [runtime/memory.md](package/runtime/memory.md) | design | Where do the values of a run lie, and how does the run get memory back? |
 | [runtime/fault-report.md](package/runtime/fault-report.md) | design | How does `explain` find the first call that gives something else? |
+| [runtime/profile.md](package/runtime/profile.md) | design | Which functions of a program need its time, and through which calls? |
 | [runtime/instance.md](package/runtime/instance.md) | design | How does a process keep the variables of an agent, so that a request takes effect completely or not at all? |
 | [runtime/executable.md](package/runtime/executable.md) | design | What is in the file that `giulia build` writes, and how does its run start and end? |
 | [server/server.md](package/server/server.md) | design | Which processes does the server in the language have, and how does a request go through them? |

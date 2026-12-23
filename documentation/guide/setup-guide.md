@@ -12,7 +12,7 @@ This guide says what a machine needs for Giulia, how to start a server for a sto
 | a C compiler with the name `cc` | all | it compiles the program `giulia` |
 | SQLite 3 | the server | the library `libsqlite3.so.0`. Ubuntu has it in the package `libsqlite3-0`. |
 | LLVM with a version from 20 to 23 | the server | Ubuntu has it in the packages `libllvm20` to `libllvm23`. The variable `GIULIA_LLVM` names another library. |
-| `git` and `sh` | `load`, the build | |
+| `git` and `sh` | `load`, a git branch that follows, the build | |
 | Julia 1.14 | the tests of Giulia, and the server in Julia | A person who only uses Giulia does not need it. |
 | SDL2 | the test of a window | the library `libSDL2-2.0.so.0`. Ubuntu has it in the package `libsdl2-2.0-0`. Without it, the tests skip this one. |
 

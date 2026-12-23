@@ -1,4 +1,4 @@
-# Measure 3 of the steps 2 to 6 of the plan plan/pending/the-summary-of-a-method-holds-its-facts.md: a call of a method that declares a fact at
+# Measure 3 of the steps 2 to 7 of the plan plan/pending/the-summary-of-a-method-holds-its-facts.md: a call of a method that declares a fact at
 # the safety level 2, against the same call at level 0. The limit is 2 times.
 #
 # At level 2, the code of a method that declares `no_outside_effect` keeps the word `active_declaration` of the machine, writes its own slot
@@ -6,8 +6,9 @@
 # content of each argument, at its start and at its end. The code of a method that declares `ends` computes its measure, walks from the word
 # of the machine for its group of methods to the record of the nearest call of the same method, compares the two measures, and keeps a record
 # of its own in its frame. The code of a `while` with a measure computes the measure at each pass and compares it with that of the pass before. The code
-# of a method that declares `throws_nothing` or `throws` keeps a record in its frame with the declared types, and only a throw reads it. At
-# level 0 the method has none of this code. The probe builds each program into executables at both levels, and a third
+# of a method that declares `throws_nothing` or `throws` keeps a record in its frame with the declared types, and only a throw reads it. The
+# code of a method that declares `makes_nothing` asks the machine for the bytes that the run took, at its start and at its end. At level 0 the method
+# has none of this code. The probe builds each program into executables at both levels, and a third
 # executable at level 2 from the program without the `declares`:
 #
 #   selects      the method declares `no_outside_effect` and calls a function with a value of an open type, so the call selects its method
@@ -27,6 +28,8 @@
 #   throws small the method declares `throws_nothing` and reads one number of an array. It is the smallest method that needs the declaration.
 #   throws open  the method declares `throws_nothing` and calls a function with a value of an open type.
 #   throws catch the method declares `throws, BoundsError`, and each second call throws one, which its caller catches.
+#   makes small  the method declares `makes_nothing` and reads one number of an array, as the method of `throws small`.
+#   makes open   the method declares `makes_nothing` and calls a function with a value of an open type.
 #
 # Run: julia --startup-file=no --project probe/declaration-costs.jl [<program> ...]
 #
@@ -374,6 +377,10 @@ const THROWS_CATCH = """
     end
     """
 
+const MAKES_SMALL = replace(THROWS_SMALL, "declares(throws_nothing)" => "declares(makes_nothing)")
+
+const MAKES_OPEN = replace(SELECTS, "declares(no_outside_effect)" => "declares(makes_nothing)")
+
 remove_declaration(program::String) = replace(program, r"    declares\([^\n]*\)\n" => "")
 
 "The median and the range of the runs of each executable of a program, in turns: level 2, level 0, and level 2 without the `declares`."
@@ -396,7 +403,8 @@ function run_measure()
         for (name, program) in (("selects", SELECTS), ("leaf", LEAF), ("same-nested", SAME_NESTED), ("number", NUMBER),
                                 ("reads-small", READS_SMALL), ("reads-first", READS_FIRST), ("reads-sum", READS_SUM),
                                 ("ends-self", ENDS_SELF), ("ends-pair", ENDS_PAIR), ("ends-far", ENDS_FAR), ("loop-search", LOOP_SEARCH), ("loop-sum", LOOP_SUM),
-                                ("throws-small", THROWS_SMALL), ("throws-open", THROWS_OPEN), ("throws-catch", THROWS_CATCH))
+                                ("throws-small", THROWS_SMALL), ("throws-open", THROWS_OPEN), ("throws-catch", THROWS_CATCH),
+                                ("makes-small", MAKES_SMALL), ("makes-open", MAKES_OPEN))
             isempty(ARGS) || name in ARGS || continue
             level_2, level_0, without = compare_levels(giulia, name, program)
             println("$name: level 2 ", format_time(level_2), ", level 0 ", format_time(level_0), ", level 2 without the `declares` ", format_time(without),
