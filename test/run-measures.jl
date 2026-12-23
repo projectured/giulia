@@ -775,6 +775,8 @@ function measure_executables()
             push!(results, MeasureResult("the compiler as a file, against the code of the tests", round(median(file_times) / median(test_times); digits = 3)))
         end
         push!(results, MeasureResult("the highest minor version of the C library 2 that `giulia` needs", find_highest_glibc(get_runtime_path())))
+        send_checked(folder, "build", "zero", "give_zero()", zero, "--small")
+        push!(results, MeasureResult("the size of a file that only gives a number, with `--small`", filesize(zero)))
         return results
     end
 end
