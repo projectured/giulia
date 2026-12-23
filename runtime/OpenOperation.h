@@ -439,8 +439,17 @@ static char *move_character(char **table, int64_t operation, const Operand *char
 
 static char *box_result(char **table, Number number, const int64_t *types) { return box_number(table, types[number_kinds[number.kind].type], number); }
 
+static bool are_two_floats(const Operand *first, const Operand *second) { return first->kind == VALUE_FLOAT64 && second->kind == VALUE_FLOAT64; }
+
 static char *compute_two_values(char **table, int64_t operation, const Operand *first, const Operand *second, const int64_t *types) {
     int64_t kind = first->kind, other = second->kind;
+    // A shorter way to the result of `compute_numbers`.
+    if (are_two_floats(first, second) && operation <= OPERATION_MULTIPLY) {
+        double x = *(const double *)first->value, y = *(const double *)second->value;
+        char *box = make_object(table, first->type, 8);
+        *(double *)box = operation == OPERATION_ADD ? x + y : operation == OPERATION_SUBTRACT ? x - y : x * y;
+        return box;
+    }
     if (is_number_kind(kind) && is_number_kind(other)) return box_result(table, compute_numbers(table, operation, first, second, types), types);
     if (operation == OPERATION_ADD || operation == OPERATION_SUBTRACT) {
         if (kind == VALUE_CHAR && is_whole_kind(other)) return move_character(table, operation, first, second, types);
@@ -576,6 +585,11 @@ static int64_t test_operation(char **table, int64_t operation, char *first_value
     bool has_own = can_have_method(&first) || can_have_method(&second);
     if (has_own && operation < OPERATION_WITHOUT_METHOD) return TEST_NEEDS_METHOD;
     operation %= OPERATION_WITHOUT_METHOD;
+    if (are_two_floats(&first, &second) && operation != OPERATION_IS_LESS) {
+        int order = compare_reals(*(const double *)first.value, *(const double *)second.value);
+        if (operation == OPERATION_EQUAL || operation == OPERATION_NOT_EQUAL) return (order == ORDER_EQUAL) == (operation == OPERATION_EQUAL);
+        return holds_order(operation, order);
+    }
     if (is_number_kind(first.kind) && is_number_kind(second.kind)) {
         Number number = read_operand_number(&first), other = read_operand_number(&second);
         if (operation == OPERATION_IS_LESS) return is_number_less(number, other);
@@ -683,15 +697,27 @@ static int find_undefined(char **table, int64_t type, const char *place) {
 // The bytes of an element in an array: an address, or the value itself.
 static int64_t get_element_size(char **table, const Operand *array) { return ((const TypeDescription *)table[array->type])->size; }
 
+// The value of an element. An address is the value itself, and a number of 8 bytes needs only a box.
 static char *read_element(char **table, const Operand *array, int64_t index) {
+    const int64_t type = array->part->count;
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     const char *place = ((const Array *)array->value)->elements + index * get_element_size(table, array);
-    if (find_undefined(table, array->part->count, place) == 1) stop(table, FAULT_UNDEFINED, 0, 0);
-    return make_open_value(table, array->part->count, place);
+    if (holds_address(part)) {
+        char *value = *(char *const *)place;
+        if (!value) stop(table, FAULT_UNDEFINED, 0, 0);
+        return value;
+    }
+    if (part->kind == VALUE_INT || part->kind == VALUE_FLOAT64) {
+        char *box = make_object(table, type, 8);
+        *(int64_t *)box = *(const int64_t *)place;
+        return box;
+    }
+    if (find_undefined(table, type, place) == 1) stop(table, FAULT_UNDEFINED, 0, 0);
+    return make_open_value(table, type, place);
 }
 
-// The index of an array as a number. An index that is no whole number throws the `ArgumentError` of Julia, and an array of indexes ends the run.
-static int64_t read_index(char **table, int64_t operation, const Operand *array, const Operand *index) {
-    if (is_whole_kind(index->kind) && index->kind != VALUE_BOOL) return read_operand_number(index).whole;
+// An index that is no whole number throws the `ArgumentError` of Julia, and an array of indexes ends the run.
+_Noreturn static RARE void refuse_index(char **table, int64_t operation, const Operand *array, const Operand *index) {
     if (index->kind == VALUE_ARRAY) stop_operation(table, operation, array, index);
     char name[TYPE_NAME_ROOM], *text;
     size_t size;
@@ -700,6 +726,13 @@ static int64_t read_index(char **table, int64_t operation, const Operand *array,
     snprintf(fault_text, sizeof fault_text, INDEX_MESSAGE_START "%.*s of type %s", (int)size, text, name);
     free(text);
     stop(table, FAULT_ARGUMENT, ARGUMENT_INDEX, 0);
+}
+
+// The index of an array as a number.
+static int64_t read_index(char **table, int64_t operation, const Operand *array, const Operand *index) {
+    if (index->kind == VALUE_INT) return *(const int64_t *)index->value;
+    if (!is_whole_kind(index->kind) || index->kind == VALUE_BOOL) refuse_index(table, operation, array, index);
+    return read_operand_number(index).whole;
 }
 
 // The place of an element, from 0 on. A number without a sign from 2^63 on is outside of each array.

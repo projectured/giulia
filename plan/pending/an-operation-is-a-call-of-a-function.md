@@ -530,7 +530,29 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - *The index of an array whose element type only the run knows* came with this step, because `compute_operation` reads the type of the elements in the description of the array. So it needs no last part
       after the type parameters. The action `a[b]` of [OperationComparison.jl](../../test/OperationComparison.jl) shows it: it reads a `Vector{Any}`, a `Vector{Int}` and a `Vector{Tuple{Any,Int}}` through a
       variable of the type `Any`, and [OpenOperationTest.jl](../../test/OpenOperationTest.jl) runs a part of these reads.
-    - *The proof of all pairs* is the comparison `operations`: 43,953 actions with values of 39 types.
+    - *The proof of all pairs* is the comparison `operations`: 48,954 actions with values of 41 types.
+    - *A measure of the time takes the memory settings of the tests away first.* [Setup.jl](../../test/Setup.jl) sets a search for free memory after each 100 values, a move of all values, and a check of each
+      value. With them, `a + b` of two `Int` seemed to need 40 ns, because each result is a new box. The names are `GIULIA_CHECK_MEMORY`, `GIULIA_SEARCH_EACH`, `GIULIA_SEARCH_EACH_CHECKS` and
+      `GIULIA_MOVE_ALL`, and [run-measures.jl](../../test/run-measures.jl) deletes them at its start.
+    - *The instructions* (2026-12-23), for one round of a loop that reads two values from a `Vector{Any}`, does the operation, and puts the result into a `Vector{Any}`. Other work on the machine does not
+      change them. Each row needs fewer than stock Julia:
+
+      | Operation | Giulia | Julia 1.14 |
+      |---|---|---|
+      | only the loop | 21 | 55 |
+      | `a + b`, two `Int` | 52 | 247 |
+      | `a + b`, two `Float64` | 165 | 297 |
+      | `a < b`, two `Int` | 58 | 235 |
+      | `a < b`, two `Float64` | 163 | 238 |
+      | `a == b`, two texts | 203 | 238 |
+      | `length(a)`, an array | 156 | 227 |
+      | `a[2]`, a `Vector{Int}` | 199 | 245 |
+      | `a[2]`, a `Vector{Any}` | 186 | 230 |
+      | `a + 1`, with an own `+` of a struct | 255 | 292 |
+      | `Float64(a)`, an `Int` | 234 | 1,807 |
+
+      The first form needed 333 and 280 for the two indexes, more than Julia. So the run process has a short way for an element that is an address, an `Int` or a `Float64`, and one for two `Float64`. The times of
+      measure 2 come from a quiet machine.
   - *The parts:*
     - [ ] Part 1: the operators and the comparisons, with the fallbacks and the message of P2.
     - [ ] Part 2: `length`, `copy`, `pop!`, `push!`, an index, `sqrt`, `round` and the changes of a type.
