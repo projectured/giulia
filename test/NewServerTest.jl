@@ -821,6 +821,34 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "a new method in an older program brings its deleted struct back with the names of the fields, as in the server in Julia" begin
+        side = "struct Side\n    s::Int\nend\n"
+        point = "struct Point\n    x::Int\n    y::Side\nend\n"
+        # Each branch starts from the program 2. It deletes some things, and then a request that read the program 2 adds a method.
+        requests = [["set", "main", "--from", "1"] => "$side$point\nconst quiet = restrictions(reads_only)\nkeeps(f, quiet)\nfunction f(x::Int)\n    return x\nend\n",
+                    ["branch", "good", "main"] => "", ["delete", "good", "--from", "2", "Point"] => "",
+                    ["set", "good", "--from", "2"] => "function Point(x::Bool)\n    return Point(1, Side(2))\nend\n",
+                    ["show", "good", "Point"] => "", ["show", "good", "--numbers"] => "",
+                    # Only the struct that comes back uses `Side`, and only the line of the function uses `quiet`. So nothing else brings these two names.
+                    ["branch", "bad", "main"] => "", ["set", "bad", "--from", "2", "--whole"] => "# group main.gl\n\nconst A = 1\n",
+                    ["set", "bad", "--from", "2"] => "function Point(x::Bool)\n    return new(1, nothing)\nend\nfunction f(x::Bool)\n    return 2\nend\n",
+                    ["show", "bad", "--numbers"] => ""]
+        julia_answers = with_server(server -> [chomp(ask_server(server, arguments...; input).text) for (arguments, input) in requests])
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = [chomp(last(send(arguments...; input))) for (arguments, input) in requests]
+                @testset "the struct has no error" begin
+                    @test contains(answers[4], "\"errors\": []") && contains(answers[5], "struct Point\\n    x::Int\\n    y::Side\\nend")
+                    @test answers[1:6] == julia_answers[1:6]
+                end
+                @testset "the struct and the line of the function have an error" begin
+                    @test contains(answers[9], "{\"slot\": \"Point\", \"line\": 3, \"message\": \"Side₁ was deleted\"}") && contains(answers[9], "quiet₄ was deleted")
+                    @test answers[7:10] == julia_answers[7:10]
+                end
+            end
+        end
+    end
+
     # Without the method for a `Symbol`, `make_box` changes the value in its own code, so the first method of the program changes that code.
     @testset "a method of a struct runs again only the tests whose selection it changes" begin
         program = """
