@@ -720,16 +720,20 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
     names = program.names
     if is_plain_type(type)
         return type
+    elseif is_vector_type(names, type)
+        element = get_element_type(names, type)
+        # The element says whether the compiler has code for it. Only a limit is no type of its own.
+        if !is_limit(names, element)
+            if find_type!(checker, element, node) == 0
+                return 0
+            end
+            return type
+        end
     end
     message = describe_unchecked_type(names, type)
     if message != ""
         add_check_error!(checker, node, message)
         return 0
-    elseif is_vector_type(names, type)
-        if find_type!(checker, get_element_type(names, type), node) == 0
-            return 0
-        end
-        return type
     elseif is_address_type(names, type)
         fault = describe_address_fault(program, type)
         if fault != ""
