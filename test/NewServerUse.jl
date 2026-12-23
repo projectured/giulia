@@ -15,11 +15,11 @@ end
 """
 Start the server of a folder. Return its process when it is ready. With a seed, each edit gives the same numbers to its new things in each run. `settings` are
 those of the compiler. With others than before, the server checks each program again. `search_each` is the count of new values between two searches for free
-memory, in the server and in its run processes. `server` is the path of the server.
+memory, in the server and in its run processes. `server` is the path of the server, and `errors` gets what it prints about its own faults.
 """
 function start_new_server(folder; seed = 0, settings = get(ENV, "GIULIA_SETTINGS", ""), search_each = get(ENV, "GIULIA_SEARCH_EACH", nothing),
-                          server = get_server_program())
-    process = open(pipeline(addenv(`$server start $folder`, "GIULIA_SEED" => string(seed), "GIULIA_SETTINGS" => settings, "GIULIA_SEARCH_EACH" => search_each); stderr))
+                          server = get_server_program(), errors = stderr)
+    process = open(pipeline(addenv(`$server start $folder`, "GIULIA_SEED" => string(seed), "GIULIA_SETTINGS" => settings, "GIULIA_SEARCH_EACH" => search_each); stderr = errors))
     startswith(with_time_limit(() -> readline(process), process), "The server is ready.") || error("the server did not start")
     return process
 end

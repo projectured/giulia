@@ -13,7 +13,7 @@
 #
 # `TestProgramTest` gets a random fault in another way, because its tests run in a server. A server without the fault holds two branches: the compiler with its
 # tests, and the server. The fault is an edit of each one. First the tests of the first branch run with the fault. When they do not find it, the second branch
-# gives a server that has the fault, and this server runs each program of tests.
+# gives a server that has the fault, and this server runs the tests of the language.
 #
 # The file of the listed faults has the path of a source, the old text after `- ` and the new text after `+ `, and an empty line between
 # two faults:
@@ -171,6 +171,14 @@ end
 
 stop_command(message) = (println(stderr, message); exit(2))
 
+const get_built_server = OncePerProcess(() -> @something build_test_server() stop_command("the server has no build"))
+
+"""
+The path of the server for a test file, or `nothing` when the file needs none or when its process builds the server of a copy of the project. A process with a
+fault in the compiler must not build the server of this project, because this server would get the fault.
+"""
+find_server(file, project) = project == PROJECT && loads_helper(get_test_path(file), "NewServerUse") ? get_built_server() : nothing
+
 # The tests in Giulia.
 
 const GIULIA_TESTS = "TestProgramTest"
@@ -183,23 +191,26 @@ takes_edit(file, fault) = file == GIULIA_TESTS && !isempty(fault.text)
 
 """
 A server without a fault. Its branch `tests` has the compiler with its tests, and its branch `server` the program of the server. Return the function that sends a
-command to it, and the function that gives how many tests pass without a fault.
+command to it.
 """
 const get_giulia_server = OncePerProcess() do
     folder, program = joinpath(FOLDER, "giulia-tests"), first(TEST_PROGRAMS)
-    process = start_new_server(mkpath(folder); search_each = string(program.search_each))
+    process = start_new_server(mkpath(folder); server = get_built_server(), search_each = string(program.search_each))
     atexit(() -> kill(process, Base.SIGKILL))
     send(arguments...; options...) = send_command(folder, arguments...; options...)
-    problems = [give_files(send, "server", list_files("server/groups")); give_files(send, program.branch, list_files(program.list))]
-    append!(problems, run_giulia_tests(send, program.branch, program))
+    # The edit with the whole server is a large one, and other work on the machine can slow it down.
+    problems = [give_files(send, "server", list_files("server/groups"); limit = 120); give_files(send, program.branch, list_files(program.list))]
+    answer = find_wrong_answer(send, program.branch, program)
+    answer === nothing || push!(problems, answer)
     isempty(problems) || stop_command("$GIULIA_TESTS does not pass without a fault: $(first(problems))")
     return send
 end
 
 "Change the function of a fault in a new branch, which comes from another one. Return the answer of the edit."
 function change_function(send, branch, from, fault)
-    first(send("branch", branch, from)) == 0 || error("the store makes no branch $branch")
-    code, answer = send("set", branch; input = fault.text)
+    code, answer = send("branch", branch, from)
+    code == 0 || error("the store makes no branch $branch")
+    code, answer = send("set", branch, "--from", read_program_number(answer); input = fault.text)
     code == 0 && occursin("\"errors\": []", answer) || error("the store does not take the fault $(fault.number): $answer")
     return answer
 end
@@ -227,27 +238,43 @@ function find_fault_in_giulia(fault)
     end
     # Only the program of the tests has the functions that take the place of a store.
     found === nothing && first(send("show", "server", fault.slot)) == 0 || return found
-    server_folder = mkpath(joinpath(FOLDER, "server-$(fault.number)"))
+    server_folder = joinpath(FOLDER, "server-$(fault.number)")
+    try
+        return find_fault_with_server(send, fault, mkpath(server_folder))
+    finally
+        rm(server_folder; recursive = true)
+    end
+end
+
+"Find a fault with the tests of the language in a server that has the fault. The server gets its place in a folder."
+function find_fault_with_server(send, fault, server_folder)
     found = with_fault_branch(send, fault, "server") do branch
         code, answer = send("write-seed", branch, joinpath(server_folder, "seed"))
         return code == 0 ? nothing : ("by the seed", answer)
     end
     found === nothing || return found
     server = joinpath(server_folder, "giulia")
-    cp(get_server_program(), server)
-    cp(joinpath(dirname(get_server_program()), "tools"), joinpath(server_folder, "tools"))
-    # The tests of the compiler take the longest time.
-    for program in [TEST_PROGRAMS[2:end]; first(TEST_PROGRAMS)]
-        problems = try
-            find_test_problems(program; server)
-        catch exception
-            exception isa Union{ErrorException,Base.IOError} || rethrow()
-            [exception.msg]
-        end
-        isempty(problems) || return "by the server with $(program.branch)", first(problems)
+    cp(get_built_server(), server)
+    cp(joinpath(dirname(get_built_server()), "tools"), joinpath(server_folder, "tools"))
+    # The tests of the compiler ran with the fault already. They take three times as long as the other programs, which test more of the machine code.
+    for program in TEST_PROGRAMS[2:end]
+        problem = find_first_problem(program, server)
+        problem === nothing || return "by the server with $(program.branch)", problem
     end
-    rm(server_folder; recursive = true)
     return nothing
+end
+
+"Run a program of tests in a server that has a fault. Return the first problem, or `nothing`. The server can also end, or give no answer."
+find_first_problem(program, server) = mktempdir() do folder
+    try
+        with_new_server(folder; server, errors = devnull, search_each = string(program.search_each)) do send
+            problems = give_files(send, program.branch, list_files(program.list))
+            return isempty(problems) ? find_wrong_answer(send, program.branch, program) : first(problems)
+        end
+    catch exception
+        exception isa Union{ErrorException,Base.IOError} || rethrow()
+        return exception.msg
+    end
 end
 
 """
@@ -262,7 +289,7 @@ function find_fault(fault, files, limits)
             found === nothing || return file, found...
             continue
         end
-        job = make_test_job(file, joinpath(FOLDER, "report-$(fault.number)-$(basename(file))"), fault.code_path; project)
+        job = make_test_job(file, joinpath(FOLDER, "report-$(fault.number)-$(basename(file))"), fault.code_path; project, server = find_server(file, project))
         result = run_job(job; limits[file]...)
         isempty(result.fault) || return file, result.fault, result.output
     end
@@ -311,7 +338,7 @@ function find_limits(files)
     # The tests in Giulia have the limits of their server, which checks them without a fault at its start.
     KIND == "listed" || GIULIA_TESTS in files && (get_giulia_server(); files = filter(!=(GIULIA_TESTS), files))
     isempty(files) && return Dict{String,NamedTuple}(), clamp(Int(Sys.free_memory()) ÷ MEMORY_OF_A_GIULIA_FAULT, 1, OPTIONS.processes)
-    results = run_jobs(result -> nothing, [make_test_job(file, joinpath(FOLDER, "report-$(basename(file))")) for file in files];
+    results = run_jobs(result -> nothing, [make_test_job(file, joinpath(FOLDER, "report-$(basename(file))"); server = find_server(file, PROJECT)) for file in files];
                        process_count = OPTIONS.processes, time_limit = OPTIONS.limit, memory_limit = OPTIONS.memory * 2^20)
     for (; job, fault, output) in filter(result -> !isempty(result.fault), results)
         show_output(output)

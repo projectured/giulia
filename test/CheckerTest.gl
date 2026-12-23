@@ -304,7 +304,7 @@ function test_checker_finds_the_errors_of_local_functions()
         make_body_valid_case("Int", "add(x) = k\nreturn add(1)"),
         make_body_valid_case("Int", make_step_function("::Int", "n - 1")),
         make_body_error_case("Int", make_step_function("", "n - 1"), 4, "g calls itself and has no written result type"),
-        make_body_error_case("Int", make_step_function("::Int", "true"), 4, "the value 1 of Closure {1, f(Int)} is Int, the value gives Bool")]) == ""
+        make_body_error_case("Int", make_step_function("::Int", "\"a\""), 4, "the value 1 of Closure {1, f(Int)} is Int, the value gives String")]) == ""
 end
 
 # What stays outside of the language.
@@ -321,7 +321,7 @@ function make_broken_function_text()::String
 end
 
 function make_broken_sum_message()::String
-    return "`+` needs two numbers of one type, it gets Int and String"
+    return "`+` needs two numbers, it gets Int and String"
 end
 
 # Such a closure blocks nothing else than its callers.
@@ -1078,7 +1078,7 @@ function test_checker_finds_the_errors_of_calls_of_own_methods()
         OwnMethodCase("return s[c]", "there is no getindex(Stack, Color); the methods for these values are getindex(Stack, Int)"),
         OwnMethodCase("return length(c)", "length needs an array, c gives Color"),
         OwnMethodCase("s[1] = 1.5", "there is no setindex!(Stack, Float64, Int); the methods for these values are setindex!(Stack, Int, Int)"),
-        OwnMethodCase("return c + 1", "`+` needs two numbers of one type, it gets Color and Int"),
+        OwnMethodCase("return c + 1", "`+` needs two numbers, it gets Color and Int"),
         OwnMethodCase("return length(s; depth = 1)", "length(Stack) has no keyword depth"),
         OwnMethodCase("return length(s, 1)", "there is no length(Stack, Int); the methods for these values are length(Stack)"),
         OwnMethodCase("return s < s", "there is no method isless(Stack, Stack) for the order of two values; write `Base.isless`")]
@@ -1171,6 +1171,56 @@ function test_checker_refuses_a_method_of_the_language_that_has_no_winner_in_jul
         message = combine_texts(["Julia has methods of `", entry.name, "` for the types below Number, and Money is one, so the argument b needs ",
                                  "an exact type or an abstract type of the program, it has ", entry.type])
         push!(cases, make_error_case(combine_texts([make_kinds_text(), "function ", entry.head, "\n return 1\nend"]), entry.slot, 1, message))
+    end
+    return find_first_wrong_case(cases) == ""
+end
+
+# The structs below `AbstractChar`, `AbstractString` and `Number` whose values Julia makes in its own way.
+function make_makers_text()::String
+    return combine_texts(["struct Sign <: AbstractChar\n code::Any\nend\nstruct Maybe <: AbstractChar\n code::Union{Nothing,Float64}\nend\n",
+                          "struct Wide <: AbstractString\n size::Any\nend\nstruct Copy <: Number\n value::Any\nend\n"])
+end
+
+# A function that returns one value, behind the structs of the kinds and of the makers.
+function make_maker_text(value::String)::String
+    return combine_texts([make_kinds_text(), make_makers_text(), "function f(x, i::Integer, c::Copy)\n return ", value, "\nend"])
+end
+
+# Julia makes a value of a type below `AbstractChar` from a number or a character, and one below `Number` from a character or from a value of the type itself.
+# A method of the program wins only when it takes the value without a change and its type is not that wide.
+function test_checker_takes_the_values_that_a_method_of_the_program_wins_for()
+    cases = CheckCase[]
+    for value in ["Letter(1)", "Letter(i)", "Money(Int8(1))", "Money(1.0)", "Maybe(1.5)", "Maybe(nothing)", "Sign(\"a\")", "Sign(nothing)", "Wide(1)",
+                  "Wide('a')", "Wide(x)", "Copy(1)", "Copy(\"a\")", "Copy(i)"]
+        push!(cases, make_valid_case(make_maker_text(value)))
+    end
+    return find_first_wrong_case(cases) == ""
+end
+
+# A value that no method of the program wins against Julia for: its struct, the type of the value and the type of Julia above the struct.
+struct MakerError
+    value::String
+    name::String
+    type::String
+    supertype::String
+end
+
+function make_maker_message(entry::MakerError)::String
+    return combine_texts(["Julia has a method of its own for ", entry.name, "(", entry.type, "), because ", entry.name, " is below ", entry.supertype,
+                          ", and no method of ", entry.name, " wins against it; write one whose argument has the exact type of the value"])
+end
+
+# A call that selects its method when it runs throws a `MethodError` for a value that no method wins for, as in Julia.
+function test_checker_refuses_the_values_that_julia_wins_for()
+    values = [
+        MakerError("Letter(Int8(1))", "Letter", "Int8", "AbstractChar"), MakerError("Letter('a')", "Letter", "Char", "AbstractChar"),
+        MakerError("Letter(true)", "Letter", "Bool", "AbstractChar"), MakerError("Sign(1)", "Sign", "Int", "AbstractChar"),
+        MakerError("Sign(x)", "Sign", "Any", "AbstractChar"), MakerError("Maybe(1)", "Maybe", "Int", "AbstractChar"),
+        MakerError("Money('a')", "Money", "Char", "Number"), MakerError("Copy('a')", "Copy", "Char", "Number"),
+        MakerError("Copy(c)", "Copy", "Copy", "Number"), MakerError("Copy(x)", "Copy", "Any", "Number")]
+    cases = CheckCase[]
+    for entry in values
+        push!(cases, make_error_case(make_maker_text(entry.value), "f(Any, Integer, Copy)", 2, make_maker_message(entry)))
     end
     return find_first_wrong_case(cases) == ""
 end
@@ -1334,13 +1384,14 @@ function test_checker_takes_a_condition_that_names_the_result()
 end
 
 function test_checker_finds_the_errors_of_conditions()
-    number = "`+` needs two numbers of one type, it gets Int and Bool"
     return find_first_wrong_case([
         CheckCase("function f(a::Int)\n requires(a)\n provides(r -> r)\n return a\nend",
                   [SlotError("f(Int)", 2, "`requires` needs Bool, a gives Int"), SlotError("f(Int)", 3, "`provides` needs Bool, r gives Int")]),
         make_error_case("function f(a::Int)\n provides(r -> r > 0)\n a = a + 1\nend", "f(Int)", 2, "f(Int) gives no value, so its `provides` has no result to name"),
         # The result has the type of the method. The errors keep the order of the lines.
-        CheckCase("function f(a::Int)\n provides(r -> r > a + true)\n return a + true\nend", [SlotError("f(Int)", 2, number), SlotError("f(Int)", 3, number)]),
+        CheckCase("function f(a::Int)\n provides(r -> r > a + :a)\n return a + nothing\nend",
+                  [SlotError("f(Int)", 2, "`+` needs two numbers, it gets Int and Symbol"),
+                   SlotError("f(Int)", 3, "`+` needs two numbers, it gets Int and Nothing")]),
         # An error in a condition is an error of its method, and a caller is blocked.
         CheckCase("function f(a::Int)\n requires(a)\n return a\nend\nfunction g()\n return f(1)\nend",
                   [SlotError("f(Int)", 2, "`requires` needs Bool, a gives Int"), make_blocked_slot("g()", "f(Int)")])]) == ""
@@ -1791,7 +1842,7 @@ function make_report_text()::String
 end
 
 function test_checker_finds_the_errors_of_declarations()
-    number = "`+` needs two numbers of one type, it gets Int and Bool"
+    number = "`+` needs two numbers, it gets Int and Symbol"
     return find_first_wrong_case([
         make_error_case("function f(a::Int)\n requires(a > 0)\n declares(terminates, decreases = a)\n return a\nend", "f(Int)", 3,
                         "`terminates` is no fact that a method can declare"),
@@ -1800,7 +1851,7 @@ function test_checker_finds_the_errors_of_declarations()
                   [SlotError("f(Int)", 2, "`fast` is no fact that a method can declare"), SlotError("f(Int)", 3, "`pure` is no fact that a method can declare"),
                    make_blocked_slot("g()", "f(Int)")]),
         # A value of a declaration is an expression with its own errors.
-        CheckCase("function f(a::Int)\n declares(terminates, decreases = a + true, bound = missing_name)\n return a\nend",
+        CheckCase("function f(a::Int)\n declares(terminates, decreases = a + :a, bound = missing_name)\n return a\nend",
                   [SlotError("f(Int)", 2, "`terminates` is no fact that a method can declare"), SlotError("f(Int)", 2, number),
                    SlotError("f(Int)", 2, "there is no variable or constant missing_name")]),
         # The two words of the fact take no value, and a method declares the fact one time.
@@ -2634,9 +2685,10 @@ function test_checker_finds_the_errors_of_conditions_that_only_read()
                         "a `provides` only reads, add_zero!(Vector{Int}) can change result"),
         # A condition with an error of its own gets no error of this rule, and a method with an error blocks the method whose condition calls it.
         make_error_case("function f(values::Vector{Int})\n requires(pop!(values))\n return 1\nend", "f(Vector{Int})", 2, "`requires` needs Bool, pop! gives Int"),
-        CheckCase(combine_texts(["function broken!(values::Vector{Int})\n push!(values, true)\n return true\nend\n",
+        CheckCase(combine_texts(["function broken!(values::Vector{Int})\n push!(values, \"a\")\n return true\nend\n",
                                  "function f(values::Vector{Int})\n requires(broken!(values))\n return 1\nend"]),
-                  [SlotError("broken!(Vector{Int})", 2, "this array needs Int, the value gives Bool"), make_blocked_slot("f(Vector{Int})", "broken!(Vector{Int})")])]) == ""
+                  [SlotError("broken!(Vector{Int})", 2, "this array needs Int, the value gives String"),
+                   make_blocked_slot("f(Vector{Int})", "broken!(Vector{Int})")])]) == ""
 end
 
 # A condition can reach its own method. The rule reads the facts after the check of the bodies, so the method needs no written result type for
@@ -2660,7 +2712,8 @@ function test_checker_blocks_a_condition_by_a_method_with_an_error_in_each_form_
     cases = CheckCase[]
     for value in ["broken(x)[1]", "broken(x)[end]", "broken(x)[1, 2]", "[broken(x)][end]", "Int[broken(x), 2][1]", "Vector{Int}[broken(x)][1][1]",
                   "length(Vector{Int}(undef, broken(x)))", "x[broken(x)]", "x[broken(x)[end] - 1]", "Int(broken(x))", "(broken(x), 1)[1]",
-                  "copy(broken(x))[1]", "round(Int, broken(x))", "broken(x) ^ 2", "broken(x).size"]
+                  "copy(broken(x))[1]", "round(Int, broken(x))", "broken(x) ^ 2", "broken(x).size", "Float64[broken(x), 1][1]", "[1.5, broken(x)][1]",
+                  "x[1] + broken(x)", "1.5 * broken(x)"]
         text = combine_texts([broken, "function f(x::Vector{Int})\n requires(", value, " == 1)\n return 1\nend"])
         push!(cases, CheckCase(text, errors))
     end
@@ -2787,20 +2840,34 @@ end
 
 # A value has the type that is written
 
-# Julia converts `true` to `1` in the first three programs.
 function test_checker_refuses_a_value_of_another_type_than_written()
     state = make_state_text()
-    equal = "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets "
     return find_first_wrong_case([
-        make_error_case(combine_texts([state, "function f()\n return State(true, 1)\nend"]), "f()", 2, "field position needs Int, the value gives Bool"),
-        make_error_case("function f()::Int\n return true\nend", "f()", 2, "the result of f() is Int, the value gives Bool"),
-        make_error_case("function f()\n return 1 == true\nend", "f()", 2, combine_texts([equal, "Int and Bool"])),
-        make_error_case("function f()\n return true + 1\nend", "f()", 2, "`+` needs two numbers of one type, it gets Bool and Int"),
+        make_error_case(combine_texts([state, "function f()\n return State(\"a\", 1)\nend"]), "f()", 2, "field position needs Int, the value gives String"),
+        make_error_case("function f()::Int\n return \"a\"\nend", "f()", 2, "the result of f() is Int, the value gives String"),
+        make_error_case("function f()\n return true + \"a\"\nend", "f()", 2, "`+` needs two numbers, it gets Bool and String"),
         make_error_case("function f(x::Int)\n if x\n return 1\n end\n return 2\nend", "f(Int)", 2, "`if` needs Bool, x gives Int"),
         make_error_case(combine_texts([state, "function f()\n return State(1)\nend"]), "f()", 2, "State has 2 fields, it gets 1 values"),
         CheckCase(combine_texts([state, "function f(x::State)\n return x.y + x.speed.z\nend"]),
                   [SlotError("f(State)", 2, "State has no field y"), SlotError("f(State)", 2, "Int has no field z")]),
         make_error_case("function f(x::Bool)\n if x\n return 1\n end\n return x\nend", "f(Bool)", 5, "the result of f(Bool) is Int, x gives Bool")]) == ""
+end
+
+# A number changes into the type of a field, of an element and of a written result, and an operation takes two kinds of numbers. A variable, an argument and a
+# keyword change nothing, and only a number changes.
+function test_checker_changes_only_a_number_into_the_type_that_is_written()
+    changed = combine_texts([make_state_text(), "function f(x::Float64)::Int\n s = State(true, 'a')\n v = Int[1.0, 'a']\n v[UInt8(1)] = x\n",
+                             " push!(v, true)\n return x + s.speed\nend"])
+    return find_first_wrong_case([
+        make_valid_case(changed),
+        make_error_case("function f(x::Union{Nothing,Float64})\n return 1\nend\nfunction g()\n return f(1)\nend", "g()", 2,
+                        "there is no f(Int); f exists as f(Union{Nothing,Float64})"),
+        make_error_case("function f(; x::Float64)\n return x\nend\nfunction g()\n return f(; x = 1)\nend", "g()", 2,
+                        "the keyword x of f() needs Float64, the call gives Int"),
+        make_error_case("struct Row\n x::Union{Int,Float64}\nend\nfunction f()\n return Row(Int32(1))\nend", "f()", 2,
+                        "field x needs Union{Float64,Int}, Int32 gives Int32"),
+        make_error_case("struct Row\n x::Vector{Float64}\nend\nfunction f()\n return Row([1])\nend", "f()", 2,
+                        "field x needs Vector{Float64}, the value gives Vector{Int}")]) == ""
 end
 
 # A statement of a function, and the message of its error.
@@ -2820,23 +2887,28 @@ end
 
 function test_checker_finds_the_errors_of_arrays_and_loops()
     return find_first_wrong_statement([
-        StatementCase("v[1] = true", "the element is Int, the value gives Bool"), StatementCase("y = v[true]", "an index needs Int, the value gives Bool"),
-        StatementCase("x[1] = 2", "an index needs an array or a text, x gives Int"), StatementCase("push!(v, true)", "this array needs Int, the value gives Bool"),
-        StatementCase("w = [1, true]", "this array needs Int, the value gives Bool"), StatementCase("for y in x\n end", "`for` needs an array or a text, x gives Int"),
+        StatementCase("v[1] = \"a\"", "the element is Int, the value gives String"),
+        StatementCase("y = Int[1, \"a\"]", "this array needs Int, the value gives String"),
+        StatementCase("y = Nobody[1]", "there is no variable or constant Nobody"), StatementCase("y = v[1.0]", "an index needs Int, the value gives Float64"),
+        StatementCase("Int[1] = 2", "Int is a type, so this is an array with its elements, and no place for a value"),
+        StatementCase("y = v[true]", "an index needs Int, the value gives Bool"), StatementCase("x[1] = 2", "an index needs an array or a text, x gives Int"),
+        StatementCase("push!(v, nothing)", "this array needs Int, nothing gives Nothing"),
+        StatementCase("w = [1, 2.5, 'a']", "this array needs Float64, the value gives Char"),
+        StatementCase("x = 2.5", "x is Int, the value gives Float64"), StatementCase("for y in x\n end", "`for` needs an array or a text, x gives Int"),
         StatementCase("for y in 1:true\n end", "`for` needs Int, the value gives Bool"), StatementCase("while x\n end", "`while` needs Bool, x gives Int")]) == ""
 end
 
 function test_checker_finds_the_errors_of_operators()
-    equal = "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets "
     return find_first_wrong_statement([
-        StatementCase("y = x && true", "`&&` needs Bool, x gives Int"), StatementCase("y = x + UInt8(1)", "`+` needs two numbers of one type, it gets Int and UInt8"),
-        StatementCase("y = \"a\" < \"b\"", "`<` needs two numbers of one type, it gets String and String"),
-        StatementCase("y = v == [1.0]", "`==` needs two arrays of one type, it gets Vector{Int} and Vector{Float64}"),
-        StatementCase("y = 1.0 == x", combine_texts([equal, "Float64 and Int"])),
-        StatementCase("y = \"a\" << 1", "`<<` needs a whole number, it gets String"), StatementCase("y = x << UInt8(1)", "`<<` needs Int, UInt8 gives UInt8"),
-        StatementCase("y = 'a' < 1", "`<` needs two numbers of one type, it gets Char and Int"),
-        StatementCase("y = 'a' + 'b'", "`+` needs two numbers of one type, it gets Char and Char"),
-        StatementCase("y = :a < :b", "`<` needs two numbers of one type, it gets Symbol and Symbol")]) == ""
+        StatementCase("y = x && true", "`&&` needs Bool, x gives Int"), StatementCase("y = x + 'a' * 2", "`*` needs two numbers, it gets Char and Int"),
+        StatementCase("y = x & 1.5", "`&` needs two whole numbers, it gets Int and Float64"),
+        StatementCase("y = \"a\" < \"b\"", "`<` needs two numbers, it gets String and String"),
+        StatementCase("y = \"a\" << 1", "`<<` needs two whole numbers, it gets String and Int"),
+        StatementCase("y = x << 1.0", "`<<` needs two whole numbers, it gets Int and Float64"),
+        StatementCase("y = x ^ 0.5", "`^` needs Int, the value gives Float64"), StatementCase("y = sqrt('a')", "`sqrt` needs a number, the value gives Char"),
+        StatementCase("y = 'a' < 1", "`<` needs two numbers, it gets Char and Int"),
+        StatementCase("y = 'a' + 'b'", "`+` needs two numbers, it gets Char and Char"),
+        StatementCase("y = :a < :b", "`<` needs two numbers, it gets Symbol and Symbol")]) == ""
 end
 
 function test_checker_finds_the_errors_of_the_counts_of_values()
@@ -2853,18 +2925,18 @@ function test_checker_finds_the_errors_of_the_counts_of_values()
 end
 
 function test_checker_finds_the_errors_of_operators_on_structs_and_texts()
-    order = "`isless` needs two numbers of one type, two characters or two Bool, it gets String and String"
+    order = "`isless` needs two numbers or two characters, it gets String and String"
     index = "an index needs an array or a text, s gives State"
     return find_first_wrong_statement([
         StatementCase("y = isless(\"a\", \"b\")", order),
-        StatementCase("y = s + s", "`+` needs two numbers of one type, it gets State and State"),
+        StatementCase("y = s + s", "`+` needs two numbers, it gets State and State"),
         StatementCase("y = s[1]", index), StatementCase("s[1] = 2", index),
         StatementCase("y = s[end]", "an `end` in an index needs an array or a text, s gives State"),
         StatementCase("s[1, end - 1] = 2", "an `end` in an index needs an array or a text, s gives State"),
         StatementCase("y = x[end]", "an index needs an array or a text, x gives Int"),
         StatementCase("y = length(s)", "length needs an array, s gives State"),
         StatementCase("y = s < s", "there is no method isless(State, State) for the order of two values; write `Base.isless`"),
-        StatementCase("y = [s] < [s]", "`<` needs two numbers of one type, it gets Vector{State} and Vector{State}")]) == ""
+        StatementCase("y = [s] < [s]", "`<` needs two numbers, it gets Vector{State} and Vector{State}")]) == ""
 end
 
 function test_checker_finds_the_errors_of_conversions_and_calls()
@@ -2920,8 +2992,8 @@ function test_checker_finds_the_errors_of_the_operators_of_addresses()
         StatementCase("y = 1 + p", "`+` moves an address by a whole number of bytes, as in `address + 4`, it gets Int and Ptr{Int32}"),
         StatementCase("y = p - p", "`-` moves an address by a whole number of bytes, as in `address + 4`, it gets Ptr{Int32} and Ptr{Int32}"),
         StatementCase("y = p + a", "`+` needs a value of an exact type, a gives Any; test it with `isa` first"),
-        StatementCase("y = p * 2", "`*` needs two numbers of one type, it gets Ptr{Int32} and Int"),
-        StatementCase("y = p < q", "`<` needs two numbers of one type, it gets Ptr{Int32} and Ptr{Row}"),
+        StatementCase("y = p * 2", "`*` needs two numbers, it gets Ptr{Int32} and Int"),
+        StatementCase("y = p < q", "`<` needs two numbers, it gets Ptr{Int32} and Ptr{Row}"),
         StatementCase("y = Int32(p)", "Int32 needs a number or a character, p gives Ptr{Int32}"),
         StatementCase("p = q", "p is Ptr{Int32}, q gives Ptr{Row}")]) == ""
 end
@@ -2991,11 +3063,15 @@ function test_checker_narrows_nothing_by_a_type_without_a_value()
         CheckCase(combine_texts([box, promised]), [SlotError("Box", 2, "there is no type Part"), make_blocked_slot("f(Int)", "Box")])]) == ""
 end
 
-# `C` exists all the same, but no value of a type of its field does, so `A` stops the constructor and not `C`.
+# `C` exists all the same, but no value of a type of its field does. So `A` stops the constructor that the program selects when it runs, and not `C`. Without an
+# own method of `C`, the code makes the value in place, and `B()` is a value of the field.
 function test_checker_stops_the_constructor_of_a_struct_with_a_field_without_a_value()
-    text = combine_texts(["struct A\n a::A\nend\nstruct B\nend\nstruct C\n x::Union{A,B}\n y::Union{Nothing,Bool}\nend\n",
-                          "function f(y::Union{Nothing,Bool})\n return C(B(), y)\nend"])
-    return find_first_wrong_case([CheckCase(text, [SlotError("A", 1, "A holds itself"), make_blocked_slot("f(Union{Nothing,Bool})", "A")])]) == ""
+    structs = combine_texts(["struct A\n a::A\nend\nstruct B\nend\nstruct C\n x::Union{A,B}\n y::Union{Nothing,Bool}\nend\n",
+                             "function f(y::Union{Nothing,Bool})\n return C(B(), y)\nend\n"])
+    return find_first_wrong_case([
+        CheckCase(combine_texts([structs, "function C(x::Bool)\n return x\nend"]),
+                  [SlotError("A", 1, "A holds itself"), make_blocked_slot("f(Union{Nothing,Bool})", "A")]),
+        CheckCase(structs, [SlotError("A", 1, "A holds itself")])]) == ""
 end
 
 function test_checker_refuses_a_struct_that_holds_itself()
@@ -3032,9 +3108,17 @@ function test_checker_finds_the_errors_of_inner_methods()
         make_error_case(combine_texts([state, "function State(position::Int)\n return new(position, 0)\nend\nfunction f()\n return State(1, 2)\nend"]), "f()", 2,
                         "there is no State(Int, Int); State exists as State(Int)"),
         make_error_case(combine_texts([state, "function State(position::Int)\n return new(position)\nend"]), "State(Int)", 2, "State has 2 fields, it gets 1 values"),
-        make_error_case(combine_texts([state, "function State(position::Bool)\n return new(position, 1)\nend"]), "State(Bool)", 2,
-                        "field position needs Int, position gives Bool"),
+        make_error_case(combine_texts([state, "function State(position::String)\n return new(position, 1)\nend"]), "State(String)", 2,
+                        "field position needs Int, position gives String"),
+        make_valid_case(combine_texts([state, "function State(position::Bool)\n return new(position, 1.0)\nend"])),
         make_error_case("function f()\n return new(1)\nend", "f()", 2, "`new` makes a value only in a method of a struct")]) == ""
+end
+
+# `new` and the default constructor change a number into the type of its field, and each method that takes the values wins against this.
+function test_checker_selects_a_method_of_a_struct_before_a_number_changes_in_the_constructor()
+    text = combine_texts([make_state_text(), "function State(position::Float64, speed::Int)\n return \"own\"\nend\nfunction f()\n return State(1.0, 2)\nend\n",
+                          "function g()\n return State(true, 2.0)\nend"])
+    return get_slot_result_type(text, "f()") == "String" && get_slot_result_type(text, "g()") == "State"
 end
 
 # A value of an open type selects from the methods and the default constructor when the program runs.
@@ -3254,15 +3338,16 @@ end
 
 # An error belongs to one definition
 
-# The example with an edit that makes `wrap` give a Bool.
+# The example with an edit that makes `wrap` give a text.
 function make_edited_example_text()::String
-    return replace_text(replace_text(make_example_text(), "return position\n", "return true\n"), "return 0\n", "return false\n")
+    text = replace_text(replace_text(make_example_text(), "return position\n", "return \"\"\n"), "return 0\n", "return \"\"\n")
+    return replace_text(text, "wrap(100) == 0", "wrap(100) < 0")
 end
 
 function test_checker_gives_an_error_to_one_definition()
     return find_wrong_check_errors(make_edited_example_text(), [
-        SlotError("advance(State)", 2, "field position needs Int, wrap(Int) gives Bool"),
-        SlotError("test_wrap()", 2, "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets Bool and Int"),
+        SlotError("advance(State)", 2, "field position needs Int, wrap(Int) gives String"),
+        SlotError("test_wrap()", 2, "`<` needs two numbers, it gets String and Int"),
         make_blocked_slot("test_advance()", "advance(State)"), make_blocked_slot("test_second_step()", "advance(State)")]) == ""
 end
 
@@ -3272,8 +3357,8 @@ end
 
 # A written result type lets the callers of a function with an error be checked.
 function test_checker_checks_the_callers_of_a_function_with_a_written_result_type()
-    return find_wrong_check_errors("function f()::Int\n return true\nend\nfunction g()\n return f()\nend",
-                                   [SlotError("f()", 2, "the result of f() is Int, the value gives Bool")]) == ""
+    return find_wrong_check_errors("function f()::Int\n return :a\nend\nfunction g()\n return f()\nend",
+                                   [SlotError("f()", 2, "the result of f() is Int, the value gives Symbol")]) == ""
 end
 
 # The answers do not depend on the order of the checks

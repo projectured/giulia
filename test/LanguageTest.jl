@@ -1,6 +1,6 @@
 # Compares each part of the language with stock Julia, also where a run ends with an error.
 
-load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
+load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "NumberComparison")
 
 # The functions of the exceptions, which get each text that `throw_for_text` knows.
 const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "run_finally_return", "run_finally_loop", "run_rethrow",
@@ -28,7 +28,7 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_type_method" => ["0", "1"],
     "fail_inner_method" => ["0", "1"],
     "fail_hasmethod" => ["0", "1"],
-    (name => string.(1:6) for name in ["fail_open_keyword", "fail_selected_keyword", "fail_missing_keyword", "fail_unknown_keyword",
+    (name => string.(1:6) for name in ["fail_open_keyword", "fail_selected_keyword", "fail_missing_keyword", "fail_unknown_keyword", "fail_union_keyword",
                                        "fail_invoke", "fail_selecting_invoke"])...,
     "fail_own_index" => ["1", "2", "3"],
     "run_open_argument" => ["", "héllo"],
@@ -48,12 +48,16 @@ const get_language_program = OncePerProcess(() -> compile_program(LANGUAGE_PROGR
 
 @testset "the language" begin
     calls = make_language_calls()
-    for copy_limit in (Compiler.COPY_LIMIT, 0)
-        @test find_differences(LANGUAGE_PROGRAM, calls; copy_limit) == []
+    for program in (get_language_program(), compile_program(LANGUAGE_PROGRAM; copy_limit = 0))
+        @test find_differences(program, LANGUAGE_PROGRAM, calls) == []
     end
 end
 
 # Three fields of the exceptions of Julia hold a tuple or a function. The print shows what they hold here: the index, the number and the reason.
+@testset "two kinds of numbers give the bits, the type and the exception of stock Julia" begin
+    @test compare_random_numbers(MersenneTwister(1), 40, 300).different == 0
+end
+
 @testset "the print of an exception with a field that is not in the language" begin
     prints = Dict(
         "index" => "BoundsError([5, 2, 3], 6)", "write" => "BoundsError([5, 2, 3], 0)", "Int8" => "InexactError(:trunc, 304)",
@@ -1366,7 +1370,7 @@ end
     calls = filter(call -> first(call) != "fail_deep_calls", make_language_calls())
     withenv("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1") do
         @test find_differences(text, ["count_in_loops" => ""]) == []
-        @test find_differences(LANGUAGE_PROGRAM, calls) == []
+        @test find_differences(get_language_program(), LANGUAGE_PROGRAM, calls) == []
     end
 end
 
@@ -1877,11 +1881,12 @@ end
     broken(method) = (Giulia.stopped, "`$method(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`")
     # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
     for copy_limit in (100, 0)
-        results = run_calls(compile_program(text; copy_limit), calls)
+        program = compile_program(text; copy_limit)
+        results = run_calls(program, calls)
         # The declaration of the method that runs is the active one: `sum_twice` reaches the C function before it calls `sum_sources`.
         @test [(result.outcome, result.text) for result in results] ==
               [(Giulia.passed, "6"), broken("sum_sources"), (Giulia.passed, "8"), (Giulia.passed, "12"), broken("sum_twice"), (Giulia.passed, "18")]
-        @test find_differences(text, calls; copy_limit) == []
+        @test find_differences(program, text, calls) == []
     end
     # The levels 1 and 0 have no check, and their code is that of a program without the declaration.
     plain = replace(text, "    declares(no_outside_effect)\n" => "")
@@ -1988,11 +1993,12 @@ end
     of_effect = (Giulia.stopped, "`read_inside(Source)` declares `no_outside_effect`, and its run called the C function `getppid`")
     # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
     for copy_limit in (100, 0)
-        results = run_calls(compile_program(text; copy_limit), calls)
+        program = compile_program(text; copy_limit)
+        results = run_calls(program, calls)
         @test [(result.outcome, result.text) for result in results] ==
               [passed(1); broken("read_same", functions...); passed(1); of_effect; passed(3, 4, 5);
                passed(1); broken("read_nested", functions...); passed(2, 3, 4, 5, 6)]
-        @test find_differences(text, calls; copy_limit) == []
+        @test find_differences(program, text, calls) == []
     end
     for safety_level in (1, 0)
         results = run_calls(compile_program(text; safety_level), calls)
@@ -2094,11 +2100,12 @@ end
     passed(text) = (Giulia.passed, text)
     broken = (Giulia.stopped, "`sum_caught(Source, Source)` declares `no_outside_effect`, and its run called the C function `getppid`")
     for copy_limit in (100, 0), safety_level in (2, 1, 0)
-        results = run_calls(compile_program(text; copy_limit, safety_level), calls)
+        program = compile_program(text; copy_limit, safety_level)
+        results = run_calls(program, calls)
         @test [(result.outcome, result.text) for result in results] ==
               [passed("3"), passed("12"), passed("1"), passed("10"), passed("5"), passed("7"), passed("1"),
                safety_level == 2 ? broken : passed("5"), passed("8"), passed("13")]
-        safety_level == 2 && @test find_differences(text, calls; copy_limit) == []
+        safety_level == 2 && @test find_differences(program, text, calls) == []
     end
     # Only the code of the level 2 keeps the declarations of a `try`.
     get_code(safety_level) = get_answer(ask_about(text; safety_level), Compiler.ASK_CODE, "run_effect(String)")
@@ -2655,9 +2662,10 @@ end
                 changed("count_other!(Action, Vector{Int}, Counter, Counter)", "writes", "other"), passed("8"), passed("1")]
     # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
     for copy_limit in (100, 0)
-        results = run_calls(compile_program(text; copy_limit), calls)
+        program = compile_program(text; copy_limit)
+        results = run_calls(program, calls)
         @test [(result.outcome, result.text) for result in results] == expected
-        @test find_differences(text, calls; copy_limit) == []
+        @test find_differences(program, text, calls) == []
     end
     # The levels 1 and 0 have no check, and their code is that of a program without the declarations.
     plain = replace(text, r"    declares\([a-zA-Z_., ]*\)\n" => "")

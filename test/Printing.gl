@@ -499,6 +499,38 @@ function find_long_signature_fault(first::Int, last::Int)::String
     return ""
 end
 
+# A range whose first part has a name in it, as the text before the name and the text after it.
+struct SplitRange
+    head::String
+    tail::String
+end
+
+# A name of `size` letters.
+function make_letters_name(size::Int)::String
+    bytes = UInt8[]
+    for index in 1:size
+        push!(bytes, UInt8(118))
+    end
+    return make_text(bytes)
+end
+
+# What is wrong with a loop over a range whose name has `first` to `last` letters, or "".
+function find_far_range_fault(first::Int, last::Int)::String
+    ranges = [SplitRange("find(name, ", "):3"), SplitRange("find(name, ", "):find_last(name)"), SplitRange("-3:find(name, ", "):3"),
+              SplitRange("find(name, ", "):size:find_last(name, 1)"), SplitRange("1:find(name, ", ")"), SplitRange("find(name, ", "):(size + 1)")]
+    for size in first:last
+        name = make_letters_name(size)
+        for entry in ranges
+            text = combine_texts(["function f()\n while true\n for index in ", entry.head, name, entry.tail, "\n g(index)\n end\n end\nend"])
+            fault = find_printer_fault(text)
+            if fault != ""
+                return combine_texts([fault, ": ", text])
+            end
+        end
+    end
+    return ""
+end
+
 # The text of a place with a piece in the place of its `|`.
 function fill_place(place::String, piece::String)::String
     mark = find_byte(place, 124)

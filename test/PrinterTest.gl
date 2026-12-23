@@ -650,6 +650,15 @@ function test_printer_breaks_a_longer_signature_with_type_parameters()
     return find_long_signature_fault(7, 12) == ""
 end
 
+# The first place for a new line can be far behind the `:` of a range. Each test takes a part of the sizes of the name in it.
+function test_printer_breaks_a_range_with_a_short_name()
+    return find_far_range_fault(1, 30) == ""
+end
+
+function test_printer_breaks_a_range_with_a_long_name()
+    return find_far_range_fault(31, 60) == ""
+end
+
 function test_printer_gives_the_same_definitions_for_the_written_text()
     return find_printer_fault(make_written_text()) == ""
 end

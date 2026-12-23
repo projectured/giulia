@@ -445,6 +445,51 @@ end
         end
     end
 
+    # No code of a function has the abstract types above `Box`: the run reads them in the description of the type.
+    @testset "a new supertype runs again only the tests that read the supertypes of the struct: $reader" for (reader, reads, outcome) in
+            (("isa", "return value isa Shape", "failed"), ("declares", "try\n    leave(value)\ncatch\n    return true\nend\nreturn false", "stopped"))
+        program = """
+            abstract type Shape <: Exception end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function throw_value(value::Exception)
+                throw(value)
+            end
+            function leave(value::Exception)
+                declares(throws, Shape)
+                throw_value(value)
+            end
+            function read_shape(value::Exception)
+                $reads
+            end
+            function test_box()
+                return read_shape(Box(2))
+            end
+            function test_circle()
+                return read_shape(Circle(3))
+            end
+            """
+        make_box(supertype) = "struct Box <: $supertype\n    size::Int\nend\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                code, answer = send("set", "main"; input = make_box("Exception"))
+                @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
+                @test contains(answer, "\"test\": \"test_box()\", \"outcome\": \"$outcome\"") && !contains(answer, r"\"used\": \[[^\]]*\"type ")
+                code, answer = send("set", "main"; input = make_box("Shape"))
+                @test code == 0 && contains(answer, "\"passed\": 2, ") && endswith(answer, "\"ran_count\": 0}}\n")
+            end
+            # A new server finds the types of the kept results in the store.
+            with_new_server(folder) do send
+                @test send("test", "main") == (0, """{"passed": 2, "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+            end
+        end
+    end
+
     @testset "an edit of a program with selections checks, compiles and runs only what it reaches" begin
         mktempdir() do folder
             with_new_server(folder) do send
@@ -627,7 +672,7 @@ end
                 return g(1) === 1
             end
             """
-        wrong_body = "function f(x::Int)::Union{Nothing,Int}\n return x + true\nend\n"
+        wrong_body = "function f(x::Int)::Union{Nothing,Int}\n return x + :a\nend\n"
         # No value of a type with an error can exist, so the entries of a method with such an argument have no code.
         wrong_type = "struct Wrong\n self::Wrong\nend\nfunction f(x::Wrong)::Int\n return 1\nend\nfunction f(x::Int)::Int\n return x\nend\n"
         for (program, count, slot) in ((wrong_body * callers, 2, "f(Int)"), (wrong_type * callers, 3, "Wrong"))
@@ -2265,10 +2310,11 @@ end
             end
             return ask("explain", "main", test)
         end
-        for (test, programs, _) in OPEN_VALUE_CASES
+        for (test, programs, expected) in OPEN_VALUE_CASES
             julia_answer = with_server(server -> explain_case((arguments...; input = "") -> ask_server(server, arguments...; input).text, test, programs))
             answer = mktempdir(folder -> with_new_server(send -> explain_case((arguments...; input = "") -> last(send(arguments...; input)), test, programs), folder))
             @test answer == julia_answer
+            @test read_difference(answer) == expected
         end
     end
 

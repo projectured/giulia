@@ -1854,7 +1854,7 @@ end
 function make_open_value_steps()::Vector{OpenStep}
     return [
         OpenStep("function select(shape::Shape)\n return describe(shape)\nend", STEP_SELECT, "describe(Shape)"),
-        OpenStep("function make_place(value::Any)\n return Place(value)\nend", STEP_SELECT, "Place(Any)"),
+        OpenStep("function call_double(value::Any)\n return double(value)\nend", STEP_SELECT, "double(Any)"),
         OpenStep("function call_open(box::Box)\n return take(box)\nend", STEP_BOX, "Box"),
         OpenStep("function make_holder(count::Int)\n return Holder(count)\nend", STEP_BOX, "Int"),
         OpenStep("function set_field(place::Place)\n place.value = 1.5\nend", STEP_BOX, "Float64"),
@@ -1919,13 +1919,14 @@ end
 # variable of an exact type lies in a box that is no box of a value. A value without data is a constant in a place of an open type. The compiler
 # knows the place of each part of a tuple. An index of the run needs no box when all parts have one type, but in the fault. The value of a `with`
 # is in a box each time, as an exception. So this cost depends on no type of the run when the scoped value has an exact type. The compiler knows
-# the last part of a tuple. An element without a value needs no box.
+# the last part of a tuple. An element without a value needs no box. A struct without a method of its own takes the value in the code of the caller.
 function make_exact_method_texts()::Vector{String}
     return [
         combine_texts(["function hold_text(text::String, place::Place)\n place.value = text\n place.value = place\n place.value = nothing\n",
                        " return Holder([1])\nend"]),
         "function measure(shape::Shape)\n if shape isa Box\n  return describe(shape)\n end\n return 0\nend",
         "function pass_open(value::Any)::Any\n other = value\n return other\nend",
+        "function make_place(value::Any)\n return Place(value)\nend",
         "function compare_exact(value::Any)\n return value === 1 || value === nothing || typeof(value) === Int\nend",
         "function add_twice(count::Int)\n add = (value::Int) -> value + count\n return add(add(1))\nend",
         combine_texts(["function count_items(values::Vector{Int})\n count = 0\n step = () -> begin\n  count = count + length(values)\n end\n step()\n",
@@ -1951,7 +1952,7 @@ function make_open_step_program_text(methods::Vector{String})::String
     parts = [make_open_shapes_text(),
              "function take(value::Any)\n return 1\nend\nfunction is_open(value::Any)\n return true\nend\nstruct Marker\nend\n",
              "const LEVEL = ScopedValue(0)\nconst OPEN_LEVEL = ScopedValue{Union{Int, Nothing}}(nothing)\nfunction read_level()\n return LEVEL[]\nend\n",
-             "function scale(count::Int; by::Any = nothing)\n return count\nend\n"]
+             "function scale(count::Int; by::Any = nothing)\n return count\nend\nfunction double(count::Int)\n return count * 2\nend\n"]
     for method in methods
         push!(parts, combine_texts([method, "\n"]))
     end

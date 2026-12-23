@@ -339,6 +339,17 @@ function test_language_fail_unknown_keyword()
     ]) == ""
 end
 
+function test_language_fail_union_keyword()
+    return find_wrong_case(fail_union_keyword, [
+        LanguageCase("1", "", "TypeError"),
+        LanguageCase("2", "", "TypeError"),
+        LanguageCase("3", "", "TypeError"),
+        LanguageCase("4", "", "TypeError"),
+        LanguageCase("5", "", "TypeError"),
+        LanguageCase("6", "taken", "")
+    ]) == ""
+end
+
 function test_language_run_invoke()
     return run_invoke("") == "[1001 3001 314 1 1 14 516 7 14 14 17 6 20 9] /  / any / number or symbol / any / a number / Int 1 / one of two / a number / one of two / String a / abc"
 end
@@ -391,6 +402,29 @@ end
 
 function test_language_run_equal_fallbacks()
     return run_equal_fallbacks("") == "yes no yes no no yes yes no no no yes no yes no yes no yes yes no yes no yes yes yes no yes yes no yes no no yes no yes"
+end
+
+function test_language_run_two_numbers()
+    return run_two_numbers("") == join_texts([
+        "yes yes yes yes yes yes yes yes yes yes yes yes yes yes no yes yes no yes yes no no yes no yes yes no yes yes yes yes 4 ",
+        "9223372036854775803*2+0 -1 3 yes 2306405959167115264*2+0 6917904327610029397*2+1 2304717109306851328*2+0 6918654927547924480*2+0 ",
+        "2306968909120536576*2+0 2306405959167115264*2+0 2301339409586323456*2+0"
+    ], "")
+end
+
+function test_language_run_placed_numbers()
+    return run_placed_numbers("") == join_texts([
+        "2306968909120536576*2+0,2,2303591209400008704*2+0,98 2318263092561051648*2+0,5,2304717109306851328*2+0,98 ",
+        "2318263092561051648*2+0,5,nothing,98 2308657758980800512*2+0 2303591209400008704*2+0 2318263092561051648*2+0 2305843009213693952*2+0 ",
+        "2303591209400008704*2+0 2306405959167115264*2+0 2306968909120536576*2+0 7 2308094809027379200*2+0"
+    ], "")
+end
+
+function test_language_run_wrong_numbers()
+    return run_wrong_numbers("") == join_texts([
+        "InexactError,Int64; [1 2 3]; InexactError,Int64; [1 2 3]; InexactError,trunc; [1 2 3]; InexactError,trunc; [1 2 3 1]; another; [1 2 3]; ",
+        "another; [1 2 3]; InexactError,convert; [1 2 3]; InexactError,Bool; [1 2 3]; DivideError; [1 2 3]; BoundsError,3; [1 2 3]"
+    ], "")
 end
 
 function test_language_run_order_fallbacks()

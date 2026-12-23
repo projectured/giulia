@@ -14,53 +14,57 @@ const TEST_PROGRAMS = [
     (; branch = "language-tests", list = "test/language-groups", search_each = 100),
     (; branch = "full-stack-tests", list = "test/full-stack-groups", search_each = 1_000_000)]
 
-# Seconds for an edit with all files of the compiler and of the server, which a machine with much other work can need.
-const EDIT_LIMIT = 120
-
 read_project_file(name) = read(joinpath(TEST_ROOT, name), String)
 
 "The files that a list of the project names, in their order. In a program of tests, a file of the tests uses only the files before it."
 list_files(list) = filter(!isempty, readlines(joinpath(TEST_ROOT, list)))
+
+"The number of the program in the answer of a command, as a text, or `0` when the answer has none."
+read_program_number(answer) = something(match(r"\"program\": (\d+)", answer), ("0",))[1]
 
 "The count of the tests in the files of the folder `test` of a program."
 count_giulia_tests(program) =
     sum(count(startswith("function test_"), eachline(joinpath(TEST_ROOT, name))) for name in list_files(program.list) if startswith(name, "test/"))
 
 """
-Give some files to a new branch of a store, each as a group. The files of the compiler and of the server use each other, so they go in one edit. An edit runs the
-tests that it reaches, so an edit for each other file keeps each command short. Return what is wrong as texts.
+Give some files to a new branch of a store, each as a group. The files of the compiler and of the server use each other, so they go in one edit. An edit runs
+the tests that it reaches, so an edit for each other file keeps each command short. Each edit names the program of the last answer, because nobody else changes
+the branch. `limit` is the most seconds of an edit. Return what is wrong as texts.
 """
-function give_files(send, branch, names)
+function give_files(send, branch, names; limit = 30)
     problems = String[]
+    code, answer = send("branch", branch, "main")
+    code == 0 || push!(problems, "the store makes no branch $branch")
+    program = read_program_number(answer)
     function give(name, text, group...)
-        code, answer = send("set", branch, group..., "--whole"; input = text, limit = EDIT_LIMIT)
+        code, answer = send("set", branch, "--from", program, group..., "--whole"; input = text, limit)
+        program = read_program_number(answer)
         # A test with an error can not run, and the answer of the edit names the error.
         code == 0 && occursin("\"errors\": [], ", answer) || push!(problems, "$name has errors: $answer")
     end
-    first(send("branch", branch, "main")) == 0 || push!(problems, "the store makes no branch $branch")
     is_test = startswith("test/")
     give("the compiler", join("# group $name\n\n$(read_project_file(name))\n" for name in filter(!is_test, names)))
     foreach(name -> give(name, read_project_file(name), name), filter(is_test, names))
     return problems
 end
 
-"Run the tests of a branch that has a program of tests. Return what is wrong as texts, with the reasons of the first tests that do not pass."
-function run_giulia_tests(send, branch, program)
-    problems = String[]
+"Run the tests of a branch that has a program of tests. Return the answer when a test does not pass or has no result, or `nothing`."
+function find_wrong_answer(send, branch, program)
     code, answer = send("test", branch)
-    code == 0 || push!(problems, answer)
-    for found in Iterators.take(eachmatch(r"\{\"test\": \"([^\"]+)\"", answer), 5)
-        push!(problems, "why $(found[1]) does not pass: $(last(send("explain", branch, found[1])))")
-    end
-    found, count = match(r"^\{\"passed\": (\d+)", answer), count_giulia_tests(program)
-    found !== nothing && parse(Int, found[1]) == count || push!(problems, "the program has $count tests, and another count passed")
-    return problems
+    found = match(r"^\{\"passed\": (\d+)", answer)
+    return code == 0 && found !== nothing && parse(Int, found[1]) == count_giulia_tests(program) ? nothing : answer
 end
 
-"Give a program of tests to its branch in a new store of a server, and run its tests. Return what is wrong as texts. `server` is the path of the server."
-find_test_problems(program; server = get_server_program()) = mktempdir() do folder
-    with_new_server(folder; server, search_each = string(program.search_each)) do send
+"Give a program of tests to its branch in a new store, and run its tests. Return what is wrong as texts, with the reasons of the first tests that do not pass."
+find_test_problems(program) = mktempdir() do folder
+    with_new_server(folder; search_each = string(program.search_each)) do send
         problems = give_files(send, program.branch, list_files(program.list))
-        return append!(problems, run_giulia_tests(send, program.branch, program))
+        answer = find_wrong_answer(send, program.branch, program)
+        answer === nothing && return problems
+        push!(problems, "the program has $(count_giulia_tests(program)) tests, and the answer is $answer")
+        for found in Iterators.take(eachmatch(r"\{\"test\": \"([^\"]+)\"", answer), 5)
+            push!(problems, "why $(found[1]) does not pass: $(last(send("explain", program.branch, found[1])))")
+        end
+        return problems
     end
 end

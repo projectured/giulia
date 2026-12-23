@@ -99,6 +99,13 @@ not count says so, and the command checks no budget there.
 A test that waits for another process or for an agent waits for an event, such as a file or a folder, and never with a loop that computes. Such a
 loop uses the budget, and the load of the machine decides if it is long enough.
 
+Two kinds of work make a test expensive for no reason:
+
+- **A run that reaches its time limit** uses all of this time, and one second of it is 0.5 to 0.7 % of the budget. So a loop without an end gets the shortest limit that the test can give,
+  such as 0.1 s, and one such run checks all that it can show.
+- **A second compilation of the same program.** `find_differences` in [LanguageRun.jl](../../test/LanguageRun.jl) also takes a compiled program. Values that change from one request to the next go
+  into a variable, so that all requests have one text. [SelfCompileTest.jl](../../test/SelfCompileTest.jl) takes the machine code of the compiler from the build of the server.
+
 A test file has no check of a time, because the load of the machine decides it. A time is a row of
 [run-measures.jl](../../test/run-measures.jl).
 
@@ -348,6 +355,7 @@ what it printed, and each other one names the file with what it printed. The sec
 | `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
 | `language` | 20 programs give the results of stock Julia, and the compiler selects for the functions with more than one method the method that `which` of stock Julia gives. A call that stops for two methods without a winner where Julia finds one counts as a `no_winner`, not as a difference | the checker, the machine code, the selection of a method |
+| `numbers` | 60 operations and places with two types of numbers, of 3,887: each one gives the bits and the type of stock Julia, or throws the type of its exception, for 10,000 random pairs with the limits of each type among them; and the compiler knows each type that a function throws | the operations on numbers in the checker, the summary and the machine code |
 | `scopes` | 20 programs with scoped values, exceptions and closures give the results of stock Julia, at the safety levels 1 and 2, with and without copies of small functions, and with a frequent or a rare search | a `with`, the read of a scoped value, the end of a `with` by an exception, `runtime/Machine.c` |
 | `library` | 1,250 calls of each function of the library give the same results in Giulia, in stock Julia with the same code, and with the function of stock Julia; and 10 programs as `language` call them too | `library/`, the calls of C functions |
 | `memory` | 20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value, with a search at each check of the code, and with the normal start, and the result of stock Julia | the search, the moves, the checks, the run process |
@@ -398,14 +406,14 @@ fault 18 was missed: get_thing_name(BoundProgram, Int), compiler/Edit.gl:59
 
 A random fault needs no build. The command compiles the changed functions once, and the process of a test gets their machine code in place of the real one. This
 process does one test file with one fault and ends, so a fault can not change the result of the next one. A server that a test starts as
-a process of its own does not have the fault.
+a process of its own does not have the fault. The command builds this server before the first fault, because a build in a process with a fault gets the fault.
 
 **The tests in Giulia** run in a server, so a random fault goes into them as an edit. One server without the fault holds two branches: the compiler with its tests, and
 the program of the server.
 
 1. The first branch gets the fault, and the server runs the tests that the changed function reaches. The compiler is a program there, so its tests run its code with the fault.
-2. If all of them pass, the second branch gets the fault, and `giulia write-seed` gives a server that has the fault. This server runs each program of tests, so
-   a fault of the machine code shows in the results of the language tests.
+2. If all of them pass, the second branch gets the fault, and `giulia write-seed` gives a server that has the fault. This server runs the
+   language tests and the full-stack tests, so a fault of the machine code shows in their results.
 
 The answer says which of the two found the fault: `by the tests of the compiler`, or `by the server with language-tests`.
 

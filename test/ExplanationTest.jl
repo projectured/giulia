@@ -239,8 +239,8 @@ const LETTER_PROGRAM = """
     end
 
     @testset "a value of an open type, and a call that selects its method" begin
-        answers = [explain_edits(test, programs...) for (test, programs, _) in OPEN_VALUE_CASES]
-        @test [read_difference(answer) for answer in answers] == [expected for (_, _, expected) in OPEN_VALUE_CASES]
+        # `NewServerTest` has all cases, with both servers. Here are the two whose callers this test knows.
+        answers = [explain_edits(test, programs...) for (test, programs, _) in OPEN_VALUE_CASES[[1, end]]]
         # A call that waits for the method that it selects is no caller of its own.
         @test contains(first(answers), "\"callers\": [{\"call\": \"total([Box(2), Ring(1)])\", \"expression\": \"area(shape)\"}, " *
                                        "{\"call\": \"test_total()\", \"expression\": \"total(make_shapes())\"}]")
