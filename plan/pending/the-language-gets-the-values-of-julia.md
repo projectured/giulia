@@ -1242,7 +1242,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   [the closures](a-call-selects-its-method-when-the-program-runs.md#the-parts), and part 3 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4).
 - [ ] **Part 4.4: print.** *Done when* the print of 10,000 random values with own `show` methods equals that of stock Julia, and a new name repeats exactly the tests that printed it. *Needs* step 3 of
   [the print of plain values](../done/a-program-prints-values-and-reads-numbers.md), step 2 of the operations, and part 2 of the closures. [Its design](#the-design-of-part-44) is of
-  2026-12-23, and it waits for the owner.
+  2026-12-23, and the owner approved it on this day.
 - [ ] **Part 4.5: the rest,** after the JSON editor: regular expressions with PCRE2, `f.(items)`, and matrices. If the report of the converter for the thin chain names one of them, it comes before.
 
 **Step 5: the library**
@@ -1259,8 +1259,9 @@ need part 4.4 too.
 ### The design of part 4.4
 
 Written on 2026-12-23, before the code. It follows [Print](#print) above, which the owner approved, and the rule that **the owner decided on this day** for [the roadmap](the-roadmap.md): a plain part of the C code moves into
-Giulia when a step changes this part, and the print is first. So the default print of a value comes from functions in Giulia, and not from the machine. All other points are proposals of the assistant, and
-**they wait for the owner.** Two of them change what [Print](#print) says or leave a part of the rule open: [the place](#where-the-print-is) and [the text of a fault](#who-sees-which-print).
+Giulia when a step changes this part, and the print is first. So the default print of a value comes from functions in Giulia, and not from the machine. All other points are proposals of the assistant, which
+**the owner approved with the design on the same day.** The question named three points: the print belongs to [the language and not to the library](#where-the-print-is), an executable shows
+[the text of its own `showerror`](#who-sees-which-print), and [the C code stays in `giulia`](#what-goes-away-in-c-and-what-stays) for the answers to an agent, against the rule of the roadmap.
 
 #### What a program writes
 
