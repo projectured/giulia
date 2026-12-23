@@ -152,7 +152,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                                      "Base.length(x::Vector{Row})" => "the method of `Base.length` needs an argument that takes only structs", "Base.length()" => "needs an argument that takes only structs",
                                      "Base.length(x)" => "needs an argument that takes only structs", "Base.:+(x::Int, y::Any)" => "the method of `Base.:(+)` needs an argument that takes only structs",
                                      "Base.length(x::Union{Row,Nothing})" => "needs an argument that takes only structs", "Base.length(x::Int; y::Row)" => "needs an argument that takes only structs",
-                                     "Base.:(==)(x::Row)" => "a method of `Base.:(==)` has two arguments", "Base.:!(x::Row, y::Row)" => "a method of `Base.:(!)` has one argument",
+                                     "Base.:(+)(x::Row)" => "a method of `Base.:(+)` has two arguments", "Base.:!(x::Row, y::Row)" => "a method of `Base.:(!)` has one argument",
+                                     "Base.:(==)(x::Row, y::Row, z::Row)" => "a method of `Base.:(==)` has one or two arguments", "Base.:(==)()" => "needs an argument that takes only structs",
+                                     "Base.:(==)(x, y)" => "needs an argument that takes only structs", "Base.:(==)(x, y = 1)" => "needs an argument that takes only structs", "Base.:-(x)" => "needs an argument that takes only structs",
+                                     "Base.:!(x)" => "needs an argument that takes only structs", "Base.isless(x)" => "needs an argument that takes only structs", "Base.:(+)(x::Union{Function,Nothing}, y)" => "takes only structs and abstract types of the program, or `Function`, so that",
                                      "Base.:-(x::Row, y::Row, z::Row)" => "a method of `Base.:(-)` has one or two arguments", "Base.setindex!(x::Row)" => "has the object, the new value and then the parts of the index")
             @test is_rejected("function $signature\n return 1\nend", 1, message)
         end
@@ -174,6 +177,11 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         for signature in ("Base.length(x::Row)", "Base.length(x::Union{Row,Shape})", "Base.push!(x::Vector{Int}, y::Row)", "Base.getindex(x::Row)", "Base.getindex(x::Row, y::Int, z)", "Base.setindex!(x::Row, y)",
                           "Base.:(==)(x::Row, y::Row)", "Base.:-(x::Row)", "Base.:-(x::Int, y::Row)", "Base.:!(x::Row)", "Base.isless(x::Row, y::Row)", "Base.Int(x::Row)", "Base.Bool(x::Row)", "Base.String(x::Row)",
                           "Base.length(x::Row; is_deep::Bool = false)")
+            @test isempty(find_read_errors("function $signature\n return 1\nend"))
+        end
+        # A function is a value of a program, and a comparison with one value has no meaning in the language.
+        for signature in ("Base.:!(x::Function)", "Base.length(x::Function)", "Base.:+(x::Function, y::Int)", "Base.push!(x::Vector{Int}, y::Union{Function,Row})", "Base.getindex(x::T, y::Int) where {T<:Function}",
+                          "Base.:(==)(x)", "Base.:(!=)(x::Int)", "Base.:<(x::Vector{Int})", "Base.:(<=)(x::T) where {T}", "Base.:>(x::Union{Row,Nothing})", "Base.:(>=)(x::Row)")
             @test isempty(find_read_errors("function $signature\n return 1\nend"))
         end
         # A method of the call of a value belongs to one struct or to one abstract type of the program.
@@ -243,6 +251,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("if b\nreturn\nend\nreturn 1"), 3, "`return` needs a value")
         @test is_rejected(in_function("for i = 1:3\nend\nreturn 1"), 2, "write a loop as")
         @test is_rejected(in_function("for i in 1:3, j in 1:2\nend\nreturn 1"), 2, "write a loop as")
+        @testset "the comparison $sign behind the `:` of a range" for sign in ("<", ">")
+            @test is_rejected(in_function("for i in 1:$sign(a)\nend\nreturn 1"), 2, "write the value after the `:` of a range in parentheses, as `1:($sign(x))`")
+            @test is_rejected(in_function("for i in 1:2:$sign(a)\nend\nreturn 1"), 2, "write the value after the `:` of a range in parentheses")
+        end
         for statement in ("global x", "local x", "let\nend", "begin\nend", "@show a", "const x = 1")
             @test any(error -> error.line == 2, find_read_errors(in_function("$statement\nreturn 1")))
         end
@@ -251,7 +263,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
     @testset "an expression is in the table of the language" begin
         for (expression, message) in (
                 "a // 2" => "the operators are", "a % 2" => "the operators are", "a in a" => "", "a'" => "the operators are",
-                "+a" => "two values", "==(a, a, a)" => "two values", "<(a)" => "two values",
+                "+a" => "two values", "==(a, a, a)" => "two values", "==()" => "two values", "*(a)" => "two values",
                 "1 < a < 3" => "two values at a time", "b ? 1 : 2" => "gives no value", "(x = 1)" => "gives no value",
                 "0x10" => "decimal digits", "0b1" => "decimal digits", "0x1p3" => "decimal digits", "-0x10" => "decimal digits",
                 "1e309" => "does not fit into a `Float64`", "-1e309" => "does not fit into a `Float64`", "1f39" => "does not fit into a `Float32`",
