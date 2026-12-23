@@ -755,6 +755,9 @@ The shares before are those of the run with 108.3 %. `InstanceTest` and `NewServ
 - **The merged profile finds the same faults.** With a count for each call of a method that calls itself, and with such a method two times in a list, `ProfileTest` fails.
 - **After the merge of the tasks and of the operations with values of open types** (2083d1b0 and 805b3988), the second run needs 116.5 %, and 137.9 % with the files
   of GitHub. `OpenOperationTest` needs 2.5 %, `NumberTextTest` 1.7 %, `OperationServerTest` 1.4 %, `TaskTest` 3.1 % and `TaskLibraryTest` 1.2 %.
+- **The owner** then decided that `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest` and `ReaderComparisonTest` run only on GitHub too, and later `TestProgramTest`,
+  `CheckedProgramTest` and `FaultsTest`, when the branches that make them necessary land. With seven files on GitHub, a run here needs 107.0 %, and 137.3 % with all files. This is a first run
+  after a build, so a second one needs less.
 - **Rejected: a prepared store for the servers of the tests.** A start of a server with its program costs 0.01 %, and a start from a copy of a store 0.008 %.
 - **Rejected: test processes with less optimization.** Seven files need 23.9 % with `-O0` and 24.2 % without it, because Julia uses the time for the types and not for LLVM. With
   `--compile=min`, `BuildTest` needs 30 % in place of 4.7 %, and `QuestionTest` 11.7 % in place of 2.1 %.
