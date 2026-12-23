@@ -838,6 +838,10 @@ The steps of part 6.3:
     So a name that is not there ends the run with a reason and without a `catch`, as `open-fields` does it for a struct with a field that the language does not have. Both use the fault `FAULT_FIELD_LIMIT`.
   - **The facts of a method** say that such a read can throw a value of the type `Any`, because Julia throws there.
   - `getfield` of a struct and of a tuple without names is refused with a message.
+- [x] The merge with the branches `small-forms` and `two-kinds-of-numbers`. Done on 2026-12-23.
+  - **A place with a type converts a number or a tuple with names, and not a number in such a tuple.** `(a = 1,)` in a field of the type `@NamedTuple{a::Float64}` is refused with a message. Julia converts each part there.
+  - **The index of a tuple with names is an `Int`.** `two-kinds-of-numbers` lets each type of whole numbers be an index. Julia has `getindex(::NamedTuple, ::Int)` only, so `size[UInt8(2)]` is a `MethodError` there, and here a message.
+  - An array can have elements of a type of tuples with names that have no value yet, `size[end]` is the last part, and `"$(size.width)"` shows a part.
 - [ ] The merge with the branch `open-fields`, when it is on `main`. Its session named four facts for it:
   - `find_field` keeps its answer for the pair of a name and a type. All tuples with names have one type number in an open place, so they need a search of their own, without a row in the table.
   - `can_hold_value` and `make_open_value` of `Machine.c` compare only the types of the parts. They must compare the names too, and know a field with the type `NamedTuple`.
