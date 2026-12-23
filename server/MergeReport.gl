@@ -159,7 +159,7 @@ end
 function has_same_definition(source_bound::BoundProgram, source::Int, bound::BoundProgram, target::Int)
     from = list_versions(source_bound, source, false)
     into = list_versions(bound, target, false)
-    for part in [PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES]
+    for part in list_text_parts()
         if from[part] != into[part]
             return false
         end
@@ -313,7 +313,7 @@ function is_open_edit(merge::SmallMerge, bound::BoundProgram, number::Int)
     target = find_stored_thing!(bound, number)
     is_in_source = is_live(load_thing!(merge.source_bound, source))
     is_in_target = is_live(load_thing!(bound, target))
-    parts = [PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES]
+    parts = list_text_parts()
     if is_in_source && is_in_target
         push!(parts, PART_NAME)
         if is_definition(merge.source_bound, source)

@@ -433,6 +433,8 @@ function check_definition_parts!(reading::Reading, node::Node)
         add_error!(reading, node.line, describe_language_name(reading.names, node.name))
     elseif node.kind == NODE_CONSTANT && is_julia_name(name)
         add_error!(reading, node.line, combine_texts(["a constant can not have the name ", name, ", because Julia uses it"]))
+    elseif node.kind == NODE_CONSTANT && node.children[1].kind == NODE_RESTRICTIONS && is_restriction_word(name)
+        add_error!(reading, node.line, combine_texts(["`", name, "` is a restriction of the language, so it can not be the name of a set"]))
     elseif node.kind == NODE_FUNCTION_NAME
         check_function_name!(reading, node)
     end
@@ -660,9 +662,9 @@ function check_name!(reading::Reading, name::Int, line::Int)
     end
 end
 
-# A condition and a declaration have their own forms, so only a field can have their names.
+# A condition, a declaration and a set of restrictions have their own forms, so only a field can have their names.
 function check_condition_name!(reading::Reading, name::Int, line::Int)
-    if name == NAME_REQUIRES || name == NAME_PROVIDES || name == NAME_DECLARES
+    if name == NAME_REQUIRES || name == NAME_PROVIDES || name == NAME_DECLARES || name == NAME_KEEPS || name == NAME_RESTRICTIONS
         add_error!(reading, line, combine_texts(["`", get_text(reading.names, name), "` can not be a name here; ", describe_condition_place(name)]))
     end
 end
@@ -673,6 +675,10 @@ function describe_condition_place(name::Int)
     elseif name == NAME_DECLARES
         return combine_texts(["a `declares` stands only at the start of the body of a method, after each condition and before each other statement, ",
                               "and as the first statement of a `while`"])
+    elseif name == NAME_KEEPS
+        return "a `keeps` stands only at the start of the body of a method, one time, after each `declares` and before each other statement"
+    elseif name == NAME_RESTRICTIONS
+        return "`restrictions(…)` stands only as the value of a constant"
     end
     return "a `provides` stands only at the start of the body of a method, after each `requires` and before each other statement"
 end
@@ -873,8 +879,8 @@ function check_function_definition!(reading::Reading, node::Node)
     end
 end
 
-# Check the conditions and the declarations at the start of the body of a method. A condition reads the arguments, and a `provides` also the
-# result. Return the place of the first statement after them.
+# Check the side statements at the start of the body of a method: its conditions, its declarations and its restrictions. A condition reads the
+# arguments, and a `provides` also the result. Return the place of the first statement after them.
 function check_conditions!(reader::PathReader, block::Node, assigned::Vector{Bool})
     place = 1
     has_provides = false
@@ -914,17 +920,36 @@ function check_conditions!(reader::PathReader, block::Node, assigned::Vector{Boo
         end
         place = place + 1
     end
-    # The declarations come after the conditions. A value of a declaration reads the arguments.
+    # The declarations come after the conditions, and the restrictions after them. A value of a declaration reads the arguments.
+    has_restrictions = false
     while place <= length(block.children) && is_side_statement(block.children[place])
         statement = block.children[place]
-        if statement.kind == NODE_DECLARES
+        if has_restrictions
+            add_code_error!(reader.reading, statement, describe_condition_place(NAME_KEEPS))
+        elseif statement.kind == NODE_DECLARES
             check_declared_values!(reader, statement, assigned)
+        elseif statement.kind == NODE_KEEPS
+            check_kept_names!(reader, statement)
         else
             add_code_error!(reader.reading, statement, "each condition stands before each `declares`")
         end
+        has_restrictions = has_restrictions || statement.kind == NODE_KEEPS
         place = place + 1
     end
     return place
+end
+
+# A word of the language is a restriction here, also when a variable has its name.
+function check_kept_names!(reader::PathReader, statement::Node)
+    for restriction in statement.children
+        check_name!(reader.reading, restriction.name, restriction.line)
+        if !is_restriction_word(get_text(reader.reading.names, restriction.name))
+            check_not_variable!(reader, restriction.name, restriction)
+            if has_number(reader.reading.type_parameters, restriction.name)
+                add_error!(reader.reading, restriction.line, combine_texts([get_text(reader.reading.names, restriction.name), " is a type parameter here"]))
+            end
+        end
+    end
 end
 
 function check_declared_values!(reader::PathReader, statement::Node, assigned::Vector{Bool})
@@ -949,9 +974,9 @@ function is_condition(node::Node)
     return node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES
 end
 
-# Whether a statement is a part of the method beside its content: a condition or a declaration.
+# Whether a statement is a part of the method beside its content: a condition, a declaration or its restrictions.
 function is_side_statement(node::Node)
-    return is_condition(node) || node.kind == NODE_DECLARES
+    return is_condition(node) || node.kind == NODE_DECLARES || node.kind == NODE_KEEPS
 end
 
 # Check a type that Julia reads inside a function, where a variable with its name hides it.
@@ -1060,6 +1085,8 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         add_code_error!(reader.reading, node, describe_condition_place(NAME_PROVIDES))
     elseif node.kind == NODE_DECLARES
         add_code_error!(reader.reading, node, describe_condition_place(NAME_DECLARES))
+    elseif node.kind == NODE_KEEPS
+        add_code_error!(reader.reading, node, describe_condition_place(NAME_KEEPS))
     else
         add_code_error!(reader.reading, node, "nothing uses this value; write `return` before it, or give it to a variable")
     end

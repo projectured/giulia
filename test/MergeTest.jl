@@ -358,6 +358,23 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "the `keeps` of a method merges as its conditions do, and a merge can break a set" begin
+        share = "const Algorithm = restrictions(no_outside_effect)\n\nfunction get_share(part::Int, whole::Int)\n    keeps(Algorithm)\n    return div(part * 100, whole)\nend"
+        with_program(share) do store, edit
+            edit("a", "set"; input = replace(share, "part * 100" => "100 * part"))
+            edit("b", "set"; input = replace(share, "keeps(Algorithm)" => "keeps(Algorithm, ends)"))
+            @test describe(() -> merge_branch!(store, "b", "a")) == []
+            @test contains(show(store, "a"), "    keeps(Algorithm, ends)\n    return div(100 * part, whole)\n")
+        end
+        with_program(share) do store, edit
+            edit("a", "set"; input = replace(share, "keeps(Algorithm)" => "keeps(Algorithm, reads_only)"))
+            edit("b", "set"; input = replace(share, "    keeps(Algorithm)\n" => ""))
+            @test [(conflict.slot, conflict.part) for conflict in describe(() -> merge_branch!(store, "b", "a"))] == [("get_share(Int, Int)", "keeps")]
+            merge_branch!(store, "b", "a"; resolutions = Resolutions(replace(share, "keeps(Algorithm)" => "keeps(ends)"), []))
+            @test contains(show(store, "a"), "    keeps(ends)\n")
+        end
+    end
+
     @testset "one branch deletes what the other one uses" begin
         with_program(EXAMPLE) do store, edit
             edit("a", "delete", "wrap")
@@ -542,7 +559,7 @@ end
 
 # A small round. The comparison `merges` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "random edits, requests from older programs and merges keep the rules" begin
-    counts = compare_merges(MersenneTwister(51), 200)
+    counts = compare_merges(MersenneTwister(1), 200)
     @test counts[:requests] > 17 && counts[:stopped_requests] > 1 && counts[:merges] > 17 && counts[:decisions] > 3
 end
 

@@ -9,6 +9,7 @@ ask_query(find, checked, references = String[], groups = String[]) =
     find(AnswerEntries(typemax(Int)), checked, QueryParameters(references, groups, typemax(Int)))
 
 is_number(name::Symbol) = startswith(string(name), '~')
+is_set_name(name) = !Compiler.is_restriction_word(string(name))
 
 """
 The uses in the content of a definition, which Julia reads: pairs of a name and whether it is the one of a field. A name is the number of a thing, or a text that
@@ -41,6 +42,9 @@ function find_written_uses(text)
         foreach(field -> add_type(field.args[2]), filter(field -> field isa Expr, definition.args[3].args))
     elseif definition.head === :abstract
         add_head(definition.args[1])
+    elseif definition.head === :const && Meta.isexpr(definition.args[1].args[2], :call)
+        # A set of restrictions names other sets.
+        foreach(add, filter(is_set_name, definition.args[1].args[2].args[2:end]))
     elseif definition.head === :const
         # A name for a type.
         add_type(definition.args[1].args[2])
@@ -63,6 +67,9 @@ function find_written_uses(text)
             elseif code.head === :call && code.args[1] === :declares
                 # A declaration is no call. The name of its fact and the name of a value are no uses. A value without a name is a use.
                 foreach(value -> find_code_uses(Meta.isexpr(value, :kw) ? value.args[2] : value), code.args[3:end])
+            elseif code.head === :call && code.args[1] === :keeps
+                # The names of a `keeps` are sets, also when a variable has such a name.
+                foreach(add, filter(is_set_name, code.args[2:end]))
             elseif code.head === :call
                 # A condition is no call. A call of a variable is the call of its value, and no use of a thing with this name.
                 code.args[1] in (:requires, :provides) || find_code_uses(code.args[1])
