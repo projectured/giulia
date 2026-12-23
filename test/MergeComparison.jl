@@ -30,6 +30,36 @@ function is_version(program, version, old)
 end
 
 """
+Two texts in which each union has the members first that both texts have, and then the open names of one text stand where the other one has things. A union keeps its
+members in the order of their texts, so a name that gets its thing can move in it.
+"""
+function align_union_members(text, other)
+    sides = [[strip.(split(found[1], ',')) for found in eachmatch(r"Union\{([^{}]*)\}", value)] for value in (text, other)]
+    allequal(length.(sides)) || return text, other
+    function align(value, members, other_members, is_open_first)
+        place = 0
+        return replace(value, r"Union\{[^{}]*\}" => _ -> begin
+            place += 1
+            single = sort(setdiff(members[place], other_members[place]); by = member -> contains(member, '~') == is_open_first)
+            return "Union{$(join([sort(intersect(members[place], other_members[place])); single], ','))}"
+        end)
+    end
+    return align(text, sides[1], sides[2], true), align(other, sides[2], sides[1], false)
+end
+
+"""
+Whether two versions differ only in names that are open in one of them. An open name gets its thing when there is exactly one with this name, and this can be so only
+after the first of two merges.
+"""
+function is_same_but_open(version, other)
+    get_hash(version) == get_hash(other) && return true
+    version isa Giulia.Content && other isa Giulia.Content || version isa String && other isa String || return false
+    texts = align_union_members((value isa String ? value : value.text for value in (version, other))...)
+    names = find_content_names.(texts)
+    return allequal(hide_names.(texts)) && allequal(length.(names)) && all(((name, other_name),) -> name == other_name || contains(name, '~') != contains(other_name, '~'), zip(names...))
+end
+
+"""
 The types of the arguments of a method in a text, also a union with its members, the types in the braces of its name, and its type parameters with their limits. The
 condition of a struct has the struct. A struct and a constant have none.
 """
@@ -104,9 +134,11 @@ function check_merged_parts(bases, source, target, merged; is_decided = false, i
         # One side deleted the line of a function, and the other one gave it another set: a conflict.
         has_new_set(program) = any(base -> !is_version(program, get_part(program, thing, PART_KEEPS), get_part(base, thing, PART_KEEPS)), bases)
         is_line_conflict = is_owner && !(nothing in old) && (from === nothing) != (into === nothing) && has_new_set(from === nothing ? target : source)
+        # An open name got its thing on each side, and the two things are not the same: a conflict, in a body, in a condition and in each other definition.
+        has_two_things = (is_side_part(part) || part == PART_CONTENT && !is_owner) && from !== nothing && into !== nothing && !is_same_but_open(from, into)
         allowed = is_line_conflict ? (is_decided ? [from, into] : []) :
                   has_source_edit && has_target_edit ? (get_hash(from) == get_hash(into) ? [from] : is_decided ? [from, into] : part == PART_PLACE || is_owner ? [into] : []) :
-                  has_source_edit ? [from] : has_target_edit ? [into] : [from, into, old...]
+                  has_source_edit ? [from] : has_target_edit ? [into] : has_two_things ? (is_decided ? [from, into] : []) : [from, into, old...]
         # A function, a struct and a group stay while something is in them.
         is_struct = part == PART_CONTENT && any(content -> content !== nothing && content.definition isa StructDefinition, (from, into))
         (is_owner || is_struct) && has_members(merged, thing) && (allowed = filter(!isnothing, [from, into]))
