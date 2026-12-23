@@ -156,7 +156,7 @@ function make_defined_types()
         name = names.texts[number]
         tree = CompilerInJulia.make_defined_type_tree(names, number)
         if tree.kind == CompilerInJulia.NODE_ABSTRACT_TYPE
-            definitions[name] = AbstractTypeDefinition(name, "Any", 0, "")
+            definitions[name] = AbstractTypeDefinition(name, names.texts[CompilerInJulia.get_supertype(tree)], 0, "")
         else
             fields = CompilerInJulia.get_fields(tree)
             shown_count = CompilerInJulia.count_shown_fields(number, length(fields))
@@ -291,8 +291,8 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
     foreach(add_traced_keys!, programs, traced_slots)
     select_signatures = [Dict(slot => find_select_signature(program.checked, slot) for slot in slots if is_select_slot(slot))
                          for (program, slots) in zip(programs, traced_slots)]
-    # The descriptions and the blocks `methods f(T)` and `has f(T)` that the code of the functions that ran can read. They mark no slot, and they
-    # have only normal code.
+    # The descriptions and the blocks `methods f(T)` and `has f(T)` that the code of the functions that ran can read. They are no
+    # functions, so `slots` does not have them, and they have only normal code.
     data_slots = [sort!(collect(String, filter(is_data_slot, find_reached_slots(program.checked.checks, program.slots)))) for program in programs]
     type_names = [find_type_names(slots) for slots in data_slots]
     uses = CodeUse[]

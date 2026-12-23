@@ -4,7 +4,9 @@
 # Whether a type is an abstract type, or a type that leaves a type parameter open, such as `Box` and `Vector{<:Item}`.
 function is_abstract_type(program::Program, type::Int)
     names = program.names
-    if is_plain_or_address(names, type) || is_vector_type(names, type) || is_union_type(names, type) || is_function_type(names, type) || is_tuple_type(names, type)
+    if is_language_supertype(type)
+        return true
+    elseif is_plain_or_address(names, type) || is_vector_type(names, type) || is_union_type(names, type) || is_function_type(names, type) || is_tuple_type(names, type)
         return false
     elseif get_type_name(names, type) == NAME_VECTOR || is_unknown_type(names, type)
         return true
@@ -28,8 +30,15 @@ end
 function find_supertypes(program::Program, type::Int)
     names = program.names
     found = Int[]
-    if type == NAME_ANY || is_plain_or_address(names, type) || is_vector_type(names, type) || is_union_type(names, type) || is_tuple_type(names, type) ||
-       leaves_part_open(program, type)
+    if is_plain_type(type) || is_language_supertype(type)
+        supertype = get_language_supertype(type)
+        while supertype != NAME_ANY
+            push!(found, supertype)
+            supertype = get_language_supertype(supertype)
+        end
+        return found
+    elseif type == NAME_ANY || is_address_type(names, type) || is_vector_type(names, type) || is_union_type(names, type) || is_tuple_type(names, type) ||
+           leaves_part_open(program, type)
         return found
     elseif is_function_type(names, type)
         push!(found, NAME_FUNCTION_TYPE)
@@ -75,9 +84,50 @@ function is_subtype(program::Program, type::Int, other::Int)::Bool
         return is_tuple_type(names, other) && is_tuple_subtype(program, type, other)
     elseif is_function_type(names, type)
         return other == NAME_FUNCTION_TYPE
+    elseif is_plain_type(type) && !is_language_supertype(other)
+        return false
     end
     above = find_type_above(program, fill_open_parts(program, type), get_type_name(names, other))
     return above != 0 && fits_type_parts(program, above, other)
+end
+
+# The type of numbers to which a value of the type `found` changes in a place of the type `type`, as `convert` of Julia does, or 0 when it does not change.
+# A place is a field, an element of an array, or the result of a method with a written type. A number, a `Bool` and a `Char` change into each of these types,
+# also in a place that takes `nothing` too.
+function find_placed_type(program::Program, found::Int, type::Int)
+    if type == 0 || !(is_real_type(found) || found == NAME_CHAR) || is_subtype(program, found, type)
+        return 0
+    end
+    needed = 0
+    for member in get_member_types(program.names, type)
+        if member != NAME_NOTHING_TYPE && needed != 0
+            return 0
+        elseif member != NAME_NOTHING_TYPE
+            needed = member
+        end
+    end
+    if is_real_type(needed) || needed == NAME_CHAR
+        return needed
+    end
+    return 0
+end
+
+# Whether a place of a type takes a value of the type `found`, which can change there.
+function fits_place(program::Program, found::Int, type::Int)
+    return is_subtype(program, found, type) || find_placed_type(program, found, type) != 0
+end
+
+# Whether the fields of a struct take values of some types, one for each field.
+function fits_places(program::Program, types::Vector{Int}, field_types::Vector{Int})
+    if length(types) != length(field_types)
+        return false
+    end
+    for index in 1:length(types)
+        if !fits_place(program, types[index], field_types[index])
+            return false
+        end
+    end
+    return true
 end
 
 # The type of a variable that gets values of two types, or 0 when it can have no type: the wider of two types, or a type with `Nothing`. Two functions

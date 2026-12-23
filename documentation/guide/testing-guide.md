@@ -13,6 +13,7 @@ This guide says which command to run after a change, how the test command works,
 | a document | `julia --project test/runtests.jl DocumentationTest` |
 | a part of the compiler, the server or the run process, before a land | the short random comparison of the part, which GitHub runs when the land names it, such as `--compare proof` ([the table](#the-random-comparisons)) |
 | a test | `test/run-faults.jl` with `random 20` for the code that the test must guard ([The faults](#the-faults)). The report of the next night has more faults |
+| a task of `test/agent-tasks/`, or its program | `julia --project test/check-agent-tasks.jl <task>`, and then `test/run-agent-tasks.jl --agent solution <task>` ([The tasks for agents](#the-tasks-for-agents)) |
 | before a land | nothing more here: GitHub runs all test files ([the land on GitHub](#the-land-on-github)) |
 
 Run the smallest set of files that covers the change first.
@@ -97,6 +98,13 @@ not count says so, and the command checks no budget there.
 
 A test that waits for another process or for an agent waits for an event, such as a file or a folder, and never with a loop that computes. Such a
 loop uses the budget, and the load of the machine decides if it is long enough.
+
+Two kinds of work make a test expensive for no reason:
+
+- **A run that reaches its time limit** uses all of this time, and one second of it is 0.5 to 0.7 % of the budget. So a loop without an end gets the shortest limit that the test can give,
+  such as 0.1 s, and one such run checks all that it can show.
+- **A second compilation of the same program.** `find_differences` in [LanguageRun.jl](../../test/LanguageRun.jl) also takes a compiled program. Values that change from one request to the next go
+  into a variable, so that all requests have one text. [SelfCompileTest.jl](../../test/SelfCompileTest.jl) takes the machine code of the compiler from the build of the server.
 
 A test file has no check of a time, because the load of the machine decides it. A time is a row of
 [run-measures.jl](../../test/run-measures.jl).
@@ -198,6 +206,10 @@ A test file starts with the names of the helper files that it uses, for example
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
 | `RandomOperation.jl` | the own methods of operations in a random program, such as `Base.:(==)(a::S1, b::S1)`: their names, their calls, and which values a function can compare without a call that never ends |
 | `LanguageComparison.jl`, `LibraryComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `LoadComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl`, `ServerComparison.jl`, `ExchangeComparison.jl`, `ExecutableComparison.jl`, `ConditionComparison.jl`, `AgainComparison.jl`, `InstanceComparison.jl` | the random comparisons: of the language, of the functions of the library, of the kept answers of the compiler, of the names of things, of the merge, of the files in git, of the queries, of the edits with a whole text, of the whole system, of the two servers, of two servers that share a program through git, of the executables, of the conditions and the declarations at the safety levels, of the kept results with a new run of each test, and of the instances with the REPL of Julia |
+| `AgentTasks.jl` | the tasks for agents: the start of each one, a solution, and the check of what an agent made |
+| `LargeProgram.jl` | the large program of these tasks: it writes 66 areas of a company around the shop, from a table and the text of their functions |
+| `AgentRuns.jl`, `ScriptedAgent.jl` | a run of an agent: its folder, its sandbox, its start from a prepared store and the count of what it did; the script that takes the place of a model |
+| `AgentNumbers.jl` | the comparison of the two ways of work: the ratio of a number with its interval, and Fisher's exact test |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
 | `Depot.jl` | not a helper of a test: each process of the tests keeps the compiled code of the packages in `build/depot`, so a build in another worktree does not delete it |
 | `Workers.jl`, `TestFiles.jl`, `run-test-file.jl` | not a helper of a test: the processes of the three commands, the list of the test files, and the run of one test file in a process |
@@ -301,6 +313,7 @@ what it printed, and each other one names the file with what it printed. The sec
 | `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
 | `language` | 20 programs give the results of stock Julia, and the compiler selects for the functions with more than one method the method that `which` of stock Julia gives. A call that stops for two methods without a winner where Julia finds one counts as a `no_winner`, not as a difference | the checker, the machine code, the selection of a method |
+| `numbers` | 60 operations and places with two types of numbers, of 3,887: each one gives the bits and the type of stock Julia, or throws the type of its exception, for 10,000 random pairs with the limits of each type among them; and the compiler knows each type that a function throws | the operations on numbers in the checker, the summary and the machine code |
 | `scopes` | 20 programs with scoped values, exceptions and closures give the results of stock Julia, at the safety levels 1 and 2, with and without copies of small functions, and with a frequent or a rare search | a `with`, the read of a scoped value, the end of a `with` by an exception, `runtime/Machine.c` |
 | `library` | 1,250 calls of each function of the library give the same results in Giulia, in stock Julia with the same code, and with the function of stock Julia; and 10 programs as `language` call them too | `library/`, the calls of C functions |
 | `memory` | 20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value, with a search at each check of the code, and with the normal start, and the result of stock Julia | the search, the moves, the checks, the run process |
@@ -349,7 +362,7 @@ fault 18 was missed: get_thing_name(BoundProgram, Int), compiler/Edit.gl:59
 
 A random fault needs no build. The command compiles the changed functions once, and the process of a test gets their machine code in place of the real one. This
 process does one test file with one fault and ends, so a fault can not change the result of the next one. A server that a test starts as
-a process of its own does not have the fault.
+a process of its own does not have the fault. The command builds this server before the first fault, because a build in a process with a fault gets the fault.
 
 First, the command runs the test files without a fault. This also gives their limits: with a fault, a file can take five times as long and 10 s more, and two times the
 memory and 200 MB more. A fault that passes a limit, or ends its process, counts as found. Some faults change nothing that a program can
@@ -416,9 +429,59 @@ compiler, the server, the run process or the library.
 5. A merge of `main` into the branch needs no second run. But a conflict in `measure/record.tsv` says that two branches moved one number,
    so measure the merged code again and write the record of the merged code.
 
-The group `instances` measures the limits of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md#11-the-proof-and-the-measures):
+The group `instances` measures the limits of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md#11-the-proof-and-the-measures):
 a request in an instance with 100 MB and with 1,000 MB, the memory of a new instance, and an edit of 100 definitions by code against `set`. The group
 `queries` measures its queries.
+
+## The tasks for agents
+
+[test/agent-tasks/](../../test/agent-tasks/) has ten tasks that compare two ways of work of an agent: with the tools of Giulia, and with text files and Julia. All tasks
+use one program, a small shop in `program/`, alone or as a part of a large program. The folder of a task has two files: `task.md` is the text that the agent gets,
+and `Task.jl` has the start, a solution, some wrong solutions and the requirements. The check runs the program of the agent in stock Julia, so it is the same for both
+ways.
+
+`julia --project test/check-agent-tasks.jl [--program large] [<task>...]` checks the tasks without an agent. For each task, the check must refuse the start
+and each wrong solution, and it must accept the solution, also in the text that Giulia prints. The start and the solution must have no error in Giulia, and the same
+tests must fail at the start in Giulia and in stock Julia. Each task has a process of its own, and so has each wrong solution. The command needs two to three minutes
+for the shop, and 13 minutes for the large program with one process. It is not a part of `runtests.jl`.
+
+A task in the large program needs up to 7 GB of memory. The server keeps a process for each version that it holds, with 0.4 to 1 GB each, and the process that compiles
+and tests a changed version needs up to 2 GB more. `--processes 1` does one part at a time.
+
+An agent that solves a task must not see this folder, because `Task.jl` has the solution.
+
+**The large program** has 1.65 MB, 7,255 definitions and 2,914 tests. It is the shop and 66 other areas of the same company, such as vehicles, suppliers and rooms.
+[LargeProgram.jl](../../test/LargeProgram.jl) writes the areas, so the repository does not have their text:
+
+- [areas.txt](../../test/agent-tasks/areas.txt) is the table: for each area, the names of its thing, its fields, its states and the steps between them.
+- [area-parts.txt](../../test/agent-tasks/area-parts.txt) has the text of the functions and tests of an area, with `{thing}` in the place of a name. Many functions have
+  two or three forms that do the same, and an area gets one of them.
+- An area can use the things of other areas, up to four areas together. All of them use the texts of the shop, and some use its money, its days and its customers.
+- The generator computes the expected value of each test from the sample values and not with the text of the functions.
+
+In `Task.jl`, the part `large` says what is different in the large program: the changes in the areas in each version of the start, the areas in the solution, and more
+wrong solutions. The tasks 1, 2, 5, 6 and 8 have more places in it, and the tasks 3 and 10 have more changes in their history. The check runs only the tests that
+reach a change, because all of them need more time. In task 3, many tests of the areas fail too, because they use the function with the fault.
+
+`julia --project test/run-agent-tasks.jl` lets agents solve the tasks. `--agent` says who solves them:
+
+- **`--agent solution`** uses no model. Claude Code runs, but a script in the process of the command answers its requests, and puts the solution of each task into
+  the program. So this checks the whole way of a run in less than a minute: the start, the sandbox, the tools, the count and the check. Each task must be solved, and no
+  request can have an error.
+- **`--agent claude --runs 5`** uses a model. **It starts Claude Code with the login of the account** one time for each task, way and run, and it uses the limits
+  of this account. The head of the file has the options.
+
+`--program large` gives the agents the large program. To store it in Giulia takes half a minute, so the command prepares a store for each task one time, and a run gets a
+copy of it. A run needs up to 4 GB of memory, and `--processes` says how many run at the same time.
+
+An agent gets the text of its way of work ([tools.md](../../test/agent-tasks/ways/tools.md) or [files.md](../../test/agent-tasks/ways/files.md)), the rules
+([both.md](../../test/agent-tasks/ways/both.md)) and the task. It gets no setting, no instruction and no memory of the person who starts it. Both ways have the same
+tools of Claude Code: the shell, and the tools that read, write, change and search files. The file tools reach only the folder of the run, and each shell command
+runs in a sandbox without a network and without the home folder. The command prints a row for each run and a table with the medians, and keeps the lines of each agent.
+
+With two or more runs in both ways, the command also compares the ways. For each number, it prints the ratio of the tools to the files as a geometric mean over the
+tasks, so each task has the same weight. The interval of 95 % comes from 10,000 new samples of the runs. When 1 is in the interval, no difference is shown. For the
+solved runs, Fisher's exact test says whether one way is less safe.
 
 ## The variables of the tests
 

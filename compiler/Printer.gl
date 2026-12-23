@@ -12,7 +12,7 @@ mutable struct Printer
     line_start::Int                          # the number of the bytes before the line
     indent::Int                              # the spaces before the statement
     is_flat::Bool                            # whether the code stays in its line
-    has_closure::Bool                        # whether a closure is in the definition
+    has_lines::Bool                          # whether a closure is in the definition, or a text that keeps its lines
 end
 
 function make_printer(names::TextTable, notes::Vector{Note})
@@ -47,7 +47,7 @@ function print_definition(names::TextTable, tree::Node, notes::Vector{Note})
 end
 
 function print_definition_tree!(printer::Printer, tree::Node)
-    printer.has_closure = has_closure(tree)
+    printer.has_lines = has_closure(tree) || has_note(printer, NOTE_TEXT)
     print_statement!(printer, tree)
 end
 
@@ -59,6 +59,16 @@ function find_note(printer::Printer, node::Node, kind::Int)
         end
     end
     return ""
+end
+
+# Whether the definition has a note of a kind.
+function has_note(printer::Printer, kind::Int)
+    for note in printer.notes
+        if note.kind == kind
+            return true
+        end
+    end
+    return false
 end
 
 # ---------------------------------------------------------------------------------------------------------------------------- lines
@@ -344,7 +354,7 @@ end
 # Print the parts of a tuple in one line and without parentheses, after a text. When it has fewer than two parts or does not fit, print nothing and
 # return `false`.
 function print_open_tuple!(printer::Printer, node::Node, start::String, rest::Int)
-    if length(node.children) < 2 || has_long_closure(printer, node)
+    if length(node.children) < 2 || has_long_part(printer, node)
         return false
     end
     count = length(printer.bytes)
@@ -418,7 +428,7 @@ function print_condition!(printer::Printer, node::Node)
     print!(printer, ")")
 end
 
-# Print `condition || statement`. A statement that does not fit into this line starts a new one. One with a closure in many lines stays in this line
+# Print `condition || statement`. A statement that does not fit into this line starts a new one. One with a closure or a text in many lines stays in this line
 # when its first line fits.
 function print_guard!(printer::Printer, node::Node, rest::Int)
     condition = node.children[1]
@@ -429,7 +439,7 @@ function print_guard!(printer::Printer, node::Node, rest::Int)
     line_start = printer.line_start
     was_flat = printer.is_flat
     print!(printer, " ")
-    printer.is_flat = was_flat || !has_long_closure(printer, get_guarded_statement(node))
+    printer.is_flat = was_flat || !has_long_part(printer, get_guarded_statement(node))
     print_guarded_statement!(printer, node)
     printer.is_flat = was_flat
     if !was_flat && (get_width(printer) + rest > LINE_LIMIT || is_line_too_long(printer, line_start))
@@ -601,7 +611,7 @@ function print_next_value!(printer::Printer, node::Node, is_enclosed::Bool, rest
     print!(printer, space)
     if printer.is_flat || get_width(printer) == column
         print_value!(printer, node, is_enclosed, rest)
-    elseif has_long_closure(printer, node)
+    elseif has_long_part(printer, node)
         line_start = printer.line_start
         print_value!(printer, node, is_enclosed, rest)
         if is_line_too_long(printer, line_start)
@@ -621,7 +631,7 @@ end
 
 # Print a value without a new line. When it does not fit, remove it and return `false`.
 function print_in_line!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int)
-    if has_long_closure(printer, node)
+    if has_long_part(printer, node)
         return false
     end
     count = length(printer.bytes)
@@ -662,9 +672,32 @@ function measure_list_start!(printer::Printer, nodes::Vector{Node}, first::Int, 
     return size
 end
 
+# The number of the letters after a part of a range up to the first place for a new line. No new line can start beside a `:`, so this place is in a later
+# part or behind the range.
+function measure_range_rest!(printer::Printer, parts::Vector{Node}, index::Int, rest::Int)::Int
+    if index == length(parts)
+        return rest
+    end
+    part = parts[index + 1]
+    if is_operation(part)
+        # The place is behind the operator, and a `(` stands before the operation.
+        size = 3 + ncodeunits(get_text(printer.names, part.name))
+        if is_one_piece(part.children[1])
+            size = size + measure_value!(printer, part.children[1])
+        end
+        return size
+    elseif is_one_piece(part)
+        return 1 + measure_value!(printer, part) + measure_range_rest!(printer, parts, index + 1, rest)
+    elseif part.kind == NODE_CALL
+        name = get_printed_name(printer.names, part.name)
+        return 1 + ncodeunits(name) + measure_list_start!(printer, part.children, 1, measure_range_rest!(printer, parts, index + 1, rest))
+    end
+    return 2
+end
+
 # Whether no new line can start in the text of a value.
 function is_one_piece(node::Node)::Bool
-    if length(node.children) == 0 || node.kind == NODE_EMPTY_ARRAY
+    if length(node.children) == 0 || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_JOINED_TEXT
         return true
     elseif node.kind == NODE_FIELD || node.kind == NODE_TYPED_VALUE || node.kind == NODE_CALL && node.name == NAME_NOT ||
            node.kind == NODE_CALL && node.name == NAME_MINUS && length(node.children) == 1
@@ -718,7 +751,12 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif node.kind == NODE_FLOAT
         print!(printer, get_text(printer.names, node.name))
     elseif node.kind == NODE_CHARACTER
-        print_quoted_character!(printer, node.name)
+        written = find_note(printer, node, NOTE_TEXT)
+        if written == ""
+            print_quoted_character!(printer, node.name)
+        else
+            print!(printer, written)
+        end
     elseif node.kind == NODE_SYMBOL
         print!(printer, ":")
         print!(printer, get_text(printer.names, node.name))
@@ -729,7 +767,16 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
             print!(printer, "false")
         end
     elseif node.kind == NODE_TEXT
-        print_quoted_text!(printer, get_text(printer.names, node.name))
+        written = find_note(printer, node, NOTE_TEXT)
+        if written == "" || printer.is_flat && has_new_line(written, 1, ncodeunits(written))
+            append_byte!(printer.bytes, 34)
+            print_quoted_bytes!(printer, get_text(printer.names, node.name))
+            append_byte!(printer.bytes, 34)
+        else
+            print_written_text!(printer, written)
+        end
+    elseif node.kind == NODE_JOINED_TEXT
+        print_joined_text!(printer, node)
     elseif node.kind == NODE_RESTRICTIONS
         print!(printer, "restrictions(")
         print_list!(printer, node.children, 1, rest + 1)
@@ -745,6 +792,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print!(printer, "[")
         print_list!(printer, node.children, 2, rest + 1)
         print!(printer, "]")
+    elseif node.kind == NODE_LAST_INDEX
+        print!(printer, "end")
     elseif node.kind == NODE_ARRAY
         print!(printer, "[")
         print_list!(printer, node.children, 1, rest + 1)
@@ -832,6 +881,13 @@ function print_call!(printer::Printer, node::Node, rest::Int)
     elseif node.name == NAME_NOT
         print!(printer, "!")
         print_value!(printer, node.children[1], takes_rest(node.children[1]), rest)
+    elseif is_vector_type(printer.names, node.name)
+        print_name!(printer, node.name)
+        print!(printer, "(")
+        column = get_next_column(printer)
+        print!(printer, "undef,")
+        print_next_value!(printer, node.children[1], false, rest + 1, " ", column)
+        print!(printer, ")")
     elseif node.name == NAME_SCOPED_VALUE && node.children[1].kind == NODE_TYPED_VALUE
         value = node.children[1]
         print!(printer, "ScopedValue{")
@@ -945,17 +1001,20 @@ function is_short_closure(printer::Printer, node::Node)
     return statement.kind == NODE_ASSIGNMENT || gives_no_value(statement)
 end
 
-# Whether a closure in many lines is in a node.
-function has_long_closure(printer::Printer, node::Node)
-    return printer.has_closure && find_long_closure(printer, node)
+# Whether a closure in many lines, or a text that keeps its lines, is in a node.
+function has_long_part(printer::Printer, node::Node)
+    return printer.has_lines && find_long_part(printer, node)
 end
 
-function find_long_closure(printer::Printer, node::Node)::Bool
+function find_long_part(printer::Printer, node::Node)::Bool
     if node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
         return true
+    elseif node.kind == NODE_TEXT
+        written = find_note(printer, node, NOTE_TEXT)
+        return has_new_line(written, 1, ncodeunits(written))
     end
     for child in node.children
-        if find_long_closure(printer, child)
+        if find_long_part(printer, child)
             return true
         end
     end
@@ -968,9 +1027,12 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
     operator = get_text(printer.names, node.name)
     right = node.children[2]
     if node.name == NAME_COLON
-        print_value!(printer, node.children[1], takes_rest(node.children[1]), 1)
-        print!(printer, ":")
-        print_value!(printer, right, takes_rest(right), rest)
+        for index in 1:(length(node.children) - 1)
+            print_value!(printer, node.children[index], takes_rest(node.children[index]), measure_range_rest!(printer, node.children, index, rest))
+            print!(printer, ":")
+        end
+        last = node.children[length(node.children)]
+        print_value!(printer, last, takes_rest(last), rest)
         return
     end
     print_value!(printer, node.children[1], needs_left_parentheses(printer, node, node.children[1]), 1 + ncodeunits(operator))
@@ -1020,10 +1082,67 @@ function print_c_call!(printer::Printer, node::Node, rest::Int)
     print!(printer, ")")
 end
 
-# Print a text in quotes, with the signs that `read_quoted_text!` reads. A text that does not fit into its line keeps its line ends.
-function print_quoted_text!(printer::Printer, text::String)
+# Print a text as it is written (`get_written_text`). The lines of `"""…"""` get the spaces of their place. A line with no byte gets them only when all
+# other lines start with a space, because then the reader must count this line.
+function print_written_text!(printer::Printer, written::String)
+    size = 0
+    is_filled = false
+    if is_long_text(written, 1, ncodeunits(written))
+        size = get_line_indent(printer) + 4
+        is_filled = count_common_spaces(written, 1, ncodeunits(written)) > 0
+    end
+    for index in 1:ncodeunits(written)
+        byte = get_byte(written, index)
+        if byte != 10
+            append_byte!(printer.bytes, byte)
+        else
+            end_line!(printer)
+            if is_filled || get_byte(written, index + 1) != 10
+                print_spaces!(printer, size)
+            end
+        end
+    end
+end
+
+# Print a text with values in it. Each value stays in its line, because a value has no other place for a new line than the text itself.
+function print_joined_text!(printer::Printer, node::Node)
     append_byte!(printer.bytes, 34)
-    for index in 1:ncodeunits(text)
+    print_text_part!(printer, node.children[1])
+    for index in 1:div(length(node.children), 2)
+        value = node.children[2 * index]
+        part = node.children[2 * index + 1]
+        append_byte!(printer.bytes, 36)
+        if value.kind == NODE_NAME && is_name_text(get_text(printer.names, value.name), 1, ncodeunits(get_text(printer.names, value.name))) &&
+           !continues_name(peek_byte(get_text(printer.names, part.name), 1))
+            print_name!(printer, value.name)
+        else
+            was_flat = printer.is_flat
+            printer.is_flat = true
+            print!(printer, "(")
+            print_parts!(printer, value, false, 0)
+            print!(printer, ")")
+            printer.is_flat = was_flat
+        end
+        print_text_part!(printer, part)
+    end
+    append_byte!(printer.bytes, 34)
+end
+
+# Print a part of a text with values in it, as it is written when it has a letter by its number.
+function print_text_part!(printer::Printer, part::Node)
+    written = find_note(printer, part, NOTE_TEXT)
+    if written == "" || printer.is_flat && has_new_line(written, 1, ncodeunits(written))
+        print_quoted_bytes!(printer, get_text(printer.names, part.name))
+    else
+        print_written_text!(printer, written)
+    end
+end
+
+# Print the bytes of a text between its quotes, with the signs that `read_quoted_text!` reads. A text that does not fit into its line keeps its line ends.
+function print_quoted_bytes!(printer::Printer, text::String)
+    index = 0
+    while index < ncodeunits(text)
+        index = index + 1
         byte = get_byte(text, index)
         if byte == 10 && printer.is_flat
             print!(printer, "\\n")
@@ -1033,6 +1152,8 @@ function print_quoted_text!(printer::Printer, text::String)
             print!(printer, "\\t")
         elseif byte == 13
             print!(printer, "\\r")
+        elseif byte < 32 || byte > 126
+            index = index + print_letter!(printer, text, index) - 1
         else
             if byte == 92 || byte == 34 || byte == 36
                 append_byte!(printer.bytes, 92)
@@ -1040,24 +1161,58 @@ function print_quoted_text!(printer::Printer, text::String)
             append_byte!(printer.bytes, byte)
         end
     end
-    append_byte!(printer.bytes, 34)
+end
+
+# Print the letter at a place of a text, which is no letter of ASCII, and return the number of its bytes. A letter that can not stand in quotes has
+# its number: a sign without a print, a byte that is no letter, and a letter that changes the direction of the text.
+function print_letter!(printer::Printer, text::String, place::Int)
+    byte = get_byte(text, place)
+    size = get_letter_size(text, place, ncodeunits(text))
+    if size > 0
+        print!(printer, get_text_part(text, place, place + size - 1))
+        return size
+    elseif byte == 226 && place + 2 <= ncodeunits(text) && is_direction_letter(get_byte(text, place + 1), get_byte(text, place + 2))
+        # The number of the letter is from U+2000 to U+207F.
+        print!(printer, "\\u20")
+        print_hex_byte!(printer, (get_byte(text, place + 1) & 1) << 6 | get_byte(text, place + 2) & 63)
+        return 3
+    end
+    print!(printer, "\\x")
+    print_hex_byte!(printer, byte)
+    return 1
+end
+
+# Whether the last two bytes of a letter from U+2000 to U+207F are those of a letter that changes the direction (`get_letter_size`).
+function is_direction_letter(second::Int, third::Int)
+    return second == 128 && third >= 170 && third <= 174 || second == 129 && third >= 166 && third <= 169
+end
+
+function print_hex_byte!(printer::Printer, byte::Int)
+    append_byte!(printer.bytes, get_byte(KEY_DIGITS, byte >>> 4 + 1))
+    append_byte!(printer.bytes, get_byte(KEY_DIGITS, byte & 15 + 1))
 end
 
 # Print a character in quotes, with the signs that `read_quoted_character` reads. Its bytes are those of its bits, from the highest one,
 # without the bytes 0 at the end.
 function print_quoted_character!(printer::Printer, bits::Int)
     append_byte!(printer.bytes, 39)
-    letter = find_escape_letter(bits >>> 24)
+    byte = bits >>> 24
+    letter = find_escape_letter(byte)
     if letter != 0
         append_byte!(printer.bytes, 92)
         append_byte!(printer.bytes, letter)
+    elseif byte >= 32 && byte < 127
+        append_byte!(printer.bytes, byte)
     else
-        for index in 1:4
+        bytes = UInt8[]
+        append_byte!(bytes, byte)
+        for index in 2:4
             byte = (bits >>> (32 - 8 * index)) & 255
-            if index == 1 || byte != 0
-                append_byte!(printer.bytes, byte)
+            if byte != 0
+                append_byte!(bytes, byte)
             end
         end
+        print_letter!(printer, make_text(bytes), 1)
     end
     append_byte!(printer.bytes, 39)
 end

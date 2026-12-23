@@ -737,7 +737,8 @@ end
             first_process = evaluate!(instance, "table = make_table(2)").process
             for (code, outcome, reason) in [("go_deep(100000000)", Giulia.stack_full, "the stack is full"), ("count_forever()", Giulia.time_over, ""),
                                             ("fill_memory()", Giulia.stopped, "the run used")]
-                answer = evaluate!(instance, "push!(table.rows, 9)\n$code"; time_limit = 0.5)
+                # A loop without an end uses its whole time, so it has less.
+                answer = evaluate!(instance, "push!(table.rows, 9)\n$code"; time_limit = outcome == Giulia.time_over ? 0.1 : 0.5)
                 @test (answer.outcome, startswith(answer.text, reason), answer.changed) == (outcome, true, [])
             end
             answer = evaluate!(instance, "table.rows")
@@ -939,7 +940,7 @@ end
                  "[Int[]]", "Vector{Int}[]", "[[UInt8(1)]]", "[Int32(1)]", "[UInt64(1)]", "make_wide()", "[make_wide(), make_wide()]", "Empty()",
                  "[Empty(), Empty()]", "Empty[]", "Point(1, -2)", "[Point(1, 2)]", "[[Point(1, 2)]]", "make_table(0)", "make_table(25)",
                  "make_table(25).rows", "make_table(21).rows", "make_table(20).rows", "[make_table(2), make_table(1)]", "make_tree()",
-                 "[make_tree()]", "\"\"", "\"a\\\$b\\\"c\\\\d\"", "make_code_points(0, 127)", "make_nul_before_digit()",
+                 "[make_tree()]", "\"\"", "\"a\\\$b\\\"c\\\\d\"", "\"\$(1 + 1)a\$(nothing)\"", "x = 1.5f0\n\"\$x\$(x)a\"", "string('a', :b, true)", "make_code_points(0, 127)", "make_nul_before_digit()",
                  "[make_code_points(1, 2), \"\"]", "String[]", "[[\"a\"]]", "Box(2)", "make_shapes()", "make_shapes()[2]",
                  "make_values()", "make_labels()", "[nothing, nothing]", "Nothing[]", "x = nothing\nx", "Row(Box(1), true, nothing)",
                  "Row(Round(1), 2, Label(\"x\"))", "[Row(Box(1), [1], nothing)]", "typeof(Box(1))", "typeof([Box(1)])", "[typeof(Box(1))]",
@@ -955,42 +956,42 @@ end
                  "[[:a], Symbol[]]", "Named(:x, 2)", "[Named(Symbol(\"a b\"), 1)]",
                  "C_NULL", "C_NULL + 255", "Ptr{Cint}(C_NULL)", "Ptr{Int}(C_NULL) - 1", "Ptr{Ptr{UInt8}}(C_NULL)", "Ptr{Link}(C_NULL)", "[C_NULL, C_NULL + 1]",
                  "Ptr{Cdouble}[]", "typeof(C_NULL)", "Link(Ptr{Link}(C_NULL), Cint(1))", "[Link(Ptr{Link}(C_NULL + 16), Cint(1))]", "Int(C_NULL + 7)",
+                 "Int[1, UInt8(2), true]", "Any[1, \"a\", nothing]", "Shape[Box(1), Round(2)]", "[4, 5, 6][end - 1]", "make_shapes()[end]", "\"é\"[end]",
+                 "Vector{String}(undef, 2)", "[Vector{Any}(undef, 1)]", "Vector{Symbol}(undef, 1)", "Vector{Table}(undef, 25)", "Vector{Union{Nothing,Label}}(undef, 2)",
+                 "Vector{Union{Nothing,Int}}(undef, 2)", "Vector{Int}[Vector{Int}(undef, 0)]", "rows = Vector{Table}(undef, 2)\nrows[end] = make_table(1)\nrows",
+                 "\"\"\"\n  a\n    \"b\"\n  \"\"\"", "\"\\x41\\u00e9\\U1F600\"", "['\\x41', '\\u00e9']",
                  "values = Any[]\npush!(values, C_NULL)\nvalues", "typeof(Link(Ptr{Link}(C_NULL), Cint(1)).next)",
                  "()", "(1,)", "(1, 2)", "(1, \"a\", 2.5, 'x', :y, true, nothing)", "(Int32(1), UInt8(2), 1.5f0)", "((1, 2), (\"a\",), ())", "(Point(1, 2), [1, 2])",
                  "[(1, 2), (3, 4)]", "[(1, \"a\")]", "[(Int32(1), 2)]", "[((1, 2), Point(1, 2))]", "[(1,)]", "Tuple{Int,Int}[]", "[[(1, 2)], Tuple{Int,Int}[]]",
                  "[()]", "[(UInt8(1), UInt8(2))]", "([UInt8(1)], Int[])", "a, b = 1, \"x\"", "c, d = 1, 2\nc, d = d, c", "(b, a, c, d)", "typeof((1, \"a\"))",
                  "typeof((1, 2, 3, 4))", "typeof(())", "[typeof((1,))]", "values = Any[]\npush!(values, (1, \"a\"))\npush!(values, ())\nvalues",
-                 "values[1]", "objectid(values[1]) == objectid((1, \"a\"))", "values[1] === (1, \"a\")"]
+                 "values[1]", "objectid(values[1]) == objectid((1, \"a\"))", "values[1] === (1, \"a\")", "(1, \"a\", 2)[end]", "Tuple{Int,Any}[(1, \"a\"), (2, 3)]",
+                 "Vector{Tuple{String,Int}}(undef, 2)", "Vector{Tuple{Any,Int}}(undef, 1)", "Vector{Tuple{Int,Int}}(undef, 0)", "[(Vector{String}(undef, 1), 1)]"]
         for code in codes
             answer = evaluate!(instance, code)
             @test (code, answer isa InstanceAnswer ? answer.text : answer) == (code, repr_in_julia(program_module, code))
         end
+        # Each request gives `number` the next value, so all requests have one text, and LLVM compiles it one time.
+        function check_prints(code, numbers; is_whole = false)
+            evaluate!(instance, "number = $(first(numbers) - 1)")
+            for number in numbers
+                expected = repr_in_julia(program_module, "number = $number\n$code")
+                answer = evaluate!(instance, "number = number + 1\n$code")
+                @test (code, number, answer isa InstanceAnswer ? answer.text : answer) == (code, number, expected)
+                is_whole && @test !contains(expected, " bytes ⋯ ")
+            end
+        end
         # A code point has at most 12 bytes in the print, as `\xed\xa0\x80` of a surrogate, so the answer shows each text of 832 code points whole.
-        for first in 0:832:0x10ffff
-            code = "make_code_points($first, $(min(first + 831, 0x10ffff)))"
-            expected = repr_in_julia(program_module, code)
-            @test (code, evaluate!(instance, code).text, contains(expected, " bytes ⋯ ")) == (code, expected, false)
-        end
-        for seed in 1:200
-            code = "make_bytes($seed, $(rem(seed, 40) + 1))"
-            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
-        end
+        check_prints("make_code_points(832 * number, 832 * number + 831)", 0:1338; is_whole = true)
+        check_prints("make_code_points(832 * number, 1114111)", [1339]; is_whole = true)
+        check_prints("make_bytes(number, rem(number, 40) + 1)", 1:200)
         # A variable of an open type keeps its value, which carries its type.
         @test evaluate!(instance, "shape = make_shapes()[2]").changed == ["shape"]
         @test evaluate!(instance, "shape").text == "Round(2)"
         @test evaluate!(instance, "objectid(shape) == objectid(Round(2))").text == "true"
-        for first in 0:16384:0x10ffff
-            code = "make_characters($first, $(first + 1023))"
-            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
-        end
-        for seed in 1:100
-            code = "make_byte_characters($seed, $(rem(seed, 40) + 1))"
-            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
-        end
-        for seed in 1:300
-            code = "make_symbols($seed, 8)"
-            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
-        end
+        check_prints("make_characters(16384 * number, 16384 * number + 1023)", 0:67)
+        check_prints("make_byte_characters(number, rem(number, 40) + 1)", 1:100)
+        check_prints("make_symbols(number, 8)", 1:300)
         stop_instance(instance)
     end
 

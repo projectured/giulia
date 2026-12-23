@@ -184,7 +184,10 @@ function make_selected_name(select::String, type_slots)
                   keywords == 0 ? ")" : call[keywords:end])
 end
 
-is_selected_name(name::AbstractString) = startswith(name, Compiler.SELECTED_NAME_START)
+"""
+Whether a name in the record of a test is no function that ran: `selected f(M)`, or `type Box` for a type whose description the run read.
+"""
+is_selected_name(name::AbstractString) = startswith(name, Compiler.SELECTED_NAME_START) || startswith(name, Compiler.TYPE_SLOT_START)
 
 """
 Whether a slot has no definition: a C function, the description of a type, a slot behind a call with values of open types, the default

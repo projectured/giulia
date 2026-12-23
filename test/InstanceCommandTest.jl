@@ -386,6 +386,9 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             answer = ask_json(send, "start", "main", "b")
             @test (answer["code"], answer["program"]) == (0, ask_json(send, "evaluate", "a", "1")["newer"]["program"])
             @test ask_json(send, "evaluate", "b", "program.branch")["value"] == "\"main\""
+            # The names in a text are those of the program, of the request and of the tools.
+            code = "step = 9\n\"\$LIBC: \$step \$(take_step(step) + ncodeunits(\"\$LIBC\")) \$(program.branch)\""
+            @test ask_json(send, "evaluate", "b", code)["value"] == "\"libc.so.6: 9 11 main\""
             answer = ask_json(send, "evaluate", "b", "get_program(2)")
             @test answer["code"] == 1 && startswith(answer["error"], "more than one thing has the name get_program")
         end
@@ -608,12 +611,9 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
                 @test value("repeat_text(\"ab\", $count)") == cut_answer_text(repr("ab"^count))
             end
             variables() = sort([variable["name"] for variable in only(ask_json(send, "instances")["instances"])["variables"]])
-            answer = ask_json(send, "evaluate", "a", "node = make_shared_node(60)\nnode", "--time", "1")
-            @test (answer["code"], answer["outcome"], haskey(answer, "value")) == (1, "time_over", false)
-            @test variables() == ["program"]
             @test ask_json(send, "evaluate", "a", "kept = make_shared_node(60)\n1")["value"] == "1"
-            answer = ask_json(send, "evaluate", "a", "kept", "--time", "1")
-            @test (answer["code"], answer["outcome"]) == (1, "time_over")
+            answer = ask_json(send, "evaluate", "a", "node = kept\nnode", "--time", "1")
+            @test (answer["code"], answer["outcome"], haskey(answer, "value")) == (1, "time_over", false)
             @test 900 <= answer["milliseconds"] < 5000
             @test variables() == ["kept", "program"]
             @test value("length(kept.next)") == "2"
@@ -1328,11 +1328,12 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             answer = ask_json(send, "evaluate", "a", "length(table.rows)")
             @test (answer["code"], answer["error"]) == (1, "collect wrote a new code file after the start of the instance, so the instance can not take new code; start a new instance")
             ask_json(send, "start", "main", "b")
-            long = @async ask_json(send, "evaluate", "b", "count_forever()", "--time", "2")
-            sleep(0.5)
+            long = @async ask_json(send, "evaluate", "b", make_wait_code(folder))
+            @test has_started(folder)
             answer = ask_json(send, "collect")
             @test (answer["code"], answer["error"]) == (1, "the instance b runs a request, and `collect` must keep its program; try again later")
-            @test fetch(long)["outcome"] == "time_over"
+            end_wait(folder)
+            @test fetch(long)["outcome"] == "passed"
             @test ask_json(send, "collect")["code"] == 0
             programs = [entry["program"] for entry in ask_json(send, "instances")["instances"]]
             @test programs[1] == program && programs[2] > program

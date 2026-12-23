@@ -1,0 +1,1104 @@
+# The definitions of an area of the large program, with the names of its thing as `{thing}`. `LargeProgram.jl` fills them in.
+#
+# A line `=== <group> <subject>` starts the parts for one of the three groups of an area, and for a subject: the area itself, a field of a kind, a state or a
+# move. An empty line ends a part. `--- or` starts another form of the same function, and `--- fails` gives a call that ends with the error of the function.
+# A kind `number` is also there for an amount, and `part` only for a field from which functions take a percentage.
+
+=== data area
+
+mutable struct {Type}
+    code::String
+    name::String
+{struct_fields}
+    state::Symbol                            # {state_list}
+end
+
+mutable struct {Type}List
+    {things}::Vector{{Type}}
+end
+
+# The place of the {word} with a code, or 0.
+function find_{thing}_place({things}::{Type}List, code::String)
+    for index in 1:length({things}.{things})
+        if {things}.{things}[index].code == code
+            return index
+        end
+    end
+    return 0
+end
+--- or
+# The place of the {word} with a code. It is 0 when there is none.
+function find_{thing}_place({things}::{Type}List, code::String)
+    place = 0
+    for {thing} in {things}.{things}
+        place = place + 1
+        if {thing}.code == code
+            return place
+        end
+    end
+    return 0
+end
+--- or
+# The place of the {word} with a code, or 0.
+function find_{thing}_place({things}::{Type}List, code::String)
+    place = length({things}.{things})
+    while place > 0 && {things}.{things}[place].code != code
+        place = place - 1
+    end
+    return place
+end
+
+function test_{thing}_place()
+    {things} = make_sample_{things}()
+    return find_{thing}_place({things}, "{code_3}") == 3 && find_{thing}_place({things}, "X") == 0
+end
+
+function get_{thing}({things}::{Type}List, code::String)
+    for {thing} in {things}.{things}
+        if {thing}.code == code
+            return {thing}
+        end
+    end
+    error(join_texts(["there is no {word} ", code], ""))
+end
+--- or
+function get_{thing}({things}::{Type}List, code::String)
+    place = find_{thing}_place({things}, code)
+    if place == 0
+        error(join_texts(["there is no {word} ", code], ""))
+    end
+    return {things}.{things}[place]
+end
+--- fails get_{thing}(make_sample_{things}(), "X")
+
+function test_get_{thing}()
+    return get_{thing}(make_sample_{things}(), "{code_2}").name == "{name_2}"
+end
+
+function has_{thing}({things}::{Type}List, code::String)
+    return find_{thing}_place({things}, code) != 0
+end
+--- or
+function has_{thing}({things}::{Type}List, code::String)
+    for {thing} in {things}.{things}
+        if {thing}.code == code
+            return true
+        end
+    end
+    return false
+end
+
+# Add {a_word}. Each one has its own code.
+function add_{thing}!({things}::{Type}List, {thing}::{Type})
+    if has_{thing}({things}, {thing}.code)
+        error(join_texts(["there is {a_word} ", {thing}.code, " already"], ""))
+    end
+    push!({things}.{things}, {thing})
+end
+--- or
+# Add {a_word} at the end. Two of them can not have the same code.
+function add_{thing}!({things}::{Type}List, {thing}::{Type})
+    if find_{thing}_place({things}, {thing}.code) > 0
+        error(join_texts(["there is {a_word} ", {thing}.code, " already"], ""))
+    end
+    push!({things}.{things}, {thing})
+end
+--- fails add_{thing}!(make_sample_{things}(), read_{thing}("{line_1}"))
+
+function test_add_{thing}()
+    {things} = make_sample_{things}()
+    add_{thing}!({things}, read_{thing}("{new_line}"))
+    return length({things}.{things}) == {next_count} && has_{thing}({things}, "{new_code}") && !has_{thing}({things}, "X")
+end
+
+function remove_{thing}!({things}::{Type}List, code::String)
+    place = find_{thing}_place({things}, code)
+    if place == 0
+        error(join_texts(["there is no {word} ", code, " to remove"], ""))
+    end
+    others = {Type}[]
+    for index in 1:length({things}.{things})
+        if index != place
+            push!(others, {things}.{things}[index])
+        end
+    end
+    {things}.{things} = others
+end
+--- or
+function remove_{thing}!({things}::{Type}List, code::String)
+    if !has_{thing}({things}, code)
+        error(join_texts(["there is no {word} ", code, " to remove"], ""))
+    end
+    others = {Type}[]
+    for {thing} in {things}.{things}
+        if {thing}.code != code
+            push!(others, {thing})
+        end
+    end
+    {things}.{things} = others
+end
+--- fails remove_{thing}!(make_sample_{things}(), "X")
+
+function test_remove_{thing}()
+    {things} = make_sample_{things}()
+    remove_{thing}!({things}, "{code_2}")
+    return length({things}.{things}) == {last_count} && !has_{thing}({things}, "{code_2}")
+end
+
+# The state with a name, such as `{state_1}`.
+function read_{thing}_state(text::String)
+    if text == "{state_1}"
+        return :{state_1}
+    elseif text == "{state_2}"
+        return :{state_2}
+    elseif text == "{state_3}"
+        return :{state_3}
+    end
+    error(join_texts(["`", text, "` is no state of {a_word}"], ""))
+end
+--- or
+# The state with a name, such as `{state_1}`.
+function read_{thing}_state(text::String)
+    if text != "{state_1}" && text != "{state_2}" && text != "{state_3}"
+        error(join_texts(["`", text, "` is no state of {a_word}"], ""))
+    end
+    return Symbol(text)
+end
+--- fails read_{thing}_state("X")
+
+function show_{thing}_state(state::Symbol)
+    if state === :{state_1}
+        return "{state_1}"
+    elseif state === :{state_2}
+        return "{state_2}"
+    end
+    return "{state_3}"
+end
+--- or
+function show_{thing}_state(state::Symbol)
+    if state === :{state_3}
+        return "{state_3}"
+    elseif state === :{state_2}
+        return "{state_2}"
+    end
+    return "{state_1}"
+end
+
+function test_{thing}_state()
+    return read_{thing}_state("{state_2}") === :{state_2} && show_{thing}_state(:{state_3}) == "{state_3}" && show_{thing}_state(:{state_1}) == "{state_1}"
+end
+
+# Read {a_word} from a line such as `{line_1}`.
+function read_{thing}(line::String)
+    parts = split_text(line, ';')
+    if length(parts) != {part_count}
+        error(join_texts(["the line `", line, "` is no {word}, it needs {part_count} parts"], ""))
+    end
+    return {Type}({read_values})
+end
+--- fails read_{thing}("X;Y")
+
+# The line from which `read_{thing}` makes the same {word}.
+function write_{thing}({thing}::{Type})
+    return join_texts([{write_values}], ";")
+end
+
+function test_read_{thing}()
+    return write_{thing}(read_{thing}("{line_3}")) == "{line_3}"
+end
+
+function read_{things}(text::String)
+    {things} = {Type}List({Type}[])
+    for line in split_lines(text)
+        add_{thing}!({things}, read_{thing}(line))
+    end
+    return {things}
+end
+--- or
+function read_{things}(text::String)
+    {things} = {Type}List({Type}[])
+    lines = split_lines(text)
+    for index in 1:length(lines)
+        {thing} = read_{thing}(lines[index])
+        add_{thing}!({things}, {thing})
+    end
+    return {things}
+end
+
+function write_{things}({things}::{Type}List)
+    lines = String[]
+    for {thing} in {things}.{things}
+        push!(lines, write_{thing}({thing}))
+    end
+    return join_texts(lines, "\n")
+end
+--- or
+function write_{things}({things}::{Type}List)
+    lines = String[]
+    for index in 1:length({things}.{things})
+        push!(lines, write_{thing}({things}.{things}[index]))
+    end
+    return join_texts(lines, "\n")
+end
+
+function test_write_{things}()
+    lines = split_lines(write_{things}(make_sample_{things}()))
+    return length(lines) == {count} && lines[2] == "{line_2}"
+end
+
+function show_{thing}({thing}::{Type})
+    return join_texts([{thing}.name, " (", {thing}.code, ")"], "")
+end
+--- or
+function show_{thing}({thing}::{Type})
+    code = join_texts(["(", {thing}.code, ")"], "")
+    return join_texts([{thing}.name, code], " ")
+end
+
+function test_show_{thing}()
+    return show_{thing}(get_{thing}(make_sample_{things}(), "{code_1}")) == "{name_1} ({code_1})"
+end
+
+# A few {words} for the tests.
+function make_sample_{things}()
+    return read_{things}(join_texts([{sample_lines}], "\n"))
+end
+
+=== data text
+
+function change_{thing}_{field}!({thing}::{Type}, {field}::String)
+    if {field} == ""
+        error(join_texts(["the {word} ", {thing}.code, " needs a {field_word}"], ""))
+    end
+    {thing}.{field} = {field}
+end
+--- or
+function change_{thing}_{field}!({thing}::{Type}, {field}::String)
+    if ncodeunits({field}) == 0
+        error(join_texts(["the {word} ", {thing}.code, " needs a {field_word}"], ""))
+    end
+    {thing}.{field} = {field}
+end
+--- fails change_{thing}_{field}!(get_{thing}(make_sample_{things}(), "{code_1}"), "")
+
+function test_change_{thing}_{field}()
+    {thing} = get_{thing}(make_sample_{things}(), "{code_1}")
+    change_{thing}_{field}!({thing}, "New")
+    return {thing}.{field} == "New"
+end
+
+=== data number
+
+function change_{thing}_{field}!({thing}::{Type}, {field}::Int)
+    if {field} < 0
+        error(join_texts(["the {field_word} of the {word} ", {thing}.code, " can not be ", make_number_text({field})], ""))
+    end
+    {thing}.{field} = {field}
+end
+--- fails change_{thing}_{field}!(get_{thing}(make_sample_{things}(), "{code_1}"), -1)
+
+function test_change_{thing}_{field}()
+    {thing} = get_{thing}(make_sample_{things}(), "{code_4}")
+    change_{thing}_{field}!({thing}, {limit})
+    return {thing}.{field} == {limit}
+end
+
+=== data day
+
+function change_{thing}_{field}!({thing}::{Type}, {field}::Date)
+    if !is_valid_date({field})
+        error(join_texts(["the {word} ", {thing}.code, " can not have the {field_word} ", show_date({field})], ""))
+    end
+    {thing}.{field} = {field}
+end
+--- fails change_{thing}_{field}!(get_{thing}(make_sample_{things}(), "{code_1}"), Date(2026, 2, 30))
+
+function test_change_{thing}_{field}()
+    {thing} = get_{thing}(make_sample_{things}(), "{code_2}")
+    change_{thing}_{field}!({thing}, Date(2027, 5, 1))
+    return show_date({thing}.{field}) == "2027-05-01"
+end
+
+=== data link
+
+# Give {a_word} another {field_word}, which must be in the list.
+function change_{thing}_{field}!({thing}::{Type}, {links}::{Link}List, code::String)
+    {thing}.{field} = get_{link}({links}, code).code
+end
+
+function test_change_{thing}_{field}()
+    {thing} = get_{thing}(make_sample_{things}(), "{code_1}")
+    change_{thing}_{field}!({thing}, make_sample_{links}(), "{link_code_4}")
+    return {thing}.{field} == "{link_code_4}"
+end
+
+=== data customer
+
+# Give {a_word} to another customer of the shop.
+function change_{thing}_customer!({thing}::{Type}, book::CustomerBook, code::String)
+    {thing}.customer = get_customer(book, code).code
+end
+
+function test_change_{thing}_customer()
+    {thing} = get_{thing}(make_sample_{things}(), "{code_1}")
+    change_{thing}_customer!({thing}, make_sample_customers(), "K4")
+    return {thing}.customer == "K4"
+end
+
+=== rules state
+
+function is_{state}_{thing}({thing}::{Type})
+    return {thing}.state === :{state}
+end
+
+=== rules move
+
+function {verb}_{thing}!({thing}::{Type})
+    if {thing}.state !== :{from}
+        error(join_texts(["the {word} ", {thing}.code, " is ", show_{thing}_state({thing}.state), ", and not {from}"], ""))
+    end
+    {thing}.state = :{to}
+end
+--- or
+function {verb}_{thing}!({thing}::{Type})
+    if !is_{from}_{thing}({thing})
+        error(join_texts(["the {word} ", {thing}.code, " is ", show_{thing}_state({thing}.state), ", and not {from}"], ""))
+    end
+    {thing}.state = :{to}
+end
+--- fails {verb}_{thing}!(get_{thing}(make_sample_{things}(), "{other_code}"))
+
+# The step for all {words} that can do it. The result is their count.
+function {verb}_all_{things}!({things}::{Type}List)
+    count = 0
+    for {thing} in {things}.{things}
+        if is_{from}_{thing}({thing})
+            {verb}_{thing}!({thing})
+            count = count + 1
+        end
+    end
+    return count
+end
+--- or
+# The step for all {words} that can do it. The result is their count.
+function {verb}_all_{things}!({things}::{Type}List)
+    chosen = list_{things}_in_state({things}, :{from})
+    for {thing} in chosen
+        {verb}_{thing}!({thing})
+    end
+    return length(chosen)
+end
+
+function test_{verb}_all_{things}()
+    {things} = make_sample_{things}()
+    return {verb}_all_{things}!({things}) == {from_count} && is_{to}_{thing}(get_{thing}({things}, "{from_code}"))
+end
+
+=== rules area
+
+function list_{things}_in_state({things}::{Type}List, state::Symbol)
+    found = {Type}[]
+    for {thing} in {things}.{things}
+        if {thing}.state === state
+            push!(found, {thing})
+        end
+    end
+    return found
+end
+--- or
+function list_{things}_in_state({things}::{Type}List, state::Symbol)
+    found = {Type}[]
+    for index in 1:length({things}.{things})
+        {thing} = {things}.{things}[index]
+        if {thing}.state === state
+            push!(found, {thing})
+        end
+    end
+    return found
+end
+
+function count_{things}_in_state({things}::{Type}List, state::Symbol)
+    return length(list_{things}_in_state({things}, state))
+end
+--- or
+function count_{things}_in_state({things}::{Type}List, state::Symbol)
+    count = 0
+    for {thing} in {things}.{things}
+        if {thing}.state === state
+            count = count + 1
+        end
+    end
+    return count
+end
+
+function test_{things}_in_state()
+    {things} = make_sample_{things}()
+    return count_{things}_in_state({things}, :{state_1}) == {count_1} && count_{things}_in_state({things}, :{state_2}) == {count_2}
+end
+
+=== rules text
+
+# The codes of the {words} with a {field_word}.
+function list_{things}_with_{field}({things}::{Type}List, {field}::String)
+    codes = String[]
+    for {thing} in {things}.{things}
+        if {thing}.{field} == {field}
+            push!(codes, {thing}.code)
+        end
+    end
+    return codes
+end
+--- or
+# The codes of the {words} with a {field_word}.
+function list_{things}_with_{field}({things}::{Type}List, {field}::String)
+    codes = String[]
+    for index in 1:length({things}.{things})
+        if {things}.{things}[index].{field} == {field}
+            push!(codes, {things}.{things}[index].code)
+        end
+    end
+    return codes
+end
+
+function test_{things}_with_{field}()
+    return join_texts(list_{things}_with_{field}(make_sample_{things}(), "{text_2}"), " ") == "{same_codes}"
+end
+
+=== rules number
+
+const LARGE_{THING}_{FIELD} = {limit}{limit_comment}
+
+function has_large_{thing}_{field}({thing}::{Type})
+    return {thing}.{field} >= LARGE_{THING}_{FIELD}
+end
+--- or
+function has_large_{thing}_{field}({thing}::{Type})
+    return !({thing}.{field} < LARGE_{THING}_{FIELD})
+end
+
+function count_{things}_with_large_{field}({things}::{Type}List)
+    count = 0
+    for {thing} in {things}.{things}
+        if has_large_{thing}_{field}({thing})
+            count = count + 1
+        end
+    end
+    return count
+end
+--- or
+function count_{things}_with_large_{field}({things}::{Type}List)
+    count = length({things}.{things})
+    for {thing} in {things}.{things}
+        if !has_large_{thing}_{field}({thing})
+            count = count - 1
+        end
+    end
+    return count
+end
+
+function test_{things}_with_large_{field}()
+    return count_{things}_with_large_{field}(make_sample_{things}()) == {large_count}
+end
+
+# The {field_word} of all {words} together.
+function compute_{thing}_{field}({things}::{Type}List)
+    total = 0
+    for {thing} in {things}.{things}
+        total = total + {thing}.{field}
+    end
+    return total
+end
+--- or
+# The sum of the {field_word} of all {words}.
+function compute_{thing}_{field}({things}::{Type}List)
+    total = 0
+    for index in 1:length({things}.{things})
+        total = total + {things}.{things}[index].{field}
+    end
+    return total
+end
+
+function test_{thing}_{field}()
+    return compute_{thing}_{field}(make_sample_{things}()) == {total}
+end
+
+# The mean {field_word}, without the part behind the point.
+function compute_mean_{thing}_{field}({things}::{Type}List)
+    if length({things}.{things}) == 0
+        return 0
+    end
+    return div(compute_{thing}_{field}({things}), length({things}.{things}))
+end
+--- or
+# The mean {field_word}, without the part behind the point. It is 0 when there are no {words}.
+function compute_mean_{thing}_{field}({things}::{Type}List)
+    count = length({things}.{things})
+    if count > 0
+        return div(compute_{thing}_{field}({things}), count)
+    end
+    return 0
+end
+
+function test_mean_{thing}_{field}()
+    return compute_mean_{thing}_{field}(make_sample_{things}()) == {mean} && compute_mean_{thing}_{field}({Type}List({Type}[])) == 0
+end
+
+# The {word} with the largest {field_word}. The first one wins when two have the same.
+function find_largest_{thing}_{field}({things}::{Type}List)
+    largest = {things}.{things}[1]
+    for {thing} in {things}.{things}
+        if {thing}.{field} > largest.{field}
+            largest = {thing}
+        end
+    end
+    return largest
+end
+--- or
+# The {word} with the largest {field_word}. The first one wins when two have the same.
+function find_largest_{thing}_{field}({things}::{Type}List)
+    place = 1
+    for index in 2:length({things}.{things})
+        if {things}.{things}[index].{field} > {things}.{things}[place].{field}
+            place = index
+        end
+    end
+    return {things}.{things}[place]
+end
+
+function test_largest_{thing}_{field}()
+    return find_largest_{thing}_{field}(make_sample_{things}()).code == "{largest_code}"
+end
+
+# The {words} with {a_field_word} from one number to another one.
+function list_{things}_with_{field}_between({things}::{Type}List, lowest::Int, highest::Int)
+    found = {Type}[]
+    for {thing} in {things}.{things}
+        if {thing}.{field} >= lowest && {thing}.{field} <= highest
+            push!(found, {thing})
+        end
+    end
+    return found
+end
+
+function test_{things}_with_{field}_between()
+    return length(list_{things}_with_{field}_between(make_sample_{things}(), 0, {limit})) == {small_count}
+end
+
+=== rules part
+
+# The percentage of the {field_word} that the company puts aside. It grows with the {field_word}.
+function get_{thing}_{field}_percent({field}::Int)
+    if {field} >= LARGE_{THING}_{FIELD}
+        return {large_percent}
+    end
+    return {small_percent}
+end
+
+function compute_{thing}_{field}_share({thing}::{Type})
+    return compute_part({thing}.{field}, get_{thing}_{field}_percent({thing}.{field}))
+end
+--- or
+function compute_{thing}_{field}_share({thing}::{Type})
+    percent = get_{thing}_{field}_percent({thing}.{field})
+    return compute_part({thing}.{field}, percent)
+end
+
+function test_{thing}_{field}_share()
+    return compute_{thing}_{field}_share(get_{thing}(make_sample_{things}(), "{code_1}")) == {share_1}
+end
+
+# What is left of the {field_word} after the share.
+function compute_{thing}_{field}_rest({thing}::{Type})
+    return {thing}.{field} - compute_{thing}_{field}_share({thing})
+end
+
+# The shares of all {words} together.
+function compute_{thing}_{field}_shares({things}::{Type}List)
+    total = 0
+    for {thing} in {things}.{things}
+        total = total + compute_{thing}_{field}_share({thing})
+    end
+    return total
+end
+--- or
+# The shares of all {words} together.
+function compute_{thing}_{field}_shares({things}::{Type}List)
+    total = compute_{thing}_{field}({things})
+    for {thing} in {things}.{things}
+        total = total - compute_{thing}_{field}_rest({thing})
+    end
+    return total
+end
+
+function test_{thing}_{field}_shares()
+    return compute_{thing}_{field}_shares(make_sample_{things}()) == {share_total}
+end
+
+function compute_mean_{thing}_{field}_share({things}::{Type}List)
+    if length({things}.{things}) == 0
+        return 0
+    end
+    return div(compute_{thing}_{field}_shares({things}), length({things}.{things}))
+end
+--- or
+function compute_mean_{thing}_{field}_share({things}::{Type}List)
+    count = length({things}.{things})
+    if count > 0
+        return div(compute_{thing}_{field}_shares({things}), count)
+    end
+    return 0
+end
+
+function test_mean_{thing}_{field}_share()
+    return compute_mean_{thing}_{field}_share(make_sample_{things}()) == {mean_share}
+end
+
+# The codes of the {words} that put aside a number or more.
+function list_{things}_with_{field}_share({things}::{Type}List, lowest::Int)
+    codes = String[]
+    for {thing} in {things}.{things}
+        if compute_{thing}_{field}_share({thing}) >= lowest
+            push!(codes, {thing}.code)
+        end
+    end
+    return codes
+end
+
+function test_{things}_with_{field}_share()
+    return join_texts(list_{things}_with_{field}_share(make_sample_{things}(), {mean_share}), " ") == "{large_share_codes}"
+end
+
+# The {word} that puts the most aside.
+function find_largest_{thing}_{field}_share({things}::{Type}List)
+    largest = {things}.{things}[1]
+    for {thing} in {things}.{things}
+        if compute_{thing}_{field}_share({thing}) > compute_{thing}_{field}_share(largest)
+            largest = {thing}
+        end
+    end
+    return largest
+end
+
+function test_largest_{thing}_{field}_share()
+    return find_largest_{thing}_{field}_share(make_sample_{things}()).code == "{largest_share_code}"
+end
+
+=== rules day
+
+function is_{thing}_{field}_before({thing}::{Type}, day::Date)
+    return is_before({thing}.{field}, day)
+end
+
+# The {words} with a {field_word} before a day.
+function list_{things}_with_{field}_before({things}::{Type}List, day::Date)
+    found = {Type}[]
+    for {thing} in {things}.{things}
+        if is_{thing}_{field}_before({thing}, day)
+            push!(found, {thing})
+        end
+    end
+    return found
+end
+--- or
+# The {words} with a {field_word} before a day.
+function list_{things}_with_{field}_before({things}::{Type}List, day::Date)
+    found = {Type}[]
+    for {thing} in {things}.{things}
+        if is_before({thing}.{field}, day)
+            push!(found, {thing})
+        end
+    end
+    return found
+end
+
+function test_{things}_with_{field}_before()
+    return length(list_{things}_with_{field}_before(make_sample_{things}(), {middle_day})) == {early_count}
+end
+
+# The {word} with the first {field_word}.
+function find_first_{thing}_{field}({things}::{Type}List)
+    first = {things}.{things}[1]
+    for {thing} in {things}.{things}
+        if is_before({thing}.{field}, first.{field})
+            first = {thing}
+        end
+    end
+    return first
+end
+--- or
+# The {word} with the first {field_word}.
+function find_first_{thing}_{field}({things}::{Type}List)
+    place = 1
+    for index in 2:length({things}.{things})
+        if is_before({things}.{things}[index].{field}, {things}.{things}[place].{field})
+            place = index
+        end
+    end
+    return {things}.{things}[place]
+end
+
+function test_first_{thing}_{field}()
+    return find_first_{thing}_{field}(make_sample_{things}()).code == "{first_code}"
+end
+
+# The days from today to the {field_word}. It is 0 when this day is not after today.
+function count_days_to_{thing}_{field}({thing}::{Type}, today::Date)
+    return count_days(today, {thing}.{field})
+end
+
+function test_days_to_{thing}_{field}()
+    {thing} = get_{thing}(make_sample_{things}(), "{code_1}")
+    return count_days_to_{thing}_{field}({thing}, {before_day_1}) == 9 && count_days_to_{thing}_{field}({thing}, Date(2028, 1, 1)) == 0
+end
+
+=== rules link
+
+function get_{link}_of_{thing}({thing}::{Type}, {links}::{Link}List)
+    return get_{link}({links}, {thing}.{field})
+end
+
+function test_{link}_of_{thing}()
+    return get_{link}_of_{thing}(get_{thing}(make_sample_{things}(), "{code_1}"), make_sample_{links}()).code == "{link_code_1}"
+end
+
+# The {words} of {a_link_word}, by its code.
+function list_{things}_of_{link}({things}::{Type}List, code::String)
+    found = {Type}[]
+    for {thing} in {things}.{things}
+        if {thing}.{field} == code
+            push!(found, {thing})
+        end
+    end
+    return found
+end
+--- or
+# The {words} that belong to {a_link_word}.
+function list_{things}_of_{link}({things}::{Type}List, code::String)
+    found = {Type}[]
+    for index in 1:length({things}.{things})
+        if {things}.{things}[index].{field} == code
+            push!(found, {things}.{things}[index])
+        end
+    end
+    return found
+end
+
+function test_{things}_of_{link}()
+    return length(list_{things}_of_{link}(make_sample_{things}(), "{link_code_1}")) == {link_count}
+end
+
+function compute_{thing}_{measure}_of_{link}({things}::{Type}List, code::String)
+    total = 0
+    for {thing} in list_{things}_of_{link}({things}, code)
+        total = total + {thing}.{measure}
+    end
+    return total
+end
+--- or
+function compute_{thing}_{measure}_of_{link}({things}::{Type}List, code::String)
+    return compute_{thing}_{measure}({Type}List(list_{things}_of_{link}({things}, code)))
+end
+
+function test_{thing}_{measure}_of_{link}()
+    {things} = make_sample_{things}()
+    return compute_{thing}_{measure}_of_{link}({things}, "{link_code_1}") == {link_total} && compute_{thing}_{measure}_of_{link}({things}, "X") == 0
+end
+
+# The codes of the {link_words} that have no {word}.
+function list_{links}_without_{thing}({links}::{Link}List, {things}::{Type}List)
+    codes = String[]
+    for {link} in {links}.{links}
+        if length(list_{things}_of_{link}({things}, {link}.code)) == 0
+            push!(codes, {link}.code)
+        end
+    end
+    return codes
+end
+
+function test_{links}_without_{thing}()
+    return length(list_{links}_without_{thing}(make_sample_{links}(), make_sample_{things}())) == {free_link_count}
+end
+
+=== rules chain
+
+function get_{far}_of_{thing}({thing}::{Type}, {links}::{Link}List, {far_parameters})
+    return get_{far}_of_{link}(get_{link}_of_{thing}({thing}, {links}), {far_arguments})
+end
+--- or
+function get_{far}_of_{thing}({thing}::{Type}, {links}::{Link}List, {far_parameters})
+    {link} = get_{link}_of_{thing}({thing}, {links})
+    return get_{far}_of_{link}({link}, {far_arguments})
+end
+
+function count_{things}_of_{far}({things}::{Type}List, {links}::{Link}List, {far_parameters}, code::String)
+    count = 0
+    for {thing} in {things}.{things}
+        if get_{far}_of_{thing}({thing}, {links}, {far_arguments}).code == code
+            count = count + 1
+        end
+    end
+    return count
+end
+
+function test_{things}_of_{far}()
+    return count_{things}_of_{far}(make_sample_{things}(), make_sample_{links}(), {far_samples}, "{far_code}") == {far_count}
+end
+
+=== rules customer
+
+function get_customer_of_{thing}({thing}::{Type}, book::CustomerBook)
+    return get_customer(book, {thing}.customer)
+end
+
+function list_{things}_of_customer({things}::{Type}List, customer::Customer)
+    found = {Type}[]
+    for {thing} in {things}.{things}
+        if {thing}.customer == customer.code
+            push!(found, {thing})
+        end
+    end
+    return found
+end
+--- or
+function list_{things}_of_customer({things}::{Type}List, customer::Customer)
+    found = {Type}[]
+    for index in 1:length({things}.{things})
+        if {things}.{things}[index].customer == customer.code
+            push!(found, {things}.{things}[index])
+        end
+    end
+    return found
+end
+
+function test_{things}_of_customer()
+    customer = get_customer(make_sample_customers(), "{customer_1}")
+    return length(list_{things}_of_customer(make_sample_{things}(), customer)) == {customer_count}
+end
+
+function count_{things}_of_country({things}::{Type}List, book::CustomerBook, country::Symbol)
+    count = 0
+    for {thing} in {things}.{things}
+        if get_customer_of_{thing}({thing}, book).country === country
+            count = count + 1
+        end
+    end
+    return count
+end
+
+function test_{things}_of_country()
+    return count_{things}_of_country(make_sample_{things}(), make_sample_customers(), :AT) == {country_count}
+end
+
+# The codes of the customers that have no {word}.
+function list_customers_without_{thing}(book::CustomerBook, {things}::{Type}List)
+    codes = String[]
+    for customer in book.customers
+        if length(list_{things}_of_customer({things}, customer)) == 0
+            push!(codes, customer.code)
+        end
+    end
+    return codes
+end
+
+function test_customers_without_{thing}()
+    return length(list_customers_without_{thing}(make_sample_customers(), make_sample_{things}())) == {free_customer_count}
+end
+
+=== reports amount
+
+function show_{thing}_{field}({thing}::{Type})
+    return format_money({thing}.{field})
+end
+
+function test_show_{thing}_{field}()
+    return show_{thing}_{field}(get_{thing}(make_sample_{things}(), "{code_1}")) == "{shown_1}"
+end
+
+=== reports count
+
+# The text for the {field_word}, such as `{shown_1}`.
+function show_{thing}_{field}({thing}::{Type})
+    return join_texts([make_number_text({thing}.{field}), "{unit}"], " ")
+end
+--- or
+# The {field_word} with its unit, such as `{shown_1}`.
+function show_{thing}_{field}({thing}::{Type})
+    return join_texts([make_number_text({thing}.{field}), " {unit}"], "")
+end
+
+function test_show_{thing}_{field}()
+    return show_{thing}_{field}(get_{thing}(make_sample_{things}(), "{code_1}")) == "{shown_1}"
+end
+
+=== reports area
+
+function make_{thing}_row({thing}::{Type})
+    return join_texts([pad_right(show_{thing}({thing}), 34), pad_left(show_{thing}_{measure}({thing}), 16), "  ", show_{thing}_state({thing}.state)], "")
+end
+--- or
+function make_{thing}_row({thing}::{Type})
+    name = pad_right(show_{thing}({thing}), 34)
+    {measure} = pad_left(show_{thing}_{measure}({thing}), 16)
+    return join_texts([name, {measure}, "  ", show_{thing}_state({thing}.state)], "")
+end
+
+# A row for each {word}.
+function make_{thing}_table({things}::{Type}List)
+    lines = [join_texts([pad_right("{Word}", 34), pad_left("{Measure_word}", 16), "  State"], "")]
+    for {thing} in {things}.{things}
+        push!(lines, make_{thing}_row({thing}))
+    end
+    return join_texts(lines, "\n")
+end
+--- or
+# A line with the names of the columns, and a row for each {word}.
+function make_{thing}_table({things}::{Type}List)
+    lines = String[]
+    push!(lines, join_texts([pad_right("{Word}", 34), pad_left("{Measure_word}", 16), "  State"], ""))
+    for index in 1:length({things}.{things})
+        push!(lines, make_{thing}_row({things}.{things}[index]))
+    end
+    return join_texts(lines, "\n")
+end
+
+function test_{thing}_table()
+    lines = split_lines(make_{thing}_table(make_sample_{things}()))
+    return length(lines) == {next_count} && lines[2] == "{row_1}" && lines[4] == "{row_3}"
+end
+
+# How many {words} are in each state.
+function make_{thing}_state_report({things}::{Type}List)
+    lines = ["{Words}"]
+    for state in [:{state_1}, :{state_2}, :{state_3}]
+        push!(lines, join_texts([pad_right(show_{thing}_state(state), 12), pad_left(make_number_text(count_{things}_in_state({things}, state)), 6)], ""))
+    end
+    return join_texts(lines, "\n")
+end
+--- or
+# The count of the {words} in each state.
+function make_{thing}_state_report({things}::{Type}List)
+    first = join_texts([pad_right("{state_1}", 12), pad_left(make_number_text(count_{things}_in_state({things}, :{state_1})), 6)], "")
+    second = join_texts([pad_right("{state_2}", 12), pad_left(make_number_text(count_{things}_in_state({things}, :{state_2})), 6)], "")
+    third = join_texts([pad_right("{state_3}", 12), pad_left(make_number_text(count_{things}_in_state({things}, :{state_3})), 6)], "")
+    return join_texts(["{Words}", first, second, third], "\n")
+end
+
+function test_{thing}_state_report()
+    lines = split_lines(make_{thing}_state_report(make_sample_{things}()))
+    return length(lines) == 4 && lines[2] == "{state_row_1}" && lines[4] == "{state_row_3}"
+end
+
+=== reports number
+
+# The sum, the mean and the largest {field_word}.
+function make_{thing}_{field}_report({things}::{Type}List)
+    lines = ["{Field_word} of the {words}"]
+    push!(lines, join_texts(["Together ", make_number_text(compute_{thing}_{field}({things}))], ""))
+    push!(lines, join_texts(["Mean ", make_number_text(compute_mean_{thing}_{field}({things}))], ""))
+    largest = find_largest_{thing}_{field}({things})
+    push!(lines, join_texts(["Largest ", show_{thing}_{field}(largest), " for ", show_{thing}(largest)], ""))
+    return join_texts(lines, "\n")
+end
+--- or
+# The sum, the mean and the largest {field_word}, each on its line.
+function make_{thing}_{field}_report({things}::{Type}List)
+    largest = find_largest_{thing}_{field}({things})
+    return join_texts(["{Field_word} of the {words}", join_texts(["Together ", make_number_text(compute_{thing}_{field}({things}))], ""),
+                       join_texts(["Mean ", make_number_text(compute_mean_{thing}_{field}({things}))], ""),
+                       join_texts(["Largest ", show_{thing}_{field}(largest), " for ", show_{thing}(largest)], "")], "\n")
+end
+
+function test_{thing}_{field}_report()
+    lines = split_lines(make_{thing}_{field}_report(make_sample_{things}()))
+    return length(lines) == 4 && lines[2] == "Together {total}" && lines[4] == "Largest {largest_shown} for {largest_name} ({largest_code})"
+end
+
+=== reports part
+
+# What each {word} puts aside of its {field_word}.
+function make_{thing}_{field}_share_report({things}::{Type}List)
+    lines = String[]
+    for {thing} in {things}.{things}
+        share = make_number_text(compute_{thing}_{field}_share({thing}))
+        push!(lines, join_texts([pad_right(show_{thing}({thing}), 34), pad_left(share, 12), " of ", show_{thing}_{field}({thing})], ""))
+    end
+    push!(lines, join_texts(["Together ", make_number_text(compute_{thing}_{field}_shares({things}))], ""))
+    return join_texts(lines, "\n")
+end
+
+function test_{thing}_{field}_share_report()
+    lines = split_lines(make_{thing}_{field}_share_report(make_sample_{things}()))
+    return length(lines) == {next_count} && lines[{next_count}] == "Together {share_total}"
+end
+
+=== reports day
+
+# The {words} whose {field_word} is over.
+function make_{thing}_{field}_report({things}::{Type}List, today::Date)
+    lines = [join_texts(["{Field_word} before ", show_date(today)], "")]
+    for {thing} in list_{things}_with_{field}_before({things}, today)
+        push!(lines, join_texts([show_date({thing}.{field}), " ", show_{thing}({thing})], ""))
+    end
+    return join_texts(lines, "\n")
+end
+--- or
+# The {words} whose {field_word} is before today, with the day of each one.
+function make_{thing}_{field}_report({things}::{Type}List, today::Date)
+    lines = [join_texts(["{Field_word} before ", show_date(today)], "")]
+    for {thing} in {things}.{things}
+        if is_{thing}_{field}_before({thing}, today)
+            push!(lines, join_texts([show_date({thing}.{field}), " ", show_{thing}({thing})], ""))
+        end
+    end
+    return join_texts(lines, "\n")
+end
+
+function test_{thing}_{field}_report()
+    lines = split_lines(make_{thing}_{field}_report(make_sample_{things}(), {middle_day}))
+    return length(lines) == {early_line_count} && lines[2] == "{early_row}"
+end
+
+=== reports link
+
+# The {words} of {a_link_word}, with a line for the {link_word} before them.
+function make_{thing}_report_of_{link}({things}::{Type}List, {links}::{Link}List, code::String)
+    lines = [join_texts(["{Words} of ", show_{link}(get_{link}({links}, code))], "")]
+    for {thing} in list_{things}_of_{link}({things}, code)
+        push!(lines, make_{thing}_row({thing}))
+    end
+    return join_texts(lines, "\n")
+end
+--- or
+# The {words} of {a_link_word}, below a line with its name.
+function make_{thing}_report_of_{link}({things}::{Type}List, {links}::{Link}List, code::String)
+    {link} = get_{link}({links}, code)
+    lines = [join_texts(["{Words} of ", show_{link}({link})], "")]
+    for {thing} in {things}.{things}
+        if {thing}.{field} == {link}.code
+            push!(lines, make_{thing}_row({thing}))
+        end
+    end
+    return join_texts(lines, "\n")
+end
+
+function test_{thing}_report_of_{link}()
+    lines = split_lines(make_{thing}_report_of_{link}(make_sample_{things}(), make_sample_{links}(), "{link_code_1}"))
+    return length(lines) == {link_line_count} && lines[1] == "{Words} of {link_name_1} ({link_code_1})" && lines[2] == "{link_row}"
+end
+
+=== reports customer
+
+# The {words} of a customer, below a line with the name of the customer.
+function make_{thing}_report_of_customer({things}::{Type}List, book::CustomerBook, code::String)
+    customer = get_customer(book, code)
+    lines = [join_texts(["{Words} of ", customer.name, " (", customer.code, ")"], "")]
+    for {thing} in list_{things}_of_customer({things}, customer)
+        push!(lines, make_{thing}_row({thing}))
+    end
+    return join_texts(lines, "\n")
+end
+
+function test_{thing}_report_of_customer()
+    lines = split_lines(make_{thing}_report_of_customer(make_sample_{things}(), make_sample_customers(), "{customer_1}"))
+    return length(lines) == {customer_line_count} && lines[1] == "{Words} of {customer_name_1} ({customer_1})"
+end

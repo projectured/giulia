@@ -16,18 +16,18 @@ digraph plan_map {
   P [label="The port of the editor\n0 of 6 steps\n(in work)"];
   D [label="D · fields by name\n1 of 6 steps\n(in work)"];
   A [label="A · values, library\n1 of 6 steps\n(in work)"];
-  J [label="Operations\n3 of 7 steps\n(in work)"];
+  J [label="Operations\n4 of 7 steps\n(in work)"];
   I [label="New version of a store\n0 of 3 steps\n(in work)"];
   S10 [label="Stage 10 · the test results\ngo with a version\n3 of 5 steps"];
   W [label="Window, C libraries\n2 of 4 steps\n(in work)"];
-  PR [label="Print of plain values\n1 of 4 steps\n(in work)"];
+  PR [label="Print of plain values\n2 of 4 steps\n(in work)"];
   S5 [label="Stage 5 · the copy\nof a live program\n3 of 6 steps"];
   B [label="B · calls and closures\n1 of 6 steps\n(in work)"];
   C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];
   F [label="Facts of a method\n6 of 12 steps\n(in work)"];
   G [label="Measures\n4 of 7 steps\n(in work)"];
   PF [label="Profile of a program\n0 of 6 steps\n(in work)"];
-  S2 [label="Stage 2 · the compiler\nin its own cycle\ntools 6 of 7 steps\n(in work)"];
+  S2 [label="Stage 2 · the compiler\nin its own cycle\n(in work)"];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];

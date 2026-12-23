@@ -166,11 +166,15 @@ function find_type_above(program::Program, type::Int, name::Int)::Int
             return current
         elseif is_function_type(names, current)
             return find_type_above(program, NAME_FUNCTION_TYPE, name)
-        elseif is_plain_or_address(names, current) || is_vector_type(names, current) || is_union_type(names, current) || is_tuple_type(names, current)
+        elseif is_address_type(names, current) || is_vector_type(names, current) || is_union_type(names, current) || is_tuple_type(names, current)
             return 0
         end
         push!(visited, current)
-        current = ask_supertype(program, current)
+        if is_plain_type(current) || is_language_supertype(current)
+            current = get_language_supertype(current)
+        else
+            current = ask_supertype(program, current)
+        end
     end
     return 0
 end

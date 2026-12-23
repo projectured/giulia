@@ -1,0 +1,86 @@
+# The orders. An order is open, then paid, then sent. An order that is not sent can be cancelled.
+
+struct OrderLine
+    code::String                             # the item
+    count::Int
+    price::Int                               # cents for one piece, on the day of the order
+end
+
+mutable struct Order
+    number::Int
+    customer::String                         # the code of the customer
+    day::Date
+    lines::Vector{OrderLine}
+    state::Symbol                            # `:open`, `:paid`, `:sent` or `:cancelled`
+end
+
+function make_order(number::Int, customer::String, day::Date)
+    return Order(number, customer, day, OrderLine[], :open)
+end
+
+function describe_state(state::Symbol)
+    if state === :open
+        return "waits for the payment"
+    elseif state === :paid
+        return "is paid"
+    elseif state === :sent
+        return "is on its way"
+    end
+    return "is cancelled"
+end
+
+# Stop when an order is in another state than the next step needs.
+function check_state(order::Order, state::Symbol)
+    if order.state !== state
+        error(join_texts(["the order ", make_number_text(order.number), " ", describe_state(order.state)], ""))
+    end
+end
+
+# A customer can order an item two times. The order then has two lines for it.
+function add_line!(order::Order, item::Item, count::Int)
+    check_state(order, :open)
+    if count < 1
+        error(join_texts(["the count of ", item.code, " is ", make_number_text(count), ", and an order needs at least 1"], ""))
+    end
+    push!(order.lines, OrderLine(item.code, count, item.price))
+end
+
+# The place of the first line with an item, or 0.
+function find_line_place(order::Order, code::String)
+    for index in 1:length(order.lines)
+        if order.lines[index].code == code
+            return index
+        end
+    end
+    return 0
+end
+
+function change_count!(order::Order, code::String, count::Int)
+    check_state(order, :open)
+    place = find_line_place(order, code)
+    if place == 0
+        error(join_texts(["the order ", make_number_text(order.number), " has no item ", code], ""))
+    end
+    order.lines[place] = OrderLine(code, count, order.lines[place].price)
+end
+
+function count_pieces(order::Order)
+    count = 0
+    for line in order.lines
+        count = count + line.count
+    end
+    return count
+end
+
+function compute_weight(order::Order, catalog::Catalog)
+    weight = 0
+    for line in order.lines
+        weight = weight + line.count * get_item(catalog, line.code).weight
+    end
+    return weight
+end
+
+# A weight as a person reads it, such as `2.35 kg`.
+function format_weight(weight::Int)
+    return join_texts([make_number_text(div(weight, 1000)), ".", make_two_digits(div(rem(weight, 1000), 10)), " kg"], "")
+end
