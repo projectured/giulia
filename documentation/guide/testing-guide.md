@@ -435,7 +435,7 @@ its kind, its limit, its step and its record.
 | `... record <measure>... --reason <text> --owner` | the same for a value that is worse than the record on `main` by more than 2 %, with the word of the owner |
 | `julia --project test/run-measures.jl record --new` | the record of each exact row that has none, such as a new row |
 
-The instructions of a request are the least of its runs, and a time is the median. The server still works after an answer: the process of a request ends,
+The instructions of a request and its time are the median of its runs. The server still works after an answer: the process of a request ends,
 and a holder searches for free memory after 100 ms without a request. So an exact run waits before each counted request until the server is quiet.
 
 The first edit of a program with 10,000 functions needs up to 19 s of processor time. So the parts that do not measure this edit start with a copy of one store that

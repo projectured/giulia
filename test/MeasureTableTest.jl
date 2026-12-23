@@ -113,6 +113,5 @@ make_test_row(; kind = :exact, limit = nothing, step = MeasureStep(0.5, 0), reco
             @test find_newest_line(history, "instructions of a run", "other", "exact") === nothing
         end
         @test make_median_result("a", [3, 1, 2, 5]) == MeasureResult("a", 2, 4, 1, 5)
-        @test make_least_result("a", [3, 1, 2, 5]) == MeasureResult("a", 1, 4, 1, 5)
     end
 end

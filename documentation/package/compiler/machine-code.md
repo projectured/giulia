@@ -538,10 +538,12 @@ of the machine, which computes the size, takes the memory and writes the bytes.
   ([memory.md](../runtime/memory.md)). A symbol has its text at the start of its record, which never moves.
 - **An empty text between two values** gets no part. `string(text)` and `"$text"` of one text are that text itself, because no program can see the
   difference.
+- **A text with values among the values of another text** gives its own parts to the row (`list_joined_parts`), because the values run in the same order. So `string("a", "$x b")` makes one text.
 - **`join_parts` writes the text of a number** into its own frame, and with more than 16 parts into memory of the C library. It uses `write_float_text` of
   [FloatText.c](../../../runtime/FloatText.c) for a float, as the print of an answer does.
 - **A `print` or a `println` writes the same row** and calls `print_parts`, with a word that says if a new line follows. The entry makes the text in memory of the C library, so a print
-  makes no value and starts no search. It gives the whole text in one call to the function that `set_output` of the process named. A process without this function drops the text.
+  makes no value and starts no search. This holds for `println("line $index")` too: the row has the parts of the text, and no `String` is made. All values run before the call, so an exception in one
+  of them leaves nothing of the line. It gives the whole text in one call to the function that `set_output` of the process named. A process without this function drops the text.
 
 ## A number from a text
 

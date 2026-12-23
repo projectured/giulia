@@ -313,6 +313,7 @@ A `===` of two types stays `false`, and a character is never `==` to a number.
 
 `println("count: ", count)` writes the text of its values and a new line, and `print` writes no new line. The values are those of [a text](#a-text-from-values), and so are their
 texts. `println()` writes only the new line. A call gives no value, so it is a statement, and it takes no keyword. Each call writes its whole text at once, without a buffer.
+`println("count: $count")` does the same work as the call above: it makes no `String`, also with many lines.
 
 | Where the program runs | Where the text goes |
 | --- | --- |
