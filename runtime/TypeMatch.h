@@ -71,14 +71,23 @@ static TypeSet make_type_set(TypeMatch *match, int64_t type) {
     return set;
 }
 
-// Whether a type is below another one. A tuple in the place of an open type has its types in its value, and not in its type number.
+// Whether a type is below another one. A tuple in the place of an open type has its types in its value, and not in its type number, so only the value says whether it is below
+// a tuple type.
 static bool is_member_below(TypeMatch *match, int64_t type, int64_t other) {
     if (type == other) return true;
+    if (read_type(match->table, type, match->reads)->kind != DESCRIPTION_TUPLE) return is_type_below(match->table, type, other, match->reads);
     const TypeDescription *description = read_type(match->table, other, match->reads);
-    if (description->kind == DESCRIPTION_UNION && description->places[description->place_count + 1] == 0) return true;
-    if (read_type(match->table, type, match->reads)->kind == DESCRIPTION_TUPLE)
+    if (description->kind == DESCRIPTION_UNION) {
+        const int64_t *members = description->places + description->place_count;
+        if (members[1] == 0) return true;
+        for (int64_t index = 1; index <= members[0]; index++)
+            if (is_member_below(match, type, members[index])) return true;
+        return false;
+    }
+    int64_t kind = find_julia_part(description)->kind;
+    if (description->kind != DESCRIPTION_TUPLE && (kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE))
         stop_match(match->table, "a call that selects a method with type parameters by the types in a tuple");
-    return is_type_below(match->table, type, other, match->reads);
+    return false;
 }
 
 static bool is_set_below(TypeMatch *match, const TypeSet *set, const TypeSet *other) {
