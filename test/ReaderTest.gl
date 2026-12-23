@@ -441,6 +441,17 @@ function test_reader_refuses_a_bad_statement()
         make_refused_body("for i in 1:3, j in 1:2\nend\nreturn 1", 2, "write a loop as")])
 end
 
+# `:<` and `:>` are other signs in Julia.
+function test_reader_refuses_a_comparison_behind_the_colon_of_a_range()
+    cases = RefusedText[]
+    for sign in ["<", ">"]
+        message = "write the value after the `:` of a range in parentheses"
+        push!(cases, make_refused_body(combine_texts(["for i in 1:", sign, "(a)\nend\nreturn 1"]), 2, combine_texts([message, ", as `1:(", sign, "(x))`"])))
+        push!(cases, make_refused_body(combine_texts(["for i in 1:2:", sign, "(a)\nend\nreturn 1"]), 2, message))
+    end
+    return are_refused(cases)
+end
+
 function test_reader_refuses_a_statement_that_is_not_in_the_language()
     for statement in ["global x", "local x", "let\nend", "begin\nend", "@show a", "const x = 1"]
         if !has_error_on_line(wrap_in_function(combine_texts([statement, "\nreturn 1"])), 2)
@@ -799,7 +810,8 @@ end
 function test_reader_refuses_a_closure_in_a_condition()
     return are_refused([
         make_refused_body("requires(f(x -> x > a))\nreturn 1", 2, "a condition and a `declares` hold no closure"),
-        make_refused_body("provides((r::Int) -> r > a)\nreturn 1", 2, "a condition and a `declares` hold no closure")])
+        make_refused_body("provides((r::Int) -> r > a)\nreturn 1", 2, "a condition and a `declares` hold no closure"),
+        make_refused_body("provides((r) -> return r > a)\nreturn 1", 2, "a condition and a `declares` hold no closure")])
 end
 
 function test_reader_takes_the_name_of_the_result_in_parentheses()
@@ -1421,6 +1433,62 @@ function test_reader_takes_keeps_and_restrictions_as_fields()
     return is_read(combine_texts([
         "struct Contract\n    keeps::Int\n    restrictions::Int\nend\n",
         "function f(c::Contract)\n    return c.keeps + c.restrictions\nend"]))
+end
+
+# A `maintains` gives the condition of a struct
+
+function make_maintains_form()::String
+    return "write what each value of a struct keeps as `maintains(List, list -> list.count <= length(list.items))`, with the struct and one condition"
+end
+
+function test_reader_gives_the_condition_of_a_struct_its_own_slot()
+    list = "mutable struct List\n items::Vector{Int}\n count::Int\nend\n"
+    return read_slot_lines(combine_texts([list, "# the items in use\nmaintains(List, list -> list.count <= length(list.items))"])) == "List\nmaintains(List)" &&
+           read_slot_lines(combine_texts(["maintains(List, (list,) -> list.count > 0); ", list])) == "maintains(List)\nList"
+end
+
+function test_reader_refuses_a_bad_form_of_a_maintains()
+    return are_rejected([
+        "maintains()", "maintains(List)", "maintains(List, true)", "maintains(list -> list.count > 0)", "maintains(List, list -> list.count > 0, 2)",
+        "maintains(List, () -> true)", "maintains(List, (list, other) -> true)", "maintains(List, list::List -> true)", "maintains(1, list -> true)",
+        "maintains(List; list -> true)", "maintains = 1", "maintains", "maintains(List, list -> list.count > 0) && true",
+        "maintains(List, list -> return list.count > 0)", "function maintains(list::List)\n return true\nend",
+        "function Base.maintains(list::List)\n return true\nend", "maintains(List, list -> begin\n list.count = 1\n true\nend)"], 1, make_maintains_form())
+end
+
+function test_reader_refuses_a_maintains_of_a_type_of_the_language()
+    texts = String[]
+    for type in ["Int", "Vector{Int}", "Box{Int}", "Any", "String"]
+        push!(texts, combine_texts(["maintains(", type, ", value -> true)"]))
+    end
+    return are_rejected(texts, 1, "a `maintains` names a struct of the program")
+end
+
+function test_reader_refuses_two_conditions_of_a_struct()
+    return is_rejected("maintains(List, list -> list.count > 0)\nmaintains(List, list -> list.count < 9)", 2,
+                       "the text defines maintains(List) two times; write one `maintains` for a struct, with `&&` between its conditions")
+end
+
+function test_reader_refuses_a_closure_in_the_condition_of_a_struct()
+    return is_rejected("maintains(List, list -> has_all(item -> item > 0, list))", 1, "a condition and a `declares` hold no closure")
+end
+
+function test_reader_ends_an_error_before_the_next_maintains()
+    return length(read_definitions("struct List\n count::\nend\nmaintains(List, list -> )", make_names()).error_lines) == 2
+end
+
+# The word is no other name, but a field can have it.
+function test_reader_refuses_maintains_as_a_name()
+    message = "`maintains` can not be a name here"
+    return are_refused([
+        make_refused_body("return maintains(a)", 2, combine_texts([message, "; a `maintains` stands only at the top level"])),
+        make_refused_body("maintains(List, list -> true)\nreturn a", 2, message), make_refused_body("maintains = a\nreturn a", 2, message),
+        make_refused_body("return hasmethod(maintains, Tuple{Int})", 2, message), RefusedText("const maintains = 1", 1, message),
+        RefusedText("keeps(maintains, ends)", 1, message), RefusedText("function maintains end", 1, message)])
+end
+
+function test_reader_takes_maintains_as_a_field()
+    return is_read("struct Rule\n maintains::Int\nend\nfunction f(rule::Rule)\n return rule.maintains\nend")
 end
 
 # A text with an error gives each error with its line

@@ -761,12 +761,14 @@ checks in Giulia, one time. Each merge has its own commit:
 | `short-forms` 9aa7cf3b, which holds `main` 6bd8dff7 | operations with values of open types, operators as values, comparisons with one value, tasks and waits, the boxes of written numbers |
 | `function-restrictions` 85db3838 | the line of a function with its set, a call that selects its method, default values that break a word |
 | `print-parts` 510e8466 | none: its new checks compare the output of a program with stock Julia, so they stay in `PrintTest.jl` |
+| `struct-conditions` 73cb804b | the form, the slot and the print of a `maintains`, the errors of a condition, what a condition can read, the steps of a method that can break a condition |
 
 - **The copies of the texts had a gap.** The merge before had missed the pieces of text of a tuple with names: `LanguageText.gl` had 1,037 of the 1,372 pieces, and 38 of the 39 places. Now it has all,
   and a test set of `PrinterTest.jl` compares the two files. The comparison with the parser of Julia had all pieces the whole time, so no check was lost.
 - **`TestProgramTest` runs only on GitHub.** The owner decided it on 2026-12-23. The budget of a run here does not count it.
-- **`TestProgramTest` is two files now.** With the second merge it needed more than 13 % of the budget, which is the most for one file. `TestProgramTest` keeps the tests of the compiler and needs 10.4 %.
-  `LanguageProgramTest` has the tests of the language and of the full stack and needs 2.9 %. It runs here too, because only the owner gives a file to GitHub alone.
+- **`TestProgramTest` is two files now.** With the second merge it needed more than 13 % of the budget, which is the most for one file. `TestProgramTest` keeps the tests of the compiler. It needed
+  10.4 % after this merge, and 11.1 % with the 32 new tests of `struct-conditions`. `LanguageProgramTest` has the tests of the language and of the full stack and needs 2.9 %. It runs here too, because
+  only the owner gives a file to GitHub alone.
 - **Rejected: the setting `copy limit=0` for the server of these tests.** It saves only 1.2 points, and the tests then run other code than an agent gets.
 
 #### What a branch does that changes one of these Julia files

@@ -93,6 +93,8 @@ function make_random_text(random, checked)
         end
         return "$(make_name("function"))($(join((make_value(depth - 1) for _ in 1:rand(random, 0:2)), ", ")))"
     end
+    # What each value of a struct keeps reads the value.
+    rand(random) < 0.04 && return "maintains($(make_name("struct")), x -> x.$(choose_name(random, "field")) == $(make_value(1)))"
     # A set of restrictions holds words of the language and other constants.
     make_restrictions() = join((rand(random) < 0.5 ? rand(random, ("ends", "reads_only")) : make_name("constant") for _ in 1:rand(random, 1:2)), ", ")
     # A comment belongs to the definition below it. The line of a function can have one too, and it can have the set of the function.

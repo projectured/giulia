@@ -3486,6 +3486,251 @@ function test_checker_blocks_a_condition_by_a_method_with_an_error_in_each_form_
     return find_first_wrong_case(cases) == ""
 end
 
+# The condition of a struct names a struct and gives a Bool
+
+function make_list_text()::String
+    return "mutable struct List\n items::Vector{Int}\n count::Int\nend\n"
+end
+
+function test_checker_takes_the_condition_of_a_struct()
+    list = combine_texts([make_list_text(), "function is_full(count::Int, items::Vector{Int})\n return count == length(items)\nend\nmaintains(List, list -> "])
+    return is_each_slot_valid(combine_texts([list, "list.count <= length(list.items))"])) && is_each_slot_valid(combine_texts([list, "is_full(list.count, list.items))"])) &&
+           is_each_slot_valid(combine_texts([list, "true)"]))
+end
+
+# Whether the condition of `List` has one error, at its line and with the start of a message, and no other slot has one.
+function has_condition_error(condition::String, start::String)::Bool
+    errors = find_slot_errors(check_text(combine_texts([make_list_text(), "maintains(List, list -> ", condition, ")"])))
+    return length(errors) == 1 && errors[1].slot == "maintains(List)" && errors[1].line == 1 && starts_with(errors[1].message, start)
+end
+
+function test_checker_finds_the_error_in_the_condition_of_a_struct()
+    return has_condition_error("list.count + 1", "`maintains` needs Bool, the value gives Int") && has_condition_error("list.size > 1", "List has no field size") &&
+           has_condition_error("list > 1", "there is no method isless(Int, List)") && has_condition_error("count > 1", "there is no variable or constant count") &&
+           has_condition_error("is_full(list)", "there is no function or struct is_full")
+end
+
+# A struct with an error blocks its condition.
+function test_checker_finds_that_the_name_of_a_condition_is_no_struct()
+    return find_first_wrong_case([
+        make_error_case("maintains(Missing, value -> value.size > 0)", "maintains(Missing)", 1, "there is no type Missing"),
+        make_error_case("abstract type Shape end\nmaintains(Shape, value -> value.size > 0)", "maintains(Shape)", 1,
+                        "a `maintains` names a struct, Shape is an abstract type"),
+        CheckCase("struct Box\n size::Gone\nend\nmaintains(Box, value -> value.size > 0)",
+                  [SlotError("Box", 2, "there is no type Gone"), make_blocked_slot("maintains(Box)", "Box")])]) == ""
+end
+
+function test_checker_blocks_the_condition_of_a_struct_with_type_parameters()
+    errors = find_slot_errors(check_text("struct Box{T}\n size::T\nend\nmaintains(Box, box -> true)"))
+    return starts_with(describe_errors_of_slot(errors, "Box"), "1: a struct with type parameters is not in the language yet") &&
+           describe_errors_of_slot(errors, "maintains(Box)") == "blocked by Box" && length(errors) == 2
+end
+
+# Two structs, where one holds the other one: each value has its own condition.
+function test_checker_takes_the_conditions_of_a_struct_and_of_its_part()
+    return is_each_slot_valid(combine_texts([make_list_text(), "struct Shelf\n list::List\n limit::Int\nend\nmaintains(List, list -> 0 <= list.count)\n",
+                                             "maintains(Shelf, shelf -> 0 < shelf.limit)"]))
+end
+
+# A condition always gives a `Bool`. So a method with a step that can break the condition has its own check, also when the condition has an error.
+function test_checker_blocks_no_method_by_the_condition_of_a_struct_with_an_error()
+    errors = find_slot_errors(check_text(combine_texts([
+        make_list_text(), "function add!(list::List)\n push!(list.items, 1)\nend\nfunction make_list()\n return List(Int[], 0)\nend\n",
+        "maintains(List, list -> list.count + length(list.items))"])))
+    return length(errors) == 1 && errors[1].slot == "maintains(List)"
+end
+
+# A condition that makes a value of its struct would run again for this value, and never end.
+function test_checker_refuses_a_condition_that_makes_a_value_of_its_struct()
+    text = combine_texts(["struct Range\n low::Int\n high::Int\nend\nfunction is_ordered(low::Int, high::Int)\n return Range(low, high).low <= high\nend\n",
+                          "maintains(Range, range -> is_ordered(range.low, range.high))"])
+    return find_wrong_check_errors(text, [SlotError("maintains(Range)", 1, "a `maintains` ends, and the compiler can not say that is_ordered(Int, Int) ends")]) == ""
+end
+
+# A method that the condition calls can give an array of a value to a method that only reads.
+function test_checker_takes_a_condition_that_gives_an_array_to_a_method_that_reads()
+    return is_each_slot_valid(combine_texts([
+        "struct Tree\n trees::Vector{Tree}\n items::Vector{Int}\nend\nfunction has_items(items::Vector{Int})\n return length(items) > 0\nend\n",
+        "function are_good(trees::Vector{Tree})\n for tree in trees\n  has_items(tree.items) || return false\n end\n return true\nend\n",
+        "maintains(Tree, tree -> has_items(tree.items) && are_good(tree.trees))"]))
+end
+
+# The condition of a struct reads only the value
+
+# The struct `List`, whose values hold other values that can change and that can not, and the methods that its conditions call.
+function make_maintained_list_text()::String
+    return make_lines([
+        "mutable struct Owner",
+        "    is_open::Bool",
+        "    items::Vector{Int}",
+        "end",
+        "struct Range",
+        "    low::Int",
+        "    items::Vector{Int}",
+        "end",
+        "struct Tree",
+        "    trees::Vector{Tree}",
+        "end",
+        "struct Marked",
+        "    trees::Vector{Marked}",
+        "    owner::Owner",
+        "end",
+        "mutable struct List",
+        "    items::Vector{Int}",
+        "    count::Int",
+        "    name::String",
+        "    owner::Owner",
+        "    owners::Vector{Owner}",
+        "    range::Range",
+        "    ranges::Vector{Range}",
+        "    rows::Vector{Vector{Int}}",
+        "    pair::Tuple{Int,Vector{Int}}",
+        "    tree::Tree",
+        "    marked::Marked",
+        "    any",
+        "end",
+        "const DEPTH = ScopedValue(1)",
+        "function is_good(list::List)",
+        "    return true",
+        "end",
+        "function is_full(items::Vector{Int}, count::Int)",
+        "    return length(items) == count",
+        "end",
+        "function are_open(owners::Vector{Owner})",
+        "    return true",
+        "end",
+        "function is_low(range::Range)",
+        "    return range.low == 1",
+        "end",
+        "function is_leaf(tree::Tree)",
+        "    return length(tree.trees) == 0",
+        "end",
+        "function is_marked(marked::Marked)",
+        "    return true",
+        "end",
+        "function make_owner(items::Vector{Int})",
+        "    return Owner(true, items)",
+        "end",
+        "function clear!(items::Vector{Int})",
+        "    pop!(items)",
+        "    return true",
+        "end",
+        "function read_depth()",
+        "    return DEPTH[]",
+        "end",
+        "abstract type Shape end",
+        "struct Box <: Shape",
+        "    width::Int",
+        "end",
+        "struct Line <: Shape",
+        "    length::Int",
+        "end",
+        "function make_shape(count::Int)::Shape",
+        "    count > 9 && return Box(count)",
+        "    return Line(count)",
+        "end",
+        "function compute_size(box::Box)",
+        "    return box.width",
+        "end",
+        "function compute_size(line::Line)",
+        "    return line.length",
+        "end",
+        "function find_size(count::Int)",
+        "    return compute_size(make_shape(count))::Int",
+        "end",
+        "function find_last(items::Vector{Int})",
+        "    count = 0",
+        "    while count < length(items)",
+        "        count = count + 1",
+        "    end",
+        "    return count",
+        "end"])
+end
+
+# The program with a condition of `List`.
+function make_text_with_condition(condition::String)::String
+    return combine_texts([make_maintained_list_text(), "maintains(List, list -> ", condition, ")"])
+end
+
+# The first condition that is not valid, or "".
+function find_first_refused_condition(conditions::Vector{String})::String
+    for condition in conditions
+        if !is_each_slot_valid(make_text_with_condition(condition))
+            return condition
+        end
+    end
+    return ""
+end
+
+# The value holds its fields and its arrays.
+function test_checker_takes_a_condition_that_reads_the_fields_and_the_arrays_of_the_value()
+    return find_first_refused_condition(["list.count <= length(list.items) && list.items[1] > 0", "is_full(list.items, list.count)", "ncodeunits(list.name) > 0",
+                                         "list.rows[1][1] > length(list.rows[1])", "copy(list.rows)[1][1] > 0", "is_full(list.rows[1], 1)"]) == ""
+end
+
+# The structs that can not change are a part of the value.
+function test_checker_takes_a_condition_that_reads_the_structs_in_the_value_that_can_not_change()
+    return find_first_refused_condition(["list.range.low > list.range.items[1]", "is_low(list.range)", "list.ranges[1].low > length(list.ranges[1].items)",
+                                         "is_low(list.ranges[1])", "list.pair[1] == length(list.pair[2])", "is_leaf(list.tree.trees[1])"]) == ""
+end
+
+# A call can give a new object. Another object can stand where nothing reads it.
+function test_checker_takes_a_condition_with_a_new_object_and_with_one_that_nothing_reads()
+    return find_first_refused_condition(["is_full([1, 2], 2)", "make_owner(list.items).is_open", "list.owner === list.owners[1]",
+                                         "list.any isa Int && length(list.owners) > 0", "typeof(list.any) === Int"]) == ""
+end
+
+function make_refused_condition(condition::String, message::String)::CheckCase
+    return make_error_case(make_text_with_condition(condition), "maintains(List)", 1, message)
+end
+
+# A condition that reads an object which can change without the value. `user` is what reads it.
+function make_other_object_case(condition::String, user::String)::CheckCase
+    return make_refused_condition(condition, combine_texts(["a `maintains` reads only the fields and the arrays of list, and ", user,
+                                                            " a value of the type Owner, which can change without list"]))
+end
+
+# A condition that gives the whole value away. `user` is what gets it.
+function make_whole_value_case(condition::String, user::String)::CheckCase
+    return make_refused_condition(condition, combine_texts(["a `maintains` reads only the fields and the arrays of list, and list itself can not go to ", user]))
+end
+
+function test_checker_refuses_a_condition_that_reads_an_object_which_can_change_without_the_value()
+    return find_first_wrong_case([
+        make_other_object_case("list.owner.is_open", "this reads"), make_other_object_case("list.owners[1].is_open", "this reads"),
+        make_other_object_case("copy(list.owners)[1].is_open", "this reads"), make_other_object_case("(list.any::Owner).is_open", "this reads"),
+        make_other_object_case("is_full(list.owner.items, 1)", "this reads"), make_other_object_case("list.marked.trees[1].owner.is_open", "this reads")]) == ""
+end
+
+function test_checker_refuses_a_condition_that_gives_away_an_object_which_can_change_without_the_value()
+    return find_first_wrong_case([
+        make_other_object_case("are_open(list.owners)", "are_open(Vector{Owner}) can read"), make_other_object_case("is_marked(list.marked)", "is_marked(Marked) can read"),
+        make_other_object_case("Marked(Marked[], list.owner) isa Marked", "a new value can hold"),
+        make_other_object_case("[list.owner][1].is_open", "a new value can hold")]) == ""
+end
+
+function test_checker_refuses_a_condition_that_gives_away_the_whole_value()
+    return find_first_wrong_case([
+        make_whole_value_case("is_good(list)", "is_good(List)"), make_whole_value_case("invoke(is_good, Tuple{List}, list)", "is_good(List)"),
+        make_whole_value_case("(list, 1)[2] > 0", "a new value")]) == ""
+end
+
+function test_checker_refuses_a_condition_of_a_struct_that_changes_something()
+    return find_first_wrong_case([
+        make_refused_condition("clear!(list.items)", "a `maintains` only reads, clear!(Vector{Int}) can change list"),
+        make_refused_condition("pop!(list.items) > 0", "a `maintains` only reads, `pop!` changes list"),
+        make_refused_condition("objectid(list) > UInt64(0)", "a `maintains` only reads, `objectid` changes the memory of the run"),
+        make_refused_condition("find_size(list.count) > 0",
+                               "a `maintains` only reads, and the compiler can not say what find_size(Int) changes; the method can declare `reads_only`")]) == ""
+end
+
+function test_checker_refuses_a_condition_of_a_struct_that_can_run_without_end_or_give_another_result()
+    return find_first_wrong_case([
+        make_refused_condition("find_last(list.items) > 0", "a `maintains` ends, and the compiler can not say that find_last(Vector{Int}) ends"),
+        make_refused_condition("DEPTH[] > 0", "a `maintains` gives the same result each time, and `DEPTH[]` can give another result each time"),
+        make_refused_condition("read_depth() > 0", "a `maintains` gives the same result each time, and read_depth() can give another result each time")]) == ""
+end
+
 # The fields of exceptions
 
 function make_field_read_text(exception::String, field::String)::String

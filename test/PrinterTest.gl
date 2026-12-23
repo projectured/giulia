@@ -688,6 +688,22 @@ function test_printer_keeps_each_form_of_a_task()
     return print_text(make_task_program()) == make_task_program()
 end
 
+# The condition of a struct is a definition of its own, with its comments.
+function test_printer_keeps_the_condition_of_a_struct()
+    return print_text(make_maintained_program()) == make_maintained_program()
+end
+
+function test_printer_writes_the_condition_of_a_struct_in_its_form()
+    return print_text("maintains( List,(list,)->list.count<=length( list.items ) );struct List;count::Int;end") ==
+           "maintains(List, list -> list.count <= length(list.items))\n\nstruct List\n    count::Int\nend\n"
+end
+
+function test_printer_breaks_a_long_condition_of_a_struct()
+    start = "maintains(List, list -> list.count > 1 && list.count > 2 && list.count > 3 && list.count > 4 &&"
+    stop = "list.count > 5 && list.count > 6 && list.count > 7)"
+    return print_text(combine_texts([start, " ", stop])) == combine_texts([start, "\n                        ", stop, "\n"])
+end
+
 function test_printer_keeps_each_form_of_a_tuple_with_names()
     return print_text(make_named_tuple_program()) == make_named_tuple_program()
 end
@@ -811,6 +827,10 @@ end
 
 function test_printer_gives_the_same_definitions_for_the_task_program()
     return find_printer_fault(make_task_program()) == ""
+end
+
+function test_printer_gives_the_same_definitions_for_the_maintained_program()
+    return find_printer_fault(make_maintained_program()) == ""
 end
 
 function test_printer_gives_the_same_definitions_for_the_named_tuple_program()

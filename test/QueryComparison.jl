@@ -37,6 +37,11 @@ function find_written_uses(text)
     # An argument of the type `Any` has no `::` in the text.
     get_argument_name(argument) = argument isa Symbol ? argument : argument.args[1]
     definition = Meta.parse(text)
+    if Meta.isexpr(definition, :call) && definition.args[1] === :maintains
+        # The condition of a struct is a method with the argument `list::List`.
+        _, type, closure = definition.args
+        definition = Expr(:function, :(maintains($(closure.args[1])::$type)), closure.args[2])
+    end
     if definition.head === :struct
         add_head(definition.args[2])
         foreach(field -> add_type(field.args[2]), filter(field -> field isa Expr, definition.args[3].args))

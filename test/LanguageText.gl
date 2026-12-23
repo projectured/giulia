@@ -251,6 +251,24 @@ function make_task_program()::String
         "end"])
 end
 
+# What each value of a struct keeps.
+function make_maintained_program()::String
+    return make_lines([
+        "mutable struct List",
+        "    items::Vector{Int}",
+        "    count::Int                               # the items in use",
+        "end",
+        "",
+        "# The place of the last item is in the array.",
+        "maintains(List, list -> 0 <= list.count && list.count <= length(list.items)) # each method",
+        "",
+        "struct Share",
+        "    value::Int",
+        "end",
+        "",
+        "maintains(Share, share -> is_share(share.value))"])
+end
+
 # Each form of a tuple with names: its types, its values, and the places that get its parts.
 function make_named_tuple_program()::String
     return make_lines([

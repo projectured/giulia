@@ -3050,3 +3050,167 @@ function test_question_kind_and_supertype_of_a_definition_are_those_of_its_whole
     end
     return join_texts([supertypes[2], supertypes[3], supertypes[4], supertypes[5]], ", ") == "Any, Shape, Round, Any"
 end
+
+# The steps of a method that can break the condition of a struct
+
+# A function, and the text of each step of it that can break the condition, in the order of its steps.
+struct BreakCase
+    head::String
+    body::String
+    steps::Vector{String}
+end
+
+function make_new_list_step()::String
+    return "makes a value of the type List"
+end
+
+function make_assigned_step()::String
+    return "an assignment changes a value of the type List"
+end
+
+function make_pushed_step()::String
+    return "`push!` changes an array of List"
+end
+
+function make_given_step(method::String)::String
+    return combine_texts(["gives an array of List to ", method])
+end
+
+function make_break_cases()::Vector{BreakCase}
+    return [
+        BreakCase("make_list()", "List(Int[], 0, \"\", [[1]], Frame(Int[], 0))", [make_new_list_step()]),
+        BreakCase("make_frame()", "Frame(Int[], 0)", String[]),
+        # Only an assignment to a field that the condition reads counts.
+        BreakCase("set_count!(list::List)", "list.count = 1", [make_assigned_step()]),
+        BreakCase("set_name!(list::List)", "list.name = \"a\"", String[]),
+        BreakCase("set_both!(list::List)", "(list.name, list.count) = (\"a\", 1)", [make_assigned_step()]),
+        # An array belongs to the value that the method read it from, directly or through variables.
+        BreakCase("add!(list::List)", "push!(list.items, 1)", [make_pushed_step()]),
+        BreakCase("take!(list::List)", "return pop!(list.items) + popfirst!(list.items)", ["`pop!` changes an array of List", "`popfirst!` changes an array of List"]),
+        BreakCase("set_item!(list::List)", "list.items[1] = 2", [make_assigned_step()]),
+        BreakCase("set_row!(list::List)", "list.rows[1][2] = 3", [make_assigned_step()]),
+        BreakCase("add_later!(list::List)", "items = list.items\n others = items\n push!(others, 1)", [make_pushed_step()]),
+        BreakCase("add_part!(list::List)", "(items, count) = (list.items, 1)\n push!(items, count)", [make_pushed_step()]),
+        BreakCase("add_rows!(list::List)", "for row in list.rows\n  push!(row, 1)\n end", [make_pushed_step()]),
+        BreakCase("add_mark!(list::List)", "frame = list.frame\n push!(frame.marks, 1)", [make_pushed_step()]),
+        BreakCase("add_other_mark!(frame::Frame)", "push!(frame.marks, 1)", String[]),
+        BreakCase("add_in_loop!(list::List)", "items = Int[]\n for index in 1:2\n  push!(items, index)\n  items = list.items\n end", [make_pushed_step()]),
+        BreakCase("add_copy!(list::List)", "items = copy(list.items)\n push!(items, 1)", String[]),
+        # A use whose field the run finds counts for each struct that the value can be.
+        BreakCase("set_open!(value::Any)", "value.count = 1", [make_assigned_step()]),
+        BreakCase("set_open_name!(value::Any)", "value.name = \"a\"", String[]),
+        BreakCase("set_maybe!(value::Union{Nothing, List})", "value.count = 1", [make_assigned_step()]),
+        BreakCase("add_open!(value::Any)", "items = value.items\n push!(items, 1)", [make_pushed_step()]),
+        BreakCase("add_open_mark!(value::Any)", "push!(value.frame.marks, 1)", [make_pushed_step()]),
+        BreakCase("give_open!(value::Any)", "clear!(1, value.items)", [make_given_step("clear!(Int, Vector{Int})")]),
+        BreakCase("read_open(value::Any)", "return get_first(value.items)", String[]),
+        BreakCase("read(list::List)", "items = list.items\n return items[1] + length(list.rows[1]) + list.count", String[]),
+        # A call counts only when the method can change the array that it gets.
+        BreakCase("give_item!(list::List)", "clear!(1, list.items)", [make_given_step("clear!(Int, Vector{Int})")]),
+        BreakCase("give_row!(list::List)", "clear!(1, list.rows[1])", [make_given_step("clear!(Int, Vector{Int})")]),
+        BreakCase("give_other!(list::List)", "clear!(list.items[1], [1])", String[]),
+        BreakCase("give_to_reader(list::List)", "get_first(list.items)", String[]),
+        BreakCase("give_twice!(list::List)", "clear_first!(list.items, list.rows[1])", [make_given_step("clear_first!(Vector{Int}, Vector{Int})")]),
+        BreakCase("give_to_method!(list::List, bag::Bag)", "bag[2] = list.items", [make_given_step("setindex!(Bag, Vector{Int}, Int)")]),
+        BreakCase("give_to_c!(list::List)", "ccall((:memset, LIBC), Ptr{Cvoid}, (Ptr{Int}, Cint, Csize_t), list.items, Int32(0), UInt64(8))", ["a C function can change an array of List"]),
+        # The compiler does not follow an array that another method gives as its result. The method that has only the array has no step.
+        BreakCase("get_items(list::List)", "return list.items", String[]),
+        BreakCase("add_result!(list::List)", "push!(get_items(list), 1)", String[]),
+        BreakCase("clear!(count::Int, items::Vector{Int})", "pop!(items)", String[]),
+        BreakCase("clear_first!(items::Vector{Int}, others::Vector{Int})", "return pop!(items) + length(others)", String[]),
+        BreakCase("get_first(items::Vector{Int})", "return items[1]", String[])]
+end
+
+function make_break_condition()::String
+    return "maintains(List, list -> list.count <= length(list.items) && length(list.rows) > 0 && length(list.frame.marks) > 0)"
+end
+
+function make_break_program()::Program
+    parts = ["const LIBC = \"libc.so.6\"\nstruct Frame\n marks::Vector{Int}\n size::Int\nend\n",
+             "mutable struct List\n items::Vector{Int}\n count::Int\n name::String\n rows::Vector{Vector{Int}}\n frame::Frame\nend\n",
+             "struct Bag\n size::Int\nend\nfunction Base.setindex!(bag::Bag, items::Vector{Int}, index::Int)\n items[1] = index\nend\n",
+             make_break_condition(), "\n"]
+    for entry in make_break_cases()
+        push!(parts, combine_texts(["function ", entry.head, "\n ", entry.body, "\nend\n"]))
+    end
+    return make_program_of_text(combine_texts(parts))
+end
+
+# The text of each step of a method that can break a condition. A step of another condition, and one without its place in the text, has the text "wrong".
+function list_break_steps(program::Program, name::String)::Vector{String}
+    slot = find_slot_of_method(program, name)
+    get_answer_of(program, ASK_SUMMARY, slot)
+    texts = String[]
+    for part in list_break_parts(program, get_number!(program.names, slot))
+        if get_text(program.names, part.method) == "maintains(List)" && part.step.node != 0
+            push!(texts, part.text)
+        else
+            push!(texts, "wrong")
+        end
+    end
+    return texts
+end
+
+# Whether the exception of a condition that does not hold can leave a method.
+function throws_condition_error(program::Program, name::String)::Bool
+    return has_text(read_fact_types(get_answer_of(program, ASK_THROWS_NOTHING, find_slot_of_method(program, name))), "ConditionError")
+end
+
+# The first method with an error, with other steps than the expected ones, or with a `ConditionError` that does not agree with them, or "".
+function find_first_wrong_break()::String
+    program = make_break_program()
+    for entry in make_break_cases()
+        name = get_method_name(entry.head)
+        answer = read_function_answer(program, get_answer_of(program, ASK_FUNCTION, find_slot_of_method(program, name)))
+        if length(answer.error_messages) != 0
+            return combine_texts([name, " has the error ", answer.error_messages[1]])
+        end
+        steps = list_break_steps(program, name)
+        if join_texts(steps, "; ") != join_texts(entry.steps, "; ") || throws_condition_error(program, name) != (length(entry.steps) > 0)
+            return combine_texts([name, " has the steps ", join_texts(steps, "; ")])
+        end
+    end
+    return ""
+end
+
+function test_question_method_has_the_steps_that_can_break_the_condition_of_a_struct()
+    return find_first_wrong_break() == ""
+end
+
+# The steps of some methods, those of one method in one line.
+function describe_break_steps(program::Program, names::Vector{String})::String
+    lines = String[]
+    for name in names
+        push!(lines, join_texts(list_break_steps(program, name), "; "))
+    end
+    return join_texts(lines, "\n")
+end
+
+# An edit of the condition reaches the methods that assign a field.
+function test_question_edit_of_the_condition_of_a_struct_reaches_the_methods_that_assign_a_field()
+    program = make_break_program()
+    edit_method!(program, "maintains(List)", "maintains(List, list -> list.name != \"\")")
+    if describe_break_steps(program, ["set_count!", "set_name!", "add!", "make_list"]) != join_texts(["", make_assigned_step(), "", make_new_list_step()], "\n") ||
+       describe_break_steps(program, ["set_open!", "set_open_name!", "add_open!"]) != join_texts(["", make_assigned_step(), ""], "\n")
+        return false
+    end
+    edit_method!(program, "maintains(List)", make_break_condition())
+    return describe_break_steps(program, ["set_count!"]) == make_assigned_step()
+end
+
+# An edit that takes the condition away leaves no step, and the condition comes back with its steps.
+function test_question_struct_without_its_condition_has_no_step_that_breaks_it()
+    program = make_break_program()
+    edit_method!(program, "maintains(List)", "")
+    for name in ["set_count!", "set_name!", "make_list"]
+        if length(list_break_steps(program, name)) != 0 || get_answer_of(program, ASK_THROWS_NOTHING, find_slot_of_method(program, name)) == "" ||
+           length(read_fact_types(get_answer_of(program, ASK_THROWS_NOTHING, find_slot_of_method(program, name)))) != 0
+            return false
+        end
+    end
+    if describe_break_steps(program, ["set_open!", "set_open_name!"]) != "\n"
+        return false
+    end
+    edit_method!(program, "maintains(List)", make_break_condition())
+    return describe_break_steps(program, ["set_count!"]) == make_assigned_step()
+end
