@@ -159,14 +159,16 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         end
         return
     elseif node.kind == NODE_CALL && node.name == NAME_HASMETHOD && length(node.children) == 2 && node.children[2].kind == NODE_PARAMETERS
-        # The function of `hasmethod` is a name, and `Tuple{...}` holds types and calls of `typeof`.
+        # The function of `hasmethod` is a name.
         collect_block_uses!(uses, names, node.children[1], variables)
-        for member in node.children[2].children
-            if member.kind == NODE_NAME
-                add_type_uses!(uses, names, member)
-            else
-                collect_block_uses!(uses, names, member, variables)
-            end
+        collect_question_uses!(uses, names, node.children[2], variables)
+        return
+    elseif node.kind == NODE_INVOKE
+        # The `Tuple{...}` stands between the name of the function and the values of the call.
+        push!(uses, make_use(node.children[1], USE_CALL))
+        collect_question_uses!(uses, names, node.children[2], variables)
+        for value in node.children[1].children
+            collect_block_uses!(uses, names, value, variables)
         end
         return
     elseif node.kind == NODE_CALL && is_address_type(names, node.name)
@@ -192,6 +194,17 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
     end
     for child in node.children
         collect_block_uses!(uses, names, child, variables)
+    end
+end
+
+# The uses of the `Tuple{...}` of a `hasmethod` or an `invoke`, which holds types and calls of `typeof`.
+function collect_question_uses!(uses::Vector{Use}, names::TextTable, tuple::Node, variables::Vector{Int})
+    for member in tuple.children
+        if member.kind == NODE_NAME
+            add_type_uses!(uses, names, member)
+        else
+            collect_block_uses!(uses, names, member, variables)
+        end
     end
 end
 

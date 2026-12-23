@@ -29,7 +29,7 @@ const NODE_FOR = 23                          # the array, or a call of `:` with 
 const NODE_BREAK = 24
 const NODE_CONTINUE = 25
 const NODE_C_CALL = 26                       # the constant with the library, the result type, the types as a list, and the arguments
-const NODE_PARAMETERS = 27                   # a name with types in braces, such as `Vector{Int}`; after the reader only `Tuple{...}` of `hasmethod`
+const NODE_PARAMETERS = 27                   # a name with types in braces, such as `Vector{Int}`; after the reader only `Tuple{...}` of `hasmethod` and `invoke`
 const NODE_FUNCTION_NAME = 28                # a function without a method, as `function wrap end`
 const NODE_ABSTRACT_TYPE = 30                # its supertype, when it is written; the kind 29 is that of a group of things
 const NODE_SUPERTYPE = 31                    # `name` is the abstract type
@@ -51,6 +51,7 @@ const NODE_TYPED_VALUE = 43                  # `value::Type`: the value, and the
 const NODE_TUPLE = 44                        # the parts of a tuple, or the places that get the parts of a value: on the left side of an assignment, as the
                                              # third child of a `for` without a name, and as the names in an argument of a closure
 const NODE_NOINLINE = 45                     # the `@noinline` of a method. It is the last child, so the other nodes have the same numbers without it.
+const NODE_INVOKE = 46                       # `invoke(f, Tuple{T...}, values...)`: the call `f(values...)`, and the `Tuple{T...}` that selects its method
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an

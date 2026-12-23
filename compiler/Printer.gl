@@ -696,6 +696,13 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_c_call!(printer, node, rest)
     elseif node.kind == NODE_CALL
         print_call!(printer, node, rest)
+    elseif node.kind == NODE_INVOKE
+        parts = [make_node(NODE_NAME, node.children[1].name, Node[]), node.children[2]]
+        for value in node.children[1].children
+            push!(parts, value)
+        end
+        print_name!(printer, NAME_INVOKE)
+        print_call_values!(printer, parts, 1, rest)
     elseif node.kind == NODE_VALUE_CALL
         print_value!(printer, node.children[1], !can_have_suffix(node.children[1]), 1)
         print_call_values!(printer, node.children, 2, rest)
@@ -1008,7 +1015,7 @@ end
 # Whether a field, an index, a call or a type can follow a value without parentheses.
 function can_have_suffix(node::Node)
     return node.kind == NODE_NAME || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
-           node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_CALL && !is_operation(node) && node.name != NAME_NOT
+           node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_CALL && !is_operation(node) && node.name != NAME_NOT
 end
 
 # Whether a value of an operation is in parentheses. The operators of bits always need them beside another operator, because

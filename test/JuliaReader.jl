@@ -372,6 +372,7 @@ function describe_value(value)
     end
     args[1] === :ccall && return describe_c_call(args)
     args[1] === :hasmethod && return describe_question(args)
+    args[1] === :invoke && return describe_invoke(args)
     args[1] === :isa && return (check(length(args) == 3); join_parts("isa", describe_value(args[2]), describe_type(args[3])))
     positional, keywords = split_keywords(args[2:end])
     # In a call, `name = value` is a keyword too. The language takes the keywords after the other values.
@@ -406,13 +407,27 @@ end
 
 "`hasmethod(f, Tuple{T...})` with the name of a function, and with written types or `typeof(x)` of a variable."
 function describe_question(args)
-    check(length(args) == 3 && args[2] isa Symbol && Meta.isexpr(args[3], :curly) && args[3].args[1] === :Tuple)
+    check(length(args) == 3)
+    return join_parts("hasmethod", describe_variable(args[2]), describe_question_types(args))
+end
+
+"`invoke(f, Tuple{T...}, values...)`: the call `f(values...)`, and the types."
+function describe_invoke(args)
+    has_parameters = length(args) > 1 && Meta.isexpr(args[2], :parameters)
+    parts = has_parameters ? [args[1]; args[3:end]] : args
+    check(length(parts) >= 3)
+    types = describe_question_types(parts)
+    return join_parts("invoke", describe_value(Expr(:call, parts[2], (has_parameters ? args[2:2] : [])..., parts[4:end]...)), types)
+end
+
+function describe_question_types(args)
+    check(args[2] isa Symbol && Meta.isexpr(args[3], :curly) && args[3].args[1] === :Tuple)
     members = map(args[3].args[2:end]) do member
         Meta.isexpr(member, :call) && member.args[1] === :typeof || return describe_type(member)
         check(length(member.args) == 2 && member.args[2] isa Symbol)
         return join_parts("typeof", describe_variable(member.args[2]))
     end
-    return join_parts("hasmethod", describe_variable(args[2]), join_parts("curly", "Tuple", members...))
+    return join_parts("curly", "Tuple", members...)
 end
 
 function describe_c_call(args)
@@ -462,6 +477,7 @@ function describe_node(names, node)
     kind == Compiler.NODE_TEXT && return repr(name)
     kind == Compiler.NODE_NAME && return name
     kind == Compiler.NODE_CALL && return join_parts(name, parts...)
+    kind == Compiler.NODE_INVOKE && return join_parts("invoke", parts...)
     kind == Compiler.NODE_FIELD && return join_parts(".", parts..., name)
     kind == Compiler.NODE_ARRAY && return join_parts("array", parts...)
     kind == Compiler.NODE_EMPTY_ARRAY && return join_parts("empty", parts...)

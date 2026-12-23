@@ -281,7 +281,8 @@ typedef struct {
 //   FAULT_SQRT                                         the bits of the float as a `Float64`, and 1 for a `Float32`
 //   FAULT_EXPONENT, FAULT_FLOAT_EXPONENT               the exponent
 //   FAULT_CODE_POINT, FAULT_CHARACTER                  the code point, or the bits of the character
-//   FAULT_METHOD                                       the address of the text of the reason, or 0 when the machine has it
+//   FAULT_METHOD                                       the address of the text of the reason, or 0 when the machine has it; then the slot of
+//                                                      the block of a call that no method fits, or 0
 //   FAULT_CALL                                         the address of the called value, and the count of its arguments, below 0 when only
 //                                                      their types do not fit; the fault that a run gives is `FAULT_METHOD`
 //   FAULT_TYPE                                         the address of the value, and the number of the type that it needs

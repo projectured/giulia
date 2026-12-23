@@ -53,6 +53,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors("function f(x, ::Int, y::Union{Nothing,Label})\n x isa Label || return 0\n y === nothing && return 1\n return 2\nend"))
         @test get_slot.(read_definitions("const A = 1\nconst B = -5\nconst C = true\nconst D = \"text\"")) == ["A", "B", "C", "D"]
         @test isempty(find_read_errors(in_function("return hasmethod(f, Tuple{Int, Vector{Label}, typeof(a)}) || hasmethod(f, Tuple{})")))
+        @test isempty(find_read_errors(in_function("return invoke(f, Tuple{Int, typeof(a)}, 1, a; b = 2) + invoke(f, Tuple{}) + invoke(f, Tuple{Int}, 1, b = 2)")))
     end
 
     @testset "the top level holds only struct and function" begin
@@ -235,7 +236,12 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                 "objectid()" => "`objectid` needs 1 value", "objectid(a, b)" => "`objectid` needs 1 value",
                 "hasmethod(f)" => "write `hasmethod(f, Tuple{T...})`", "hasmethod(f, Int)" => "write `hasmethod(f, Tuple{T...})`",
                 "hasmethod(a, Tuple{Int})" => "a function as a value", "hasmethod(f, Tuple{typeof(1)})" => "write `hasmethod(f, Tuple{T...})`",
-                "hasmethod(f, Tuple{typeof(c)})" => "write `hasmethod(f, Tuple{T...})`", "hasmethod(f, Tuple{1})" => "a type is")
+                "hasmethod(f, Tuple{typeof(c)})" => "write `hasmethod(f, Tuple{T...})`", "hasmethod(f, Tuple{1})" => "a type is",
+                "invoke(f)" => "write `invoke(f, Tuple{T...}, values...)`", "invoke(f, Int, 1)" => "write `invoke(f, Tuple{T...}, values...)`",
+                "invoke(a, Tuple{Int}, 1)" => "a function as a value", "invoke(length, Tuple{String}, \"a\")" => "a function as a value",
+                "invoke(f, Tuple{typeof(1)}, 1)" => "write `invoke(f, Tuple{T...}, values...)`",
+                "invoke(f, Tuple{Int}, 1; b = 1, b = 2)" => "the keyword b two times",
+                "invoke(f, Tuple{Int}, b = 1, 1)" => "write the keywords of a call after")
             @test is_rejected(in_function("return $expression"), 2, message)
         end
         @test is_rejected(in_function("GC.gc(true, true)\nreturn 1"), 2, "`GC.gc` needs 0 or 1 values")

@@ -210,6 +210,10 @@ const WAITING_PROGRAM = """
         return name_number(wide(ncodeunits(text); y = 2) + wide(ncodeunits(text)))
     end
 
+    function call_invoke(text::String)
+        return name_number(invoke(wide, Tuple{Int}, ncodeunits(text); y = 2))
+    end
+
     function call_deep(text::String)
         return name_number(count_down(ncodeunits(text)))
     end
@@ -413,7 +417,7 @@ const WAITING_PROGRAM = """
             found = Compiler.find_node(trees[method], node)
             return "$slot: $(WAITING_PROGRAM[found.first:found.last])"
         end
-        names = ["call_throw", "call_select", "call_divide", "call_default", "call_keyword", "call_deep", "call_forever", "call_values", "call_empty", "call_steps", "call_again",
+        names = ["call_throw", "call_select", "call_divide", "call_default", "call_keyword", "call_invoke", "call_deep", "call_forever", "call_values", "call_empty", "call_steps", "call_again",
                  "call_twice", "call_other", "call_ends", "call_no_end", "call_operator", "call_brackets", "call_closure", "call_name", "call_local", "call_leave",
                  "call_tuple", "call_part"]
         results = Dict(zip(names, run_calls(program, [name => "x" ^ 30 for name in names]; time_limit = 1.0)))
@@ -426,6 +430,7 @@ const WAITING_PROGRAM = """
                                             "call_divide(String): measure_all(shapes, [1, 2, 3])"]
         @test show_calls("call_default") == ["check(Int): throw(Oops(x))", "default outer(Int)", "call_default(String): outer(ncodeunits(text))"]
         @test show_calls("call_keyword") == ["check(Int): throw(Oops(x))", "wide(Int; y::Int): check(x)", "call_keyword(String): wide(ncodeunits(text); y = 2)"]
+        @test show_calls("call_invoke") == ["check(Int): throw(Oops(x))", "wide(Int; y::Int): check(x)", "call_invoke(String): invoke(wide, Tuple{Int}, ncodeunits(text); y = 2)"]
         # A long list has its first 15 calls and its last 5.
         @test results["call_deep"].waiting.count == 32
         @test show_calls("call_deep") == ["count_down(Int): error(\"the end\")"; fill("count_down(Int): count_down(x - 1)", 18); "call_deep(String): count_down(ncodeunits(text))"]
