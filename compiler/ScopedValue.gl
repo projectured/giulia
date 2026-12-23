@@ -232,7 +232,7 @@ function write_first_call!(writer::LlvmWriter, call::Node, called::String)
         needed = get_called_types(checker, checker.called_slots[call.target])
         return write_call_of!(writer, call, [write_argument!(writer, called, call.children[1].type, needed[1])])
     end
-    return write_open_call!(writer, call, write_converted!(writer, called, call.children[1].type, NAME_ANY), "")
+    return write_open_call!(writer, call, write_converted!(writer, called, call.children[1].type, NAME_ANY), String[])
 end
 
 # `disable_sigint(f)`: the call of `f`, with one more delay of a stop in the machine. An exception that leaves the call takes the delay back at its `catch`.

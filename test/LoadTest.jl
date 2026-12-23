@@ -193,6 +193,26 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
         end
     end
 
+    @testset "the condition of a struct" begin
+        with_stores(2) do folder, ask, (one, other)
+            share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
+            keep(condition) = "# The items in use.\nmaintains(List, list -> $condition)\n"
+            ask(one, "set", "main"; input = "mutable struct List\n items::Vector{Int}\n count::Int\nend\n" * keep("list.count <= length(list.items)"))
+            @test share() && contains(read(joinpath(folder, "main.gl"), String), "\nend\n\n" * keep("list.count <= length(list.items)"))
+            ask(one, "set", "main"; input = keep("0 <= list.count")), ask(one, "move", "main", "maintains(List)", "other.gl")
+            @test share()
+            ask(one, "rename", "main", "List", "Stack"), ask(one, "rename", "main", "Stack.count", "size")
+            @test share() && contains(ask(other, "show", "main"), "maintains(Stack, list -> 0 <= list.size)")
+            ask(one, "delete", "main", "maintains(Stack)")
+            @test share() && !contains(ask(other, "show", "main"), "maintains")
+            ask(one, "set", "main"; input = "maintains(Stack, stack -> stack.size > 0)")
+            @test share()
+            # A condition that names no struct keeps the field that it reads, so the text has the number of the field.
+            ask(one, "set", "main"; input = "abstract type Held end"), ask(one, "bind", "main", "Stack", "Held")
+            @test share() && contains(ask(other, "show", "main"), r"maintains\(Held, stack -> stack\.size[₀-₉]+ > 0\)")
+        end
+    end
+
     @testset "both sides changed the program" begin
         with_stores(2) do folder, ask, (one, other)
             ask(one, "set", "main", "a.gl"; input = "function wrap(x::Int)\n return rem(x, 100)\nend"), ask(one, "set", "main", "b.gl"; input = "function use()\n return wrap(5)\nend")

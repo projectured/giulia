@@ -18,7 +18,8 @@ end
 # Why a run stopped, as data: the kind of the fault, the slot of the method of a broken condition with the place of the condition in its part, and
 # the text of the fault: that of `error`, the value of a broken `provides`, or what a fault of the language says. A broken declaration has the slot
 # of the method that declares with the number of the fact, and its text is the name of the C function that the run called. An exception that no
-# other kind describes has the slot of its type. A run that did not stop has the kind 0 and no text. The slot is a name in the memory.
+# other kind describes has the slot of its type. A broken condition of a struct has the slot of the method that broke it, or 0 for a request, and its place is
+# the slot of the condition. A run that did not stop has the kind 0 and no text. The slot is a name in the memory.
 struct RunFault
     kind::Int
     slot::Int
@@ -37,7 +38,11 @@ end
 # The fault from the numbers of an answer of a run process. `slots` has the name of each number of the program table.
 function read_run_fault(slots::NumberMap, kind::Int, first::Int, text::String)
     if has_fault_slot(kind)
-        return RunFault(kind, find_value(slots, rem(first, CONDITION_PLACE_UNIT)), div(first, CONDITION_PLACE_UNIT), text)
+        place = div(first, CONDITION_PLACE_UNIT)
+        if kind == FAULT_MAINTAINS
+            place = find_value(slots, place)
+        end
+        return RunFault(kind, find_value(slots, rem(first, CONDITION_PLACE_UNIT)), place, text)
     end
     return RunFault(kind, 0, 0, text)
 end
@@ -50,9 +55,31 @@ function describe_run_fault(bound::BoundProgram, fault::RunFault)
         return fault.text
     end
     names = bound.program.names
+    if fault.kind == FAULT_MAINTAINS
+        return describe_struct_fault(bound, fault)
+    end
     slot = get_positional_slot(names, fault.slot)
     definition = show_definition(bound, find_code_thing(bound, fault.slot))
     return describe_method_fault(bound.program, definition, get_text(names, slot), fault.kind, fault.place, fault.text)
+end
+
+# Whether a slot has the code of a closure in the text of a request.
+function is_request_closure(program::Program, slot::Int)
+    return is_closure_slot(program.names, slot) && is_request_method(program.names, get_closure_method(program.names, find_function_name(program, slot)))
+end
+
+# The reason of a broken condition of a struct. The exception of an instance can live longer than the condition.
+function describe_struct_fault(bound::BoundProgram, fault::RunFault)
+    names = bound.program.names
+    method = ""
+    if fault.slot != 0 && !is_request_closure(bound.program, fault.slot)
+        method = get_text(names, get_positional_slot(names, fault.slot))
+    end
+    thing = find_code_thing(bound, fault.place)
+    if thing == 0
+        return combine_texts(["the program has no condition ", get_text(names, fault.place), " now, which the run broke"])
+    end
+    return describe_method_fault(bound.program, show_definition(bound, thing), method, fault.kind, fault.place, fault.text)
 end
 
 # Write why a run stopped: the type of the exception, when the fault is one in Julia, and the reason.

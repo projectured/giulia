@@ -78,7 +78,7 @@ end
 
 # The notes of a definition, a field or a statement. `limit` is the place of the next one, or of the end of the block.
 function read_statement_notes!(reader::NoteReader, node::Node, limit::Int)
-    if is_struct(node) || node.kind == NODE_FUNCTION || node.kind == NODE_IF && !is_guard(node) || node.kind == NODE_FOR || node.kind == NODE_WHILE ||
+    if is_struct(node) || node.kind == NODE_FUNCTION && !is_maintained_condition(node) || node.kind == NODE_IF && !is_guard(node) || node.kind == NODE_FOR || node.kind == NODE_WHILE ||
        node.kind == NODE_TRY || node.kind == NODE_CLOSURE && !has_short_text(reader, node)
         # A comment behind the `end` belongs to the last block.
         read_construct_notes!(reader, node, find_line_stop(reader, node.last, limit))

@@ -62,7 +62,7 @@ questions is not in the record, so an edit of that input leaves a stale answer.
 - **Stands on:** [decision 11](../design/architecture-decisions.md#11-no-global-state-and-no-macros-for-now),
   [decision 48](../design/architecture-decisions.md#48-scoped-values-and-no-other-global-state).
 - **Why it matters:** a copy of a process, a holder and a kept result are all correct only because a function depends on its arguments alone.
-- **Kept by:** the parser, which refuses each other form with the message ``the top level holds only `struct`, `abstract type`, `function`, `const` and `keeps` ``
+- **Kept by:** the parser, which refuses each other form with the message ``the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps` ``
   ([Parser.gl](../../compiler/Parser.gl), [language.md](../package/compiler/language.md)).
 
 ### GAR-COMPILER-IN-ITS-LANGUAGE

@@ -27,6 +27,8 @@ load_helpers("QuestionComparison")
     # Some functions keep their set and others break it, and the rule says so as the facts do. The code of a function with exact types selects no
     # method and puts no value into a box, and each step that the compiler finds in the function itself is in its code.
     @test counts.kept >= 20 && counts.broken >= 20 && counts.exact >= 100 && counts.open_steps >= 20
+    # Some functions have a step that can break the condition of a struct, and the edits also change the condition.
+    @test counts.can_break >= 20
     # Some functions have a call that selects its method, and the call has facts of the set of the called function.
     @test counts.selected >= 10
 end

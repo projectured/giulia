@@ -201,7 +201,7 @@ static void leave_run(void) {
 // Whether the fault of a side names a method: a broken condition or a broken declaration. The server writes the reason of such a fault.
 static bool has_fault_method(const Side *side) {
     int64_t kind = side->fault_numbers[0];
-    return kind == FAULT_REQUIRES || kind == FAULT_PROVIDES || kind == FAULT_DECLARES;
+    return kind == FAULT_REQUIRES || kind == FAULT_PROVIDES || kind == FAULT_MAINTAINS || kind == FAULT_DECLARES;
 }
 
 static bool is_in_time(const Side *side) {
@@ -289,7 +289,7 @@ static void note_side_c_address(char **table, char *value) {
 // The values of a traced run lie in both regions of its side.
 static int64_t count_side_memory(char **table) {
     const Side *side = get_side(table);
-    return get_used_size(&side->outer_machine.machine) + get_used_size(&side->inner_machine.machine);
+    return get_used_size(&side->outer_machine.machine) + get_used_size(&side->inner_machine.machine) - side->touched_values.uncounted;
 }
 
 static void make_side_machine(SideMachine *side_machine, Side *side, Program *table, void (*note)(char **, char *, int64_t, int64_t)) {
@@ -304,6 +304,7 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.name_count = table->slot_count;
     machine.field_names = table->field_names;
     machine.scoped_values = &side->scoped_values;
+    machine.touched_values = &side->touched_values;
     if (side == &sides[1]) machine.take_output = keep_run_output;
     machine.tasks = &side->tasks;
     machine.switch_task = switch_side_task;
@@ -314,7 +315,7 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
 // The run has the whole stack, so no function of the machine asks for the reserve. The function of a task is no changed call until one starts, so each
 // task starts with the outer table.
 static void start_side_tasks(Side *side) {
-    Machine machine = {.scoped_values = &side->scoped_values, .tasks = &side->tasks};
+    Machine machine = {.scoped_values = &side->scoped_values, .touched_values = &side->touched_values, .tasks = &side->tasks};
     side->tasks.table = side->outer.table;
     start_tasks(&machine, &(CallStack){.page = side->stack, .end = side->stack + STACK_LIMIT_SIZE + STACK_SIZE});
 }

@@ -15,10 +15,11 @@ mutable struct Layout
     has_data::Bool                           # whether a value has any byte
     is_abstract::Bool                        # the layout of an abstract type, of a set of restrictions, of a name for a type or of a scoped value,
                                              # which only holds the errors
+    has_condition::Bool                      # the program has a `maintains` for the struct
 end
 
 function make_layout(is_mutable::Bool)
-    return Layout(Int[], String[], 0, is_mutable, Int[], Int[], "", is_mutable, false)
+    return Layout(Int[], String[], 0, is_mutable, Int[], Int[], "", is_mutable, false, false)
 end
 
 function is_layout_valid(layout::Layout)
@@ -54,6 +55,7 @@ function compute_layout(program::Program, name::Int)
     end
     layout = make_layout(tree.kind == NODE_MUTABLE_STRUCT)
     layout.is_abstract = !is_struct(tree)
+    layout.has_condition = is_struct(tree) && ask_tree(program, get_condition_slot(program.names, name)).kind == NODE_FUNCTION
     message = describe_unchecked_definition(tree)
     if message != ""
         add_layout_error!(layout, tree, message)
@@ -316,6 +318,7 @@ function write_layout(program::Program, layout::Layout)
     append_field!(bytes, layout.fields_type)
     append_flag!(bytes, layout.has_data)
     append_flag!(bytes, layout.is_abstract)
+    append_flag!(bytes, layout.has_condition)
     append_number_field!(bytes, length(layout.field_names))
     for index in 1:length(layout.field_names)
         append_name_field!(bytes, program, layout.field_names[index])
@@ -411,6 +414,7 @@ function read_layout_start!(reader::TextReader, program::Program)
     layout.fields_type = read_field!(reader)
     layout.has_data = read_number_field!(reader) == 1
     layout.is_abstract = read_number_field!(reader) == 1
+    layout.has_condition = read_number_field!(reader) == 1
     return layout
 end
 

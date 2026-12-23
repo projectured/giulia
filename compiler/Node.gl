@@ -187,6 +187,15 @@ function has_noinline(node::Node)
     return node.kind == NODE_FUNCTION && node.children[length(node.children)].kind == NODE_NOINLINE
 end
 
+# Whether a definition is the condition of a struct, as `maintains(List, list -> list.count <= length(list.items))`. It is a method of the function
+# `maintains` of the language: its argument is the value, and it returns the condition.
+function is_maintained_condition(node::Node)
+    return node.kind == NODE_FUNCTION && node.name == NAME_MAINTAINS
+end
+
+# The start of the slot of such a method, as `maintains(List)`.
+const MAINTAINS_SLOT_START = "maintains("
+
 # Whether a definition makes a type.
 function is_type_definition(node::Node)
     return is_struct(node) || node.kind == NODE_ABSTRACT_TYPE

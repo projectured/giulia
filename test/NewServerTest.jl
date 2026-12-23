@@ -1725,6 +1725,95 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "explain gives the condition of a struct, with each step that can break it" begin
+        program = """
+            mutable struct List
+                items::Vector{Int}
+                count::Int
+                name::String
+            end
+            maintains(List, list -> list.count <= length(list.items))
+            function List(name::String)
+                return List(Int[], 0, name)
+            end
+            function add!(list::List, item::Int)
+                push!(list.items, item)
+                list.count = list.count + 1
+            end
+            function clear!(items::Vector{Int})
+                pop!(items)
+            end
+            function clear_list!(list::List)
+                items = list.items
+                clear!(items)
+            end
+            function set_count!(list::List; count::Int = 0)
+                list.count = count
+            end
+            function add_later(list::List)
+                add = (item::Int) -> push!(list.items, item)
+                add(1)
+            end
+            function read_list(list::List)
+                return length(list.items) + list.count
+            end
+            function rename!(list::List)
+                list.name = "a"
+            end
+            struct Range
+                low::Int
+                high::Int
+                function Range(low::Int)
+                    return new(low, low)
+                end
+            end
+            maintains(Range, range -> range.low <= range.high)
+            function use_range()
+                return Range(1).low
+            end
+            struct Point
+                x::Int
+            end
+            """
+        write_steps(key, steps) = join(("{\"$key\": \"$name\", \"line\": $line, \"step\": \"$step\"}" for (name, line, step) in steps), ", ")
+        assign, add = "an assignment changes a value of the type List", "`push!` changes an array of List"
+        steps = [("List(String)", 2, "makes a value of the type List"), ("add!(List, Int)", 2, add), ("add!(List, Int)", 3, assign),
+                 ("clear_list!(List)", 3, "gives an array of List to clear!(Vector{Int})"), ("set_count!(List)", 2, assign), ("add_later(List)", 2, add)]
+        mktempdir() do folder
+            with_new_server(folder) do send
+                explain(name) = send("explain", "main", name, "--facts")
+                "The part of an answer about a method that says what the method can break, or nothing."
+                find_breaks(name) = (found = match(r"\"can_break\": \[([^\[\]]*)\]\}\]\}\n$", last(explain(name))); found === nothing ? nothing : only(found))
+                @test contains(last(send("set", "main"; input = program)), "\"errors\": []")
+                # A struct with a condition gives it with the steps of all methods, in the order of the text, and then the methods that make the struct.
+                code, answer = explain("List")
+                @test code == 0 && startswith(answer, "{\"conditions\": [{\"condition\": \"maintains(List)\", \"can_break\": [$(write_steps("method", steps))]}], " *
+                                                      "\"methods\": [{\"method\": \"List(String)\", \"facts\": {")
+                @test startswith(last(explain("Range")), "{\"conditions\": [{\"condition\": \"maintains(Range)\", \"can_break\": [" *
+                                                         "$(write_steps("method", [("Range(Int)", 2, "makes a value of the type Range")]))]}], \"methods\": [{\"method\": \"Range(Int)\", ")
+                # A method gives its own steps, those of its closures and those of its body with keywords.
+                for method in unique(first.(steps))
+                    @test (method, find_breaks(method)) == (method, write_steps("condition", [("maintains(List)", line, step) for (name, line, step) in steps if name == method]))
+                end
+                @test all(name -> find_breaks(name) === nothing, ("read_list", "rename!", "clear!", "use_range", "maintains(List)"))
+                # These methods call the condition, and the lines of its uses are those of the steps.
+                callers = sort!(unique(first.(steps)))
+                @test contains(last(send("show", "main", "maintains(List)")), "\"callers\": [$(join(("\"$name\"" for name in callers), ", "))], ")
+                uses = last(send("uses", "main", "maintains(List)"))
+                @test sort!([String(found[1]) for found in eachmatch(r"\"slot\": \"([^\"]*)\"", uses)]) == callers
+                @test contains(uses, "\"slot\": \"add_later(List)\", ") && contains(uses, "add = (item::Int) -> push!(list.items, item)") && !contains(uses, "add(1)")
+                # The exception of a broken condition can leave the method, and the way of a caller ends at the step that can break the condition.
+                @test contains(last(explain("use_range")), "\"throws_nothing\": {\"value\": \"unknown\", \"types\": [\"ConditionError\"], \"cause\": [" *
+                      "{\"method\": \"use_range()\", \"line\": 2, \"step\": \"calls Range(Int)\"}, " *
+                      "{\"method\": \"Range(Int)\", \"line\": 2, \"step\": \"can break maintains(Range)\"}]}")
+                # A struct without a condition and without a method that makes it has no answer.
+                @test explain("Point") == (1, "{\"error\": \"the branch main has no method Point\"}\n")
+                send("delete", "main", "maintains(List)")
+                @test find_breaks("add!") === nothing && startswith(last(explain("List")), "{\"methods\": [{\"method\": \"List(String)\"")
+            end
+        end
+    end
+
     @testset "a test that calls a slot with keywords or of default values is blocked by the definition of its method" begin
         program = """
             function bad()

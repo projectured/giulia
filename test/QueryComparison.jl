@@ -37,6 +37,11 @@ function find_written_uses(text)
     # An argument of the type `Any` has no `::` in the text.
     get_argument_name(argument) = argument isa Symbol ? argument : argument.args[1]
     definition = Meta.parse(text)
+    if Meta.isexpr(definition, :call) && definition.args[1] === :maintains
+        # The condition of a struct is a method with the argument `list::List`.
+        _, type, closure = definition.args
+        definition = Expr(:function, :(maintains($(closure.args[1])::$type)), closure.args[2])
+    end
     if definition.head === :struct
         add_head(definition.args[2])
         foreach(field -> add_type(field.args[2]), filter(field -> field isa Expr, definition.args[3].args))
@@ -135,7 +140,19 @@ function compare_uses(checked)
         # A type without a thing has no exact name, so the name of a method can mean more than one.
         found = Set(entry.slot for use in ask_query(find_uses, checked, [exact(method)]).uses if use.thing == shown(method) for entry in use.definitions)
         get_user_check(user) = checked.checks[Giulia.find_definition_slot(program, user)]
-        reaches(user, part) = (check = get_user_check(user); check isa FunctionCheck && (part in check.called_slots || part in check.value_slots))
+        # A method of the language calls the methods of the program for the text: `a < b` calls `isless(a, b)`.
+        function reaches(user, part)
+            waiting, seen = [Giulia.find_definition_slot(program, user)], Set{String}()
+            while !isempty(waiting)
+                check = get(checked.checks, pop!(waiting), nothing)
+                for called in setdiff(check isa FunctionCheck ? [check.called_slots; check.value_slots] : String[], seen)
+                    called == part && return true
+                    push!(seen, called)
+                    startswith(called, "language ") && push!(waiting, called)
+                end
+            end
+            return false
+        end
         calls(user) = reaches(user, slot)
         callers = Set(shown(user) for user in definitions if calls(user))
         shown_callers = describe_thing(checked, method).callers

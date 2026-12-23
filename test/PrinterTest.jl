@@ -348,6 +348,13 @@ end
     long = join(("SetOfRestrictions$index" for index in 1:9), ", ")
     @test all(line -> length(line) <= 160, split(print_text("const A = restrictions($long)\nfunction f()\n keeps($long)\n return 1\nend"), '\n'))
 
+    # The condition of a struct is a definition of its own, with its comments.
+    @test print_text(MAINTAINED_PROGRAM) == MAINTAINED_PROGRAM
+    @test print_text("maintains( List,(list,)->list.count<=length( list.items ) );struct List;count::Int;end") ==
+          "maintains(List, list -> list.count <= length(list.items))\n\nstruct List\n    count::Int\nend\n"
+    long = join(("list.count > $index" for index in 1:7), " && ")
+    @test print_text("maintains(List, list -> $long)") == "maintains(List, list -> $(replace(long, "&& list.count > 5 " => "&&\n                        list.count > 5 ")))\n"
+
     # A text keeps its form, and the lines of a long one get the spaces of their place. A letter that can not stand in quotes gets its number.
     @test print_text(WRITTEN_FORMS) == PRINTED_FORMS
     @test print_text(PRINTED_FORMS) == PRINTED_FORMS
@@ -399,7 +406,7 @@ end
     end
 
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String) for file in CompilerInJulia.FILES]
-    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; NAMED_TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; TASK_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 9, different = 0)
+    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; NAMED_TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; TASK_PROGRAM; MAINTAINED_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 10, different = 0)
     result = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 1000
