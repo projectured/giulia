@@ -98,14 +98,14 @@ function read_program_number(text::String)
     return read_number_text(text)
 end
 
-# Whether a program was made from another one, or is this one, so that it has all edits of it. A program has a larger number than those that it was made from.
+# Whether a program was made from another one, or is this one, so that it has all edits of it. The search looks at the programs with the largest numbers first.
 function is_ancestor(store::Store, ancestor::Int, number::Int)
     statement = prepare_query!(store, QUERY_ANCESTOR, "WITH RECURSIVE ancestors(number) AS (
-        SELECT ? UNION SELECT origins.origin FROM ancestors JOIN origins ON origins.program = ancestors.number WHERE origins.definition = 0 AND origins.origin >= ?)
+        SELECT ? UNION SELECT origins.origin FROM ancestors JOIN origins ON origins.program = ancestors.number WHERE origins.definition = 0
+        ORDER BY 1 DESC)
         SELECT 1 FROM ancestors WHERE number = ?")
     bind_number!(statement, 1, number)
     bind_number!(statement, 2, ancestor)
-    bind_number!(statement, 3, ancestor)
     return take_number!(statement) != 0
 end
 

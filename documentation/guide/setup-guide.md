@@ -88,7 +88,7 @@ A store that a clone made has its own server in its folder `server/`. Each start
 version of Giulia needs a new folder today. Save each program into a git repository with the old server, and load it with the new one
 ([git.md](../package/server/git.md)). A branch that you do not save stays behind.
 
-A store has a number for its form ([store.md](../package/server/store.md)). A store without its own server, such as one of the tests, can meet a server that needs another number. The
-server then refuses it, and the message names both numbers.
+A store without its own server, such as one of the tests, can meet a newer server. This server keeps all programs and branches, and computes the rest again
+([store.md](../package/server/store.md#the-two-kinds-of-tables)). It refuses a store with a form up to 106, which is from a version before this rule.
 
 [A plan](../../plan/pending/a-store-takes-a-new-version-of-giulia.md) gives a store the way to a new version.

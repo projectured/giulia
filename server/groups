@@ -83,6 +83,7 @@ server/FactsAnswer.gl
 server/SaveAnswer.gl
 server/LoadAnswer.gl
 server/Collect.gl
+server/ComputedTables.gl
 server/Seed.gl
 server/Build.gl
 server/BranchAnswer.gl

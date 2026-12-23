@@ -96,7 +96,7 @@ function start_small_merge(store::Store, bound::BoundProgram, source::String, ta
     if options.has_used
         take_used_things!(merge, bound)
     end
-    add_owners!(things, bound, source_bound)
+    add_owners!(merge, bound)
     return merge
 end
 
@@ -391,15 +391,23 @@ function comes_from_source(merge::SmallMerge, bound::BoundProgram, number::Int)
 end
 
 # Add the function, the struct and the group of each thing when the target does not have them. When the target deleted one of them, the compiler restores it for
-# a thing that comes. A function of the language, such as `length`, is in each program.
-function add_owners!(things::DistinctNumbers, bound::BoundProgram, source_bound::BoundProgram)
+# a thing that comes. With a thing that the merge takes, it takes them too, so they have no conflict of their own. A function of the language, such as `length`,
+# is in each program.
+function add_owners!(merge::SmallMerge, bound::BoundProgram)
+    things = merge.things
+    source_bound = merge.source_bound
     place = 1
     while place <= length(things.numbers)
+        is_taken = find_value(merge.taken, things.numbers[place]) != 0
         thing = load_thing!(source_bound, find_stored_thing!(source_bound, things.numbers[place]))
         for other in [thing.owner, thing.group]
             if other != 0 && !is_language_thing(load_thing!(source_bound, other)) && !has_stored_thing(bound, get_stored_number!(source_bound, other))
-                add_number!(things, get_stored_number!(source_bound, other))
-                add_fields!(things, source_bound, other)
+                if is_taken
+                    take_definition!(merge, other)
+                else
+                    add_number!(things, get_stored_number!(source_bound, other))
+                    add_fields!(things, source_bound, other)
+                end
             end
         end
         place = place + 1
@@ -414,10 +422,19 @@ function find_named_thing(bound::BoundProgram, source_bound::BoundProgram, bases
     end
     index = find_live_definition(bound, reference)
     if index != 0
-        number = get_stored_number!(bound, index)
-        for base in get_bases(bases, number)
-            if read_base_part(bases, base, number, PART_CONTENT) != ""
-                return number
+        # A small merge notes a method and not its function, so the function can start from other programs than its methods.
+        things = [index]
+        if load_thing!(bound, index).kind == NODE_FUNCTION_NAME
+            for method in load_members!(bound, index)
+                push!(things, method)
+            end
+        end
+        for thing in things
+            number = get_stored_number!(bound, thing)
+            for base in get_bases(bases, number)
+                if read_base_part(bases, base, number, PART_CONTENT) != ""
+                    return get_stored_number!(bound, index)
+                end
             end
         end
     end

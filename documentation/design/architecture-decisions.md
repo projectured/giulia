@@ -3322,6 +3322,25 @@ of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [
 - **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, [LandTest.jl](../../test/LandTest.jl) for the queue and the check of each day, and sections 14 to 16 of
   the first plan and 11 to 13 of the second one for the measures.
 
+## 148. The form of the data that somebody made only grows
+
+**Built in [server/Store.gl](../../server/Store.gl) and [server/ComputedTables.gl](../../server/ComputedTables.gl). The two rules and the eight tables: the owner,
+2026-12-22.** A store holds what somebody made, and what the system computed from it. A new version of Giulia changes its tables often, and before this each change
+needed a new folder.
+
+- **What somebody made only grows.** A new version can add a table or a part of a thing, and it never changes or removes one. So each version reads the data of
+  each older one without a conversion.
+- **What the system computed has a number.** A server that finds another number throws these tables away and makes them again
+  ([store.md](../package/server/store.md#the-two-kinds-of-tables)). The number is a hash, and no person counts it up, because two branches of Giulia could take the same next number.
+- **Why:** the four changes of the tables before this decision changed only computed tables. So the data of people never needed a conversion.
+- **An addition is never a column.** An older server that writes a row does not know the column, and the newer one can not tell a default value from a real one.
+- **Rejected:** a step in the source for each change of the tables. Each step needs a test with an old store, and it gives no way back to an older version.
+- **Cost:** all machine code and all results of tests go with the computed tables, so the first run after a new version compiles the whole program again.
+- **Shown by:** [StoreFormTest.jl](../../test/StoreFormTest.jl) and the kind `forms` of [run-comparisons.jl](../../test/run-comparisons.jl): random commands before and after a
+  server finds spoiled computed tables, against the server in Julia and against a slow reading of all programs.
+- **Planned:** a server skips and keeps what it does not know, and a store takes a new server only by a word
+  ([the plan](../../plan/pending/a-store-takes-a-new-version-of-giulia.md)).
+
 ## 150. A type parameter is a part of its definition, and a type with braces is one name
 
 **Built** in part 1 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#19-the-design-of-step-4)
