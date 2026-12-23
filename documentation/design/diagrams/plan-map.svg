@@ -382,16 +382,16 @@
 <text xml:space="preserve" text-anchor="middle" x="644.78" y="-216.92" font-family="Helvetica,sans-Serif" font-size="9.00">steps 2, 4</text>
 </g>
 <!-- PF -->
-<g id="node18" class="node">
+<g id="node19" class="node">
 <title>PF</title>
-<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M451.28,-116.14C451.28,-116.14 351.38,-116.14 351.38,-116.14 345.38,-116.14 339.38,-110.14 339.38,-104.14 339.38,-104.14 339.38,-79 339.38,-79 339.38,-73 345.38,-67 351.38,-67 351.38,-67 451.28,-67 451.28,-67 457.28,-67 463.28,-73 463.28,-79 463.28,-79 463.28,-104.14 463.28,-104.14 463.28,-110.14 457.28,-116.14 451.28,-116.14"/>
+<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M458.03,-116.14C458.03,-116.14 344.63,-116.14 344.63,-116.14 338.63,-116.14 332.63,-110.14 332.63,-104.14 332.63,-104.14 332.63,-79 332.63,-79 332.63,-73 338.63,-67 344.63,-67 344.63,-67 458.03,-67 458.03,-67 464.03,-67 470.03,-73 470.03,-79 470.03,-79 470.03,-104.14 470.03,-104.14 470.03,-110.14 464.03,-116.14 458.03,-116.14"/>
 <text xml:space="preserve" text-anchor="middle" x="401.33" y="-101.37" font-family="Helvetica,sans-Serif" font-size="11.00">Profile of a program</text>
-<text xml:space="preserve" text-anchor="middle" x="401.33" y="-87.87" font-family="Helvetica,sans-Serif" font-size="11.00">0 of 6 steps</text>
-<text xml:space="preserve" text-anchor="middle" x="401.33" y="-74.37" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
+<text xml:space="preserve" text-anchor="middle" x="401.33" y="-87.87" font-family="Helvetica,sans-Serif" font-size="11.00">2 of 6 steps</text>
+<text xml:space="preserve" text-anchor="middle" x="401.33" y="-74.37" font-family="Helvetica,sans-Serif" font-size="11.00">(step 3 can start now)</text>
 </g>
 <!-- G&#45;&gt;PF -->
 <!-- S2 -->
-<g id="node19" class="node">
+<g id="node18" class="node">
 <title>S2</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M455.65,-618.37C455.65,-618.37 343,-618.37 343,-618.37 337,-618.37 331,-612.37 331,-606.37 331,-606.37 331,-581.23 331,-581.23 331,-575.23 337,-569.23 343,-569.23 343,-569.23 455.65,-569.23 455.65,-569.23 461.65,-569.23 467.65,-575.23 467.65,-581.23 467.65,-581.23 467.65,-606.37 467.65,-606.37 467.65,-612.37 461.65,-618.37 455.65,-618.37"/>
 <text xml:space="preserve" text-anchor="middle" x="399.33" y="-603.6" font-family="Helvetica,sans-Serif" font-size="11.00">Stage 2 · the compiler</text>

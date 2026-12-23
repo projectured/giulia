@@ -56,7 +56,7 @@ digraph plan_map_language {
   H3 [label="Struct as a function 3 ·\nshort forms, such as ==(x)"];
   C4D [label="C4 · dictionaries,\niterate", group=C];
   C5 [label="C5 · check before\nan update", group=C];
-  A2N [label="A2 · tuples of\neach length", group=A];
+  A2N [label="A2 · tuples of\neach length\n(the design is approved)", group=A];
   A3 [label="A3 · arguments\nwith tuples", group=A];
   A4R [label="A4 · ranges, lists\nfrom a rule", group=A];
   A4P [label="A4 · print"];
