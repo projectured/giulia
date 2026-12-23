@@ -329,8 +329,8 @@ end
 
 """
 The text of a program with a `declares` in the place of each `keeps`, for each word of the set that the run checks at level 2: each word but `ends`, which
-needs a measure, and `exact_types`. A word whose fact the method declares already stays away, and so does `same_result` in a method that declares
-`outside_effect`: the checker refuses both words together, and a method whose body has no effect can keep `same_result` beside this declaration.
+needs a measure, and `exact_types`. A word whose fact the method declares already stays away, and so does `same_result` beside `outside_effect`, because no
+method can declare both.
 """
 function declare_restrictions(text)
     program = read_shown_program(text)
