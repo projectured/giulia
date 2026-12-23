@@ -574,6 +574,8 @@ function compare_questions(random, edit_count)
         # The next random edits start from the same compiler. After a fault, the memory of the questions is not complete, so new questions get the change.
         foreach(index -> switch_compiler!(Giulia.Questions(), index), findall(IS_CHANGED))
     end
+    # The garbage collector does not see how large the memory of the questions is, and the next round needs as much.
+    Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(questions.program))
     return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, prints, unknown, declared_yes, declared_no, field_changes,
             declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends, other_results, declared_same, unordered,
             throw_nothing, declared_nothing, declared_throws, make_nothing, make_values, declared_makes, keep_nothing, keep_objects,

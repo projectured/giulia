@@ -2,10 +2,10 @@
 
 load_helpers("QuestionComparison")
 
-# Two small rounds. The comparison `questions` of `run-comparisons.jl` does the large rounds, with new seeds.
+# Four small rounds. The comparison `questions` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "a kept answer of the compiler is the one of a new computation" begin
-    # One round has few of some cases, so the counts of two rounds together say that each case is there.
-    counts = map(+, (compare_questions(MersenneTwister(seed), 50) for seed in (3047, 7056))...)
+    # One round has few of some cases, so the counts of all rounds together say that each case is there. The kept answers of a longer round need too much memory.
+    counts = map(+, (compare_questions(MersenneTwister(seed), 25) for seed in (7304, 7307, 7310, 7319))...)
     @test counts.different == 0
     # The edits make and break cycles of calls, and they give the two facts each value, also a yes and a no that come from a declaration.
     @test counts.cycle_edits >= 10 && counts.in_cycles >= 100
