@@ -29,4 +29,6 @@ load_helpers("QuestionComparison")
     @test counts.kept >= 20 && counts.broken >= 20 && counts.exact >= 100 && counts.open_steps >= 20
     # Some functions have a step that can break the condition of a struct, and the edits also change the condition.
     @test counts.can_break >= 20
+    # Some functions have a call that selects its method, and the call has facts of the set of the called function.
+    @test counts.selected >= 10
 end

@@ -1255,6 +1255,13 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("keeps(describe, $four, throws_nothing, exact_types)\n" * shapes * method("throws_nothing, exact_types")) ==
               Dict("f(Shape)" => [(3, keeps("throws_nothing") * "this call can throw an exception: $selects"),
                                   (3, keeps("exact_types") * "the call describe(Shape) selects its method when the program runs")])
+        # The result of the call can get a box, and no word says which objects something holds after the call.
+        @test find_check_errors("keeps(describe, $four, makes_nothing, keeps_nothing)\n" * shapes * method("makes_nothing, keeps_nothing")) ==
+              Dict("f(Shape)" => [(3, keeps("makes_nothing") * "the compiler can not say whether this call makes a value: $selects"),
+                                  (3, keeps("keeps_nothing") * "the compiler can not say who holds an object of an argument after this call: $selects")])
+        copies = replace(shapes, "return shape.size" => "return Box(shape.size)")
+        @test find_check_errors("keeps(describe, fresh_result)\n" * copies * method("fresh_result")) ==
+              Dict("f(Shape)" => [(3, keeps("fresh_result") * "the compiler can not say whether the result is fresh after this call: $selects")])
         # A word that the set does not have is still unknown.
         @test find_check_errors("keeps(describe, no_outside_effect)\n" * shapes * method("no_outside_effect, reads_only")) ==
               Dict("f(Shape)" => [(3, keeps("reads_only") * "the compiler can not say what this call changes: $selects")])
