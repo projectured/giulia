@@ -1723,11 +1723,35 @@ function add_joined_text_steps!(facts::LocalFacts, checker::FunctionChecker, nod
     end
     if length(parts) == 0
         return get_constant_value!(facts, node)
-    elseif length(parts) == 1 && parts[1].type == NAME_STRING
+    elseif length(parts) == 1 && is_whole_text(parts[1])
         return value
     end
     add_make!(facts, checker, NAME_STRING, node)
     return add_new_value!(facts, 0, node)
+end
+
+# What a print asks about a value of an open type. `%part(x, index)` gives an object that the value holds, and a field with a number gets a box. The steps have
+# the name `show`, because no program can write the other names.
+function add_shown_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    objects = Int[]
+    is_open = false
+    for child in node.children
+        push!(objects, add_value_steps!(facts, checker, child))
+        is_open = is_open || child.type != 0 && is_open_type(checker.program, child.type)
+    end
+    if is_open
+        add_open_step!(facts, STEP_OPEN_USE, NAME_SHOW, node.number)
+    end
+    if node.name != NAME_PART
+        return 0
+    end
+    add_make!(facts, checker, NAME_SHOW, node)
+    if objects[1] == 0
+        return get_constant_value!(facts, node)
+    end
+    value = make_value!(facts)
+    add_step!(facts, STEP_LOAD, value, objects[1], node)
+    return value
 end
 
 # An `invoke` throws a `TypeError` for a value that has not its written type, before it calls the method.
@@ -1944,6 +1968,8 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         return value
     elseif name == NAME_STRING_CALL
         return add_joined_text_steps!(facts, checker, node)
+    elseif name == NAME_SHOWN || name == NAME_TYPE_NAME || name == NAME_PART_NAME || name == NAME_ASK || name == NAME_PART || name == NAME_PART_TYPE
+        return add_shown_steps!(facts, checker, node)
     elseif name == NAME_DROP
         add_value_steps!(facts, checker, node.children[1])
         return 0

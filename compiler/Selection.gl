@@ -10,6 +10,8 @@ function compute_selection(program::Program, slot::Int)
     names = program.names
     if has_keyword_part(names, slot)
         return compute_keyword_selection(program, slot)
+    elseif is_shown_name(find_function_name(program, slot))
+        return compute_print_selection(program, slot)
     end
     texts = String[]
     types = get_slot_types(names, slot)

@@ -2793,7 +2793,7 @@ function find_field_of_type!(checker::FunctionChecker, node::Node, type::Int)
     end
     type = struct_type
     if type >= FIRST_DEFINED_TYPE && type <= LAST_DEFINED_TYPE && describe_missing_field(type, get_text(names, node.name)) != "" &&
-       !(type == NAME_IO_BUFFER && has_slot_start(names, checker.slot, LANGUAGE_SLOT_START))
+       !has_slot_start(names, checker.slot, LANGUAGE_SLOT_START)
         add_check_error!(checker, node, combine_texts(["the field ", get_text(names, node.name), " of ", get_text(names, type), " ",
             describe_missing_field(type, get_text(names, node.name))]))
         return 0
@@ -2871,12 +2871,18 @@ end
 function find_call_type!(checker::FunctionChecker, node::Node)::Int
     if is_listed_name(node.name)
         return find_listed_call_type!(checker, node)
+    elseif node.name == NAME_SHOW
+        return find_show_type!(checker, node)
+    elseif is_print_name(node.name)
+        return find_print_type!(checker, node)
     elseif takes_methods(node.name)
         return find_language_method_type!(checker, node)
     elseif is_task_name(node.name)
         return find_task_call_type!(checker, node)
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         return find_language_call_type!(checker, node)
+    elseif is_print_helper(checker.program.names, node.name)
+        return find_helper_type!(checker, node)
     elseif is_address_type(checker.program.names, node.name)
         return find_address_conversion_type!(checker, node)
     elseif is_vector_type(checker.program.names, node.name)
@@ -3260,11 +3266,18 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return NAME_NOTHING
     elseif node.name == NAME_STRING_CALL
         return find_joined_text_type!(checker, node)
-    elseif is_print_name(node.name)
-        return find_print_type!(checker, node)
     elseif node.name == NAME_DROP
-        node.children[1].type = find_call_type!(checker, node.children[1])
+        call = node.children[1]
+        if is_shown_name(call.name)
+            call.type = find_print_method_type!(checker, call, find_argument_types!(checker, call))
+        else
+            call.type = find_call_type!(checker, call)
+        end
         return NAME_NOTHING
+    elseif node.name == NAME_REPR
+        return find_repr_type!(checker, node)
+    elseif node.name >= NAME_SHOWN && node.name <= NAME_PART_TYPE
+        return find_shown_type!(checker, node, find_argument_types!(checker, node))
     elseif node.name == NAME_APPEND_TEXT
         check_type_of!(checker, node.children[1], get_vector_type(checker.program.names, NAME_UINT8), user)
         check_type_of!(checker, node.children[2], NAME_STRING, user)
@@ -3301,22 +3314,131 @@ end
 
 # The type of `"$a: $b"` and of `string(a, b)`.
 function find_joined_text_type!(checker::FunctionChecker, node::Node)
-    user = "`string`"
-    if node.kind == NODE_JOINED_TEXT
-        user = "a text"
-    end
-    check_text_parts!(checker, node.children, find_argument_types!(checker, node), user)
+    check_text_parts!(checker, node.children, find_argument_types!(checker, node))
     return NAME_STRING
 end
 
+# `show(io, x)` of a plain value is a call of `write(io, text)`, and that of each other value calls the method that `ASK_SELECTION` names. The node becomes this
+# call without its result. A `Bool` and a `Float32` show their type only where it is not known, so their print is a call too.
+function find_show_type!(checker::FunctionChecker, node::Node)
+    types = find_argument_types!(checker, node)
+    if has_number(types, 0)
+        return NAME_NOTHING
+    elseif !is_subtype(checker.program, types[1], NAME_IO)
+        add_check_error!(checker, node.children[1], combine_texts(["`show` needs an `IO` first, as in `show(io, value)`, ", describe_value(checker, node.children[1]),
+            " gives ", get_text(checker.program.names, types[1])]))
+        return NAME_NOTHING
+    end
+    part = make_shown_part(checker, node.children[2], types[2])
+    if part.kind == NODE_NONE || types[2] == NAME_BOOL || types[2] == NAME_FLOAT32
+        call = make_inner_node(node, NODE_CALL, NAME_SHOW, node.children)
+        call.type = find_print_method_type!(checker, call, types)
+    else
+        text = make_inner_node(node, NODE_CALL, NAME_STRING_CALL, [part])
+        text.type = find_joined_text_type!(checker, text)
+        call = make_inner_node(node, NODE_CALL, NAME_WRITE, [node.children[1], text])
+        call.type = find_selected_type!(checker, call, [types[1], NAME_STRING])
+    end
+    node.name = NAME_DROP
+    node.children = [call]
+    return NAME_NOTHING
+end
+
+# The part of a text for a plain value as `show` writes it, or a `NODE_NONE` for each other value.
+function make_shown_part(checker::FunctionChecker, value::Node, type::Int)
+    if type == NAME_DATA_TYPE
+        return value
+    elseif !is_basic_type(type) && type != NAME_NOTHING_TYPE
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    name = NAME_SHOWN
+    if type == NAME_STRING
+        name = get_number!(checker.program.names, "%quote_text")
+    elseif type == NAME_SYMBOL
+        name = get_number!(checker.program.names, "%quote_symbol")
+    end
+    part = make_inner_node(value, NODE_CALL, name, [value])
+    part.type = find_call_type!(checker, part)
+    return part
+end
+
+# `repr(x)` is the text of `show(io, x)`: a text of one part for a plain value, and a call of the method `language repr(T)` for each other value.
+function find_repr_type!(checker::FunctionChecker, node::Node)
+    type = find_value_type!(checker, node.children[1])
+    if type == 0
+        return NAME_STRING
+    end
+    part = make_shown_part(checker, node.children[1], type)
+    if part.kind == NODE_NONE
+        return find_text_type!(checker, node, type)
+    end
+    node.name = NAME_STRING_CALL
+    node.children = [part]
+    return find_joined_text_type!(checker, node)
+end
+
+# The type of `%text(x)` or `repr(x)`, which call the method of the language for the type of the value.
+function find_text_type!(checker::FunctionChecker, node::Node, type::Int)
+    names = checker.program.names
+    return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, node.name, [type])))
+end
+
+# The type of a call that only the texts of the language and the compiler write: `%shown(x)`, `%text(x)`, `%ask(question, x, index)` and the others.
+function find_shown_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
+    if node.name == NAME_TEXT && types[1] != 0
+        return find_text_type!(checker, node, types[1])
+    elseif node.name == NAME_ASK
+        return NAME_INT
+    elseif node.name == NAME_PART
+        return NAME_ANY
+    elseif node.name == NAME_PART_TYPE
+        return NAME_DATA_TYPE
+    end
+    return NAME_STRING
+end
+
+# The type of a call of a function of the print, such as `%enter(io, x, known)`, which has one definition.
+function find_helper_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    types = find_argument_types!(checker, node)
+    slot = find_helper_slot(program.names, node.name)
+    if has_number(types, 0)
+        return 0
+    elseif slot == 0 || !fits_types(program, types, get_slot_types(program.names, slot))
+        error(combine_texts(["the print of the language has no function ", get_text(program.names, get_slot!(program.names, node.name, types))]))
+    end
+    return find_method_result_type!(checker, node, slot)
+end
+
+# Find the method for a call of `show` or `print` in a `NAME_DROP`, whose values have the types `types`. One value selects it. The language makes a method for the
+# types of more values, which prints them one after the other.
+function find_print_method_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
+    names = checker.program.names
+    if has_number(types, 0)
+        return 0
+    end
+    slot_types = copy(types)
+    slot_types[1] = NAME_IO
+    slot = get_slot!(names, node.name, slot_types)
+    if length(types) > 2
+        return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, slot))
+    end
+    method = select_method!(checker, node, slot)
+    if method == 0
+        return 0
+    elseif has_slot_start(names, method, SELECT_SLOT_START)
+        return find_select_type!(checker, node, get_inner_slot(names, method))
+    end
+    return find_method_result_type!(checker, node, method)
+end
+
 # `print(a, b)` writes to the output of the program. With an `IO` as the first value, `print(io, a, b)` is a call of `write(io, text)` with the text of the
-# other values, and the node becomes this call without its result.
+# other values when each one is plain, and else the call of a method. The node becomes this call without its result.
 function find_print_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
-    user = combine_texts(["`", get_text(names, node.name), "`"])
     types = find_argument_types!(checker, node)
     if length(types) == 0 || types[1] == 0 || !is_subtype(checker.program, types[1], NAME_IO)
-        check_text_parts!(checker, node.children, types, user)
+        check_text_parts!(checker, node.children, types)
         return NAME_NOTHING
     end
     parts = Node[]
@@ -3330,9 +3452,27 @@ function find_print_type!(checker::FunctionChecker, node::Node)
         parts[length(parts)].type = NAME_STRING
         push!(part_types, NAME_STRING)
     end
-    if !check_text_parts!(checker, parts, part_types, user)
+    is_plain = true
+    for type in part_types
+        if type == 0
+            return NAME_NOTHING
+        end
+        is_plain = is_plain && is_text_part(type)
+    end
+    if !is_plain
+        values = [node.children[1]]
+        value_types = [types[1]]
+        for index in 1:length(parts)
+            push!(values, parts[index])
+            push!(value_types, part_types[index])
+        end
+        call = make_inner_node(node, NODE_CALL, NAME_PRINT, values)
+        call.type = find_print_method_type!(checker, call, value_types)
+        node.name = NAME_DROP
+        node.children = [call]
         return NAME_NOTHING
     end
+    check_text_parts!(checker, parts, part_types)
     text = make_inner_node(node, NODE_CALL, NAME_STRING_CALL, parts)
     text.type = NAME_STRING
     if length(parts) == 1 && part_types[1] == NAME_STRING
@@ -3350,26 +3490,24 @@ function make_inner_node(node::Node, kind::Int, name::Int, children::Vector{Node
     return Node(kind, name, children, node.first, node.last, node.line, node.number, 0, 0)
 end
 
-# Check the values whose texts `user` takes, and return whether they have no error. The text of a value of another type would hold a name of the program, or the
-# print of its fields.
-function check_text_parts!(checker::FunctionChecker, values::Vector{Node}, types::Vector{Int}, user::String)
-    is_good = true
+# Put the text of each value that is not plain in its place in `values`, whose texts the run process joins. `types` are the types of the values.
+function check_text_parts!(checker::FunctionChecker, values::Vector{Node}, types::Vector{Int})
     for index in 1:length(values)
-        value = values[index]
-        type = types[index]
-        is_good = is_good && (is_basic_type(type) || type == NAME_NOTHING_TYPE)
-        if type != 0 && is_open_type(checker.program, type)
-            add_open_value_error!(checker, value, type, user)
-        elseif type != 0 && !is_basic_type(type) && type != NAME_NOTHING_TYPE
-            add_check_error!(checker, value, combine_texts([user, " takes numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, ",
-                describe_value(checker, value), " gives ", get_text(checker.program.names, type)]))
+        if types[index] != 0 && !is_text_part(types[index])
+            text = make_inner_node(values[index], NODE_CALL, NAME_TEXT, [values[index]])
+            text.type = find_text_type!(checker, text, types[index])
+            values[index] = text
         end
     end
     count = length(list_value_parts(checker.program.names, values))
     if count > checker.text_size
         checker.text_size = count
     end
-    return is_good
+end
+
+# Whether the run process can put a value of a type into a text itself, so that no code of the program runs for it.
+function is_text_part(type::Int)
+    return is_basic_type(type) || type == NAME_NOTHING_TYPE || type == NAME_DATA_TYPE
 end
 
 # The type of a value that a function needs to be a number.

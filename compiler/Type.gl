@@ -288,7 +288,9 @@ end
 # The value of `catch_backtrace()` is no exception. `make_backtrace` of `runtime/Machine.c` makes it, with the numbers of the calls that waited.
 # A `Task` and a `Base.Condition` are no exceptions. `runtime/Task.c` makes them, and the fields of a `Task` are those of the struct `Task` of
 # `runtime/Runtime.h`, each one with 8 bytes. A `TaskFailedException` holds the task that failed.
-# `abstract type IO end` is above each value that takes the bytes of a print, and `mutable struct IOBuffer <: IO data::Vector{UInt8} end` keeps them.
+# `abstract type IO end` is above each value that takes the bytes of a print, and `mutable struct IOBuffer <: IO data::Vector{UInt8} end` keeps them. An
+# `IOContext` gives them to `io`, which is no `IOContext`. It adds one key with its value to those of `next`, and `typeinfo` is the type that the place around a
+# value already shows.
 function make_defined_type_tree(names::TextTable, name::Int)
     if name == NAME_WEAK_REFERENCE
         fields = Node[]
@@ -316,6 +318,14 @@ function make_defined_type_tree(names::TextTable, name::Int)
     elseif name == NAME_IO_BUFFER
         fields = [make_node(NODE_SUPERTYPE, NAME_IO, Node[])]
         add_field!(fields, names, "data", get_vector_type(names, NAME_UINT8))
+        return make_node(NODE_MUTABLE_STRUCT, name, fields)
+    elseif name == NAME_IO_CONTEXT
+        fields = [make_node(NODE_SUPERTYPE, NAME_IO, Node[])]
+        add_field!(fields, names, "io", NAME_IO)
+        add_field!(fields, names, "next", NAME_IO)
+        add_field!(fields, names, "key", NAME_SYMBOL)
+        add_field!(fields, names, "value", NAME_ANY)
+        add_field!(fields, names, "typeinfo", NAME_DATA_TYPE)
         return make_node(NODE_MUTABLE_STRUCT, name, fields)
     end
     children = [make_node(NODE_SUPERTYPE, NAME_EXCEPTION, Node[])]
@@ -407,6 +417,8 @@ function describe_missing_field(type::Int, field::String)
         return "is not for a program: it holds the tasks that wait"
     elseif type == NAME_IO_BUFFER
         return "is not for a program: `Base.take!(io)` gives the bytes"
+    elseif type == NAME_IO_CONTEXT
+        return "is not for a program: it holds what a print knows about the place of its value"
     end
     return ""
 end

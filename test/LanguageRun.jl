@@ -209,10 +209,14 @@ function find_exception_name(program::CompiledProgram, slots, kind, first, text)
     return isempty(exception) ? "ErrorException" : exception
 end
 
-"What stock Julia gives for a call, in the form of a `CallResult`: the outcome, the text and the type of the exception."
+"""
+What stock Julia gives for a call, in the form of a `CallResult`: the outcome, the text and the type of the exception. A print in Julia names the module of a
+type, which the program of the language does not have.
+"""
 function run_in_julia(program_module::Module, name, argument)
     try
-        return Giulia.passed, Base.invokelatest(() -> getglobal(program_module, Symbol(name))(argument))::String, ""
+        text = Base.invokelatest(() -> getglobal(program_module, Symbol(name))(argument))::String
+        return Giulia.passed, replace(text, "$program_module." => ""), ""
     catch exception
         exception isa StackOverflowError && return Giulia.stack_full, "the stack is full", "StackOverflowError"
         # The reason of a run names the exception inside of a task that failed.

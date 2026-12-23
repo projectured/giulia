@@ -1,0 +1,136 @@
+# `show`, `print`, `repr` and `string` of each value: the print of the language for exact and for open types, and the own methods of a program. Stock Julia runs
+# each program too, and gives the same texts.
+
+load_helpers("Example", "InstanceUse", "LanguageRun", "LanguageText", "NamedProgram", "NewServerUse", "ServerUse")
+
+# The types of the programs. `Label` and the shapes have methods of their own.
+const SHOWN_TYPES = """
+    struct Point
+        x::Int
+        y::Float64
+    end
+
+    struct Empty end
+
+    mutable struct Counter
+        name::String
+        count::Int
+        next::Union{Nothing,Counter}
+    end
+
+    struct Holder
+        value::Any
+        flags::Vector{Bool}
+        kind::Symbol
+    end
+
+    struct Mixed
+        is_open::Bool
+        width::Float32
+        size::UInt8
+        letter::Char
+        name::String
+        kind::Symbol
+        nothing_here::Nothing
+    end
+
+    struct Box
+        value::Any
+    end
+
+    struct Flag
+        is_on::Bool
+    end
+
+    struct Label
+        name::String
+    end
+
+    struct Frame
+        flag::Flag
+        label::Label
+        corner::Tuple{Int,Bool}
+    end
+
+    function Base.show(io::IO, label::Label)
+        print(io, "<", label.name, ">")
+    end
+
+    abstract type Shape end
+
+    struct Circle <: Shape
+        radius::Int
+    end
+
+    struct Square <: Shape
+        width::Float32
+    end
+
+    function Base.show(io::IO, circle::Circle)
+        print(io, "circle of ")
+        show(io, circle.radius)
+    end
+
+    mutable struct Node
+        name::Symbol
+        children::Vector{Node}
+        parent::Any
+    end
+
+    struct Quoted
+        text::String
+    end
+
+    function Base.show(io::IO, quoted::Quoted)
+        return write(io, string("'", quoted.text, "'"))
+    end
+
+    function Base.print(io::IO, quoted::Quoted)
+        return print(io, quoted.text)
+    end
+
+    function width(point::Point)
+        return point.x
+    end
+
+    function hide(value::Any)::Any
+        return value
+    end
+    """
+
+# The values whose prints the test compares.
+const SHOWN_VALUES = [
+    "5", "-3", "UInt8(7)", "UInt16(300)", "UInt32(7)", "UInt64(255)", "Int8(-7)", "true", "1.5", "1.0f0", "1.0f10", "-0.0", "1.0e100", "NaN", "Inf32", "nothing",
+    "'a'", "'\\n'", "'\\''", "'é'", "\"text\"", "\"a \\\"quoted\\\" \\\\ \\\$ line\\n\\t\"", "\"é€😀\"", ":name", "Symbol(\"two words\")", "Symbol(\"+\")", "Symbol(\"==\")", "Symbol(\"\")", "Symbol(\"a!\")", "Symbol(\"+₁\")", "Symbol(\"é\")",
+    "Int", "Point", "Vector{Point}", "Box", "Point(1, 2.5)", "Empty()", "Counter(\"a\", 1, nothing)", "Counter(\"a\", 1, Counter(\"b\", 2, nothing))",
+    "Holder(1, [true, false], :kind)", "Holder(\"text\", Bool[], :kind)", "Holder(Label(\"x\"), [true], :kind)", "Holder([1.0f0, 2.0f0], [true], :kind)",
+    "Mixed(true, 1.5f0, UInt8(3), 'x', \"name\", :kind, nothing)", "Box(1)", "Box(1.0f0)", "Box(true)", "Box(Box(true))", "Flag(true)", "Frame(Flag(false), Label(\"f\"), (1, true))",
+    "Label(\"x\")", "Box(Label(\"y\"))", "Circle(3)", "Square(2.0f0)",
+    "[1, 2, 3]", "Int[]", "Float64[]", "String[]", "[1.0, 2.0]", "Float32[1, 2]", "[true, false]", "Bool[]", "UInt8[1, 2]", "['a', 'b']", "[\"a\", \"b\"]", "[:a, :b]",
+    "Any[]", "Any[1, true, 1.0f0, \"a\", nothing, :b, 'c', UInt8(1)]", "[[1, 2], [3]]", "[[true], Bool[]]", "[Point(1, 2.0)]", "Point[]", "[Label(\"a\"), Label(\"b\")]",
+    "[Empty(), Empty()]", "Shape[Circle(1), Square(2.0f0)]", "Union{Nothing,Int}[1, nothing]", "[nothing, nothing]", "[Int, Bool]", "Any[Any[1], [2], Int8[3]]",
+    "(1, 2)", "(1,)", "()", "(true, 1.0f0, \"a\")", "((1, true), [false])", "[(1, true), (2, false)]", "[(1, 2)]", "Any[(true, 1.0f0)]", "(Label(\"a\"), Circle(2))",
+    "(a = 1, b = true)", "(a = 1,)", "[(a = true, b = 1.0f0)]", "(a = Label(\"a\"), b = (c = false,))", "(a = [true], b = \"x\")",
+    "[Circle(1), Circle(2)]", "Quoted(\"q\")", "[Quoted(\"q\")]", "(Quoted(\"q\"), 1)", "Any[Quoted(\"q\")]", "width", "[width]", "Holder(width, [true], :kind)",
+    "collect_numbers(20)", "collect_numbers(21)", "Any[collect_numbers(25), 1]"]
+
+const SHOWN_PROGRAM = string(SHOWN_TYPES, """
+
+    function collect_numbers(count::Int)
+        numbers = Int[]
+        for number in 1:count
+            push!(numbers, number)
+        end
+        return numbers
+    end
+
+    """, (string("function run_", index, "(text::String)\n    value = ", value, "\n    other = hide(", value,
+                 ")\n    return string(repr(value), \"\\n\", value, \"\\n\", repr(other), \"\\n\", other)\nend\n\n") for (index, value) in enumerate(SHOWN_VALUES))...)
+
+@testset "show" begin
+    @testset "the print of each kind of value is that of Julia" begin
+        differences = find_differences(SHOWN_PROGRAM, ["run_$index" => "" for index in eachindex(SHOWN_VALUES)]; is_interpreted = true)
+        foreach(difference -> println(difference), differences)
+        @test isempty(differences)
+    end
+end

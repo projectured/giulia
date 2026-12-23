@@ -203,7 +203,7 @@ static const char *get_exception_name(int64_t kind) {
 }
 
 // Marks a type whose description a function of the machine read for the program, so a kept result of a test goes when the type gets another description.
-static void mark_type(char **table, int64_t type) { *((char *)table - type) = 1; }
+static void mark_type(char **table, int64_t type) { *((char *)table - type) |= 1; }
 
 _Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t second);
 static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int64_t count);
@@ -878,6 +878,14 @@ static int64_t write_part(char *bytes, const TextPart *part) {
         double value;
         memcpy(&value, &part->word, sizeof value);
         return write_float_text(bytes, value, part->kind == PART_FLOAT32, false, 'e');
+    } else if (part->kind == PART_SHOWN_FLOAT32 || part->kind == PART_KNOWN_FLOAT32) {
+        double value;
+        memcpy(&value, &part->word, sizeof value);
+        return write_float_text(bytes, value, true, part->kind == PART_SHOWN_FLOAT32, 'f');
+    } else if (part->kind == PART_SHOWN_CHARACTER) {
+        return write_character_text(bytes, (uint32_t)part->word);
+    } else if (part->kind >= PART_HEXADECIMAL_2 && part->kind <= PART_HEXADECIMAL_16) {
+        return snprintf(bytes, PART_SIZE, "0x%0*" PRIx64, 2 << (part->kind - PART_HEXADECIMAL_2), part->word);
     } else if (part->kind == PART_BOOL) {
         size = part->word ? 4 : 5;
         memcpy(bytes, part->word ? "true" : "false", size);
@@ -924,8 +932,48 @@ static char *copy_parts(char *bytes, const TextPart *parts, int64_t count) {
     return bytes;
 }
 
+// The part of a plain value of an open type, for the text that `show` writes.
+static TextPart make_shown_part(char **table, const char *value) {
+    static const Text NOTHING = {7, "nothing"};
+    int64_t kind = find_julia_part((const TypeDescription *)table[get_type(value)])->kind, word = 0;
+    double number;
+    float single;
+    switch ((enum ValueKind)kind) {
+    case VALUE_INT: return (TextPart){PART_SIGNED, *(const int64_t *)value};
+    case VALUE_INT32: return (TextPart){PART_SIGNED, *(const int32_t *)value};
+    case VALUE_INT16: return (TextPart){PART_SIGNED, *(const int16_t *)value};
+    case VALUE_INT8: return (TextPart){PART_SIGNED, *(const int8_t *)value};
+    case VALUE_UINT8: return (TextPart){PART_HEXADECIMAL_2, *(const uint8_t *)value};
+    case VALUE_UINT16: return (TextPart){PART_HEXADECIMAL_4, *(const uint16_t *)value};
+    case VALUE_UINT32: return (TextPart){PART_HEXADECIMAL_8, *(const uint32_t *)value};
+    case VALUE_UINT64: case VALUE_POINTER: return (TextPart){PART_HEXADECIMAL_16, *(const int64_t *)value};
+    case VALUE_FLOAT64: return (TextPart){PART_FLOAT64, *(const int64_t *)value};
+    case VALUE_FLOAT32:
+        memcpy(&single, value, sizeof single);
+        number = single;
+        memcpy(&word, &number, sizeof word);
+        return (TextPart){PART_SHOWN_FLOAT32, word};
+    case VALUE_CHAR: return (TextPart){PART_SHOWN_CHARACTER, *(const uint32_t *)value};
+    case VALUE_BOOL: return (TextPart){PART_BOOL, *value & 1};
+    case VALUE_NOTHING: return (TextPart){PART_TEXT, (int64_t)&NOTHING};
+    default: fail("the print meets a value that is not plain");
+    }
+}
+
+// The same for the text that `print` writes: a number has no sign of its type, and a character no quotes.
+static TextPart make_printed_part(char **table, const char *value) {
+    TextPart part = make_shown_part(table, value);
+    if (part.kind >= PART_HEXADECIMAL_2 && part.kind <= PART_HEXADECIMAL_16) part.kind = PART_UNSIGNED;
+    else if (part.kind == PART_SHOWN_FLOAT32) part.kind = PART_FLOAT32;
+    else if (part.kind == PART_SHOWN_CHARACTER) part.kind = PART_CHARACTER;
+    return part;
+}
+
+static void open_parts(char **table, TextPart *parts, int64_t count, int64_t text_type);
+
 // Gives one text with the texts of the parts. The parts lie in the frame of the caller, so the search for free memory sees their texts there.
 static Text *join_parts(char **table, TextPart *parts, int64_t count, int64_t type) {
+    open_parts(table, parts, count, type);
     char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : reallocate(NULL, count * PART_SIZE);
     int64_t size = write_parts(parts, count, written);
     Text *text = (Text *)make_object(table, type, sizeof *text + size + 1);
@@ -941,6 +989,7 @@ static void print_parts(char **table, TextPart *parts, int64_t count, int64_t ha
     const Machine *run = get_machine(table);
     if (run->active_declaration > 0) stop(table, FAULT_DECLARES, run->active_declaration, (int64_t)(has_line_end ? "println" : "print"));
     if (!run->take_output) return;
+    open_parts(table, parts, count, 0);
     char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : reallocate(NULL, count * PART_SIZE);
     int64_t size = write_parts(parts, count, written) + has_line_end;
     char line[SMALL_LINE_SIZE], *bytes = size <= SMALL_LINE_SIZE ? line : reallocate(NULL, size);
@@ -2324,6 +2373,7 @@ static uint64_t compute_content(char **table, int64_t type, const char *value, c
 }
 
 #include "OpenOperation.h"
+#include "ShownValue.h"
 
 // The entries of the machine for the code of a program. A `catch` or a `finally` near the end of the stack can have no stack for a function, so the
 // entry of `take_exception` gives an exception that is there itself: 256 is the place of `exception` in the machine.
@@ -2331,6 +2381,7 @@ _Static_assert(offsetof(Machine, exception) == 256, "the entry of `take_exceptio
 _Static_assert(offsetof(Machine, find_field) == 112 * sizeof(void *), "the code calls `find_field` at the wrong place");
 _Static_assert(offsetof(Machine, compute_operation) == 132 * sizeof(void *), "the code calls `compute_operation` at the wrong place");
 _Static_assert(offsetof(Machine, append_text) == 152 * sizeof(void *), "the code calls `append_text` at the wrong place");
+_Static_assert(offsetof(Machine, read_part) == 154 * sizeof(void *), "the code calls `read_part` at the wrong place");
 _Static_assert(offsetof(Machine, copy_c_text) == 117 * sizeof(void *), "the code of `unsafe_string` reads the wrong place");
 MAKE_ENTRY(take_exception, "\tmovq (%rdi), %rax\n\tmovq 256(%rax), %rax\n\ttestq %rax, %rax\n\tje 1f\n\tret\n1:\n");
 MAKE_ENTRY(stop, "");
@@ -2341,6 +2392,9 @@ MAKE_ENTRY(make_text, "");
 MAKE_ENTRY(join_parts, "");
 MAKE_ENTRY(print_parts, "");
 MAKE_ENTRY(append_text, "");
+MAKE_ENTRY(read_part, "");
+MAKE_ENTRY(describe_value, "");
+MAKE_ENTRY(get_part_type, "");
 MAKE_ENTRY(parse_number, "");
 MAKE_ENTRY(copy_c_text, "");
 MAKE_OPEN_ENTRY(find_c_function, "");
@@ -2431,6 +2485,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .print_parts = enter_print_parts,
                      .parse_number = enter_parse_number,
                      .append_text = enter_append_text,
+                     .read_part = enter_read_part, .describe_value = enter_describe_value, .get_part_type = enter_get_part_type,
                      .tasks = &main_tasks, .switch_task = switch_task, .region = region, .leave = leave};
 }
 

@@ -262,7 +262,7 @@ end
 function gives_no_value(node::Node)
     name = node.name
     return node.kind == NODE_CALL && (name == NAME_PUSH || name == NAME_ERROR || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC ||
-                                      name == NAME_THROW || name == NAME_RETHROW || name == NAME_UNSAFE_STORE || name == NAME_DROP || is_print_name(name))
+                                      name == NAME_THROW || name == NAME_RETHROW || name == NAME_UNSAFE_STORE || name == NAME_DROP || name == NAME_SHOW || is_print_name(name))
 end
 
 # Whether a name is `parse` or `tryparse`.
@@ -275,14 +275,14 @@ function is_print_name(name::Int)
     return name == NAME_PRINT || name == NAME_PRINTLN
 end
 
-# Whether a `return` gives no value: it stands alone, or before a print, as in `return print(io, name)`. The checker puts a `NAME_DROP` in the place of a print
-# with an `IO`.
+# Whether a `return` gives no value: it stands alone, or before a print, as in `return print(io, name)` and `return show(io, name)`. The checker puts a
+# `NAME_DROP` in the place of a print with an `IO`.
 function returns_nothing(node::Node)
     if length(node.children) == 0
         return true
     end
     value = node.children[1]
-    return value.kind == NODE_CALL && (is_print_name(value.name) || value.name == NAME_DROP)
+    return value.kind == NODE_CALL && (is_print_name(value.name) || value.name == NAME_SHOW || value.name == NAME_DROP)
 end
 
 # Whether a statement throws an exception and does nothing else.

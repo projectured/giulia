@@ -1422,6 +1422,23 @@ ordinary call.
      The C code calls `finish_output(false)` before `showerror`, and again before it writes the text to the standard error output, because `showerror` itself can print. A second call at the same end is safe. In a handler of a signal, only
      `finish_output(true)` is right, and only when the process ends there.
 
+#### How step 2 is built
+
+All points are decisions of the assistant, made before the code on 2026-12-23. The work corrects them here when a fact is against one.
+
+- **Names that only the compiler has** start with `%`, as `%drop`. `%shown(x)` is the text of a plain value as `show` writes it, and it stands only in a joined text. `%text(x)` is `print(io, x)` into a buffer. `%type_name(x)` and
+  `%name_type(t)` give the name of a type. `%ask(question, x, i)`, `%part(x, i)` and `%part_type(t, i)` ask the machine about a value of an open type. Each other `%name` is a function of the language with one definition in its text, such as
+  `%is_identifier(String)`, and a call of it needs no selection.
+- **A call in a program becomes one of the language:** `show(io, x)` is `%drop(show(io, x))`, or `%drop(write(io, %shown(x)))` for a plain value. A value that is not plain becomes `%text(x)` in `string(…)`, in `"$x"` and in a print to the output.
+  `print(io, x)` with one such value is a call of `print`. With more values, `print(io, a, b)` is one call after the other.
+- **The selection** of `show(IO, T)` gives the own method that wins. Without one, it gives `language show(IO, T)` for an exact type `T`. For an open type, `language show(IO, Any)` is one more method of the call, which loses against each own method.
+  `print(IO, T)` without an own `print` gives the selection of `show(IO, T)`.
+- **An own method of `show` or `print` has exactly two arguments, and the type of the second one is a type of the program.** So the print of a value of the language is the same in each `IO`.
+- **The body of `language show(IO, T)`** comes from the type: a struct writes its name and its plain fields with one `write`. The rules are those of `base/show.jl`, as [Print.c](../../runtime/Print.c) has them.
+- **`IOContext`** is a type that the compiler knows, from this step on: the output, the context before it, one key with its value, and the known type of the elements. Only a value that can hold itself, or whose print depends on the known type, makes one.
+- **The machine marks the name of a type apart from its description.** The mark byte of the slot of a type has a bit for each of the two. So the record of a test gets the row `name Label` only for a name in a text.
+- **The print of a text and of a symbol** is the code of [print-in-giulia.gl](../../probe/print-in-giulia.gl), in the file `LanguagePrint.gl`.
+
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it.
 
 **Not in this part:** `show(io, MIME"text/plain"(), x)`, which 6 methods of the editor have and which needs the type parameters; `println(stderr, …)` and files, which plan E brings; `IOBuffer(text)` to read from; the methods that Julia proposes in the text of a

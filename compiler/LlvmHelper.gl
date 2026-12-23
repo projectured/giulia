@@ -129,8 +129,12 @@
 # `parse` and `tryparse` use the next one:
 #   139    parse_number(table, text, kind, bits, can_miss, word)   writes the number in a text to `word`, as a number of a `PART_` kind with `bits` bits.
 #                                                        It gives 1, and 0 for a text without such a number when `can_miss` is 1. Else it ends the run
-# `write` into an `IOBuffer` uses the last one. The entries 137, 138 and 140 to 152 are empty.
+# `write` into an `IOBuffer` uses the next one. The entries 137, 138, 140 to 152 and 154 are empty.
 #   153    append_text(table, array, text)               adds the bytes of a text to the end of an array of bytes
+# The print of a value of an open type uses the last three. `runtime/ShownValue.h` has the questions.
+#   155    read_part(table, value, index)                gives the field of a struct at a place, as a value of an open type
+#   156    describe_value(table, question, value, index)   answers a question about a value, such as its kind and the count of its fields
+#   157    get_part_type(table, type, index)             gives the type of the elements of an array type, or that of a part of a tuple type
 # `runtime/Machine.c`, `runtime/OpenOperation.h` and `runtime/Task.c` have these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -312,7 +316,10 @@ const HELPER_CONVERT_VALUE = 87
 const HELPER_PRINT_PARTS = 88
 const HELPER_PARSE_NUMBER = 91               # the numbers 89, 90 and 92 to 100 are empty
 const HELPER_APPEND_TEXT = 101
-const HELPER_COUNT = 101
+const HELPER_READ_PART = 102                  # the print of a value of an open type
+const HELPER_DESCRIBE_VALUE = 103
+const HELPER_GET_PART_TYPE = 104
+const HELPER_COUNT = 104
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -328,7 +335,8 @@ function get_helper_name(helper::Int)
              "@count_memory", "@check_effect", "@check_read", "@copy_c_text",
              "@make_task", "@get_current_task", "@schedule_task", "@yield_task", "@wait_for_task", "@wait_for_notice", "@notify_tasks", "@sleep_task",
              "@read_time", "@read_clock", "@add_waiter", "@monitor_task", "@compute_operation", "@test_operation", "@convert_value",
-             "@print_parts", "", "", "@parse_number", "", "", "", "", "", "", "", "", "", "@append_text"]
+             "@print_parts", "", "", "@parse_number", "", "", "", "", "", "", "", "", "", "@append_text",
+             "@read_part", "@describe_value", "@get_part_type"]
     return names[helper]
 end
 
@@ -547,6 +555,15 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_APPEND_TEXT
         return combine_texts(["define internal void @append_text(ptr %table, ptr %array, ptr %text) alwaysinline #0 {\n", read_machine(153),
             "  call void %f(ptr %table, ptr %array, ptr %text)\n  ret void\n}\n"])
+    elseif helper == HELPER_READ_PART
+        return combine_texts(["define internal ptr @read_part(ptr %table, ptr %value, i64 %index) alwaysinline #0 {\n", read_machine(155),
+            "  %part = call ptr %f(ptr %table, ptr %value, i64 %index)\n  ret ptr %part\n}\n"])
+    elseif helper == HELPER_DESCRIBE_VALUE
+        return combine_texts(["define internal i64 @describe_value(ptr %table, i64 %question, ptr %value, i64 %index) alwaysinline #0 {\n", read_machine(156),
+            "  %answer = call i64 %f(ptr %table, i64 %question, ptr %value, i64 %index)\n  ret i64 %answer\n}\n"])
+    elseif helper == HELPER_GET_PART_TYPE
+        return combine_texts(["define internal ptr @get_part_type(ptr %table, ptr %type, i64 %index) alwaysinline #0 {\n", read_machine(157),
+            "  %part_type = call ptr %f(ptr %table, ptr %type, i64 %index)\n  ret ptr %part_type\n}\n"])
     elseif helper == HELPER_PARSE_NUMBER
         return combine_texts(["define internal i1 @parse_number(ptr %table, ptr %text, i64 %kind, i64 %bits, i1 %can_miss, ptr %word) alwaysinline #0 {\n", read_machine(139),
             "  %is_found = call i1 %f(ptr %table, ptr %text, i64 %kind, i64 %bits, i1 zeroext %can_miss, ptr %word)\n  ret i1 %is_found\n}\n"])

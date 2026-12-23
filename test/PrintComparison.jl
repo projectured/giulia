@@ -1,0 +1,180 @@
+# Random types with own methods of `show` and `print`, and random values of them: `show`, `print`, `repr` and `string` give the texts of stock Julia, for an exact
+# type and for `Any`.
+
+load_helpers("LanguageRun")
+
+mutable struct PrintGenerator
+    const random::MersenneTwister
+    const structs::Vector{Tuple{String,Vector{Pair{String,String}}}}         # each struct so far with its fields and their types
+    const shapes::Vector{String}                                             # the structs below the abstract type `Shape`
+    const has_circles::Bool                                                  # an own method then gives its `io` to each print, so that the print of a circle ends
+    const lines::Vector{String}
+end
+
+choose(generator::PrintGenerator, values) = rand(generator.random, values)
+has_chance(generator::PrintGenerator, part) = rand(generator.random) < part
+
+const PRINTED_NUMBER_TYPES = ["Int", "Int8", "Int16", "Int32", "UInt8", "UInt16", "UInt32", "UInt64", "Float64", "Float32", "Bool"]
+const PRINTED_FLOATS = ["0.0", "-0.0", "1.0", "0.1", "1.0e10", "1.5e-7", "123456.0", "1.0e6", "NaN", "Inf", "-Inf", "100000.0", "2.5"]
+const PRINTED_CHARACTERS = ["a", "Z", "0", " ", "\\n", "\\t", "\\\"", "\\\\", "\\\$", "'", "é", "α", "😀", "₁", "\\x01", "\\x1b", "\\x7f", "\\u200b", "\\u0301", "\\x07", "=", "+", "!", ":", "#"]
+const PRINTED_SYMBOLS = ["name", "x1", "a!", "", "+", "+₁", "==", "::", ":", "two words", "end", "true", "1a", "é", "α₁", "!", "'", ".+", "...", "&&", "∈", "=", "=>", "∘", "√", "@at", "a.b", "->", "\\\$", "in"]
+
+"A random type of a value, as a program writes it."
+function draw_type(generator::PrintGenerator, depth::Int)
+    kind = choose(generator, 1:(depth > 0 ? 14 : 8))
+    kind <= 3 && return choose(generator, PRINTED_NUMBER_TYPES)
+    kind == 4 && return choose(generator, ["String", "Symbol", "Char", "Nothing"])
+    kind == 5 && return choose(generator, ["Any", "DataType", "Shape", "Union{Nothing,Int}"])
+    kind <= 8 && return isempty(generator.structs) ? "Bool" : first(choose(generator, generator.structs))
+    kind <= 11 && return "Vector{$(draw_type(generator, depth - 1))}"
+    types = [draw_type(generator, depth - 1) for _ in 1:choose(generator, 1:3)]
+    kind <= 13 && return "Tuple{$(join(types, ','))}"
+    element = draw_type(generator, depth - 1)
+    return startswith(element, "Union{") ? element : "Union{Nothing,$element}"
+end
+
+draw_text(generator::PrintGenerator) = string('"', (choose(generator, PRINTED_CHARACTERS) for _ in 1:choose(generator, 0:4))..., '"')
+
+"The parts between the braces of a type."
+function split_types(type::AbstractString)
+    parts, depth, start = String[], 0, findfirst('{', type) + 1
+    for place in start:lastindex(type)
+        type[place] == '{' && (depth += 1)
+        if depth == 0 && type[place] in (',', '}')
+            push!(parts, type[start:prevind(type, place)])
+            start = nextind(type, place)
+        end
+        type[place] == '}' && (depth -= 1)
+    end
+    return parts
+end
+
+"The text of a random value of a type."
+function draw_value(generator::PrintGenerator, type::AbstractString, depth::Int)
+    if startswith(type, "Vector{")
+        element = only(split_types(type))
+        count = has_chance(generator, 0.08) ? choose(generator, 19:23) : choose(generator, 0:3)
+        depth <= 0 && (count = 0)
+        has_chance(generator, 0.1) && element in ("String", "Symbol", "Any", "Shape") && return "Vector{$element}(undef, $count)"
+        return string(element, "[", join((draw_value(generator, element, depth - 1) for _ in 1:count), ", "), "]")
+    elseif startswith(type, "Tuple{")
+        values = [draw_value(generator, part, depth - 1) for part in split_types(type)]
+        return string("(", join(values, ", "), length(values) == 1 ? ",)" : ")")
+    elseif startswith(type, "Union{")
+        return has_chance(generator, 0.3) ? "nothing" : draw_value(generator, last(split_types(type)), depth)
+    elseif type == "Any"
+        depth <= 0 && return draw_value(generator, choose(generator, PRINTED_NUMBER_TYPES), 0)
+        has_chance(generator, 0.15) && return string("(a = ", draw_value(generator, draw_type(generator, 0), 0), ", b = ", draw_value(generator, draw_type(generator, 1), depth - 1), ")")
+        return draw_value(generator, draw_type(generator, 1), depth - 1)
+    elseif type == "Shape"
+        (isempty(generator.shapes) || depth <= 0) && return "Corner(1)"
+        return draw_value(generator, choose(generator, generator.shapes), depth - 1)
+    elseif type == "DataType"
+        return choose(generator, ["Int", "Shape", "Any", "Vector{Any}", "Tuple{Int,Bool}", "String", "Corner"])
+    elseif type == "Float64"
+        return choose(generator, PRINTED_FLOATS)
+    elseif type == "Float32"
+        return "Float32($(choose(generator, PRINTED_FLOATS)))"
+    elseif type == "Bool"
+        return choose(generator, ["true", "false"])
+    elseif type == "Nothing"
+        return "nothing"
+    elseif type == "String"
+        return draw_text(generator)
+    elseif type == "Symbol"
+        return "Symbol(\"$(choose(generator, PRINTED_SYMBOLS))\")"
+    elseif type == "Char"
+        return "Char($(choose(generator, [97, 10, 0, 39, 34, 92, 233, 945, 128512, 8203, 127, 128, 48, 36])))"
+    elseif type in PRINTED_NUMBER_TYPES
+        return startswith(type, "U") ? "$type($(choose(generator, [0, 1, 7, 200])))" : type == "Int" ? string(choose(generator, [0, 1, -1, 12345678])) : "$type($(choose(generator, [0, 1, -7, 100])))"
+    end
+    fields = last(only(filter(entry -> first(entry) == type, generator.structs)))
+    return string(type, "(", join((draw_value(generator, field_type, depth - 1) for (_, field_type) in fields), ", "), ")")
+end
+
+"The body of a random own method of `show` or of `print` of a struct."
+function draw_print_body(generator::PrintGenerator, fields)
+    lines = String[]
+    for _ in 1:choose(generator, 1:3)
+        field = isempty(fields) ? "7" : "value.$(first(choose(generator, fields)))"
+        push!(lines, choose(generator, ["print(io, $(draw_text(generator)))", "print(io, $field)", "show(io, $field)", "print(io, \"<\", $field, ' ', $field, '>')", "println(io, $field)",
+                                        "write(io, string($(generator.has_circles ? "\"in\"" : field)))", "print(io, $(generator.has_circles ? "1" : "repr($field)"))"]))
+    end
+    return join(("        $line\n" for line in lines))
+end
+
+"Add a random struct, some with own methods."
+function add_struct!(generator::PrintGenerator, number::Int)
+    name = "Row$number"
+    is_mutable = has_chance(generator, 0.3)
+    fields = Pair{String,String}["f$index" => draw_type(generator, 2) for index in 1:choose(generator, 0:4)]
+    is_shape = has_chance(generator, 0.4)
+    push!(generator.lines, string("    ", is_mutable ? "mutable " : "", "struct ", name, is_shape ? " <: Shape" : "", "\n", ("        $field::$type\n" for (field, type) in fields)..., "    end\n"))
+    push!(generator.structs, (name, fields))
+    is_shape && push!(generator.shapes, name)
+    for printer in ("show", "print")
+        has_chance(generator, printer == "show" ? 0.35 : 0.1) || continue
+        push!(generator.lines, string("    function Base.$printer(io::IO, value::$name)\n", draw_print_body(generator, fields), "    end\n"))
+    end
+end
+
+"A program with random types, and with functions that print random values."
+function make_print_program(random, count::Int)
+    generator = PrintGenerator(random, [], String[], rand(random) < 0.5, String[])
+    push!(generator.lines, """
+        abstract type Shape end
+        struct Corner <: Shape
+            number::Int
+        end
+        mutable struct Ring
+            name::String
+            next::Any
+            others::Vector{Any}
+        end
+        function hide(value::Any)::Any
+            return value
+        end
+        function show_each(value::Any, other::Any)::String
+            io = IOBuffer()
+            show(io, value)
+            println(io)
+            print(io, value)
+            println(io, "|", other, ' ', value)
+            return string(String(Base.take!(io)), repr(value), "|", value)
+        end
+    """)
+    has_chance(generator, 0.2) && push!(generator.lines, "    function Base.show(io::IO, value::Shape)\n        print(io, \"a shape\")\n    end\n")
+    foreach(number -> add_struct!(generator, number), 1:choose(generator, 2:6))
+    for index in 1:count
+        type = draw_type(generator, 2)
+        value = draw_value(generator, type, 3)
+        lines = ["value = $value"]
+        if generator.has_circles && has_chance(generator, 0.4)
+            lines = ["ring = Ring(\"r\", $value, Any[])", "ring.next = $(choose(generator, ["ring", "Any[ring, 1]", "(ring, true)", "Ring(\"s\", ring, Any[ring])"]))", "push!(ring.others, ring.next)",
+                     "push!(ring.others, $value)", "value = ring"]
+        end
+        push!(generator.lines, string("    function run_$index(text::String)\n", ("        $line\n" for line in lines)...,
+            "        io = IOBuffer()\n        show(io, value)\n        println(io)\n        print(io, value)\n        println(io, \"|\", value, true, value)\n",
+            "        return string(String(Base.take!(io)), repr(value), \"|\", value, \"\\n\", show_each(hide(value), 1.5f0))\n    end\n"))
+    end
+    return join(generator.lines)
+end
+
+"Print random values of some random programs in the language and in stock Julia."
+function compare_prints(random, program_count::Int, value_count::Int)
+    different, values = 0, 0
+    for _ in 1:program_count
+        text = make_print_program(random, value_count)
+        differences = find_differences(text, ["run_$index" => "" for index in 1:value_count]; is_interpreted = true)
+        values += value_count
+        different += length(differences)
+        isempty(differences) && continue
+        path = tempname(; cleanup = false)
+        write(path, text)
+        println("the program is in $path")
+        for ((name, _), expected, result) in first(differences, 3)
+            println(name, "\n", expected[2], "\n---- the language gives ", result.outcome, " ", result.exception, "\n", result.text)
+        end
+    end
+    return (; different, values)
+end

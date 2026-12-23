@@ -240,10 +240,12 @@ function make_language_tree(program::Program, slot::Int)
     call = get_inner_slot(names, slot)
     name = find_function_name(program, call)
     source = find_language_definition(names, name, call)
+    types = get_slot_types(names, call)
     if source != ""
         return read_language_tree(program, name, source)
+    elseif is_shown_name(name) || name == NAME_TEXT || name == NAME_REPR
+        return make_print_tree(program, name, types)
     end
-    types = get_slot_types(names, call)
     tree = read_source(program, combine_texts(["function compare(a::Int, b::Int)\n", get_language_body(names, name, types[1], types[2]), "\nend"]))
     arguments = tree.children[1].children
     for index in 1:length(arguments)
@@ -254,7 +256,12 @@ function make_language_tree(program::Program, slot::Int)
 end
 
 # The result type of a slot such as `language !=(Color, Color)`. An error in its body is an error of each call, such as the missing `isless` behind `a < b`.
+# A method of the language with a written result type, or without a result, needs no body for it, so two of them can call each other.
 function compute_language_result_type(program::Program, slot::Int)
+    tree = ask_tree(program, slot)
+    if tree.kind == NODE_FUNCTION && (tree.children[2].kind != NODE_NONE || !has_result(tree.children[3]))
+        return compute_method_result_type(program, slot, tree)
+    end
     text = ask(program, ASK_BODY, slot)
     if program.needed != 0 || text == ""
         return ""

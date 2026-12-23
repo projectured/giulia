@@ -5,7 +5,7 @@
 //
 // The entry of the slot `n` is the address at `table + 8n`, and the mark of the slot is the byte at
 // `table - n`. A function writes 1 into its mark when it starts, and a read of the abstract types above a type
-// writes 1 into the mark of this type. The marks lie in pages of their own,
+// writes 1 into the mark of this type. A name of a type in a text of the run adds `TYPE_NAME_MARK` to it. The marks lie in pages of their own,
 // directly before the table. The first slot is 1, and the entry of the slot 0 holds the machine of
 // `Machine.c`.
 
@@ -23,6 +23,7 @@ struct WaitingCalls;
 typedef void AddWaitingCalls(struct WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end);
 
 enum { SLOT_LIMIT = 1 << 24 };         // the most slots of a program
+enum { TYPE_NAME_MARK = 2 };           // what a text with the name of a type adds to the mark of the type
 
 typedef struct {
     int code_file;
@@ -241,7 +242,17 @@ typedef struct {
 enum PartKind {
     PART_TEXT, PART_SIGNED, PART_UNSIGNED,
     PART_FLOAT64, PART_FLOAT32,         // the bits of a `Float64`, also for a `Float32`
-    PART_CHARACTER, PART_BOOL
+    PART_CHARACTER, PART_BOOL,
+    // The other ones have the text that `show` writes. The number of digits of the first four is 2, 4, 8 and 16.
+    PART_HEXADECIMAL_2, PART_HEXADECIMAL_4, PART_HEXADECIMAL_8, PART_HEXADECIMAL_16,
+    PART_SHOWN_FLOAT32, PART_KNOWN_FLOAT32,     // as `1.0f0`, and as `1.0` where the type is known
+    PART_SHOWN_CHARACTER,
+    PART_SHOWN_VALUE,                   // a plain value of an open type
+    PART_TYPE,                          // the name of the type at an address of a description
+    PART_VALUE_TYPE,                    // the name of the type of a value of an open type, or the name of a function
+    PART_FUNCTION,                      // the name of the function whose type is this one
+    PART_PRINTED_VALUE,                 // a plain value of an open type, as `print` writes it
+    PART_PLACE_UNIT = 256               // times a place: the name of the part at this place of a tuple with names
 };
 typedef struct {
     int64_t kind, word;
@@ -473,6 +484,12 @@ typedef struct {
     void *other_empty_entries[13];
     // The methods of `write` for an `IOBuffer` use the next one. It adds the bytes of a text to the end of an array of bytes.
     void (*append_text)(char **table, Array *array, const Text *text);
+    // The entry 153 is empty.
+    void *empty_entry;
+    // The print of a value of an open type uses the next three. `runtime/ShownValue.h` describes them.
+    char *(*read_part)(char **table, char *value, int64_t index);
+    int64_t (*describe_value)(char **table, int64_t question, const char *value, int64_t index);
+    const TypeDescription *(*get_part_type)(char **table, const TypeDescription *type, int64_t index);
     // Only the process uses the rest.
     TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
     Text **names;                       // those of the program that runs, which the print reads
@@ -713,6 +730,7 @@ size_t write_character_text(char *bytes, uint32_t bits);
 // The character at a place of a text, as the 32 bits of `Char` in Julia. The place moves behind it.
 uint32_t read_character(const unsigned char *bytes, int64_t count, int64_t *place);
 bool is_space(uint32_t bits);
+bool is_printable(uint32_t code_point);
 // A text of the process with `start`, the text as `show` writes it when it is not NULL, and `end`. It lies in memory of `reallocate`.
 Text *make_message(const char *start, const Text *text, const char *end);
 // Reads the number in a text, as `parse` of Julia does, and writes it to `word`: a number of `enum PartKind` with `bits` bits, in the lowest bits of the word.

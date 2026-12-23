@@ -263,7 +263,8 @@ static bool is_implicit(Printer *printer, int64_t type) {
         return true;
     }
     return part->kind == VALUE_INT || part->kind == VALUE_FLOAT64 || part->kind == VALUE_CHAR || part->kind == VALUE_SYMBOL || part->kind == VALUE_TEXT ||
-           part->kind == VALUE_NOTHING || (part->kind == VALUE_STRUCT && part->count == 0) || (part->kind == VALUE_ARRAY && is_implicit(printer, part->count));
+           part->kind == VALUE_NOTHING || ((part->kind == VALUE_STRUCT || part->kind == VALUE_FUNCTION) && part->count == 0) ||
+           (part->kind == VALUE_ARRAY && is_implicit(printer, part->count));
 }
 
 static void show_elements(Printer *printer, int64_t type, const Array *array, const char *open, const char *close, int64_t first,
@@ -484,7 +485,7 @@ static bool is_in_ranges(const uint32_t (*ranges)[2], int64_t count, uint32_t co
 
 #define IS_IN_RANGES(ranges, code_point) is_in_ranges(ranges, sizeof ranges / sizeof ranges[0], code_point)
 
-static bool is_printable(uint32_t code_point) { return IS_IN_RANGES(printable_ranges, code_point); }
+bool is_printable(uint32_t code_point) { return IS_IN_RANGES(printable_ranges, code_point); }
 
 // `isvalid` of a `Char` in Julia, which compares the bits of the characters.
 static bool is_valid_character(uint32_t u) {
