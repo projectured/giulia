@@ -701,7 +701,7 @@ that runs for days collects them without an end. **Rejected:** a box for each pa
 - [ ] **Part 6.2: tuples of each length.** `Tuple`, `Tuple{Vararg{Item}}`, `NTuple{N,Int} where {N}`, `(steps..., step)`, a tuple type that selects a method, `typeof` of a tuple whose types only the run knows, and the
   fields of `BoundsError`, `InexactError` and `MethodError` that hold a tuple. *Done when* each rule has a test that compares with stock Julia. *Needs* part 6.1, and part 3 of the type parameters, which
   selects a method by the form of a type.
-  [The design](#the-design-of-part-62) of 2026-12-23 proposes two halves, of which only the second one needs part 3 of the type parameters. The owner did not approve it yet.
+  [The design](#the-design-of-part-62) of 2026-12-23 has two halves, 6.2a and 6.2b, and only the second one needs part 3 of the type parameters. The owner approved it on the same day.
 - [x] **Part 6.3: named tuples.** Done on 2026-12-23 ([how it is built](#how-part-63-is-built)). *Done when* each rule above has a test that compares with
   stock Julia. *Needs* part 6.1.
 
@@ -877,7 +877,7 @@ The steps of part 6.3:
 
 #### The design of part 6.2
 
-Written on 2026-12-23 by the assistant, before the code. **The owner did not approve it yet.** All points are proposals. The rules follow stock Julia, from a run of 120 forms on this day.
+Written on 2026-12-23 by the assistant, before the code. The owner approved the design in two halves on the same day. The points are proposals of the assistant that the owner approved with it. The rules follow stock Julia, from a run of 120 forms on this day.
 
 **What the editor uses.** A count with the parser of Julia in its 934 source files:
 
@@ -889,7 +889,7 @@ Written on 2026-12-23 by the assistant, before the code. **The owner did not app
 | functions whose methods differ in a tuple type, so the types in a tuple can select | 3 |
 | `NTuple{N,T} where {N}` | 0 |
 
-**So the part has two halves, and only the second one waits for part 3 of the type parameters.** The approved plan let all of it wait.
+**So the part has two halves, and only the second one waits for part 3 of the type parameters.**
 
 | | What it gives | What it needs on `main` |
 |---|---|---|
@@ -929,7 +929,7 @@ with `where {T}` needs the type parameters.
 - **Two methods without a winner,** as `g(::Tuple{Int,Any})` and `g(::Tuple{Any,Int})` for `(1, 2)`, throw the `MethodError` of Julia.
 - **`typeof(steps)`** gives a type that the run process makes and keeps until the process ends, as each other type that only the run makes. With it, a name that no part of a `NamedTuple` has throws a `FieldError`.
 
-**Proposed to leave out:** `N` as a value in the body, or at two places of a method. The approved part names `NTuple{N,Int} where {N}`, but the editor has no such method. A type parameter that is a number comes with `Val{K}`, in part 4 of the type parameters.
+**Not in this part:** `N` as a value in the body, or at two places of a method. The editor has no method with `NTuple{N,T}`. A type parameter that is a number comes with `Val{K}`, in part 4 of the type parameters.
 
 **The functions that take a known count today,** and that 6.2a must change: `is_tuple_type` and the rules of [Tuple.gl](../../compiler/Tuple.gl) on `main`; and `fit_tuple!`, `widen_type`, `open_filled_type`, `grows_with_parts` and `needs_type_form` on
 the branch of the type parameters, as its session says.
