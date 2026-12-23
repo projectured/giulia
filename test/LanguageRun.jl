@@ -215,7 +215,7 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ErrorException && return exception.msg
     exception isa Union{ConditionError,DeclarationError} && return exception.reason
     exception isa BoundsError && return "the index "
-    exception isa FieldError && return "no part of the tuple has the name $(exception.field), "
+    exception isa FieldError && exception.type <: NamedTuple && return "no part of the tuple has the name $(exception.field), "
     exception isa StringIndexError && return "the byte "
     exception isa Base.CodePointError && return "the code point "
     exception isa Base.InvalidCharError && return "the character "
