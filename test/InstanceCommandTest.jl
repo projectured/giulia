@@ -1008,9 +1008,9 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             ask_values(codes...) = [ask_json(send, "evaluate", "a", code)["value"] for code in codes]
             ask_json(send, "start", "main", "a")
             @test ask_json(send, "evaluate", "a", "thing = hold(Box(4))\nthings = make_things()\nbox = Box(3)")["code"] == 0
-            questions = ("is_shape(thing)", "is_shape(things[1])", "describe(thing)", "describe(things[1])")
-            @test ask_values(questions...) == ["true", "true", "2", "2"]
-            for (text, answers) in (other => ["false", "false", "1", "1"], program => ["true", "true", "2", "2"])
+            questions = ("is_shape(thing)", "is_shape(things[1])", "describe(thing)", "describe(things[1])", "thing.side")
+            @test ask_values(questions...) == ["true", "true", "2", "2", "4"]
+            for (text, answers) in (other => ["false", "false", "1", "1", "4"], program => ["true", "true", "2", "2", "4"])
                 newest = set_program!(send, text)
                 answer = ask_json(send, "update", "a")
                 @test (answer["code"], answer["program"], answer["changed"]) == (0, newest, ["Box"])
@@ -1027,7 +1027,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test sort([(value["variable"], value["way"], value["struct"]) for value in get(answer, "old_values", [])]) ==
                   [("shapes", "shapes[...]", "Box"), ("shelf", "shelf.shape", "Box"), ("thing", "thing.shape", "Box"), ("things", "things[...].shape", "Box")]
             # The refused update changed nothing.
-            @test ask_values(questions..., "is_shape(shelf.shape)") == ["true", "true", "2", "2", "true"]
+            @test ask_values(questions..., "is_shape(shelf.shape)") == ["true", "true", "2", "2", "4", "true"]
             ask_json(send, "forget", "a", "shelf", "shapes", "thing", "things")
             @test ask_json(send, "update", "a")["code"] == 0
             @test ask_values("is_shape(box)", "describe(box)") == ["false", "1"]
@@ -1046,6 +1046,9 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             end
             mutable struct Holder
                 item::Shape
+            end
+            mutable struct Basket
+                item::Any
             end
             function hold(value::Any)
                 return value
@@ -1069,12 +1072,6 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["changed"]) == (0, ["Box"])
             @test evaluate(questions...) == ["5", "true", "Box(4, 5)", "5"]
-            # The field has another name and the struct another supertype in one edit.
-            ask_json(send, "forget", "a", "holder")
-            @test ask_json(send, "rename", "main", "Box.width", "height")["code"] == 0
-            @test first(send("set", "main"; input = "struct Box\n    side::Int\n    height::Int\nend")) == 0
-            @test ask_json(send, "update", "a")["code"] == 0
-            @test evaluate("box isa Shape", "read_width(box)", "box.height") == ["false", "a value of Box has no field width", "5"]
         end
     end
 

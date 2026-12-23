@@ -574,7 +574,7 @@ function append_changed_types!(bytes::Vector{UInt8}, store::Store, old::Program,
             end
         end
     end
-    reached = find_reached_slots(new, starts)
+    reached = find_reached_slots(new, ASK_CODE, starts)
     use = use_code!(new, reached, String[])
     if use.fault != ""
         error(use.fault)
@@ -656,7 +656,8 @@ function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, bound
         end
         for below in list_types_below!(bound, old_type)
             below_type = get_text(old.names, below)
-            if is_subtype(new, get_number!(new.names, below_type), get_number!(new.names, type))
+            # Each struct can be a part of a tuple of the type `NamedTuple`.
+            if old_type == NAME_NAMED_TUPLE || is_subtype(new, get_number!(new.names, below_type), get_number!(new.names, type))
                 find_old_values!(found, walked, bound, new, functions, variable, below_type, way)
             else
                 push!(found, OldValue(variable, way, below_type))
