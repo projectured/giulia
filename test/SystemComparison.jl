@@ -36,7 +36,7 @@ function run_tests_in_julia(program, tests)
         (call_count[] > MAXIMUM_CALL_COUNT || stack_address - get_stack_address() > MAXIMUM_STACK_SIZE) && throw(NoEndException())
         return nothing
     end
-    julia_module = load_in_julia(program; is_interpreted = true, start_call)
+    julia_module = load_in_julia(program; is_interpreted = true, start_call, converts_fields = false)
     return Dict(test => begin
                     empty!(used_slots)
                     call_count[] = 0
