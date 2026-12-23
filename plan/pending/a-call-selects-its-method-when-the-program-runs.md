@@ -2261,6 +2261,15 @@ takes 2.6 MB. A program takes 172 MB for all of its answers, and 163 MB in the b
 after this answer. So a method that calls ten exact codes is checked up to ten times the first time, as in the base for ten functions. A random program with 88 exact codes takes about 500 MB of memory and 0.15 s.
 `test/QuestionComparison.jl` starts with a new memory when the old one has more than 1 GB, because the memory of a program in Julia only grows.
 
+**Small rounds of all kinds of comparisons,** on 2026-12-23 with the seed 7300, found two faults of the compiler:
+
+- *The file `numbers` left out the types in braces behind the name of a method.* So `Box(value::Int)` and `Box{Point}(value::Int)` had the same line up to the long number, and a load could not know which
+  method is which. It refused the files, or gave a method the number of the other one. The line is `51{12}(Int) r4t8m2x6cv` now, and all other lines stay as they are (`append_short_types!`, `read_number_line`).
+- *A field of a struct lost its place in the list of the fields,* when one edit changed the struct and a method of its name, such as `bind` of a type that both use. This fault is on `main` too, and needs no type
+  parameter. Only the row of the table `contents` has the wrong order. A member that goes away keeps the order of the others now (`remove_in_order!`).
+
+The model of `texts` took `C{A}` as the name of the method `C{A}(value)`; the name is `C`.
+
 **The start of a clone with an old seed,** measured on 2026-12-23: `CloneTest` uses 17.9 % of the budget, over the 13 % of one file, until the branch has a seed of its own. The two new kinds of questions change
 the number of the computed tables, so the second round of the start computes everything again: 222 G instructions in place of 37 G. With a seed of this branch, the start costs 242 G instructions and 226 G in the
 base with its own seed, which is 7 % more for 6 % more functions. So the land needs the new seed before the run of all tests.

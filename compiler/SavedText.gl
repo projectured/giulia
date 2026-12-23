@@ -270,7 +270,9 @@ end
 #     412 k3f9a2m7qd
 #     412(Int, 12) p8w4c6t1xz
 #     50 a7w3k9p2ds motion.gl
+#     51{12}(Int) r4t8m2x6cv
 #
+# The last one is a method of a type in braces, such as `Box₅₁{Point₁₂}(value::Int)`.
 # A function of the language has no number. The lines of its methods start with its name, and they stand before the others.
 function print_numbers(bound::BoundProgram, groups::Vector{GroupFile})
     bytes = UInt8[]
@@ -346,6 +348,11 @@ function append_sorted_lines!(bytes::Vector{UInt8}, lines::Vector{String})
     end
 end
 
+# Whether the types of a method start with a byte behind the name in its slot: a `(`, or the `{` of a method of a type in braces.
+function is_start_of_types(byte::Int)
+    return byte == 40 || byte == 123
+end
+
 function append_method!(bytes::Vector{UInt8}, bound::BoundProgram, owner::Thing, index::Int)
     if is_language_thing(owner)
         append_text!(bytes, get_text(bound.program.names, owner.number))
@@ -357,9 +364,12 @@ function append_method!(bytes::Vector{UInt8}, bound::BoundProgram, owner::Thing,
     append_byte!(bytes, 10)
 end
 
-# The types in a slot, with a small number in the place of each long one.
+# The types in a slot, with those in braces behind the name of a type, and with a small number in the place of each long one.
 function append_short_types!(bytes::Vector{UInt8}, bound::BoundProgram, slot::String)
-    index = find_byte(slot, 40)
+    index = 1
+    while !is_start_of_types(get_byte(slot, index))
+        index = index + 1
+    end
     while index <= ncodeunits(slot)
         if has_thing_number(slot, index)
             number = get_number!(bound.program.names, get_text_part(slot, index, index + THING_NUMBER_SIZE - 1))
