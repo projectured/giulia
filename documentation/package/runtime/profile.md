@@ -94,5 +94,6 @@ with the calls and the returns that ran. `probe/profile.jl step` does the same w
 - `memcmp`, which the code calls to compare two texts, and `memmove`, which a `popfirst!` can call, count for `machine`.
 - The run has the code of the tests. An executable calls the methods of a value of an open type itself ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)), so such
   a call costs less there than the profile shows.
+- A search for free memory counts for the method that made the value before it. A run with few searches gives their time to a few methods by chance, so more rounds in the function give better shares when `search` is high.
 - A run of a function that changes files changes them in each run.
 - The server in Julia does not have the command.

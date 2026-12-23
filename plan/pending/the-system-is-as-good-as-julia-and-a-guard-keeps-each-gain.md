@@ -1172,3 +1172,28 @@ Each of these runs has 5 searches. With 60 more small functions in the old sourc
 
 **The owner, 2026-12-23,** approved a limit for three rows of this land, against the records of `main` just before it: the largest memory of the compiler 8 % more, the memory of the work of `CompilerRounds` 8 % more, and the seed in
 git 3 % more. The land asks again when a row is over its limit, or when another row is more than 2 % worse than before.
+
+### 22.6 The first profile of the programs
+
+**The owner** asked for a profile of the programs of the measures on 2026-12-23. `giulia profile` ran each of the eleven programs with the code of the tests, about 1,000 samples each.
+
+| Program | Code | Machine | Search | The method with the most time of its own |
+|---|---|---|---|---|
+| `Shapes` | 25 % | 72 % | 4 % | `run_shapes`, 100 % |
+| `GrownArray` | 31 % | 46 % | 23 % | `run_grown_array`, 95 % |
+| `TextWork` | 56 % | 38 % | 6 % | `make_digit_text`, 74 % |
+| `BinaryTree` | 93 % | 3 % | 4 % | `count_nodes`, 72 % |
+| the six others without a compiler | 100 % | 0 % | 0 % | one loop each, 67 to 100 % |
+| the compiler compiles its source, 8 rounds | 63 % | 24 % | 13 % | `append_text!`, 16 % |
+
+The 72 % of `Shapes` are the selections of the tests. An executable has direct code there.
+
+The compiler with no search, 2,104 samples:
+
+- **39 % of the time builds texts byte by byte:** `get_text_part` 12 %, `append_text!` 8 %, `make_text` 8 %, `append_filled!` 5 %, `join_texts` 3 % and `append_number!` 3 %. Each has a loop with a `push!` for one byte. **An idea, not measured:** one copy
+  for all bytes of a text.
+- **13 % looks for names in the table of texts:** `find_place` 7 % and `compute_text_hash` 6 %.
+- **4 % is `find_line_stop`** in [Note.gl](../../compiler/Note.gl). For each construct it goes through all comments up to the end of the text. The comments are in order, so **an idea, not measured:** it can stop at the first one behind its limit.
+
+A profile of one round with its five searches gave 14 % to `append_filled!`, because a search came in it. With 8 rounds it has 4 %, and with no search 5 %. The requests of the server have no profile before step 4 of
+[the plan of the profile](a-profile-names-the-functions-that-cost-time-and-memory.md).
