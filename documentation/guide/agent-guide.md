@@ -91,7 +91,7 @@ END
   result than in the last program where the test passed.
 - `store/giulia start agent-a work` starts an instance with the name `work`, which keeps variables as a REPL does. `store/giulia evaluate work 'items = make_sample_cart()'` runs
   code in it, and the answer has the value. For code with many lines, write `store/giulia evaluate work - <<'END'`. The code stops after 10 s, or after 60 s with `--time 60`
-  at the end of the command.
+  at the end of the command. The answer does not show a text that the code prints. So write a function that gives the text, and look at its value.
 - After an edit, `store/giulia update work` gives the instance the new program. The variables stay. The update is refused when a variable holds a value of a struct that changed.
   `store/giulia stop work` ends the instance.
 
