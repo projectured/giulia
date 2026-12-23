@@ -678,6 +678,12 @@ reasons, and [git.md](../../documentation/package/server/git.md#where-a-definiti
 | 10 | **A definition that comes back without a line gets the place that it had in the newest program behind the commit.** | `--only wrap --replace` can bring back a definition from a branch whose edits are all merged. It gets no line, because the commits already name this branch. |
 | 11 | **`save` looks for the entries only when the store has one for a single definition.** | With 10,000 programs, the search needs 8.5 ms in SQLite, and a whole `save` of 10,000 functions needs 27 ms. The check needs 0.15 ms. |
 | 12 | **A small merge also notes the function, the struct and the group of each definition,** when both programs have the same version of it. This corrects step 2. | The comparison `small-merges` found it with the seed 6018. `--known` brought an edit of a method and noted only the method. A later merge then started from an older program for its function: it made a program without a change, and a rename of the function was a conflict. |
+| 13 | **The start of a server gives each entry that waits its program,** when the store has it already. | An older version of Giulia loads and saves a program without a look at the table of these entries. Without this, such an entry waits for ever. |
+| 14 | **Each program with a row in the two tables also has a row in `kept`** with the reason `origins`. | [The plan of a new version](a-store-takes-a-new-version-of-giulia.md) asks this of each new table that names a program. |
+
+**The land of step 4 also has two things that are not part of it.** Row 12 repairs step 2. And the functions of the server start at the slot 4,097 in place of 2,049
+([ServerBuild.jl](../../src/ServerBuild.jl)), because the compiler has about 2,041 functions and the next branches add more. This needs a new seed, which step 4 makes anyway.
+The owner approved both on 2026-12-23.
 
 **The checks on 2026-12-23,** before the merge with the branches that change the tables of the store. They run again after it:
 
