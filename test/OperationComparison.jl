@@ -348,8 +348,8 @@ end
 
 const ACTION_FUNCTIONS = Dict("==" => ==, "!=" => ==, "<" => isless, "<=" => isless, ">" => isless, ">=" => isless, "a[b]" => getindex, "a[c] = b" => setindex!)
 
-# The types of the places that change an array or an address in Julia, and then find no method for an element or for the next place.
-const CHANGED_PLACES = Dict("give_numbers(a)" => Vector{Int}, "make_row(a)" => Int)
+# The types of the places that change an array, a tuple or an address in Julia, and then find no method for an element, for a part or for the next place.
+const CHANGED_PLACES = Dict("give_numbers(a)" => Vector{Int}, "give_pair(a)" => Tuple{Int,Int}, "give_open_pair(a)" => Tuple{Any,Int}, "make_row(a)" => Int)
 
 "Whether Julia has a method for the values of an action. The comparisons have a method for each two values that calls `isless`, which has none."
 function has_julia_method(action, values)

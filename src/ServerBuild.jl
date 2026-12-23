@@ -7,7 +7,7 @@ const BLOCK_FILES = ["server/Llvm.gl", "server/CodeBlock.gl", "server/CallTable.
 const SERVER_FOLDER = joinpath(ROOT_FOLDER, "server")
 
 # The functions of the compiler have the slots before this one, so that a new one changes no number of the server.
-const FIRST_SERVER_SLOT = 2049
+const FIRST_SERVER_SLOT = 4097
 
 # The server keeps no text, array or struct between two events, so its state holds only numbers.
 const SERVER_STATE = "ServerState"

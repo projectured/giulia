@@ -505,8 +505,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     [language.md](../../documentation/package/compiler/language.md#limits-of-today) has the list.
   *Done when* each pair of types and each operation gives the bits and the type of stock Julia for 10,000 random pairs of values, with the limits of each type among them. *Needs* no other step.
 - [ ] **Step 5: operations with open types.** Section 6 with the two rules for the speed, and a value of an open type that goes into a place with a type.
-  *Done when* the random programs of the language use operations with open types, and 3,000 of them give the result of stock Julia or stop with the message of P2. *Needs* steps 2 and 4. An index of an array of unknown elements
-  needs the general code of step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md), and a function of the language as a value needs its step 3.
+  *Done when* the random programs of the language use operations with open types, and 3,000 of them give the result of stock Julia or stop with the message of P2. *Needs* steps 2 and 4. A function of the
+  language as a value needs step 3 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
   - *The design* (2026-12-23), a proposal of the assistant inside the rules of section 6:
     1. **An operation with an open value calls the slot `select +(Any, Int)`,** as each other call with such a value. The node of the operation holds the call, so each part of the system that knows a
        call that selects its method knows this one.
@@ -528,7 +528,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - *A function of the language as a value* is also an operator, such as `+` in `reduce(+, items)`. The reader takes an operator before a `,` or a `)` as a name. `getindex` and `setindex!` are no values,
       because `object[index]` is their only call. `push!` gives no value, also as a value, and Julia gives the array.
     - *The index of an array whose element type only the run knows* came with this step, because `compute_operation` reads the type of the elements in the description of the array. So it needs no last part
-      after the type parameters.
+      after the type parameters. The action `a[b]` of [OperationComparison.jl](../../test/OperationComparison.jl) shows it: it reads a `Vector{Any}`, a `Vector{Int}` and a `Vector{Tuple{Any,Int}}` through a
+      variable of the type `Any`, and [OpenOperationTest.jl](../../test/OpenOperationTest.jl) runs a part of these reads.
     - *The proof of all pairs* is the comparison `operations`: 43,953 actions with values of 39 types.
   - *The parts:*
     - [ ] Part 1: the operators and the comparisons, with the fallbacks and the message of P2.
@@ -541,8 +542,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   `list_argument_types` and `nameof(f)`. `Type{T}` and `Val{key}` need its step 4.
 - [ ] **Step 7: the proof and the measures.** Section 12, with a report in this plan. It comes after the JSON editor, as the last step of each language plan.
 
-**The order after step 4, a proposal of the assistant** (2026-12-23), which the session of the type parameters needs too: step 5 comes next, without the index `items[1]` of an array whose element type only the
-run knows. Then comes part 3 of the type parameters, in [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md). This index comes after it, as a small last part of step 5.
+**The order after step 4, a proposal of the assistant** (2026-12-23), which the session of the type parameters needs too: step 5 comes next, and part 3 of the type parameters comes after it, in
+[the plan of the calls](a-call-selects-its-method-when-the-program-runs.md). Step 5 has the index `items[1]` of an array whose element type only the run knows, so nothing of it stays for a later part.
 
 **The order.** Steps 2 and 3 come first, because the tests of the cells need them. Steps 2, 3 and 4 do not need each other. The JSON editor needs steps 5 and 6 too: the kernel finds the wrappers and
 the backends of an editor in the methods of a function.
