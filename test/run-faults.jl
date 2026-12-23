@@ -193,10 +193,17 @@ find_server_processes(server = "") = [process.id for process in list_process_tre
 
 end_process(process) = @ccall kill(process::Cint, SIGNAL_KILL::Cint)::Cint
 
-"End each process of a server that uses more memory than a process without a fault, all the time. The server then gives an error, so the tests find the fault."
+"""
+End each process of a server that uses more memory than a process without a fault, all the time. The server then gives an error, so the tests find the fault. The memory
+can be full before the next look, and then the system ends such a process, and not this one.
+"""
 function watch_server_processes()
+    known = Set{Int}()
     while true
-        foreach(process -> something(read_memory(process), 0) > MEMORY_OF_A_SERVER_PROCESS && end_process(process), find_server_processes())
+        processes = find_server_processes()
+        foreach(offer_to_system, setdiff(processes, known))
+        union!(known, processes)
+        foreach(process -> something(read_memory(process), 0) > MEMORY_OF_A_SERVER_PROCESS && end_process(process), processes)
         sleep(0.1)
     end
 end
