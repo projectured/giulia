@@ -2,7 +2,7 @@
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P6. The owner asked for a plan for the two gaps that
 > [part 5.2 of the library](the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found) found. Step 1 is on `main` since 2026-12-23
-> ([what it found](#what-step-1-found)). Step 2 is in work on the branch `struct-functions` ([its design in the code](#the-design-of-step-2-in-the-code)). Step 3 is not started.
+> ([what it found](#what-step-1-found)). Step 2 is done on the branch `struct-functions` ([its design in the code](#the-design-of-step-2-in-the-code), [what it found](#what-step-2-found)), and its land waits for the word of the owner. Step 3 is not started.
 
 ## 1. The goal
 
@@ -50,7 +50,7 @@ All choices are proposals of the assistant, which the owner approved with the pl
 
 | | Proposal | Rejected |
 |---|---|---|
-| P1 | **A struct is a function when it has a method `(limit::AtLeast)(value)`.** The method belongs to its struct, as a constructor does (section 4). | No such form, and the converter writes a closure in its place. The cells ask such a value for its type, `computation isa _UntrackedValue`, and a closure has no type that a text can name. |
+| P1 | **A struct is a function when it has a method `(limit::AtLeast)(value)`.** The method belongs to its struct, as a constructor does (section 4). **Changed in step 2:** the method belongs to the function `::` of the language, with the struct as its first value ([the reason](#the-design-of-step-2-in-the-code)). | No such form, and the converter writes a closure in its place. The cells ask such a value for its type, `computation isa _UntrackedValue`, and a closure has no type that a text can name. |
 | P2 | **`==(x)` is a call of a method in the library,** and it gives a struct `Fix2` of the library, as in Julia (section 5). | A closure at each place. Each of the 98 places of the editor then has a type of its own, and a function such as `findfirst` gets one code for each place. **Also rejected:** a type that only the compiler knows. It needs a rule in each part of the system, and P1 makes it needless. |
 | P3 | **Rule P1 of the operations gets two additions:** a comparison with one argument can accept each type, and `Function` counts as a type of the program (section 5). | An own rule for the library. It is a program as each other one ([decision 12 of the values](the-language-gets-the-values-of-julia.md#2-what-is-decided)). |
 | P4 | **`popfirst!` is a function of the language, beside `pop!`.** The start of the array moves, and no item does (section 6). | The items move, with `memmove` in the run process. This needs 33 ns with 1,000 items, but 4,700 ns with 100,000. |
@@ -142,6 +142,21 @@ Written on 2026-12-23, and changed on the same day when the code showed a simple
   description of today, so a program without this form has the same code.
 - **The type of the value is one struct or one abstract type of the program.** Stock Julia refuses `Any` and `Function` there: "cannot add methods to builtin function". It takes a union and `Vector{Int}`, and the language refuses both, by rule P1
   of the operations.
+
+### What step 2 found
+
+Measured and tested on 2026-12-23, on the branch `struct-functions`.
+
+- **Measure 4 holds.** 100,000,000 rounds with two calls that are not copied: a call that the compiler knows takes 1.02 ns for a function and for a struct. A call of an element of a `Vector{Function}` takes 54.8 ns
+  for a closure and 55.1 ns for a struct.
+- **An error in a method of the call of a struct must block more than its callers.** The test of the form in both servers showed it: the server in the language compiled a test that could reach the method, and the compile failed.
+  A function reaches the method also when it puts a value of the struct into a place of an open type, because the description of the struct names the entry. The server in the language now finds these functions in the answers
+  about all functions of the program. It does so only while such a method can not run. In a program with 10,000 functions, an edit that makes the error takes 135 ms, and 60 ms for a plain function.
+- **An instance must keep the structs too.** After an update, a request such as `tests[1](3)` ran the method of the old program, because the code of the request does not name the struct in the array. The instance had a list of the
+  types of functions for this case. The list now also has the structs that a place of an open type can hold ([instance.md](../../documentation/package/runtime/instance.md#an-update)).
+- **480 random programs with 2,880 calls** give the results of stock Julia. They have methods of the call of structs and abstract types, with default values and conditions, and calls behind each kind of open type.
+- **The compiler keeps its seed.** It uses no method of this form itself.
+- **The printer has a fault that `main` has too,** which the new random programs showed: `S1(1, 1, Int32[])[copy(…), S3(1)]` gives a line that is longer than 100 bytes, when the first value in the brackets is long. It is not a part of this step.
 
 ## 5. The short forms
 
@@ -244,12 +259,12 @@ push!(…, d)      | -type | room 4 |  -1  |  -2  |  c   |  d   |    items at c,
 
 ## 7. What an edit costs
 
-These rows come from the real server when their step is done.
+These rows come from the real server when their step is done. Those of step 2 are measured, and a test in [OperationServerTest.jl](../../test/OperationServerTest.jl) checks them.
 
 | Edit | Looked at / compiled / tests that run |
 |---|---|
-| a new body of `(limit::AtLeast)(value::Int)` | 1 / 1 / those that ran it |
-| the first method that makes a struct a function | the method and the description of the struct / 1 / those that stopped because the struct was no function |
+| a new body of `(limit::AtLeast)(value::Int)` | the method / the method, its entry `called ::(AtLeast, Any)`, and each function that holds a copy of the method / those that ran it |
+| the first method that makes a struct a function | the method / the method, its entry, and the description of the struct / those that stopped because the struct was no function |
 | a new `findfirst(==(name), names)`, with types that the program compares already | 1 / 1 / those that ran the changed method |
 | the same, with a new type of `name` | also one code of `findfirst` and one of the call of `Fix2` |
 
@@ -260,7 +275,7 @@ The number of the steps is fixed. Each one ends with its tests green, the docume
 - [x] **Step 1: `popfirst!`.** Section 6, with a new seed.
   *Done when* 10,000 random series of `push!`, `pop!`, `popfirst!`, `copy` and writes give the arrays of stock Julia, for items of 1 to 32 bytes with and without pointers, and with a search at each check that moves each page it can; and
   measures 1 to 3 hold. *Needs* nothing that is open.
-- [ ] **Step 2: a struct that is a function.** Section 4: the parser, the reader, the printer, the store, the selection, the entry in the description, the facts, the record of a test, and a program with such a struct in an instance and in an
+- [x] **Step 2: a struct that is a function.** Section 4: the parser, the reader, the printer, the store, the selection, the entry in the description, the facts, the record of a test, and a program with such a struct in an instance and in an
   executable.
   *Done when* each rule of section 4 has a test that compares with stock Julia, both servers give the same answers, the first two rows of section 7 come from the real server, and measure 4 holds. *Needs* step 3 of
   [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md), the closures, on `main`.
