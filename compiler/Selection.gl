@@ -125,16 +125,10 @@ function find_changing_constructor(program::Program, slot::Int, types::Vector{In
     if constructor == 0
         return 0
     end
-    field_types = get_slot_types(program.names, constructor)
-    if length(field_types) != length(types)
-        return 0
+    if fits_places(program, types, get_slot_types(program.names, constructor))
+        return constructor
     end
-    for index in 1:length(types)
-        if !fits_place(program, types[index], field_types[index])
-            return 0
-        end
-    end
-    return constructor
+    return 0
 end
 
 # The slot of a method as a person sees it. The default constructor `new Row(String, Int)` is `Row(String, Int)`, and the method of default values

@@ -2509,8 +2509,8 @@ function find_named_field_type!(checker::FunctionChecker, node::Node, type::Int,
     return find_type!(checker, layout.field_types[found], node)
 end
 
-# The types of the arguments select the function of a call. A call of a struct selects from its methods and its default constructor, and a
-# struct without a method of its own has the checks of its fields.
+# The types of the arguments select the function of a call. A call of a struct selects from its methods and its default constructor. A struct without a
+# method of its own has the checks of its fields, also for a value of an open type that its field takes.
 function find_call_type!(checker::FunctionChecker, node::Node)
     if takes_methods(node.name)
         return find_language_method_type!(checker, node)
@@ -2538,7 +2538,8 @@ function find_call_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     is_open = !has_error && has_open_type(program, types)
-    if !has_keyword && !is_open && has_layout(program, node.name) && ask(program, ASK_METHODS, node.name) == ""
+    if !has_keyword && has_layout(program, node.name) && ask(program, ASK_METHODS, node.name) == "" &&
+       (!is_open || fits_places(program, types, ask_layout(program, node.name).field_types))
         return find_struct_type!(checker, node, node.name, types)
     elseif has_error
         return 0

@@ -295,9 +295,9 @@ function describe_number_pair(program_module, number, case, seed, index)
     return "pair $index, $(join(repr.(values), " and ")), gives $result in Julia"
 end
 
-"A comparison of some random cases. Return whether all are equal."
+"Compare some random cases with stock Julia, each one with `count` random pairs. Return how many there are, and how many differ."
 function compare_random_numbers(random, case_count, count)
     differences = compare_numbers(shuffle(random, list_number_cases())[1:case_count], rand(random, 1:10^15), count)
     foreach(println, differences)
-    return isempty(differences)
+    return (; cases = case_count, pairs = case_count * count, different = length(differences))
 end
