@@ -183,8 +183,23 @@ find_server(file, project) = project == PROJECT && loads_helper(get_test_path(fi
 
 const GIULIA_TESTS = "TestProgramTest"
 
-# The most memory that the server of a branch and the processes of its tests use for one fault. Most faults need half of it.
+# The most memory that the servers and the processes of their tests use for one fault.
 const MEMORY_OF_A_GIULIA_FAULT = 2^30
+# The most memory of one process of a server. A process without a fault needs less than 420 MB, and the compiler with a fault can ask for memory without an end.
+const MEMORY_OF_A_SERVER_PROCESS = 600 * 2^20
+
+"The processes of the servers that this process started, with the server at a path or with each server."
+find_server_processes(server = "") = [process.id for process in list_process_tree(getpid()) if startswith(process.command, server) && occursin("/giulia start ", process.command)]
+
+end_process(process) = @ccall kill(process::Cint, SIGNAL_KILL::Cint)::Cint
+
+"End each process of a server that uses more memory than a process without a fault, all the time. The server then gives an error, so the tests find the fault."
+function watch_server_processes()
+    while true
+        foreach(process -> something(read_memory(process), 0) > MEMORY_OF_A_SERVER_PROCESS && end_process(process), find_server_processes())
+        sleep(0.1)
+    end
+end
 
 "Whether the tests in Giulia get a fault as an edit. A fault of a list is in a copy of the project, and there `TestProgramTest` builds the server with it."
 takes_edit(file, fault) = file == GIULIA_TESTS && !isempty(fault.text)
@@ -196,7 +211,8 @@ command to it.
 const get_giulia_server = OncePerProcess() do
     folder, program = joinpath(FOLDER, "giulia-tests"), first(TEST_PROGRAMS)
     process = start_new_server(mkpath(folder); server = get_built_server(), search_each = string(program.search_each))
-    atexit(() -> kill(process, Base.SIGKILL))
+    atexit(() -> foreach(end_process, find_server_processes()))
+    errormonitor(@async watch_server_processes())
     send(arguments...; options...) = send_command(folder, arguments...; options...)
     # The edit with the whole server is a large one, and other work on the machine can slow it down.
     problems = [give_files(send, "server", list_files("server/groups"); limit = 120); give_files(send, program.branch, list_files(program.list))]
@@ -270,8 +286,13 @@ end
 find_first_problem(program, server) = mktempdir() do folder
     try
         with_new_server(folder; server, errors = devnull, search_each = string(program.search_each)) do send
-            problems = give_files(send, program.branch, list_files(program.list))
-            return isempty(problems) ? find_wrong_answer(send, program.branch, program) : first(problems)
+            try
+                problems = give_files(send, program.branch, list_files(program.list))
+                return isempty(problems) ? find_wrong_answer(send, program.branch, program) : first(problems)
+            finally
+                # A process that loops without an end does not see that its server ended.
+                foreach(end_process, find_server_processes(server))
+            end
         end
     catch exception
         exception isa Union{ErrorException,Base.IOError} || rethrow()
