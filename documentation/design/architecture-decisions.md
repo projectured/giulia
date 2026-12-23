@@ -3367,6 +3367,21 @@ end
   [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia, and the tests of the same rule in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl). In [LanguageTest.jl](../../test/LanguageTest.jl) and in the comparisons `language` and
   `conditions`, each exception that ends a run must be in the list of the method.
 
+## 155. `popfirst!` leaves the other elements at their places
+
+**Built. The owner approved it.** `popfirst!` is a function of the language, beside `pop!`. The library can not write it well: the language could only take the last element
+out of an array, so each other element had to move, and a queue with 10,000 elements needed 2.9 us for each one.
+
+- **The array starts at a later element of its block,** and the 8 bytes before this element hold the number of the dropped ones as a negative number. A block holds its room at
+  this place, which is never negative ([memory.md](../package/runtime/memory.md#an-array-that-drops-its-first-elements)). So an array has no new word, and a program without `popfirst!` has the same code.
+- **Rejected: a fourth number in each array.** It costs 8 bytes and one more write for each array of each program.
+- **Elements whose size is no multiple of 8 bytes move.** A dropped `UInt8` has one byte, and the number needs 8. A move of 8,000 bytes needs 33 ns.
+- **A full array that dropped as many elements as it has uses their places again.** Else it gets a block with twice the room. So each element of a queue moves about once.
+- **A report that compares two runs** counts each element as changed, because each one has another index then. A traced run does not use the places of the dropped elements
+  again: the two runs can drop at different calls, and they must ask for the same memory.
+- **Shown by:** [QueueTest.jl](../../test/QueueTest.jl) and the comparison `queues`, with 21 types of elements of 0 to 40 bytes, against stock Julia, also with a search at each value and at each check that moves each page
+  it can; and "an array that dropped its first elements" in [ExplanationTest.jl](../../test/ExplanationTest.jl). [drop-first-items-times.jl](../../probe/drop-first-items-times.jl) measures the time.
+
 ## 157. The run process joins the values of a text, and only plain values have a text
 
 **Built in [Parser.gl](../../compiler/Parser.gl), [Printer.gl](../../compiler/Printer.gl), [Checker.gl](../../compiler/Checker.gl),

@@ -245,8 +245,11 @@ also need a new seed.
   The first 100 rounds of each comparison gave no difference for `reader`, 7 rounds with one for `printer` and 2 for `language`. All came from the test tools. The check of long lines
   counted a place for a new line in the target of an assignment that fits. The random generator wrote no result type for a function whose only `return` lies in a branch that never
   runs, and the compiler then says that the function gives no value. Both tools are corrected.
-  On 2026-12-23, with the closures, the tuples, the calls that waited, the type parameters and the scoped values merged in, 17 test files with 16,781 checks pass, and 32 rounds of `reader`
-  and 24 of `scopes` give no difference. The 100 rounds of `printer` and `language` with the corrected tools are open. GitHub runs these two comparisons before the land.
+  On 2026-12-23, the branch holds the closures, the tuples, the calls that waited, the type parameters, the scoped values and `popfirst!`. The small tests pass: 17 test files after the
+  merge with the scoped values, and 12 after the merge with `popfirst!`. The comparisons `reader`, `scopes` and `queues` give no difference. The 100 rounds of `printer` and `language` with
+  the corrected tools are open. GitHub runs these two comparisons before the land.
+
+  The random programs of `PrinterTest` found a fault that is older than this step: the reader took `Base.: (+)`, and Julia refuses a space after this `:`. The reader refuses it too now.
 - [ ] **Step 3: `print` and `println`.** Section 5.2.
   *Done when* each row of the two tables of section 5.2 has a test with the real server; a request that crashes shows its output; and the output of an executable equals that of stock
   Julia for the same program.
