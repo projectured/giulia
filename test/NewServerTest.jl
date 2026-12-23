@@ -1,4 +1,4 @@
-load_helpers("AddressState", "EditCost", "Example", "GitUse", "NewServerUse", "OpenValueProgram", "OutputProgram")
+load_helpers("AddressState", "EditCost", "Example", "GitUse", "InstanceUse", "NewServerUse", "OpenValueProgram", "OutputProgram")
 
 "The text of an answer of a server in the language."
 ask_text(send, arguments...; input = "") = last(send(arguments...; input))
@@ -188,6 +188,36 @@ end
             end
             # A new server takes the store of one that ended.
             with_new_server(send -> (@test send("what") == (1, Giulia.USAGE)), folder)
+        end
+    end
+
+    @testset "a command reads its input at each place of the `-`, and a command without an input does not wait for one" begin
+        make_wrap(value) = "function wrap(value::Int)\n    return value - $value\nend\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = make_wrap(1))) == 0
+                orders = [["-"], ["-", "--all"], ["--all", "-"], ["--known", "-", "--all"], ["-", "--only", "wrap", "--all"]]
+                foreach(name -> send("branch", name, "main"), ["alice"; string.("bob", eachindex(orders))])
+                @test first(send("set", "alice"; input = make_wrap(2))) == 0
+                for (index, words) in enumerate(orders)
+                    @test first(send("set", "bob$index"; input = make_wrap(3))) == 0
+                    # Without the words, both edits of `wrap` are a conflict.
+                    code, answer = send("merge", "alice", "bob$index", filter(!=("-"), words)...; input = make_wrap(4))
+                    @test (words, code, contains(answer, "\"conflicts\": [{\"slot\": \"wrap(Int)\"")) == (words, 1, true)
+                    code, answer = send("merge", "alice", "bob$index", words...; input = make_wrap(4))
+                    @test (words, code, contains(answer, "\"conflicts\"")) == (words, 0, false)
+                    @test contains(ask_text(send, "show", "bob$index"), "value - 4")
+                end
+                # In these commands, `-` is a text or a name, and the input of an agent can stay open.
+                number = match(r"^# program (\d+)", ask_text(send, "show", "main"))[1]
+                for words in (["list", "main", "-"], ["show", "main", "-"], ["delete", "main", "--from", number, "-"], ["merge", "-", "main"], ["evaluate", "-", "1"])
+                    client = open(ignorestatus(`$(joinpath(folder, "giulia")) $words`), "r+")
+                    with_time_limit(() -> wait(client), client, 10)
+                    @test (words, client.termsignal) == (words, 0)
+                    close(client)
+                end
+                @test contains(ask_text(send, "list", "main", "-"), "wrap(Int)")
+            end
         end
     end
 
@@ -834,6 +864,47 @@ end
                 end
             end
         end
+    end
+
+    @testset "an answer of an edit and of the tests has a limit" begin
+        name(index) = "compute_$(repeat("long_", 30))name_$index"
+        program = "function advance(count::Int)\n return count + 1\nend\n" *
+                  join("function $(name(index))()\n return advance($index) + 0\nend\nfunction test_$(name(index))()\n return $(name(index))() == $(index + 1)\nend\n" for index in 1:40)
+        set_result(ask, result, words...) = ask("set", "main", "--from", match(r"^# program (\d+)", ask("show", "main"))[1], words...;
+                                                input = "function advance(count::Int)\n return $result\nend")
+        ask_all(ask) = [ask("set", "main"; input = program), set_result(ask, "count + 2"), ask("test", "main"), ask("test", "main", "--all"), set_result(ask, "nothing"),
+                        ask("test", "main"), set_result(ask, "true", "--all"), set_result(ask, "count + 1", "--all"), set_result(ask, "div(count, 0)")]
+        remove_counts(answer) = replace(answer, r"\"(compiled|ran)_count\": \d+" => "", r"\"compiled\": \[[^\]]*\], \"ran\": \[[^\]]*\]" => "")
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        # Only the server in the language has `--again`.
+        ask_again(ask) = [set_result(ask, "count + 2"), ask("test", "main", "--again"), ask("test", "main", "--again", "--all"), ask("test", "main", "--again", "--all", "test_$(name(7))")]
+        ask_new_server(ask) = (ask_all(ask), ask_again(ask))
+        answers, new_runs = mktempdir(folder -> with_new_server(send -> ask_new_server((arguments...; input = "") -> last(send(arguments...; input))), folder))
+        for (index, (answer, julia_answer)) in enumerate(zip(answers, julia_answers))
+            @test (index, remove_counts(answer)) == (index, remove_counts(julia_answer))
+        end
+        first_answer, failed, tested, all_tested, broken, all_blocked, all_broken, repaired, stopped = map(answer -> first(read_json_value(answer)), answers)
+        limit = Giulia.ANSWER_LIMIT
+        # The changes are the 81 definitions and their group, and not all of them fit into the half of an edit. Each test passes.
+        @test length(first_answer["changes"]) + first_answer["left_out"]["changes"] == 82 && length(answers[1]) < limit / 2 + 300
+        @test first_answer["tests"]["passed"] == 40 && !haskey(first_answer["tests"], "left_out")
+        # The problems have the number of the functions that the test used, because the names do not fit.
+        @test all(problem -> problem["used_count"] == 3, [failed["tests"]["problems"]; tested["problems"]]) && 0.95limit < length(answers[2]) + limit / 2 < limit + 300
+        @test length(failed["tests"]["problems"]) + failed["tests"]["left_out"]["problems"] == 40
+        @test length(tested["problems"]) == 40 && !haskey(tested, "left_out")
+        @test length(all_tested["problems"]) == 40 && length(all_tested["problems"][1]["used"]) == 3 && !haskey(all_tested, "left_out")
+        # The names of the callers do not fit into the part of the changes. So the change has their number, and the errors get the rest of the half.
+        @test only(broken["changes"])["caller_count"] == 40 && !haskey(broken["left_out"], "changes")
+        @test length(broken["errors"]) + broken["left_out"]["errors"] == 40 && length(broken["errors"]) > 10
+        @test length(all_blocked["blocked"]) + all_blocked["left_out"]["blocked"] == 40 && all_blocked["problems"] == []
+        @test length(only(all_broken["changes"])["callers"]) == 40 && !haskey(all_broken, "left_out")
+        @test repaired["errors"] == [] && repaired["tests"]["passed"] == 40
+        # The calls that waited have names too, so a problem that is short has their number.
+        @test all(problem -> problem["call_count"] == 3 && !haskey(problem, "calls"), stopped["tests"]["problems"]) && length(answers[9]) < limit + 300
+        _, again, all_again, one_again = map(answer -> first(read_json_value(answer)), new_runs)
+        @test again["changed"] == [] && length(again["problems"]) == 40 && again["problems"][1]["used_count"] == 3 && again["ran_count"] == 40 && length(new_runs[2]) < limit + 300
+        @test length(all_again["problems"][1]["used"]) == 3 && length(all_again["ran"]) == 40 && !haskey(all_again, "left_out")
+        @test one_again["ran"] == ["test_$(name(7))()"] && length(one_again["problems"]) == 1
     end
 
     @testset "a broken `provides` in a run names the struct of its value" begin

@@ -156,7 +156,7 @@ function make_defined_types()
         name = names.texts[number]
         tree = CompilerInJulia.make_defined_type_tree(names, number)
         if tree.kind == CompilerInJulia.NODE_ABSTRACT_TYPE
-            definitions[name] = AbstractTypeDefinition(name, "Any", 0, "")
+            definitions[name] = AbstractTypeDefinition(name, names.texts[CompilerInJulia.get_supertype(tree)], 0, "")
         else
             fields = CompilerInJulia.get_fields(tree)
             shown_count = CompilerInJulia.count_shown_fields(number, length(fields))

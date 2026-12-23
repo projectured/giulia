@@ -41,6 +41,13 @@ function test_language_run_arrays()
     return run_arrays("") == "7917; 40/1600/no/-40; 40/1600/no/-40; yesnononoyesyesyesnonoyesyesnononoyesyesnononoyesyesnononoyesyesnononoyesyesnononoyesyesnononoyes; 41; [1000 2]; [1000 2]; [1 2 -1]; 42; 43; [1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40]"
 end
 
+function test_language_run_queues()
+    return run_queues("") == join_texts([
+        "1170525086036743828; [149 150 151 152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 176 177 ",
+        "178 179 180 181 182 183 184 185 186 187 188 189 190 191 192 193 194 195 196 197 198 199 200]; 50; 200; 151; 49; [149]; 52; 52"
+    ], "")
+end
+
 function test_language_run_large_arrays()
     return run_large_arrays("") == "2732923827100363136; [1 4 9 16 25 36 49 64 81 100 5]; 4893; 121"
 end
@@ -97,6 +104,14 @@ end
 
 function test_language_fail_empty_array()
     return find_wrong_case(fail_empty_array, [
+        LanguageCase("0", "complete", ""),
+        LanguageCase("1", "complete", ""),
+        LanguageCase("2", "", "ArgumentError")
+    ]) == ""
+end
+
+function test_language_fail_empty_queue()
+    return find_wrong_case(fail_empty_queue, [
         LanguageCase("0", "complete", ""),
         LanguageCase("1", "complete", ""),
         LanguageCase("2", "", "ArgumentError")
@@ -383,7 +398,7 @@ function test_language_run_order_fallbacks()
 end
 
 function test_language_run_own_index()
-    return run_own_index("") == "[1 2 3 6 13 19 6 8 9 20] / [10 20 4 20 5] / [1 2 3 4] / glllsnameg / x25 / x23 / 4.1.2.1.5.2.2.6.7.8.9. / yes / no"
+    return run_own_index("") == "[1 2 3 6 13 19 6 1001 8 9 20] / [10 20 4 20] / [1 2 3 4] / glllfsnameg / x25 / x23 / 4.1.2.1.5.2.2.6.7.8.9. / yes / no"
 end
 
 function test_language_fail_own_index()
@@ -786,6 +801,60 @@ function test_language_run_fault_in_loop()
     return run_fault_in_loop("") == "17,3"
 end
 
+function test_language_run_text_of_values()
+    text = run_text_of_values("")
+    if !is_long_text(text, 233, UInt64(530151909) << 32 | UInt64(3295063100))
+        return false
+    end
+    text = run_text_of_values("héllo")
+    if !is_long_text(text, 274, UInt64(1440521770) << 32 | UInt64(3331795189))
+        return false
+    end
+    text = run_text_of_values("\xff \$")
+    return is_long_text(text, 253, UInt64(2590083070) << 32 | UInt64(712080973))
+end
+
+function test_language_run_text_in_text()
+    return run_text_in_text("") == "<[0(1)]>)\"a)3\$0\\0\n1\n"
+end
+
+function test_language_run_order_in_text()
+    return run_order_in_text("") == "971 982-993 1004|1015102611037|abcdefg"
+end
+
+function test_language_run_long_text()
+    return run_long_text("") == join_texts([
+        "0 1.25 0 1.25 0 1.25 0 1.25 0 1.25 0 1.25 0 1.25 0 1.25 0 1.25 0 1.25 0 1.25 0 1.25 0 1.25 0 1.25 0 1.25 0 1.25 0 1.25 0 1.25 0 1.25 0 ",
+        "1.25 "
+    ], "")
+end
+
+function test_language_run_texts_in_loop()
+    return run_texts_in_loop("") == join_texts([
+        "123456789012345678901234567890123456789012345678901234567890 60\n123456789012345678901234567890123456789012345678901234567890 ",
+        "120\n123456789012345678901234567890123456789012345678901234567890 180\n123456789012345678901234567890123456789012345678901234567890 ",
+        "240\n123456789012345678901234567890123456789012345678901234567890 300\n"
+    ], "")
+end
+
+function test_language_run_text_in_try()
+    return run_text_in_try("") == "none 13 26 (3 truefalse)"
+end
+
+function test_language_fail_in_text()
+    return find_wrong_case(fail_in_text, [
+        LanguageCase("", "", "ErrorException")
+    ]) == ""
+end
+
+function test_language_run_same_texts()
+    return run_same_texts("") == "truetruetrue4é"
+end
+
+function test_language_run_text_of_queue()
+    return run_text_of_queue("") == "1 7 28 309"
+end
+
 function test_language_run_weak_references()
     return run_weak_references("") == "- - 3 - - 6 - - 9 - - 12 - - 15 - - 18 - - 21 - - 24 - - 27 - - 30; 10; - - 3 - - 6 - - 9 - - 12 - - 15 - - 18 - - - - - - - - - - - -; 6"
 end
@@ -894,4 +963,92 @@ end
 
 function test_language_call_of_c_takes_and_gives_floats()
     return scale(make_text([UInt8(3)])) == "-8" && scale(make_text([UInt8(4)])) == "-16"
+end
+
+# The text of 10,000 random values of each type, with the length and the hash of the text that stock Julia gave. The generator is in
+# `test/LanguagePrograms.gl`.
+
+function test_language_text_of_random_bool()
+    text = make_value_lines(append_bool_value!, UInt64(88172645463325252), 10000)
+    return is_long_text(text, 55054, UInt64(4104423608) << 32 | UInt64(1589423731))
+end
+
+function test_language_text_of_random_char()
+    text = make_value_lines(append_char_value!, UInt64(88172645463325252), 10000)
+    return is_long_text(text, 20518, UInt64(2661521630) << 32 | UInt64(3685947061))
+end
+
+function test_language_text_of_random_float32()
+    text = make_value_lines(append_float32_value!, UInt64(88172645463325252), 10000)
+    return is_long_text(text, 131526, UInt64(587734214) << 32 | UInt64(3557198897))
+end
+
+function test_language_text_of_random_float32_with_few_digits()
+    text = make_value_lines(append_float32_with_few_digits_value!, UInt64(88172645463325252), 10000)
+    return is_long_text(text, 52480, UInt64(1602033712) << 32 | UInt64(2857861390))
+end
+
+function test_language_text_of_random_float64()
+    text = make_value_lines(append_float64_value!, UInt64(88172645463325252), 10000)
+    return is_long_text(text, 229672, UInt64(484424584) << 32 | UInt64(4031287737))
+end
+
+function test_language_text_of_random_float64_with_few_digits()
+    text = make_value_lines(append_float64_with_few_digits_value!, UInt64(88172645463325252), 10000)
+    return is_long_text(text, 130606, UInt64(1226109556) << 32 | UInt64(28866065))
+end
+
+function test_language_text_of_random_int()
+    text = make_value_lines(append_int_value!, UInt64(88172645463325252), 10000)
+    return is_long_text(text, 108607, UInt64(3053353899) << 32 | UInt64(1236115639))
+end
+
+function test_language_text_of_random_int16()
+    text = make_value_lines(append_int16_value!, UInt64(88172645463325252), 10000)
+    return is_long_text(text, 61523, UInt64(3427329453) << 32 | UInt64(920280516))
+end
+
+function test_language_text_of_random_int32()
+    text = make_value_lines(append_int32_value!, UInt64(88172645463325252), 10000)
+    return is_long_text(text, 60801, UInt64(530550114) << 32 | UInt64(525792198))
+end
+
+function test_language_text_of_random_int8()
+    text = make_value_lines(append_int8_value!, UInt64(88172645463325252), 10000)
+    return is_long_text(text, 36406, UInt64(3612692618) << 32 | UInt64(2087408106))
+end
+
+function test_language_text_of_random_nothing()
+    text = make_value_lines(append_nothing_value!, UInt64(88172645463325252), 10000)
+    return is_long_text(text, 80000, UInt64(1880109173) << 32 | UInt64(2640420278))
+end
+
+function test_language_text_of_random_string()
+    text = make_value_lines(append_string_value!, UInt64(88172645463325252), 10000)
+    return is_long_text(text, 55356, UInt64(1778046385) << 32 | UInt64(4198566096))
+end
+
+function test_language_text_of_random_symbol()
+    text = make_value_lines(append_symbol_value!, UInt64(88172645463325252), 10000)
+    return is_long_text(text, 55356, UInt64(3588360304) << 32 | UInt64(5240503))
+end
+
+function test_language_text_of_random_uint16()
+    text = make_value_lines(append_uint16_value!, UInt64(88172645463325252), 10000)
+    return is_long_text(text, 58358, UInt64(1719996116) << 32 | UInt64(3429466932))
+end
+
+function test_language_text_of_random_uint32()
+    text = make_value_lines(append_uint32_value!, UInt64(88172645463325252), 10000)
+    return is_long_text(text, 60718, UInt64(3095275434) << 32 | UInt64(4245636118))
+end
+
+function test_language_text_of_random_uint64()
+    text = make_value_lines(append_uint64_value!, UInt64(88172645463325252), 10000)
+    return is_long_text(text, 108614, UInt64(617244505) << 32 | UInt64(4179875562))
+end
+
+function test_language_text_of_random_uint8()
+    text = make_value_lines(append_uint8_value!, UInt64(88172645463325252), 10000)
+    return is_long_text(text, 35709, UInt64(1028070342) << 32 | UInt64(159611783))
 end

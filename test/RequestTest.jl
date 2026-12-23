@@ -83,7 +83,7 @@ const REQUEST_CODES = ["sum_rows(table)", "total = sum_rows(table)", "total = to
                        "total = point.x\npoint = Point(total, 2)\nflag = true\ntotal", "rows = table.rows\nrows[1]", "name = table.name\nname",
                        "total = 0\nfor row in table.rows\n    total = total + row\nend\ntotal", "flag = total > 3 && true\nflag", "table.rows",
                        "copy(table.rows)", "length(table.rows) + total", "Point(1, 2).y", "[point, point]", "Int[]", "table = make_table(2)\ntable.rows", "typeof(total)",
-                       "x = nothing\nx", "(point, 1)", "()", "pair = (total, table)\npair[2].rows", "count, name = split_total(total)", "count, name = 1, \"a\"\nname",
+                       "x = nothing\nx", "\"\$total: \$(point.x)\"", "text = string(total, 'a')\n\"\$text\$text\"", "(point, 1)", "()", "pair = (total, table)\npair[2].rows", "count, name = split_total(total)", "count, name = 1, \"a\"\nname",
                        "first, total, point = split_total(5)\npoint", "table.rows[total - 5], total = total, 2\ntotal", "total, table.rows[total] = 2, 7\ntotal",
                        "first, _ = table.rows\nfirst", "for (index, name) in [(1, \"a\")]\n    total = index\nend", "[(1, point), (2, point)]", "((1, total), \"a\")[1]",
                        "typeof((1, total))"]

@@ -1,5 +1,5 @@
-# Copies of the programs of `test/LanguageTest.jl`: the characters, the symbols, the values of a function after a throw, and the floats of C. A change
-# of one of these programs there needs the same change here.
+# Copies of the programs of `test/LanguageTest.jl`: the characters, the symbols, the values of a function after a throw, the floats of C, and the texts
+# of random values. A change of one of these programs there needs the same change here.
 
 const LETTER = 'é'
 struct Lettered
@@ -192,4 +192,118 @@ function scale(text::String)
     x = ccall((:ldexp, LIBC), Float64, (Float64, Int32), 1.5, Int32(codeunit(text, 1)))
     y = ccall((:ldexpf, LIBC), Float32, (Float32, Int32), -2.5f0, Int32(codeunit(text, 1)))
     return make_number_text(round(Int, x) + round(Int, y))
+end
+
+# ------------------------------------------------------------------------------------------------------------------- texts of random values
+
+# The next 64 bits of the generator: xor and shifts.
+function compute_next_bits(bits::UInt64)::UInt64
+    bits = xor(bits, bits << 13)
+    bits = xor(bits, bits >>> 7)
+    return xor(bits, bits << 17)
+end
+
+# One to eight bytes, with `added` for a type that takes no byte 0.
+function make_random_bytes(bits::UInt64, shift::Int, added::UInt8)
+    bytes = UInt8[]
+    for index in 0:(shift & 7)
+        push!(bytes, UInt8((bits >>> (8 * index)) & UInt64(255)) | added)
+    end
+    return String(copy(bytes))
+end
+
+# A line for each of the `count` values that come after `bits`. `append_value!` adds the line of one value. The bits of a smaller number come after a
+# shift, so its text has each size. A character is the first one of a text with random bytes, so it can be no UTF-8.
+function make_value_lines(append_value!, bits::UInt64, count::Int)::String
+    bytes = UInt8[]
+    for index in 1:count
+        bits = compute_next_bits(bits)
+        append_value!(bytes, bits, Int((bits >>> 20) & UInt64(63)))
+    end
+    return make_text(bytes)
+end
+
+function append_int_value!(bytes::Vector{UInt8}, bits::UInt64, shift::Int)
+    value = reinterpret(Int, bits >>> shift)
+    append_text!(bytes, "$value\n")
+end
+
+function append_uint64_value!(bytes::Vector{UInt8}, bits::UInt64, shift::Int)
+    value = bits >>> shift
+    append_text!(bytes, "$value\n")
+end
+
+function append_int32_value!(bytes::Vector{UInt8}, bits::UInt64, shift::Int)
+    value = reinterpret(Int32, UInt32(bits >>> 32) >>> (shift & 31))
+    append_text!(bytes, "$value\n")
+end
+
+function append_uint32_value!(bytes::Vector{UInt8}, bits::UInt64, shift::Int)
+    value = UInt32(bits >>> 32) >>> (shift & 31)
+    append_text!(bytes, "$value\n")
+end
+
+function append_int16_value!(bytes::Vector{UInt8}, bits::UInt64, shift::Int)
+    value = reinterpret(Int16, UInt16(bits >>> 48))
+    append_text!(bytes, "$value\n")
+end
+
+function append_uint16_value!(bytes::Vector{UInt8}, bits::UInt64, shift::Int)
+    value = UInt16(bits >>> 48)
+    append_text!(bytes, "$value\n")
+end
+
+function append_int8_value!(bytes::Vector{UInt8}, bits::UInt64, shift::Int)
+    value = reinterpret(Int8, UInt8(bits >>> 56))
+    append_text!(bytes, "$value\n")
+end
+
+function append_uint8_value!(bytes::Vector{UInt8}, bits::UInt64, shift::Int)
+    value = UInt8(bits >>> 56)
+    append_text!(bytes, "$value\n")
+end
+
+function append_float64_value!(bytes::Vector{UInt8}, bits::UInt64, shift::Int)
+    value = reinterpret(Float64, bits)
+    append_text!(bytes, "$value\n")
+end
+
+function append_float64_with_few_digits_value!(bytes::Vector{UInt8}, bits::UInt64, shift::Int)
+    value = Float64(reinterpret(Int, bits >>> 1) >>> shift) / 10.0 ^ (shift & 7)
+    append_text!(bytes, "$value\n")
+end
+
+function append_float32_value!(bytes::Vector{UInt8}, bits::UInt64, shift::Int)
+    value = reinterpret(Float32, UInt32(bits >>> 32))
+    append_text!(bytes, "$value\n")
+end
+
+function append_float32_with_few_digits_value!(bytes::Vector{UInt8}, bits::UInt64, shift::Int)
+    value = Float32(shift) / 8.0f0
+    append_text!(bytes, "$value\n")
+end
+
+function append_bool_value!(bytes::Vector{UInt8}, bits::UInt64, shift::Int)
+    value = bits >>> 63 == UInt64(1)
+    append_text!(bytes, "$value\n")
+end
+
+function append_char_value!(bytes::Vector{UInt8}, bits::UInt64, shift::Int)
+    value = make_random_bytes(bits, shift, UInt8(0))[1]
+    append_text!(bytes, "$value\n")
+end
+
+function append_symbol_value!(bytes::Vector{UInt8}, bits::UInt64, shift::Int)
+    value = Symbol(make_random_bytes(bits, shift, UInt8(1)))
+    append_text!(bytes, "$value\n")
+end
+
+function append_string_value!(bytes::Vector{UInt8}, bits::UInt64, shift::Int)
+    value = make_random_bytes(bits, shift, UInt8(0))
+    append_text!(bytes, "$value\n")
+end
+
+function append_nothing_value!(bytes::Vector{UInt8}, bits::UInt64, shift::Int)
+    value = nothing
+    append_text!(bytes, "$value\n")
 end

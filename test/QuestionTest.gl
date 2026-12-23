@@ -745,6 +745,7 @@ function make_writes_text()::String
         "function set_item!(items::Vector{Int}, item::Int)\n    items[1] = item\n    return nothing\nend\n",
         "function add_item!(counter::Counter, item::Int)\n    push!(counter.items, item)\n    return nothing\nend\n",
         "function take_item!(items::Vector{Int})\n    return pop!(items)\nend\n",
+        "function take_first!(items::Vector{Int})\n    return popfirst!(items)\nend\n",
         "function reset!(holder::Holder)\n    holder.counter.total = 0\n    return nothing\nend\n",
         "function read_bytes!(file::Int32, bytes::Vector{UInt8})\n    return ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, 1)\nend\n",
         "function reset_both!(holder::Holder, items::Vector{Int})\n    reset!(holder)\n    set_item!(items, 0)\n    return nothing\nend\n",
@@ -789,9 +790,10 @@ function test_question_each_form_of_a_write_gives_its_argument_or_its_field()
     return find_wrong_write_fact(program, [
         # An assignment to a field changes the object of the argument, and names the field.
         WriteCase("set_total!(Counter, Int)", describe_write_fact(FACT_NO, first, 0, ["Counter.total"])),
-        # An assignment to an element, `pop!`, and a C function without the pure declaration are writes of an array, and name no field.
+        # An assignment to an element, `pop!`, `popfirst!`, and a C function without the pure declaration are writes of an array, and name no field.
         WriteCase("set_item!(Vector{Int}, Int)", describe_write_fact(FACT_NO, first, first, String[])),
         WriteCase("take_item!(Vector{Int})", describe_write_fact(FACT_NO, first, first, String[])),
+        WriteCase("take_first!(Vector{Int})", describe_write_fact(FACT_NO, first, first, String[])),
         WriteCase("read_bytes!(Int32, Vector{UInt8})", describe_write_fact(FACT_NO, second, second, String[])),
         # `push!` to the array of a field changes the parts of the argument. A field of a part is a field of the parts.
         WriteCase("add_item!(Counter, Int)", describe_write_fact(FACT_NO, first_parts, first_parts, String[])),
@@ -1018,6 +1020,8 @@ function make_value_throw_cases()::Vector{ThrowCase}
         make_value_case("read_text(text::String, i::Int)", "Int(text[i])", "Base.InvalidCharError{Char}, BoundsError, StringIndexError", STEP_THROW),
         make_value_case("read_byte(text::String, i::Int)", "Int(codeunit(text, i))", "BoundsError", STEP_THROW),
         make_value_case("take!(values::Vector{Int})", "pop!(values)", "ArgumentError", STEP_THROW),
+        make_value_case("take_first!(values::Vector{Int})", "popfirst!(values)", "ArgumentError", STEP_THROW),
+        make_value_case("take_name!(names::Vector{String})", "popfirst!(names)", "ArgumentError, UndefRefError", STEP_THROW),
         make_value_case("divide(a::Int, b::Int)", "div(a, b) + rem(a, b)", "DivideError", STEP_THROW),
         make_value_case("halve(a::Int)", "div(a, 2) + rem(a, -1)", "", 0),
         make_value_case("negate(a::Int)", "div(a, -1)", "DivideError", STEP_THROW),
@@ -1061,7 +1065,7 @@ function make_block_throw_cases()::Vector{ThrowCase}
         ThrowCase("add_two(values::Vector{Int})", " a, b = values\n return a + b", "BoundsError", STEP_THROW),
         ThrowCase("add_pairs(pairs::Vector{Tuple{Int,Int}})", " total = 0\n for (a, b) in pairs\n  total = total + a * b\n end\n return total", "", 0),
         ThrowCase("add_rows(rows::Vector{Vector{Int}})", " total = 0\n for (a, b) in rows\n  total = total + a * b\n end\n return total",
-                  "BoundsError", STEP_THROW),
+                  "BoundsError, UndefRefError", STEP_THROW),
         ThrowCase("catch_all(values::Vector{Int})", " try\n  return pop!(values) + read(values, 1)\n catch\n  return 0\n end", "", 0),
         ThrowCase("catch_and_divide(a::Int)", " try\n  return div(1, a)\n catch\n  return Int(UInt8(a))\n end", "InexactError", STEP_THROW),
         ThrowCase("throw_again(values::Vector{Int})", " try\n  return pop!(values)\n catch\n  rethrow()\n end", "ArgumentError", STEP_RETHROW),
@@ -1899,6 +1903,9 @@ function make_part_and_call_steps()::Vector{OpenStep}
         OpenStep("function compare_pairs(pair::Tuple{Int,Any}, other::Tuple{Int,Any})\n return pair === other\nend", STEP_OPEN_USE, "==="),
         OpenStep("function compare_open_pair(value::Any, pair::Tuple{Int,Any})\n return value === pair\nend", STEP_OPEN_USE, "==="),
         OpenStep("function get_pair_number(pair::Tuple{Int,Any})\n return objectid(pair)\nend", STEP_OPEN_USE, "objectid"),
+        OpenStep("function list_open(text::String, count::Int)\n return Any[text, count]\nend", STEP_BOX, "Int"),
+        OpenStep("function make_shapes(box::Box)\n return Shape[box]\nend", STEP_BOX, "Box"),
+        OpenStep("function list_union(count::Int)\n return Union{Float64,Nothing}[nothing, 1.5]\nend", STEP_BOX, "Float64"),
         OpenStep("function set_open_level(count::Int)\n return with(read_level, OPEN_LEVEL => count)\nend", STEP_BOX, "Int"),
         OpenStep("function call_with_level(compute::Function)\n return with(compute, LEVEL => 1)\nend", STEP_SELECT, "the call of a value"),
         OpenStep("function check_open(count::Int)\n requires(is_open(count))\n return count\nend", STEP_BOX, "Int"),
@@ -1911,7 +1918,8 @@ end
 # with `isa`, the type is known, and a value of an open type goes on as it is. The compiler knows the code of a closure in a variable. A shared
 # variable of an exact type lies in a box that is no box of a value. A value without data is a constant in a place of an open type. The compiler
 # knows the place of each part of a tuple. An index of the run needs no box when all parts have one type, but in the fault. The value of a `with`
-# is in a box each time, as an exception. So this cost depends on no type of the run when the scoped value has an exact type.
+# is in a box each time, as an exception. So this cost depends on no type of the run when the scoped value has an exact type. The compiler knows
+# the last part of a tuple. An element without a value needs no box.
 function make_exact_method_texts()::Vector{String}
     return [
         combine_texts(["function hold_text(text::String, place::Place)\n place.value = text\n place.value = place\n place.value = nothing\n",
@@ -1933,6 +1941,9 @@ function make_exact_method_texts()::Vector{String}
         "function read_weak(reference::WeakRef)\n return reference.value\nend",
         "function set_level(count::Int)\n return with(() -> read_level() + count, LEVEL => count + 1)\nend",
         "function read_open_level()\n return OPEN_LEVEL[]\nend",
+        "function take_last(pair::Tuple{Int,String}, counts::Vector{Int})\n return ncodeunits(pair[end]) + counts[end - 1]\nend",
+        "function list_down(count::Int)\n counts = Int[count, true]\n for index in count:-2:1\n  push!(counts, index)\n end\n return counts\nend",
+        "function make_places(count::Int)\n places = Vector{Any}(undef, count)\n return places[count]\nend",
         "function throw_text(count::Int)\n if count == 0\n  error(\"none\")\n end\n throw(ErrorException(\"some\"))\nend"]
 end
 

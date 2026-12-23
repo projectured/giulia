@@ -104,6 +104,83 @@ function test_checker_finds_no_method_for_the_types_of_a_call()
         make_error_case("function g()\n return f(true)\nend", "g()", 2, "there is no function or struct f")]) == ""
 end
 
+# A text with values in it
+
+# The slot of the function that returns a value with names of a number, of a struct and of a value of an open type.
+function make_text_slot()::String
+    return "f(Int, State, Union{Nothing,Int})"
+end
+
+function make_text_function_text(value::String)::String
+    return combine_texts([make_state_text(), "function f(x::Int, state::State, y::Union{Nothing,Int})\n return ", value, "\nend"])
+end
+
+# The values whose text holds no name of the program.
+function make_values_of_a_text()::Vector{String}
+    return ["x", "UInt8(x)", "Int8(x)", "Int16(x)", "UInt16(x)", "Int32(x)", "UInt32(x)", "UInt64(x)", "1.5", "1.5f0", "'a'", ":a", "x < 1",
+            "\"a\"", "nothing", "state.speed", "\"\$x\"", "string(x)"]
+end
+
+function test_checker_takes_in_a_text_each_value_without_a_name_of_the_program()
+    cases = CheckCase[]
+    for value in make_values_of_a_text()
+        push!(cases, make_valid_case(make_text_function_text(combine_texts(["\"\$(", value, ")\""]))))
+    end
+    return find_first_wrong_case(cases) == ""
+end
+
+function test_checker_takes_in_string_each_value_without_a_name_of_the_program()
+    cases = CheckCase[]
+    for value in make_values_of_a_text()
+        push!(cases, make_valid_case(make_text_function_text(combine_texts(["string(1, ", value, ")"]))))
+    end
+    return find_first_wrong_case(cases) == ""
+end
+
+# A value that a text refuses, the name that the message gives it, and its type.
+struct RefusedTextValue
+    value::String
+    name::String
+    type::String
+end
+
+function test_checker_refuses_in_a_text_a_value_whose_text_holds_a_name_of_the_program()
+    values = [RefusedTextValue("state", "state", "State"), RefusedTextValue("[x]", "the value", "Vector{Int}"),
+              RefusedTextValue("Int", "Int", "DataType"), RefusedTextValue("C_NULL", "C_NULL", "Ptr{Nothing}")]
+    cases = CheckCase[]
+    for entry in values
+        reason = combine_texts(["takes numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, ", entry.name, " gives ", entry.type])
+        push!(cases, make_error_case(make_text_function_text(combine_texts(["\"a \$(", entry.value, ")\""])), make_text_slot(), 2,
+                                     combine_texts(["a text ", reason])))
+        push!(cases, make_error_case(make_text_function_text(combine_texts(["string(1, ", entry.value, ")"])), make_text_slot(), 2,
+                                     combine_texts(["`string` ", reason])))
+    end
+    return find_first_wrong_case(cases) == ""
+end
+
+function test_checker_refuses_in_a_text_a_value_of_an_open_type()
+    reason = "needs a value of an exact type, y gives Union{Nothing,Int}; test it with `isa` first"
+    return find_first_wrong_case([
+        make_error_case(make_text_function_text("\"\$y\""), make_text_slot(), 2, combine_texts(["a text ", reason])),
+        make_error_case(make_text_function_text("string(y)"), make_text_slot(), 2, combine_texts(["`string` ", reason]))]) == ""
+end
+
+# Each value with an error gives one, and the text stays a text for what is around it.
+function test_checker_gives_each_bad_value_of_a_text_its_own_error()
+    errors = find_slot_errors(check_text(make_text_function_text("\"\$z\$state\" + 1")))
+    for found in errors
+        if found.slot != make_text_slot()
+            return false
+        end
+    end
+    return length(errors) == 3
+end
+
+function test_checker_gives_a_text_with_values_and_string_the_type_string()
+    text = "function f(x::Int)\n return \"\$x\"\nend\nfunction g()\n return string()\nend"
+    return find_wrong_defined_result_types(text, [SlotType("f(Int)", "String"), SlotType("g()", "String")]) == ""
+end
+
 # Closures and functions as values
 
 function make_closure_calls_text()::String
@@ -302,7 +379,10 @@ function test_checker_refuses_a_method_and_a_struct_with_type_parameters()
         CheckCase("function f(x::T) where {T}\n return x\nend\nfunction g()\n return f(1)\nend",
                   [SlotError("f(Any)", 1, "a method with type parameters"), make_blocked_slot("g()", "f(Any)")]),
         CheckCase("struct Box{T}\n x::T\nend\nfunction f(b::Box)\n return b.x\nend\nfunction g()\n return Box(1)\nend",
-                  [SlotError("Box", 1, "a struct with type parameters"), make_blocked_slot("f(Box)", "Box"), make_blocked_slot("g()", "Box")])]) == ""
+                  [SlotError("Box", 1, "a struct with type parameters"), make_blocked_slot("f(Box)", "Box"), make_blocked_slot("g()", "Box")]),
+        # The conditions of such a method have no types, so they have no error.
+        CheckCase(combine_texts(["function f(x::Vector{T}) where {T}\n requires(x[1] isa T && x[end] isa T)\n for y in x\n  g(y)\n end\n",
+                                 " return T[x[1], x[end]]\nend"]), [SlotError("f(Vector)", 1, "a method with type parameters")])]) == ""
 end
 
 function test_checker_refuses_an_abstract_type_with_type_parameters()
@@ -316,7 +396,7 @@ function make_name_for_a_type_text()::String
     return combine_texts([make_box_text(), "const Cell = Box\n",
                           "function f(c::Cell)\n return c.size\nend\nfunction g()\n return Cell(1)\nend\nfunction h(x)\n return x isa Cell\nend\n",
                           "function k()\n return Cell\nend\nfunction m()\n return Cell[]\nend\nstruct Bag\n c::Cell\nend\n",
-                          "struct Bug <: Cell\nend\nfunction n()\n return f(Box(1))\nend"])
+                          "struct Bug <: Cell\nend\nfunction n()\n return f(Box(1))\nend\nfunction p()\n return Cell[Box(1), Box(2)]\nend"])
 end
 
 function test_checker_refuses_a_name_for_a_type_and_blocks_each_use()
@@ -324,7 +404,7 @@ function test_checker_refuses_a_name_for_a_type_and_blocks_each_use()
         CheckCase(make_name_for_a_type_text(),
                   [SlotError("Cell", 1, "a name for a type"), make_blocked_slot("n()", "f(Cell)"), make_blocked_slot("f(Cell)", "Cell"),
                    make_blocked_slot("g()", "Cell"), make_blocked_slot("h(Any)", "Cell"), make_blocked_slot("k()", "Cell"), make_blocked_slot("m()", "Cell"),
-                   make_blocked_slot("Bag", "Cell"), make_blocked_slot("Bug", "Cell")])]) == ""
+                   make_blocked_slot("p()", "Cell"), make_blocked_slot("Bag", "Cell"), make_blocked_slot("Bug", "Cell")])]) == ""
 end
 
 # A type that is refused in an argument, a keyword, a result, a field and each expression that names a type. `slot` is the slot of the method with
@@ -384,7 +464,8 @@ end
 function test_checker_refuses_a_value_of_a_type_with_a_parameter()
     values = [TypedValueCase("Val(:a)", "Val"), TypedValueCase("Val{:a}()", "Val{:a}"), TypedValueCase("Box{Int}(3)", "Box{Int}"),
               TypedValueCase("Box{Int}.size", "Box{Int}"), TypedValueCase("typeof(x) === Box{Int}", "Box{Int}"), TypedValueCase("new{Int}(1)", "new{Int}"),
-              TypedValueCase("f(Val(:a))", "Val")]
+              TypedValueCase("f(Val(:a))", "Val"), TypedValueCase("Vector{<:Box}[x]", "Vector{<:Box}"), TypedValueCase("Vector[x, x]", "Vector"),
+              TypedValueCase("Box{Int}[x, x][end]", "Box{Int}"), TypedValueCase("Vector{Box{Int}}(undef, 3)", "Box{Int}")]
     cases = CheckCase[]
     for entry in values
         push!(cases, make_error_case(combine_texts([make_box_text(), "function f(x)\n return ", entry.value, "\nend"]), "f(Any)", 2,
@@ -1009,6 +1090,108 @@ function test_checker_finds_the_errors_of_calls_of_own_methods()
     return find_first_wrong_case(checked) == ""
 end
 
+# Julia has methods of its own for the types below `Number`, `Real`, `AbstractString` and `AbstractChar`, and they stop for a struct.
+
+function make_kinds_text()::String
+    return combine_texts(["struct Money <: Number\n cents::Int\nend\nstruct Coin <: Number\n cents::Int\nend\nabstract type Part <: Real end\n",
+                          "struct Half <: Part\n top::Int\nend\nstruct Letter <: AbstractChar\n code::Int\nend\n",
+                          "struct Piece <: AbstractString\n size::Int\nend\n"])
+end
+
+# A function with a value of each kind, that returns one expression, behind the structs and some methods.
+function make_kind_function_text(methods::String, value::String)::String
+    return combine_texts([make_kinds_text(), methods, "function f(m::Money, c::Coin, h::Half, l::Letter, p::Piece)\n return ", value, "\nend"])
+end
+
+function make_kind_slot()::String
+    return "f(Money, Coin, Half, Letter, Piece)"
+end
+
+function test_checker_compares_values_of_the_kinds_of_julia_without_an_own_method()
+    cases = CheckCase[]
+    for value in ["m == m", "m != m", "h == h", "[m] == [m]", "m == \"a\"", "m == l", "l != p", "l === l", "p !== p", "m != :a"]
+        push!(cases, make_valid_case(make_kind_function_text("", value)))
+    end
+    return find_first_wrong_case(cases) == ""
+end
+
+# A value that needs a method of the program, the slot of this method, the type of Julia above the two values, and the operator to write.
+struct KindError
+    value::String
+    slot::String
+    supertype::String
+    operator::String
+end
+
+function make_kind_message(slot::String, supertype::String, operator::String)::String
+    return combine_texts(["there is no method ", slot, ", and Julia needs one for two values below ", supertype, "; write `Base.:(", operator, ")`"])
+end
+
+function test_checker_needs_a_method_for_two_values_below_a_type_of_julia()
+    values = [
+        KindError("m == c", "==(Money, Coin)", "Number", "=="), KindError("m != c", "==(Money, Coin)", "Number", "=="),
+        KindError("m == 1", "==(Money, Int)", "Number", "=="), KindError("true == h", "==(Bool, Half)", "Number", "=="),
+        KindError("l == l", "==(Letter, Letter)", "AbstractChar", "=="), KindError("l == 'a'", "==(Letter, Char)", "AbstractChar", "=="),
+        KindError("\"a\" != p", "==(String, Piece)", "AbstractString", "=="), KindError("[l] == [l]", "==(Letter, Letter)", "AbstractChar", "=="),
+        KindError("h < h", "<(Half, Half)", "Real", "<"), KindError("h > h", "<(Half, Half)", "Real", "<"),
+        KindError("h <= h", "<=(Half, Half)", "Real", "<="), KindError("h >= 1", "<=(Int, Half)", "Real", "<=")]
+    cases = CheckCase[]
+    for entry in values
+        push!(cases, make_error_case(make_kind_function_text("", entry.value), make_kind_slot(), 2,
+                                     make_kind_message(entry.slot, entry.supertype, entry.operator)))
+    end
+    push!(cases, make_error_case(make_kind_function_text("", "m < m"), make_kind_slot(), 2,
+                                 "there is no method isless(Money, Money) for the order of two values; write `Base.isless`"))
+    return find_first_wrong_case(cases) == ""
+end
+
+# With an own method of `<`, `<=` still needs its own one, because Julia does not take the two others for two types.
+function test_checker_needs_an_own_less_or_equal_beside_an_own_less()
+    order = "function Base.:<(a::Part, b::Part)\n return true\nend\n"
+    return find_first_wrong_case([
+        make_valid_case(make_kind_function_text(order, "h > h")),
+        make_error_case(make_kind_function_text(order, "h <= h"), make_kind_slot(), 2, make_kind_message("<=(Half, Half)", "Real", "<="))]) == ""
+end
+
+# A method for such a type and any other value has no winner in Julia, because Julia has a method for two numbers.
+struct MethodWithoutWinner
+    head::String
+    slot::String
+    name::String
+    type::String
+end
+
+function test_checker_refuses_a_method_of_the_language_that_has_no_winner_in_julia()
+    methods = [
+        MethodWithoutWinner("Base.:+(a::Money, b)", "+(Money, Any)", "Base.:(+)", "Any"),
+        MethodWithoutWinner("Base.:+(b::Real, a::Money)", "+(Real, Money)", "Base.:(+)", "Real"),
+        MethodWithoutWinner("Base.length(b::Union{Money,Coin})", "length(Union{Coin,Money})", "Base.length", "Union{Coin,Money}")]
+    cases = CheckCase[]
+    for entry in methods
+        message = combine_texts(["Julia has methods of `", entry.name, "` for the types below Number, and Money is one, so the argument b needs ",
+                                 "an exact type or an abstract type of the program, it has ", entry.type])
+        push!(cases, make_error_case(combine_texts([make_kinds_text(), "function ", entry.head, "\n return 1\nend"]), entry.slot, 1, message))
+    end
+    return find_first_wrong_case(cases) == ""
+end
+
+function test_checker_takes_a_method_of_the_language_that_julia_can_select_for_a_kind()
+    cases = CheckCase[]
+    for head in ["Base.:+(a::Money, b::Int)", "Base.:+(a::Part, b::Part)", "Base.:+(a::Money, b::Vector{Any})", "Base.length(a::Part)",
+                 "add(a::Money, b)", "Base.length(a::Money; b)", "Base.length(a::Blank, b; c::Money)"]
+        text = combine_texts([make_kinds_text(), "struct Blank\n size::Int\nend\nfunction ", head, "\n return 1\nend"])
+        push!(cases, make_valid_case(text))
+    end
+    return find_first_wrong_case(cases) == ""
+end
+
+# Each method with some keywords has a slot of its own, and a keyword selects no method there either.
+function test_checker_takes_a_method_with_a_keyword_for_a_kind_of_julia()
+    text = combine_texts([make_kinds_text(), "function Base.length(a::Money; b)\n return 1\nend\n",
+                          "function f(a::Money, b)\n return length(a; b = b)\nend"])
+    return length(get_slot_check(check_text(text), "length(Money; b::Any)").errors) == 0
+end
+
 # The methods of the language need values of exact types for now.
 function test_checker_needs_values_of_exact_types_for_the_methods_of_the_language()
     cases = [
@@ -1070,6 +1253,8 @@ function test_checker_finds_the_types_of_arrays_texts_and_numbers()
         SlotType("make_tree()", "Tree"), SlotType("get_children()", "Vector{Tree}"), SlotType("get_child(Int)", "Tree"), SlotType("get_byte()", "UInt8"),
         SlotType("find_lists()", "Vector{Vector{UInt32}}"), SlotType("take(Vector{Bool})", "Bool"), SlotType("join(Vector{UInt8})", "String"),
         SlotType("get_address()", "Ptr{UInt8}"), SlotType("get_number()", "UInt64"), SlotType("ccall((:malloc, LIBC))", "none"), SlotType("type String", "none"),
+        SlotType("type AbstractString", "none"), SlotType("type Number", "none"), SlotType("type Real", "none"), SlotType("type Integer", "none"),
+        SlotType("type Unsigned", "none"),
         SlotType("type Tree", "none"), SlotType("type UInt32", "none"), SlotType("type Vector{Tree}", "none"), SlotType("type Vector{UInt32}", "none"),
         SlotType("type Vector{Vector{UInt32}}", "none")]) == ""
 end
@@ -1340,6 +1525,26 @@ function test_checker_takes_a_method_that_keeps_each_word()
     text = combine_texts([make_step_head_text(make_all_words_text()),
                           make_step_method_text("f", " keeps(Small)\n", " total = 0\n for item in items\n  total = total + item\n end\n return total + count")])
     return find_wrong_check_errors(text, SlotError[]) == ""
+end
+
+# A text with values in it keeps each restriction, and a value in it can break one.
+function test_checker_takes_a_text_with_values_for_each_word()
+    cases = CheckCase[]
+    for value in ["\"\$count: \$(count + 1)\"", "string(count, 'a', count > 1)"]
+        body = combine_texts([" return ncodeunits(", value, ")"])
+        push!(cases, make_valid_case(combine_texts([make_step_head_text(make_all_words_text()), make_step_method_text("f", " keeps(Small)\n", body)])))
+    end
+    return find_first_wrong_case(cases) == ""
+end
+
+function test_checker_finds_the_step_of_a_value_in_a_text_that_breaks_throws_nothing()
+    cases = CheckCase[]
+    for value in ["\"\$(items[1])\"", "string(items[1])"]
+        body = combine_texts([" return ncodeunits(", value, ")"])
+        text = combine_texts([make_step_head_text("throws_nothing"), make_step_method_text("f", " keeps(throws_nothing)\n", body)])
+        push!(cases, make_error_case(text, make_step_slot("f"), 3, make_kept_word_message("f", "throws_nothing", "this can throw `BoundsError`")))
+    end
+    return find_first_wrong_case(cases) == ""
 end
 
 # A long way names its first methods and its last one.
@@ -2447,6 +2652,21 @@ function test_checker_finds_the_errors_of_a_condition_that_reaches_its_method()
                    SlotError("b(Vector{Int})", 2, "b(Vector{Int}) calls itself through a(Vector{Int}), and none of them has a written result type")])]) == ""
 end
 
+# The call of a method with an error has no type, in each form of the language around it.
+function test_checker_blocks_a_condition_by_a_method_with_an_error_in_each_form_around_its_call()
+    broken = "function broken(x::Vector{Int})\n return missing_function(x)\nend\n"
+    errors = [SlotError("broken(Vector{Int})", 2, "there is no function or struct missing_function"),
+              make_blocked_slot("f(Vector{Int})", "broken(Vector{Int})")]
+    cases = CheckCase[]
+    for value in ["broken(x)[1]", "broken(x)[end]", "broken(x)[1, 2]", "[broken(x)][end]", "Int[broken(x), 2][1]", "Vector{Int}[broken(x)][1][1]",
+                  "length(Vector{Int}(undef, broken(x)))", "x[broken(x)]", "x[broken(x)[end] - 1]", "Int(broken(x))", "(broken(x), 1)[1]",
+                  "copy(broken(x))[1]", "round(Int, broken(x))", "broken(x) ^ 2", "broken(x).size"]
+        text = combine_texts([broken, "function f(x::Vector{Int})\n requires(", value, " == 1)\n return 1\nend"])
+        push!(cases, CheckCase(text, errors))
+    end
+    return find_first_wrong_case(cases) == ""
+end
+
 # The fields of exceptions
 
 function make_field_read_text(exception::String, field::String)::String
@@ -2639,6 +2859,9 @@ function test_checker_finds_the_errors_of_operators_on_structs_and_texts()
         StatementCase("y = isless(\"a\", \"b\")", order),
         StatementCase("y = s + s", "`+` needs two numbers of one type, it gets State and State"),
         StatementCase("y = s[1]", index), StatementCase("s[1] = 2", index),
+        StatementCase("y = s[end]", "an `end` in an index needs an array or a text, s gives State"),
+        StatementCase("s[1, end - 1] = 2", "an `end` in an index needs an array or a text, s gives State"),
+        StatementCase("y = x[end]", "an index needs an array or a text, x gives Int"),
         StatementCase("y = length(s)", "length needs an array, s gives State"),
         StatementCase("y = s < s", "there is no method isless(State, State) for the order of two values; write `Base.isless`"),
         StatementCase("y = [s] < [s]", "`<` needs two numbers of one type, it gets Vector{State} and Vector{State}")]) == ""

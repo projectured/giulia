@@ -40,6 +40,10 @@ typedef struct {
 // the type, which is the number of a slot. The highest bit of the other 4 bytes says that C saw the address of the value, and the other 31 bits hold
 // the number of `objectid`, or 0. The elements of an array lie in a block of their own: the 8 bytes before the block hold the number
 // of the type of the array as a negative number, the block starts with the number of elements that have room, and the elements follow.
+// `popfirst!` leaves the other elements at their places: the array starts at a later element of its block, and the 8 bytes before that element
+// hold the number of the elements that the array dropped, as a negative number. So the 8 bytes before the first element of an array always
+// give the start of its block. The places of the dropped elements hold no pointer. Only elements whose size is a multiple of 8 bytes
+// have this place, so `popfirst!` moves the elements of each other size.
 enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 
 // The entry of the slot of a type is its description. `compiler/Description.gl` writes it. The supertypes of the type follow the places: their
@@ -124,7 +128,7 @@ typedef struct Text {
 
 typedef struct {
     char *elements;
-    int64_t count, room;                // `room` is the number of elements that fit into the memory of the array
+    int64_t count, room;                // `room` is the number of elements that fit into the block from `elements` on
 } Array;
 
 // The expression of a call of `select f(T)` in traced code. It has none of its own, because it is the same call of the program as the call of
@@ -202,6 +206,15 @@ typedef struct {
     ScopedChange *changes;
     int64_t change_count;
 } ScopedValues;
+// A value in a text that the process joins from values: its kind and its 8 bytes. `compiler/LlvmOperation.gl` has the same numbers.
+enum PartKind {
+    PART_TEXT, PART_SIGNED, PART_UNSIGNED,
+    PART_FLOAT64, PART_FLOAT32,         // the bits of a `Float64`, also for a `Float32`
+    PART_CHARACTER, PART_BOOL
+};
+typedef struct {
+    int64_t kind, word;
+} TextPart;
 
 // What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
 typedef struct {
@@ -289,6 +302,13 @@ typedef struct {
     ScopedValues *scoped_values;
     void (*set_scoped_value)(char **table, int64_t slot, char *value);
     void (*leave_scoped_values)(char **table, int64_t count);
+    // `popfirst!` of an array whose elements have no place for the number of the dropped ones moves the other elements with it.
+    void *(*move_bytes)(void *target, const void *source, size_t count);
+    // A text with values in it, `"$a: $b"` or `string(a, b)`, uses this one. It gives the text of the parts, and it changes them.
+    Text *(*join_parts)(char **table, TextPart *parts, int64_t count, int64_t type);
+    // `Vector{T}(undef, count)` uses the last one. It gives an array with `count` elements of `size` bytes, or throws for a bad count. Each element is
+    // 0, or `filler` when this is not NULL. An element whose first address is 0 has no value yet, and the code throws when it reads it.
+    Array *(*make_undefined_array)(char **table, int64_t type, int64_t count, int64_t size, const char *filler);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;
@@ -297,9 +317,9 @@ typedef struct {
 } Machine;
 
 // `compiler/LlvmHelper.gl` has the same numbers for the second to the seventh, for `FAULT_FLOAT` and `FAULT_SQRT`, for the three before
-// `FAULT_SYMBOL`, for `FAULT_DECLARES` and for `FAULT_TEXT_BOUNDS`. The code and the machine give these numbers to `stop`:
+// `FAULT_SYMBOL`, for `FAULT_DECLARES`, for `FAULT_TEXT_BOUNDS`, for `FAULT_ARGUMENT` and for `FAULT_UNDEFINED`. The code and the machine give these numbers to `stop`:
 //   FAULT_INDEX, FAULT_TEXT_BOUNDS, FAULT_TEXT_INDEX   the index, and the address of the array, of the tuple or of the text
-//   FAULT_NUMBER                                       the number, and 1 when its type has as many bits as the other type
+//   FAULT_NUMBER                                       the number, and 1 when its type has as many bits as the other type, or 2 for a `Bool`
 //   FAULT_FLOAT                                        the bits of the float as a `Float64`, and two times the place of the other type after
 //                                                      `FIRST_TYPE`, and 1 more for a `Float32`
 //   FAULT_SQRT                                         the bits of the float as a `Float64`, and 1 for a `Float32`
@@ -310,6 +330,7 @@ typedef struct {
 //   FAULT_CALL                                         the address of the called value, and the count of its arguments, below 0 when only
 //                                                      their types do not fit; the fault that a run gives is `FAULT_METHOD`
 //   FAULT_TYPE                                         the address of the value, and the number of the type that it needs
+//   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
 // The fault that a run gives has the number of the elements, of the parts or of the bytes in place of an address.
 // `FAULT_DECLARES` is a run that broke the declaration of a method. Its first number is the word of the declaration in the machine. For a
 // method that changed an argument which it declares to keep, the place of this argument times `DECLARATION_ARGUMENT_UNIT` times
@@ -321,7 +342,8 @@ typedef struct {
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
-             FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE };
+             FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED };
+enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT };      // the step 0 of a loop, and a count of elements that is negative or too large
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and

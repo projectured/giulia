@@ -4,7 +4,7 @@
 
 This document says how an agent reads, changes and tries a program of Giulia, how the tools fit together, and why they have their form. It
 names the parts that are built and the parts that are planned. [command-reference.md](../guide/command-reference.md) has the form of each command
-and of its answer. [The plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) has the steps of the parts that are not built.
+and of its answer. [The plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md) says how each part was tested and measured, and compares the tools with text files.
 
 ## The cycle of an agent
 
@@ -53,8 +53,8 @@ size of a file, which do not exist in Giulia. Section 10.1 of the plan has the c
 - **A query reads the things, and not texts** ([decision 74](architecture-decisions.md#74-a-query-reads-the-things-and-not-files)). Each use points to its
   thing, so `uses` finds no comment, no other thing with the same name and no part of a longer word.
 - **A line in an answer is the line that `show` prints.** So an agent finds it again in the text that it changes.
-- **An answer is short.** The entries of `uses`, `list` and `compare` have at most 10,000 characters together, and the answer says how many entries it left
-  out. `compare` gives only the changed lines of a definition. `show` has no limit, because an agent that changes a cut text and sends it back loses the
+- **An answer is short.** The entries of an answer have at most 10,000 characters together, and the answer says how many entries it left
+  out ([decision 133](architecture-decisions.md#133-the-lists-of-an-answer-share-its-room)). `compare` gives only the changed lines of a definition. `show` has no limit, because an agent that changes a cut text and sends it back loses the
   rest.
 - **A group limits a query.** A group is what a file is in git, so `--in motion.gl` asks what an agent asked of one file before.
 
@@ -200,6 +200,7 @@ end
 
 | Part | Compiler | Server in Julia | Server in the language |
 | --- | --- | --- | --- |
+| the limit of an answer | | [AnswerList.jl](../../src/AnswerList.jl) | [AnswerList.gl](../../server/AnswerList.gl) |
 | the queries | [Query.gl](../../compiler/Query.gl) | [Query.jl](../../src/Query.jl) | [QueryAnswer.gl](../../server/QueryAnswer.gl) |
 | the text of a program or a group | [WholeText.gl](../../compiler/WholeText.gl), [SavedText.gl](../../compiler/SavedText.gl) | [Commands.jl](../../src/Commands.jl) | [ShowAnswer.gl](../../server/ShowAnswer.gl) |
 | the edits | [Binder.gl](../../compiler/Binder.gl), [Edit.gl](../../compiler/Edit.gl), [WholeText.gl](../../compiler/WholeText.gl) | [Commands.jl](../../src/Commands.jl), [Edit.jl](../../src/Edit.jl) | [EditAnswer.gl](../../server/EditAnswer.gl), [MergeAnswer.gl](../../server/MergeAnswer.gl) |

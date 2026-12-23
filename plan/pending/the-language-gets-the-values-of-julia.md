@@ -5,7 +5,8 @@
 > of floats has one order on each processor. [Section 3](#what-the-probe-of-step-1-showed) has both. Step 2 started on 2026-12-20, and [section 13](#13-the-design-of-step-2) has its design. It is the first of five language plans for the port of the projectured editor. Symbols, tuples and keyword
 > arguments come after steps 2 to 4 of plan B and step 3 of plan C, because the cells of the editor need them in this order: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 > The plain tuples ([part 6.1](#part-6-tuples-and-named-tuples)) are done on 2026-12-22, with [how they are built](#how-part-61-is-built).
-> Steps 4 and 5 have a design since the same day, which the owner approved, in [section 15](#15-the-design-of-steps-4-and-5). Part 4.1 needs nothing that is open.
+> Steps 4 and 5 have a design since the same day, which the owner approved, in [section 15](#15-the-design-of-steps-4-and-5).
+> Part 4.1, the small forms and the types above the types of the language, is done, with [how it is built](#how-part-41-is-built).
 > Part 5.1, the library with the functions for texts and numbers, is done, with [what it found](#what-part-51-found).
 > The first half of part 5.2 is done too: 40 functions for arrays, for functions that take a function, and for the order, compared in stock Julia ([what it found](#what-the-first-half-of-part-52-found)).
 
@@ -1136,7 +1137,7 @@ total = sum(item.size for item in items)
 |---|---|
 | `library/text.gl` | `isempty`, `strip`, `split`, `startswith`, `join`, `lowercase`, `occursin`, `replace`, `endswith`, `nextind`, `rstrip`, `lpad`, `rpad`, `uppercase`, `isdigit`, `isletter`, `repeat` |
 | `library/number.gl` | `max`, `min`, `clamp`, `abs`, `ceil`, `floor`, `mod`, `mod1`, `divrem`, `fld`, `cld`, `isodd`, `iseven`, `sign` |
-| `library/array.gl` | `first`, `last`, `collect`, `in`, `vcat`, `append!`, `eachindex`, `deleteat!`, `insert!`, `reverse`, `fill`, `zeros`, `popfirst!`, `pushfirst!`, `only`, `resize!`, `empty!` |
+| `library/array.gl` | `first`, `last`, `collect`, `in`, `vcat`, `append!`, `eachindex`, `deleteat!`, `insert!`, `reverse`, `fill`, `zeros`, `pushfirst!`, `only`, `resize!`, `empty!` |
 | `library/function.gl` | `any`, `all`, `foreach`, `sum`, `filter`, `map`, `findfirst`, `count`, `maximum`, `minimum`, `findlast`, `reduce`, `foldr`, `something` |
 | `library/order.gl` | `sort!`, `sort`, `sortperm`, `unique`, `unique!`, `searchsortedlast`, `argmin`, `issorted` |
 | `library/dictionary.gl` | `get`, `get!`, `haskey` and the others of [part 4 of step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4) |
@@ -1157,8 +1158,8 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 **Step 4: the language**
 
-- [ ] **Part 4.1: the small forms, and the types above the types of the language.** *Done when* each form and each type has a test that compares with stock Julia, and both readers read each form in the same way. *Needs* nothing
-  that is open.
+- [x] **Part 4.1: the small forms, and the types above the types of the language.** *Done when* each form and each type has a test that compares with stock Julia, and both readers read each form in the same way. *Needs* nothing
+  that is open. Done on 2026-12-22 ([how it is built](#how-part-41-is-built)).
 - [ ] **Part 4.2: ranges, parts of a text, and `AbstractVector{T}`.** *Done when* each rule has a test that compares with stock Julia. *Needs* part 3 of
   [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), and step 2 of [the operations](an-operation-is-a-call-of-a-function.md).
 - [ ] **Part 4.3: lists from a rule, `enumerate`, `zip` and `pairs`.** *Done when* 1,000 random lists give the elements and the type of stock Julia, but for the limit above. *Needs* part 3 of the type parameters, part 2 of
@@ -1177,6 +1178,102 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 **What the cells need** of their 15 functions: nine come with parts 5.1 and 5.2, `get` and `get!` with the dictionaries, and `print`, `show`, `repr` and `showerror` with part 4.4. The 47 checks of the cells with a print
 need part 4.4 too.
+
+### How part 4.1 is built
+
+[SmallFormTest.jl](../../test/SmallFormTest.jl) runs a program of 667 lines, 152 calls, and compares each result with stock Julia, with and without the copies of small functions. The random programs of the comparison
+`language` have the new forms too: 160 of them, with 960 calls, gave no difference. 21,500 random texts in one or in three quotes gave the same tree in both readers, and the same tree again after a print.
+
+**The points that the design left open. All of them are decisions of the assistant:**
+
+- **A character takes a number as a text does:** `'\x41'`, `'\u00e9'` and `'\U1F600'`. The editor has two lines with it. `\e` (11 lines) and `\0` (14 lines) stay out, because the design does not name them. The converter
+  can write `\x1b` for `\e`. A text with the character 0 needs a table of names that can hold this byte.
+- **A line with only spaces counts for the common spaces** of `"""…"""`. The text of the manual of Julia says that it does not, and the parser of Julia 1.14 counts it. A random text found this. Giulia does what the parser does.
+- **The note of a text holds it without its common spaces.** So a text that moves to another place gets the spaces of this place, and its bytes stay the same
+  ([decision 39](../../documentation/design/architecture-decisions.md#39-a-comment-stands-beside-the-tree)).
+- **`Item[a, b]` and `values[index]` are one node of the parser,** because only the program knows whether a name is a type. The checker makes the array from it.
+- **`end` is a node of its own** that reads the array again. An array that is no variable gets a variable without a name, so `make_values()[end]` calls the function one time. An `end` in a closure that stands
+  in the index itself is not in the language. A closure can use `end` in an index of its own.
+- **An element without a value is the address 0,** and each read of an address from an array checks it ([decision 153](../../documentation/design/architecture-decisions.md#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it)).
+  This costs 2.1 % more bytes of machine code for the compiler. A method that reads a text or an array from an array is not known to throw nothing any more.
+- **The compiler knows the eight types above the types of the language by their numbers,** so `is_abstract_type`, `has_type` and `find_supertypes` ask no question about them. An `evaluate` computes its questions in a
+  copy of the holder, so each one computed the trees of `Signed`, `Integer`, `Real` and `Number` again, and needed 5.7 % more instructions. Now it needs 3.3 % more, for the descriptions of the four types.
+- **A program has the descriptions of the types above its types.** An executable that uses `String` and `UInt8` has five more of them: `AbstractString`, `Unsigned`, `Integer`, `Real` and `Number`.
+- **`pop!` checks the element before it takes it away,** so the array keeps its length after an `UndefRefError`, as in Julia.
+
+**What the tests found in the first text of the change:** the rule of the common spaces, `pop!`, a new array with a struct in its type that a new name of the struct did not reach, and `y[1, 2] = x`, which the reader took.
+
+**The merge with the closures and the operations of a struct, 2026-12-22.** An index of a struct calls its method of `Base.getindex`, so the number of the variable that `end` needs is now the name of the index node, because
+the node already has the called method as its target. `end` in an index of a struct is an error with a text of its own. The reader takes an index with more than one part, and the checker says that an array has one. The
+small forms work in closures: `Function[f, g]`, `Vector{Function}(undef, 2)`, `end` in a closure, and a closure that keeps the number of a loop with a step.
+`SmallFormTest` compares them with Julia.
+
+**What the random programs found after this merge, 2026-12-23.** The programs of the operations compare structs, and those of this part put structs below `Number` and the other types. The two together
+showed a fault: `S3(1) == 1` with `S3 <: AbstractFloat` was `false` in Giulia, and it stops in Julia. Julia has methods of its own for the types below `Number`, `Real`, `AbstractString` and `AbstractChar`. Two rules of
+the checker follow, both decisions of the assistant:
+
+- **A comparison without an own method is an error where the method of Julia stops,** or where it changes a value: `S1(1) == true` is `true` in Julia, because Julia makes an `S1` from the `Bool`.
+- **An own method for such a struct has an exact type or an abstract type of the program for each argument.** `Base.:(-)(a::Money, b)` has no winner in Julia for `Money(1) - 1`, because Julia has
+  `-(::Number, ::Number)`. A run of Julia with 10 own methods showed which ones win. A union can win there, but its rule has exceptions, so the checker refuses each union.
+
+[language.md](../../documentation/package/compiler/language.md#the-own-methods-of-an-operation) has both rules. The random programs follow them, and 48 rounds of the comparison `language` show no difference.
+
+**The merge with the tuples, the weak references and the calls with keywords, 2026-12-23.** The small forms and the tuples meet in five places. The decisions are of the assistant:
+
+- **`end` in the index of a tuple is the written count of its parts.** The checker knows the count, so `pair[end]` has the exact type of the last part, as `pair[2]` has.
+- **`T[a, b]` takes a tuple type as `T`,** such as `Tuple{Int,Any}[(1, "a"), (2, 3)]`. It converts no parts, because no place of the language converts the parts of a tuple. So `Tuple{UInt8,Int}[(1, 2)]` is an error
+  of the edit.
+- **An element of `Vector{Tuple{String,Int}}(undef, 2)` has no value** when its first address is 0. The same rule holds for a struct. A part or a field of a union, such as `Union{Nothing,Int}`, counts as an
+  address too, so such an element throws an `UndefRefError` as in Julia.
+- **`a, b = values` checks each element that it reads,** and a part of a tuple that is no element of an array needs no check. So the fact "throws nothing" holds for more functions.
+- **`pop!` reads the element before it makes the array shorter.** An `UndefRefError` then leaves the array as it was.
+
+`run_tuples` and four more functions of [SmallFormProgram.gl](../../test/SmallFormProgram.gl) compare these rules with Julia.
+
+**What the random programs found after this merge.** Three faults were in this part, and one comes from the branch `waiting-calls`:
+
+- **A keyword counted as an argument** in the check of an own method for a struct below `Number`. So `Base.round(a::Money; digits)` got an error for `digits`, although a keyword selects no method.
+- **The reader did not end** for a `"""…"""` before a new line in parentheses, as in `f("""a"""` with `, x)` in the next line. The node of the text had the new line too.
+- **The printer had no place for a new line** after `undef,` in a long line.
+- **The table of the calls that waited did not know the frame of some functions,** or the server refused their code. LLVM gives a frame an alignment of its own when it keeps a register of 32 or 64 bytes over a call,
+  and the function then has a frame pointer. The attribute `"no-realign-stack"` forbids it ([machine-code.md](../../documentation/package/compiler/machine-code.md)). Decision of the assistant.
+
+The comparisons themselves got seven corrections, for forms that they judged wrongly. 65 rounds of `language`, 120 of `printer` and 192 of `reader` ran, and each round with a difference passes after its correction.
+One difference stayed: the reader took `x,` with `= value` in the next line, which Julia refuses. The correction of `plain-tuples` (4e4de0e0) came with the next merge.
+
+**The merge with the type parameters and the scoped values, 2026-12-23.** The checker does not know type parameters yet, so the two parts meet in the reader and in the messages. The decisions are of the assistant:
+
+- **`Vector{T}(undef, count)` goes through the same check as `Box{Int}(3)`,** so `Vector{<:Item}(undef, 3)` gets the error about a limit in the braces of a call. `T` can be a type parameter there and in `T[a, b]`.
+- **A type that the checker refuses is a type before `[…]` too.** So `Box{Int}[a, b]` gets one error, about `Box{Int}`, and not one about an index.
+- **The conditions of a method with type parameters have no check,** because their nodes have no types.
+- **A call of a method with an error has the type 0,** also in a condition. The compiler stopped at `requires(broken(x)[1] == 1)`, because the new check of an element read this type. It also stopped at
+  `requires(Int(broken(x)) == 1)`, and this fault is older than this part. Now each step of the summary accepts the type 0. `CheckerTest` has 15 such conditions.
+
+`run_small_forms` of [ScopedValueTest.jl](../../test/ScopedValueTest.jl) compares a scoped value in an index, in a step, in the count of a new array and with the type `Integer` with Julia.
+
+**The merge with the text from values and `popfirst!`, 2026-12-23.** The decisions are of the assistant:
+
+- **One function reads each text in quotes.** It knows the letters by their numbers and stops at a `$`. So `"\x41$name\u00e9"` has both forms, and `show` gives back each part with such a letter as it is written.
+- **A `"""…"""` holds no value yet.** The common spaces of its lines need a rule for a new line in `$(…)`, and the printer needs the lines of each part. The message says what to write. Julia reads such a text, so this
+  is a row under "Limits of today" in [language.md](../../documentation/package/compiler/language.md#limits-of-today).
+- **`end` in a `$(…)` in an index is the last index,** as in Julia: `values[ncodeunits("$(end)")]`.
+- **`popfirst!` checks its element as `pop!` does.** An element without a value throws an `UndefRefError`, and the array keeps it.
+
+`SmallFormProgram.gl` has a function for each of these pairs, and the random texts of `SmallFormTest` have values in them.
+
+**The merge with the restrictions, 2026-12-23.** A value in `T[a, b]` with an open type `T` gets a box, so it breaks the word `exact_types`: `Any[text, count]` does, and `Int[count, true]` does not. The last part of a
+tuple, `pair[end]`, and an array with elements without a value keep the word. `QuestionTest` compares these cases with the machine code. The printer put `f(1, 2)["$name"]` into one line that was longer than the limit. It
+now breaks the line in the call before the bracket.
+
+**The exact measures, 2026-12-23.** The run of f7ff06e1 has 23 rows that are worse than the records of `text-with-values` by more than their step. Each one is inside its bound and has a new record. The largest are the round of
+the compiler in `CompilerRounds` and the program `Bodies` with 6.6 %, the machine code and the first build of the compiler with 6.3 %, its size with 5.6 % and the seed with 5.1 %. The compiler on its own source costs 4.1 %
+more, and on the same source as before, that of `2bb1785`, 2.0 % more. `evaluate` costs 2.9 % and 3.0 % more, and each other row at most 3.6 %. The compiler has 49 functions more, and a read of an element of an array checks
+that the element has a value.
+**The bounds that the owner approved on 2026-12-22:** up to 7 % for `Bodies` and for the size, the builds and the speed of the compiler, up to 4 % for `evaluate`, and up to 3 % for each other row. A row
+that is worse than its bound after the last merge needs the word of the owner again.
+
+**A new seed is necessary with the land.** The new check changes the code of most functions of the compiler, so a clone compiles itself one time more with the old seed. `CloneTest` then needs 13.2 % of the budget, against 7.2 %
+before, and a file has at most 13 %. The clone itself becomes stable.
 
 ### What part 5.1 found
 
@@ -1302,7 +1399,7 @@ mutable structs. Below 16 floats and for whole numbers, no order makes a differe
 - **A function that waits for one more value,** such as `==(x)`, `!=(x)`, `isequal(x)`, `<(x)` and `!test`. The editor has 124 comparisons and 25 times `!test`, most often in `findfirst(==(x), items)`. They are functions of the language, and rule P1 of
   [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided) does not let a program add such a method. The plan has two additions to this rule. `in(items)` is in the library.
 - **A way to drop the first items of a list without a move of the others.** `popfirst!` and `deleteat!(items, 1)` move each item, because the language has only `pop!`. With 10,000 items, they need 2.9 us, where Julia needs 3 ns. The cells call
-  `popfirst!`. The library can not change this alone.
+  `popfirst!`. The library can not change this alone. `popfirst!` is a function of the language now, by step 1 of the plan, and the probe of the library uses it.
 
 **Kinds of values that are missing,** each one an error: `vcat` of two lists where no type of items is a part of the other one, such as `Int` and `Float64`; `map` and `reverse` of a tuple or of a text; `reduce` of an empty list
 without `init`; `append!` of more than two lists; the keyword `alg` of a sort. `collect` of a set or of a dictionary needs a method in the group for dictionaries, because
@@ -1320,7 +1417,7 @@ the set has the type of the items, and a list from a rule finds a smaller one. `
 | `vcat`, `append!`, `reverse`, `filter`, `fill`, `collect` of a range | 1.3 to 4.1 | 2.8 to 13.8 |
 | `sort!` of texts, or with `by` | 1.1 to 1.4 | 1.2 to 2.4 |
 | `sort!` of `Float64` / of `Int`, `sortperm` | 1.2 to 2.4 | 7.0 / 35 to 75 |
-| `popfirst!`, `deleteat!(items, 1)` | 2 to 4 | 990 to 1,520 |
+| `popfirst!`, `deleteat!(items, 1)`, before `popfirst!` was a function of the language | 2 to 4 | 990 to 1,520 |
 
 - **The lists that grow** by one `push!` for each item get faster with `Vector{T}(undef, count)` of part 4.1.
 - **One sort does all kinds.** [The probe of step 1](../../probe/library-in-own-code.jl) has a faster one for numbers, at 0.9 to 1.2 times the time of Julia, and a faster `sum` of floats with tuples. Step 6 decides whether they come in.

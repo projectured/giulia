@@ -16,6 +16,10 @@ function test_full_stack_run_float()
     return run_float("") == "good"
 end
 
+function test_full_stack_run_join()
+    return run_join("") == "good"
+end
+
 function test_full_stack_run_library()
     declares(outside_effect)
     return run_library("") == "good"

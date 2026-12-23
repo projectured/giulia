@@ -56,6 +56,36 @@ function has_equal_numbers(names::TextTable, type::Int, other::Int)::Bool
     return (is_number_type(type) || type == NAME_BOOL) && (is_number_type(other) || other == NAME_BOOL)
 end
 
+# The abstract type of the language whose own method in Julia stops for two values, or 0 when the tree of the language does the same as Julia. `==` of two types
+# below `Number` and `<` below `Real` need a promotion that no program can write, and `==` below `AbstractString` and `AbstractChar` reads the characters of a value.
+function find_stopping_supertype(program::Program, name::Int, types::Vector{Int})::Int
+    supertypes = Int[]
+    if name == NAME_EQUAL
+        supertypes = [NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR]
+        if types[1] != types[2]
+            push!(supertypes, NAME_NUMBER)
+        end
+    elseif name == NAME_LESS || name == NAME_LESS_EQUAL
+        push!(supertypes, NAME_REAL)
+    end
+    for supertype in supertypes
+        if is_subtype(program, types[1], supertype) && is_subtype(program, types[2], supertype)
+            return supertype
+        end
+    end
+    return 0
+end
+
+# The abstract type of the language next above a type of the program, or 0 without one.
+function find_supertype_of_language(program::Program, type::Int)::Int
+    for supertype in find_supertypes(program, type)
+        if is_language_supertype(supertype)
+            return supertype
+        end
+    end
+    return 0
+end
+
 # Whether a value of a call has a type of the program, so that a method of the program can win.
 function has_own_type(names::TextTable, types::Vector{Int})
     for type in types

@@ -262,6 +262,23 @@ function run_float(text::String)
     return judge(count == 3 && is_caught(way))
 end
 
+function dig_join(way::Way, depth::Int)::Int
+    return ncodeunits("$depth $(way.size) $(way.name)") - dig_join(way, depth + 1)
+end
+
+function run_join(text::String)
+    way = make_way()
+    count = 0
+    for index in 1:3
+        try
+            dig_join(way, 1)
+        catch exception
+            count = count + count_true(is_full_stack(exception))
+        end
+    end
+    return judge(count == 3 && is_caught(way))
+end
+
 function dig_library(way::Way, depth::Int)::Int
     return ccall((:strlen, LIBC), Int, (Ptr{UInt8},), way.name) - dig_library(way, depth + 1)
 end

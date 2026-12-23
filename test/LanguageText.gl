@@ -1,5 +1,5 @@
-# The texts that use the whole language: the forms of a closure, of a type parameter and of a tuple, and pieces of text for each place of a
-# definition. They are copies of the texts of `LanguageText.jl`, so a change of one needs the same change in the other.
+# The texts that use the whole language: the forms of a closure, of a type parameter, of a text with values and of a tuple, and pieces of text
+# for each place of a definition. They are copies of the texts of `LanguageText.jl`, so a change of one needs the same change in the other.
 
 # Each form of a closure, of a local function, of the call of a value, of the type of a value, and of a scoped value.
 function make_closure_program()::String
@@ -123,6 +123,29 @@ function make_type_parameter_program()::String
         "",
         "@noinline function wrap(a, b::Vector{<:Vector{<:Any}}, c::Couple{Int,<:Any}, d::Tuple{S,NTuple{2,T}}) where S<:T where {T<:Any}",
         "    return Box{Couple{<:S,T}}(a)",
+        "end"])
+end
+
+# Each form of a text with values in it.
+function make_joined_text_program()::String
+    return make_lines([
+        "# Write a line about each box.",
+        "function write_lines(boxes::Vector{Box}, limit::Int)::String",
+        "    lines = \"\"",
+        "    for index in 1:length(boxes)",
+        "        box = boxes[index]                   # one box",
+        "        line = \"\$index: \$(box.name) has \$(box.size)\$(limit)mm\"",
+        "        box.size > limit && (line = \"\$line!=\\\$\$limit\")",
+        "        lines = \"\$lines\$(line)\\n\$(string(' ', \"(\$(index + 1))\", nothing))\"",
+        "    end",
+        "    return lines",
+        "end",
+        "",
+        "function write_table(name::String, limit::Int)",
+        "    text = \"\$(\")\") \$(\"\\\"\$name\\\"\")",
+        "\$name.size \$(name)[1] \$name(\$(limit * 2 - 1)) \$(f(name, \"a\", 'b')) \$(limit == 1 || !g(limit))",
+        "\"",
+        "    return string(text, \"\$text\", string(), 1.5, :size, \"\$(limit)é\$(limit)_\$limit\\\\\")",
         "end"])
 end
 
@@ -279,7 +302,20 @@ function make_pieces()::Vector{String}
         "x[1; 2]", "x[1, y = 2]", "x[1, 2,]", "getindex(x, 1)", "setindex!(x, 1, 2)", "isless(x, x)", " Base.length", " Base.:(==)", " Base.:+",
         " Base.:length", " Base.:(length)", " Base.:!", " Base.sin", " Base.Int", " Base.error", " Main.length", " Base.length.x", " Base . length",
         " Base.:(===)", " Base.:(", " Base.:", "x::Vector{Int}[1]", "x::f(x)", "f(x)::Int = 1", "x.y::Int = 1", "x::(Int) -> x", "x::Int < 2",
-        "x::Int:3", "with(x, A => 1)", " with(x, A => 1, B => x + 1)", "with(A => 1) do\n f(A[])\nend", " with(A => x) do f(x) end",
+        "x::Int:3",
+        "[end - 1]", "[x[end] + end]", "[end][end]", "[end].y", "[end](1)", "[end]end", "[y -> end]", "[end end]", "(end)", "[(end)]",
+        "[f(end - 1, end)]", "[:end]", "[\nend\n]", "[1:2]", "Int[1, 2]", "Int[1]", "Int[1,]", "Int[1; 2]", "Int[a = 1]", "Int[end]", "Cint[x, x]",
+        "Vector{Int}[[x], [x]]", "Vector{Int}[]", "Union{Int,Nothing}[x, x]", "Ptr{UInt8}[C_NULL]", "f(x)[1, 2]", "x.y[1, 2]", "[1][1, 2]",
+        "Vector{Int}(undef, 3)", "Vector{Int}(undef, 3).x", "Vector{Int}(undef)", "Vector{Int}(3, undef)", "Vector{Int}(undef, 3, 4)",
+        "Vector{Int}(undef, n = 3)", "Vector{Int}(undef; n = 3)", "Vector{Int}()", "Vector(undef, 3)", "Vector{Int} (undef, 3)", "undef", "f(undef)",
+        "for y in 1:2:3:4 end", "for y in (1:2:3) end", "for y in x[end]:-1:1 end", "for y = x:x:x end", "for y in 1:(2:3) end",
+        "for y in (1:2):3 end", "for y in 1:2:\n3 end", "\"\"\"a\"\"\"", "\"\"\"\n a\n  b\n \"\"\"", "\"\"\"\n a\n  b\"\"\"",
+        "\"\"\"a \"b\" \\\"c\\\"\"\"\"", "\"\"\"\$x\"\"\"", "\"\"\"\n\"\"\"", "\"\"\"\"a\"\"\"", "\"\"\"a\\\nb\"\"\"", "\"\"\"a\"\"\"b", "\"\\x4\"",
+        "\"\\x\"", "\"\\xg\"", "\"\\xff\"", "\"\\x414\"", "\"\\u00e9\"", "\"\\ue9 e\"", "\"\\U1F600\"", "\"\\U110000\"", "\"\\ud800\"", "\"\\x00\"",
+        "\"\\u0\"", "\"\\x1b[0m\"", "\"\\e\"", "\"\\101\"", "'\\u41'", "'\\u00e9'", "'\\U1F600'", "'\\xff'", "'\\x00'", "'\\x4'", "'\\x414'",
+        "'\\x41b'", "'\\ud800'", "'\\xc3\\xa9'", "'\\u'", "Tuple{Int,Int}[(1, 2)]", "Tuple{Int,Int}[(1, 2), x]", "(1, 2)[end]",
+        "Vector{Tuple{Int,Int}}(undef, 3)", "for (y, z) in 1:2:3 end",
+        "with(x, A => 1)", " with(x, A => 1, B => x + 1)", "with(A => 1) do\n f(A[])\nend", " with(A => x) do f(x) end",
         "with(f, A => 1) do\nend", "with(A => 1) do y\n f(y)\nend", "with()", "with(x)", "with(x, 1)", "with", " = with", "with(x; A => 1)",
         "with(x, A => B => 1)", "with(x, A => 1, A => 2)", "with(x, A => y -> y)", "with(x, A => (1))", "with(x, (A => 1))", "with(x, A => 1, 2)",
         "with(x, A[] => 1)", "with(x, a = 1)", "with(x, A => x < 1 || x)", "with(x, A\n=> 1)", "with(x, A =>\n1)", "with(x, A => 1,)",

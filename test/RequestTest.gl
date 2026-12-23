@@ -282,6 +282,8 @@ function test_request_gives_the_types_of_julia()
         RequestCase("table = make_table(2)\ntable.rows", "arguments: -; value: Vector{Int}; results: table::Table"),
         RequestCase("typeof(total)", "arguments: total; value: DataType; results: -"),
         RequestCase("x = nothing\nx", "arguments: -; value: Nothing; results: x::Nothing"),
+        RequestCase("\"\$total: \$(point.x)\"", "arguments: total, point; value: String; results: -"),
+        RequestCase("text = string(total, 'a')\n\"\$text\$text\"", "arguments: total; value: String; results: text::String"),
         RequestCase("(point, 1)", "arguments: point; value: Tuple{Point,Int}; results: -"),
         RequestCase("()", "arguments: -; value: Tuple{}; results: -"),
         RequestCase("pair = (total, table)\npair[2].rows", "arguments: table, total; value: Vector{Int}; results: pair::Tuple{Int,Table}"),

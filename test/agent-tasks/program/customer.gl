@@ -1,0 +1,46 @@
+# The customers of the shop.
+
+struct Customer
+    code::String
+    name::String
+    country::Symbol
+    level::Int                               # 1 for a new customer, up to 3
+end
+
+mutable struct CustomerBook
+    customers::Vector{Customer}
+end
+
+function get_customer(book::CustomerBook, code::String)
+    for customer in book.customers
+        if customer.code == code
+            return customer
+        end
+    end
+    error(join_texts(["there is no customer ", code], ""))
+end
+
+# Read a customer from a line such as `K1;Anna Berg;AT;2`.
+function read_customer(line::String)
+    parts = split_text(line, ';')
+    if length(parts) != 4
+        error(join_texts(["the line `", line, "` is no customer, it needs 4 parts"], ""))
+    end
+    level = parse_number(parts[4])
+    if level < 1 || level > 3
+        error(join_texts(["the customer ", parts[1], " has the level ", parts[4], ", and a level is 1, 2 or 3"], ""))
+    end
+    return Customer(parts[1], parts[2], Symbol(parts[3]), level)
+end
+
+function read_customers(text::String)
+    book = CustomerBook(Customer[])
+    for line in split_lines(text)
+        push!(book.customers, read_customer(line))
+    end
+    return book
+end
+
+function show_customer(customer::Customer)
+    return join_texts([customer.name, " (", customer.code, ")"], "")
+end

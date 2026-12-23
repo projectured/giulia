@@ -127,6 +127,26 @@ function has_error_lines(text::String, lines::Vector{Int})::Bool
     return true
 end
 
+# A bad part of a text with values, the code that its error names, and the start of its message.
+struct RefusedPart
+    part::String
+    code::String
+    message::String
+end
+
+# Whether the reader gives one error for each part, in the second line of a text in a function, with the code and the message of the part. A
+# part with a good value stands behind the bad one.
+function are_refused_parts(parts::Vector{RefusedPart})::Bool
+    for part in parts
+        reading = read_definitions(wrap_in_function(combine_texts(["return \"a\n", part.part, " \$b\""])), make_names())
+        if length(reading.error_lines) != 1 || reading.error_lines[1] != 3 ||
+           !starts_with(reading.error_messages[1], combine_texts(["`", part.code, "`: ", part.message]))
+            return false
+        end
+    end
+    return true
+end
+
 # A function without arguments of its own around a signature.
 function make_signature_text(signature::String)::String
     return combine_texts(["function ", signature, "\n return 1\nend"])

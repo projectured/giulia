@@ -14,14 +14,13 @@ digraph plan_map_progress {
   J [label="Operations\n3 of 7 done", group=J];
   E [label="E · tasks and files\n1 of 7 done", group=E];
   W [label="Window, C libraries\n2 of 4 done", group=W];
-  PR [label="Print of plain values\n1 of 4 done", group=PR];
-  H [label="Struct as a function,\nfirst item of a list\n0 of 3 done", group=H];
+  PR [label="Print of plain values\n2 of 4 done", group=PR];
+  H [label="Struct as a function,\nfirst item of a list\n1 of 3 done", group=H];
   P [label="Port of the editor\n0 of 6 done", group=P];
   M [label="Macros\n1 of 6 done", group=M];
   X [label="Executables\n4 of 5 done", group=X];
   K [label="Compiler\n6 of 8 done", group=K];
   N [label="No Julia\n3 of 6 done", group=N];
-  T [label="Tools of an agent\n6 of 7 done", group=T];
   L [label="Update of a live program\n1 of 7 done", group=L];
   V [label="Copy of a live program\n3 of 6 done", group=V];
   I [label="New version of\na store\n0 of 3 done", group=I];
@@ -40,6 +39,8 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  PR2 [label="2 · texts\nwith values", group=PR];
+  H1 [label="1 · popfirst!", group=H];
   R1 [label="1 · set on\na method", group=R];
   J3 [label="3 · keywords,\ninvoke", group=J];
   Y4 [label="4 · rules", group=Y];
@@ -86,12 +87,6 @@ digraph plan_map_progress {
   N1 [label="1 · names", group=N];
   N2 [label="2 · libraries of\nthe system", group=N];
   N3 [label="3 · seed", group=N];
-  T1 [label="1 · probe", group=T];
-  T2 [label="2 · queries", group=T];
-  T3 [label="3 · edits\nby text", group=T];
-  T4 [label="4 · instances", group=T];
-  T5 [label="5 · update of\nan instance", group=T];
-  T6 [label="6 · code that\nreads a program", group=T];
   L1 [label="1 · probe", group=L];
   F1 [label="1 · frame, and\nfirst fact", group=F];
   F2 [label="2 · no effect\noutside", group=F];
@@ -103,6 +98,10 @@ digraph plan_map_progress {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  Q4 [label="4 · git\n(done on a branch)", group=Q];
+  PF2 [label="2 · time\n(done on a branch)", group=PF];
+  R2 [label="2 · set on\na function\n(done on a branch)", group=R];
+  PF1 [label="1 · probe\n(done on a branch)", group=PF];
   F8 [label="8 · fresh result\n(done on a branch)", group=F];
   D2 [label="2 · open uses\n(done on a branch)", group=D];
   U2 [label="2 · git branch\nthat follows\n(done on a branch)", group=U];
@@ -112,31 +111,28 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  F9 [label="9 · invariant\nof a struct\n(in work)", group=FF];
+  PR3 [label="3 · println\n(comes next)", group=PR];
+  H2 [label="2 · a struct\nas a function\n(in work)", group=H];
   B4 [label="4 · type parameters\n1 of 6 parts done\n(part 2 in work)", group=B];
   E2 [label="2 · tasks on\none thread\n(part 2 in work)", group=E];
   J4 [label="4 · two kinds\nof numbers\n(in work)", group=J];
-  Q4 [label="4 · git\n(in work)", group=Q];
   Y5 [label="5 · three days\nof use\n(in work)", group=Y];
-  PR2 [label="2 · texts\nwith values\n(in work)", group=PR];
-  H1 [label="1 · popfirst!\n(in work)", group=H];
   A5 [label="5 · library\n1 of 3 parts done\n(half of part 2)", group=A];
   P1 [label="1 · converter\n2 of 3 parts done\n(part 3 in work)", group=P];
   A4 [label="4 · texts, print\n(part 1 of 5\non a branch)", group=A];
   B2 [label="2 · abstract types\n6.4 needs a\nquiet machine", group=B];
   C4 [label="4 · scoped values,\ndictionaries\n2 of 5 parts done", group=C];
-  T7 [label="7 · comparison\nwith agents\n(on a branch)", group=T];
   N4 [label="4 · tests of\nthe compiler\n(in work)", group=N];
   B3 [label="3 · closures\n4 of 5 parts done\n(5, the proof, later)", group=B];
   C3 [label="3 · exceptions\n4 of 6 parts done\n(the proof, later)", group=C];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
-  PF1 [label="1 · probe\n(in work)", group=PF];
 
   A2 [label="2 · values\n5 of 7 parts done, 6.1\n(6.3 in work)", group=A];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   R4 [label="4 · sets of\nconditions, tests\n(can start now)", group=R];
-  R2 [label="2 · set on\na function\n(can start now)", group=R];
   S1 [label="1 · probe\n(can start now)", group=S];
 
   // waits for a decision of the owner
@@ -144,7 +140,6 @@ digraph plan_map_progress {
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  H2 [label="2 · a struct\nas a function", group=H];
   H3 [label="3 · short forms", group=H];
   B5 [label="5 · exact codes", group=B];
   B6 [label="6 · proof", group=B];
@@ -165,7 +160,6 @@ digraph plan_map_progress {
   E6 [label="6 · instances\nwith tasks", group=E];
   E7 [label="7 · proof", group=E];
   W4 [label="4 · Ref", group=W];
-  PR3 [label="3 · println", group=PR];
   PR4 [label="4 · parse,\ntryparse", group=PR];
   P2 [label="2 · the plans\nA to E", group=P];
   P3 [label="3 · cells", group=P];
@@ -206,7 +200,6 @@ digraph plan_map_progress {
   U6 [label="6 · proof", group=U];
   Z4 [label="4 · results\nin a copy", group=Z];
   Z5 [label="5 · proof", group=Z];
-  F9 [label="9 · invariant\nof a struct", group=FF];
   F10 [label="10 · bounds", group=FF];
   F11 [label="11 · no shared\nstate", group=FF];
   F12 [label="12 · proof", group=FF];
@@ -220,7 +213,6 @@ digraph plan_map_progress {
   S3 [label="3 · guard", group=S];
   G6 [label="6 · guard of\neach day", group=G];
   G7 [label="7 · rounds to\nthe target", group=G];
-  PF2 [label="2 · time", group=PF];
   PF3 [label="3 · memory", group=PF];
   PF4 [label="4 · executable,\nserver", group=PF];
   PF5 [label="5 · expression", group=PF];
@@ -228,7 +220,7 @@ digraph plan_map_progress {
 
   // the order of the rows
   { rank=same; edge [style=invis];
-    B -> C -> A -> D -> J -> E -> W -> PR -> H -> P -> M -> X -> K -> N -> T -> L -> V -> I -> O -> Q -> U -> Z -> F -> FF -> R -> WH -> S -> G -> PF -> Y; }
+    B -> C -> A -> D -> J -> E -> W -> PR -> H -> P -> M -> X -> K -> N -> L -> V -> I -> O -> Q -> U -> Z -> F -> FF -> R -> WH -> S -> G -> PF -> Y; }
 
   // the steps of each plan, in their order
   B -> B1 [style=invis]; B1 -> B2 -> B3 -> B4 -> B5 -> B6;
@@ -245,7 +237,6 @@ digraph plan_map_progress {
   X -> X1 [style=invis]; X1 -> X2 -> X3 -> X4 -> X5;
   K -> K1 [style=invis]; K1 -> K2 -> K3 -> K4 -> K5 -> K6 -> K7 -> K8;
   N -> N1 [style=invis]; N1 -> N2 -> N3 -> N4 -> N5 -> N6;
-  T -> T1 [style=invis]; T1 -> T2 -> T3 -> T4 -> T5 -> T6 -> T7;
   L -> L1 [style=invis]; L1 -> L2 -> L3 -> L4 -> L5 -> L6 -> L7;
   V -> V1 [style=invis]; V1 -> V2 -> V3 -> V4 -> V5 -> V6;
   I -> I1 [style=invis]; I1 -> I2 -> I3;
