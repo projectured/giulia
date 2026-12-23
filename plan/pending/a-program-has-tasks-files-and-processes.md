@@ -117,8 +117,8 @@ all threads took 0.1 ms in the mean of one run and 3 to 40 ms in the other four.
 
 | Part | Syntax |
 |---|---|
-| tasks | `@async`, `@spawn`, `Threads.@spawn :default`, `wait`, `fetch`, `istaskdone`, `current_task`, `yield`, `errormonitor`, `@sync` |
-| tasks that wait for each other | `ReentrantLock`, `lock`, `@lock`, `Threads.Condition`, `Base.Event`, `Channel` with `put!`, `take!`, `close` and `bind` |
+| tasks | `@async`, `@spawn`, `Threads.@spawn :default`, `wait`, `fetch`, `istaskdone`, `current_task`, `yield`, `errormonitor`, `@sync`. `@sync` comes with the macros ([section 20](#lock-and-sync-come-with-the-macros)) |
+| tasks that wait for each other | `ReentrantLock`, `lock`, `@lock`, `Threads.Condition`, `Base.Event`, `Channel` with `put!`, `take!`, `close` and `bind`. `@lock` comes with the macros |
 | atomic values | `Threads.Atomic`, `@atomic` fields |
 | time | `time`, `time_ns`, `now`, `sleep`, `Timer`, `timedwait` |
 | a stop | `schedule(task, InterruptException(); error = true)`, `disable_sigint` |
@@ -673,7 +673,7 @@ counted none. The count stayed the same with the rule that a function that calls
 
 ## 20. The tasks on one thread: part 2 of step 2
 
-**Status: a design of 2026-12-23.** The points below are proposals of the assistant, except where they name the owner. One question to the owner is open, at the end of this section.
+**Status: a design of 2026-12-23, which waits for the approval of the owner.** The points below are proposals of the assistant, except where they name the owner.
 
 Part 2 gives a program tasks that share one thread. One task runs until it waits or ends, and then the next one runs:
 
@@ -845,7 +845,8 @@ braces, `Channel{T}(size::Int) where {T}`, and a method whose result is the para
 
 **Rejected:** the compiler knows `Channel{T}` itself, as it knows `Vector{T}`. Its code in the compiler goes away again when the type parameters come. **Rejected:** the channels wait for the type parameters.
 
-### A question to the owner
+### `@lock` and `@sync` come with the macros
 
-**Can `@lock` and `@sync` wait for [the plan of the macros](the-macros-are-a-program-of-their-own.md)?** Section 4 names both. The editor has 4 uses of `@lock` and none of `@sync`, and `lock(owned) do … end` does the
-same work as `@lock`.
+**The owner, on 2026-12-23.** Both are macros in Julia, and [the plan of the macros](the-macros-are-a-program-of-their-own.md) gives them. The editor has 4 uses of `@lock` and none of `@sync`, and
+`lock(owned) do … end` does the same work as `@lock`. One difference: a `return` in the `do` block leaves only the block. Until then, the reader refuses both with a message that names the other form.
+**Rejected:** a rule for each one in the parser, the printer and the checker, which goes away again when the macros come.
