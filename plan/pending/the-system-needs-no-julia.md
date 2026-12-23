@@ -676,6 +676,8 @@ This part ran on 2026-12-23, before part 6. Each choice below is a proposal of t
 - **A random fault reaches the tests in Giulia as an edit.** `run-faults.jl` takes `TestProgramTest` as a file. A server without the fault holds two branches, the
   compiler with its tests and the program of the server. An edit of the first one runs the tests that the fault reaches, in 0.6 to 3 s. If they all pass, the fault
   goes into the second branch, `giulia write-seed` gives a server with the fault, and this server runs `language-tests` and `full-stack-tests`, in 10 to 17 s.
+- **A limit for the memory of each process of these servers.** With one fault, four tests at the same time asked for memory without an end. A test has 4 GB and 1 s, so together they filled a job
+  of 4 GB, and the system stopped the command. Now the command ends each process of a server that uses more than 600 MB, and the fault counts as found.
 - **What was tried and is not there:** the program `tests` in the server with the fault. It needed 32 to 40 s for a fault, and it found none of 7 faults that the two other
   ways missed.
 - **The measure has two halves.** First, the tests in Giulia get 1,000 random faults. Then the 12 Julia files get the faults that the tests in Giulia missed. So
