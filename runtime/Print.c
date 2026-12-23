@@ -121,6 +121,19 @@ static int64_t read_open_value(Printer *printer, const char *place, const char *
     return type;
 }
 
+// Whether the program did not write an element of an array yet: the first address in it is 0, as `isassigned` of Julia says.
+static bool is_undefined(Printer *printer, int64_t type, const char *value) {
+    const JuliaPart *part = get_part(printer, type);
+    switch ((enum ValueKind)part->kind) {
+    case VALUE_TEXT: case VALUE_SYMBOL: case VALUE_ARRAY: case VALUE_MUTABLE_STRUCT: case VALUE_DATA_TYPE: case VALUE_OPEN: case VALUE_OPEN_TUPLE: return !read_address(value);
+    case VALUE_STRUCT: case VALUE_TUPLE: case VALUE_NAMED_TUPLE:
+        for (int64_t field = 0; field < part->count; field++)
+            if (is_undefined(printer, get_field_type(part, field), value + get_field_offset(part, field))) return true;
+        return false;
+    default: return false;
+    }
+}
+
 // A walk over the parts of a tuple: of one whose type names its parts, or of one in the place of an open type.
 typedef struct {
     const JuliaPart *type_part;
@@ -258,7 +271,8 @@ static void show_elements(Printer *printer, int64_t type, const Array *array, co
         push_shown(printer, type, (const char *)array);
         int64_t element = get_part(printer, type)->count, size = get_description(printer, type)->size;
         for (int64_t index = first; index <= last; index++) {
-            show(printer, element, array->elements + index * size, typeinfo);
+            if (is_undefined(printer, element, array->elements + index * size)) put(printer, "#undef");
+            else show(printer, element, array->elements + index * size, typeinfo);
             if (index < last) put(printer, ", ");
         }
         printer->shown_count--;

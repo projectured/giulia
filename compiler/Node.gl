@@ -21,12 +21,14 @@ const NODE_MUTABLE_STRUCT = 16               # as `NODE_STRUCT`
 const NODE_CONSTANT = 17                     # its value, which is a literal, a type or a set of restrictions; for a scoped value, a call of
                                              # `ScopedValue` with a literal or `nothing`, or with a typed value when its type is written
 const NODE_TEXT = 18                         # `name` is the number of the text itself
-const NODE_ARRAY = 19                        # the elements, at least one
+const NODE_ARRAY = 19                        # the elements, at least one; the checker gives `Float64[1, 2]` the name of the type of its elements
 const NODE_EMPTY_ARRAY = 20                  # the type of its elements; or the name of a scoped value, and then `DEPTH[]` is its value and calls a method
-const NODE_INDEX = 21                        # the array, and the index
+const NODE_INDEX = 21                        # the array, and the index; or a type, and the elements of an array with this type of elements, as in
+                                             # `Item[a, b]`. Only the checker knows the types, and it makes a `NODE_TYPED_ARRAY` of the second one.
+                                             # The checker makes `name` the variable that holds the array for each `end`, when it needs one.
 const NODE_WHILE = 22                        # the condition, and the block
-const NODE_FOR = 23                          # the array, or a call of `:` with the first and the last number; the block; and for
-                                             # `for (a, b) in pairs` the names as a `NODE_TUPLE`, and then `name` is 0
+const NODE_FOR = 23                          # the array, or a call of `:` with the first number, the step when it is written, and the last number;
+                                             # the block; and for `for (a, b) in pairs` the names as a `NODE_TUPLE`, and then `name` is 0
 const NODE_BREAK = 24
 const NODE_CONTINUE = 25
 const NODE_C_CALL = 26                       # the constant with the library, the result type, the types as a list, and the arguments
@@ -58,8 +60,11 @@ const NODE_TYPE_PARAMETERS = 47              # the type parameters of a method, 
 const NODE_KEEPS = 48                        # the restrictions that a method keeps, after its declarations: each child is a name, which is a word
                                              # of the language or a constant with a set
 const NODE_RESTRICTIONS = 49                 # a set of restrictions, as the value of a constant; the children are those of a `NODE_KEEPS`
-
-const NODE_NAMED_TUPLE = 50                  # the parts of a tuple with names, such as `(width = 3, height = 4)`: each one is a `NODE_KEYWORD` with its value
+const NODE_JOINED_TEXT = 50                  # a text with values in it, such as `"$name: $(a + b)"`: a `NODE_TEXT`, a value, a `NODE_TEXT`, and so on.
+                                             # It starts and ends with a `NODE_TEXT`, which can be empty, so `"$("a")"` is not the text `"a"`.
+const NODE_LAST_INDEX = 51                   # `end` in an index; the checker gives it the array or the text of the index as its child
+const NODE_TYPED_ARRAY = 52                  # only in the checker: the elements of `Item[a, b]`, and `name` is their written type
+const NODE_NAMED_TUPLE = 53                  # the parts of a tuple with names, such as `(width = 3, height = 4)`: each one is a `NODE_KEYWORD` with its value
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an

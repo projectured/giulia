@@ -2,7 +2,7 @@
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P8. The owner decided its main points on the same day, one after the other
 > (section 2). Step 1, the probe, is done (2026-12-22): [what it showed](#what-the-probe-of-step-1-showed). The owner approved its seven
-> corrections C1 to C7 on the same day, and the rules below have them. Steps 2 and 3 are done (2026-12-22): [what step 2 gave](#what-step-2-gave). Step 4 can start. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
+> corrections C1 to C7 on the same day, and the rules below have them. Steps 2 and 3 are done (2026-12-22): [what step 2 gave](#what-step-2-gave). Step 4 is done (2026-12-23). Step 5 can start. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
 
 ## 1. The goal
 
@@ -477,8 +477,29 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     each value as one pointer, so a number gets a box, 17 ns, also as an argument without a keyword. **For the owner, with step 7:** an entry can take the number itself when it has the types of the
     call in its slot, and not the declared types. Then two calls with other types of one keyword do not share an entry.
   *Done when* each rule of the two sections has a test that compares with stock Julia, also the ones that throw. *Needs* no more than `main` has.
-- [ ] **Step 4: two kinds of numbers, with exact types.** Section 5: the operations, the places with a type, the index, and `==` of two arrays with
-  different numbers, such as `[1] == [1.0]`.
+- [x] **Step 4: two kinds of numbers, with exact types** (2026-12-23). Section 5: the operations, the places with a type, the index, and `==` of two arrays with
+  different numbers, such as `[1] == [1.0]`. The owner approved the land and the push on 2026-12-23, when all tests pass. The design is
+  [decision 165](../../documentation/design/architecture-decisions.md#165-the-compiler-changes-a-number-where-julia-does-and-a-comparison-compares-exact-values).
+  - *The proof.* The comparison `numbers` of [run-comparisons.jl](../../test/run-comparisons.jl) has 3,887 cases: 18 operations with each pair of the 11 types of numbers with `Bool`, the operations of whole
+    numbers, of characters and with one number, and each place with each pair of types. One text runs in stock Julia and in Giulia. It makes its random pairs itself, with the limits of each type among them. Each
+    case gave the bits, the type and the type of the exception of Julia for 10,000 pairs. The comparison also checks that the compiler knows each type of an exception that a case threw.
+  - *A made fault is found.* Eight faults in the compiler, one after the other, were all found: a comparison that is not turned, a float taken as exact, the type of `div`, the distance of a shift, and others.
+  - *The random programs* of `language`, `memory` and six more kinds mix the types of numbers in operations, comparisons, indexes and places.
+  - *One row more than section 5:* `rem` of two floats. The instruction of LLVM calls the C library, which the code can not do. So the run process computes it, as it computes `^`.
+  - *A call of the default constructor* with a value of an open type that its field takes makes the value in place, when the struct has no method of its own. Before, the run process selected the constructor each time.
+    Without this, a number beside such a value did not change. **For step 5:** a struct with methods of its own, and a number in a value of an open type.
+  - *A fault of `main` that the work found and corrected:* a `Char` that becomes a float can throw a `Base.InvalidCharError`, and the fact of a method did not name it. So `throws_nothing` got a yes for such a method.
+  - *The merge with the scoped values* (2026-12-23): a `with` is a place with a type too. It computes all its values, then changes each number into the type of its scoped value, and then calls the
+    function. A run of stock Julia showed this order. The first value of a scoped value changes nothing, as before.
+  - *The merge with the small forms* (2026-12-23): `T[a, b]` has the rule of each other place, so `Union{Nothing,Int}[1.0]` holds the `Int` 1. It was refused before. Only there, an address becomes one of
+    another type, which the small forms brought.
+  - *A call of the default constructor with an open value has exact types,* because it selects no method when the program runs. The word `exact_types` accepts it.
+  - *A constructor that Julia finds ambiguous* (2026-12-23, found by the random programs): Julia has methods of its own that make a value of a type below `AbstractChar` or `Number`. For a `Letter <: AbstractChar` with a
+    field `Int`, Julia refuses `Letter(Int8(1))`. The compiler has no such methods, so it refuses the call at the edit. The rule comes from runs of stock Julia with about 20 structs.
+  - *Two older faults that the random programs found:* the text of a `TypeError` had the types of a union in the order of their names, and Julia puts the types with one value first, then those without a pointer. A line
+    with a range, such as `for index in f(a, b):3`, could have more than 100 letters, because the print did not count what follows the `:`.
+  - *What stays refused:* `Bool(x)` of a number, a float as an exponent, `for i in Int8(1):3`, `['a', 1]`, and an array or a tuple for a place with other numbers.
+    [language.md](../../documentation/package/compiler/language.md#limits-of-today) has the list.
   *Done when* each pair of types and each operation gives the bits and the type of stock Julia for 10,000 random pairs of values, with the limits of each type among them. *Needs* no other step.
 - [ ] **Step 5: operations with open types.** Section 6 with the two rules for the speed, and a value of an open type that goes into a place with a type.
   *Done when* the random programs of the language use operations with open types, and 3,000 of them give the result of stock Julia or stop with the message of P2. *Needs* steps 2 and 4. An index of an array of unknown elements
@@ -487,6 +508,9 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* each function of section 9 has a test that compares with stock Julia, and the last two rows of section 10 come from the real server. *Needs* functions as values, step 3 of the plan of the calls, for
   `list_argument_types` and `nameof(f)`. `Type{T}` and `Val{key}` need its step 4.
 - [ ] **Step 7: the proof and the measures.** Section 12, with a report in this plan. It comes after the JSON editor, as the last step of each language plan.
+
+**The order after step 4, a proposal of the assistant** (2026-12-23), which the session of the type parameters needs too: step 5 comes next, without the index `items[1]` of an array whose element type only the
+run knows. Then comes part 3 of the type parameters, in [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md). This index comes after it, as a small last part of step 5.
 
 **The order.** Steps 2 and 3 come first, because the tests of the cells need them. Steps 2, 3 and 4 do not need each other. The JSON editor needs steps 5 and 6 too: the kernel finds the wrappers and
 the backends of an editor in the methods of a function.
@@ -590,7 +614,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **The run process:** the table of selections with the types in its rows, the operations of two numbers and of an array whose types only the run knows, the names of now, and the stop of P2.
 - **The record of a test:** the rows `name T` and the rows with a list.
 - **The store:** a method can belong to a function of the language. The old seed starts a clone of step 2, so this step has no new seed.
-- **The documents:** [language.md](../../documentation/package/compiler/language.md) gets the forms, and three of its limits go away: a call with keywords, a function of the library that only takes a float, and a value of an open type for the default constructor. Decision 1 gets P2 as an exception: a program can stop where Julia goes on.
+- **The documents:** [language.md](../../documentation/package/compiler/language.md) gets the forms, and three of its limits go away: a call with keywords, a function that only takes a float, and a value of an open type for the default constructor. Decision 1 gets P2 as an exception: a program can stop where Julia goes on.
 - **Two other plans change with this one.** A row of the design of [plan A](the-language-gets-the-values-of-julia.md) says that `1.5 + 1` stays an error, and [the plan of the
   calls](a-call-selects-its-method-when-the-program-runs.md) refuses operations with open types and leaves `invoke` and `methods` out. Both say now that this plan changes it.
 

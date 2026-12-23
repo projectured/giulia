@@ -341,15 +341,103 @@ function get_julia_type_name(program::Program, type::Int)::String
     elseif is_address_type(names, type)
         return combine_texts(["Ptr{", get_julia_type_name(program, get_address_target(names, type)), "}"])
     elseif is_union_type(names, type)
-        texts = String[]
-        for member in get_member_types(names, type)
-            push!(texts, get_julia_type_name(program, member))
-        end
-        return combine_texts(["Union{", join_texts(texts, ", "), "}"])
+        return get_julia_union_name(program, get_member_types(names, type))
     elseif is_tuple_type(names, type)
         return get_julia_tuple_name(program, type)
     end
     return show_function_types(get_text(names, type))
+end
+
+# Julia leaves out a type of a union that is below another one. It sorts the rest: the types with one value, those without a pointer, and then the others. In
+# each group, the names decide. An array that is the only one in the union comes last.
+function get_julia_union_name(program::Program, types::Vector{Int})
+    members = Int[]
+    array_count = 0
+    for type in types
+        if !is_below_other(program, types, type)
+            push!(members, type)
+            if is_vector_type(program.names, type)
+                array_count = array_count + 1
+            end
+        end
+    end
+    if length(members) == 1
+        return get_julia_type_name(program, members[1])
+    end
+    keys = String[]
+    for member in members
+        group = find_union_group(program, member)
+        if array_count == 1 && is_vector_type(program.names, member)
+            group = "4 "
+        end
+        push!(keys, combine_texts([group, get_sort_key(program, member)]))
+    end
+    sorted_keys = copy(keys)
+    sort_texts!(sorted_keys)
+    texts = String[]
+    for key in sorted_keys
+        for index in 1:length(members)
+            if keys[index] == key
+                push!(texts, get_julia_type_name(program, members[index]))
+            end
+        end
+    end
+    return combine_texts(["Union{", join_texts(texts, ", "), "}"])
+end
+
+function is_below_other(program::Program, types::Vector{Int}, type::Int)
+    for other in types
+        if other != type && is_subtype(program, type, other)
+            return true
+        end
+    end
+    return false
+end
+
+function find_union_group(program::Program, type::Int)
+    if !has_julia_bits(program, type)
+        return "3 "
+    elseif ask_has_data(program, type)
+        return "2 "
+    end
+    return "1 "
+end
+
+# Whether Julia keeps a value of a type without a pointer. A `Symbol` is a number here, and a pointer in Julia.
+function has_julia_bits(program::Program, type::Int)::Bool
+    if type == NAME_SYMBOL || is_pointer_type(program, type)
+        return false
+    elseif is_plain_or_address(program.names, type)
+        return true
+    end
+    for field_type in ask_layout(program, type).field_types
+        if !has_julia_bits(program, field_type)
+            return false
+        end
+    end
+    return true
+end
+
+# A text whose place among others is the place that Julia gives the type: by the name of the module, the name of the type, the count of its parameters and
+# then the parameters. A type of the language comes before one of the program. A space ends each part, so a name comes before a longer one.
+function get_sort_key(program::Program, type::Int)::String
+    names = program.names
+    if is_vector_type(names, type)
+        return combine_texts(["Core Array ", get_sort_key(program, get_element_type(names, type))])
+    elseif is_union_type(names, type) || is_function_type(names, type) || !has_braces(names, type)
+        module_name = "Core "
+        if is_own_type(names, type)
+            module_name = "Program "
+        end
+        return combine_texts([module_name, get_julia_type_name(program, type), " "])
+    end
+    family = get_type_family(names, type)
+    arguments = get_type_arguments(names, type)
+    texts = [get_sort_key(program, family), make_number_text(length(arguments)), " "]
+    for argument in arguments
+        push!(texts, get_sort_key(program, argument))
+    end
+    return combine_texts(texts)
 end
 
 # The size of a value of a type in LLVM, as a number of 8 bytes in a constant.

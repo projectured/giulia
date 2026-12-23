@@ -38,7 +38,7 @@ end
 # ------------------------------------------------------------------------------------------------------------------- the parts of a tuple
 
 # The type of `pair[index]`, where `types` are those of the tuple and of the index. A number in the text names the part, and Julia would stop each run with a number
-# outside of the tuple. Each other index gives the type that all parts have, or `Any`.
+# outside of the tuple. Each other index gives the type that all parts have, or `Any`. Julia has the index of a tuple with names only for an `Int`.
 function find_part_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
     names = checker.program.names
     if length(types) != 2
@@ -46,11 +46,14 @@ function find_part_type!(checker::FunctionChecker, node::Node, types::Vector{Int
         return 0
     end
     index = node.children[2]
-    if types[2] == NAME_SYMBOL && is_named_tuple_type(names, types[1])
+    if !is_named_tuple_type(names, types[1])
+        check_whole_type!(checker, index, types[2], "an index")
+    elseif types[2] == NAME_SYMBOL
         add_check_error!(checker, node, "write the part with a name as `size.width`, or as `getfield(size, name)` when `name` is a value")
         return 0
+    elseif types[2] != 0
+        check_found_type!(checker, index, types[2], NAME_INT, "the index of a tuple with names")
     end
-    check_found_type!(checker, index, types[2], NAME_INT, "an index")
     parts = get_part_types(names, types[1])
     if length(parts) == 0
         add_check_error!(checker, node, "`()` has no part")

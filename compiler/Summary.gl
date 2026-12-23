@@ -648,6 +648,7 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
     elseif kind == NODE_RETURN
         if length(statement.children) > 0
             value = add_value_steps!(facts, checker, statement.children[1])
+            add_placed_throws!(facts, checker, statement.children[1].type, checker.result_type, statement)
             add_boxed_value!(facts, checker, statement.children[1].type, checker.result_type, statement.children[1])
             if value != 0
                 add_step!(facts, STEP_RETURN, 0, value, statement)
@@ -866,6 +867,15 @@ function add_throw!(facts::LocalFacts, checker::FunctionChecker, type::Int, node
     facts.fields[length(facts.fields)] = get_text(checker.program.names, type)
 end
 
+# The read of an element of an array, which can have no value yet. `type` is the type of the array, or 0 when an error hides it. A tuple and a text have no
+# such element.
+function add_undefined_throws!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
+    names = checker.program.names
+    if type != 0 && is_vector_type(names, type) && can_be_undefined(checker.program, get_element_type(names, type))
+        add_throw!(facts, checker, NAME_UNDEF_REF_ERROR, node)
+    end
+end
+
 # The read or the write of an element, or of a character of a text, which also needs the start of a character. The checker knows that a tuple has a part whose
 # number is in the text.
 function add_index_throws!(facts::LocalFacts, checker::FunctionChecker, node::Node)
@@ -877,12 +887,23 @@ function add_index_throws!(facts::LocalFacts, checker::FunctionChecker, node::No
     add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
     if node.children[1].type == NAME_STRING
         add_throw!(facts, checker, NAME_STRING_INDEX_ERROR, node)
+    elseif type != 0 && is_tuple_type(checker.program.names, type)
+        add_conversion_throws!(facts, checker, node.children[2].type, NAME_INT, node)
     end
 end
 
-# A number of one type becomes a number or a character of another one. The checks are those of `write_number_conversion!`.
+# A value of the type `found` goes to a field, to an element or to the result, which has the type `type`. A number changes there.
+function add_placed_throws!(facts::LocalFacts, checker::FunctionChecker, found::Int, type::Int, node::Node)
+    placed = find_placed_type(checker.program, found, type)
+    if placed != 0
+        add_conversion_throws!(facts, checker, found, placed, node)
+    end
+end
+
+# A number of one type becomes a number, a `Bool` or a character of another one. The checks are those of `write_number_conversion!`. The type `from` is 0
+# when an error hides it.
 function add_conversion_throws!(facts::LocalFacts, checker::FunctionChecker, from::Int, to::Int, node::Node)
-    if from == to || is_float_type(to) || is_address_type(checker.program.names, from)
+    if from == 0 || from == to || is_float_type(to) && from != NAME_CHAR || is_address_type(checker.program.names, from)
         return
     elseif to == NAME_CHAR
         add_conversion_throws!(facts, checker, from, NAME_UINT32, node)
@@ -892,32 +913,39 @@ function add_conversion_throws!(facts::LocalFacts, checker::FunctionChecker, fro
     elseif from == NAME_CHAR
         add_throw!(facts, checker, NAME_INVALID_CHAR_ERROR, node)
         add_conversion_throws!(facts, checker, NAME_UINT32, to, node)
-    elseif is_float_type(from) || from != NAME_BOOL && !holds_each_number(to, from)
+    elseif is_float_type(from) || from != NAME_BOOL && (to == NAME_BOOL || !holds_each_number(to, from))
         add_throw!(facts, checker, NAME_INEXACT_ERROR, node)
     end
 end
 
 # An operator or a function of the language with values that its parts already have. A division by a number that is written in the text throws only
-# for 0, and for -1 when the smallest number divided by it does not fit.
+# for 0, and for -1 when the smallest number divided by it does not fit. A division of a float throws nothing.
 function add_operation_throws!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     name = node.name
     if name == NAME_POWER
-        if is_whole_type(node.children[1].type) && node.children[2].kind != NODE_INTEGER
+        exponent = node.children[2]
+        if is_integer_type(node.children[1].type) && is_signed(exponent.type) && (exponent.kind != NODE_INTEGER || exponent.target != 1 && exponent.name < 0)
             add_throw!(facts, checker, NAME_DOMAIN_ERROR, node)
         end
     elseif name == NAME_DIV || name == NAME_REM
         divisor = node.children[2]
-        if divisor.kind != NODE_INTEGER || divisor.name == 0 || divisor.name == -1 && name == NAME_DIV
+        if !is_float_type(node.type) && (divisor.kind != NODE_INTEGER || divisor.name == 0 || divisor.name == -1 && name == NAME_DIV)
             add_throw!(facts, checker, NAME_DIVIDE_ERROR, node)
         end
     elseif name == NAME_POP || name == NAME_POPFIRST
         add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
+        add_undefined_throws!(facts, checker, node.children[1].type, node)
+    elseif name == NAME_PUSH
+        add_placed_throws!(facts, checker, node.children[2].type, get_element_type(checker.program.names, node.children[1].type), node)
     elseif name == NAME_CODEUNIT
+        add_conversion_throws!(facts, checker, node.children[2].type, NAME_INT, node)
         add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
     elseif name == NAME_SQRT
-        add_throw!(facts, checker, NAME_DOMAIN_ERROR, node)
+        if is_float_type(node.children[1].type) || is_signed(node.children[1].type)
+            add_throw!(facts, checker, NAME_DOMAIN_ERROR, node)
+        end
     elseif name == NAME_ROUND && length(node.children) == 2
-        add_throw!(facts, checker, NAME_INEXACT_ERROR, node)
+        add_conversion_throws!(facts, checker, node.children[2].type, node.type, node)
     elseif name == NAME_HASMETHOD && node.target != 0
         add_throw!(facts, checker, NAME_METHOD_ERROR, node)
     elseif name == NAME_ERROR || name == NAME_TYPEOF && can_be_open_tuple(checker.program, node.children[1].type)
@@ -968,10 +996,11 @@ end
 function add_part_throws!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
     if type != 0 && is_vector_type(checker.program.names, type)
         add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
+        add_undefined_throws!(facts, checker, type, node)
     end
 end
 
-# A variable, a field or an element gets a value of a type. The value is 0 when it can hold no object, and `variable` is the number of the variable.
+# A variable, a field or an element gets a value of the type `type`. The value is 0 when it can hold no object, and `variable` is the number of the variable.
 function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, target::Node, variable::Int, value::Int, type::Int)
     source = node.children[2]
     if target.kind == NODE_NAME
@@ -1001,9 +1030,13 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
     end
     add_boxed_value!(facts, checker, type, target.type, source)
     if target.kind == NODE_INDEX
+        if target.name != 0 && object != 0
+            add_step!(facts, STEP_COPY, target.name, object, target)
+        end
         add_value_steps!(facts, checker, target.children[2])
         add_index_throws!(facts, checker, target)
     end
+    add_placed_throws!(facts, checker, type, target.type, node)
     if object != 0
         add_step!(facts, STEP_STORE, object, value, node)
         if target.kind == NODE_FIELD
@@ -1031,8 +1064,13 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     values = node.children[1]
     loop = 0
     if values.kind == NODE_CALL && values.name == NAME_COLON
-        add_value_steps!(facts, checker, values.children[1])
-        add_value_steps!(facts, checker, values.children[2])
+        for value in values.children
+            add_value_steps!(facts, checker, value)
+        end
+        step = values.children[2]
+        if length(values.children) == 3 && (step.kind != NODE_INTEGER || step.name == 0)
+            add_throw!(facts, checker, NAME_ARGUMENT_ERROR, values)
+        end
         add_boxed_value!(facts, checker, NAME_INT, checker.variable_types[node.target], node)
     else
         array = add_value_steps!(facts, checker, values)
@@ -1045,6 +1083,7 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
         if array != 0 && can_hold_object(checker.program, checker.variable_types[node.target])
             add_variable_step!(facts, checker, STEP_LOAD, node.target, array, node)
         end
+        add_undefined_throws!(facts, checker, values.type, values)
         if node.name == 0
             add_part_throws!(facts, checker, checker.variable_types[node.target], node)
             for place in list_given_places(node)
@@ -1135,8 +1174,13 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
             add_throw!(facts, checker, NAME_ANY, node)
         end
         if kind == NODE_INDEX
+            if node.name != 0 && object != 0
+                # The array gets a variable, which each `end` of the index reads.
+                add_step!(facts, STEP_COPY, node.name, object, node)
+            end
             add_value_steps!(facts, checker, node.children[2])
             add_index_throws!(facts, checker, node)
+            add_undefined_throws!(facts, checker, node.children[1].type, node)
             if node.children[2].kind != NODE_INTEGER && node.children[1].type != 0 && is_tuple_type(program.names, node.children[1].type)
                 add_chosen_part_step!(facts, checker, node.children[1].type, node)
             end
@@ -1147,17 +1191,27 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         value = make_value!(facts)
         add_step!(facts, STEP_LOAD, value, object, node)
         return value
+    elseif kind == NODE_LAST_INDEX
+        add_value_steps!(facts, checker, node.children[1])
+        return 0
     elseif (kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE) && !can_hold_object(program, node.type)
         for child in node.children
             add_value_steps!(facts, checker, get_argument(child))
         end
         return 0
-    elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE
+    elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY || kind == NODE_TYPED_ARRAY || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE
         value = make_value!(facts)
         add_step!(facts, STEP_NEW, value, 0, node)
         if kind != NODE_EMPTY_ARRAY
             for child in node.children
                 add_held_value!(facts, checker, get_argument(child), node)
+            end
+        end
+        if (kind == NODE_ARRAY || kind == NODE_TYPED_ARRAY) && node.type != 0
+            element_type = get_element_type(program.names, node.type)
+            for child in node.children
+                add_placed_throws!(facts, checker, child.type, element_type, node)
+                add_boxed_value!(facts, checker, child.type, element_type, child)
             end
         end
         return value
@@ -1181,6 +1235,11 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         end
         for array in arrays
             add_step!(facts, STEP_STORE, array, 0, node)
+        end
+        return 0
+    elseif kind == NODE_JOINED_TEXT
+        for child in node.children
+            add_value_steps!(facts, checker, child)
         end
         return 0
     elseif kind == NODE_CALL
@@ -1292,6 +1351,13 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
             add_type_test_step!(facts, checker, node.children[1].type, node.children[2].name, NAME_ISA, node)
         end
         return 0
+    elseif is_vector_type(program.names, name)
+        # `Vector{T}(undef, count)`
+        add_value_steps!(facts, checker, node.children[1])
+        add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
+        value = make_value!(facts)
+        add_step!(facts, STEP_NEW, value, 0, node)
+        return value
     elseif node.target == 0 && (name == NAME_NEW || has_layout(program, name))
         # The call makes a value from its fields. A call of a struct with a target calls a method of the struct.
         # A call with an error has no type, and a condition with an error is in the facts too.
@@ -1302,6 +1368,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
             for child in node.children
                 add_value_steps!(facts, checker, get_argument(child))
             end
+            add_field_throws!(facts, checker, node)
             return 0
         end
         value = make_value!(facts)
@@ -1309,6 +1376,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         for child in node.children
             add_held_value!(facts, checker, get_argument(child), node)
         end
+        add_field_throws!(facts, checker, node)
         return value
     end
     # No method answers the call: the code has an error, or the node is the exception of a call that no method fits.
@@ -1316,6 +1384,19 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         add_value_steps!(facts, checker, get_argument(child))
     end
     return 0
+end
+
+# A call that makes a value of a struct changes each number into the type of its field.
+function add_field_throws!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    if node.type == 0
+        return
+    end
+    field_types = get_layout!(checker, node.type).field_types
+    for index in 1:length(node.children)
+        if index <= length(field_types)
+            add_placed_throws!(facts, checker, get_argument(node.children[index]).type, field_types[index], node)
+        end
+    end
 end
 
 # Add the step of a call of a method, and return its value, or 0 when it can hold no object. `nodes` are the values of the call in the order of the
@@ -1406,6 +1487,10 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
             pair = node.children[index]
             add_value_steps!(facts, checker, pair.children[2])
             add_boxed_value!(facts, checker, pair.children[2].type, pair.type, pair.children[2])
+        end
+        for index in 2:length(node.children)
+            pair = node.children[index]
+            add_placed_throws!(facts, checker, pair.children[2].type, pair.type, pair)
         end
         return add_value_steps!(facts, checker, node.children[1])
     end

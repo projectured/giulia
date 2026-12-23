@@ -617,6 +617,62 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
         end
         return describe(options.a)
     end
+    # A place with a type changes a tuple with names, and an array can have elements without a value.
+    struct Row
+        size::@NamedTuple{width::Int,note}
+        height::Float64
+        function Row(size::Int)
+            return new((width = size, note = "own"), size)
+        end
+        function Row(size::@NamedTuple{width::Int,note}, height::Float64)
+            return new(size, height)
+        end
+    end
+    struct Line
+        size::@NamedTuple{value}
+        width::Float64
+    end
+    function show_line(line::Line)
+        return join_texts([describe(line.size), show(line.width)], " ")
+    end
+    function run_new_places(text::String)
+        notes = @NamedTuple{value}[(value = 1,), (value = text,)]
+        push!(notes, (value = hide(2.5),))
+        rows = Vector{@NamedTuple{a::Int,b::Float64}}(undef, 2)
+        rows[1] = (a = 1, b = 2.5)
+        rows[end] = (a = 3, b = 0.5)
+        size = (width = 3, name = text, height = 4)
+        texts = [describe(size[end]), describe(size[end - 1]), describe(notes[end]), show(rows[1].b + rows[end].a), "\$(size.width) \$(size.name)"]
+        for note in notes
+            push!(texts, describe(note.value))
+        end
+        push!(texts, show_line(Line((value = 1,), 2)))
+        push!(texts, show_line(Line((value = hide(text),), hide(1)::Int)))
+        row = Row(1)
+        other = Row(row.size, row.height)
+        push!(texts, describe(other.size))
+        push!(texts, show(row.size === other.size))
+        push!(texts, show((width = 1, note = "own") === row.size))
+        return join_texts(texts, "; ")
+    end
+    function run_mixed_numbers(text::String)
+        size = (width = UInt8(3), height = 4)
+        texts = [show(size == (width = 3.0, height = UInt32(4))), show(size == (width = 3.5, height = 4)), show(size === (width = 3, height = 4)), show(size[Int(UInt8(2))]), show((UInt8(3), 4)[UInt8(2)])]
+        push!(texts, show(getfield(size, :width) + 1.5))
+        return join_texts(texts, " ")
+    end
+    function fail_undefined(text::String)
+        notes = Vector{@NamedTuple{name::String,count::Int}}(undef, 2)
+        notes[1] = (name = text, count = 1)
+        return join_texts([notes[1].name, notes[2].name], " ")
+    end
+    function fail_show_undefined(text::String)
+        notes = Vector{@NamedTuple{name::String,count::Int}}(undef, 3)
+        notes[2] = (name = text, count = 1)
+        options = Vector{NamedTuple}(undef, 2)
+        options[1] = (a = 1,)
+        throw(Shown((notes, options, Vector{Union{Nothing,@NamedTuple{a::Int}}}(undef, 1))))
+    end
     # The call of a value tests the type of the tuple that it gives.
     function sum_two(size::@NamedTuple{a::Int,b::Int})
         return size.a + size.b
@@ -815,7 +871,11 @@ const WRONG_BODIES = [
     "return getfield(get_open(x), :size)" => ["`getfield` needs a tuple with names, get_open(Int) gives Any; test it with `isa NamedTuple` first"],
     "options = get_options(x)\noptions.width = 3\nreturn 1" => ["the parts of a tuple can not change; make a new tuple"],
     "return get_open(x).width" => ["the field width needs a value of an exact type, get_open(Int) gives Any; test it with `isa` first"],
+    "return @NamedTuple{a::Float64}[(a = 1,)]" => ["this array needs @NamedTuple{a::Float64}, the value gives @NamedTuple{a::Int}"],
     "return (a = 1, b = 2)[3]" => ["the value gives @NamedTuple{a::Int,b::Int}, which has no part 3"],
+    "return get_size()[UInt8(1)]" => ["the index of a tuple with names needs Int, UInt8 gives UInt8"],
+    "return get_size()[1.0]" => ["the index of a tuple with names needs Int, the value gives Float64"],
+    "return get_size()[get_open(x)]" => ["the index of a tuple with names needs a value of an exact type, get_open(Int) gives Any; test it with `isa` first"],
     "return get_size()[:width]" => ["write the part with a name as `size.width`, or as `getfield(size, name)` when `name` is a value"],
     "size = get_size()\nsize.width = 3\nreturn size" => ["@NamedTuple{width::Int,height::Int} is no `mutable struct`, so its fields can not change"],
     "a, b, c = get_size()\nreturn a" => ["get_size() gives @NamedTuple{width::Int,height::Int}, which has fewer than 3 parts"],

@@ -386,6 +386,9 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             answer = ask_json(send, "start", "main", "b")
             @test (answer["code"], answer["program"]) == (0, ask_json(send, "evaluate", "a", "1")["newer"]["program"])
             @test ask_json(send, "evaluate", "b", "program.branch")["value"] == "\"main\""
+            # The names in a text are those of the program, of the request and of the tools.
+            code = "step = 9\n\"\$LIBC: \$step \$(take_step(step) + ncodeunits(\"\$LIBC\")) \$(program.branch)\""
+            @test ask_json(send, "evaluate", "b", code)["value"] == "\"libc.so.6: 9 11 main\""
             answer = ask_json(send, "evaluate", "b", "get_program(2)")
             @test answer["code"] == 1 && startswith(answer["error"], "more than one thing has the name get_program")
         end

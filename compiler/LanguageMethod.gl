@@ -18,7 +18,7 @@ function find_language_method(names::TextTable, name::Int, types::Vector{Int})
         return LANGUAGE_NONE
     end
     first = types[1]
-    if name == NAME_PUSH && count == 2 || name == NAME_SETINDEX && count == 3 && types[3] == NAME_INT
+    if name == NAME_PUSH && count == 2 || name == NAME_SETINDEX && count == 3 && is_whole_type(types[3])
         if is_vector_type(names, first)
             return LANGUAGE_IN_PLACE
         end
@@ -28,32 +28,99 @@ function find_language_method(names::TextTable, name::Int, types::Vector{Int})
     end
     second = types[2]
     if name == NAME_EQUAL || name == NAME_NOT_EQUAL
-        if first == second && is_basic_type(first) || is_address_type(names, first) && is_address_type(names, second)
+        if first == second && is_basic_type(first) || is_real_type(first) && is_real_type(second) || is_address_type(names, first) && is_address_type(names, second)
             return LANGUAGE_IN_PLACE
-        elseif has_equal_numbers(names, first, second)
-            return LANGUAGE_NONE
         end
         return LANGUAGE_TREE
     elseif name == NAME_ISLESS
-        if first == second && (is_number_type(first) || first == NAME_CHAR || first == NAME_BOOL)
+        if first == NAME_CHAR && second == NAME_CHAR || is_real_type(first) && is_real_type(second)
             return LANGUAGE_TREE
         end
         return LANGUAGE_NONE
+    elseif name == NAME_PLUS && first == NAME_CHAR
+        return choose_tree(is_integer_type(second))
+    elseif name == NAME_PLUS && second == NAME_CHAR
+        return choose_tree(is_integer_type(first))
+    elseif name == NAME_MINUS && first == NAME_CHAR
+        return choose_tree(is_integer_type(second) || second == NAME_CHAR)
+    elseif name == NAME_DIV
+        return choose_tree(is_real_type(first) && is_real_type(second) && is_float_type(find_common_number_type(first, second)))
     elseif name >= NAME_LESS && name <= NAME_GREATER_EQUAL && (is_own_type(names, first) || is_own_type(names, second))
         return LANGUAGE_TREE
     end
     return LANGUAGE_NONE
 end
 
-# Whether `==` of two different types can find two numbers equal, so that `===` is not enough: two types of numbers, where a `Bool` counts as
-# one, or two arrays of such types.
-function has_equal_numbers(names::TextTable, type::Int, other::Int)::Bool
-    if type == other
-        return false
-    elseif is_vector_type(names, type) && is_vector_type(names, other)
+function choose_tree(has_tree::Bool)
+    if has_tree
+        return LANGUAGE_TREE
+    end
+    return LANGUAGE_NONE
+end
+
+# The abstract type of the language whose own method in Julia stops for two values, or 0 when the tree of the language does the same as Julia. `==` of two types
+# below `Number` and `<` below `Real` need a promotion that no program can write, and `==` below `AbstractString` and `AbstractChar` reads the characters of a value.
+function find_stopping_supertype(program::Program, name::Int, types::Vector{Int})::Int
+    supertypes = Int[]
+    if name == NAME_EQUAL
+        supertypes = [NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR]
+        if types[1] != types[2]
+            push!(supertypes, NAME_NUMBER)
+        end
+    elseif name == NAME_LESS || name == NAME_LESS_EQUAL
+        push!(supertypes, NAME_REAL)
+    end
+    for supertype in supertypes
+        if is_subtype(program, types[1], supertype) && is_subtype(program, types[2], supertype)
+            return supertype
+        end
+    end
+    return 0
+end
+
+# The abstract type of the language next above a type of the program, or 0 without one.
+function find_supertype_of_language(program::Program, type::Int)::Int
+    for supertype in find_supertypes(program, type)
+        if is_language_supertype(supertype)
+            return supertype
+        end
+    end
+    return 0
+end
+
+# Julia makes a value of each type below `AbstractChar` from one number or one character, and of each type below `Number` from one character or from a value of
+# the type itself. Return the one of the two types that a struct is below when such a method of Julia takes a value of a type for it, or 0. A value of an
+# open type counts when one of its types does.
+function find_making_supertype(program::Program, name::Int, type::Int)::Int
+    if is_subtype(program, name, NAME_ABSTRACT_CHAR)
+        if can_share_value(program, type, NAME_NUMBER) || can_share_value(program, type, NAME_ABSTRACT_CHAR)
+            return NAME_ABSTRACT_CHAR
+        end
+    elseif is_subtype(program, name, NAME_NUMBER)
+        if can_share_value(program, type, NAME_ABSTRACT_CHAR) || can_share_value(program, type, name)
+            return NAME_NUMBER
+        end
+    end
+    return 0
+end
+
+# Whether a value can have both types, where the second one is no union.
+function can_share_value(program::Program, type::Int, other::Int)
+    for member in get_member_types(program.names, type)
+        if is_subtype(program, member, other) || is_subtype(program, other, member)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a method of a struct with one argument has no winner against such a method of Julia: its type is `Any`, or a union with one of the two abstract types.
+function is_wide_type(names::TextTable, type::Int)
+    if type == NAME_ANY
         return true
     end
-    return (is_number_type(type) || type == NAME_BOOL) && (is_number_type(other) || other == NAME_BOOL)
+    members = get_member_types(names, type)
+    return length(members) > 1 && (has_number(members, NAME_NUMBER) || has_number(members, NAME_ABSTRACT_CHAR))
 end
 
 # Whether a value of a call has a type of the program, so that a method of the program can win.
@@ -86,9 +153,22 @@ const GREATER_BODY = "return b < a"
 const LESS_EQUAL_BODY = "return (a < b) | (a == b)"
 const GREATER_EQUAL_BODY = "return b <= a"
 const LESS_NUMBERS_BODY = "return a < b"
-const LESS_BOOL_BODY = "return !a && b"
 # `isless` orders all floats: `-0.0` stands before `0.0`, and `NaN` behind each other one.
 const LESS_FLOATS_BODY = "if a != a || b != b\nreturn a == a\nelseif a == b\nreturn 1.0 / Float64(a) < 1.0 / Float64(b)\nend\nreturn a < b"
+const LESS_WHOLE_FLOAT_BODY = "return b != b || a < b"
+const LESS_FLOAT_WHOLE_BODY = "if a == 0 && b == 0\nreturn 1.0 / Float64(a) < 0.0\nend\nreturn a < b"
+# A character moves by a number. The sum has the type that `+` gives for the type of the number, and a character behind the 128 of ASCII needs a number
+# that fits into an `Int32`, as in Julia.
+const MOVE_CHARACTER_BODY = "if Int32(a) < 128\nreturn Char(Int32(a) + b)\nend\nreturn Char(Int32(a) + Int32(b))"
+const MOVED_CHARACTER_BODY = "return b + a"
+const MOVE_BACK_BODY = "if Int32(a) < 128\nreturn Char(Int32(a) - b)\nend\nreturn Char(Int32(a) - Int32(b))"
+const CHARACTER_DISTANCE_BODY = "return Int(a) - Int(b)"
+
+# `div` of two floats is the whole number at the quotient, which the exact rest gives. The body first changes both values into one type.
+function make_float_division_body(names::TextTable, type::Int, other::Int)
+    common = get_text(names, find_common_number_type(type, other))
+    return combine_texts(["x = ", common, "(a)\ny = ", common, "(b)\nreturn round(x / y - rem(x, y) / y)"])
+end
 
 # Two tuples are equal when they have the same count of parts, the same names or none, and the two parts at each place are equal.
 function make_equal_tuples_body(names::TextTable, type::Int, other::Int)
@@ -124,10 +204,22 @@ function get_language_body(names::TextTable, name::Int, type::Int, other::Int)
         return LESS_EQUAL_BODY
     elseif name == NAME_GREATER_EQUAL
         return GREATER_EQUAL_BODY
-    elseif type == NAME_BOOL
-        return LESS_BOOL_BODY
-    elseif is_float_type(type)
+    elseif name == NAME_PLUS && type == NAME_CHAR
+        return MOVE_CHARACTER_BODY
+    elseif name == NAME_PLUS
+        return MOVED_CHARACTER_BODY
+    elseif name == NAME_MINUS && other == NAME_CHAR
+        return CHARACTER_DISTANCE_BODY
+    elseif name == NAME_MINUS
+        return MOVE_BACK_BODY
+    elseif name == NAME_DIV
+        return make_float_division_body(names, type, other)
+    elseif is_float_type(type) && is_float_type(other)
         return LESS_FLOATS_BODY
+    elseif is_float_type(type)
+        return LESS_FLOAT_WHOLE_BODY
+    elseif is_float_type(other)
+        return LESS_WHOLE_FLOAT_BODY
     end
     return LESS_NUMBERS_BODY
 end

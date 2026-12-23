@@ -215,7 +215,7 @@ function read_function_frames!(rows::TableRows, reader::DebugReader, last::Int, 
             error(combine_texts(["the frames of the machine code have the unknown instruction ", make_number_text(code)]))
         end
     end
-    # A function with an `alloca` that LLVM can not count into its frame has a frame pointer.
+    # A function has a frame pointer with an `alloca` outside its first block, or with a frame that has an alignment of its own. The compiler writes none of both.
     if !is_known
         error("the machine code has a frame pointer")
     end
