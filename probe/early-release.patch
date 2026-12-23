@@ -1,0 +1,605 @@
+diff --git a/compiler/LlvmText.gl b/compiler/LlvmText.gl
+index f8e8c40..115d7db 100644
+--- a/compiler/LlvmText.gl
++++ b/compiler/LlvmText.gl
+@@ -104,6 +104,10 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
+         push!(types, get_llvm_type!(checker, checker.argument_types[index]))
+         write_store_argument!(writer, index, combine_texts(["%a", make_number_text(index)]))
+     end
++    if has_early_result(checker)
++        add_line!(writer, ["%early = alloca ", get_llvm_type!(checker, checker.result_type)])
++    end
++    write_note_call!(writer, "null", "-1")
+     write_start_check!(writer, checker.tree.children[3])
+     write_declaration_start!(writer)
+     write_writes_start!(writer)
+@@ -301,6 +305,24 @@ function write_call_record!(writer::LlvmWriter, types::Vector{String}, result_ty
+         result, ")"])
+ end
+ 
++# The probe of the early release: whether the result of a function can hold the address of a value.
++function has_early_result(checker::FunctionChecker)
++    return has_data(checker, checker.result_type) && !is_plain_or_address(checker.program.names, checker.result_type)
++end
++
++# The probe of the early release: tell the machine the start or an end of the function.
++function write_note_call!(writer::LlvmWriter, result::String, size::String)
++    machine = add_value!(writer, ["load ptr, ptr %table"])
++    place = add_value!(writer, ["getelementptr ptr, ptr ", machine, ", i64 34"])
++    note = add_value!(writer, ["load ptr, ptr ", place])
++    add_line!(writer, ["call void ", note, "(ptr %table, i64 \$0, ptr ", result, ", i64 ", size, ")"])
++end
++
++# The probe of the early release: tell the machine the start of a pass of a loop with 2, its end with 3, and the end of the loop with 4.
++function write_note_pass!(writer::LlvmWriter, block::Node, kind::Int)
++    write_note_call!(writer, "null", combine_texts(["-", make_number_text(3 * block.number + kind)]))
++end
++
+ # End the function with a value of a type, or without a value.
+ function write_end!(writer::LlvmWriter, type::Int, value::String)
+     if writer.checker.is_request
+@@ -313,6 +335,14 @@ function write_end!(writer::LlvmWriter, type::Int, value::String)
+         add_line!(writer, ["store i64 ", writer.outer_declaration, ", ptr ", writer.declaration_address])
+     end
+     has_value = has_data(writer.checker, type)
++    if has_value && has_early_result(writer.checker)
++        early_type = get_llvm_type!(writer.checker, type)
++        add_line!(writer, ["store ", early_type, " ", value, ", ptr %early"])
++        write_note_call!(writer, "%early", combine_texts(["ptrtoint (ptr getelementptr (", early_type, ", ptr null, i64 1) to i64)"]))
++        add_line!(writer, ["store volatile ", early_type, " zeroinitializer, ptr %early"])
++    else
++        write_note_call!(writer, "null", "0")
++    end
+     if writer.is_traced
+         if has_value
+             add_line!(writer, ["store ", get_llvm_type!(writer.checker, type), " ", value, ", ptr %result"])
+@@ -921,6 +951,7 @@ function write_while!(writer::LlvmWriter, node::Node)::Bool
+     end
+     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
+     add_label!(writer, "step", number)
++    write_note_pass!(writer, node.children[2], 3)
+     add_line!(writer, [next, " = sub i64 ", left, ", 1"])
+     is_full = add_value!(writer, ["icmp eq i64 ", next, ", 0"])
+     add_line!(writer, ["br i1 ", is_full, ", label %check", number, ", label %loop", number])
+@@ -929,6 +960,7 @@ function write_while!(writer::LlvmWriter, node::Node)::Bool
+         return false
+     end
+     add_label!(writer, "end", number)
++    write_note_pass!(writer, node.children[2], 4)
+     return true
+ end
+ 
+@@ -1180,6 +1212,7 @@ end
+ 
+ # Write the block of a loop. After its last statement, the loop continues at the label `step`.
+ function write_loop_body!(writer::LlvmWriter, block::Node, loop_end::String, step::String)
++    write_note_pass!(writer, block, 2)
+     push!(writer.loop_ends, loop_end)
+     push!(writer.loop_steps, step)
+     if write_statements!(writer, block)
+@@ -1223,6 +1256,7 @@ function write_range_loop!(writer::LlvmWriter, node::Node)
+     add_line!(writer, ["store i64 ", value, ", ptr ", get_variable(node.target)])
+     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
+     add_label!(writer, "step", number)
++    write_note_pass!(writer, node.children[2], 3)
+     passed = add_value!(writer, ["load i64, ptr ", counter])
+     is_block_end = add_value!(writer, ["icmp eq i64 ", passed, ", ", block_last])
+     next = add_value!(writer, ["add i64 ", passed, ", 1"])
+@@ -1233,6 +1267,7 @@ function write_range_loop!(writer::LlvmWriter, node::Node)
+     add_line!(writer, ["br i1 ", is_last, ", label %end", number, ", label %check", number])
+     write_block_check!(writer, number)
+     add_label!(writer, "end", number)
++    write_note_pass!(writer, node.children[2], 4)
+ end
+ 
+ # The counter of the loop over a text is the index of the next character. A text does not change, so the loop reads its length once. It runs in
+@@ -1262,6 +1297,7 @@ function write_text_loop!(writer::LlvmWriter, node::Node)
+     add_line!(writer, ["store i64 ", next, ", ptr ", counter])
+     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
+     add_label!(writer, "step", number)
++    write_note_pass!(writer, node.children[2], 3)
+     add_line!(writer, [next_left, " = sub i64 ", left, ", 1"])
+     is_full = add_value!(writer, ["icmp eq i64 ", next_left, ", 0"])
+     add_line!(writer, ["br i1 ", is_full, ", label %after", number, ", label %loop", number])
+@@ -1271,6 +1307,7 @@ function write_text_loop!(writer::LlvmWriter, node::Node)
+     add_line!(writer, ["br i1 ", has_more, ", label %check", number, ", label %end", number])
+     write_block_check!(writer, number)
+     add_label!(writer, "end", number)
++    write_note_pass!(writer, node.children[2], 4)
+ end
+ 
+ # The loop reads the length of the array before each pass, because the array can grow in the loop. It runs in blocks of `CHECK_PASSES` passes,
+@@ -1300,6 +1337,7 @@ function write_array_loop!(writer::LlvmWriter, node::Node)
+     add_line!(writer, ["store ", type, " ", element, ", ptr ", get_variable(node.target)])
+     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
+     add_label!(writer, "step", number)
++    write_note_pass!(writer, node.children[2], 3)
+     passed = add_value!(writer, ["load i64, ptr ", counter])
+     next = add_value!(writer, ["add i64 ", passed, ", 1"])
+     add_line!(writer, ["store i64 ", next, ", ptr ", counter])
+@@ -1309,6 +1347,7 @@ function write_array_loop!(writer::LlvmWriter, node::Node)
+     add_line!(writer, ["br i1 ", has_more, ", label %check", number, ", label %end", number])
+     write_block_check!(writer, number)
+     add_label!(writer, "end", number)
++    write_note_pass!(writer, node.children[2], 4)
+ end
+ 
+ # The check after a block of a loop. The next block follows.
+@@ -1600,10 +1639,12 @@ end
+ # A function that only calls another one.
+ function write_caller_function(result::String, number::String, types::Vector{String}, entry::String, call::String)
+     signature = combine_texts([write_signature(result, number, "%table", types), " alwaysinline #0 {\n", entry])
++    # The probe of the early release: the frame of the called function is gone here, and the next function has no frame yet.
++    note = "\n  %m = load ptr, ptr %table\n  %p = getelementptr ptr, ptr %m, i64 34\n  %n = load ptr, ptr %p\n  call void %n(ptr %table, i64 0, ptr null, i64 -1000000000)"
+     if result == "void"
+-        return combine_texts([signature, "  call ", call, "\n  ret void\n}\n"])
++        return combine_texts([signature, "  call ", call, note, "\n  ret void\n}\n"])
+     end
+-    return combine_texts([signature, "  %r = call ", call, "\n  ret ", result, " %r\n}\n"])
++    return combine_texts([signature, "  %r = call ", call, note, "\n  ret ", result, " %r\n}\n"])
+ end
+ 
+ # The first call in a tree that goes to the slot `index` of `called_slots`. A `hasmethod` only names the block of `methods` in its slot.
+diff --git a/runtime/Machine.c b/runtime/Machine.c
+index 49a2670..49f12ff 100644
+--- a/runtime/Machine.c
++++ b/runtime/Machine.c
+@@ -60,6 +60,9 @@ static int64_t read_bits(float number) {
+ static size_t get_memory_size(const Machine *run);
+ static char *allocate_in_region(char **table, int64_t size);
+ static char *allocate_in_pages(char **table, int64_t size);
++static bool grow_in_probe(char **table, Array *array, int64_t room, int64_t old_size, int64_t added);
++static void check_event(char **table);
++static void note_call(char **table, int64_t slot, const char *result, int64_t size);
+ 
+ // Whether the values of a run lie in pages, as in each run of `call_function`, and not one after the other.
+ static bool has_pages(const Machine *run) { return run->allocate != allocate_in_region; }
+@@ -261,6 +264,15 @@ bool is_full_stack_access(const char *instruction) { return instruction == full_
+     __asm__(".pushsection .text\n.type enter_" #function ", @function\nenter_" #function ":\n" start \
+             "\tcmpq stack_limit(%rip), %rsp\n\tjae " #function "\n\tjmp read_limit_page\n.popsection\n")
+ 
++// The probe of the early release: the registers that the code of the program keeps, two arguments and its stack pointer, at the entry of a function
++// of the machine. The word 8 has no use, and the last one says whether nobody read the words yet.
++__attribute__((used)) static uint64_t early_registers[11];
++#define SAVE_REGISTERS \
++    "\tmovq %rbx, early_registers(%rip)\n\tmovq %rbp, early_registers+8(%rip)\n\tmovq %r12, early_registers+16(%rip)\n" \
++    "\tmovq %r13, early_registers+24(%rip)\n\tmovq %r14, early_registers+32(%rip)\n\tmovq %r15, early_registers+40(%rip)\n" \
++    "\tmovq %rdi, early_registers+48(%rip)\n\tmovq %rsi, early_registers+56(%rip)\n" \
++    "\tmovq %rsp, early_registers+72(%rip)\n\tmovq $1, early_registers+80(%rip)\n"
++
+ // A function of the machine that calls itself for the values in a value does this check before such a call.
+ static void check_stack(void) {
+     if ((const char *)__builtin_frame_address(0) < stack_limit) read_limit_page();
+@@ -418,6 +430,7 @@ void move_array(char **table, Array *array, int64_t size) {
+ static void grow_array(char **table, Array *array, int64_t size) {
+     Machine *machine = get_machine(table);
+     int64_t room = get_larger_room(array), added = round_size(room * size) - round_size(array->room * size);
++    if (grow_in_probe(table, array, room, round_size(array->room * size), added)) return;
+     if (array->room == 0 || array->elements + round_size(array->room * size) != machine->next || added > machine->end - machine->next) {
+         move_array(table, array, size);
+         return;
+@@ -427,6 +440,7 @@ static void grow_array(char **table, Array *array, int64_t size) {
+ }
+ 
+ static Array *copy_array(char **table, const Array *array, int64_t size) {
++    check_event(table);
+     Array *copy = (Array *)make_object(table, get_type(array), sizeof *copy);
+     *copy = (Array){make_elements(table, get_type(array), array->count, size), array->count, array->count};
+     if (array->count > 0) memcpy(copy->elements, array->elements, array->count * size);
+@@ -435,6 +449,7 @@ static Array *copy_array(char **table, const Array *array, int64_t size) {
+ 
+ // A zero byte is after the text, as C needs it.
+ static Text *make_text(char **table, const Array *bytes, int64_t type) {
++    check_event(table);
+     Text *text = (Text *)make_object(table, type, sizeof *text + bytes->count + 1);
+     text->count = bytes->count;
+     if (bytes->count > 0) memcpy(text->bytes, bytes->elements, bytes->count);
+@@ -1227,9 +1242,9 @@ static uint64_t compute_content(char **table, int64_t type, const char *value, c
+ _Static_assert(offsetof(Machine, exception) == 256, "the entry of `take_exception` reads the wrong place");
+ MAKE_ENTRY(take_exception, "\tmovq (%rdi), %rax\n\tmovq 256(%rax), %rax\n\ttestq %rax, %rax\n\tje 1f\n\tret\n1:\n");
+ MAKE_ENTRY(stop, "");
+-MAKE_ENTRY(grow_array, "");
+-MAKE_ENTRY(copy_array, "");
+-MAKE_ENTRY(make_text, "");
++MAKE_ENTRY(grow_array, SAVE_REGISTERS);
++MAKE_ENTRY(copy_array, SAVE_REGISTERS);
++MAKE_ENTRY(make_text, SAVE_REGISTERS);
+ MAKE_ENTRY(find_c_function, "");
+ MAKE_ENTRY(fix_address, "");
+ MAKE_ENTRY(free_address, "");
+@@ -1247,7 +1262,8 @@ MAKE_ENTRY(arrive_at_check, "");
+ MAKE_ENTRY(compute_open_object_id, "");
+ MAKE_ENTRY(compute_content, "");
+ MAKE_ENTRY(throw_exception, "");
+-MAKE_ENTRY(allocate_in_pages, "");
++MAKE_ENTRY(allocate_in_pages, SAVE_REGISTERS);
++MAKE_ENTRY(note_call, SAVE_REGISTERS);
+ 
+ // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
+ Machine make_machine(size_t size, void (*leave)(void)) {
+@@ -1260,6 +1276,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
+                      .compute_float_power = enter_raise_float, .compute_single_power = enter_raise_single, .compute_whole_power = enter_raise_whole, .find_symbol = enter_find_symbol,
+                      .checks_left = CHECKS_WITHOUT_STOP, .arrive_at_check = enter_arrive_at_check, .compute_open_object_id = enter_compute_open_object_id,
+                      .compute_content = enter_compute_content, .throw_exception = enter_throw_exception, .take_exception = enter_take_exception,
++                     .note_call = enter_note_call,
+                      .region = region, .leave = leave};
+ }
+ 
+@@ -1686,7 +1703,17 @@ static void correct_pointers(char **table) {
+ }
+ 
+ // The bytes after which a search starts outside of the tests: 256 MB, or a quarter of a smaller region, so that a move finds free pages.
+-static int64_t get_search_size(void) { return (int64_t)memory.size / 4 < SEARCH_SIZE ? (int64_t)memory.size / 4 : SEARCH_SIZE; }
++static int64_t probe_search_time, probe_run_start;
++static int64_t read_cpu_time(void) {
++    struct timespec now;
++    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &now);
++    return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
++}
++static int64_t probe_search_size;       // the probe of the early release: another size, from the setting `GIULIA_SEARCH_SIZE`
++static int64_t get_search_size(void) {
++    if (probe_search_size) return probe_search_size;
++    return (int64_t)memory.size / 4 < SEARCH_SIZE ? (int64_t)memory.size / 4 : SEARCH_SIZE;
++}
+ 
+ // Gives the system back each free page that the run wrote, beyond the `room` bytes that the run can take until the next search. These stay,
+ // because a clear costs less than a new page from the system.
+@@ -1761,6 +1788,7 @@ static __attribute__((noinline)) void search_memory(char **table) {
+         int64_t time = read_clock() - start;
+         memory.search_count++;
+         if (time > memory.longest_search) memory.longest_search = time;
++        probe_search_time += time;
+     }
+ }
+ 
+@@ -1839,10 +1867,270 @@ static int64_t take_pages(char **table, int64_t count, enum PageState state) {
+     return first;
+ }
+ 
++// The number in the text of a variable of the environment, or 0 without one. It is not `atoll`: with `_GNU_SOURCE`, the headers of the C library 2.38
++// make it `__isoc23_strtoll`, and an executable then does not start with an older C library.
++static int64_t read_count(const char *text) {
++    int64_t count = 0;
++    for (; text != NULL && *text >= '0' && *text <= '9'; text++) count = 10 * count + (*text - '0');
++    return count;
++}
++
++// The probe of the early release.
++//
++// With the setting `GIULIA_EARLY_REPORT`, no search frees memory. The probe picks one byte at random from each `GIULIA_EARLY_BYTES` bytes that the
++// run takes, and follows the value that holds it, a sample. At the end of each open call it finds whether the run still reaches the sample. The
++// check runs directly after the return, in the frame of the caller. After the end of a small function that is copied into its caller, it runs at the next
++// event: a start or an end of a function, or new memory.
++//
++//   S <sample> <picked bytes in the value> <bytes that the run took before it> <size> <slot that made it> <open calls>
++//   T <sample> <type>
++//   E <check> <slot> <open calls> <bytes taken at the start> <bytes taken at the end> <values and bytes that the call made and that something else
++//     than its result reaches> <the same with the result> <live bytes> <sample>:<1 when the run reaches it> ...
++//   D <slot> <open calls> <bytes taken at the start> <bytes taken at the end> <sample> ...: the same for samples that no later check needs
++//   W <sample> ...: with `GIULIA_EARLY_DEBUG`, a register or a word of the stack that still holds a sample after a check
++//   The slot of a pass of a loop has the number of the loop times 2^20 more than the slot of its function.
++//   C <slot> <calls> <calls that took memory>
++//   G <arrays that grew in their place> <that moved> <bytes of the old blocks> <bytes of the old blocks in pages of their own>
++//   Z <bytes that the run took> <calls>
++typedef struct Sample {
++    char *value;
++    int64_t number;
++    bool has_type;
++    bool is_done;                       // a call ended after which nothing that it made was left, the sample included
++    struct Sample *next;
++} Sample;
++
++typedef struct {
++    int64_t slot, clock, page_count, room_page;
++    char *next;                         // the free part of the room at the start of the call
++    Sample *samples;
++} OpenCall;
++
++enum { OPEN_CALL_ROOM = 1 << 22, SLOT_ROOM = 1 << 16, RESULT_ROOM = 64 };
++static struct {
++    FILE *file;
++    OpenCall *calls;
++    int64_t count, clock, interval, stratum, next_sample, sample_count, check_count, call_count;
++    uint64_t random;
++    bool has_ended;                     // a call with samples ended, and its check waits for the next event
++    OpenCall ended;
++    char *results[RESULT_ROOM];
++    int64_t result_count;
++    int64_t slot_calls[SLOT_ROOM], slot_takes[SLOT_ROOM];
++    int64_t grown_in_place, moved, old_bytes, old_large_bytes;
++} early;
++
++static void choose_next_sample(void) {
++    early.random = early.random * 6364136223846793005u + 1442695040888963407u;
++    early.next_sample = early.stratum + (int64_t)((early.random >> 20) % (uint64_t)early.interval);
++    early.stratum += early.interval;
++}
++
++static void prepare_early_report(void) {
++    probe_search_size = read_count(getenv("GIULIA_SEARCH_SIZE"));
++    const char *path = getenv("GIULIA_EARLY_REPORT");
++    if (!path) return;
++    early.file = fopen(path, "w");
++    if (!early.file) fail("cannot write the report of the probe");
++    early.calls = map_memory(OPEN_CALL_ROOM * sizeof *early.calls, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
++    early.interval = read_count(getenv("GIULIA_EARLY_BYTES"));
++    if (!early.interval) early.interval = 1 << 16;
++    early.random = 88172645463325252u + (uint64_t)read_count(getenv("GIULIA_EARLY_SEED"));
++    choose_next_sample();
++}
++
++// Notes that the run took `size` more bytes for the value at `value`.
++static void note_memory(char *value, int64_t size) {
++    int64_t start = early.clock, picked = 0;
++    early.clock += size;
++    for (; early.next_sample < early.clock; choose_next_sample()) picked++;
++    if (picked == 0) return;
++    Sample *sample = reallocate(NULL, sizeof *sample);
++    OpenCall *call = early.count > 0 ? &early.calls[early.count - 1] : NULL;
++    *sample = (Sample){.value = value, .number = ++early.sample_count, .next = call ? call->samples : NULL};
++    if (call) call->samples = sample;
++    fprintf(early.file, "S %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "\n", sample->number, picked, start, size, call ? call->slot : 0, early.count);
++}
++
++static void add_made_values(char **table, int64_t bit, int64_t last, int64_t *count, int64_t *bytes) {
++    for (bit = find_mark(bit, last); bit < last; bit = find_mark(bit + 1, last)) {
++        ++*count;
++        *bytes += get_value_size(table, memory.region + bit * 8 + HEADER_SIZE);
++    }
++}
++
++// Counts the marked values that the run made after the start of a call. No page became free, so new pages have larger numbers.
++static void count_made_values(char **table, const OpenCall *call, int64_t *count, int64_t *bytes) {
++    *count = *bytes = 0;
++    if (call->next) add_made_values(table, (call->next - memory.region) / 8, (call->room_page + 1) * (PAGE_SIZE / 8), count, bytes);
++    for (int64_t page = call->page_count; page < memory.page_count; page++)
++        if (memory.pages[page].state == PAGE_SMALL || memory.pages[page].state == PAGE_LARGE_FIRST)
++            add_made_values(table, page * (PAGE_SIZE / 8), (page + 1) * (PAGE_SIZE / 8), count, bytes);
++}
++
++static bool is_result(const char *value) {
++    for (int64_t index = 0; index < early.result_count; index++)
++        if (early.results[index] == value) return true;
++    return false;
++}
++
++// The same as `find_held_values`, but it starts at the frame of the code that called the machine. So no old word of a frame of the machine counts.
++static void find_values_of_code(char **table) {
++    memory.held_count = 0;
++    for (int64_t index = 0; index < 8; index++) add_held_word(table, (const char *)early_registers[index]);
++    for (const char *const *word = (const char *const *)early_registers[9] + 1; (const char *)word < memory.stack_end; word++) add_held_word(table, *word);
++    for (int64_t index = 0; index < memory.held_word_count; index++) add_held_word(table, memory.held_words[index]);
++    add_held_word(table, get_machine(table)->exception);
++}
++
++static __attribute__((noinline)) void check_ended_call(char **table) {
++    __builtin_unwind_init();
++    const Machine *run = get_machine(table);
++    if (run->next) memory.pages[memory.room_page].used = run->next - get_page_start(memory.room_page);
++    if (early_registers[10]) find_values_of_code(table);
++    else find_held_values(table);
++    clear_marks();
++    for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].live = 0;
++    memory.live_values = memory.work_count = 0;
++    for (int64_t index = 0; index < memory.held_count; index++)
++        if (!is_result(memory.held[index])) add_work(memory.held[index]);
++    add_fixed_values(table);
++    follow_values(table);
++    int64_t other_count, other_bytes, count, bytes, live = 0;
++    count_made_values(table, &early.ended, &other_count, &other_bytes);
++    for (int64_t index = 0; index < early.result_count; index++) add_work(early.results[index]);
++    follow_values(table);
++    count_made_values(table, &early.ended, &count, &bytes);
++    for (int64_t page = 0; page < memory.page_count; page++) live += memory.pages[page].live;
++    for (const Sample *sample = early.ended.samples; sample; sample = sample->next)
++        if (!sample->has_type) fprintf(early.file, "T %" PRId64 " %" PRId32 "\n", sample->number, get_type(sample->value));
++    fprintf(early.file, "E %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64,
++            ++early.check_count, early.ended.slot, early.count + 1, early.ended.clock, early.clock, other_count, other_bytes, count, bytes, live);
++    Sample *next;
++    for (Sample *sample = early.ended.samples; sample; sample = next) {
++        next = sample->next;
++        sample->has_type = true;
++        bool is_marked = !sample->is_done && has_bit(memory.marks, get_mark_bit(sample->value));
++        fprintf(early.file, " %" PRId64 ":%d", sample->number, is_marked);
++        if (count == 0 && !is_marked) sample->is_done = true;
++        sample->next = early.calls[early.count - 1].samples;
++        early.calls[early.count - 1].samples = sample;
++    }
++    fprintf(early.file, "\n");
++    fflush(early.file);
++    early.ended.samples = NULL;
++    if (getenv("GIULIA_EARLY_DEBUG"))
++        for (const Sample *sample = early.calls[early.count - 1].samples; sample; sample = sample->next) {
++            if (sample->is_done || !has_bit(memory.marks, get_mark_bit(sample->value))) continue;
++            for (int64_t index = 0; index < 8; index++)
++                if (find_value(table, (const char *)early_registers[index]) == sample->value)
++                    fprintf(early.file, "W %" PRId64 " ended %" PRId64 " register %" PRId64 " offset %" PRId64 "\n", sample->number, early.ended.slot, index, (int64_t)(early_registers[index] - (uint64_t)sample->value));
++            for (const char *const *word = (const char *const *)early_registers[9]; (const char *)word < memory.stack_end; word++)
++                if (find_value(table, *word) == sample->value || find_value(table, *word - 1) == sample->value)
++                    fprintf(early.file, "W %" PRId64 " ended %" PRId64 " stack %" PRId64 " offset %" PRId64 " exact %d\n", sample->number, early.ended.slot,
++                            (int64_t)((const char *)word - (const char *)early_registers[9]), (int64_t)(*word - sample->value), (int)early_registers[10]);
++        }
++}
++
++static void check_event(char **table) {
++    if (early.has_ended && has_pages(get_machine(table))) {
++        early.has_ended = false;
++        clear_stack();
++        check_ended_call(table);
++    }
++    early_registers[10] = 0;
++}
++
++static void write_early_end(void) {
++    for (int64_t slot = 0; slot < SLOT_ROOM; slot++)
++        if (early.slot_calls[slot]) fprintf(early.file, "C %" PRId64 " %" PRId64 " %" PRId64 "\n", slot, early.slot_calls[slot], early.slot_takes[slot]);
++    fprintf(early.file, "G %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "\n", early.grown_in_place, early.moved, early.old_bytes, early.old_large_bytes);
++    fprintf(early.file, "Z %" PRId64 " %" PRId64 "\n", early.clock, early.call_count);
++    fflush(early.file);
++}
++
++static void note_call(char **table, int64_t slot, const char *result, int64_t size) {
++    if (!early.file || !has_pages(get_machine(table))) return;
++    check_event(table);
++    if (size == -1000000000) return;    // the caller goes on after a call
++    // A pass of the loop with the number `n` is a call too, with the number `n` times 2^20 and the slot of its function.
++    int64_t kind = size < -1 ? (-size - 2) % 3 : -1, own_slot = slot;
++    if (kind >= 0) slot += ((-size - 2) / 3) << 20;
++    if (kind < 0 ? size < 0 : kind == 0) {
++        if (early.count == OPEN_CALL_ROOM) fail("the probe has no room for more open calls");
++        early.calls[early.count++] = (OpenCall){.slot = slot, .clock = early.clock, .page_count = memory.page_count, .room_page = memory.room_page,
++                                                .next = get_machine(table)->next};
++        early.call_count++;
++        if (slot < SLOT_ROOM) early.slot_calls[slot]++;
++        return;
++    }
++    int64_t place = early.count;
++    while (place > 0 && early.calls[place - 1].slot != slot && !(kind > 0 && early.calls[place - 1].slot == own_slot)) place--;
++    if (kind > 0 && early.calls[place - 1].slot != slot) return;            // the loop ended after a pass, so none is open
++    if (kind > 0) size = 0;
++    if (place == 0) fail("the probe found the end of a call without its start");
++    // The calls after it ended with an exception.
++    Sample *samples = NULL;
++    for (int64_t index = place - 1; index < early.count; index++)
++        for (Sample *sample = early.calls[index].samples, *next; sample; sample = next) {
++            next = sample->next;
++            sample->next = samples;
++            samples = sample;
++        }
++    early.count = place - 1;
++    const OpenCall *call = &early.calls[place - 1];
++    if (slot < SLOT_ROOM && early.clock > call->clock) early.slot_takes[slot]++;
++    if (early.count == 0) write_early_end();
++    if (!samples || early.count == 0) return;
++    bool is_done = true;
++    for (const Sample *sample = samples; sample; sample = sample->next) is_done &= sample->is_done;
++    if (is_done) {
++        fprintf(early.file, "D %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64, slot, place, call->clock, early.clock);
++        Sample **last = &samples;
++        for (; *last; last = &(*last)->next) fprintf(early.file, " %" PRId64, (*last)->number);
++        fprintf(early.file, "\n");
++        *last = early.calls[early.count - 1].samples;
++        early.calls[early.count - 1].samples = samples;
++        return;
++    }
++    early.ended = *call;
++    early.ended.samples = samples;
++    early.has_ended = true;
++    early.result_count = 0;
++    if (get_machine(table)->next) memory.pages[memory.room_page].used = get_machine(table)->next - get_page_start(memory.room_page);
++    for (int64_t index = 0; index < size / 8 && index < RESULT_ROOM; index++) {
++        char *value = ((char *const *)result)[index];
++        if (is_value_in_pages(value) && (uintptr_t)value % 8 == 0 && find_value(table, value - HEADER_SIZE) == value) early.results[early.result_count++] = value;
++    }
++}
++
++// As in a run without the probe, an array at the end of the used memory stays in its place when the room has space.
++static bool grow_in_probe(char **table, Array *array, int64_t room, int64_t old_size, int64_t added) {
++    if (!early.file || !has_pages(get_machine(table))) return false;
++    check_event(table);
++    Machine *run = get_machine(table);
++    if (array->room == 0 || array->elements + old_size != run->next || added > memory.room_end - run->next) {
++        early.moved++;
++        early.old_bytes += old_size + ELEMENTS_START;
++        if (old_size + ELEMENTS_START > LARGE_SIZE) early.old_large_bytes += old_size + ELEMENTS_START;
++        return false;
++    }
++    early.grown_in_place++;
++    run->next += added;
++    run->end = run->next;
++    set_room(array, room);
++    note_memory(array->elements - 8, added);
++    return true;
++}
++
+ // The `allocate` of a run of `call_function`. The code calls it when the room has no space for `size` bytes, and for each value when the
+ // setting counts values.
+ static char *allocate_in_pages(char **table, int64_t size) {
+     Machine *run = get_machine(table);
++    if (early.file) {
++        check_event(table);
++        memory.since = 0;
++    }
+     if (memory.values_between_searches && ++memory.since >= memory.limit) search_memory(table);
+     char *value;
+     if (run->next && size <= memory.room_end - run->next) {
+@@ -1850,6 +2138,7 @@ static char *allocate_in_pages(char **table, int64_t size) {
+     } else if (size > LARGE_SIZE) {
+         int64_t first = take_pages(table, (size + PAGE_SIZE - 1) / PAGE_SIZE, PAGE_LARGE_FIRST);
+         memory.pages[first].used = size;
++        if (early.file) note_memory(get_page_start(first) + HEADER_SIZE, size);
+         return get_page_start(first);
+     } else {
+         close_room(run);
+@@ -1858,7 +2147,8 @@ static char *allocate_in_pages(char **table, int64_t size) {
+         memory.room_end = value + PAGE_SIZE;
+     }
+     run->next = value + size;
+-    run->end = memory.values_between_searches ? run->next : memory.room_end;
++    run->end = memory.values_between_searches || early.file ? run->next : memory.room_end;
++    if (early.file) note_memory(value + HEADER_SIZE, size);
+     return value;
+ }
+ 
+@@ -1921,6 +2211,16 @@ static void check_value(char **table, char *value, uint64_t *starts) {
+ 
+ // With the setting `GIULIA_CHECK_MEMORY`, it checks each value that can live after a call. It is for the tests of the search for free memory.
+ void check_memory(char **table) {
++    if (memory.report_path) {
++        // The probe of the early release: the time of the run, the searches, their time, the longest one, and the largest memory of the process in KB.
++        int64_t time = read_cpu_time() - probe_run_start, largest = 0;
++        char line[200];
++        FILE *status = fopen("/proc/self/status", "r"), *report = fopen(memory.report_path, "a");
++        while (status && fgets(line, sizeof line, status)) if (strncmp(line, "VmHWM:", 6) == 0) largest = read_count(strpbrk(line, "0123456789"));
++        fprintf(report, "%" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "\n", time, memory.search_count, probe_search_time, memory.longest_search, largest);
++        fclose(report);
++        if (status) fclose(status);
++    }
+     if (!memory.is_checked) return;
+     close_room(get_machine(table));
+     uint64_t *starts = calloc(memory.page_count * (PAGE_SIZE / 512) + 1, sizeof *starts);         // one bit for each 8 bytes
+@@ -1933,14 +2233,6 @@ void check_memory(char **table) {
+ // Copies of the process keep what this function does.
+ void prepare_memory(size_t size, void (*leave)(void)) { machine = make_machine(size, leave); }
+ 
+-// The number in the text of a variable of the environment, or 0 without one. It is not `atoll`: with `_GNU_SOURCE`, the headers of the C library 2.38
+-// make it `__isoc23_strtoll`, and an executable then does not start with an older C library.
+-static int64_t read_count(const char *text) {
+-    int64_t count = 0;
+-    for (; text != NULL && *text >= '0' && *text <= '9'; text++) count = 10 * count + (*text - '0');
+-    return count;
+-}
+-
+ // Does the same for the runs of `call_function`, which keep their values in pages.
+ void prepare_pages(size_t size, void (*leave)(void)) {
+     prepare_memory(size, leave);
+@@ -1956,6 +2248,7 @@ void prepare_pages(size_t size, void (*leave)(void)) {
+     memory.held = map_memory(HELD_ROOM * sizeof *memory.held, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+     machine.allocate = enter_allocate_in_pages;
+     machine.next = machine.end = NULL;
++    prepare_early_report();
+ }
+ 
+ // Each run after this one continues with all that the runs before it made: the values, the marks of the last search, and the fixed values.
+@@ -1996,6 +2289,7 @@ void start_run(Program *program, const char *stack_end) {
+         machine.next = machine.end = memory.room_end = NULL;
+     }
+     fixed_count = 0;
++    probe_run_start = read_cpu_time();
+ }
+ 
+ // Search for free memory between two runs of an instance, and give the system each free page, also those that the next run would take. No run has a value on
+diff --git a/runtime/Runtime.h b/runtime/Runtime.h
+index 0c213e8..b644095 100644
+--- a/runtime/Runtime.h
++++ b/runtime/Runtime.h
+@@ -162,6 +162,9 @@ typedef struct {
+     void (*throw_exception)(char **table, char *exception);   // it does not return
+     char *exception;
+     char *(*take_exception)(char **table, const int64_t *types);
++    // The probe of the early release: each function calls this one at its start, with the size -1, and at each end, with the address and the size
++    // of its result.
++    void (*note_call)(char **table, int64_t slot, const char *result, int64_t size);
+     // Only the process uses the rest.
+     Text **names;                       // those of the program that runs, which the print reads
+     char *region;

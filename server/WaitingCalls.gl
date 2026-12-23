@@ -1,0 +1,77 @@
+# The calls that waited when a run ended. The run process gives each one as the slot of its method and its place among the calls in the text for LLVM of
+# the method (`runtime/WaitingCalls.c`), and an answer shows the method and the expression that the call is.
+
+const WAITING_CALL_LIMIT = 20                # as in `runtime/Runtime.h`
+
+# The innermost call is the first one. Of a list with more than `WAITING_CALL_LIMIT` calls, only the first 15 and the last 5 are here. `count` is the count of
+# all calls. The slots are names in the memory.
+struct WaitingCalls
+    count::Int
+    slots::Vector{Int}
+    places::Vector{Int}
+end
+
+function make_waiting_calls(count::Int)
+    return WaitingCalls(count, Int[], Int[])
+end
+
+# How many calls of a list with a count are in the answer of a run process.
+function count_kept_calls(count::Int)
+    if count > WAITING_CALL_LIMIT
+        return WAITING_CALL_LIMIT
+    end
+    return count
+end
+
+# Read the calls from the numbers of an answer, from a place on: their count, and the number of the slot and the place of each one that the answer has. `slots` has
+# the name of each number of the program table.
+function read_waiting_calls(slots::NumberMap, words::Vector{Int}, first::Int)
+    calls = make_waiting_calls(words[first])
+    for index in 1:count_kept_calls(calls.count)
+        push!(calls.slots, find_value(slots, words[first + 2 * index - 1]))
+        push!(calls.places, words[first + 2 * index])
+    end
+    return calls
+end
+
+# The text of the expression that a call is, or "" for a call in the code of a tree that the compiler made, such as that of a method of default values.
+function show_waiting_call(bound::BoundProgram, slot::Int, place::Int)
+    nodes = find_question_text!(bound.program, ASK_CALL_NODES, slot)
+    first = 1
+    line = 1
+    while first <= ncodeunits(nodes)
+        last = first
+        while get_byte(nodes, last) != 10
+            last = last + 1
+        end
+        if line == place
+            return show_expression(bound, slot, read_integer(nodes, first, last - 1))
+        end
+        first = last + 1
+        line = line + 1
+    end
+    return ""
+end
+
+# Write the calls that waited, the innermost one first, and how many calls the answer leaves out before the last 5. A run that waited in no call has no list.
+function write_waiting_calls!(writer::JsonWriter, bound::BoundProgram, calls::WaitingCalls)
+    if calls.count == 0
+        return
+    end
+    write_key!(writer, "calls")
+    open_list!(writer)
+    for index in 1:length(calls.slots)
+        start_value!(writer)
+        open_object!(writer)
+        write_text_field!(writer, "method", show_name(bound, calls.slots[index]))
+        expression = show_waiting_call(bound, calls.slots[index], calls.places[index])
+        if expression != ""
+            write_text_field!(writer, "expression", expression)
+        end
+        close_object!(writer)
+    end
+    close_list!(writer)
+    if calls.count > length(calls.slots)
+        write_number_field!(writer, "more_calls", calls.count - length(calls.slots))
+    end
+end

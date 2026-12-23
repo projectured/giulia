@@ -62,6 +62,15 @@ Before the code runs, the instance makes a copy of itself, the *backup*, which w
 
 So each request gets one answer. A death after `d` loses the instance with no answer.
 
+The fault holds the calls that waited, so the answer of a request that failed has them in the field `calls`, as the answer of a test ([runtime.md](runtime.md#the-calls-that-waited)).
+A request whose value comes from `catch_backtrace()` has the calls of this value there, because its print is only `Base.Backtrace()`:
+
+```text
+get_calls(1)     {"outcome": "passed", "value": "Base.Backtrace()", …, "calls": [{"method": "count_down(Int)", "expression": "error(\"the end\")"}, …]}
+```
+
+Such a value names a call by the method and by its place in the method. So after an update of the instance that changes this method, a value from before can show another expression.
+
 While the code of a request runs, the instance tells the system to write no report of a crash (`prctl` with `PR_SET_DUMPABLE`). The system
 closes the pipe only after it wrote the report, and on many systems this takes seconds. In this time, other processes of the user can not read
 the instance in `/proc`. Between two requests they can.
@@ -116,7 +125,7 @@ branch, and the instance belongs to this branch from then on. An update changes 
    answer has an empty list `changed`.
 2. It compares the structs of both programs. When the type of a variable is or holds a struct that changed, the update is refused. A place of
    an open type holds each struct below its type: the members of a union, or each struct below an abstract type or `Any`. The list
-   `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]`, and the struct. A variable that can hold a
+   `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]` or `pair[2]` in a tuple, and the struct. A variable that can hold a
    function that the newer program does not have also refuses the update. A place can hold a function when its type is that of the function,
    `Function` or `Any`, and the code of a request reached the type of the function before.
    **A closure** has only its number in the text of its method, so the update compares the closures of both programs too. A closure is an old value

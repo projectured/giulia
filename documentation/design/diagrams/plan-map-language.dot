@@ -7,6 +7,7 @@ digraph plan_map_language {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  C4W [label="C4 · weak references\n(part 1 of step 4)"];
   PR1 [label="Print 1 · output\nin a test", group=PR];
   J2 [label="Operations 2 · brackets and\noperations of a struct", group=J];
   B1 [label="B · calls and closures\nstep 1, and parts 1 to 5\nof step 2", group=B];
@@ -16,13 +17,12 @@ digraph plan_map_language {
   D1 [label="D · fields by name\nstep 1", group=D];
   W1 [label="Window, C libraries\nsteps 1 and 2", group=W];
   J1 [label="Operations 1 · probe", group=J];
+  A2 [label="A2 · plain tuples\n(part 6.1 of step 2)", group=A];
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   A4F [label="A4 · small forms,\ntypes above others\n(done on a branch)"];
-  A2 [label="A2 · plain tuples\n(done on a branch)", group=A];
   J3 [label="Operations 3 ·\nkeywords, invoke\n(done on a branch)"];
-  C4W [label="C4 · weak references\n(done on a branch)"];
   W3 [label="Window 3 · the\nmemory of C\n(done on a branch)", group=W];
 
   // in work on a branch
@@ -35,12 +35,13 @@ digraph plan_map_language {
   D2 [label="D2 · open uses\n(in work)", group=D];
   B2 [label="B2 · abstract types\npart 6.3 of 6 is done,\n6.4 needs a quiet machine\n(in work)", group=B];
   B3 [label="B3 · closures\nparts 1 to 4 of 5 are done,\nthe proof comes later", group=B];
-  C3 [label="C3 · exceptions\nparts 1 to 3 of 6 are\ndone, 4 is on a branch", group=C];
+  C3 [label="C3 · exceptions\nparts 1 to 4 of 6 are done,\nthe proof comes later", group=C];
 
   B4 [label="B4 · type parameters\npart 1 of 6 is on a branch\n(in work)", group=B];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  A2M [label="A2 · named tuples\n(can start now)", group=A];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
@@ -52,7 +53,7 @@ digraph plan_map_language {
   J4 [label="Operations 4 · two\nkinds of numbers\n(after step 3)"];
   C4D [label="C4 · dictionaries,\niterate", group=C];
   C5 [label="C5 · check before\nan update", group=C];
-  A2N [label="A2 · tuples of each\nlength, named tuples", group=A];
+  A2N [label="A2 · tuples of\neach length", group=A];
   A3 [label="A3 · arguments\nwith tuples", group=A];
   A4R [label="A4 · ranges, lists\nfrom a rule", group=A];
   A4P [label="A4 · print"];
@@ -74,6 +75,7 @@ digraph plan_map_language {
   C4S -> C5;
   C4D -> C5;
   A1 -> A2 -> A2N -> A3;
+  A2 -> A2M -> A3;
   A4F -> A4R -> A5;
   A5T -> A5;
   P1 -> A5;

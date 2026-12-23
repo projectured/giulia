@@ -29,7 +29,6 @@
 include("Workers.jl")
 include("TestFiles.jl")
 include("Setup.jl")
-load_helpers("CompilerFaults", "QuestionComparison")
 
 """
 A fault, with its number in the answer, its place, and the lines that it changes. `prepare` makes the project that has it and gives its folder, and
@@ -106,13 +105,12 @@ const COMPILER_PARTS = [
     "the queries and the requests" => (["Query", "Request"], ["RequestTest", "QueryTest", "InstanceTest"]),
     "the checker" => (["Type", "Subtype", "Selection", "Keyword", "LanguageMethod", "Condition", "Checker", "CFunction"], ["CheckerTest", "MutationTest", "CheckedProgramTest", "LanguageTest"]),
     "the closures" => (["Closure", "ClosureCheck"], ["ClosureTest", "CheckerTest"]),
+    "the tuples" => (["Tuple", "TupleCheck", "LlvmTuple"], ["TupleTest", "ReaderTest", "CheckerTest"]),
     "the questions and the facts" => (["Question", "Summary", "Cycle", "Description", "EmptyStore", "NoStore"], ["CheckedProgramTest", "KeptAnswerTest", "QuestionTest", "MergeTest"]),
     "the machine code" => (["Layout", "SelectionCode", "LlvmText", "LlvmHelper", "LlvmOperation", "CodeText"], ["CodeTest", "TestRunTest", "LanguageTest"])]
 
 "The functions in some files of the compiler."
 function find_names(files)
-    unknown = setdiff(files, CompilerInJulia.FILES)
-    isempty(unknown) || stop_command("the compiler has no file $(first(unknown)). Its files are $(join(CompilerInJulia.FILES, ", "))")
     sources = [read(joinpath(CompilerInJulia.FOLDER, "$file.gl"), String) for file in files]
     return filter(name -> any(source -> occursin(get_part_text(name), source), sources), Compiler.PART_NAMES)
 end
@@ -234,6 +232,10 @@ const COUNT = KIND in ("random", "report") && HAS_COUNT ? something(tryparse(Int
 KIND in ("random", "listed", "report") && COUNT > 0 && isempty(FILES) == (KIND == "report") ||
     stop_command("say `random <count>` or `listed <path>`, and the test files that must find the faults, or `report <count>`")
 check_names(FILES)
+const SOURCE_FILES = split(OPTIONS.in, ',')
+const UNKNOWN_FILES = setdiff(SOURCE_FILES, CompilerInJulia.FILES)
+isempty(UNKNOWN_FILES) || stop_command("the compiler has no file $(first(UNKNOWN_FILES)). Its files are $(join(CompilerInJulia.FILES, ", "))")
+const LISTED_FAULTS = KIND == "listed" ? filter(fault -> isempty(ONLY) || fault.number in ONLY, read_listed_faults(ARGUMENTS[2])) : Fault[]
 # A new file of the compiler needs its part.
 issetequal(CompilerInJulia.FILES, reduce(vcat, first(files) for (_, files) in COMPILER_PARTS)) || error("the parts of the compiler are not its files")
 
@@ -275,6 +277,8 @@ function test_faults(faults, files)
     return missed_count
 end
 
+# These helpers read the whole compiler, which costs more than all checks of the command. So a wrong command ends before them.
+load_helpers("CompilerFaults", "QuestionComparison")
 build_package()
 if KIND == "report"
     for (part, (source_files, test_files)) in COMPILER_PARTS
@@ -283,7 +287,5 @@ if KIND == "report"
         println("```\n")
     end
 else
-    faults = KIND == "random" ? make_random_faults(split(OPTIONS.in, ',')) :
-             filter(fault -> isempty(ONLY) || fault.number in ONLY, read_listed_faults(ARGUMENTS[2]))
-    exit(test_faults(faults, FILES) == 0 ? 0 : 1)
+    exit(test_faults(KIND == "random" ? make_random_faults(SOURCE_FILES) : LISTED_FAULTS, FILES) == 0 ? 0 : 1)
 end

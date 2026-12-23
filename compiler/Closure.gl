@@ -141,10 +141,17 @@ function add_scan_variable!(scan::ClosureScan, name::Int)
     push!(scan.visible, length(scan.variables))
 end
 
+# Add the variables in the parentheses of a loop or of an argument of a closure.
+function add_scan_variables!(scan::ClosureScan, tuple::Node)
+    for name in list_part_names(scan.names, tuple)
+        add_scan_variable!(scan, name)
+    end
+end
+
 # Add the variables that the block of a scope assigns, when the scopes around it do not have them.
 function open_scan_scope!(scan::ClosureScan, block::Node)
     assigned = Int[]
-    collect_scope_names!(assigned, block)
+    collect_scope_names!(assigned, scan.names, block)
     for name in assigned
         if find_scan_variable(scan, name) == 0
             add_scan_variable!(scan, name)
@@ -159,25 +166,30 @@ function close_scan_scope!(scan::ClosureScan, visible_count::Int)
 end
 
 # The names that a part of the code assigns outside the scopes in it. The values of a `for` and the test of a `while` belong to the scope around the loop.
-function collect_scope_names!(found::Vector{Int}, node::Node)
-    name = 0
+function collect_scope_names!(found::Vector{Int}, names::TextTable, node::Node)
     if node.kind == NODE_FOR || node.kind == NODE_WHILE
-        collect_scope_names!(found, node.children[1])
+        collect_scope_names!(found, names, node.children[1])
         return
     elseif node.kind == NODE_TRY
         return
     elseif node.kind == NODE_CLOSURE
-        name = node.name
-    elseif node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_NAME
-        name = node.children[1].name
-    end
-    if name != 0 && !has_number(found, name)
-        push!(found, name)
-    end
-    if node.kind != NODE_CLOSURE
-        for child in node.children
-            collect_scope_names!(found, child)
+        if node.name != 0
+            add_name!(found, node.name)
         end
+        return
+    elseif node.kind == NODE_ASSIGNMENT
+        for name in list_given_names(names, node)
+            add_name!(found, name)
+        end
+    end
+    for child in node.children
+        collect_scope_names!(found, names, child)
+    end
+end
+
+function add_name!(found::Vector{Int}, name::Int)
+    if !has_number(found, name)
+        push!(found, name)
     end
 end
 
@@ -197,9 +209,16 @@ function scan_node!(scan::ClosureScan, node::Node)
     if node.kind == NODE_NAME
         note_use!(scan, node.name)
         return
-    elseif node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_NAME
+    elseif node.kind == NODE_ASSIGNMENT && (node.children[1].kind == NODE_NAME || node.children[1].kind == NODE_TUPLE)
         scan_node!(scan, node.children[2])
-        note_assignment!(scan, node.children[1].name)
+        for name in list_given_names(scan.names, node)
+            note_assignment!(scan, name)
+        end
+        for place in list_given_places(node)
+            if place.kind != NODE_NAME
+                scan_node!(scan, place)
+            end
+        end
         return
     elseif node.kind == NODE_FOR || node.kind == NODE_WHILE
         scan_loop!(scan, node)
@@ -262,6 +281,9 @@ function scan_loop!(scan::ClosureScan, node::Node)
     scan.scope = node.number
     if node.kind == NODE_FOR
         add_scan_variable!(scan, node.name)
+        if node.name == 0
+            add_scan_variables!(scan, node.children[3])
+        end
     end
     open_scan_scope!(scan, node.children[2])
     scan_node!(scan, node.children[2])
@@ -285,6 +307,9 @@ function scan_closure!(scan::ClosureScan, node::Node)
     scan.scope = node.number
     for argument in node.children[1].children
         add_scan_variable!(scan, get_argument(argument).name)
+        if has_part_names(argument)
+            add_scan_variables!(scan, argument.children[3])
+        end
     end
     open_scan_scope!(scan, node.children[3])
     scan_node!(scan, node.children[3])
@@ -336,7 +361,8 @@ const CLOSURE_VALUE = "closure value"
 
 # The tree of the code of a closure in a slot such as `Closure{1, f(Int)}(Any)`. Its first argument is the closure itself, and its block starts with
 # an assignment of each variable that the closure uses: `limit = closure value.limit`. A local function that uses its own name has the assignment
-# `add = closure value` too. A kept program can still ask about the slot after an edit took the closure away, and the slot then has no tree.
+# `add = closure value` too, and an argument that is taken apart gets an assignment after them. A kept program can still ask about the slot after an edit
+# took the closure away, and the slot then has no tree.
 function make_closure_tree(program::Program, slot::Int)
     names = program.names
     type = find_function_name(program, slot)
@@ -364,6 +390,12 @@ function make_closure_tree(program::Program, slot::Int)
     end
     if use.uses_itself
         push!(statements, make_node(NODE_ASSIGNMENT, 0, [make_node(NODE_NAME, closure.name, Node[]), make_node(NODE_NAME, value, Node[])]))
+    end
+    written = closure.children[1].children
+    for index in 1:length(written)
+        if has_part_names(written[index])
+            push!(statements, make_part_statement(names, written[index], index))
+        end
     end
     mark_short_result!(closure)
     for statement in closure.children[3].children
@@ -394,13 +426,14 @@ function find_method_node(program::Program, slot::Int, number::Int)
     return 0
 end
 
-# The nodes that `make_closure_tree` adds to the text of a closure: its first argument, and an assignment for each variable that it uses. The rule for a copy
-# counts only what the text has. For another function it is 0.
+# The nodes that `make_closure_tree` adds to the text of a closure: its first argument, an assignment for each variable that it uses, and one without its names
+# for each argument that is taken apart. The rule for a copy counts only what the text has. For another function it is 0.
 function count_made_nodes(program::Program, tree::Node)
     if !is_closure_type(program.names, tree.name)
         return 0
     end
-    count = count_nodes(tree.children[1].children[1])
+    arguments = tree.children[1].children
+    count = count_nodes(arguments[1])
     value = get_number!(program.names, CLOSURE_VALUE)
     for statement in tree.children[3].children
         if statement.kind != NODE_ASSIGNMENT
@@ -410,10 +443,13 @@ function count_made_nodes(program::Program, tree::Node)
         if source.kind == NODE_FIELD
             source = source.children[1]
         end
-        if source.kind != NODE_NAME || source.name != value
+        if source.kind == NODE_NAME && starts_with(get_text(program.names, source.name), ARGUMENT_NAME_START)
+            count = count + 2
+        elseif source.kind == NODE_NAME && source.name == value
+            count = count + count_nodes(statement)
+        else
             return count
         end
-        count = count + count_nodes(statement)
     end
     return count
 end
