@@ -502,8 +502,8 @@ function write_declaration_start!(writer::LlvmWriter)
     add_line!(writer, ["store i64 ", own, ", ptr ", writer.declaration_address])
 end
 
-# The line of a code text of a test that declares `outside_effect`, so its run has the clocks of the system. The store finds a kept result by the code of the
-# test. So the line gives this code another key than that of the same test without the declaration, whose run has a clock of its own.
+# The line of a code text of a test that declares `outside_effect`, so its run has the clocks and the random numbers of the system. The store finds a kept result
+# by the code of the test. So the line gives this code another key than that of the same test without the declaration, whose run has its own clock and numbers.
 const SYSTEM_CLOCK_LINE = "; a test with the clocks of the system"
 
 function write_clock_line!(writer::LlvmWriter)
