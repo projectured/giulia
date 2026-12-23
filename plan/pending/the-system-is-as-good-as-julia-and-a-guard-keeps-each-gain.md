@@ -1154,4 +1154,18 @@ the smaller value in each run.
 
 The work of this evening needed three questions that no tool of the project answers: which part of a search costs the time, why a build needs 0.5 % more after a change of code that it does not run, and what the two states of 22.3 do differently.
 `perf` takes samples of the server and of an executable, but it shows only addresses, and the code has no frame pointers, so it can not follow the calls. The owner asked for the tools in the same evening.
-**A proposal, not decided:** a command that builds the server or a program with frame pointers, takes samples of a request or of a run, and names each sample with its function and its callers.
+The owner ordered such a tool on 2026-12-23: [the plan of the profile](a-profile-names-the-functions-that-cost-time-and-memory.md). Its command `giulia profile` needs no frame pointers.
+
+### 22.5 The land together with the profile
+
+**The owner, 2026-12-23:** rounds 2 and 3 land together with steps 1 and 2 of the profile, with `giulia` 3.8 % larger. The joined branch also has the small forms and `main` a5459ec6.
+
+The exact run on it shows two rows above 2 % that no branch had alone. The memory of the compiler as a file is 3.9 % more, and the memory of the work of `CompilerRounds` 5.8 % more. The cause is the place of the last search
+for free memory. The compiler of `small-forms` and the new one, each with the source of both:
+
+| Compiler | Source of `small-forms` | Its own new source, 0.7 % larger |
+|---|---|---|
+| of `small-forms` | 383,708 kB | 393,692 kB |
+| of this branch | 383,464 kB | 393,964 kB |
+
+Each of these runs has 5 searches. With 60 more small functions in the old source, both compilers need 376 MB. So the number follows the text that the compiler reads, and the new compiler needs 0.1 % more for the same text.
