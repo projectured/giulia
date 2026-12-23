@@ -191,6 +191,36 @@ end
         end
     end
 
+    @testset "a command reads its input at each place of the `-`, and a command without an input does not wait for one" begin
+        make_wrap(value) = "function wrap(value::Int)\n    return value - $value\nend\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = make_wrap(1))) == 0
+                orders = [["-"], ["-", "--all"], ["--all", "-"], ["--known", "-", "--all"], ["-", "--only", "wrap", "--all"]]
+                foreach(name -> send("branch", name, "main"), ["alice"; string.("bob", eachindex(orders))])
+                @test first(send("set", "alice"; input = make_wrap(2))) == 0
+                for (index, words) in enumerate(orders)
+                    @test first(send("set", "bob$index"; input = make_wrap(3))) == 0
+                    # Without the words, both edits of `wrap` are a conflict.
+                    code, answer = send("merge", "alice", "bob$index", filter(!=("-"), words)...; input = make_wrap(4))
+                    @test (words, code, contains(answer, "\"conflicts\": [{\"slot\": \"wrap(Int)\"")) == (words, 1, true)
+                    code, answer = send("merge", "alice", "bob$index", words...; input = make_wrap(4))
+                    @test (words, code, contains(answer, "\"conflicts\"")) == (words, 0, false)
+                    @test contains(ask_text(send, "show", "bob$index"), "value - 4")
+                end
+                # In these commands, `-` is a text or a name, and the input of an agent can stay open.
+                number = match(r"^# program (\d+)", ask_text(send, "show", "main"))[1]
+                for words in (["list", "main", "-"], ["show", "main", "-"], ["delete", "main", "--from", number, "-"], ["merge", "-", "main"], ["evaluate", "-", "1"])
+                    client = open(ignorestatus(`$(joinpath(folder, "giulia")) $words`), "r+")
+                    with_time_limit(() -> wait(client), client, 10)
+                    @test (words, client.termsignal) == (words, 0)
+                    close(client)
+                end
+                @test contains(ask_text(send, "list", "main", "-"), "wrap(Int)")
+            end
+        end
+    end
+
     @testset "a result of a test holds until the code that ran changes" begin
         tests(answer) = match(r"\"tests\": (\{.*\})\}\n$", answer)[1]
         program = """
@@ -415,6 +445,51 @@ end
         end
     end
 
+    # No code of a function has the abstract types above `Box`: the run reads them in the description of the type.
+    @testset "a new supertype runs again only the tests that read the supertypes of the struct: $reader" for (reader, reads, outcome) in
+            (("isa", "return value isa Shape", "failed"), ("declares", "try\n    leave(value)\ncatch\n    return true\nend\nreturn false", "stopped"))
+        program = """
+            abstract type Shape <: Exception end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function throw_value(value::Exception)
+                throw(value)
+            end
+            function leave(value::Exception)
+                declares(throws, Shape)
+                throw_value(value)
+            end
+            function read_shape(value::Exception)
+                $reads
+            end
+            function test_box()
+                return read_shape(Box(2))
+            end
+            function test_circle()
+                return read_shape(Circle(3))
+            end
+            """
+        make_box(supertype) = "struct Box <: $supertype\n    size::Int\nend\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                code, answer = send("set", "main"; input = make_box("Exception"))
+                @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
+                @test contains(answer, "\"test\": \"test_box()\", \"outcome\": \"$outcome\"") && !contains(answer, r"\"used\": \[[^\]]*\"type ")
+                code, answer = send("set", "main"; input = make_box("Shape"))
+                @test code == 0 && contains(answer, "\"passed\": 2, ") && endswith(answer, "\"ran_count\": 0}}\n")
+            end
+            # A new server finds the types of the kept results in the store.
+            with_new_server(folder) do send
+                @test send("test", "main") == (0, """{"passed": 2, "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+            end
+        end
+    end
+
     @testset "an edit of a program with selections checks, compiles and runs only what it reaches" begin
         mktempdir() do folder
             with_new_server(folder) do send
@@ -597,7 +672,7 @@ end
                 return g(1) === 1
             end
             """
-        wrong_body = "function f(x::Int)::Union{Nothing,Int}\n return x + true\nend\n"
+        wrong_body = "function f(x::Int)::Union{Nothing,Int}\n return x + :a\nend\n"
         # No value of a type with an error can exist, so the entries of a method with such an argument have no code.
         wrong_type = "struct Wrong\n self::Wrong\nend\nfunction f(x::Wrong)::Int\n return 1\nend\nfunction f(x::Int)::Int\n return x\nend\n"
         for (program, count, slot) in ((wrong_body * callers, 2, "f(Int)"), (wrong_type * callers, 3, "Wrong"))

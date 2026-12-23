@@ -35,6 +35,33 @@ function get_c_meaning(name::Int)
     return types[name - FIRST_C_TYPE + 1]
 end
 
+# The abstract type right above a type of the language or above an abstract type that the compiler defines, as in Julia, or `Any`.
+function get_language_supertype(type::Int)
+    if type == NAME_INT || type == NAME_INT32 || type == NAME_INT16 || type == NAME_INT8
+        return NAME_SIGNED
+    elseif type == NAME_UINT8 || type == NAME_UINT16 || type == NAME_UINT32 || type == NAME_UINT64
+        return NAME_UNSIGNED
+    elseif type == NAME_SIGNED || type == NAME_UNSIGNED || type == NAME_BOOL
+        return NAME_INTEGER
+    elseif type == NAME_FLOAT64 || type == NAME_FLOAT32
+        return NAME_ABSTRACT_FLOAT
+    elseif type == NAME_INTEGER || type == NAME_ABSTRACT_FLOAT
+        return NAME_REAL
+    elseif type == NAME_REAL
+        return NAME_NUMBER
+    elseif type == NAME_STRING
+        return NAME_ABSTRACT_STRING
+    elseif type == NAME_CHAR
+        return NAME_ABSTRACT_CHAR
+    end
+    return NAME_ANY
+end
+
+# Whether a type is one of the abstract types above the types of the language, such as `Integer`.
+function is_language_supertype(type::Int)
+    return type >= NAME_NUMBER && type <= NAME_ABSTRACT_CHAR
+end
+
 # The type of a function as a value, which is below `Function`. A closure has the type `Closure {1, f(Int)}`: its number in the text of its method,
 # and the slot of the method. The function `width` has the type `Typeof {width}`. The values of both are structs that can not change: the fields of a
 # closure are the variables that it uses, and a function has none. The braces hide the slot from the functions that read the types in a slot.
@@ -245,8 +272,9 @@ function find_comma(text::String, first::Int)
     return place
 end
 
-# The tree of a type that the compiler defines, as `Core` of Julia does: `abstract type Function end`, `abstract type Exception end`, and a struct for
-# each exception type with the fields of Julia, such as `struct ErrorException <: Exception msg::String end`, which `error(text)` throws. A broken condition throws a
+# The tree of a type that the compiler defines, as `Core` of Julia does: `abstract type Function end`, `abstract type Exception end`, an abstract type above
+# the types of the language, such as `abstract type Real <: Number end`, and a struct for each exception type with the fields of Julia, such as
+# `struct ErrorException <: Exception msg::String end`, which `error(text)` throws. A broken condition throws a
 # `ConditionError`: `kind` is `:requires` when the caller is wrong and `:provides` when the method is wrong, and `value` is what the method gave, or
 # `nothing` when the condition does not name it. `take_exception` of `runtime/Machine.c` makes the exception of a fault, so it has the same fields.
 # `mutable struct WeakRef value::Any end` is no exception. The search for free memory puts `nothing` into its field when nothing else holds the value.
@@ -264,6 +292,12 @@ function make_defined_type_tree(names::TextTable, name::Int)
     children = [make_node(NODE_SUPERTYPE, NAME_EXCEPTION, Node[])]
     if name == NAME_EXCEPTION || name == NAME_FUNCTION_TYPE
         return make_node(NODE_ABSTRACT_TYPE, name, Node[])
+    elseif is_language_supertype(name)
+        supertype = get_language_supertype(name)
+        if supertype == NAME_ANY
+            return make_node(NODE_ABSTRACT_TYPE, name, Node[])
+        end
+        return make_node(NODE_ABSTRACT_TYPE, name, [make_node(NODE_SUPERTYPE, supertype, Node[])])
     elseif name == NAME_BOUNDS_ERROR
         add_field!(children, names, "a", NAME_ANY)
         add_field!(children, names, "i", NAME_INT)
@@ -372,9 +406,70 @@ function is_signed(type::Int)
     return type == NAME_INT || type == NAME_INT32 || type == NAME_INT16 || type == NAME_INT8
 end
 
-# The bits of a number type or of a `Char`.
+# Whether a type is one of the numbers of Julia: a number type or `Bool`, which counts as 0 and 1.
+function is_real_type(type::Int)
+    return is_number_type(type) || type == NAME_BOOL
+end
+
+# Whether a type is one of the whole numbers of Julia, which `Bool` is too.
+function is_integer_type(type::Int)
+    return is_whole_type(type) || type == NAME_BOOL
+end
+
+# The type to which an operation changes two numbers, as `promote_type` of Julia: a float wins, then the larger type, and of two types with one size
+# the one without a sign. A `Bool` takes each other type.
+function find_common_number_type(type::Int, other::Int)
+    if type == NAME_FLOAT64 || other == NAME_FLOAT64
+        return NAME_FLOAT64
+    elseif type == NAME_FLOAT32 || other == NAME_FLOAT32
+        return NAME_FLOAT32
+    elseif type == NAME_BOOL || type == other
+        return other
+    elseif other == NAME_BOOL || count_number_bits(type) > count_number_bits(other)
+        return type
+    elseif count_number_bits(type) < count_number_bits(other) || is_signed(type)
+        return other
+    end
+    return type
+end
+
+# The type of `div` and `rem` of two numbers. It is the one of `find_common_number_type`, but for a type with a sign and one without: then the size is that
+# of the larger type, and the sign is that of the first one.
+function find_division_type(type::Int, other::Int)
+    common = find_common_number_type(type, other)
+    if !is_whole_type(type) || !is_whole_type(other) || is_signed(common) == is_signed(type)
+        return common
+    end
+    return get_type_of_other_sign(common)
+end
+
+# The type of whole numbers with the same size, and a sign when the type has none.
+function get_type_of_other_sign(type::Int)
+    requires(is_whole_type(type))
+    provides(result -> is_signed(result) != is_signed(type) && count_number_bits(result) == count_number_bits(type))
+    if type == NAME_INT
+        return NAME_UINT64
+    elseif type == NAME_UINT64
+        return NAME_INT
+    elseif type == NAME_INT32
+        return NAME_UINT32
+    elseif type == NAME_UINT32
+        return NAME_INT32
+    elseif type == NAME_INT16
+        return NAME_UINT16
+    elseif type == NAME_UINT16
+        return NAME_INT16
+    elseif type == NAME_INT8
+        return NAME_UINT8
+    end
+    return NAME_INT8
+end
+
+# The bits of a number type, of a `Bool` or of a `Char`.
 function count_number_bits(type::Int)
-    if type == NAME_UINT8 || type == NAME_INT8
+    if type == NAME_BOOL
+        return 1
+    elseif type == NAME_UINT8 || type == NAME_INT8
         return 8
     elseif type == NAME_INT16 || type == NAME_UINT16
         return 16

@@ -42,7 +42,7 @@ function find_part_type!(checker::FunctionChecker, node::Node, types::Vector{Int
         return 0
     end
     index = node.children[2]
-    check_found_type!(checker, index, types[2], NAME_INT, "an index")
+    check_whole_type!(checker, index, types[2], "an index")
     parts = get_part_types(names, types[1])
     if length(parts) == 0
         add_check_error!(checker, node, "`()` has no part")

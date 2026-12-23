@@ -1,7 +1,7 @@
 # The random comparisons of the whole system. Each one does random work with a server, and compares the results with those of another
 # way to get them: an empty store, stock Julia, a server that works alone, or a server that deletes nothing.
 
-using Giulia: StructCheck, close_server!, find_obstacles, get_branch_state!, open_server, run_branch_tests!, write_json, write_program
+using Giulia: AbstractTypeDefinition, StructCheck, close_server!, find_obstacles, get_branch_state!, open_server, run_branch_tests!, write_json, write_program
 
 load_helpers("BinderComparison", "JuliaComparison", "LoadComparison", "NamedProgram", "RandomEdit", "RandomProgram", "ServerUse", "StoreUse")
 
@@ -26,7 +26,8 @@ const MAXIMUM_CALL_COUNT, MAXIMUM_STACK_SIZE = 1_000_000, 4_000_000
 
 """
 The outcome of some tests in stock Julia, each with the slots of the functions that ran. A test that calls too deep or
-too often has the outcome "no end", and a test with a call that no method fits, or two without a winner, "stopped".
+too often has the outcome "no end". A test has the outcome "stopped" when no method fits a call, or two without a winner, or when a number does not fit into the type
+of a field.
 """
 function run_tests_in_julia(program, tests)
     used_slots, call_count, stack_address = Set{String}(), Ref(0), get_stack_address()
@@ -44,11 +45,17 @@ function run_tests_in_julia(program, tests)
                     outcome = try
                         Base.invokelatest(run_test) ? "passed" : "failed"
                     catch exception
-                        # A call that no method fits, or that two methods fit without a winner, stops the run, as in the language.
-                        exception isa MethodError ? "stopped" : exception isa NoEndException ? "no end" : rethrow()
+                        # These stop the run, as in the language.
+                        exception isa Union{MethodError,InexactError} ? "stopped" : exception isa NoEndException ? "no end" : rethrow()
                     end
                     (outcome, copy(used_slots))
                 end for test in tests)
+end
+
+"Whether a slot is the selection of the constructor of a struct when the program runs, such as `select S1(Union{Bool,Int})`."
+function selects_constructor(program, slot)
+    found = match(r"^select (\w+)\(", slot)
+    return found !== nothing && any(definition -> definition isa StructDefinition && definition.name == found[1], values(program.definitions))
 end
 
 "A program without the definitions that have an error or need one that has an error."
@@ -131,14 +138,17 @@ function make_function_edit(random, program, checks)
     return make_function(generator, name, argument_types, result_type; can_call_itself = can_make_circle)
 end
 
-"A text that gives a struct other fields. Mostly, it also changes the functions that use the struct."
+"A text that gives a struct another abstract type above it, or other fields. With other fields, it mostly also changes the functions that use the struct."
 function make_struct_edit(random, program)
     structs = filter(((_, definition),) -> definition isa StructDefinition, program.definitions)
     isempty(structs) && return nothing
     definition = structs[get_random_key(random, structs)]
     (; name, fields) = definition
     contains(definition.text, r"[₀-₉]") && return nothing
-    if rand(random) < 0.2 || isempty(fields)
+    supertypes = ["Any"; sort!([other.name for other in values(program.definitions) if other isa AbstractTypeDefinition])]
+    if length(supertypes) > 1 && rand(random) < 0.2
+        return write_struct(name, [field.name => field.type for field in fields]; supertype = rand(random, filter(!=(definition.supertype), supertypes)))
+    elseif rand(random) < 0.2 || isempty(fields)
         types = ["Int"; "Bool"; sort!(collect(keys(structs)))]
         return write_struct(name, ["x$position" => rand(random, types) for position in 1:rand(random, 0:4)]; definition.supertype)
     elseif rand(random) < 0.4
@@ -206,7 +216,7 @@ Sometimes the server starts again, and it deletes what it does not need. With `k
 happened.
 """
 function compare_three_systems(random, edit_count; known_store = nothing)
-    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :passed, :failed, :stopped, :no_end, :crashed, :blocked, :kept, :ran, :compiled, :changed, :merges, :late, :restarts, :renames, :moves))
+    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :passed, :failed, :stopped, :no_end, :crashed, :blocked, :kept, :ran, :compiled, :changed, :merges, :late, :restarts, :renames, :moves, :limited))
     folder = mktempdir()
     cp(get_runtime_path(), joinpath(folder, "giulia"))
     draw_seed = make_seed_source(1)
@@ -299,7 +309,12 @@ function compare_three_systems(random, edit_count; known_store = nothing)
             # Where a test that never ends stops is not the same in each system. Julia runs only the functions of the program, and no slot that the
             # compiler makes, such as `select f(T)` or `language !=(S1, S1)`.
             ran = intersect!(Set(show_slot(exact_slots[slot]) for slot in used_slots), definitions)
-            return outcome == "no end" == first(julia_outcome) || (outcome, ran) == (first(julia_outcome), Set(show_slot.(last(julia_outcome))))
+            julia_ran = Set(show_slot.(last(julia_outcome)))
+            (outcome == "no end" == first(julia_outcome) || (outcome, ran) == (first(julia_outcome), julia_ran)) && return true
+            # A default constructor changes no number in a value of an open type, and Julia does. So the run stops here, and goes on in Julia.
+            is_limited = outcome == "stopped" && issubset(ran, julia_ran) && any(slot -> selects_constructor(new_program, slot), used_slots)
+            counts[:limited] += is_limited
+            return is_limited
         end
         is_equal || @error "the three systems do not agree" counts[:edits] branch report new_report julia_outcomes program = write_program(after)
         counts[:different] += !is_equal
@@ -328,6 +343,8 @@ end
 """
 Two reports name the same tests that can not run. A call that selects its method when the program runs asks its methods in the order of the long numbers
 of a store, so when a test can reach two definitions with errors, each report can name another one of them. Each named definition has an error of its own.
+The start number 1010 of the comparison `proof` shows it: the answer for a blocked test names `length(S1)` in one store and `f1(Int, S1, S1)` in the other one.
+The plan `the-compiler-names-all-and-never-picks-one.md` makes the answer name each of them.
 """
 function have_same_obstacles(checks, show_slot, obstacles, new_obstacles)
     keys(obstacles) == keys(new_obstacles) || return false

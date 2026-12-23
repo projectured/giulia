@@ -4,7 +4,7 @@
 
 This document says how an agent reads, changes and tries a program of Giulia, how the tools fit together, and why they have their form. It
 names the parts that are built and the parts that are planned. [command-reference.md](../guide/command-reference.md) has the form of each command
-and of its answer. [The plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) has the steps of the parts that are not built.
+and of its answer. [The plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md) says how each part was tested and measured, and compares the tools with text files.
 
 ## The cycle of an agent
 

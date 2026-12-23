@@ -224,13 +224,24 @@ function describe_in_julia(exception, program_module::Module)
     exception isa DomainError && startswith(exception.msg, "Cannot raise") && return "the negative exponent "
     exception isa ArgumentError && startswith(exception.msg, "Symbol name") && return "the text of a symbol "
     exception isa ArgumentError && startswith(exception.msg, "array must be") && return "`pop!`"
+    exception isa ArgumentError && startswith(exception.msg, "step cannot be") && return "the step of the loop is 0"
+    exception isa ArgumentError && startswith(exception.msg, "invalid GenericMemory size") && return "the count of a new array "
+    exception isa UndefRefError && return "the program reads an element "
     # The message reads the functions of the program, which are newer than the world of a test set.
     exception isa TypeError && exception.func === :typeassert && return "the value has the type "
     exception isa MethodError && return occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
     # The `expected` and the `got` of Julia are tuples of all values here. In the language they are the first wrong value and its type.
     exception isa TypeError && exception.func === Symbol("invoke: argument type error") && return "TypeError($(repr(exception.func)), \"\", "
     # Another exception is a value of the program, and the reason is its print.
-    return repr(exception; context = :module => program_module)
+    try
+        return repr(exception; context = :module => program_module)
+    catch
+        # Julia prints a value below `AbstractChar` or `AbstractString` by its letters, and a struct of the program has none. So the value of the
+        # exception of a keyword can have no print in Julia, and the reason is the print up to this value.
+        exception isa TypeError || rethrow()
+        without_value = TypeError(exception.func, exception.context, exception.expected, nothing)
+        return chopsuffix(repr(without_value; context = :module => program_module), "nothing)")
+    end
 end
 
 "Define a program in a new module of Julia. `known` is a module whose functions the program can call. To interpret saves the time of the compiler."
@@ -250,9 +261,33 @@ end
 # them, so it compiles the program one time and runs each call each time.
 const JULIA_PROGRAMS = Dict{String,Module}()
 
+"""
+A text with the types of each `Union{…}` in the order of their names. The print of a `TypeError` can name them in another order than Julia, because the order
+of Julia depends on the fields of each type.
+"""
+function sort_unions(text::String)
+    place = findlast("Union{", text)
+    while place !== nothing
+        parts, start, depth, index = String[], last(place) + 1, 0, last(place) + 1
+        while index <= ncodeunits(text) && depth >= 0
+            byte = codeunit(text, index)
+            depth += (byte in (UInt8('{'), UInt8('('))) - (byte in (UInt8('}'), UInt8(')')))
+            if depth < 0 || depth == 0 && byte == UInt8(',')
+                push!(parts, strip(text[start:prevind(text, index)]))
+                start = index + 1
+            end
+            index += 1
+        end
+        depth < 0 && (text = text[1:last(place)] * join(sort!(parts), ", ") * text[index - 1:end])
+        place = findprev("Union{", text, first(place))
+    end
+    return text
+end
+
 "Whether a call gives the same as in stock Julia."
 is_same((outcome, text, exception), result::CallResult) =
-    outcome == result.outcome && exception == result.exception && (outcome == Giulia.passed ? text == result.text : startswith(result.text, text))
+    outcome == result.outcome && exception == result.exception &&
+    (outcome == Giulia.passed ? text == result.text : startswith(result.text, text) || exception == "TypeError" && startswith(sort_unions(result.text), sort_unions(text)))
 
 """
 Compile a program and compare each call with stock Julia. Return the calls that differ. `known` holds the functions of `known_text`,

@@ -40,7 +40,7 @@ The owner answered three questions on 2026-12-18, made two more decisions after 
 | 4 | After step 1, on 2026-12-18: a holder for each branch, and not the server. The owner asked whether the server can keep the programs, because another agent makes the garbage collector of plan C. A copy of the server would then copy the programs of all branches for each request: a copy of a process with 1,320 MB, which is 8 programs of 10,000 functions, takes 40 to 59 ms (section 7). |
 | 5 | (Decision 8 changes it for `test` and `explain`.) After step 1, on 2026-12-18, the owner agreed with the proposal of the assistant: a holder answers each read itself, and an edit runs in a copy of the holder, which becomes the holder when it wrote the new program (decision 3). So a refused edit needs no undo: its copy ends. The other way was an edit in the holder itself, which must undo what it changed in memory when it is refused. |
 | 6 | After step 2, on 2026-12-18: step 2 is done at 29 ms, and step 3 starts (proposal 1 of section 8). The copies of a large process for the compile and the tests get a plan of their own. |
-| 7 | On 2026-12-22: the two limits of [the plan of the tools](../pending/the-tools-of-an-agent-are-functions.md#11-the-proof-and-the-measures) that do not hold stay as they are, and step 4 measures them again: `list` in 10 ms, and 100 edits by code in at most 20 ms more than `set`. They are goals: the server in the language becomes the one that agents use without them (the owner, on the same day). |
+| 7 | On 2026-12-22: the two limits of [the plan of the tools](the-tools-of-an-agent-are-functions.md#11-the-proof-and-the-measures) that do not hold stay as they are, and step 4 measures them again: `list` in 10 ms, and 100 edits by code in at most 20 ms more than `set`. They are goals: the server in the language becomes the one that agents use without them (the owner, on the same day). |
 | 8 | After step 4, on 2026-12-22, the owner agreed to three proposals of the assistant: `test` and `explain` run in a copy of the holder; an agent that leaves during a read ends the holder; and a holder searches for free memory after a pause of 100 ms, or after an edit when it grew by 128 MB. |
 
 All other choices in this plan are proposals of the assistant. Section 3 names each new mechanism.
@@ -190,7 +190,7 @@ often, and with a pause of 1 s in place of 10 minutes. The tests set both with v
 | 6 | memory of a holder after 100 edits, and after 1,000 reads | two times the memory of a new holder |
 | 7 | an edit of 100 definitions by code, against `set` with the same texts | 20 ms more |
 
-**What the measures 1 and 7 give before step 4,** from [the measures of the tools](../pending/the-tools-of-an-agent-are-functions.md#108-what-step-7-gave)
+**What the measures 1 and 7 give before step 4,** from [the measures of the tools](the-tools-of-an-agent-are-functions.md#108-what-step-7-gave)
 of 2026-12-19, each the median of 100:
 
 | Measure | Now | What step 4 can change |

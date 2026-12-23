@@ -166,6 +166,22 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         g = hide(f)
         return combine_texts([show(f(1)), " ", show(g(1))])
     end
+    # The values of a text in a closure, and closures in the code of a text.
+    function run_joined_texts(text::String)
+        count = 1
+        name = :size
+        describe = (value::Int) -> "\$name \$value of \$count in '\$text'"
+        step = () -> begin
+            count = count + 1
+            return "\$count, \$(describe(count + 10))"
+        end
+        inner = "\$(step()) \$(step()) \$(((value::Int) -> value * count)(5)) \$(string((() -> text)(), count))"
+        long = "\$(map_numbers([1, 2]) do value
+            next = count + (value::Int)
+            return next
+        end)"
+        return "\$inner|\$long|\$count"
+    end
     function run_nested(text::String)
         a = ncodeunits(text)
         make = (b::Int) -> (c::Int) -> (d::Int) -> a * 1000 + b * 100 + c * 10 + d

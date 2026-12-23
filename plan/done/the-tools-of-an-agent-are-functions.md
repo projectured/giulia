@@ -1,9 +1,10 @@
 # The tools of an agent are functions
 
-> **Status (2026-12-17):** approved by the owner, who decided the main points in a discussion. Steps 1, 2 and 3 are done (sections 10.1, 10.2 and 10.3).
-> The owner accepted the change of the four queries that step 1 proposed. Steps 2 and 3 do not wait for the server in Giulia
-> ([section 10](#10-the-steps)). Steps 4 to 7 start after step 6 of
-> [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server is written one time.
+> **Status (2026-12-23):** done. The owner approved the plan on 2026-12-17 and decided the main points in a discussion. All 7 steps are done, and sections 10.1 to 10.15 say what
+> each one gave. The proof has no difference in 10,000 requests. The limits of the measures 1 and 5 do not hold. The owner kept both, and
+> [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#10-what-step-4-gave) measured them again. In a large program, agents with the tools need 42 % of the time
+> and read 21 % more text than agents with text files ([section 10.15](#1015-the-design-of-the-comparison-in-a-large-program)). Its last part has three proposals of the assistant, which are not
+> a part of this plan.
 
 ## 1. The goal
 
@@ -41,7 +42,7 @@ way to edit, and this plan adds no command that changes a part of a definition.
 | 2 | Text is always a fallback, also for the whole program: print, edit, parse. | the owner, 2026-12-17 |
 | 3 | An instance is like a REPL. The agent manages its state. | the owner, 2026-12-17 |
 | 4 | A request takes effect completely, or not at all. | the owner, 2026-12-17 |
-| 5 | An instance takes new versions when the agent asks. The system only checks that no old value of a changed struct exists and that no changed function runs. It converts nothing, and it makes no value again without a request. Changed on 2026-12-22: [an update converts the values of a changed struct](a-live-program-takes-a-changed-struct.md), when the agent asks. | the owner, 2026-12-17, in the discussion about the port of the editor; the owner, 2026-12-22 |
+| 5 | An instance takes new versions when the agent asks. The system only checks that no old value of a changed struct exists and that no changed function runs. It converts nothing, and it makes no value again without a request. Changed on 2026-12-22: [an update converts the values of a changed struct](../pending/a-live-program-takes-a-changed-struct.md), when the agent asks. | the owner, 2026-12-17, in the discussion about the port of the editor; the owner, 2026-12-22 |
 | 6 | Giulia is for programs of any kind, and has no knowledge of projectured. | the owner, 2026-12-17 |
 | 7 | `list` with a text prints the lines that contain it, a group limits a query, `uses` takes more than one name, and `compare` prints only the changed lines. | the owner, 2026-12-17, who accepted this proposal after step 1 |
 | 8 | The backup of an instance is there by default. `giulia start --no-backup` makes an instance without it, for many short requests in a large instance, or for a C library with threads of its own. The rule for the branch has no such option. | the owner, 2026-12-18, who accepted this proposal |
@@ -113,7 +114,7 @@ Section 10.2 has the rules that step 2 added. [The command reference](../../docu
 | `giulia set <branch> --whole` | exists | `set_whole_text!` |
 | `giulia delete <branch> <thing>`, `bind` | exist; their answers also have the results of the tests | `delete_thing!`, `bind_thing!` |
 | `giulia rename`, `move` | exist | `rename_thing!`, `move_thing!` |
-| `giulia branch`, `merge`, `take`, `delete-branch` | exist, and the answer of `merge` also has the results of the tests; `take` comes with [the macros](the-macros-are-a-program-of-their-own.md) | none, because they are about more than one program |
+| `giulia branch`, `merge`, `take`, `delete-branch` | exist, and the answer of `merge` also has the results of the tests; `take` comes with [the macros](../pending/the-macros-are-a-program-of-their-own.md) | none, because they are about more than one program |
 
 - **`set`, `delete`, `bind` and `merge` give the results of the tests.** Each one stores the program first, so nothing is lost when the agent ends the command.
   The answer counts the tests that passed, and names each other one. `giulia test` stays.
@@ -221,7 +222,7 @@ The state was correct at the end of each run. The program is [instance-copy.c](.
 The server applies the rule of decision 5. Between two requests no function runs, so only the structs matter. The type of
 each variable is known. An update is refused when the type of a variable is or holds a struct that changed. The answer
 names the variable and the way to the struct, such as `table.rows[...]`. When a field can hold a value of any type,
-[the program gets its memory back](the-program-gets-its-memory-back.md) replaces this check with a look at the real values. The agent then does this:
+[the program gets its memory back](../pending/the-program-gets-its-memory-back.md) replaces this check with a look at the real values. The agent then does this:
 
 ```
 giulia evaluate work 'saved = get_cells(table)'       arrays of numbers and texts
@@ -324,12 +325,12 @@ agreed that the table leaves this plan, because it needs functions as values (10
   *Done when* the second example of section 3 makes one program, an error at caller 25 makes none, and two agents on one
   branch never lose an edit.
   *Done 2026-12-19* on the branch `program-by-code`, see 10.6. The three conditions hold, and each read gives in code what its command gives.
-- [ ] **Step 7: the proof, the measures and the comparison.** Section 11, with a report in this plan.
+- [x] **Step 7: the proof, the measures and the comparison.** Section 11, with a report in this plan.
   *Parts 1 to 3 done 2026-12-19* on the branch `proof-of-the-tools`, see 10.8. The proof found a fault of the rule of a variable of a loop. The
   owner chose the rule of Julia, and the fix is done, see 10.9. The answer of `evaluate` shows at most 10,000 bytes of a value, as the owner
   agreed, and the proof of 200 rounds then has no difference, see 10.10. Parts 1 to 3 landed on 2026-12-22. The limits of
   `list` in measure 1 and of measure 5 do not hold. The owner kept both on 2026-12-22, and step 4 of
-  [the plan of the holder](../done/a-holder-keeps-the-program-of-a-branch.md#10-what-step-4-gave) measured them again. The ten tasks of part 4 are written, see
+  [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#10-what-step-4-gave) measured them again. The ten tasks of part 4 are written, see
   10.11, and so are the command that runs the agents and the texts for them, see 10.12. A trial with four runs of a model worked, see 10.13. The 60 runs are done, see 10.14: each one
   is solved, and in this small program the tools cost a little more than text files. The design of the comparison in a large program is in
   10.15. The owner approved it on 2026-12-22, and its six steps are done: in 100 runs, all solved, the tools need 42 % of the time and 21 % more text to read.
@@ -483,7 +484,7 @@ agent ── giulia evaluate work 'code' ──> server ── a copy of the hol
 
 - **An instance is a run process** with a new way to work, `giulia run-instance`. It maps the code file, as a test and a program that runs, and it keeps
   its region between two requests. Today `start_run` empties the region before each call.
-- **The server knows each instance in the table of the holders** of [the plan of the holder](../done/a-holder-keeps-the-program-of-a-branch.md): the same way to
+- **The server knows each instance in the table of the holders** of [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md): the same way to
   read the command before a process exists, to give a connection to a process, and to end a process after a pause. An instance ends one hour after its
   last request, and it does not count in the N of the holders.
 - **A request goes to a copy of the holder of the branch of the instance.** The copy checks and compiles the code, and sends the machine code and the
@@ -517,7 +518,7 @@ state. A different key refuses the update, and the answer names the variable and
 4. The backup tells the server through its socket that it took the place of the instance.
 
 **What the language does not have yet.** The block of the result is no value of the language: the code of the agent never sees it. So it needs no tuple.
-But the print of mechanism 3 is a part of [plan A](the-language-gets-the-values-of-julia.md), in its step 4, and that step needs the closures and the type
+But the print of mechanism 3 is a part of [plan A](../pending/the-language-gets-the-values-of-julia.md), in its step 4, and that step needs the closures and the type
 parameters of plan B. Mechanism 3 is a print in C for the language of today, and plan A then prints a struct with its own method of `show`.
 The comparison with Julia checks each printed value against the text of Julia. The language has no floats yet. When plan A adds them, the print must give
 the digits of Julia: the shortest text that reads back as the same float, which `printf` of C does not give directly.
@@ -742,7 +743,7 @@ type, so the instance refuses the update while it has such a value, and the answ
 **`--time`.** Section 6 says that the agent can give the seconds of a request with `--time`. Step 4 did not build it, so step 5 adds it to `evaluate`.
 
 **Limits that stay.** After `collect` wrote a new code file, `update` is refused, as `evaluate` is, and the agent starts a new instance. No field can hold
-a value of any type yet; when one can, [the program gets its memory back](the-program-gets-its-memory-back.md) replaces the check with a look at the real
+a value of any type yet; when one can, [the program gets its memory back](../pending/the-program-gets-its-memory-back.md) replaces the check with a look at the real
 values, as section 6 says.
 
 **New mechanisms** that step 5 adds:
@@ -793,9 +794,9 @@ values, as section 6 says.
 4. **Another agent changed the branch.** An edit by code is merged as `set` merges it, and fails only on a conflict. This changes section 5 and the
    cost of decision 88: a command and code then give the same result for the same edit.
 5. **The one table of section 7.** The owner: "we need to make only one place but the language needs functions as values". The table needs
-   functions as values in the form of section 8 of [plan B](a-call-selects-its-method-when-the-program-runs.md#8-closures-and-functions-as-values),
+   functions as values in the form of section 8 of [plan B](../pending/a-call-selects-its-method-when-the-program-runs.md#8-closures-and-functions-as-values),
    on the open types of its step 2, and the keyword arguments and a variable number of arguments of
-   [plan A](the-language-gets-the-values-of-julia.md). So step 6 is built without the table, and the table and its help leave this plan (section 12).
+   [plan A](../pending/the-language-gets-the-values-of-julia.md). So step 6 is built without the table, and the table and its help leave this plan (section 12).
    Until then, the commands stay where they are now.
 6. **A question is the words of a command.** `find_uses(program, ["sum_column"])` sends `uses <branch> sum_column --all`, and the tools read the JSON of
    the answer into a value. So a command and code go through the same path in the server, and give the same answer.
@@ -936,7 +937,7 @@ An edit changes only the bodies of functions, with the same arguments and result
    of the answer of `set`.
 
 **The measures are the part `--tools` of `test/run-measures.jl`**, with the server in the language. Since 2026-12-22 they are the groups `queries` and `instances` of
-[the table of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md). *Changed during the work:* the design had a new
+[the table of the measures](../pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md). *Changed during the work:* the design had a new
 script, but `run-measures.jl` has the helpers, and its measure 10 is measure 1 here. Each one is the median of 100, after 5 that are not counted. A
 time is the wall time of the command `giulia`, from its start to its end, as an agent waits for it.
 
@@ -1013,7 +1014,7 @@ difference, and its cause is known: a fault of the rule of a variable of a loop,
 
 **Part 2: the measures 1 to 5.** `run-measures.jl --tools` ran three times. The jobs of other sessions gave the machine a load of 7.3, 9.5 and 5.1 of
 32 hardware threads. Each number is the median of 100. The limits of `list` in measure 1 and of measure 5 do not hold in any run.
-The owner kept both limits on 2026-12-22. Step 4 of [the plan of the holder](../done/a-holder-keeps-the-program-of-a-branch.md#10-what-step-4-gave) measured
+The owner kept both limits on 2026-12-22. Step 4 of [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#10-what-step-4-gave) measured
 them again, with each read in the holder itself and with a search for free memory in the holder. The table has the numbers before it.
 
 | | Measure | Run 1 | Run 2 | Run 3 | Limit |
@@ -1351,7 +1352,7 @@ files (d8cb361). The merge of `origin/main` at 95e583e had conflicts in 10 files
   the seeds 2000 to 2005: no difference, 300 requests.
 - [x] The land of parts 1 to 3 on `main` and the push. The owner said yes on 2026-12-22.
 - [x] The limits of the measures 1 and 5. The owner said on 2026-12-22: "yes, keep both limits and move them". They are the measures 1 and 7 of
-  [the plan of the holder](../done/a-holder-keeps-the-program-of-a-branch.md#5-the-proof-and-the-measures), after its step 4. Only part 4 is open here.
+  [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#5-the-proof-and-the-measures), after its step 4. Only part 4 is open here.
 
 ### 10.11 The ten tasks of the comparison
 
@@ -1640,6 +1641,8 @@ edit of the probe that breaks 550 tests now gives an answer of 5.2 KB in place o
   for themselves and `left_out` was one number, so an answer could have two fields with this name. Now these lists share the first half with the changes and the faults, `left_out` names each
   list, and `--all` gives all entries. The numbers `with_used` and `still_open` come after the lists.
 - **A short problem of a test has `call_count`** in place of the calls that waited, which `main` added to the answer, also a proposal of the assistant.
+- **A fault that another session found after the land,** on 2026-12-23: the client read an input only when `-` was the last word, so `merge … - --all` lost its text and gave the conflict
+  again without an error. The branch `input-before-all` corrects it, with a test that sends the text through the client in each order of the words.
 
 **Step 2, the generator,** is done on 2026-12-22: [LargeProgram.jl](../../test/LargeProgram.jl), with the table [areas.txt](../../test/agent-tasks/areas.txt) and the text of the
 functions in [area-parts.txt](../../test/agent-tasks/area-parts.txt). All 2,914 tests pass in stock Julia and in Giulia, and Giulia finds no error. The sizes are near those of decision 1:
@@ -1827,7 +1830,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **An instance that starts from a program of `giulia run`,** to look at its state without a stop of the program. The copy of
   section 5 makes it possible.
 - **Code that controls instances,** or that runs the tests of a program that it changed and did not store.
-- **Tasks and background work.** The plan [a program has tasks, files and processes](a-program-has-tasks-files-and-processes.md) says what they do during a request, and it changes the risk with the outside world below.
+- **Tasks and background work.** The plan [a program has tasks, files and processes](../pending/a-program-has-tasks-files-and-processes.md) says what they do during a request, and it changes the risk with the outside world below.
 - **Documents.** The database holds only the program. An agent reads documents as files.
 - **The one table of section 7, with its help.** It needs functions as values of plan B (step 3) and the keyword arguments and a variable number of
   arguments of plan A, so it comes after them (the owner, 2026-12-19). Each row then holds its function, as the table of the commands of the package

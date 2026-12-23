@@ -357,8 +357,9 @@ function describe_statement(statement)
     elseif head === :for
         check(Meta.isexpr(args[1], :(=), 2) && (args[1].args[1] isa Symbol || Meta.isexpr(args[1].args[1], :tuple)))
         name, values = args[1].args
-        is_range = Meta.isexpr(values, :call, 3) && values.args[1] === :(:)
-        values = is_range ? join_parts(":", map(describe_value, values.args[2:3])...) : describe_value(values)
+        # `first:last` or `first:step:last`
+        is_range = Meta.isexpr(values, :call) && length(values.args) in (3, 4) && values.args[1] === :(:)
+        values = is_range ? join_parts(":", map(describe_value, values.args[2:end])...) : describe_value(values)
         name isa Symbol || return join_parts("for", "", values, describe_block(args[2]), describe_part_names(name))
         return join_parts("for", describe_variable(name), values, describe_block(args[2]))
     elseif head === :return
@@ -386,18 +387,33 @@ end
 
 const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>>]
 
+# Julia reads these words after the `$` of a text as variables, and the language refuses them.
+const WORDS = (:baremodule, :begin, :break, :catch, :const, :continue, :do, :else, :elseif, :end, :export, :finally, :for, :function, :global, :if, :import, :let,
+               :local, :macro, :module, :quote, :return, :struct, :try, :using, :while, :in, :isa, :where)
+
+"The parts of a text in quotes with values in it: the fixed texts, and `(\$ value)` for each value. A text in the code of a text is a part without a value."
+function describe_text(parts)
+    all(part -> part isa String, parts) && return repr(join(parts))
+    check(!any(in(WORDS), parts))
+    return join_parts("text", map(part -> part isa String ? repr(part) : join_parts("\$", describe_value(part)), parts)...)
+end
+
 # `:name` is a `QuoteNode` with the symbol.
 is_symbol(value) = value isa QuoteNode && value.value isa Symbol
 
 function describe_value(value)
     value isa Union{Int,Bool,String,Float64,Float32,Char} && return repr(value)
     is_symbol(value) && return repr(value.value)
+    # In the tree of Julia, `end` stands only in an index.
+    value === :end && return "(end)"
     value in (:Vector, :Type, :Val) && return describe_name(value)
     value isa Symbol && return get(C_TYPES, value, describe_variable(value))
     check(value isa Expr)
     (; head, args) = value
     if head in (:&&, :||)
         return join_parts(head, map(describe_value, args)...)
+    elseif head === :string
+        return describe_text(args)
     elseif head === :curly
         return describe_type(value)
     elseif head === :.
@@ -432,14 +448,18 @@ function describe_value(value)
     check(head === :call)
     args[1] == :(GC.gc) && return join_parts("GC.gc", map(describe_value, args[2:end])...)
     if Meta.isexpr(args[1], :curly)
-        # `Ptr{T}(address)`, `Val{:dark}()`, `Box{Int}(3)` and `new{T}(3)`.
+        # `Ptr{T}(address)`, `Vector{T}(undef, count)`, `Val{:dark}()`, `Box{Int}(3)` and `new{T}(3)`.
         family = args[1].args[1]
         # `ScopedValue{T}(value)` is the call with a value that has a type.
         family === :ScopedValue && return describe_typed_scoped_value(args)
-        check(!(family in (:Vector, :Union, :Tuple, :NTuple, :Type)) && (family !== :Ptr || length(args) == 2) && (family !== :Val || length(args) == 1))
+        if family === :Vector
+            check(length(args) == 3 && args[2] === :undef && !Meta.isexpr(args[3], :kw) && !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
+            return join_parts(describe_type(args[1]), describe_value(args[3]))
+        end
+        check(!(family in (:Union, :Tuple, :NTuple, :Type)) && (family !== :Ptr || length(args) == 2) && (family !== :Val || length(args) == 1))
         check(family in (:Ptr, :Val) || !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
         return describe_call(describe_type(args[1]), args[2:end]; has_keywords = !(family in (:Ptr, :new)))
-    elseif !(args[1] isa Symbol)
+    elseif !(args[1] isa Symbol) || args[1] === :end                     # `end` is a value in an index
         check(!any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
         return join_parts("call", map(describe_value, args)...)
     end
@@ -448,7 +468,7 @@ function describe_value(value)
     args[1] === :with && return describe_with(args)
     args[1] === :invoke && return describe_invoke(args)
     args[1] === :isa && return (check(length(args) == 3); join_parts("isa", describe_value(args[2]), describe_type(args[3])))
-    any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args) && return describe_call(args[1], args[2:end]; has_keywords = !(args[1] in OPERATORS))
+    any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args) && return describe_call(get(C_TYPES, args[1], args[1]), args[2:end]; has_keywords = !(args[1] in OPERATORS))
     values = map(describe_value, args[2:end])
     # The language has `a + b + c` as `(a + b) + c`.
     args[1] in (:+, :*) && length(values) > 2 && return foldl((left, right) -> join_parts(args[1], left, right), values)
@@ -566,12 +586,18 @@ function describe_node(names, node)
     kind == Compiler.NODE_SYMBOL && return ":" * name
     kind == Compiler.NODE_BOOL && return repr(node.name == 1)
     kind == Compiler.NODE_TEXT && return repr(name)
+    if kind == Compiler.NODE_JOINED_TEXT
+        # The first part and each second one after it are fixed texts, which can be empty.
+        written = [isodd(index) ? part : join_parts("\$", part) for (index, part) in enumerate(parts) if part != "\"\"" || iseven(index)]
+        return join_parts("text", written...)
+    end
     kind == Compiler.NODE_NAME && return name
     kind == Compiler.NODE_CALL && return join_parts(name, parts...)
     kind == Compiler.NODE_INVOKE && return join_parts("invoke", parts...)
     kind == Compiler.NODE_FIELD && return join_parts(".", parts..., name)
     kind == Compiler.NODE_ARRAY && return join_parts("array", parts...)
     kind == Compiler.NODE_EMPTY_ARRAY && return join_parts("empty", parts...)
+    kind == Compiler.NODE_LAST_INDEX && return "(end)"
     kind == Compiler.NODE_INDEX && return join_parts(length(parts) == 1 && only(children).kind == Compiler.NODE_NAME ? "empty" : "index", parts...)
     kind == Compiler.NODE_WHILE && return join_parts("while", parts...)
     kind == Compiler.NODE_FOR && return join_parts("for", name, parts...)
