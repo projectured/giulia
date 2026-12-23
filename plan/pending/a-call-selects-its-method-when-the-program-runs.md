@@ -2191,6 +2191,34 @@ fixed tests did not have: the slot above, a text that could not be read again af
 - **The source of the compiler is 3.2 % larger,** with 53 functions more. The compile of a fixed old source costs 0.3 % more.
 - **No single function gives the rest of the `load`.** The reader makes fewer calls for each definition than before, and a `load` differs by 0.1 % from run to run.
 
+### The steps of part 2
+
+Written on 2026-12-23, before the code. The owner said on that day to go on with the next parts. The points here are decisions of the assistant.
+
+**The main idea: a type with braces and an exact code are made things.** A closure and a default constructor work this way today. The tree of `Box{Int}` is the tree of `Box` with `Int` in the place of `T`, and the
+tree of an exact code is the tree of its method with the types in the place of the type parameters. So the layout, the description, the checker and the code for LLVM see only trees without type parameters, and
+the questions keep an answer for each made thing.
+
+| Name | Text | What it is |
+|---|---|---|
+| an exact type | `Box{Int}` | a made type with a layout and a number of its own |
+| an open type | `Box`, `Box{<:Item}`, `Vector`, `Vector{<:Item}` | no layout; a value is one pointer |
+| an exact code | `exact get_largest(Vector) where {Int}` | the slot of the method, and the type of each type parameter in the order of the definition |
+| an unknown type | `#T {Item}` | the type parameter `T` with its limit, only in the check of the method itself. The space before the brace says that only the compiler makes it. |
+
+- [ ] **Step 2.1: the types.** The tree of a type with braces, the rule of the subtypes with parts in braces, the types that two types join to and meet in, the layouts, `Box{Int}(3)`, `new{T}(…)`, and a name for a type. *Done when*
+  random pairs of types have the same answer for `<:` as in stock Julia, and programs with exact types give the same results.
+- [ ] **Step 2.2: the methods.** A call finds the types of the type parameters, the selection compares methods with type parameters, and the call goes to the exact code. `Box(3)` makes a `Box{Int}`. Also methods with keywords, default
+  values and closures. *Done when* random calls select the method that stock Julia selects, with the same types.
+- [ ] **Step 2.3: the two checks and the warning.** The check of the method itself has the unknown types, and an exact code with a fault stops at its place with the exception of Julia. *Done when* a warning compiles no caller.
+- [ ] **Step 2.4: a method of a type in braces,** `function Box{T}(value) where {T}`, from its text to its code.
+- [ ] **Step 2.5: the ends.** The limit of 5 types inside each other, the errors for two slots with one type in Julia, the random comparisons, the documents and the decision.
+
+**What a call without exact types does until part 3:** a call that can reach a method with type parameters by a value of an open type has this method as its obstacle, with a message that names part 3.
+
+**Three programs that this part must run,** because the channels of [plan E](a-program-has-tasks-files-and-processes.md) need them: a struct `Channel{T}` with a field `values::Vector{T}`, a method
+`function Channel{T}(size::Int) where {T}`, and a method `take!(channel::Channel{T})::T where {T}`.
+
 ### Not in step 4
 
 - **`where` in the type of a value,** as in `Vector{Point{T}} where {T}`. `Vector{<:Point}` accepts other arrays, so the reader does not write the one for the other. The message says so.
