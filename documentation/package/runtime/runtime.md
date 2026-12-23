@@ -141,7 +141,7 @@ of the copy lies in such memory too. A test that needs more than 1,048,576 numbe
 ```
 
 The store keeps the outcomes `passed` and `failed`. A kept result holds in each program in which the slots that ran
-have the same keys, and the calls with values of open types select the same methods ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). The other outcomes can come from the machine, so these tests run each time.
+have the same keys, the calls with values of open types select the same methods, and the types whose abstract types the run read have the same descriptions ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). The other outcomes can come from the machine, so these tests run each time.
 Two kinds of tests run each time also when they passed, because their results depend on the memory that the code uses: a test whose stack was full, and a
 test in which a search made a [`WeakRef`](memory.md#weak-references) empty. A test that called a C
 function also runs each time. But the program can declare that the function depends only on its arguments, with a constant

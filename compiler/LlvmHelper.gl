@@ -419,10 +419,14 @@ function write_helper(helper::Int)::String
     return write_trace_helper(helper)
 end
 
-# Whether the type with a number has an abstract type above it. The entry of its slot is its description, whose supertypes follow its places.
+# Whether the type with a number has an abstract type above it. The entry of its slot is its description, whose supertypes follow its places. The mark of
+# the type says that a test read them: no code of a function has the supertypes, so only this mark tells a server that another supertype can change the result.
 function write_supertype_helper()
     return "define internal i1 @has_supertype(ptr %table, i64 %type, i64 %supertype) alwaysinline #0 {
 start:
+  %mark_place = sub i64 0, %type
+  %mark = getelementptr i8, ptr %table, i64 %mark_place
+  store i8 1, ptr %mark
   %entry = getelementptr ptr, ptr %table, i64 %type
   %description = load ptr, ptr %entry
   %place_count_address = getelementptr i64, ptr %description, i64 3
