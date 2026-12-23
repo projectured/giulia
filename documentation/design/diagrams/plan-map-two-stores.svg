@@ -16,7 +16,7 @@
 <text xml:space="preserve" text-anchor="middle" x="90.07" y="-291.44" font-family="Helvetica,sans-Serif" font-size="11.00">Small merge 4 · git</text>
 </g>
 <!-- M5 -->
-<g id="node12" class="node">
+<g id="node13" class="node">
 <title>M5</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M144.9,-240.57C144.9,-240.57 35.25,-240.57 35.25,-240.57 29.25,-240.57 23.25,-234.57 23.25,-228.57 23.25,-228.57 23.25,-216.57 23.25,-216.57 23.25,-210.57 29.25,-204.57 35.25,-204.57 35.25,-204.57 144.9,-204.57 144.9,-204.57 150.9,-204.57 156.9,-210.57 156.9,-216.57 156.9,-216.57 156.9,-228.57 156.9,-228.57 156.9,-234.57 150.9,-240.57 144.9,-240.57"/>
 <text xml:space="preserve" text-anchor="middle" x="90.07" y="-225.62" font-family="Helvetica,sans-Serif" font-size="11.00">Small merge 5 · proof</text>
@@ -36,12 +36,12 @@
 <text xml:space="preserve" text-anchor="middle" x="421.07" y="-284.69" font-family="Helvetica,sans-Serif" font-size="11.00">that follows</text>
 </g>
 <!-- T3 -->
-<g id="node13" class="node">
+<g id="node12" class="node">
 <title>T3</title>
-<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M465.77,-247.14C465.77,-247.14 376.38,-247.14 376.38,-247.14 370.38,-247.14 364.38,-241.14 364.38,-235.14 364.38,-235.14 364.38,-210 364.38,-210 364.38,-204 370.38,-198 376.38,-198 376.38,-198 465.77,-198 465.77,-198 471.77,-198 477.77,-204 477.77,-210 477.77,-210 477.77,-235.14 477.77,-235.14 477.77,-241.14 471.77,-247.14 465.77,-247.14"/>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M465.77,-247.14C465.77,-247.14 376.38,-247.14 376.38,-247.14 370.38,-247.14 364.38,-241.14 364.38,-235.14 364.38,-235.14 364.38,-210 364.38,-210 364.38,-204 370.38,-198 376.38,-198 376.38,-198 465.77,-198 465.77,-198 471.77,-198 477.77,-204 477.77,-210 477.77,-210 477.77,-235.14 477.77,-235.14 477.77,-241.14 471.77,-247.14 465.77,-247.14"/>
 <text xml:space="preserve" text-anchor="middle" x="421.07" y="-232.37" font-family="Helvetica,sans-Serif" font-size="11.00">Team 3 · what the</text>
 <text xml:space="preserve" text-anchor="middle" x="421.07" y="-218.87" font-family="Helvetica,sans-Serif" font-size="11.00">tests must show</text>
-<text xml:space="preserve" text-anchor="middle" x="421.07" y="-205.37" font-family="Helvetica,sans-Serif" font-size="11.00">(can start now)</text>
+<text xml:space="preserve" text-anchor="middle" x="421.07" y="-205.37" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
 </g>
 <!-- T2&#45;&gt;T3 -->
 <g id="edge11" class="edge">
@@ -184,19 +184,6 @@
 <path fill="none" stroke="#555555" d="M567.08,-276.7C567.08,-268.41 567.08,-258.33 567.08,-249.2"/>
 <polygon fill="#555555" stroke="#555555" points="569.53,-249.33 567.08,-242.33 564.63,-249.33 569.53,-249.33"/>
 </g>
-<!-- M6 -->
-<g id="node21" class="node">
-<title>M6</title>
-<path fill="#eeeeee" stroke="#777777" d="M168.15,-168C168.15,-168 12,-168 12,-168 6,-168 0,-162 0,-156 0,-156 0,-144 0,-144 0,-138 6,-132 12,-132 12,-132 168.15,-132 168.15,-132 174.15,-132 180.15,-138 180.15,-144 180.15,-144 180.15,-156 180.15,-156 180.15,-162 174.15,-168 168.15,-168"/>
-<text xml:space="preserve" text-anchor="middle" x="90.07" y="-153.05" font-family="Helvetica,sans-Serif" font-size="11.00">Small merge 6 · another store</text>
-<text xml:space="preserve" text-anchor="middle" x="90.07" y="-139.55" font-family="Helvetica,sans-Serif" font-size="11.00">(end of stage 9)</text>
-</g>
-<!-- M5&#45;&gt;M6 -->
-<g id="edge21" class="edge">
-<title>M5&#45;&gt;M6</title>
-<path fill="none" stroke="#555555" d="M90.07,-204.13C90.07,-195.84 90.07,-185.76 90.07,-176.63"/>
-<polygon fill="#555555" stroke="#555555" points="92.53,-176.76 90.08,-169.76 87.63,-176.76 92.53,-176.76"/>
-</g>
 <!-- T4 -->
 <g id="node22" class="node">
 <title>T4</title>
@@ -209,6 +196,19 @@
 <title>T3&#45;&gt;T4</title>
 <path fill="none" stroke="#555555" d="M421.07,-197.28C421.07,-190.56 421.07,-183.23 421.07,-176.44"/>
 <polygon fill="#555555" stroke="#555555" points="423.53,-176.72 421.08,-169.72 418.63,-176.72 423.53,-176.72"/>
+</g>
+<!-- M6 -->
+<g id="node21" class="node">
+<title>M6</title>
+<path fill="#eeeeee" stroke="#777777" d="M168.15,-168C168.15,-168 12,-168 12,-168 6,-168 0,-162 0,-156 0,-156 0,-144 0,-144 0,-138 6,-132 12,-132 12,-132 168.15,-132 168.15,-132 174.15,-132 180.15,-138 180.15,-144 180.15,-144 180.15,-156 180.15,-156 180.15,-162 174.15,-168 168.15,-168"/>
+<text xml:space="preserve" text-anchor="middle" x="90.07" y="-153.05" font-family="Helvetica,sans-Serif" font-size="11.00">Small merge 6 · another store</text>
+<text xml:space="preserve" text-anchor="middle" x="90.07" y="-139.55" font-family="Helvetica,sans-Serif" font-size="11.00">(end of stage 9)</text>
+</g>
+<!-- M5&#45;&gt;M6 -->
+<g id="edge21" class="edge">
+<title>M5&#45;&gt;M6</title>
+<path fill="none" stroke="#555555" d="M90.07,-204.13C90.07,-195.84 90.07,-185.76 90.07,-176.63"/>
+<polygon fill="#555555" stroke="#555555" points="92.53,-176.76 90.08,-169.76 87.63,-176.76 92.53,-176.76"/>
 </g>
 <!-- I3 -->
 <g id="node15" class="node">
