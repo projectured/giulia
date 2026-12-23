@@ -143,7 +143,8 @@ store/giulia build main 'print_sample_total()' cart
 
 An agent needs no plugin. It uses the command `store/giulia` in a shell, as you do.
 
-**1. Tell the agent where the program is.** Put these lines into the file with the instructions of your project, such as `AGENTS.md` or `CLAUDE.md`:
+**1. Tell the agent where the program is.** Put these lines into the file with the instructions of your project. This is `CLAUDE.md` for Claude Code, and `AGENTS.md` for many
+other agent programs:
 
 ```markdown
 The program of this project is in a Giulia store, not in files.
@@ -163,6 +164,8 @@ Work in a branch of your own. Merge it into `main` only when all tests pass.
   }
 }
 ```
+
+Claude Code uses these rules only in a folder that you trust. So start `claude` once in the folder of your project, and accept its question, before you let agents work alone.
 
 If your agent program runs commands in a sandbox, the sandbox must allow a connection to the socket file `store/socket`.
 
