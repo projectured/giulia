@@ -2,9 +2,10 @@
 
 load_helpers("QuestionComparison")
 
-# A small round. The comparison `questions` of `run-comparisons.jl` does the large rounds, with new seeds.
+# Two small rounds. The comparison `questions` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "a kept answer of the compiler is the one of a new computation" begin
-    counts = compare_questions(MersenneTwister(3027), 50)
+    # One round has few of some cases, so the counts of two rounds together say that each case is there.
+    counts = map(+, (compare_questions(MersenneTwister(seed), 50) for seed in (3031, 3036))...)
     @test counts.different == 0
     # The edits make and break cycles of calls, and they give the two facts each value, also a yes and a no that come from a declaration.
     @test counts.cycle_edits >= 10 && counts.in_cycles >= 100
@@ -18,6 +19,9 @@ load_helpers("QuestionComparison")
     @test counts.ended >= 20 && counts.not_ended >= 20 && counts.declared_ends >= counts.loop_ends + 10 && counts.loop_ends >= 5
     # The fact "throws nothing" has a yes, and a yes and a no that come from `throws_nothing` and from `throws`.
     @test counts.throw_nothing >= 100 && counts.declared_nothing >= 10 && counts.declared_throws >= 10
+    # The fact "makes nothing" has a yes, a no, and a yes that comes from `makes_nothing`. The fact "keeps nothing" has a yes and a no.
+    @test counts.make_nothing >= 100 && counts.make_values >= 30 && counts.declared_makes >= 10
+    @test counts.keep_nothing >= 100 && counts.keep_objects >= 20
     # Some functions keep their set and others break it, and the rule says so as the facts do. The code of a function with exact types selects no
     # method and puts no value into a box, and each step that the compiler finds in the function itself is in its code.
     @test counts.kept >= 20 && counts.broken >= 20 && counts.exact >= 100 && counts.open_steps >= 20

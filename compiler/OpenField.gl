@@ -115,6 +115,11 @@ end
 # The type of the result of an open use: the one that the fields with this name have, in the structs that the object can be, or 0 when no such struct
 # has the field. It does not depend on the order of the structs.
 function find_open_field_type(program::Program, field::Int, type::Int)
+    return find_widest_type(program, list_open_field_types(program, field, type))
+end
+
+# The types of the fields with this name, each one time.
+function list_open_field_types(program::Program, field::Int, type::Int)
     types = Int[]
     for struct_type in read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
         if is_subtype(program, struct_type, type)
@@ -129,7 +134,7 @@ function find_open_field_type(program::Program, field::Int, type::Int)
             end
         end
     end
-    return find_widest_type(program, types)
+    return types
 end
 
 function add_field_type_of!(types::Vector{Int}, found::FoundField)

@@ -346,6 +346,9 @@ typedef struct {
     void (*write_field)(char **table, int64_t slot, char *value, char *new_value);
     // The part of an open tuple with the name `name`, which is a symbol, as a value of an open type. The run ends when no part has the name.
     char *(*take_named_part)(char **table, const Tuple *tuple, const Text *name);
+    // The code of a method that declares `makes_nothing` uses this one, at the safety level 2, at its start and at each end. It gives the bytes that the run
+    // took for its values until now. A search for free memory does not change the number.
+    int64_t (*count_memory)(char **table);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     Text **field_names;
@@ -391,8 +394,8 @@ enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT };      // the step 0 of a 
 // `DECLARATION_ARGUMENT_UNIT` times the place of the argument that the run changed, or 0.
 #define CONDITION_PLACE_UNIT ((int64_t)1 << 32)
 enum { DECLARATION_ARGUMENT_UNIT = 256 };
-// The numbers of the facts that a method gives the same result each time and that no exception leaves it, as in `compiler/Summary.gl`.
-enum { FACT_SAME_RESULT = 4, FACT_THROWS_NOTHING = 5 };
+// The numbers of the facts that a method gives the same result each time, that no exception leaves it and that it makes no value, as in `compiler/Summary.gl`.
+enum { FACT_SAME_RESULT = 4, FACT_THROWS_NOTHING = 5, FACT_MAKES_NOTHING = 7 };
 
 // Why the last run ended, as data: the kind of the fault, two numbers, a text, and the calls that waited. The text is that of `error`, the value of a broken
 // `provides`, or what a fault of the language says. Whoever shows the fault writes its reason from this data, with the names of the program that it has.

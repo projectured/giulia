@@ -71,9 +71,11 @@ so is a measure that is less than 0. The measure of a `while` has such a check a
 The declarations `throws_nothing` and `throws` have the check of level 2 too. An exception that leaves the body or a `provides` of the method, and whose type
 the declaration does not name, is a `DeclarationError` with the reason of the language. A full stack goes by.
 
-Each other `declares` has no check, so it goes away. A `keeps` and a constant with a set of restrictions go away too, because only the compiler of the
-language checks them. A `catch` of the program throws a `DeclarationError` again, so the run ends with the first one. Stock
-Julia runs a program of the language with these checks, and `CompilerInJulia` runs the source of the compiler with them.
+Each other `declares` has no check, so it goes away: stock Julia makes other values than the language, so it can not check `makes_nothing`. A `keeps` and
+a constant with a set of restrictions go away too, because only the compiler of the language checks them.
+
+A `catch` of the program throws a `DeclarationError` again, so the run ends with the first one. Stock Julia runs a program of the language with these
+checks, and `CompilerInJulia` runs the source of the compiler with them.
 """
 function add_condition_checks(expression)
     expression isa Expr || return expression

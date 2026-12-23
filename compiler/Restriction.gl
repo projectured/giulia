@@ -6,6 +6,10 @@
 function find_restricted_fact(word::String)
     if word == EXACT_TYPES_WORD
         return FACT_EXACT_TYPES
+    elseif word == KEEPS_NOTHING_WORD
+        return FACT_KEEPS_NOTHING
+    elseif word == FRESH_RESULT_WORD
+        return FACT_FRESH_RESULT
     end
     fact = find_declared_fact(word)
     if fact != 0 && get_declared_value(word) != FACT_YES
@@ -128,6 +132,12 @@ function get_restriction_word(fact::Int)
         return THROWS_NOTHING_WORD
     elseif fact == FACT_EXACT_TYPES
         return EXACT_TYPES_WORD
+    elseif fact == FACT_MAKES_NOTHING
+        return MAKES_NOTHING_WORD
+    elseif fact == FACT_KEEPS_NOTHING
+        return KEEPS_NOTHING_WORD
+    elseif fact == FACT_FRESH_RESULT
+        return FRESH_RESULT_WORD
     end
     return NO_OUTSIDE_EFFECT_WORD
 end
@@ -199,7 +209,7 @@ function add_restriction_error!(checker::FunctionChecker, fact::Int)
         problem = combine_texts([describe_called_break(checker, summary, fact), describe_way(names, parts, fact)])
     elseif step.kind == STEP_STORE && fact == FACT_READS_ONLY
         problem = combine_texts([describe_write(checker, node), " changes ", describe_changed_objects(checker, summary.causes[fact])])
-    elseif step.kind == STEP_THROW
+    elseif step.kind != NO_CAUSE_STEP && parts[1].is_about_method
         problem = combine_texts(["this ", parts[1].text])
     elseif step.kind != NO_CAUSE_STEP
         problem = parts[1].text
@@ -266,6 +276,14 @@ function describe_called_break(checker::FunctionChecker, summary::Summary, fact:
         return "this call has a step whose cost depends on a type that only the run knows"
     elseif fact == FACT_EXACT_TYPES
         return "the compiler can not say whether this call has a step whose cost depends on a type that only the run knows"
+    elseif fact == FACT_KEEPS_NOTHING && value == FACT_NO
+        return "this call can put an object of an argument into the result, into another argument or into C"
+    elseif fact == FACT_KEEPS_NOTHING
+        return "the compiler can not say who holds an object of an argument after this call"
+    elseif fact == FACT_FRESH_RESULT && value == FACT_NO
+        return "after this call, the result can be a value that existed before, or another value can hold it"
+    elseif fact == FACT_FRESH_RESULT
+        return "the compiler can not say whether the result is fresh after this call"
     elseif value == FACT_NO
         return combine_texts(["this call", describe_no(fact, true)])
     end
@@ -275,6 +293,8 @@ end
 function describe_possible_no(fact::Int)
     if fact == FACT_SAME_RESULT
         return " gives the same result each time"
+    elseif fact == FACT_MAKES_NOTHING
+        return " makes a value"
     end
     return " has an effect outside of the program"
 end
@@ -283,6 +303,7 @@ end
 function describe_changed_objects(checker::FunctionChecker, step::Int)
     program = checker.program
     facts = make_local_facts(length(checker.argument_types), length(checker.variables))
+    set_argument_objects!(facts, program, checker.argument_types)
     add_all_steps!(facts, checker)
     summaries = read_called_summaries!(facts, program)
     if program.needed != 0 || step < 1 || step > length(facts.kinds)
@@ -292,9 +313,9 @@ function describe_changed_objects(checker::FunctionChecker, step::Int)
     solve_local_facts!(solution, facts, summaries)
     objects = 0
     if facts.kinds[step] == STEP_STORE
-        objects = solution.values[facts.targets[step]]
+        objects = get_changing(solution, solution.values[facts.targets[step]])
     elseif facts.kinds[step] == STEP_CALL
-        objects = compute_called_objects(solution, facts, step, summaries[facts.places[step]].changed)
+        objects = compute_changed_objects(solution, facts, step, summaries[facts.places[step]].changed)
     end
     objects = objects & solution.arguments
     if objects == 0

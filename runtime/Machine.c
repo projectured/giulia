@@ -68,6 +68,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
 static size_t get_memory_size(const Machine *run);
 static char *allocate_in_region(char **table, int64_t size);
 static char *allocate_in_pages(char **table, int64_t size);
+static int64_t count_memory(char **table);
 
 // Whether the values of a run lie in pages, as in each run of `call_function`, and not one after the other.
 static bool has_pages(const Machine *run) { return run->allocate != allocate_in_region; }
@@ -2110,6 +2111,7 @@ MAKE_ENTRY(leave_scoped_values, "");
 MAKE_ENTRY(compute_float_rest, "");
 MAKE_ENTRY(take_named_part, "");
 MAKE_ENTRY(allocate_in_pages, "");
+MAKE_ENTRY(count_memory, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
@@ -2130,6 +2132,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .make_undefined_array = enter_make_undefined_array,
                      .compute_float_rest = enter_compute_float_rest,
                      .take_named_part = enter_take_named_part,
+                     .count_memory = enter_count_memory,
                      .region = region, .leave = leave};
 }
 
@@ -2183,6 +2186,7 @@ typedef struct {
     int64_t room_page;                  // the page of the room of the machine
     char *room_end;                     // the end of the room; `end` of the machine is `next` when the setting counts values
     int64_t since;                      // the bytes, or the values with the setting, since the last search
+    int64_t taken;                      // the bytes that the runs of the process took for values until now, but for those in the room of the machine
     int64_t limit;                      // the bytes, or the values, after which the next search starts; 0 while a search works, for a sample of the run
     bool is_searched;                   // a search ended since the region was empty, so its pages have marks
     int64_t live_values;                // the values that the last search marked
@@ -2259,7 +2263,7 @@ static bool mark_value(const char *value) {
 }
 
 static void close_room(Machine *run) {
-    if (run->next) memory.pages[memory.room_page].used = run->next - get_page_start(memory.room_page);
+    if (run->next) memory.taken += memory.pages[memory.room_page].used = run->next - get_page_start(memory.room_page);
     run->next = run->end = memory.room_end = NULL;
 }
 
@@ -2831,6 +2835,7 @@ static char *allocate_in_pages(char **table, int64_t size) {
     } else if (size > LARGE_SIZE) {
         int64_t first = take_pages(table, (size + PAGE_SIZE - 1) / PAGE_SIZE, PAGE_LARGE_FIRST);
         memory.pages[first].used = size;
+        memory.taken += size;
         return get_page_start(first);
     } else {
         close_room(run);
@@ -2841,6 +2846,13 @@ static char *allocate_in_pages(char **table, int64_t size) {
     run->next = value + size;
     run->end = memory.values_between_searches ? run->next : memory.room_end;
     return value;
+}
+
+// The bytes that the run took for its values until now, also those that a search gave back.
+static int64_t count_memory(char **table) {
+    const Machine *run = get_machine(table);
+    if (!has_pages(run)) return run->next - run->region;
+    return memory.taken + (run->next ? run->next - get_page_start(memory.room_page) : 0);
 }
 
 // ------------------------------------------------------------------------------------------------------------------------ the check
@@ -3054,6 +3066,8 @@ const char *get_fault_reason(int64_t *size) {
     else if (fault.kind == FAULT_DECLARES && place == FACT_THROWS_NOTHING)
         count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " declares the fact %" PRId64 ", and its run threw `%.*s`",
                          slot, place, (int)fault.size, fault.text);
+    else if (fault.kind == FAULT_DECLARES && place == FACT_MAKES_NOTHING)
+        count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " declares the fact %" PRId64 ", and its run made a value", slot, place);
     else if (fault.kind == FAULT_DECLARES)
         count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " declares the fact %" PRId64 ", and its run called the function `%.*s`",
                          slot, place, (int)fault.size, fault.text);

@@ -187,6 +187,9 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
         if tree.kind == NODE_FUNCTION && has_active_throws(program, tree)
             push!(active, FACT_THROWS_NOTHING)
         end
+        if tree.kind == NODE_FUNCTION && has_active_makes(program, tree)
+            push!(active, FACT_MAKES_NOTHING)
+        end
         for declared in active
             definition = show_definition(bound, find_code_thing(bound, slot))
             reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, method), declared, ""))

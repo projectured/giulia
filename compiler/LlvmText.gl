@@ -70,6 +70,7 @@ mutable struct LlvmWriter
     declaration_address::String              # when the run checks the declaration of the method: the address of the word of the machine, else ""
     outer_declaration::String                # and the value that the word had at the start of the method
     writes_check::WritesCheck
+    start_memory::String                     # when the run checks that the method makes no value: the bytes that the run took before it, else ""
     handlers::Vector{String}                 # for each handler of a `try` that waits around a statement, its memory
     finally_blocks::Vector{Node}             # and the `finally` block that it starts, or a `NODE_NONE`
     handler_loops::Vector{Int}               # and how many loops are around it
@@ -107,7 +108,7 @@ end
 
 function make_llvm_writer(checker::FunctionChecker, is_traced::Bool, layout::RequestLayout)
     return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], false, "", "",
-                      make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[], UInt8[], 0, false, Int[], "", "", "", "", "", "")
+                      make_writes_check(), "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], 0, false, Int[], "", "", "", "", "", "")
 end
 
 function write_function_code!(writer::LlvmWriter)
@@ -141,6 +142,7 @@ function write_function_code!(writer::LlvmWriter)
     end
     write_start_check!(writer, checker.tree.children[3])
     write_declaration_start!(writer)
+    write_memory_start!(writer)
     write_writes_start!(writer)
     write_measure_start!(writer)
     write_conditions!(writer, checker.tree.children[3])
@@ -417,6 +419,7 @@ function write_end!(writer::LlvmWriter, type::Int, value::String)
         return
     end
     write_result_conditions!(writer, type, value)
+    write_memory_end!(writer)
     write_writes_end!(writer)
     if writer.declaration_address != ""
         add_line!(writer, ["store i64 ", writer.outer_declaration, ", ptr ", writer.declaration_address])
@@ -671,6 +674,38 @@ function write_loop_measure!(writer::LlvmWriter, loop::Node, place::Int)
     add_line!(writer, ["store i64 ", next, ", ptr ", get_loop_limit(loop)])
 end
 
+# Whether the run checks that the method of a tree makes no value: at the safety level 2, for a method that declares `makes_nothing`. The answer comes
+# from the text of the method, as that of `find_active_declaration`.
+function has_active_makes(program::Program, tree::Node)
+    requires(tree.kind == NODE_FUNCTION)
+    return get_safety_level(program) == 2 && find_declared_value(program.names, tree.children[3], FACT_MAKES_NOTHING) != 0
+end
+
+# Keep the bytes that the run took for its values before the method, and before its conditions, which are a part of its run. The check at the end
+# compares them, so it says nothing about a call that an exception leaves.
+function write_memory_start!(writer::LlvmWriter)
+    if has_active_makes(writer.checker.program, writer.checker.tree)
+        writer.start_memory = write_memory_count!(writer)
+    end
+end
+
+function write_memory_count!(writer::LlvmWriter)
+    return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COUNT_MEMORY), "(ptr %table)"])
+end
+
+# At an end of a method that declares `makes_nothing`: end the run when it took memory for a value since the start of the method.
+function write_memory_end!(writer::LlvmWriter)
+    if writer.start_memory == ""
+        return
+    end
+    number = make_label_number!(writer)
+    is_same = add_value!(writer, ["icmp eq i64 ", write_memory_count!(writer), ", ", writer.start_memory])
+    add_line!(writer, ["br i1 ", is_same, ", label %memory_kept", number, ", label %memory_taken", number])
+    add_label!(writer, "memory_taken", number)
+    write_condition_stop!(writer, FAULT_DECLARES, FACT_MAKES_NOTHING, "0")
+    add_label!(writer, "memory_kept", number)
+end
+
 # Whether the run checks what the method of a tree declares to change: at the safety level 2, for a method that declares `reads_only` or `writes`.
 # The answer comes from the text of the method, as that of `find_active_declaration`.
 function has_active_writes_declaration(program::Program, tree::Node)
@@ -742,7 +777,7 @@ function write_writes_start!(writer::LlvmWriter)
     end
     kept = Int[]
     for index in 1:length(tree.children[1].children)
-        if !has_number(declared, index) && can_hold_object(program, checker.argument_types[index])
+        if !has_number(declared, index) && can_change(program, checker.argument_types[index])
             push!(kept, index)
         end
     end

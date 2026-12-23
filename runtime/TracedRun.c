@@ -248,9 +248,16 @@ static void note_side_c_address(char **table, char *value) {
         if (value >= machines[index]->region && value < machines[index]->next) set_c_address_bit(value);
 }
 
+// The values of a traced run lie in both regions of its side.
+static int64_t count_side_memory(char **table) {
+    const Side *side = get_side(table);
+    return get_used_size(&side->outer_machine.machine) + get_used_size(&side->inner_machine.machine);
+}
+
 static void make_side_machine(SideMachine *side_machine, Side *side, Program *table, void (*note)(char **, char *, int64_t, int64_t)) {
     Machine machine = make_machine(MEMORY_SIZE, leave_run);
     machine.note_c_address = note_side_c_address;
+    machine.count_memory = count_side_memory;
     machine.grow = move_array;          // an array in two regions must ask for the same memory in both runs
     machine.start_call = start_call;
     machine.end_call = end_call;
