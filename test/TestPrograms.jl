@@ -68,3 +68,11 @@ find_test_problems(program) = mktempdir() do folder
         return problems
     end
 end
+
+"Check that each test of some programs passes. The programs do not use each other, so they run at the same time."
+function test_programs(programs)
+    @testset "the branch $(program.branch)" for (program, problems) in zip(programs, asyncmap(find_test_problems, programs))
+        @test isempty(problems)
+        foreach(problem -> @info("the branch $(program.branch)", Text(problem)), problems)
+    end
+end

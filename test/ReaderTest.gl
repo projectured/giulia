@@ -1326,6 +1326,19 @@ function test_reader_refuses_a_bad_declares_of_a_loop()
         make_refused_body("for x in 1:a\ndeclares(ends, measure = x)\na = x\nend\nreturn a", 3, place)])
 end
 
+# The line of a function with its set. Its first name is the function.
+function test_reader_takes_the_line_of_a_function_with_its_set()
+    return is_read("function area end\nkeeps(width, Algorithm, ends)\nkeeps(height, reads_only)")
+end
+
+function test_reader_refuses_a_bad_line_of_a_function_with_its_set()
+    form = "write the restrictions of a function as `keeps(area, Algorithm, ends)`"
+    return are_rejected(["keeps(area)", "keeps()", "keeps(area, 1)", "keeps(area; ends)"], 1, form) && are_refused([
+        RefusedText("function area end\nkeeps(area, ends)", 2, "the text defines area two times"),
+        RefusedText("keeps(length, ends)", 1, "length is a function of the language"),
+        RefusedText("keeps(area, ends) + 1", 1, "the top level holds only")])
+end
+
 # `declares` is no name of a variable or of a function, but a field can have it.
 function test_reader_refuses_declares_as_a_name()
     return are_refused([

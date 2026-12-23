@@ -37,7 +37,7 @@ function show_name(bound::BoundProgram, name::Int)
     if name == 0
         return ""
     end
-    return show_names(bound, get_text(bound.program.names, name))
+    return show_names(bound, get_text(bound.program.names, get_shown_slot(bound.program.names, name)))
 end
 
 function show_sorted_names(bound::BoundProgram, names::Vector{Int})
@@ -48,14 +48,15 @@ function show_sorted_names(bound::BoundProgram, names::Vector{Int})
     return sort_shown_texts(texts)
 end
 
-# How an answer names a thing, before it gets its names: a method as `wrap(Int)`, and a field as `State.speed`.
+# How an answer names a thing, before it gets its names: a method as `wrap(Int)`, and a field as `State.speed`. The line of a function has the name of the
+# function, also when it has a set and so a slot of its own.
 function get_thing_slot(bound::BoundProgram, index::Int)
     names = bound.program.names
     thing = load_thing!(bound, index)
     stored = get_stored_thing!(bound, index)
-    if thing.content != "" && thing.slot != 0
+    if thing.content != "" && thing.slot != 0 && thing.kind != NODE_FUNCTION_NAME
         return get_text(names, thing.slot)
-    elseif thing.content == "" && stored.content != "" && stored.slot != 0
+    elseif thing.content == "" && stored.content != "" && stored.slot != 0 && stored.kind != NODE_FUNCTION_NAME
         return get_text(names, stored.slot)
     elseif is_field(thing)
         owner = load_thing!(bound, thing.owner)
@@ -297,7 +298,8 @@ function list_faults(bound::BoundProgram)
     for item in read_list(link.store, LIST_ERRORS)
         slot = load_name!(program, div(item, KIND_ROOM))
         is_function = rem(item, KIND_ROOM) == ASK_FUNCTION
-        if is_function || is_thing_number(get_text(program.names, slot))
+        # The layout of another slot is that of a type with its parameters, whose errors are those of its definition.
+        if is_function || is_thing_number(get_text(program.names, slot)) || has_slot_start(program.names, slot, FUNCTION_SET_SLOT_START)
             number = load_stored_question!(program, item)
             question = program.questions[number]
             if question.answer != 0 && get_question_state(program, number) == STATE_VALID && has_fault(program, question)
@@ -581,7 +583,7 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_n
     if thing.kind == NODE_FUNCTION_NAME
         methods = load_members!(bound, index)
         # A function with one method is this method.
-        if length(methods) == 1 && peek_byte(show_definition(bound, index), 1) != 35
+        if length(methods) == 1 && !has_function_text(thing)
             index = methods[1]
             thing = load_thing!(bound, index)
         end
@@ -597,10 +599,13 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_n
             push!(slots, show_names(bound, get_thing_slot(bound, method)))
         end
         write_texts_field!(writer, "methods", sort_shown_texts(slots))
-        return
+        if thing.slot == 0
+            return
+        end
     end
     is_function = thing.kind == NODE_FUNCTION
-    # A constant has a check only when it is a set of restrictions, a name for a type or a scoped value. Each other one has no layout.
+    # A constant has a check only when it is a set of restrictions, a name for a type or a scoped value. Each other one has no layout. The line of a
+    # function comes here only with a set.
     has_layout_answer = !is_function && ask(bound.program, ASK_LAYOUT, thing.slot) != ""
     obstacle = 0
     if is_function

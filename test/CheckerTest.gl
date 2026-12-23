@@ -2063,6 +2063,223 @@ function test_checker_takes_no_end_of_a_cycle_of_calls_from_the_sets_of_the_cycl
         make_error_case(broken, "g(Int)", 3, "`g(Int)` keeps `reads_only`, and `GC.gc` changes the memory of the run")]) == ""
 end
 
+# Each method of a function keeps the set of the function
+
+function make_area_head_text(kept::String)::String
+    return combine_texts(["const LIBC = \"libc.so.6\"\nconst Algorithm = restrictions(no_outside_effect)\nkeeps(area, ", kept, ")\n"])
+end
+
+# A value with an effect outside of the program.
+function make_noisy_value()::String
+    return "Int(ccall((:getppid, LIBC), Cint, ()))"
+end
+
+function make_noisy_reason()::String
+    return "`ccall((:getppid, LIBC))` has an effect outside of the program"
+end
+
+function make_area_method_text(type::String, kept::String, body::String)::String
+    return combine_texts(["function area(size::", type, ")\n", kept, body, "\nend\n"])
+end
+
+function make_good_area_text()::String
+    return make_area_method_text("Bool", "", " return 1")
+end
+
+function make_noisy_area_text(kept::String)::String
+    return make_area_method_text("Int", kept, combine_texts([" return ", make_noisy_value()]))
+end
+
+# How an error names the word `no_outside_effect` of the set of the function `area`.
+function make_area_word()::String
+    return "`no_outside_effect` of `Algorithm`, which the function `area` keeps"
+end
+
+function make_noisy_area_message()::String
+    return combine_texts(["`area(Int)` keeps ", make_area_word(), ", and ", make_noisy_reason()])
+end
+
+# The method can keep more words. The error names its own `keeps` first.
+function test_checker_finds_the_method_that_breaks_the_set_of_its_function()
+    head = make_area_head_text("Algorithm")
+    good = make_good_area_text()
+    loop = make_area_method_text("Int", "", " while size > 0\n  size = size - 1\n end\n return 1")
+    return find_first_wrong_case([
+        make_valid_case(combine_texts([head, make_area_method_text("Int", "", " return size * size"), good])),
+        make_error_case(combine_texts([head, make_noisy_area_text(""), good]), "area(Int)", 2, make_noisy_area_message()),
+        make_error_case(combine_texts([make_area_head_text("Algorithm, ends"), loop, good]), "area(Int)", 2,
+                        "`area(Int)` keeps `ends`, which the function `area` keeps, and a `while` has no known last pass"),
+        make_error_case(combine_texts([head, make_noisy_area_text(" keeps(no_outside_effect, reads_only)\n")]), "area(Int)", 3,
+                        combine_texts(["`area(Int)` keeps `no_outside_effect`, and ", make_noisy_reason()])),
+        make_error_case(combine_texts([head, make_area_method_text("Int", " keeps(reads_only)\n", " objectid([size])\n return 1")]), "area(Int)", 3,
+                        "`area(Int)` keeps `reads_only`, and `objectid` changes the memory of the run"),
+        # A caller relies on the set, so only the method that breaks it has an error.
+        make_error_case(combine_texts([head, make_noisy_area_text(""), "function use(size::Int)\n keeps(Algorithm)\n return area(size)\nend\n"]),
+                        "area(Int)", 2, make_noisy_area_message())]) == ""
+end
+
+# An error in the line stands at the line, and each method waits for it.
+function test_checker_puts_the_error_of_the_line_of_a_function_at_the_line()
+    good = make_good_area_text()
+    missing_message = make_no_set_message("Missing")
+    return find_first_wrong_case([
+        CheckCase(combine_texts(["keeps(area, Missing)\n", good]), [SlotError("keeps area", 1, missing_message), make_blocked_slot("area(Bool)", "keeps area")]),
+        CheckCase(combine_texts(["const Algorithm = restrictions(Missing)\nkeeps(area, Algorithm)\n", good]),
+                  [SlotError("Algorithm", 1, missing_message), make_blocked_slot("keeps area", "Algorithm"),
+                   make_blocked_slot("area(Bool)", "keeps area")])]) == ""
+end
+
+# A method of `area` with the default values of its arguments, and with other arguments between them.
+function make_area_defaults_text(count::String, scale::String, between::String)::String
+    return combine_texts([make_area_head_text("Algorithm"), "function area(size::Int, count::Int = ", count, "; ", between, "scale::Int = ", scale,
+                          ")\n return size * count * scale\nend\n"])
+end
+
+function make_broken_default_case(count::String, scale::String, between::String, name::String)::CheckCase
+    return make_error_case(make_area_defaults_text(count, scale, between), "area(Int, Int)", 1,
+                           combine_texts(["`area(Int, Int)` keeps ", make_area_word(), ", and in the default value of `", name, "`, ", make_noisy_reason()]))
+end
+
+# A call can leave out an argument with a default value, so the default value counts, with the first word that it breaks.
+function test_checker_counts_the_default_values_for_the_set_of_a_function()
+    noisy = make_noisy_value()
+    alone = combine_texts(["const LIBC = \"libc.so.6\"\nfunction f(size::Int = ", noisy, ")\n keeps(no_outside_effect)\n return size\nend"])
+    return find_first_wrong_case([
+        make_valid_case(make_area_defaults_text("1", "2", "")), make_broken_default_case(noisy, "2", "", "count"),
+        make_broken_default_case("1", noisy, "", "scale"), make_broken_default_case(noisy, noisy, "", "scale"),
+        make_broken_default_case("1", noisy, "width::Int, ", "scale"),
+        make_error_case(alone, "f(Int)", 1,
+                        combine_texts(["`f(Int)` keeps `no_outside_effect`, and in the default value of `size`, ", make_noisy_reason()]))]) == ""
+end
+
+# A default value can reach the function without the argument. This is a cycle of calls.
+function test_checker_finds_a_cycle_of_calls_through_a_default_value()
+    cycle = combine_texts(["function area(size::Int, is_small::Bool = size < 1 || other(size))::Bool\n return is_small\nend\n",
+                           "function other(size::Int)::Bool\n return area(size - 1)\nend\n"])
+    return find_first_wrong_case([
+        make_valid_case(combine_texts(["keeps(area, no_outside_effect, reads_only)\n", cycle])),
+        make_error_case(combine_texts(["keeps(area, ends)\n", cycle]), "area(Int, Bool)", 1,
+                        combine_texts(["`area(Int, Bool)` keeps `ends`, which the function `area` keeps, and in the default value of `is_small`, ",
+                                       "the compiler can not say that this call ends: other(Int) is in the same cycle of calls"]))]) == ""
+end
+
+# A call that selects its method keeps the set of the function
+
+# Shapes that can change, and a method of `describe` for the first one, behind the line of a function with its set.
+function make_kept_shapes_text(name::String, words::String)::String
+    return combine_texts(["keeps(", name, ", ", words, ")\nabstract type Shape end\nmutable struct Box <: Shape\n size::Int\nend\n",
+                          "mutable struct Group <: Shape\n items::Vector{Shape}\nend\nfunction describe(shape::Box)\n return shape.size\nend\n"])
+end
+
+# A method that keeps some words and calls `describe` with a value of an open type.
+function make_describe_call_text(words::String)::String
+    return combine_texts(["function f(shape::Shape)\n keeps(", words, ")\n return describe(shape)\nend\n"])
+end
+
+function make_four_words()::String
+    return "no_outside_effect, reads_only, ends, same_result"
+end
+
+function make_selected_word_message(word::String, reason::String)::String
+    return combine_texts(["`f(Shape)` keeps `", word, "`, and ", reason])
+end
+
+function make_selects_text()::String
+    return "it selects its method when the program runs"
+end
+
+function test_checker_takes_a_call_that_selects_its_method_when_the_function_keeps_the_words()
+    four = make_four_words()
+    # A call with keywords, and one that leaves them out.
+    scale = combine_texts(["function scale(shape::Box; times::Int = 1)\n return shape.size * times\nend\nfunction f(shape::Shape)\n keeps(", four,
+                           ")\n return scale(shape; times = 3) + scale(shape)\nend\n"])
+    return find_first_wrong_case([make_valid_case(combine_texts([make_kept_shapes_text("describe", four), make_describe_call_text(four)])),
+                                  make_valid_case(combine_texts([make_kept_shapes_text("scale", four), scale]))]) == ""
+end
+
+# The call can find no method that fits, and it is the step that selects. The result of the call can get a box, and no word says which objects
+# something holds after the call.
+function test_checker_finds_the_words_that_a_call_that_selects_its_method_does_not_keep()
+    four = make_four_words()
+    selects = make_selects_text()
+    copies = replace_text(make_kept_shapes_text("describe", "fresh_result"), "return shape.size", "return Box(shape.size)")
+    return find_first_wrong_case([
+        CheckCase(combine_texts([make_kept_shapes_text("describe", combine_texts([four, ", throws_nothing, exact_types"])),
+                                 make_describe_call_text("throws_nothing, exact_types")]),
+                  [SlotError("f(Shape)", 3, make_selected_word_message("throws_nothing", combine_texts(["this call can throw an exception: ", selects]))),
+                   SlotError("f(Shape)", 3, make_selected_word_message("exact_types", "the call describe(Shape) selects its method when the program runs"))]),
+        CheckCase(combine_texts([make_kept_shapes_text("describe", combine_texts([four, ", makes_nothing, keeps_nothing"])),
+                                 make_describe_call_text("makes_nothing, keeps_nothing")]),
+                  [SlotError("f(Shape)", 3, make_selected_word_message("makes_nothing",
+                             combine_texts(["the compiler can not say whether this call makes a value: ", selects]))),
+                   SlotError("f(Shape)", 3, make_selected_word_message("keeps_nothing",
+                             combine_texts(["the compiler can not say who holds an object of an argument after this call: ", selects])))]),
+        make_error_case(combine_texts([copies, make_describe_call_text("fresh_result")]), "f(Shape)", 3, make_selected_word_message("fresh_result",
+                        combine_texts(["the compiler can not say whether the result is fresh after this call: ", selects]))),
+        # A word that the set does not have is still unknown.
+        make_error_case(combine_texts([make_kept_shapes_text("describe", "no_outside_effect"), make_describe_call_text("no_outside_effect, reads_only")]),
+                        "f(Shape)", 3, make_selected_word_message("reads_only",
+                        combine_texts(["the compiler can not say what this call changes: ", selects])))]) == ""
+end
+
+# The result of a method that only reads can be its argument.
+function test_checker_finds_a_write_into_the_result_of_a_call_that_selects_its_method()
+    pick = combine_texts(["function pick(shape::Box)\n return shape\nend\nfunction f(shape::Shape)\n keeps(reads_only)\n found = pick(shape)\n",
+                          " if found isa Box\n  found.size = 3\n end\n return 1\nend\n"])
+    return find_first_wrong_case([make_error_case(combine_texts([make_kept_shapes_text("pick", "reads_only"), pick]), "f(Shape)", 5,
+                                                  make_selected_word_message("reads_only", "this assignment changes shape"))]) == ""
+end
+
+function make_selecting_condition_text(words::String)::String
+    return combine_texts([make_kept_shapes_text("describe", words), "function f(shape::Shape)\n requires(describe(shape) > 0)\n return 1\nend\n"])
+end
+
+# A condition can have such a call.
+function test_checker_takes_a_condition_with_a_call_that_selects_its_method()
+    return find_first_wrong_case([
+        make_valid_case(make_selecting_condition_text(make_four_words())),
+        make_error_case(make_selecting_condition_text("reads_only"), "f(Shape)", 2,
+                        combine_texts(["a `requires` only reads, and the compiler can not say whether the call describe(Shape) has an effect outside of the program; ",
+                                       "the function `describe` can keep `no_outside_effect` too"])),
+        make_error_case(make_selecting_condition_text("reads_only, no_outside_effect"), "f(Shape)", 2,
+                        combine_texts(["a `requires` ends, and the compiler can not say that the call describe(Shape) ends; ",
+                                       "the function `describe` can keep `ends` too"]))]) == ""
+end
+
+# A method of `describe` for a group, which calls its own function for the first item.
+function make_describe_group_text()::String
+    return "function describe(shape::Group)::Int\n return describe(shape.items[1])\nend\n"
+end
+
+# The call reaches each method that the run can select. So a method that calls its own function through it is in a cycle, and does not keep `ends`.
+function test_checker_finds_a_cycle_of_calls_through_a_call_that_selects_its_method()
+    four = make_four_words()
+    three = "no_outside_effect, reads_only, same_result"
+    group = make_describe_group_text()
+    in_cycle = combine_texts(["the compiler can not say that this call ends: ", make_selects_text(), ", and one that it can select is in the same cycle of calls"])
+    of_function = "`describe(Group)` keeps `ends`, which the function `describe` keeps, and "
+    through = combine_texts(["function describe(shape::Group)::Int\n return measure(shape)\nend\n",
+                             "function measure(shape::Group)::Int\n keeps(ends)\n return describe(shape.items[1])\nend\n"])
+    measured = replace_text(group, "::Int\n", "::Int\n declares(ends, measure = length(shape.items))\n")
+    return find_first_wrong_case([
+        make_error_case(combine_texts([make_kept_shapes_text("describe", four), group, make_describe_call_text(four)]), "describe(Group)", 2,
+                        combine_texts([of_function, in_cycle])),
+        make_valid_case(combine_texts([make_kept_shapes_text("describe", three), group, make_describe_call_text(three)])),
+        CheckCase(combine_texts([make_kept_shapes_text("describe", "ends"), through]),
+                  [SlotError("describe(Group)", 2,
+                             combine_texts([of_function, "the compiler can not say that this call ends: measure(Group) is in the same cycle of calls"])),
+                   SlotError("measure(Group)", 3, combine_texts(["`measure(Group)` keeps `ends`, and ", in_cycle]))]),
+        # The measure of the method changes nothing here.
+        make_error_case(combine_texts([make_kept_shapes_text("describe", "ends"), measured]), "describe(Group)", 3, combine_texts([of_function, in_cycle]))]) == ""
+end
+
+# The types say that the call can not come back to the method.
+function test_checker_finds_no_cycle_when_the_types_of_the_call_exclude_the_method()
+    items = "abstract type Item end\nstruct Leaf <: Item\n size::Int\nend\nfunction describe(item::Leaf)\n return item.size\nend\n"
+    shapes = replace_text(make_kept_shapes_text("describe", "ends"), "Vector{Shape}", "Vector{Item}")
+    return find_first_wrong_case([make_valid_case(combine_texts([shapes, items, make_describe_group_text()]))]) == ""
+end
+
 # An operation of a struct counts for a set as each other call
 
 function make_card_text(effect::String, kept::String, operator::String)::String

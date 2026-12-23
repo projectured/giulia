@@ -164,6 +164,65 @@ function test_question_edit_that_lets_a_function_write_reaches_only_the_conditio
     return longer == describe_check_result(["get_count(Vector{Int})"], ["get_count(Vector{Int})"], String[])
 end
 
+# A new method of a function with a set
+
+function make_function_set_text()::String
+    return combine_texts(["const Quiet = restrictions(no_outside_effect, reads_only)\nabstract type Shape end\nstruct Box <: Shape\n size::Int\nend\n",
+                          "struct Circle <: Shape\n size::Int\nend\nstruct Group <: Shape\n items::Vector{Shape}\nend\nkeeps(describe, Quiet, ends)\n",
+                          "function describe(shape::Box)\n return shape.size\nend\nkeeps(use, Quiet, ends)\n",
+                          "function use(shape::Shape)\n return describe(shape)\nend\n",
+                          "function use_twice(shape::Shape)\n keeps(Quiet, ends)\n return use(shape) + use(shape)\nend\n"])
+end
+
+function list_methods_with_errors(program::Program)::Vector{String}
+    methods = String[]
+    for slot in list_all_methods(program)
+        if length(read_function_answer(program, get_answer_of(program, ASK_FUNCTION, slot)).error_nodes) > 0
+            push!(methods, slot)
+        end
+    end
+    return methods
+end
+
+# Give a slot another text: the methods whose bodies and whose rules the compiler computed again, and the methods with an error.
+function describe_function_set_edit(program::Program, slot::String, text::String)::String
+    edit_slot!(program, slot, text)
+    bodies = list_computed_names(program, ASK_BODY)
+    rules = list_computed_names(program, ASK_FUNCTION)
+    return describe_check_result(bodies, rules, list_methods_with_errors(program))
+end
+
+# The rule of no caller runs again, for a new method that keeps the set, for one that breaks it, and for one that goes away.
+function test_question_new_method_of_a_function_with_a_set_runs_the_rule_of_no_caller_again()
+    program = make_program_of_text(make_function_set_text())
+    slot = "describe(Circle)"
+    return length(list_methods_with_errors(program)) == 0 &&
+           describe_function_set_edit(program, slot, "function describe(shape::Circle)\n return shape.size * 3\nend") ==
+               describe_check_result([slot], [slot], String[]) &&
+           describe_function_set_edit(program, slot, "function describe(shape::Circle)\n GC.gc()\n return 1\nend") ==
+               describe_check_result([slot], [slot], [slot]) &&
+           describe_function_set_edit(program, slot, "") == describe_check_result([slot], [slot], String[])
+end
+
+# A new method that is in a cycle of calls through the selection. Then the set of the function changes, and no body is checked again: without
+# `ends` in the set, nobody knows that the call ends, and no cycle has the call.
+function test_question_change_of_the_set_of_a_function_checks_no_body_again()
+    program = make_program_of_text(make_function_set_text())
+    edit_slot!(program, "describe(Group)", "function describe(shape::Group)::Int\n return use(shape.items[1])\nend")
+    if join_texts(list_computed_names(program, ASK_BODY), ", ") != "describe(Group)" ||
+       join_texts(list_methods_with_errors(program), ", ") != "describe(Group), use(Shape)" ||
+       get_answer_of(program, ASK_CYCLES, "module") != "describe(Group)\nselect describe(Shape)\nselect use(Shape)\nuse(Shape)"
+        return false
+    end
+    edit_slot!(program, "keeps describe", "keeps(describe, Quiet)")
+    if length(list_computed_names(program, ASK_BODY)) != 0 || join_texts(list_methods_with_errors(program), ", ") != "use(Shape)" ||
+       get_answer_of(program, ASK_CYCLES, "module") != ""
+        return false
+    end
+    edit_slot!(program, "keeps describe", "")
+    return length(list_computed_names(program, ASK_BODY)) == 0 && join_texts(list_methods_with_errors(program), ", ") == "use(Shape)"
+end
+
 # The cycles of calls
 
 function make_walks_text()::String

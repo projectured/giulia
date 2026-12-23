@@ -654,6 +654,12 @@ function test_printer_keeps_a_keeps_and_the_sets_of_restrictions()
     return print_text(kept) == kept
 end
 
+# The line of a function with its set.
+function test_printer_writes_the_line_of_a_function_with_its_set()
+    line = "# The size of a shape.\nkeeps(area, Algorithm, ends)                 # both\n\nfunction area(a::Int)\n    return a\nend\n"
+    return print_text(line) == line && print_text("keeps( area,A,\n ends ) # both") == "keeps(area, A, ends)                         # both\n"
+end
+
 function test_printer_writes_a_keeps_and_a_set_of_restrictions_in_their_form()
     return print_text("const A=restrictions( ends,reads_only ); function f(a::Int) keeps( A,ends ) ; return a end") ==
            "const A = restrictions(ends, reads_only)\n\nfunction f(a::Int)\n    keeps(A, ends)\n    return a\nend\n"

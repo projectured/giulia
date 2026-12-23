@@ -720,10 +720,10 @@ This part ran on 2026-12-23, before part 6. Each choice below is a proposal of t
 | File | What stays |
 |---|---|
 | `ReaderTest.jl` | the print of a `ReadException` |
-| `PrinterTest.jl` | the print of the files of the compiler and of the programs of the language, of each piece at each place, and of random programs, all with the parser of Julia |
+| `PrinterTest.jl` | the print of the files of the compiler and of the programs of the language, of each piece at each place, and of random programs, all with the parser of Julia; and that the texts of `LanguageText.gl` are those of `LanguageText.jl` |
 | `NamesTest.jl` | the names that no function can have, and the order of the operators, both from Julia, and the numbers of the compiler against those of `runtime/Runtime.h` |
 | `RequestTest.jl` | LLVM compiles each request, and the types of each request are those of Julia |
-| `CheckerTest.jl` | the types of eight programs are those of Julia, and a chain of 10,000 calls |
+| `CheckerTest.jl` | the types of eight programs are those of Julia, the calls that Julia finds ambiguous, and a chain of 10,000 calls |
 | `CheckedProgramTest.jl` | random edits, what an edit reaches, and what stops a function that can not run |
 | `QuestionTest.jl` | the table of section 3 of the first plan, the same machine code with each restriction, the new start of the questions, and each place of the machine code that takes memory |
 | `BinderTest.jl` | all test sets but the one of the keys, because they edit with `src/Edit.jl` |
@@ -753,6 +753,21 @@ about 6 points. The build of the server for the tests makes machine code of the 
 
 **The land:** the owner agreed on 2026-12-23 that this branch lands and goes to GitHub after the tests are back to at most 110 % of the budget. Before the land it takes the newest `main`, and the tests run again.
 
+**The merges before the land (2026-12-23).** This branch lands directly after `exact-types`, because the branches before it still change the shortened Julia files. So only this branch writes their new
+checks in Giulia, one time. Each merge has its own commit:
+
+| Merge | New checks in Giulia |
+|---|---|
+| `short-forms` 9aa7cf3b, which holds `main` 6bd8dff7 | operations with values of open types, operators as values, comparisons with one value, tasks and waits, the boxes of written numbers |
+| `function-restrictions` 85db3838 | the line of a function with its set, a call that selects its method, default values that break a word |
+
+- **The copies of the texts had a gap.** The merge before had missed the pieces of text of a tuple with names: `LanguageText.gl` had 1,037 of the 1,372 pieces, and 38 of the 39 places. Now it has all,
+  and a test set of `PrinterTest.jl` compares the two files. The comparison with the parser of Julia had all pieces the whole time, so no check was lost.
+- **`TestProgramTest` runs only on GitHub.** The owner decided it on 2026-12-23. The budget of a run here does not count it.
+- **`TestProgramTest` is two files now.** With the second merge it needed more than 13 % of the budget, which is the most for one file. `TestProgramTest` keeps the tests of the compiler and needs 10.4 %.
+  `LanguageProgramTest` has the tests of the language and of the full stack and needs 2.9 %. It runs here too, because only the owner gives a file to GitHub alone.
+- **Rejected: the setting `copy limit=0` for the server of these tests.** It saves only 1.2 points, and the tests then run other code than an agent gets.
+
 #### What a branch does that changes one of these Julia files
 
 1. Keep the list of your changes: `git diff $(git merge-base origin/main HEAD) HEAD -- test/CheckerTest.jl`, and the same for each other file of the table above.
@@ -761,4 +776,5 @@ about 6 points. The build of the server for the tests makes machine code of the 
    when it asks stock Julia, compiles with LLVM, runs machine code, or uses a server or a store.
 4. Give each new file of `compiler/` its line in `test/groups`, in the order of `src/CompilerInJulia.jl`.
 5. A new function `run_…` or `fail_…` of `LanguageProgram.gl` needs no line in Giulia: `LanguageTest.jl` still compares each of them with stock Julia. Part 6 moves this comparison.
-6. Run `julia --project test/runtests.jl TestProgramTest` and the Julia files that you changed.
+6. Give each new piece of text of `LanguageText.jl` also to `LanguageText.gl`. `PrinterTest` fails without it.
+7. Run `julia --project test/runtests.jl TestProgramTest LanguageProgramTest` and the Julia files that you changed.
