@@ -443,7 +443,7 @@ typedef struct {
     char *(*wait_for_notice)(char **table, TaskList *condition);
     int64_t (*notify_tasks)(char **table, TaskList *condition, char *value, bool wakes_all, bool is_exception);
     // The functions of the clock use these three.
-    void (*sleep_task)(char **table, double seconds, char *value, const int64_t *types);
+    void (*sleep_task)(char **table, Task *waiter, double seconds, char *value, const int64_t *types);
     double (*read_time)(char **table);
     int64_t (*read_clock)(char **table);
     // `Base._wait2` and `errormonitor` use these two.
@@ -596,7 +596,7 @@ void yield_task(char **table);
 void wait_for_task(char **table, Task *task, const int64_t *types);
 char *wait_for_notice(char **table, TaskList *condition);
 int64_t notify_tasks(char **table, TaskList *condition, char *value, bool wakes_all, bool is_exception);
-void sleep_task(char **table, double seconds, char *value, const int64_t *types);
+void sleep_task(char **table, Task *waiter, double seconds, char *value, const int64_t *types);
 double read_time(char **table);
 int64_t read_clock(char **table);
 void add_waiter(char **table, Task *task, Task *waiter, const int64_t *types);
