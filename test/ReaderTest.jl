@@ -395,6 +395,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("requires(f(x -> x > a))\nreturn 1"), 2, "a condition and a `declares` hold no closure")
         @test is_rejected(in_function("provides((r::Int) -> r > a)\nreturn 1"), 2, "a condition and a `declares` hold no closure")
         @test isempty(find_read_errors(in_function("provides((r) -> r > a)\nreturn 1")))
+        @test is_rejected(in_function("provides((r) -> return r > a)\nreturn 1"), 2, "a condition and a `declares` hold no closure")
     end
 
     @testset "type parameters" begin
@@ -683,7 +684,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         form = "write what each value of a struct keeps as `maintains(List, list -> list.count <= length(list.items))`, with the struct and one condition"
         for text in ("maintains()", "maintains(List)", "maintains(List, true)", "maintains(list -> list.count > 0)", "maintains(List, list -> list.count > 0, 2)",
                      "maintains(List, () -> true)", "maintains(List, (list, other) -> true)", "maintains(List, list::List -> true)", "maintains(1, list -> true)",
-                     "maintains(List; list -> true)", "maintains = 1", "maintains", "maintains(List, list -> list.count > 0) && true",
+                     "maintains(List; list -> true)", "maintains = 1", "maintains", "maintains(List, list -> list.count > 0) && true", "maintains(List, list -> return list.count > 0)",
                      "function maintains(list::List)\n return true\nend", "function Base.maintains(list::List)\n return true\nend")
             @test is_rejected(text, 1, form)
         end

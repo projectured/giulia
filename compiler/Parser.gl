@@ -507,13 +507,14 @@ function parse_condition!(parser::Parser)::Node
     return finish_node(parser, start, kind, name, children)
 end
 
-# Whether a closure has one name without a type as its argument, and gives a value.
+# Whether a closure has one name without a type as its argument, and gives a value without a written `return`.
 function is_named_condition(node::Node)
     if node.kind != NODE_CLOSURE || length(node.children[1].children) != 1 || length(node.children[3].children) != 1
         return false
     end
     statement = node.children[3].children[1]
-    return node.children[1].children[1].kind == NODE_NAME && statement.kind == NODE_RETURN && length(statement.children) == 1
+    return node.children[1].children[1].kind == NODE_NAME && statement.kind == NODE_RETURN && length(statement.children) == 1 &&
+           statement.first == statement.children[1].first
 end
 
 # Whether a `declares(` starts the statement.
