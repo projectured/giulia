@@ -327,6 +327,8 @@ The run process is a part of each executable and of `giulia`, so these files gro
 | An ordinary executable that only gives a number | 159,835 | 168,027, 5.1 % more | about 172,100, 2.4 % more, computed from the size of the run process |
 | `giulia` | 409,656 | 422,528, 3.1 % more | 435,736, 3.1 % more |
 
+With step 3, a new instance has 184 kB of memory alone, one page of 4 kB more than before. The owner accepted this on 2026-12-23. The limit of the table is 512 kB.
+
 ## 8. Not in this plan
 
 - **The text of a struct, an array, a type or an exception,** `show`, `repr`, `sprint` and `print(io, x)`: step 4 of the plan of the values.
