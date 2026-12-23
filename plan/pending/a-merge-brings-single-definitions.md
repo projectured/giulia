@@ -701,6 +701,7 @@ The owner approved both on 2026-12-23.
 |---|---|
 | the seed | 3,447 functions in 3,198,826 bytes, 1.25 % more than the seed of `git-branch-follows`. A clone that starts from it writes an equal seed. |
 | 25 test files that the step reaches, `FaultsTest` and `GitBranchTest` alone | They pass, 26,318 checks. |
+| 34 test files after the merge with the final code of `git-branch-follows` (8dc55efa), `FaultsTest` and `GitBranchTest` alone | They pass, 27,106 checks. The seed stays. |
 | `git-merges`, `small-merges`, `git-moves` | 24, 32 and 32 rounds, no difference |
 | `merges`, `exchange`, `loads`, `collect` | 16, 24, 24 and 12 rounds, no difference |
 | `servers`, `store`, `forms` | 12, 12 and 6 rounds, no difference |
