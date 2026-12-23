@@ -372,6 +372,15 @@ end
         @test find_printer_fault("function f($arguments)::Vector{Type1} where {$parameters}\n return 1\nend") === nothing
     end
 
+    # The first line of a value beside two names is too long, so the value starts a new line.
+    long_type = "Tuple{S2,Union{Nothing,S2},Vector{Tuple{Int,Ptr{Nothing}}},S3}"
+    @test print_text("function f()\n first_name, second_name = (length($long_type[]), 1)\n return first_name\nend") ==
+          "function f()\n    first_name, second_name =\n            (length($long_type[]), 1)\n    return first_name\nend\n"
+    # Each argument that does not fit starts a new line, also when the one before it ends in the column of the first argument.
+    for name in ("f", "f1", "f10", "f100", "f1000"), last in ("C", "C1", "C10", "C100", "C1000")
+        text = "function $name(a::Tuple{Int,Ptr{Ptr{Float64}},Int} = (C1000, Ptr{Ptr{Float64}}(C_NULL), length(values), $last), b::Vector{Tuple{Vector{Int},$long_type}} = [S1(), S2()])\n return a\nend"
+        @test find_printer_fault(text) === nothing
+    end
     # The first place for a new line can be far behind the `:` of a range.
     for size in 1:60, range in ("find(name, VALUE):3", "find(name, VALUE):find_last(name)", "-3:find(name, VALUE):3", "find(name, VALUE):size:find_last(name, 1)", "1:find(name, VALUE)",
                                "find(name, VALUE):(size + 1)")
