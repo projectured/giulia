@@ -176,6 +176,43 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "a new name in one branch, and a type with braces in the other one" begin
+        with_program("abstract type Item end\n\nstruct Car <: Item\n    speed::Int\nend\n") do store, edit
+            use = "function use(cars::Vector{Box{T}}, ::Type{Car}) where {T<:Item}\n    return Box{Car}(cars) isa Box{<:Car}\nend\n\nstruct Box{T<:Item}\n    value::T\nend\n\nconst Cars = Box{Car}\n"
+            edit("a", "rename", "Car", "Truck"), edit("a", "rename", "Item", "Thing")
+            edit("b", "set"; input = use)
+            merge_branch!(store, "b", "a")
+            @test contains(show(store, "a"), replace(use, "{Car}" => "{Truck}", "<:Car" => "<:Truck", "Item" => "Thing"))
+            # The new name is that of a type parameter, which hides the struct.
+            edit("a", "rename", "Truck", "T")
+            merge_branch!(store, "a", "b")
+            @test occursin(r"Box\{T[₀-₉]+\}\(cars\) isa Box\{<:T[₀-₉]+\}", show(store, "b")) && show(store, "a") == show(store, "b")
+        end
+    end
+
+    @testset "a type parameter in the parts of a method" begin
+        first_text = "function get_first(list::Vector{T}, other::S) where {T, S<:T}\n    requires(list[1] isa T)\n    return other\nend"
+        with_program(first_text) do store, edit
+            # One branch gives the type parameters other names, and the other one changes the condition: the merge has both.
+            edit("a", "set"; input = replace(first_text, r"\bT\b" => "K"))
+            edit("b", "set"; input = replace(first_text, "isa T" => "isa Union{Nothing,T}"))
+            @test describe(() -> merge_branch!(store, "b", "a")) == []
+            @test contains(show(store, "a"), "function get_first(list::Vector{K}, other::S) where {K, S<:K}\n    requires(list[1] isa Union{Nothing,K})\n")
+        end
+        with_program("function read(x::Int, y::T) where {T}\n    requires(x > 0)\n    return x\nend") do store, edit
+            # One branch takes the type parameter away, and the other one uses it in a condition. The two do not fit, so they are a conflict.
+            edit("a", "set"; input = "function read(x::Int, y)\n    requires(x > 0)\n    return x\nend")
+            edit("b", "set"; input = "function read(x::Int, y::T) where {T}\n    requires(y isa T)\n    return x\nend")
+            @test [conflict.slot for conflict in describe(() -> merge_branch!(store, "b", "a"))] == ["read(Int, Any)"]
+        end
+        with_program("function read(x::Int; y::Int = 1)\n    requires(x > 0)\n    return x\nend") do store, edit
+            # The same for a keyword.
+            edit("a", "set"; input = "function read(x::Int)\n    requires(x > 0)\n    return x\nend")
+            edit("b", "set"; input = "function read(x::Int; y::Int = 1)\n    requires(y > 0)\n    return x\nend")
+            @test [conflict.slot for conflict in describe(() -> merge_branch!(store, "b", "a"))] == ["read(Int)"]
+        end
+    end
+
     @testset "each part of a thing has its own version" begin
         text = "struct State\n    speed::Int\nend\n\nfunction wrap(state::State)\n    return state.speed\nend\n"
         with_program(text) do store, edit

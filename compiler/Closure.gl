@@ -1,7 +1,7 @@
 # The closures of a method, from the text of the method alone: which variables each one uses, and the tree of its code.
 #
 # The number of a closure is its place among the closures of the tree of its method, in the order of the text. A closure in another closure has a
-# number in the method too. The code of a closure has a slot of its own, such as `Closure{1, f(Int)}(Any)`: the type of the closure, and the types that
+# number in the method too. The code of a closure has a slot of its own, such as `Closure {1, f(Int)}(Any)`: the type of the closure, and the types that
 # its arguments have in the text.
 
 # ------------------------------------------------------------------------------------------------------------------------------ the slots
@@ -359,7 +359,7 @@ end
 # The name of the closure itself in the tree of its code, which no text can have.
 const CLOSURE_VALUE = "closure value"
 
-# The tree of the code of a closure in a slot such as `Closure{1, f(Int)}(Any)`. Its first argument is the closure itself, and its block starts with
+# The tree of the code of a closure in a slot such as `Closure {1, f(Int)}(Any)`. Its first argument is the closure itself, and its block starts with
 # an assignment of each variable that the closure uses: `limit = closure value.limit`. A local function that uses its own name has the assignment
 # `add = closure value` too, and an argument that is taken apart gets an assignment after them. A kept program can still ask about the slot after an edit
 # took the closure away, and the slot then has no tree.
