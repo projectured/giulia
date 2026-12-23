@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 120 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 122 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -89,10 +89,13 @@
 #                                                        exception
 #   117    read_time(table)                              gives the seconds since 1970
 #   118    read_clock(table)                             gives the nanoseconds of a clock that nobody sets
+# `Base._wait2` and `errormonitor` use the next two:
+#   119    add_waiter(table, task, waiter, types)        puts a task into the list of those that wait for the end of another one
+#   120    monitor_task(table, task)                     lets the process write the exception of the task to the standard error when it fails
 # Only the run process uses the next one:
-#   119    tasks                                         the address of the line of the tasks
+#   121    tasks                                         the address of the line of the tasks
 # `try`, `finally` and `disable_sigint` use the last one:
-#   120    stop_delays                                   in how many `finally` blocks and calls of `disable_sigint` the task is, so that a stop waits
+#   122    stop_delays                                   in how many `finally` blocks and calls of `disable_sigint` the task is, so that a stop waits
 # `runtime/Machine.c` and `runtime/Task.c` have these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -161,7 +164,7 @@ const SCOPED_VALUES_PLACE = 106
 # The place of the first function of the tasks. Those of the clock follow them.
 const MAKE_TASK_PLACE = 109
 # The place of the word `stop_delays`.
-const STOP_DELAYS_PLACE = 120
+const STOP_DELAYS_PLACE = 122
 
 # How a run broke the declaration `ends` of a method or of a loop.
 const MEASURE_NEGATIVE = 1                   # the measure is less than 0
@@ -238,7 +241,9 @@ const HELPER_NOTIFY_TASKS = 66
 const HELPER_SLEEP = 67                       # the functions of the clock
 const HELPER_READ_TIME = 68
 const HELPER_READ_CLOCK = 69
-const HELPER_COUNT = 69
+const HELPER_ADD_WAITER = 70
+const HELPER_MONITOR_TASK = 71
+const HELPER_COUNT = 71
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
@@ -250,7 +255,7 @@ function get_helper_name(helper::Int)
              "@compute_open_object_id", "@compute_content", "@throw", "@take_exception", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp",
              "@find_entry", "@make_tuple", "@find_part", "@take_part", "@llvm.memcpy.inline.p0.p0.i64", "@keep_calls", "@rethrow", "@make_backtrace",
              "@read_scoped_value", "@set_scoped_value", "@leave_scoped_values", "@make_task", "@get_current_task", "@schedule_task", "@yield_task",
-             "@wait_for_task", "@wait_for_notice", "@notify_tasks", "@sleep_task", "@read_time", "@read_clock"]
+             "@wait_for_task", "@wait_for_notice", "@notify_tasks", "@sleep_task", "@read_time", "@read_clock", "@add_waiter", "@monitor_task"]
     return names[helper]
 end
 
@@ -417,7 +422,7 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_LEAVE_SCOPED_VALUES
         return combine_texts(["define internal void @leave_scoped_values(ptr %table, i64 %count) alwaysinline #0 {\n",
             read_machine(SCOPED_VALUES_PLACE + 2), "  call void %f(ptr %table, i64 %count)\n  ret void\n}\n"])
-    elseif helper >= HELPER_MAKE_TASK && helper <= HELPER_READ_CLOCK
+    elseif helper >= HELPER_MAKE_TASK && helper <= HELPER_MONITOR_TASK
         return write_task_helper(helper)
     end
     return write_trace_helper(helper)
@@ -425,10 +430,11 @@ end
 
 # The call of a function of the tasks. C reads a `bool` as a number, so it gets one.
 function write_task_helper(helper::Int)
-    requires(helper >= HELPER_MAKE_TASK && helper <= HELPER_READ_CLOCK)
+    requires(helper >= HELPER_MAKE_TASK && helper <= HELPER_MONITOR_TASK)
     lists = ["ptr %function, ptr %types", "ptr %types", "ptr %task, ptr %value, i1 zeroext %is_exception, ptr %types", "", "ptr %task, ptr %types", "ptr %condition",
-             "ptr %condition, ptr %value, i1 zeroext %wakes_all, i1 zeroext %is_exception", "double %seconds, ptr %value, ptr %types", "", ""]
-    results = ["ptr", "ptr", "void", "void", "void", "ptr", "i64", "void", "double", "i64"]
+             "ptr %condition, ptr %value, i1 zeroext %wakes_all, i1 zeroext %is_exception", "double %seconds, ptr %value, ptr %types", "", "",
+             "ptr %task, ptr %waiter, ptr %types", "ptr %task"]
+    results = ["ptr", "ptr", "void", "void", "void", "ptr", "i64", "void", "double", "i64", "void", "void"]
     index = helper - HELPER_MAKE_TASK + 1
     list = "ptr %table"
     if lists[index] != ""

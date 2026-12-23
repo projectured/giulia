@@ -76,6 +76,10 @@ function remove_path_variables!(reader::PathReader, count::Int)
 end
 
 function read_definitions(text::String, names::TextTable)
+    return read_definitions(text, names, false)
+end
+
+function read_definitions(text::String, names::TextTable, is_stored::Bool)
     reading = Reading(text, names, "", Definition[], Int[], String[], Int[], Int[])
     lexer = read_tokens(text, names)
     parser = make_parser(text, names, lexer.tokens)
@@ -93,6 +97,10 @@ function read_definitions(text::String, names::TextTable)
             continue_after_fault!(parser, place)
             has_fault = true
         else
+            # A struct can have the name of a type of Julia, and then its methods have it too. The program keeps each of them as a definition of its own.
+            if !is_stored && (node.kind == NODE_FUNCTION || node.kind == NODE_FUNCTION_NAME)
+                check_function_name!(reading, node)
+            end
             check_definition!(reading, node)
             push!(reading.definitions, Definition(0, node, start.line, start.first, parser.tokens[parser.place - 1].last, Note[]))
         end
@@ -435,8 +443,6 @@ function check_definition_parts!(reading::Reading, node::Node)
         add_error!(reading, node.line, combine_texts(["a constant can not have the name ", name, ", because Julia uses it"]))
     elseif node.kind == NODE_CONSTANT && node.children[1].kind == NODE_RESTRICTIONS && is_restriction_word(name)
         add_error!(reading, node.line, combine_texts(["`", name, "` is a restriction of the language, so it can not be the name of a set"]))
-    elseif node.kind == NODE_FUNCTION_NAME
-        check_function_name!(reading, node)
     end
     if node.kind == NODE_CONSTANT
         check_type_name!(reading, node)
@@ -852,7 +858,6 @@ function check_function_name!(reading::Reading, node::Node)
 end
 
 function check_function_definition!(reading::Reading, node::Node)
-    check_function_name!(reading, node)
     arguments = node.children[1].children
     check_typed_names!(reading, arguments, "argument")
     reader = make_path_reader(reading, has_result(node.children[3]))

@@ -1,0 +1,614 @@
+# The library of the tasks: the locks, the condition with a lock, the event and the timers of the group `library/task.gl` give the order, the values and the
+# exceptions of those of Julia.
+
+load_helpers("Example", "LanguageRun", "LanguageText")
+
+const TASK_LIBRARY = replace(read(joinpath(dirname(@__DIR__), "library", "library", "task.gl"), String), r"[₀-₉]+" => "")
+# The names of the library that Julia writes with a module, or not at all.
+const JULIA_TYPES = """
+    const LockedCondition = Threads.Condition
+    const Event = Base.Event
+    const ConcurrencyViolationError = Base.ConcurrencyViolationError
+    const reset = Base.reset
+    """
+
+# A program that reads a text as the start of a list of random actions. Each task takes its next action from this one list, so a task that runs too early or
+# too late changes each action after it. A task can end with a lock that it keeps, and it can give back a lock that it never took. At the end, the first task
+# stops the tasks that still wait.
+const LOCK_PLAY = TEXT_FUNCTIONS * """
+    struct NotFound <: Exception
+        place::Int
+    end
+
+    function describe(value)::String
+        if value isa Int
+            return make_number_text(value)
+        elseif value isa String
+            return value
+        elseif value === nothing
+            return "nothing"
+        elseif value isa Bool
+            if value
+                return "true"
+            end
+            return "false"
+        elseif value isa Symbol
+            if value === :done
+                return "done"
+            elseif value === :failed
+                return "failed"
+            elseif value === :runnable
+                return "runnable"
+            elseif value === :ok
+                return "ok"
+            elseif value === :timed_out
+                return "timed_out"
+            end
+            return "another symbol"
+        elseif value isa NotFound
+            return combine_texts(["place", make_number_text(value.place)])
+        elseif value isa ConcurrencyViolationError
+            return combine_texts(["violation:", value.msg])
+        elseif value isa ErrorException
+            return combine_texts(["error:", value.msg])
+        elseif value isa EOFError
+            return "closed"
+        elseif value isa ArgumentError
+            return "argument"
+        elseif value isa InexactError
+            return "inexact"
+        elseif value isa TaskFailedException
+            return combine_texts(["task(", describe(value.task.exception), ")"])
+        elseif value isa Task
+            return "task"
+        end
+        return "another value"
+    end
+
+    mutable struct Play
+        seed::Int
+        log::Vector{String}
+        tasks::Vector{Task}
+        locks::Vector{ReentrantLock}
+        conditions::Vector{LockedCondition}
+        events::Vector{Event}
+    end
+
+    function draw!(play::Play, limit::Int)
+        play.seed = rem(play.seed * 1103515245 + 12345, 2147483648)
+        return rem(div(play.seed, 65536), limit) + 1
+    end
+
+    function note!(play::Play, name::Int, word::String, value)
+        push!(play.log, combine_texts([make_number_text(name), word, describe(value)]))
+        return
+    end
+
+    function start!(play::Play)
+        if length(play.tasks) >= 12
+            return
+        end
+        name = length(play.tasks) + 1
+        count = draw!(play, 8)
+        push!(play.tasks, @async act_all!(play, name, count))
+        return
+    end
+
+    function act_all!(play::Play, name::Int, count::Int)
+        for index in 1:count
+            if draw!(play, 12) == 1
+                act!(play, name)
+            else
+                try
+                    act!(play, name)
+                catch exception
+                    note!(play, name, "x", exception)
+                end
+            end
+        end
+        return name
+    end
+
+    function pause!(play::Play)
+        for index in 1:draw!(play, 60)
+            yield()
+        end
+        return
+    end
+
+    function act!(play::Play, name::Int)
+        action = draw!(play, 26)
+        owned = play.locks[draw!(play, length(play.locks))]
+        condition = play.conditions[draw!(play, length(play.conditions))]
+        event = play.events[draw!(play, length(play.events))]
+        if action <= 3
+            yield()
+        elseif action <= 5
+            pause!(play)
+        elseif action <= 7
+            start!(play)
+        elseif action <= 10
+            value = lock(owned) do
+                note!(play, name, "in", islocked(owned))
+                act_all!(play, name, 2)
+                note!(play, name, "out", islocked(owned))
+                return name * 100
+            end
+            note!(play, name, "value", value)
+        elseif action == 11
+            lock(owned) do
+                pause!(play)
+            end
+            note!(play, name, "after", islocked(owned))
+        elseif action == 12
+            lock(owned)
+            note!(play, name, "lock", islocked(owned))
+            yield()
+        elseif action <= 14
+            unlock(owned)
+            note!(play, name, "unlock", islocked(owned))
+        elseif action == 15
+            note!(play, name, "try", trylock(owned))
+        elseif action <= 17
+            lock(condition)
+            try
+                note!(play, name, "wait", wait(condition))
+            finally
+                note!(play, name, "held", islocked(condition))
+                unlock(condition)
+            end
+        elseif action <= 19
+            lock(condition) do
+                note!(play, name, "count", notify(condition, name; all = draw!(play, 2) == 1))
+                if draw!(play, 3) == 1
+                    pause!(play)
+                end
+            end
+        elseif action == 20
+            lock(condition) do
+                note!(play, name, "count", notify(condition, NotFound(name); all = draw!(play, 2) == 1, error = true))
+            end
+        elseif action == 21
+            note!(play, name, "bare", notify(condition))
+        elseif action == 22
+            wait(event)
+            note!(play, name, "event", name)
+        elseif action == 23
+            notify(event)
+        elseif action == 24
+            reset(event)
+        elseif action == 25
+            throw(NotFound(name))
+        else
+            other = play.tasks[draw!(play, length(play.tasks))]
+            if other !== current_task()
+                note!(play, name, "sent", schedule(other, NotFound(name + 100); error = true) === other)
+            end
+        end
+        return
+    end
+
+    function has_open_task(play::Play)
+        for task in play.tasks
+            if !istaskdone(task)
+                return true
+            end
+        end
+        return false
+    end
+
+    function run_locks(text::String)
+        seed = 7
+        for index in 1:ncodeunits(text)
+            seed = rem(seed * 131 + Int(codeunit(text, index)), 2147483648)
+        end
+        first = ReentrantLock()
+        second = ReentrantLock()
+        play = Play(seed, String[], Task[], [first, second], [LockedCondition(), LockedCondition(second)], [Event(), Event(true)])
+        for index in 1:4
+            start!(play)
+        end
+        round = 0
+        while has_open_task(play) && round < 3000
+            round = round + 1
+            yield()
+            if round > 300 && rem(round, 50) == 0
+                for index in 1:length(play.tasks)
+                    task = play.tasks[index]
+                    if !istaskdone(task)
+                        schedule(task, NotFound(200 + index); error = true)
+                    end
+                end
+            end
+        end
+        for task in play.tasks
+            note!(play, 0, "s", istaskfailed(task))
+            note!(play, 0, "r", task.exception)
+        end
+        note!(play, 0, "first", islocked(first))
+        note!(play, 0, "second", islocked(second))
+        note!(play, 0, "rounds", round)
+        return join_texts(play.log, " ")
+    end
+    """
+
+# Two times whose order a program shows lie 60 ms apart.
+const TIMER_TEXT = TEXT_FUNCTIONS * """
+    function show(value)::String
+        if value isa EOFError
+            return "closed"
+        elseif value isa ArgumentError
+            return "argument"
+        elseif value isa InexactError
+            return "inexact"
+        elseif value isa ErrorException
+            return value.msg
+        elseif value isa TaskFailedException
+            return combine_texts(["task(", show(value.task.exception), ")"])
+        elseif value isa Bool
+            if value
+                return "true"
+            end
+            return "false"
+        elseif value === :ok
+            return "ok"
+        elseif value === :timed_out
+            return "timed_out"
+        elseif value isa Int
+            return make_number_text(value)
+        elseif value === nothing
+            return "nothing"
+        elseif value isa String
+            return value
+        end
+        return "another value"
+    end
+
+    function catch_text(action::Function)::String
+        try
+            return show(action())
+        catch exception
+            return combine_texts(["thrown ", show(exception)])
+        end
+    end
+
+    function time_one_shot(text::String)
+        timer = Timer(0.02)
+        steps = [show(isopen(timer))]
+        wait(timer)
+        push!(steps, show(isopen(timer)))
+        wait(timer)
+        close(timer)
+        push!(steps, show(isopen(timer)))
+        wait(timer)
+        return join_texts(steps, " ")
+    end
+
+    function time_zero(text::String)
+        steps = String[]
+        timer = Timer(timer -> push!(steps, "called"), 0)
+        wait(timer)
+        push!(steps, "waited")
+        return join_texts(steps, " ")
+    end
+
+    function time_order(text::String)
+        steps = String[]
+        timer = Timer(0.05) do timer
+            push!(steps, combine_texts(["called ", show(isopen(timer))]))
+            return
+        end
+        others = Task[]
+        for number in 1:3
+            push!(others, @async begin
+                wait(timer)
+                push!(steps, make_number_text(number))
+            end)
+        end
+        wait(timer)
+        push!(steps, "first")
+        for other in others
+            wait(other)
+        end
+        return join_texts(steps, " ")
+    end
+
+    function time_interval(text::String)
+        count = 0
+        timer = Timer(0.01; interval = 0.01) do timer
+            count = count + 1
+            if count == 3
+                close(timer)
+            end
+            return
+        end
+        steps = String[]
+        while isopen(timer)
+            push!(steps, catch_text(() -> wait(timer)))
+        end
+        push!(steps, catch_text(() -> wait(timer)))
+        sleep(0.05)
+        push!(steps, make_number_text(count))
+        return join_texts(steps, " ")
+    end
+
+    function time_waits(text::String)
+        timer = Timer(0.005; interval = 0.005)
+        start = time_ns()
+        for number in 1:4
+            wait(timer)
+        end
+        pause = Float64(time_ns() - start) / 1.0e9
+        close(timer)
+        return join_texts([show(pause > 0.018), show(isopen(timer))], " ")
+    end
+
+    function time_close(text::String)
+        steps = String[]
+        timer = Timer(timer -> push!(steps, "called"), 30)
+        others = Task[]
+        for number in 1:3
+            push!(others, @async begin
+                push!(steps, combine_texts([make_number_text(number), " ", catch_text(() -> wait(timer))]))
+            end)
+        end
+        yield()
+        push!(others, @async push!(steps, "late"))
+        close(timer)
+        push!(steps, "after")
+        close(timer)
+        push!(steps, "again")
+        push!(steps, catch_text(() -> wait(timer)))
+        for other in others
+            wait(other)
+        end
+        return join_texts(steps, " ")
+    end
+
+    function time_close_at_once(text::String)
+        steps = String[]
+        timer = Timer(timer -> push!(steps, "called"), 0)
+        close(timer)
+        push!(steps, catch_text(() -> wait(timer)))
+        sleep(0.01)
+        return join_texts(steps, " ")
+    end
+
+    function time_bad_numbers(text::String)
+        nothing_to_do = timer -> nothing
+        steps = [catch_text(() -> Timer(-1)), catch_text(() -> Timer(NaN)), catch_text(() -> Timer(Inf)), catch_text(() -> Timer(1; interval = -0.5)), catch_text(() -> Timer(nothing_to_do, -0.1)),
+                 catch_text(() -> timedwait(() -> true, 1; pollint = 0.0)), catch_text(() -> timedwait(() -> true, 1; pollint = 0)), catch_text(() -> timedwait(() -> error("test"), 1))]
+        return join_texts(steps, " ")
+    end
+
+    function time_two(text::String)
+        steps = String[]
+        late = Timer(timer -> push!(steps, "late"), 0.14)
+        early = Timer(timer -> push!(steps, "early"), 0.02)
+        middle = Timer(timer -> push!(steps, "middle"), 0.08; interval = 10)
+        wait(late)
+        push!(steps, show(isopen(middle)))
+        close(middle)
+        return join_texts(steps, " ")
+    end
+
+    function time_slow_call(text::String)
+        count = 0
+        start = time_ns()
+        ends = Float64[]
+        timer = Timer(0.02; interval = 0.02) do timer
+            count = count + 1
+            sleep(0.05)
+            push!(ends, Float64(time_ns() - start) / 1.0e9)
+            if count == 3
+                close(timer)
+            end
+            return
+        end
+        waits = 0
+        while isopen(timer)
+            try
+                wait(timer)
+                waits = waits + 1
+            catch exception
+                break
+            end
+        end
+        sleep(0.01)
+        return join_texts([make_number_text(count), show(waits >= 5), show(ends[3] > 0.165 && ends[3] < 0.215)], " ")
+    end
+
+    function time_out(text::String)
+        calls = 0
+        start = time_ns()
+        steps = [show(timedwait(() -> true, 5)), show(timedwait(() -> false, 0.03; pollint = 0.01)), show(timedwait(() -> false, 0; pollint = 0.001))]
+        push!(steps, show(timedwait(10.0; pollint = 0.001) do
+            calls = calls + 1
+            return calls == 7
+        end))
+        push!(steps, make_number_text(calls))
+        task = @async sleep(0.03)
+        push!(steps, show(timedwait(() -> istaskdone(task), 0.001; pollint = 0.001)))
+        push!(steps, show(timedwait(() -> istaskdone(task), 5; pollint = 0.001)))
+        push!(steps, show(Float64(time_ns() - start) < 2.0e9))
+        return join_texts(steps, " ")
+    end
+
+    # What the editor does while it waits for an input: an event with a limit.
+    function wait_for_gate(gate::Event, seconds::Float64)
+        timer = Timer(timer -> notify(gate), seconds)
+        try
+            wait(gate)
+        finally
+            close(timer)
+        end
+        return
+    end
+
+    function time_gate(text::String)
+        gate = Event(true)
+        steps = String[]
+        wait_for_gate(gate, 0.02)
+        push!(steps, "limit")
+        @async begin
+            push!(steps, "input")
+            notify(gate)
+        end
+        wait_for_gate(gate, 30.0)
+        push!(steps, "end")
+        return join_texts(steps, " ")
+    end
+
+    function time_condition(text::String)
+        condition = LockedCondition()
+        is_done = false
+        timer = Timer(0.02) do timer
+            lock(condition) do
+                is_done = true
+                notify(condition)
+            end
+            return
+        end
+        waits = 0
+        lock(condition) do
+            while !is_done
+                wait(condition)
+                waits = waits + 1
+            end
+        end
+        close(timer)
+        return join_texts([make_number_text(waits), show(islocked(condition))], " ")
+    end
+
+    function time_failed_call(text::String)
+        timer = Timer(timer -> error("the call"), 0.01; interval = 0.01)
+        wait(timer)
+        wait(timer)
+        wait(timer)
+        close(timer)
+        return "went on"
+    end
+    """
+
+# A stop by a person while tasks wait for a lock. The holder of the lock makes the signal. The task that a lock woke gets the lock before its exception.
+const LOCK_STOP_TEXT = LOCK_PLAY * """
+    const LIBC = "libc.so.6"
+    function press()
+        ccall((:raise, LIBC), Int32, (Int32,), Int32(2))
+        return nothing
+    end
+    @noinline function count_to(limit::Int)
+        number = 0
+        while number < limit
+            number = number + 1
+        end
+        return number
+    end
+    function wait_in_line(owned::ReentrantLock, presses_first::Bool, steps::Vector{String})
+        holder = @async begin
+            lock(owned)
+            for index in 1:100
+                yield()
+            end
+            if presses_first
+                press()
+                yield()
+            end
+            unlock(owned)
+            if !presses_first
+                press()
+            end
+        end
+        other = @async begin
+            yield()
+            yield()
+            lock(() -> push!(steps, "other"), owned)
+        end
+        yield()
+        try
+            lock(owned)
+            try
+                push!(steps, "locked")
+                count_to(5000)
+                push!(steps, "never")
+            finally
+                unlock(owned)
+            end
+        catch exception
+            if exception isa InterruptException
+                push!(steps, "stop")
+            end
+        end
+        wait(holder)
+        wait(other)
+        push!(steps, describe(islocked(owned)))
+        return join_texts(steps, " ")
+    end
+    function stop_woken(text::String)
+        return wait_in_line(ReentrantLock(), false, String[])
+    end
+    function stop_waiting(text::String)
+        return wait_in_line(ReentrantLock(), true, String[])
+    end
+    function stop_condition(text::String)
+        condition = LockedCondition()
+        steps = String[]
+        @async press()
+        lock(condition)
+        try
+            wait(condition)
+        catch exception
+            push!(steps, describe(exception isa InterruptException))
+        finally
+            push!(steps, describe(islocked(condition)))
+            unlock(condition)
+        end
+        push!(steps, describe(islocked(condition)))
+        return join_texts(steps, " ")
+    end
+    """
+
+"The calls whose results in Giulia with the library differ from those of Julia with its own functions."
+function find_library_differences(text, calls; settings...)
+    results = run_calls(compile_program(TASK_LIBRARY * "\n" * text; settings...), calls)
+    program_module = get!(() -> define_in_julia(JULIA_TYPES * "\n" * text), JULIA_PROGRAMS, text)
+    expected = redirect_stderr(devnull) do
+        answers = [run_in_julia(program_module, call...) for call in calls]
+        yield()             # Julia writes the exception of a task in a task of its own
+        return answers
+    end
+    return [(call, first, second) for (call, first, second) in zip(calls, expected, results) if !is_same(first, second)]
+end
+
+make_play_calls(numbers) = ["run_locks" => string(number) for number in numbers]
+
+@testset "the library of the tasks" begin
+    timer_calls = [String(m.captures[1]) => "" for m in eachmatch(r"^function (time_\w+)\(text::String\)"m, TIMER_TEXT)]
+    each_check = ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1")
+
+    @testset "the programs use each function that Julia has" begin
+        names = unique(String(m.captures[1]) for m in eachmatch(r"^(?:mutable )?(?:function|struct) (?:Base\.)?(\w+)"m, TASK_LIBRARY))
+        names = filter(name -> isdefined(Base, Symbol(name)), names)
+        @test length(names) == 17
+        @test filter(name -> !occursin(Regex("\\b$name\\b"), LOCK_PLAY * TIMER_TEXT), names) == []
+    end
+    @testset "the locks, the conditions and the events have the order of Julia" begin
+        @test find_library_differences(LOCK_PLAY, make_play_calls(1:500)) == []
+        @test find_library_differences(LOCK_PLAY, make_play_calls(501:550); copy_limit = 0) == []
+        @test find_library_differences(LOCK_PLAY, make_play_calls(551:600); safety_level = 2) == []
+        withenv(() -> (@test find_library_differences(LOCK_PLAY, make_play_calls(601:650)) == []), each_check...)
+    end
+    @testset "the text of the library runs in Julia with the same results" begin
+        own, julia = define_in_julia(TASK_LIBRARY * "\n" * LOCK_PLAY), define_in_julia(JULIA_TYPES * "\n" * LOCK_PLAY)
+        @test [call for call in make_play_calls(1:500) if run_in_julia(own, call...) != run_in_julia(julia, call...)] == []
+    end
+    @testset "the timers" begin
+        @test length(timer_calls) == 14
+        @test find_library_differences(TIMER_TEXT, timer_calls) == []
+    end
+    @testset "a stop by a person loses no wake-up of a lock" begin
+        program = compile_program(TASK_LIBRARY * "\n" * LOCK_STOP_TEXT)
+        @test [result.text for result in run_calls(program, ["stop_woken" => "", "stop_waiting" => "", "stop_condition" => ""])] ==
+              ["locked stop other false", "stop other false", "true true false"]
+    end
+end

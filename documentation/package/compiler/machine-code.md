@@ -122,13 +122,13 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 120 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 122 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
 ([The exceptions that leave a method](#the-exceptions-that-leave-a-method)), the 103rd is the list of the calls that waited at the last throw,
-the 106th is the list of the scoped values ([Scoped values](#scoped-values)), the 119th is the line of the tasks,
-and the 120th is the number of the blocks that delay a stop ([Exceptions](#exceptions)). The others are functions of
+the 106th is the list of the scoped values ([Scoped values](#scoped-values)), the 121st is the line of the tasks,
+and the 122nd is the number of the blocks that delay a stop ([Exceptions](#exceptions)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) and [Task.c](../../../runtime/Task.c) that the code calls through the machine:
 
 | Entry | What it does |
@@ -157,6 +157,7 @@ and the 120th is the number of the blocks that delay a stop ([Exceptions](#excep
 | `schedule_task`, `yield_task` | puts a task at the end of the line; does it with the task that runs |
 | `wait_for_task`, `wait_for_notice`, `notify_tasks` | returns when a task ended; gives the value of the `notify` that ends the wait for a condition; wakes the tasks that wait for a condition |
 | `sleep_task`, `read_time`, `read_clock` | for `sleep(seconds)`, `time()` and `time_ns()` |
+| `add_waiter`, `monitor_task` | for `Base._wait2(task, waiter)` and `errormonitor(task)` |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
@@ -463,6 +464,9 @@ The code of a task is the code of a closure, so a task needs no code of its own.
 @async f(x)                   a closure with x, make_task(table, closure, types), schedule_task(table, task, nothing, false, types)
 fetch(task)                   wait_for_task(table, task, types), and a load of the field `result` of the task
 wait(condition)               wait_for_notice(table, condition)
+Base._wait2(task, waiter)     add_waiter(table, task, waiter, types)
+Base.isempty(condition)       a load of the first task that waits, and a comparison with 0
+errormonitor(task)            monitor_task(table, task)
 Base.Condition()              an object with two empty addresses: the first and the last task that waits
 ```
 

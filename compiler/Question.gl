@@ -989,7 +989,7 @@ function compute_tree(program::Program, slot::Int)
 end
 
 function read_source(program::Program, source::String)
-    reading = read_definitions(source, program.names)
+    reading = read_definitions(source, program.names, true)
     if length(reading.definitions) != 1 || length(reading.error_lines) > 0
         error("the source of a slot is not one definition")
     end

@@ -395,7 +395,7 @@ function make_local_function(node::Node)::Node
         result_type = target.children[2]
         target = target.children[1]
     end
-    if target.kind != NODE_CALL || target.name >= FIRST_SIGN && target.name <= LAST_SIGN || target.name == NAME_GC
+    if target.kind != NODE_CALL || target.name >= FIRST_SIGN && target.name <= LAST_SIGN || has_module_name(target.name)
         return node
     end
     arguments = Node(NODE_LIST, 0, target.children, target.first, target.last, target.line, 0, 0, 0)
@@ -1094,9 +1094,9 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
     if called.kind == NODE_NAME
         kind = NODE_CALL
         name = called.name
-    elseif is_gc_name(parser.names, called)
+    elseif find_module_function(parser.names, called) != 0
         kind = NODE_CALL
-        name = NAME_GC
+        name = find_module_function(parser.names, called)
     else
         push!(values, called)
     end
@@ -1276,12 +1276,26 @@ function parse_type_list!(parser::Parser)::Node
     return finish_node(parser, start, NODE_LIST, 0, types)
 end
 
-# Whether a field is `GC.gc`, whose call is a function of the language.
-function is_gc_name(names::TextTable, node::Node)
+# The function of the language that a field such as `GC.gc` names where a program calls it, or 0.
+function find_module_function(names::TextTable, node::Node)
     if node.kind != NODE_FIELD || node.children[1].kind != NODE_NAME
-        return false
+        return 0
     end
-    return get_text(names, node.name) == "gc" && get_text(names, node.children[1].name) == "GC"
+    owner = get_text(names, node.children[1].name)
+    field = get_text(names, node.name)
+    if owner == "GC" && field == "gc"
+        return NAME_GC
+    elseif owner == "Base" && field == "isempty"
+        return NAME_IS_EMPTY
+    elseif owner == "Base" && field == "_wait2"
+        return NAME_ADD_WAITER
+    end
+    return 0
+end
+
+# Whether a function of the language has the name of its module before its own, as `GC.gc` has.
+function has_module_name(name::Int)
+    return name == NAME_GC || name == NAME_IS_EMPTY || name == NAME_ADD_WAITER
 end
 
 # Whether a field is `Base.Condition`, whose type is one of the language. A program can have a struct `Condition` of its own.

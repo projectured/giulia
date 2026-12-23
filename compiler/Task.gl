@@ -4,6 +4,10 @@
 # the code calls it for each function here. `wait(task)` and `yield()` give `nothing`. `wait(condition)` gives the value of the `notify`, and `fetch(task)`
 # the value of the function of the task, or no value when this function gives none. Both have the type `Any`, as in Julia.
 #
+# `Base.isempty(condition)` says whether no task waits for a condition, and `Base._wait2(task, waiter)` lets the second task go on at the end of the first one,
+# as if it waited for it. The library needs both, and Julia has them with these names. `errormonitor(task)` writes the exception of the task to the standard
+# error, so it counts as an effect outside of the program.
+#
 # The functions of the clock are here too, because `sleep(seconds)` is a wait. `time()` gives the seconds since 1970, and `time_ns()` the nanoseconds of a
 # clock that nobody sets. What they give depends on the machine, so they count as an effect outside of the program.
 
@@ -13,11 +17,12 @@ const NOTIFY_FORM = "write `notify(condition)` or `notify(condition, value)`, wi
 
 # Whether a name is that of a function of the tasks or of the clock which takes no method of a program. `Task` and `Base.Condition` are types.
 function is_task_name(name::Int)
-    return name >= NAME_SCHEDULE && name <= NAME_ASYNC || is_clock_name(name) || name == NAME_TASK || name == NAME_CONDITION
+    return name >= NAME_SCHEDULE && name <= NAME_ASYNC || name >= NAME_SLEEP && name <= NAME_ERRORMONITOR || name == NAME_TASK || name == NAME_CONDITION
 end
 
-function is_clock_name(name::Int)
-    return name == NAME_SLEEP || name == NAME_TIME || name == NAME_TIME_NS
+# Whether a function of the tasks or of the clock has an effect outside of the program.
+function has_effect_outside(name::Int)
+    return name == NAME_SLEEP || name == NAME_TIME || name == NAME_TIME_NS || name == NAME_ERRORMONITOR
 end
 
 # Whether a name is that of a function of the tasks for which a program can write methods, such as `Base.wait(event::Event)`.
@@ -44,6 +49,12 @@ function describe_task_values(node::Node)
         return "`time()` takes no value"
     elseif node.name == NAME_TIME_NS && count != 0
         return "`time_ns()` takes no value"
+    elseif node.name == NAME_IS_EMPTY && count != 1
+        return "write `Base.isempty(condition)`"
+    elseif node.name == NAME_ADD_WAITER && count != 2
+        return "write `Base._wait2(task, waiter)`"
+    elseif node.name == NAME_ERRORMONITOR && count != 1
+        return "write `errormonitor(task)`"
     end
     return ""
 end
@@ -67,6 +78,15 @@ function find_task_call_type!(checker::FunctionChecker, node::Node)::Int
                 get_text(checker.program.names, types[1])]))
         end
         return NAME_NOTHING_TYPE
+    elseif node.name == NAME_IS_EMPTY
+        check_found_type!(checker, node.children[1], types[1], NAME_CONDITION, "Base.isempty")
+        return NAME_BOOL
+    elseif node.name == NAME_ADD_WAITER
+        check_found_type!(checker, node.children[1], types[1], NAME_TASK, "Base._wait2")
+        check_found_type!(checker, node.children[2], types[2], NAME_TASK, "Base._wait2")
+        return NAME_NOTHING_TYPE
+    elseif node.name == NAME_ERRORMONITOR
+        check_found_type!(checker, node.children[1], types[1], NAME_TASK, "errormonitor")
     elseif node.name == NAME_TASK || node.name == NAME_ASYNC
         check_task_function!(checker, node.children[1], types[1])
     elseif node.name == NAME_SCHEDULE
@@ -199,13 +219,18 @@ function add_task_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     for child in node.children
         push!(values, add_value_steps!(facts, checker, get_argument(child)))
     end
-    if name == NAME_CURRENT_TASK
+    if name == NAME_CURRENT_TASK || name == NAME_IS_EMPTY
         add_step!(facts, STEP_RUN_READ, 0, name, node)
         return 0
     elseif name != NAME_CONDITION
         add_step!(facts, STEP_EFFECT, 0, name, node)
     end
     if name == NAME_TIME || name == NAME_TIME_NS
+        return 0
+    elseif name == NAME_ERRORMONITOR
+        return values[1]
+    elseif name == NAME_ADD_WAITER
+        add_throw!(facts, checker, NAME_ERROR_EXCEPTION, node)
         return 0
     end
     if is_waiting_name(name)
@@ -290,6 +315,17 @@ function write_task_call!(writer::LlvmWriter, node::Node)::String
     elseif node.name == NAME_TIME_NS
         note_node!(writer, node)
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_READ_CLOCK), "(ptr %table)"])
+    elseif node.name == NAME_IS_EMPTY
+        first = add_value!(writer, ["load ptr, ptr ", values[1]])
+        return add_value!(writer, ["icmp eq ptr ", first, ", null"])
+    elseif node.name == NAME_ADD_WAITER
+        note_node!(writer, node)
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_ADD_WAITER), "(ptr %table, ptr ", values[1], ", ptr ", values[2], ", ", write_task_types!(writer), ")"])
+        return "zeroinitializer"
+    elseif node.name == NAME_ERRORMONITOR
+        note_node!(writer, node)
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_MONITOR_TASK), "(ptr %table, ptr ", values[1], ")"])
+        return values[1]
     elseif node.name == NAME_CURRENT_TASK
         return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_GET_CURRENT_TASK), "(ptr %table, ", write_task_types!(writer), ")"])
     elseif node.name == NAME_TASK || node.name == NAME_ASYNC

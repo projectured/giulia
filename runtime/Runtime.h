@@ -238,7 +238,7 @@ typedef struct Task {
     char *holder;                       // the condition or the task that has this list
     char *given;                        // the value, or the exception, that the wait gives when it ends
     int64_t wait;                       // an `enum TaskWait`
-    int64_t is_exception, is_ended, has_failed;
+    int64_t is_exception, is_ended, has_failed, is_monitored;
     int64_t active_declaration, active_writes_declaration;     // those of the task that made this one
     struct TaskRecord *record;          // NULL before the first run of the task and after its end
 } Task;
@@ -375,6 +375,9 @@ typedef struct {
     void (*sleep_task)(char **table, double seconds, char *value, const int64_t *types);
     double (*read_time)(char **table);
     int64_t (*read_clock)(char **table);
+    // `Base._wait2` and `errormonitor` use these two.
+    void (*add_waiter)(char **table, Task *task, Task *waiter, const int64_t *types);
+    void (*monitor_task)(char **table, Task *task);
     // Only the process uses this one.
     TaskLine *tasks;
     // How many `finally` blocks and calls of `disable_sigint` the task that runs is in. A stop by a person waits while it is not 0. The code of a `try`
@@ -495,6 +498,8 @@ int64_t notify_tasks(char **table, TaskList *condition, char *value, bool wakes_
 void sleep_task(char **table, double seconds, char *value, const int64_t *types);
 double read_time(char **table);
 int64_t read_clock(char **table);
+void add_waiter(char **table, Task *task, Task *waiter, const int64_t *types);
+void monitor_task(char **table, Task *task);
 
 // What the tasks need from `Machine.c`.
 void set_stack(const CallStack *stack, const char *const *entry_stack);
@@ -504,7 +509,8 @@ _Noreturn void throw_in_run(char **table, char *exception);
 _Noreturn void throw_error(char **table, const char *message);
 _Noreturn void throw_task_failure(char **table, Task *task);
 void check_task_use(char **table, const char *function_name, bool is_wait);
-void check_clock_use(char **table, const char *function_name);
+void check_outside_effect(char **table, const char *function_name);
+void write_task_failure(char **table, const Task *task);
 _Noreturn void throw_sleep_error(char **table, double seconds, char *value);
 Task *make_task_object(char **table, const int64_t *types);
 void note_task_failure(char **table, Task *task);

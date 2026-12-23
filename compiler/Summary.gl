@@ -2160,15 +2160,15 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
 end
 
 # A function of the language with an effect. A C function without the pure declaration is an effect outside of the program, and it can give another
-# result each time, and so are the functions of the clock. `GC.gc`, `fix_address!`, `free_address!` and `objectid` of a value that can change are writes of the memory of the run, and no
+# result each time, and so are the functions of the clock and `errormonitor`. `GC.gc`, `fix_address!`, `free_address!` and `objectid` of a value that can change are writes of the memory of the run, and no
 # effect outside. Only `objectid` gives a value of this memory, a number that the run gave at the first ask. The functions of the tasks change this memory too, and
 # what they give depends on the other tasks.
 function apply_effect!(solution::FactSolution, step::Int, name::Int)::Bool
     is_changed = false
-    if name == NAME_CCALL || is_clock_name(name)
+    if name == NAME_CCALL || has_effect_outside(name)
         is_changed = keep_no_cause!(solution, FACT_NO_OUTSIDE_EFFECT, step)
         is_changed = keep_no_cause!(solution, FACT_SAME_RESULT, step) || is_changed
-        if name != NAME_SLEEP
+        if name != NAME_SLEEP && name != NAME_ERRORMONITOR
             return is_changed
         end
     end
@@ -2478,7 +2478,7 @@ function check_condition_reads!(checker::FunctionChecker, statement::Node, expre
             insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", describe_write(checker, node), " changes ", names]))
         elseif kind == STEP_CALL
             check_called_summary!(checker, statement, user, variables, facts, step, solution, found[facts.places[step]])
-        elseif kind == STEP_EFFECT && (facts.sources[step] == NAME_CCALL || is_clock_name(facts.sources[step]))
+        elseif kind == STEP_EFFECT && (facts.sources[step] == NAME_CCALL || has_effect_outside(facts.sources[step]))
             insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, `", get_text(program.names, facts.sources[step]),
                 "` has an effect outside of the program"]))
         elseif kind == STEP_EFFECT

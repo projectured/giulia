@@ -26,6 +26,9 @@ and each task has such a list too, with the tasks that wait for it. So a task st
 then, the thread sleeps until the first time in the list (`sleep_in_run` of [Call.c](../../../runtime/Call.c)). The signal of Ctrl-C ends this sleep. The limit of a run is a timer for processor time, which stands still in a
 sleep, so `sleep_in_run` takes the time of the sleep away from it.
 
+**A task that waits before its first run.** `Base._wait2(task, waiter)` puts a task that did not start into the list of those that wait for `task`. Its `state` stays `:runnable`, and its first run is the end of this wait. When
+`task` ended already, `waiter` goes to the end of the line at once.
+
 When a task must wait, the line is empty and no task sleeps, no task can ever run again. The run ends with the fault `FAULT_WAIT`, whose reason is `each task waits for another one`.
 
 ## The switch
@@ -56,7 +59,8 @@ The stack of a task that ended is used again for the next task. A search and the
 The first frame of a task holds the address of `begin_task`, so the first switch to the task starts it. The function of the task has no caller, and the walk of the calls ends there.
 
 The last handler of a task is at the base of its stack. An exception that no `try` of the task takes continues at `begin_failure`. The task then keeps the exception with the calls that waited at its throw, and its
-state is `:failed`. When a `TaskFailedException` ends the run, `write_reason` goes from task to task to the first exception, and gives its text and its calls.
+state is `:failed`. The field `is_monitored` of the object says whether somebody called `errormonitor` for the task. Then `write_task_failure` of [Machine.c](../../../runtime/Machine.c) writes the exception to the
+standard error in one call of `write`, so the lines of two processes do not mix. When a `TaskFailedException` ends the run, `write_reason` goes from task to task to the first exception, and gives its text and its calls.
 
 At the end of a task, each task that waits for it goes to the end of the line. When the function of the first task returns, the run ends, and `start_tasks` of the next run drops the other tasks.
 

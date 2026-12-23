@@ -432,6 +432,7 @@ function describe_value(value)
     check(head === :call)
     is_condition_type(args[1]) && return describe_call("Base.Condition", args[2:end]; has_keywords = false)
     args[1] == :(GC.gc) && return join_parts("GC.gc", map(describe_value, args[2:end])...)
+    args[1] in (:(Base.isempty), :(Base._wait2)) && return describe_call(string(args[1]), args[2:end]; has_keywords = false)
     if Meta.isexpr(args[1], :curly)
         # `Ptr{T}(address)`, `Val{:dark}()`, `Box{Int}(3)` and `new{T}(3)`.
         family = args[1].args[1]

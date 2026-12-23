@@ -462,11 +462,34 @@ int64_t notify_tasks(char **table, TaskList *condition, char *value, bool wakes_
     return count;
 }
 
+// `Base._wait2(task, waiter)`: the second task goes on at the end of the first one, as if it waited for it.
+void add_waiter(char **table, Task *task, Task *waiter, const int64_t *types) {
+    check_task_use(table, "Base._wait2", false);
+    TaskLine *tasks = get_machine(table)->tasks;
+    tasks->types = types;
+    if (waiter->is_ended || waiter->wait != WAIT_NONE || waiter == tasks->current->task) throw_error(table, "schedule: Task not runnable");
+    if (task->is_ended) {
+        add_to_line(tasks, waiter);
+        return;
+    }
+    waiter->holder = (char *)task;
+    waiter->wait = WAIT_TASK;
+    add_to_list(&task->waiting, waiter);
+}
+
+// `errormonitor(task)`.
+void monitor_task(char **table, Task *task) {
+    check_task_use(table, "errormonitor", false);
+    check_outside_effect(table, "errormonitor");
+    if (task->has_failed && !task->is_monitored) write_task_failure(table, task);
+    task->is_monitored = true;
+}
+
 // ------------------------------------------------------------------------------------------------------------------------------- the clock
 
 // `sleep(seconds)`. A time after the last one of the clock never comes.
 void sleep_task(char **table, double seconds, char *value, const int64_t *types) {
-    check_clock_use(table, "sleep");
+    check_outside_effect(table, "sleep");
     check_task_use(table, "sleep", true);
     TaskLine *tasks = get_machine(table)->tasks;
     tasks->types = types;
@@ -479,7 +502,7 @@ void sleep_task(char **table, double seconds, char *value, const int64_t *types)
 
 // `time()`, with the microseconds that Julia gives.
 double read_time(char **table) {
-    check_clock_use(table, "time");
+    check_outside_effect(table, "time");
     struct timeval now;
     gettimeofday(&now, NULL);
     return (double)now.tv_sec + (double)now.tv_usec * 1e-6;
@@ -487,7 +510,7 @@ double read_time(char **table) {
 
 // `time_ns()`.
 int64_t read_clock(char **table) {
-    check_clock_use(table, "time_ns");
+    check_outside_effect(table, "time_ns");
     return read_steady_time();
 }
 
@@ -532,5 +555,6 @@ __attribute__((used, visibility("hidden"))) _Noreturn void fail_task(TaskRecord 
     note_task_failure(table, task);
     task->state = get_named_symbol(table, "failed");
     task->has_failed = true;
+    if (task->is_monitored) write_task_failure(table, task);
     end_task(table, task);
 }

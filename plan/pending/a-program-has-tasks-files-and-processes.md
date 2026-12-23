@@ -704,8 +704,8 @@ tasks, a lock, a channel and a stop gave one order in 200 runs. So a test compar
 | Where | What |
 |---|---|
 | the language: types | `Task`, `Base.Condition`, `InterruptException`, `TaskFailedException` |
-| the language: functions | `@async`, `Task(f)`, `current_task`, `schedule`, `yield`, `wait`, `notify`, `fetch`, `sleep`, `time`, `time_ns`, `disable_sigint` |
-| the library | `istaskdone`, `istaskfailed`, `errormonitor`, `ReentrantLock`, `lock`, `unlock`, `trylock`, `islocked`, `Threads.Condition`, `Base.Event`, `Channel`, `put!`, `take!`, `isready`, `isopen`, `close`, `bind`, `Timer`, `timedwait` |
+| the language: functions | `@async`, `Task(f)`, `current_task`, `schedule`, `yield`, `wait`, `notify`, `fetch`, `sleep`, `time`, `time_ns`, `disable_sigint`; and since part 2.5 `errormonitor`, `Base.isempty`, `Base._wait2` |
+| the library | `istaskdone`, `istaskfailed`, `ReentrantLock`, `lock`, `unlock`, `trylock`, `islocked`, `Threads.Condition`, `Base.Event`, `Channel`, `put!`, `take!`, `isready`, `isopen`, `close`, `bind`, `Timer`, `timedwait` |
 
 - **`Base.Condition` is a list of tasks that wait.** `wait(condition)` adds the task to it, and `notify(condition, value)` wakes one of them or all. A lock, a channel, an event and a timer are ordinary code of
   the library on this one type:
@@ -837,7 +837,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   programs is that of stock Julia, also with a search at each check, and a task that nobody reaches gives its stack back.
 - [x] **Part 2.3: the stop.** **Done on 2026-12-23** ([below](#facts-of-part-23)). *Done when* a loop without calls stops at Ctrl-C with an `InterruptException` that a `catch` takes, and each rule of "The stop" has a test.
 - [x] **Part 2.4: the time.** **Done on 2026-12-23** ([below](#facts-of-part-24)). `sleep`, `time`, `time_ns`, and the limit of a run that sleeps. *Done when* each one has a test against stock Julia that does not depend on the load of the machine.
-- [ ] **Part 2.5: the library.** The locks, the conditions, the events, the timers and the channels. *Done when* each function gives the result, the exception and the order of stock Julia.
+- [ ] **Part 2.5: the library.** The locks, the conditions, the events, the timers and the channels. **All but the channels: done on 2026-12-23** ([below](#facts-of-part-25)). *Done when* each function gives the result, the exception and the order of stock Julia.
 - [ ] **Part 2.6: the reports, the comparison and the measures.** The report of a failed test with tasks, the rule for an instance, the comparison `tasks`, and measures 1 and 2 of section 14. *Done when* 1,000
   random programs with tasks, locks, channels and stops have the result and the order of stock Julia, and this section has the numbers.
 
@@ -878,6 +878,20 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - **A test with `declares(outside_effect)` keeps its result today,** also when it calls a C function. The rule that it runs each time ([section 9](#a-test-that-needs-the-outside)) comes with step 3, for all of these tests.
 - **The tests:** 7 programs give what stock Julia gives, also at the safety level 2 and with a search at each check. Two tasks whose order a test compares have times that lie 60 ms apart. A run whose tasks
   sleep for an hour ends at its limit of 0.3 s. 20 real signals end a sleep in an executable.
+
+#### Facts of part 2.5
+
+- **The group `library/task.gl`** has the locks, the condition with a lock, the event, the timers and `timedwait`. [library.md](../../documentation/package/library/library.md#the-tasks) describes it.
+- **Three functions went into the language,** as proposals of the assistant. The table above has them:
+  - `Base.isempty(condition)` says whether a task still waits. An `unlock` must know it to do what Julia does. A count of the waiting tasks in the library gave another order than Julia in 1 of 1,000 random programs, and a
+    condition for each waiting task in 215 of 20,000.
+  - `Base._wait2(task, waiter)` lets a task start at the end of another one. `bind` of a channel needs it.
+  - `errormonitor` moved from the library to the language, because the library can not write the text of an exception yet. It counts as an effect outside of the program.
+- **Two names differ from Julia:** `LockedCondition` for `Threads.Condition`, and `Event` for `Base.Event`, because a definition has no module.
+- **A struct can now have the name of a function or of a type of Julia, also when it has methods inside.** `ReentrantLock`, `Event` and `Timer` need this. Before, only a struct without own methods could.
+- **The comparison:** random programs with up to 12 tasks, two locks, two conditions and two events. The library in stock Julia had 0 differences from Julia in 40,000 programs, and in Giulia 0 in 3,000. The tests run
+  650 programs in Giulia: at the default settings, without copies of small functions, at the safety level 2, and with a search at each check. 14 programs with timers give what Julia gives.
+- **Not in the library:** the keyword `first` of `wait(condition)`, `trylock(action, owned)`, and `lock` of a timer. The editor uses none of them.
 
 **Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the fixed order with turns and the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,
 whose five uses in the editor become scoped values.

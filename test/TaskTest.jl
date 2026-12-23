@@ -1436,6 +1436,80 @@ const STOP_RESULTS = ["run_loop" => "stop", "run_late" => "end", "run_after" => 
                       "run_waiting_task" => "stop 5000", "run_ready" => "8 stop task", "run_line" => "first stop task", "run_ended_task" => "task stop",
                       "run_protected_wait" => "task 9 inside stop", "run_protected_task" => "stop task", "run_declared" => "stop stop runnable"]
 
+# `Base._wait2`, `Base.isempty` and `errormonitor`, which the library needs.
+const WAITER_TEXT = STOP_TEXT * """
+    function keep_inside(action::Function)
+        declares(no_outside_effect)
+        return action()
+    end
+    function catch_text(action::Function)
+        try
+            return describe(action())
+        catch exception
+            return combine_texts(["thrown ", describe(exception)])
+        end
+    end
+    function add_after(steps::Vector{String}, task::Task, word::String)
+        waiter = Task(() -> push!(steps, word))
+        Base._wait2(task, waiter)
+        return waiter
+    end
+    function start_waiters(text::String)
+        steps = String[]
+        task = @async begin
+            yield()
+            push!(steps, "task")
+        end
+        first = add_after(steps, task, "first")
+        other = @async begin
+            wait(task)
+            push!(steps, "other")
+        end
+        second = add_after(steps, task, "second")
+        wait(task)
+        push!(steps, "main")
+        third = add_after(steps, task, "third")
+        wait(third)
+        failed = @async error("failed")
+        fourth = add_after(steps, failed, "fourth")
+        wait(fourth)
+        push!(steps, describe(failed.state))
+        push!(steps, describe(first.state === :done && second.state === :done))
+        push!(steps, catch_text(() -> Base._wait2(task, second)))
+        return join_steps(steps)
+    end
+    function find_empty(text::String)
+        condition = Base.Condition()
+        steps = [describe(Base.isempty(condition))]
+        task = @async wait(condition)
+        push!(steps, describe(Base.isempty(condition)))
+        yield()
+        push!(steps, describe(Base.isempty(condition)))
+        if !Base.isempty(condition)
+            notify(condition, 1)
+        end
+        push!(steps, describe(Base.isempty(condition)))
+        push!(steps, describe(fetch(task)))
+        return join_steps(steps)
+    end
+    function fail_monitored(text::String)
+        task = @async error("late")
+        steps = [describe(errormonitor(task) === task), describe(task.state)]
+        yield()
+        push!(steps, describe(task.state))
+        good = errormonitor(@async 1)
+        push!(steps, describe(fetch(good)))
+        failed = @async wait(task)
+        yield()
+        push!(steps, describe(errormonitor(failed) === failed))
+        return join_steps(steps)
+    end
+    function fail_inside(text::String)
+        keep_inside(() -> errormonitor(@async 1))
+        return text
+    end
+    """
+
 # The clock. The times lie 60 ms apart where the order of the tasks depends on them, so a machine with much work gives the same order.
 const TIME_TEXT = STOP_TEXT * """
     function sleep_and_add(log::Vector{String}, name::String, pause::Float64)
@@ -1691,6 +1765,22 @@ end
         end
     end
 
+    @testset "a task can wait without its first run, and a monitored task writes its exception" begin
+        calls = ["start_waiters" => "", "find_empty" => ""]
+        @test find_differences(WAITER_TEXT, calls) == []
+        withenv(() -> (@test find_differences(WAITER_TEXT, calls; safety_level = 2) == []), EACH_CHECK...)
+        path = tempname()
+        program = compile_program(WAITER_TEXT; safety_level = 2)
+        monitored, inside = open(file -> redirect_stderr(() -> run_calls(program, ["fail_monitored" => "", "fail_inside" => ""]), file), path, "w")
+        julia_text = redirect_stderr(devnull) do
+            result = run_in_julia(define_in_julia(WAITER_TEXT), "fail_monitored", "")[2]
+            yield()         # Julia writes the exceptions in tasks of its own
+            return result
+        end
+        @test (monitored.text, julia_text) == ("1 runnable failed 1 1", "1 runnable failed 1 1")
+        @test read(path, String) == "UNHANDLED TASK ERROR: ErrorException(\"late\")\n"^2
+        @test inside.text == "`keep_inside(Function)` declares `no_outside_effect`, and its run called the function `errormonitor`"
+    end
     @testset "the clock" begin
         calls = [String(m.captures[1]) => "" for m in eachmatch(r"^function (sleep_\w+)\(text::String\)"m, TIME_TEXT)]
         @test length(calls) == 7
@@ -1729,6 +1819,9 @@ end
         "y = disable_sigint(5)" => "a call needs a function, the value gives Int",
         "y = sleep()" => "`sleep()`: write `sleep(seconds)`", "sleep(1, 2)" => "`sleep(1, 2)`: write `sleep(seconds)`", "sleep(\"1\")" => "sleep needs a number of seconds, the value gives String",
         "y = time(1)" => "`time(1)`: `time()` takes no value", "y = time_ns(1)" => "`time_ns(1)`: `time_ns()` takes no value",
+        "y = errormonitor()" => "`errormonitor()`: write `errormonitor(task)`", "errormonitor(x)" => "errormonitor needs Task, x gives Int",
+        "y = Base.isempty()" => "`Base.isempty()`: write `Base.isempty(condition)`", "y = Base.isempty(x)" => "Base.isempty needs Base.Condition, x gives Int",
+        "Base._wait2(Task(g))" => "`Base._wait2(Task(g))`: write `Base._wait2(task, waiter)`", "Base._wait2(Task(g), g)" => "Base._wait2 needs Task, g gives Typeof {g}",
         "y = notify()" => "`notify()`: `notify` needs a value", "y = notify(Base.Condition(), 1, 2)" => notify_form, "y = notify(Base.Condition(); any = true)" => notify_form,
         "wait(x)" => "wait needs a Task or a Base.Condition, x gives Int", "wait(Own(1))" => "wait needs a Task or a Base.Condition, Own gives Own",
         "y = fetch(x)" => "fetch needs Task, x gives Int", "y = fetch(Base.Condition())" => "fetch needs Task, Base.Condition gives Base.Condition",
@@ -1736,7 +1829,7 @@ end
         @test (body, find_messages(body)) == (body, [message])
     end
     for body in ("y = @async g()", "@async begin\n g()\n end", "y = Task(g)", "y = Task(() -> h(x))", "y = schedule(Task(g), nothing; error = false)", "wait(@async g())", "y = fetch(@async g())::Int",
-                 "y = wait(Base.Condition())", "y = notify(Base.Condition(), x; all = false, error = true)", "y = disable_sigint(() -> x)::Int", "y = time() - 1.5\n y > 2.5 || return 1", "y = time_ns() + UInt64(1)", "sleep(x)", "sleep(UInt8(1))", "time = 5\n y = time + Int(time_ns()) - time", "disable_sigint() do\n g()\n end", "y = current_task().state", "y = @async 1\n y.result isa Int || return 2")
+                 "y = wait(Base.Condition())", "y = notify(Base.Condition(), x; all = false, error = true)", "y = disable_sigint(() -> x)::Int", "y = errormonitor(@async g())\n wait(y)", "errormonitor(Task(g))", "y = Base.isempty(Base.Condition())\n y || return 1", "Base._wait2(Task(g), Task(g))", "isempty = 5\n y = isempty", "y = time() - 1.5\n y > 2.5 || return 1", "y = time_ns() + UInt64(1)", "sleep(x)", "sleep(UInt8(1))", "time = 5\n y = time + Int(time_ns()) - time", "disable_sigint() do\n g()\n end", "y = current_task().state", "y = @async 1\n y.result isa Int || return 2")
         @test (body, find_messages(body)) == (body, String[])
     end
 end
@@ -1752,7 +1845,9 @@ end
         ("no_outside_effect", "@async get_parent()", "this call can have an effect outside of the program: Closure {1, f(Int)}() calls get_parent(), where `ccall((:getppid, LIBC))` " *
                                                      "has an effect outside of the program"),
         ("no_outside_effect", "y = Task(get_parent)", "the compiler can not say whether this call has an effect outside of the program: $no_task"),
-        ("ends", "sleep(1)", "`sleep` waits for other tasks"), ("ends", "y = time()", nothing), ("no_outside_effect", "y = time()", outside("time")), ("no_outside_effect", "sleep(1)", outside("sleep")),
+        ("ends", "Base._wait2(Task(() -> g()), Task(() -> g()))", nothing), ("no_outside_effect", "Base._wait2(Task(() -> g()), Task(() -> g()))", nothing),
+        ("throws_nothing", "Base._wait2(Task(() -> g()), Task(() -> g()))", "this can throw `ErrorException`"), ("reads_only", "y = Base.isempty(Base.Condition())", nothing), ("same_result", "y = Base.isempty(Base.Condition())", can_differ("Base.isempty")),
+        ("no_outside_effect", "y = errormonitor(@async g())", outside("errormonitor")), ("throws_nothing", "y = errormonitor(@async g())", nothing), ("ends", "sleep(1)", "`sleep` waits for other tasks"), ("ends", "y = time()", nothing), ("no_outside_effect", "y = time()", outside("time")), ("no_outside_effect", "sleep(1)", outside("sleep")),
         ("same_result", "y = time_ns()", can_differ("time_ns")), ("reads_only", "y = time()", nothing), ("reads_only", "sleep(1)", "other tasks can change each value while `sleep` waits"),
         ("throws_nothing", "y = time()", nothing), ("throws_nothing", "sleep(1)", "this can throw `Any`"), ("reads_only", "y = Base.Condition()", nothing), ("reads_only", "@async g()", changes("@async")), ("reads_only", "yield()", "other tasks can change each value while `yield` waits"),
         ("reads_only", "y = notify(Base.Condition())", changes("notify")), ("same_result", "@async g()", can_differ("@async")), ("same_result", "yield()", can_differ("yield")),

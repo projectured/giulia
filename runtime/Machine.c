@@ -1030,8 +1030,8 @@ void check_task_use(char **table, const char *function_name, bool is_wait) {
     if (is_wait) check_same_result(table, function_name);
 }
 
-// What a clock gives depends on the machine, so a function of the clock is an effect outside of the program, as a C function.
-void check_clock_use(char **table, const char *function_name) {
+// What a clock gives depends on the machine, so a function of the clock is an effect outside of the program, as a C function, and as `errormonitor`.
+void check_outside_effect(char **table, const char *function_name) {
     int64_t declaration = get_machine(table)->active_declaration;
     if (declaration) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
 }
@@ -1069,6 +1069,21 @@ void note_task_failure(char **table, Task *task) {
     const int64_t *types = get_machine(table)->tasks->types;
     task->result = task->exception = take_exception(table, types);
     task->backtrace = make_call_list(table, &thrown_calls, types[BACKTRACE_TYPE], types[NUMBERS_TYPE]);
+}
+
+// Writes the exception of a failed task to the standard error, in one line. Of a task that failed in a wait for another one, this is the first exception.
+void write_task_failure(char **table, const Task *task) {
+    const char *exception = task->exception;
+    while (has_type_name(table, exception, "TaskFailedException")) exception = (*(const Task *const *)exception)->exception;
+    char *text = NULL, *line;
+    size_t size;
+    print_open_value(table, (const char *)&exception, &text, &size);
+    int line_size = asprintf(&line, "UNHANDLED TASK ERROR: %.*s\n", (int)size, text);
+    if (line_size < 0) fail("cannot write the exception of a task");
+    ssize_t written = write(STDERR_FILENO, line, (size_t)line_size);      // nobody can read a text that the system does not take
+    (void)written;
+    free(line);
+    free(text);
 }
 
 // Calls a function that is a value, without other values, as the code of a program does (`write_find_entry_helper` of `compiler/LlvmHelper.gl`).
@@ -1767,6 +1782,8 @@ MAKE_OUTER_ENTRY(notify_tasks, "");
 MAKE_OUTER_ENTRY(sleep_task, "");
 MAKE_OUTER_ENTRY(read_time, "");
 MAKE_OUTER_ENTRY(read_clock, "");
+MAKE_OUTER_ENTRY(add_waiter, "");
+MAKE_OUTER_ENTRY(monitor_task, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
@@ -1785,6 +1802,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .make_task = enter_make_task, .get_current_task = enter_get_current_task, .schedule_task = enter_schedule_task, .yield_task = enter_yield_task,
                      .wait_for_task = enter_wait_for_task, .wait_for_notice = enter_wait_for_notice, .notify_tasks = enter_notify_tasks,
                      .sleep_task = enter_sleep_task, .read_time = enter_read_time, .read_clock = enter_read_clock,
+                     .add_waiter = enter_add_waiter, .monitor_task = enter_monitor_task,
                      .tasks = &main_tasks, .region = region, .leave = leave};
 }
 
