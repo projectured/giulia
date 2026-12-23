@@ -861,7 +861,7 @@ The steps of part 6.3:
 - [ ] The random programs, the documents, the seed and the exact measures. The random programs are done on 2026-12-23: 40 % of the programs have types of tuples with names, half of them with a part of an open type, and the
   type `NamedTuple`. The random numbers for them come from a generator of their own, so each other program of a seed stays the same.
   - They found one fault: `invoke(f, Tuple{typeof(options)}, options)` with `options::NamedTuple` was refused, although it works with `options::Any`.
-  - The seed of `KeptAnswerTest.jl` no longer reaches each kind of question, and all answers are right. It has the seed 2425, one of 80 that were tried. A merge that changes the programs of a seed can need another one.
+  - The seed of `KeptAnswerTest.jl` no longer reaches each kind of question, and all answers are right. It has the seed 3027, and about one of 40 seeds covers each case. A merge that changes the programs of a seed can need another one.
   - The short comparisons with other programs found two faults in the test tools, which each program can meet: the check of a set of restrictions wrote `same_result` beside a declared `outside_effect`, which the checker
     refuses, and a name that is not clear can stand in a condition of a method.
   - **The size of the run process goes in pages of 4 KB.** Its code ended 481 bytes above a page boundary, so the named tuples added 8 KB to each executable. The functions that print or find such a tuple run seldom, so they have
