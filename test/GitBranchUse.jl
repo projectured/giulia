@@ -19,10 +19,15 @@ stop_parent() {
 #   starter         the process of the server that gave the text ends when git has the commits
 #   other <path>    another writer makes a commit with this file just before git reads the text
 #   lock            git ends while it has the lock file of the branch; the hook of the repository does this
+# While a file with the ending `-pause` is beside the file of the faults, a git that reads the newest commit of the branch waits.
 const FAULTY_GIT = """
 #!/bin/sh
 $STOP_PARENT
-case "\$*" in *fast-import*) ;; *) exec $REAL_GIT "\$@";; esac
+case "\$*" in
+*fast-import*) ;;
+*for-each-ref*) while [ -e "\$GIT_FAULTS-pause" ]; do sleep 0.01; done; exec $REAL_GIT "\$@";;
+*) exec $REAL_GIT "\$@";;
+esac
 read -r fault value < "\$GIT_FAULTS" 2> /dev/null || exec $REAL_GIT "\$@"
 [ "\$fault" = lock ] && exec $REAL_GIT "\$@"
 : > "\$GIT_FAULTS"
