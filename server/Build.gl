@@ -48,7 +48,7 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     tests = make_json_writer()
     is_tested = get_request_level(level) < 2
     if is_tested
-        tests = find_test_answer(bound, make_test_request(true, level)).value
+        tests = find_test_answer(bound, make_test_request(true, level, ANSWER_LIMIT)).value
     end
     use_safety_level!(bound, level)
     executable = make_executable(bound, branch, number, function_text)
@@ -176,7 +176,7 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
             push!(active, FACT_THROWS_NOTHING)
         end
         for declared in active
-            definition = show_definition(bound, find_slot_thing(bound, method))
+            definition = show_definition(bound, find_code_thing(bound, slot))
             reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, method), declared, ""))
             for word in [FAULT_DECLARES, slot_numbers[index] + declared * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
                 append_word!(bytes, word)
@@ -184,7 +184,7 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
             append_text!(bytes, reason)
         end
         if tree.kind == NODE_FUNCTION && has_active_writes_declaration(program, tree)
-            definition = show_definition(bound, find_slot_thing(bound, method))
+            definition = show_definition(bound, find_code_thing(bound, slot))
             for argument in 0:length(tree.children[1].children)
                 place = FACT_READS_ONLY + DECLARATION_ARGUMENT_UNIT * argument
                 reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, method), place, ""))
@@ -200,7 +200,7 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
             first_loop = 0
         end
         for loop in first_loop:length(list_checked_loops(program, tree))
-            definition = show_definition(bound, find_slot_thing(bound, method))
+            definition = show_definition(bound, find_code_thing(bound, slot))
             for kind in [MEASURE_NEGATIVE, MEASURE_NOT_SMALLER]
                 place = get_measure_place(loop, kind)
                 reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, method), place, ""))
@@ -211,7 +211,7 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
             end
         end
         if tree.kind == NODE_FUNCTION && length(tree.children[3].children) > 0 && is_condition(tree.children[3].children[1])
-            definition = show_definition(bound, find_slot_thing(bound, method))
+            definition = show_definition(bound, find_code_thing(bound, slot))
             requires_count = 0
             provides_count = 0
             body = tree.children[3]
@@ -248,10 +248,13 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
 end
 
 # The tree of the method whose text has the code of a slot, or a `NODE_NONE` for a slot whose code the compiler makes. The slot that names each
-# keyword of a method has the code of its body.
+# keyword of a method has the code of its body. A closure has the tree of its own code, which is a part of the text of its method.
 function find_method_tree(program::Program, slot::Int)
     names = program.names
-    if has_made_code(names, slot) || has_slot_start(names, slot, DEFAULT_SLOT_START)
+    if is_closure_slot(names, slot) && find_code_definition(program, slot) != 0
+        return ask_tree(program, slot)
+    end
+    if has_made_code(names, slot) || has_slot_start(names, slot, DEFAULT_SLOT_START) || has_slot_start(names, slot, FIRST_SLOT_START)
         return make_node(NODE_NONE, 0, Node[])
     end
     method = get_positional_slot(names, slot)

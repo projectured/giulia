@@ -18,7 +18,8 @@ function compare_mutations(random, count)
         program = make_program(definitions)
         all(is_valid, values(check_program(program))) || continue
         accepted_count += 1
-        types, julia_types = find_result_types(program), find_julia_result_types(program)
+        # The language has functions of its own in the types, such as `language ==(Int, Bool)`.
+        types, julia_types = filter(((slot, _),) -> haskey(program.definitions, slot), find_result_types(program)), find_julia_result_types(program)
         is_equal = all(slot -> julia_types[slot] in (types[slot], "no result"), keys(types))
         is_equal || @info "Julia finds other types" text types julia_types
         @test is_equal

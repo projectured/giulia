@@ -1,0 +1,354 @@
+# The table of the calls of a block of machine code. The run process walks with it over the calls that wait for a call: it finds the frame of the function that
+# made a call, and the expression that the call is. The code itself does nothing for this.
+#
+# LLVM describes both in the object file for a debugger. The section `.eh_frame` says at each instruction how far the stack pointer is from the end of the
+# frame. The section `.debug_line` gives a line to each call. `Llvm.gl` makes the lines: the line of a call is the place of its chain in a list of numbers. A
+# small function can lie in the block as a copy. So the chain of a call is the number of the copies around it, for each copy the number of its slot and its call,
+# the inner copy first, and then the call of the function itself. A call is its place among the calls in the text for LLVM of its function, from 1, or 0 when
+# this function has no expressions, as the code of a made slot. `ASK_CALL_NODES` of the compiler gives the expression at each place.
+#
+# The table follows the block. It is a list of numbers that are not negative, each one with 7 bits in a byte, the lowest bits first. The highest bit of a
+# byte says that the number goes on. The table has two parts:
+#   the frames   the number of the rows, and for each row the bytes from the place of the row before it, and one more than the words of 8 bytes that lie between
+#                the stack pointer and the return address of the function from this place on. It is 0 where a function with a frame of more than 32 KB touches
+#                the pages of its frame one after the other, because the distance changes there with each page.
+#   the calls    the number of the rows, and for each call instruction the bytes from the place of the row before it, and the chain of the call. A copy that
+#                calls itself has code of its own behind the function, and so have some helpers. Each of them starts with a row whose chain has no call.
+# The first row of each part counts its place from the start of the block. A block without a function, such as the description of a type, has no rows.
+# `runtime/WaitingCalls.c` reads the table.
+
+# The rows of a part, in the order of their places.
+mutable struct TableRows
+    places::Vector{Int}
+    values::Vector{Int}
+end
+
+# Reads the numbers of a debugger in an object file. `place` is the offset of the next byte.
+mutable struct DebugReader
+    object::Vector{UInt8}
+    place::Int
+end
+
+# The instructions of `.eh_frame` that LLVM writes for a function without a frame pointer. The first three have a number in their lowest 6 bits.
+const FRAME_ADVANCE = 1                      # the highest two bits of an instruction
+const FRAME_SAVE = 2
+const FRAME_RESTORE = 3
+const FRAME_ADVANCE_BYTE = 2                 # the whole instruction
+const FRAME_ADVANCE_HALF = 3
+const FRAME_ADVANCE_WORD = 4
+const FRAME_KEEP_STATE = 10
+const FRAME_TAKE_STATE = 11
+const FRAME_SET_PLACE = 12
+const FRAME_SET_REGISTER = 13
+const FRAME_SET_DISTANCE = 14
+const FRAME_START_DISTANCE = 8               # at the first instruction of a function, only the return address is on the stack
+const STACK_POINTER = 7                      # the number of its register
+
+const LINE_VERSION = 4
+const LINE_EXTENDED = 0                      # the instructions of `.debug_line`
+const LINE_ADD_ROW = 1
+const LINE_ADVANCE = 2
+const LINE_CHANGE = 3
+const LINE_SET_FILE = 4
+const LINE_SET_COLUMN = 5
+const LINE_CHANGE_STATEMENT = 6
+const LINE_START_BLOCK = 7
+const LINE_ADVANCE_LONG = 8
+const LINE_ADVANCE_HALF = 9
+const LINE_END_PROLOGUE = 10
+const LINE_START_EPILOGUE = 11
+const LINE_SET_UNIT = 12
+const LINE_END = 1                           # the instructions after `LINE_EXTENDED`
+const LINE_SET_PLACE = 2
+
+# Add the table of the calls of a block. `sections` have their places in the block, and `chains` is the list with the chains of the calls.
+function append_call_table!(bytes::Vector{UInt8}, object::Vector{UInt8}, sections::Vector{ObjectSection}, chains::Vector{Int})
+    starts = Int[]
+    frames = drop_pop_rows(drop_equal_rows(read_frame_rows!(starts, object, sections)))
+    append_packed_number!(bytes, length(frames.places))
+    place = 0
+    for index in 1:length(frames.places)
+        append_packed_number!(bytes, frames.places[index] - place)
+        append_packed_number!(bytes, frames.values[index])
+        place = frames.places[index]
+    end
+    calls = TableRows(Int[], Int[])
+    for start in starts
+        if start > 0
+            add_row!(calls, start, 0)
+        end
+    end
+    read_call_rows!(calls, object, sections)
+    calls = drop_equal_rows(calls)
+    append_packed_number!(bytes, length(calls.places))
+    place = 0
+    for index in 1:length(calls.places)
+        append_packed_number!(bytes, calls.places[index] - place)
+        first = calls.values[index]
+        if first == 0
+            append_packed_number!(bytes, 0)
+            append_packed_number!(bytes, 0)
+        else
+            for number in first:first + 1 + 2 * chains[first]
+                append_packed_number!(bytes, chains[number])
+            end
+        end
+        place = calls.places[index]
+    end
+end
+
+function append_packed_number!(bytes::Vector{UInt8}, number::Int)
+    requires(number >= 0)
+    rest = number
+    while rest >= 128
+        push!(bytes, UInt8(128 | (rest & 127)))
+        rest = rest >>> 7
+    end
+    push!(bytes, UInt8(rest))
+end
+
+# The rows whose value differs from the one before. Of the rows with one place, the last one holds.
+function drop_equal_rows(rows::TableRows)
+    kept = TableRows(Int[], Int[])
+    value = 0 - 1
+    for index in 1:length(rows.places)
+        is_last = index == length(rows.places) || rows.places[index + 1] != rows.places[index]
+        if is_last && rows.values[index] != value
+            value = rows.values[index]
+            add_row!(kept, rows.places[index], value)
+        end
+    end
+    return kept
+end
+
+# The rows without those that hold only for an instruction that pops a register at the end of a function. Such an instruction has at most two bytes. It is no
+# call, and it can not reach the end of the stack.
+function drop_pop_rows(rows::TableRows)
+    kept = TableRows(Int[], Int[])
+    for index in 1:length(rows.places)
+        if index == length(rows.places) || rows.places[index + 1] > rows.places[index] + 2 || rows.values[index + 1] != rows.values[index] - 1
+            add_row!(kept, rows.places[index], rows.values[index])
+        end
+    end
+    return kept
+end
+
+# Add a row behind each row whose place is not larger.
+function add_row!(rows::TableRows, place::Int, value::Int)
+    push!(rows.places, place)
+    push!(rows.values, value)
+    index = length(rows.places)
+    while index > 1 && rows.places[index - 1] > place
+        rows.places[index] = rows.places[index - 1]
+        rows.values[index] = rows.values[index - 1]
+        index = index - 1
+    end
+    rows.places[index] = place
+    rows.values[index] = value
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ frames
+
+# The words between the stack pointer and the return address at each place of the code. `starts` gets the place of each function in the block.
+function read_frame_rows!(starts::Vector{Int}, object::Vector{UInt8}, sections::Vector{ObjectSection})
+    rows = TableRows(Int[], Int[])
+    index = find_section(sections, FRAME_SECTION)
+    if index == 0
+        return rows
+    end
+    section = sections[index]
+    reader = DebugReader(object, section.first)
+    while reader.place < section.first + section.size
+        size = take_number!(reader, 4)
+        last = reader.place + size
+        # The first record says how each function starts, and the others have a function each.
+        if size > 0 && take_number!(reader, 4) != 0
+            place = find_named_place(object, sections, index, reader.place - section.first)
+            reader.place = reader.place + 8
+            skip_bytes!(reader, take_packed_number!(reader))
+            push!(starts, place)
+            read_function_frames!(rows, reader, last, place)
+        end
+        reader.place = last
+    end
+    return rows
+end
+
+# Read the instructions of the frames of one function, which starts at `start`.
+function read_function_frames!(rows::TableRows, reader::DebugReader, last::Int, start::Int)
+    place = start
+    distance = FRAME_START_DISTANCE
+    is_known = true
+    kept = Int[]
+    add_row!(rows, place, 1)
+    while reader.place < last
+        code = take_number!(reader, 1)
+        kind = code >>> 6
+        if kind == FRAME_ADVANCE
+            place = place + (code & 63)
+        elseif code == FRAME_ADVANCE_BYTE
+            place = place + take_number!(reader, 1)
+        elseif code == FRAME_ADVANCE_HALF
+            place = place + take_number!(reader, 2)
+        elseif code == FRAME_ADVANCE_WORD
+            place = place + take_number!(reader, 4)
+        elseif kind == FRAME_SAVE
+            take_packed_number!(reader)
+        elseif code == FRAME_KEEP_STATE
+            push!(kept, distance)
+        elseif code == FRAME_TAKE_STATE
+            distance = pop!(kept)
+            add_row!(rows, place, div(distance, 8))
+        elseif code == FRAME_SET_PLACE || code == FRAME_SET_REGISTER || code == FRAME_SET_DISTANCE
+            if code != FRAME_SET_DISTANCE
+                is_known = take_packed_number!(reader) == STACK_POINTER
+            end
+            if code != FRAME_SET_REGISTER
+                distance = take_packed_number!(reader)
+            end
+            if is_known
+                add_row!(rows, place, div(distance, 8))
+            else
+                add_row!(rows, place, 0)
+            end
+        elseif kind != FRAME_RESTORE && code != 0
+            error(combine_texts(["the frames of the machine code have the unknown instruction ", make_number_text(code)]))
+        end
+    end
+    # A function has a frame pointer with an `alloca` outside its first block, or with a frame that has an alignment of its own. The compiler writes none of both.
+    if !is_known
+        error("the machine code has a frame pointer")
+    end
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ calls
+
+# Add a row for each call instruction, with the place of its chain in the list of the chains.
+function read_call_rows!(rows::TableRows, object::Vector{UInt8}, sections::Vector{ObjectSection})
+    index = find_section(sections, LINE_SECTION)
+    if index == 0
+        return
+    end
+    section = sections[index]
+    reader = DebugReader(object, section.first + 4)
+    if take_number!(reader, 2) != LINE_VERSION
+        error("the lines of the machine code have another version")
+    end
+    header_size = take_number!(reader, 4)
+    start = reader.place + header_size
+    unit = take_number!(reader, 1)
+    skip_bytes!(reader, 2)
+    line_base = take_number!(reader, 1)
+    if line_base >= 128
+        line_base = line_base - 256
+    end
+    line_range = take_number!(reader, 1)
+    first_short = take_number!(reader, 1)
+    reader.place = start
+    place = 0
+    line = 1
+    while reader.place < section.first + section.size
+        code = take_number!(reader, 1)
+        if code >= first_short
+            place = place + unit * div(code - first_short, line_range)
+            line = line + line_base + rem(code - first_short, line_range)
+            add_call_row!(rows, place, line)
+        elseif code == LINE_EXTENDED
+            last = take_packed_number!(reader)
+            last = reader.place + last
+            kind = take_number!(reader, 1)
+            if kind == LINE_END
+                place = 0
+                line = 1
+            elseif kind == LINE_SET_PLACE
+                place = find_named_place(object, sections, index, reader.place - section.first)
+            end
+            reader.place = last
+        elseif code == LINE_ADD_ROW
+            add_call_row!(rows, place, line)
+        elseif code == LINE_ADVANCE
+            place = place + unit * take_packed_number!(reader)
+        elseif code == LINE_CHANGE
+            line = line + take_signed_packed_number!(reader)
+        elseif code == LINE_SET_FILE || code == LINE_SET_COLUMN || code == LINE_SET_UNIT
+            take_packed_number!(reader)
+        elseif code == LINE_ADVANCE_LONG
+            place = place + unit * div(255 - first_short, line_range)
+        elseif code == LINE_ADVANCE_HALF
+            place = place + take_number!(reader, 2)
+        elseif code != LINE_CHANGE_STATEMENT && code != LINE_START_BLOCK && code != LINE_END_PROLOGUE && code != LINE_START_EPILOGUE
+            error(combine_texts(["the lines of the machine code have the unknown instruction ", make_number_text(code)]))
+        end
+    end
+end
+
+# An instruction that is no call has the line 0.
+function add_call_row!(rows::TableRows, place::Int, line::Int)
+    if line > 0
+        add_row!(rows, place, line)
+    end
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ object file
+
+# The place in the list of the section with a name, or 0.
+function find_section(sections::Vector{ObjectSection}, name::String)
+    for index in 1:length(sections)
+        if sections[index].name == name
+            return index
+        end
+    end
+    return 0
+end
+
+# The place in the block that a section names at an offset. The section holds no address itself: an entry of its relocations says which one belongs there.
+function find_named_place(object::Vector{UInt8}, sections::Vector{ObjectSection}, index::Int, offset::Int)
+    symbols = find_symbols(sections).first
+    for section in sections
+        if section.type == SECTION_RELOCATIONS && section.information == index - 1
+            entry = section.first
+            while entry < section.first + section.size
+                target = find_target(object, sections, symbols, entry)
+                if read_number(object, entry, 8) == offset && target >= 0
+                    return target + read_number(object, entry + 16, 8)
+                end
+                entry = entry + 24
+            end
+        end
+    end
+    error("the description of the machine code names no place")
+end
+
+function skip_bytes!(reader::DebugReader, count::Int)
+    reader.place = reader.place + count
+end
+
+function take_number!(reader::DebugReader, size::Int)
+    number = read_number(reader.object, reader.place, size)
+    reader.place = reader.place + size
+    return number
+end
+
+# A number with 7 bits in each byte, as `append_packed_number!` writes it.
+function take_packed_number!(reader::DebugReader)
+    number = 0
+    shift = 0
+    byte = 128
+    while byte >= 128
+        byte = take_number!(reader, 1)
+        number = number | ((byte & 127) << shift)
+        shift = shift + 7
+    end
+    return number
+end
+
+# The same for a number that can be negative: the highest bit of the last 7 bits is its sign.
+function take_signed_packed_number!(reader::DebugReader)
+    first = reader.place
+    number = take_packed_number!(reader)
+    size = 7 * (reader.place - first)
+    if size < 64 && (number >>> (size - 1)) == 1
+        return number - (1 << size)
+    end
+    return number
+end

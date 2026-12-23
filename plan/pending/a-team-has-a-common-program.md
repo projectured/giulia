@@ -548,9 +548,10 @@ Each version in `waiting_commits` also has a row in `kept`, so `collect` keeps i
 ### 10.2 A move of a branch with a git branch
 
 1. Take the lock of the branch, which is a file in the folder `moves`. Read the store again, and make the edit or the merge in the newest version.
-2. Move the branch, and add the entry to the list, in one transaction. `move_branch!` does both, so no command can forget the entry.
+2. Move the branch, and add the entry to the list, in one transaction. `move_branch!` does both, so no command can forget the entry. The answer without the commit and the tests comes in the
+   same transaction.
 3. Make the commits of the list.
-4. Give the lock free. Then run the tests, and answer.
+4. Give the lock free. Write the commit into the answer, run the tests, and answer.
 
 A branch without the setting takes no lock. When the setting comes between the steps 1 and 2 of a request, step 2 adds the entry, and the request takes the lock after it.
 
@@ -631,5 +632,8 @@ median of 20 moves. **The load of the machine was 13, and the job had 4 processo
 - [x] **Part 2:** `giulia branches`, the start of a server, and `delete-branch`.
 - [x] **Part 3:** the tests, the random comparison `git-moves` with kills, the first measure of the time, the documents and [decision 156](../../documentation/design/architecture-decisions.md#156-a-git-branch-follows-a-branch-of-the-store).
 
-`GitBranchTest` uses 1.1 % of the budget of all test files, and about 0.6 % of that is the build of the server, which `main` does not count. Its second store, which reads the whole
-history of git, is one of the server in the language too: a store in the test process compiled the reader of git in Julia, and the file then used about 1.6 %.
+`GitBranchTest` uses 0.7 % of the budget of all test files. Its second store, which reads the whole history of git, is one of the server in the language too: a store in the test process
+compiled the reader of git in Julia, and the file then used about 0.5 % more.
+
+**The merge with `two-kinds-of-tables` and `main` of 2026-12-23** had conflicts in seven files of the server and the compiler. A request there makes its answer before its transaction ends. Git makes the commit after the
+transaction, so `end_change_answer` writes the commit into the answer, before the tests. 18 test files of the parts that the merge changed pass, and 16 rounds of `git-moves` with 547 commits have no difference.

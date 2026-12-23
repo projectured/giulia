@@ -1,17 +1,40 @@
 # Makes random programs that are correct. Each function calls only functions before it, and a new method fits no call before it, so each call
 # ends. The methods of a name are apart or nested, so Julia and the language select the same method.
 
+load_helpers("RandomOperation")
+
+"The parts of a list of types, split at each comma outside of braces."
+function split_top_level(text)
+    parts, depth, start = String[], 0, 1
+    for (index, character) in pairs(text)
+        depth += (character == '{') - (character == '}')
+        if character == ',' && depth == 0
+            push!(parts, text[start:prevind(text, index)])
+            start = nextind(text, index)
+        end
+    end
+    isempty(strip(text)) || push!(parts, text[start:end])
+    return parts
+end
+
+"The members of a union."
+get_members(type) = String.(strip.(split_top_level(type[7:end-1])))
+
 struct RandomFunction
     name::String
     argument_types::Vector{String}
     result_type::String
 end
 
+list_method_types(callee::RandomFunction) = [callee.argument_types]
+
 mutable struct ProgramGenerator
     const random::MersenneTwister
     const structs::Vector{Pair{String,Vector{Pair{String,String}}}}  # each struct with the names and the types of its fields
     const functions::Vector{RandomFunction}
     call_count::Int                                           # the calls that the function can still hold
+    const has_operations::Bool                                # whether the program has own methods of the operators
+    const planned::Vector{Tuple{String,Vector{String}}}       # the own methods that come after the function: the name and the types
     const supertypes::Dict{String,String}                     # the abstract type above a struct, for each struct that has one
     const helpers::Set{String}                                # the open types that have a function `as_<type>`
     const can_add_helpers::Bool                               # whether an expression can use a function `as_<type>` that the program does not have yet
@@ -19,9 +42,16 @@ mutable struct ProgramGenerator
     method::RandomFunction                                    # the method whose body the generator writes
 end
 
-function ProgramGenerator(random, structs, functions, call_count; supertypes = Dict{String,String}(), helpers = Set{String}(), can_add_helpers = false)
-    return ProgramGenerator(random, structs, functions, call_count, supertypes, helpers, can_add_helpers, RandomFunction[], RandomFunction("", [], ""))
+function ProgramGenerator(random, structs, functions, call_count; has_operations = false, planned = [], supertypes = Dict{String,String}(),
+                          helpers = Set{String}(), can_add_helpers = false)
+    return ProgramGenerator(random, structs, functions, call_count, has_operations, planned, supertypes, helpers, can_add_helpers, RandomFunction[],
+                            RandomFunction("", [], ""))
 end
+
+# The functions of the language that get own methods, with the numbers of their arguments. The first argument is always a struct.
+const OPERATION_FUNCTIONS = ["length" => 1, "getindex" => 1, "getindex" => 2, "getindex" => 3, "isless" => 2, "isless" => 2, "isless" => 2, "div" => 2, "copy" => 1, "Int" => 1]
+write_method_name(name) = write_method_name(name, first.(OPERATION_FUNCTIONS))
+takes_own_methods(name) = is_operator_name(name) || any(==(name) ∘ first, OPERATION_FUNCTIONS)
 
 choose_type(generator) = rand(generator.random) < 0.7 || isempty(generator.structs) ?
                          rand(generator.random, ("Int", "Int", "Bool")) : first(rand(generator.random, generator.structs))
@@ -102,10 +132,11 @@ can_call(generator, callee) =
 """
 A random program as a text. Functions with one name differ in the types of their arguments, and they have one result type. With `open_types`, a
 program has abstract types, and arguments, fields, results and variables of open types. `condition_chance` is the chance that a function gets a condition,
-and then a condition more.
+and then a condition more. `operation_chance` is the chance that a function is an own method of an operator or of a function of the language, whose
+arguments have exact types.
 """
-function make_random_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:10), open_types = true, condition_chance = 0.0)
-    generator = ProgramGenerator(random, [], [], 0; can_add_helpers = open_types)
+function make_random_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:10), open_types = true, condition_chance = 0.0, operation_chance = 0.0)
+    generator = ProgramGenerator(random, [], [], 0; can_add_helpers = open_types, has_operations = operation_chance > 0)
     parts = String[]
     for index in 1:struct_count
         struct_names = first.(generator.structs)
@@ -116,15 +147,24 @@ function make_random_program(random; struct_count = rand(random, 0:4), function_
         push!(parts, write_struct("S$index", fields; supertype = get(generator.supertypes, "S$index", "Any")))
     end
     append!(parts, ("abstract type $type end\n" for type in list_abstract_types(generator)))
-    for _ in 1:function_count
-        name = "f$(rand(random, 1:5))"
-        argument_types = [open_types && rand(random) < 0.25 ? choose_open_type(generator) : choose_type(generator) for _ in 1:rand(random, 0:4)]
-        can_add_method(generator, name, argument_types) || continue
-        same_name = findfirst(other -> other.name == name, generator.functions)
-        result_type = same_name !== nothing ? generator.functions[same_name].result_type :
-                      open_types && rand(random) < 0.15 ? choose_open_type(generator) : choose_type(generator)
+    # Without a chance, the generator draws no number, so the programs of the other comparisons stay the same.
+    operations = operation_chance > 0 && struct_count > 0 ? Dict(index => make_operation(generator) for index in 1:function_count if rand(random) < operation_chance) : Dict{Int,RandomFunction}()
+    append!(generator.planned, sort!([(name, argument_types) for (; name, argument_types) in values(operations) if is_comparison_name(name)]))
+    for index in 1:function_count
+        if haskey(operations, index)
+            (; name, argument_types, result_type) = operations[index]
+            can_add_method(generator, name, argument_types) || continue
+        else
+            name = "f$(rand(random, 1:5))"
+            argument_types = [open_types && rand(random) < 0.25 ? choose_open_type(generator) : choose_type(generator) for _ in 1:rand(random, 0:4)]
+            can_add_method(generator, name, argument_types) || continue
+            same_name = findfirst(other -> other.name == name, generator.functions)
+            result_type = same_name !== nothing ? generator.functions[same_name].result_type :
+                          open_types && rand(random) < 0.15 ? choose_open_type(generator) : choose_type(generator)
+        end
         push!(parts, make_function(generator, name, argument_types, result_type; condition_chance))
         push!(generator.functions, RandomFunction(name, argument_types, result_type))
+        filter!(!=((name, argument_types)), generator.planned)
     end
     # A function `as_<type>` gives a value the open type. An argument of an open type has one too, so a test can call the function with a value of it.
     for function_type in generator.functions, type in function_type.argument_types
@@ -134,6 +174,18 @@ function make_random_program(random; struct_count = rand(random, 0:4), function_
     return join(shuffle(random, parts), "\n")
 end
 
+"The head of an own method of an operator or of a function of the language. A struct is at one place or more."
+function make_operation(generator::ProgramGenerator)
+    random = generator.random
+    name, count = rand(random, rand(random) < 0.5 ? OPERATORS : OPERATION_FUNCTIONS)
+    struct_name() = first(rand(random, generator.structs))
+    argument_types = [rand(random) < 0.5 ? choose_type(generator) : struct_name() for _ in 1:count]
+    # Most often, the two values of a comparison have the same type.
+    is_comparison_name(name) && rand(random) < 0.6 && fill!(argument_types, struct_name())
+    is_operator_name(name) && any(type -> any(==(type) ∘ first, generator.structs), argument_types) || (argument_types[1] = struct_name())
+    return RandomFunction(name, argument_types, is_comparison_name(name) ? "Bool" : choose_type(generator))
+end
+
 write_struct(name, fields; supertype = "Any") =
     "struct $name$(supertype == "Any" ? "" : " <: $supertype")\n$(join("    $field::$type\n" for (field, type) in fields))end\n"
 
@@ -141,16 +193,19 @@ write_struct(name, fields; supertype = "Any") =
 name_helper(type) = "as_" * strip(replace(type, r"\W+" => "_"), '_')
 write_helper(type) = "function $(name_helper(type))(value::$type)::$type\n    return value\nend\n"
 
-"The text of a random function with a name, with the types of its arguments and with a result type. An open result type is written."
-function make_function(generator, name, argument_types, result_type; condition_chance = 0.0)
+"""
+The text of a random function with a name, with the types of its arguments and with a result type. An open result type is written. With
+`can_call_itself`, a call in the function can select the function, and then a run of it can have no end.
+"""
+function make_function(generator, name, argument_types, result_type; condition_chance = 0.0, can_call_itself = false)
     generator.call_count = 3
-    generator.method = RandomFunction(name, argument_types, result_type)
+    generator.method = can_call_itself ? RandomFunction("", [], "") : RandomFunction(name, argument_types, result_type)
     variables = Dict("a$index" => type for (index, type) in enumerate(argument_types))
     conditions = make_conditions(generator, variables, result_type, condition_chance)
     body, _ = make_block(generator, variables, result_type, 1, true)
     written = is_open_type(generator, result_type) || rand(generator.random) < 0.2 ? "::$result_type" : ""
     arguments = join(("a$index::$type" for (index, type) in enumerate(argument_types)), ", ")
-    return "function $name($arguments)$written\n$(conditions)$(body)end\n"
+    return "function $(write_method_name(name))($arguments)$written\n$(conditions)$(body)end\n"
 end
 
 """
@@ -209,11 +264,12 @@ end
 
 """
 A call of a method of another function, with values of the types of its arguments. An argument sometimes has a wider open type, so the run selects the
-method. Then the call fits also the methods of the name for the other values of this type.
+method. Then the call fits also the methods of the name for the other values of this type. An operation takes only values of exact types.
 """
 function make_random_call(generator, variables, callee, depth)
     generator.call_count -= 1
-    wider_types = [generator.can_add_helpers && rand(generator.random) < 0.1 ? choose_wider_type(generator, type) : type for type in callee.argument_types]
+    can_widen = generator.can_add_helpers && !takes_own_methods(callee.name)
+    wider_types = [can_widen && rand(generator.random) < 0.1 ? choose_wider_type(generator, type) : type for type in callee.argument_types]
     can_call(generator, RandomFunction(callee.name, wider_types, "")) || (wider_types = callee.argument_types)
     push!(generator.calls, RandomFunction(callee.name, wider_types, callee.result_type))
     arguments = map(callee.argument_types, wider_types) do type, wider_type
@@ -222,7 +278,7 @@ function make_random_call(generator, variables, callee, depth)
         push!(generator.helpers, wider_type)
         return "$(name_helper(wider_type))($value)"
     end
-    return "$(callee.name)($(join(arguments, ", ")))"
+    return write_call(callee.name, arguments)
 end
 
 "`Any`, or the abstract type above a struct."
@@ -249,6 +305,12 @@ function make_expression(generator, variables, type, depth)
             push!(choices, () -> "($(part("Int")) $(rand(random, ("+", "-", "*"))) $(part("Int")))", () -> "$(part("Int")) * $(rand(random, 2:9)) + $(part("Int"))" |> text -> "($text)")
         elseif type == "Bool"
             push!(choices, () -> "($(part("Int")) < $(part("Int")))", () -> "($(part("Int")) == $(part("Int")))", () -> "($(part("Bool")) == $(part("Bool")))")
+            if generator.has_operations && !isempty(generator.structs)
+                left = first(rand(random, generator.structs))
+                right = rand(random) < 0.8 ? left : choose_type(generator)
+                operators = list_comparisons((type, other) -> type != other || !has_open_field(generator, type), generator, left, right)
+                isempty(operators) || append!(choices, fill(() -> write_call(rand(random, operators), [part(left), part(right)]), 3))
+            end
         end
     end
     if type == "Int"
@@ -275,6 +337,7 @@ function make_open_expression(generator, variables, type, depth; is_exact = true
     depth > 0 && generator.call_count > 0 && !isempty(functions) && push!(choices, () -> make_random_call(generator, variables, rand(random, functions), depth))
     # An abstract type that an edit left without a struct has no value, so an edit of a program can give a wrong text.
     members = list_exact_members(generator, type)
+    depth > 0 || (members = find_smallest_members(generator, members))
     member_value() = make_expression(generator, variables, rand(random, members), max(depth - 1, 0))
     if !isempty(members)
         is_exact && push!(choices, member_value)
@@ -286,6 +349,29 @@ function make_open_expression(generator, variables, type, depth; is_exact = true
         end
     end
     return isempty(choices) ? "nothing" : rand(random, choices)()
+end
+
+"""
+The types among some exact types whose values need the fewest structs in each other. An edit can give a struct a field of a type that has the struct again, such
+as `Union{S1,S2}` in `S1`, and then only some of the types give a value with an end.
+"""
+function find_smallest_members(generator, members)
+    heights = Dict("Int" => 0, "Bool" => 0, "Nothing" => 0)
+    find_height(type) = is_open_type(generator, type) ? minimum(member -> get(heights, member, typemax(Int)), list_exact_members(generator, type); init = typemax(Int)) :
+                        get(heights, type, typemax(Int))
+    for _ in generator.structs, (name, fields) in generator.structs
+        height = maximum(field -> find_height(last(field)), fields; init = 0)
+        height == typemax(Int) || haskey(heights, name) || (heights[name] = height + 1)
+    end
+    smallest = minimum(find_height, members; init = typemax(Int))
+    return smallest == typemax(Int) ? String[] : filter(member -> find_height(member) == smallest, members)
+end
+
+"Whether a struct has a field of an open type, also in a struct in it. The language compares no two values of such a struct with `===`."
+function has_open_field(generator::ProgramGenerator, type)
+    position = findfirst(==(type) ∘ first, generator.structs)
+    position === nothing && return false
+    return any(((_, field_type),) -> is_open_type(generator, field_type) || has_open_field(generator, field_type), last(generator.structs[position]))
 end
 
 "A random value of a type of the language, as a value of Julia."

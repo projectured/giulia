@@ -331,8 +331,8 @@ end
 # of the cycle, until no summary changes. A summary only grows, and the fact that a method ends only goes from a yes to an unknown, so this
 # ends. A method of the cycle is not known to end from the start, unless the methods that declare a measure cut each cycle of calls among
 # them: then each method starts as one that ends, and a yes at the end is a yes by the declaration. A round goes from the last method to the
-# first one, and each round continues the solutions of the round before. The answer is "" when a question that it needs waits for it: then
-# nothing is known.
+# first one, and each round continues the solutions of the round before. The promises come after the values. The answer is "" when a question that
+# it needs waits for it: then nothing is known.
 function compute_cycle_facts(program::Program, slot::Int)
     members = read_lines(program, ask(program, ASK_CYCLE, slot))
     if program.needed != 0
@@ -343,12 +343,16 @@ function compute_cycle_facts(program::Program, slot::Int)
         return ""
     end
     all_facts = LocalFacts[]
-    summaries = Summary[]
+    own_summaries = Summary[]                # the summary of each method of the cycle
+    summaries = Summary[]                    # what a caller reads: of each method of the cycle, and then of the methods that they call
     places = Int[]                           # for each name, the place of the summary of its slot, or 0
     for index in 1:length(members)
         facts = read_local_facts(program, texts[index])
         push!(all_facts, facts)
-        push!(summaries, make_first_summary(facts.is_known))
+        summary = make_first_summary(facts.is_known)
+        summary.kept = facts.kept
+        push!(own_summaries, summary)
+        push!(summaries, summary)
         set_slot_place!(places, members[index], index)
     end
     called = Int[]                           # the methods outside of the cycle that its methods call
@@ -368,7 +372,7 @@ function compute_cycle_facts(program::Program, slot::Int)
         return ""
     end
     for text in texts
-        push!(summaries, read_summary(text))
+        push!(summaries, make_called_summary(read_summary(text), false))
     end
     solutions = FactSolution[]
     for facts in all_facts
@@ -380,9 +384,12 @@ function compute_cycle_facts(program::Program, slot::Int)
     if has_measures
         for index in 1:length(members)
             if all_facts[index].is_known
-                summaries[index].values[FACT_ENDS] = FACT_YES
+                own_summaries[index].values[FACT_ENDS] = FACT_YES
             end
         end
+    end
+    for index in 1:length(members)
+        summaries[index] = make_called_summary(own_summaries[index], true)
     end
     is_changed = true
     while is_changed
@@ -390,26 +397,53 @@ function compute_cycle_facts(program::Program, slot::Int)
         for index in 1:length(all_facts)
             place = length(all_facts) + 1 - index
             solve_local_facts!(solutions[place], all_facts[place], summaries)
-            summary = make_summary(program, all_facts[place], solutions[place])
+            summary = make_summary(program, all_facts[place], solutions[place], is_closure_slot(program.names, members[place]))
             if program.needed != 0
                 return ""
             end
-            if !is_same_summary(summary, summaries[place])
-                summaries[place] = summary
+            summary.promises = fill_facts(0)
+            if !is_same_summary(summary, own_summaries[place])
+                own_summaries[place] = summary
+                summaries[place] = make_called_summary(summary, true)
                 is_changed = true
             end
         end
     end
+    add_cycle_promises!(own_summaries, summaries, all_facts, solutions)
     bytes = UInt8[]
     for index in 1:length(members)
-        if has_measures && summaries[index].values[FACT_ENDS] == FACT_YES
+        summary = own_summaries[index]
+        if has_measures && summary.values[FACT_ENDS] == FACT_YES
             # The yes holds because of the measures. The cause is the first call of a method of the cycle.
-            summaries[index].values[FACT_ENDS] = FACT_DECLARED_YES
-            summaries[index].causes[FACT_ENDS] = find_member_call(all_facts[index], length(members))
+            summary.values[FACT_ENDS] = FACT_DECLARED_YES
+            summary.causes[FACT_ENDS] = find_member_call(all_facts[index], length(members))
         end
-        append_field!(bytes, write_summary(summaries[index]))
+        append_field!(bytes, write_summary(summary))
     end
     return make_text(bytes)
+end
+
+# Add the promises to the summaries of the methods of a cycle, whose values are complete. A value that rests on a promise in an early round can be
+# unknown at the end. So in the rounds of the values, a promise could lose its source and go around the cycle without an end. Here each round only
+# adds the first promise that it finds for a fact. So the way from a method to a promise never comes back to the method.
+function add_cycle_promises!(own_summaries::Vector{Summary}, summaries::Vector{Summary}, all_facts::Vector{LocalFacts}, solutions::Vector{FactSolution})
+    is_changed = true
+    while is_changed
+        is_changed = false
+        for index in 1:length(all_facts)
+            place = length(all_facts) + 1 - index
+            if !has_same_numbers(own_summaries[place].promises, solutions[place].promises)
+                own_summaries[place].promises = copy(solutions[place].promises)
+                summaries[place] = make_called_summary(own_summaries[place], true)
+                is_changed = true
+            end
+        end
+        if is_changed
+            for index in 1:length(all_facts)
+                add_promises!(solutions[index], all_facts[index], summaries)
+            end
+        end
+    end
 end
 
 # The local facts of the methods of a cycle of calls. The place of each call of a method of the cycle is the place of this method in the cycle.

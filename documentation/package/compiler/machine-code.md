@@ -14,7 +14,8 @@ Each function gets the address of the **program table** as a hidden first argume
 - The mark of slot `n` is the byte at `table - n`. A function writes 1 there when it starts.
 - A call loads the address from the entry of the slot.
 
-A block starts at a multiple of 64 bytes in the code file. Other programs reach a function through a small
+A block starts at a multiple of 64 bytes in the code file. The 8 bytes before it hold the size of its code, and
+[the table of its calls](#the-table-of-the-calls) follows the code. Other programs reach a function through a small
 piece of code for its signature, which reads the arguments from memory and writes the result there.
 
 The code holds no address. Each address that it needs comes from the table: of another function, of a description, of a C function, and of the
@@ -33,9 +34,10 @@ machine. So a block has the same bytes in each process, and its key can be the h
   block of their own. The 8 bytes before the block hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room. A value that the run
   process makes outside of the pages, such as a text of the command line or the argument of `giulia run-functions`, has the same bytes before it.
 - **Descriptions.** The entry of the slot of a type is its description: the kind, the size of a value or of one element, the place of each pointer in it,
-  the abstract types above it, how `===` compares two values of the type, and the place and the size of each part of a value that is no pointer
+  the abstract types above it, how `===` compares two values of the type, the place and the size of each part of a value that is no pointer, and for the type of a function the list of its calls
   ([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). A struct that can not change lies inside another value, so it adds its places and its parts to those of the value. Its own description is that
-  of its box. An abstract type and `Any` have the kind 4, and no value has it. The compiler writes a description as a constant in a text for
+  of its box. An abstract type and `Any` have the kind 4, and no value has it. `WeakRef` has the kind 6, because the search for free
+  memory does not follow its pointer ([memory.md](../runtime/memory.md#weak-references)). Its description ends with the type number of `Nothing`, which the search writes for an empty reference. The compiler writes a description as a constant in a text for
   LLVM, so its block is made in the same way as the block of a C function. The search for free memory reads the descriptions up to the places. `isa` and a
   call with values of open types read the abstract types, and `===` with two values of open types reads the parts ([decision 90](../../design/architecture-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type)).
   The part for Julia follows: the kind of the value, the type number of the type itself, the number with which `objectid` starts, and the
@@ -45,12 +47,37 @@ machine. So a block has the same bytes in each process, and its key can be the h
   ([decision 100](../../design/architecture-decisions.md#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)). A number, a `Bool`, an address for C, a type and a struct that can not change get a box there: a value of its own in
   a page, as a struct that can change. `nothing` is a constant outside the pages, and the search does not follow it. A value of `DataType` is the
   address of the description.
+- **Tuples.** A tuple is the values of its parts, as a struct that can not change, so it has no memory of its own. In a place of an open type, it is the address of an open tuple, which has one form for
+  all tuples ([decision 151](../../design/architecture-decisions.md#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)):
+
+  ```
+  type Tuple | count | the number of the type of each part, in 4 bytes | the value of each part, at the place that a struct of LLVM gives it
+  ```
+
+  A part that is a text, an array, a struct that can change or a tuple is an address. No part has an open type, because the form holds the type that the value has. The slot `type Tuple` has a
+  description of its own kind, which says only this form, so a new list of types makes nothing that stays in the process. The code makes an open tuple when it knows the type of each part, and
+  else `make_tuple` of the machine does. `isa` compares the count and then the types of the parts. `find_part` and `take_part` read a part whose place depends on a type that only the run knows.
 - **Calls with values of open types.** `width(item)` with `item::Item` calls the slot `select width(Item)`. Its code gives the run process the type
   at each place, and calls the entry `open width(M)` or `boxed width(M)` that the run process gives, with each argument as one pointer. The block
   `methods width(Item)` lists the methods that can fit, the types that each accepts, and which one accepts fewer types than which other one
   ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)).
   `hasmethod(width, Tuple{typeof(item)})` gives the run process the type at each place in memory at the start of the function, and the block
   `has width(Item)`. This block has the form of `methods width(Item)`, with the place of each method in place of its entry ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
+- **`invoke`.** `invoke(width, Tuple{Item}, label)` calls the slot `width(Item)`, as a direct call. The code computes all values, and then it tests each value of an
+  open type that can have another type than the written one. `invoke(width, Tuple{typeof(item), Any}, item, 1)` calls `select width(Item, ::Any)`. The code of this
+  slot gives the run process the type of the first value and the type `Any` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)).
+- **Closures and functions as values.** The type of a closure is `Closure {1, f(Int)}`: its number in the text of its method, and the slot of the method. The space
+  before the brace says that only the compiler makes this type, so no struct of a program has the same text. An answer shows the type as `closure 1 of f(Int)`. It is a struct that can not change, whose fields are the variables that the closure uses. The code of the closure has the slot
+  `Closure {1, f(Int)}(Any)`, and its first argument is the value of the closure. A call of a closure that the compiler knows calls this slot, or holds a copy of its
+  code. The type of the function `width` as a value is `Typeof {width}`, a struct without fields, and a call of such a value is a call of `width` by name.
+- **A variable that a closure and its method share** lies in a box, a value of the type `Shared {Int}` with one field, `value`. The method makes the box at the
+  start of the block that the variable belongs to, and each closure holds the address of the box. Each use of the variable reads or writes the box.
+- **The call of a value whose type only the run knows.** The code reads the number of the type of the value, and its description. The description has a list of
+  calls at its end: for each number of arguments that a call can give, this number and the slot of an entry. A type that is no function has no list.
+  The entry gets the called value and each argument as a pointer to a value of an open type. It gives the result in the same form, and the address 0 when the function gives no value.
+  The entry of a closure is `called Closure {1, f(Int)}(Any)`, which tests the types that the closure writes, and calls its code. The entry of a function is
+  `called width(Any)`. With one method for this number of arguments it tests the types and calls the method, and else it selects as `select width(Any)` does. A new
+  closure adds a description, and no list of all closures changes ([decision 142](../../design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)).
 - **The default constructor.** The slot `new Row(String, Int)` has the code of `function Row(text::String, count::Int) return new(text, count) end`,
   which the compiler makes from the fields of `Row`. When the compiler selects it for a call, the code of the caller makes the value in place
   ([decision 109](../../design/architecture-decisions.md#109-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).
@@ -58,17 +85,30 @@ machine. So a block has the same bytes in each process, and its key can be the h
   code of `function f(a::Int) b = 2; return f(a, b) end`, which the compiler makes from the definition. The call in it selects its method as
   each other call does, so the method with the fewest types wins, as in Julia. No caller holds a copy of it, so a new default value changes
   only this code.
+- **The methods of the language.** `a + b` of two `Int` is an instruction in the code of the caller. `a != b` of two structs has the made slot
+  `language !=(Color, Color)`, whose tree is `return !(a == b)`. So have the other fallbacks of Julia, `==` of two arrays or of two tuples, and `isless` of two numbers
+  ([LanguageMethod.gl](../../../compiler/LanguageMethod.gl),
+  [decision 143](../../design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)).
+  A caller can hold a copy of such a code, as of each small function.
 - **The keywords.** A call with keywords goes to a slot such as `draw(String; size::Int)`, with the type of each value and the keywords in the
   order of the call. The definition `function draw(text::String; color::Int = 0, size::Int)` stays in the slot `draw(String)`, whose code is
   the small code for a call without keywords. The body has the slot `draw(String; color::Int, size::Int)`, with all keywords in the order
-  of the definition, and the code takes them after the other arguments. Each other slot with the declared types of some keywords has a small
+  of the definition, and the code takes them after the other arguments. Each other slot of the method with some keywords has a small
   code, such as `function draw(text::String, size::Int) color = 0; return draw(text; color = color, size = size) end`, which the compiler
-  makes from the definition. When a value has another type than its keyword, the caller selects the slot with the declared types, and its
-  code makes a box as for each other call. A keyword without a default value that a call does not give is an error at the call, and the
-  small code of `draw(String)` then throws an `UndefKeywordError`. No caller holds a copy of a small code or of a body, so a new default value or a new
+  makes from the definition. When a value has another type than its keyword and always fits it, the caller selects the slot with the declared type,
+  and its code makes a box as for each other call. No caller holds a copy of a small code or of a body, so a new default value or a new
   keyword changes only these codes ([decision 57](../../design/architecture-decisions.md#57-a-small-code-fills-in-the-keywords-that-a-caller-does-not-give)).
+- **The small code does what the call of Julia does.** It goes over the keywords in the order of the definition. A keyword without a value gets its default
+  value or throws an `UndefKeywordError`. A value of an open type stays in a slot such as `draw(String; size::Any)`, whose small code tests it and
+  throws a `TypeError`. A keyword that the method does not have throws a `MethodError` after them. The last statement calls the slot of the body by
+  its name, so it selects nothing.
+- **A call with keywords that selects its method when the program runs** goes to `select area(Shape; scale::Int)`. The run process gets only the types
+  of the values before the `;`. Its block `methods area(Shape; scale::Int)` has the small code of each method that can fit, for exactly these
+  keywords ([decision 144](../../design/architecture-decisions.md#144-a-call-with-keywords-selects-its-method-when-the-program-runs)).
 - **C functions.** A C function has a slot, such as `ccall((:strlen, LIBC))`. Its block gives the address of the function.
-  The text of this block has the version of the library, so a new library gives it another key.
+  The text of this block has the version of the library, so a new library gives it another key. In the text of a function, the line `; C gets or gives a float` stands before each
+  call that gives C a float or takes one from it. The server reads it for the key of a test result
+  ([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)).
 - **Fixed values.** A `ccall` that gives C the address of a text or of the elements of an array sets the bit of C in the value, so the value does not
   move any more, as in Julia ([decision 96](../../design/architecture-decisions.md#96-a-value-whose-address-c-saw-does-not-move)). A constant text lies in the block of the code, so it gets no bit, and it never
   moves. When C gets an address in another way, for example in a struct, the program calls `fix_address!(x)` before. `free_address!(x)` ends a fix or
@@ -81,11 +121,12 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 99 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 111 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
-measures ([The measure of a method](#the-measure-of-a-method)), and the last one is the record of the newest declaration of exceptions
-([The exceptions that leave a method](#the-exceptions-that-leave-a-method)). The others are functions of
+measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
+([The exceptions that leave a method](#the-exceptions-that-leave-a-method)), the 103rd is the list of the calls that waited at the last throw,
+and the 106th is the list of the scoped values ([Scoped values](#scoped-values)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) that the code calls through the machine:
 
 | Entry | What it does |
@@ -93,7 +134,10 @@ measures ([The measure of a method](#the-measure-of-a-method)), and the last one
 | `stop` | ends the run with a reason; it never returns |
 | `allocate` | gives memory when the room is too small, or ends the run |
 | `grow`, `copy` | gives an array room for more elements; gives a new array with the same elements |
+| `move_bytes` | for `popfirst!` of an array whose elements have a size that is no multiple of 8 bytes: each element goes to the place of the one before it. It is `memmove` of the C library |
 | `make_text` | gives a text with the bytes of an array |
+| `join_parts` | gives one text with the texts of some values ([A text from values](#a-text-from-values)) |
+| `make_undefined_array` | gives an array with a count of elements without a value ([below](#elements-without-a-value)) |
 | `compare` | says whether two rows of bytes are equal |
 | `find_c_function` | gives the address of a C function, or ends the run |
 | `start_call`, `end_call`, `note_write` | only in the code for a traced run ([fault-report.md](../runtime/fault-report.md)) |
@@ -106,14 +150,17 @@ measures ([The measure of a method](#the-measure-of-a-method)), and the last one
 | `arrive_at_check` | after a check that took the number of the checks below 0 |
 | `compute_open_object_id` | for `objectid` of a value of an open type |
 | `compute_content` | gives a number of the content of an argument, for a method that declares what it changes ([The content of an argument](#the-content-of-an-argument)) |
+| `make_tuple`, `find_part`, `take_part` | make an open tuple from values of open types; give the place of a part in it; give a part as a value of an open type |
 | `throw` | continues the run at the handler of the last `try` that waits, or ends the run; it never returns |
+| `rethrow`, `make_backtrace` | throws an exception again with the calls that waited at its first throw; gives the value of `catch_backtrace()` |
+| `set_scoped_value`, `leave_scoped_values` | gives a scoped value a new value at the start of a `with`; takes the last changes back at its end |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
 
 A function with a large frame touches each page of the frame. So a full stack always reaches the page without access at its end, and the signal handler
-throws a `StackOverflowError` ([runtime.md](../runtime/runtime.md#a-full-stack)). Only a function with a `try` keeps a frame pointer, because its handler holds the address of the frame. A frame pointer in
-each function costs up to 14 % more instructions in a program with many small calls. The code calls no function of the C library by itself, because it can hold no address.
+throws a `StackOverflowError` ([runtime.md](../runtime/runtime.md#a-full-stack)). No function keeps a frame pointer, because it costs up to 14 % more instructions in
+a program with many small calls. [The table of the calls](#the-table-of-the-calls) says where the frame of a function ends. The code calls no function of the C library by itself, because it can hold no address.
 
 ## The entries of the machine
 
@@ -121,13 +168,14 @@ The machine holds for each of its functions an entry in assembler, which `MAKE_E
 
 ```text
 enter_grow_array:
+    movq %rsp, entry_stack(%rip)      the place of the return address, where a list of the calls that waited starts
     cmpq stack_limit(%rip), %rsp      the first address of the stack that is not in the reserve
     jae grow_array                    the function starts with the reserve of 128 KB, or more
     jmp read_limit_page               reads the page without access, so the signal handler throws a StackOverflowError
 ```
 
-So a function of the machine never stops in the middle of its work, and a call of it costs two instructions more: one comparison and one jump. The functions of the machine call
-each other without the entry. `compare` needs no entry, because `memcmp` of the C library uses no stack. The process of a traced run sets no limit.
+So a function of the machine never stops in the middle of its work, and a call of it costs three instructions more: one write, one comparison and one jump. The functions of the machine call
+each other without the entry. `compare` and `move_bytes` need no entry, because `memcmp` and `memmove` of the C library use no stack. The process of a traced run sets no limit.
 
 ## The checks
 
@@ -210,6 +258,7 @@ So a method that declares the two facts has the two words.
 | Value | What the number reads |
 | --- | --- |
 | an array, and a struct that can change | An object. It gives its place in the order in which the walk finds the objects, so the number depends on no address, and a cycle of objects ends. Its content comes when its turn comes: the count and the elements of an array, and the fields of a struct. |
+| the value of a `WeakRef` | Nothing, because a search between the two numbers can make the `WeakRef` empty. |
 | a field that the declaration names | Nothing. The code gives the machine pairs of the type of a struct and the place of a field. |
 | a text, and a symbol | Its bytes. |
 | a struct that can not change | Its fields. In a place of an open type, the type of the value and then its fields, so the same content in a new box gives the same number. |
@@ -218,7 +267,7 @@ So a method that declares the two facts has the two words.
 The bits of a number, of a character and of a pointer are their whole content. So the walk reads an array of such elements as one row of
 bytes, 8 bytes in each step, and a large array of numbers costs about 1 ns for each element.
 
-The declaration lets a method change each object that a declared argument reaches at the start of the call. So the code also gives the
+The declaration lets a method change each object that a declared argument reaches at the start of the call, also through a `WeakRef`. So the code also gives the
 machine the declared arguments. A kept argument that reaches an object of a declared argument gets the number 0, and the code asks for no
 number of it at the end. A throw that leaves the method skips the check, because the method has no end then.
 The memory of a kept argument is on the stack, so a search of the memory does not move the object of the argument,
@@ -258,7 +307,7 @@ machine: the frame has one number for each such loop, the largest value that its
 
 The place of the fault is that of `get_measure_place`: the number of the fact, and 2 times the place of the loop among the loops with a measure in the
 text of the method plus the kind, `MEASURE_NEGATIVE` or `MEASURE_NOT_SMALLER`, times `DECLARATION_ARGUMENT_UNIT`. The place 0 is the measure of the method. The reason
-reads the text of the measure at this place.
+reads the text of the measure at this place. A closure has code of its own, so its loops have places of their own, and the slot of the fault is that of the closure.
 
 ### The exceptions that leave a method
 
@@ -300,11 +349,28 @@ of Julia 1.14. They do not call the machine:
 | `read_character` | `text[index]`: the check of the index, the end of the run for an index in the middle of a character, and the character at the index |
 | `next_character` | one step of `for character in text`: the character at a byte and its count of bytes |
 | `read_continued` | the bytes that continue a character, as `iterate_continued` of Julia reads them |
-| `is_character_start` | whether a byte starts a character, as `thisind` of Julia says |
+| `find_character_start` | the first byte of the character that holds a byte, as `thisind` of Julia says |
+| `find_last_character` | `text[end]`: the first byte of the last character, or 0 for an empty text, as `lastindex` of Julia says |
 
 `llvm.ctlz.i32` and `llvm.cttz.i32` count the bits, as `leading_ones` and `trailing_zeros` do in Julia. A character in the code of a
 function is an `i32` constant. The type of LLVM of a whole number and of a character comes from its count of bits. A chain of tests that
 gives a text for each type becomes a table of the addresses of the texts in LLVM, and a block has no section for such a table.
+
+## Elements without a value
+
+`Vector{T}(undef, count)` is an array whose bytes are 0. For a number, this is the value 0. A text, a symbol, a type, an array, a struct that can change and a value of an open type are an
+address, and the address 0 means that the element has no value. For a struct that can not change, the first field that is such an address tells it. An array of a union with
+`Nothing` and types that hold only numbers gets the address of `nothing` in each element instead.
+
+A read of an element whose type has such an address checks it: `values[index]`, `pop!`, `popfirst!` and each pass of a `for` over the array. An element of another type has no check. The check is
+one comparison and one jump that the processor predicts. It costs 2.1 % more bytes of machine code for the compiler itself, and 6.6 % more instructions for a program
+that does little else than to read structs from an array ([decision 153](../../design/architecture-decisions.md#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it)). A search for free memory, the print, the comparison of two runs and the
+content of an argument know the address 0 too.
+
+## A loop with a step
+
+`for i in first:step:last` counts its passes from 0 to the count of the last pass, which is `(last - first) ÷ step` as a number without a sign. The value of a pass is `first + pass * step`. So no
+addition goes over the largest `Int`, and the loop has the same head as one with the step 1.
 
 ## Symbols
 
@@ -317,6 +383,21 @@ gives it to the entry `find_symbol` of the machine at each evaluation. The code 
 no section that the code can write. `Symbol(text)` calls the same function. A text with the byte 0 ends the run. `objectid` of a symbol
 is the hash of its text, so it is the same in each process.
 
+## A text from values
+
+The code of `"$name: $count"` and of `string(name, ": ", count)` is the same. It puts a row of parts into the frame of the function. A part has two words: the kind of the value, and
+its 8 bytes. A text and a symbol have the kind `PART_TEXT` and their address. Then the code calls the entry `join_parts`
+of the machine, which computes the size, takes the memory and writes the bytes.
+
+- **The function reserves the row one time,** at its start, with room for the longest text of the method. A value is computed before its part is written, so a text in the code of another
+  text can use the same row.
+- **A search for free memory in the call** sees the texts of the row, because it reads each word of the stack
+  ([memory.md](../runtime/memory.md)). A symbol has its text at the start of its record, which never moves.
+- **An empty text between two values** gets no part. `string(text)` and `"$text"` of one text are that text itself, because no program can see the
+  difference.
+- **`join_parts` writes the text of a number** into its own frame, and with more than 16 parts into memory of the C library. It uses `write_float_text` of
+  [FloatText.c](../../../runtime/FloatText.c) for a float, as the print of an answer does.
+
 ## Arguments
 
 A caller gives each argument in the type of the signature. The variable of the argument can also get values of other types, such as `nothing` or
@@ -324,10 +405,10 @@ the exception of a `catch`, and then its type is wider. So the start of the func
 
 ## Exceptions
 
-A `try` keeps a handler of 8 words in the frame of its function. The code fills it as `llvm.eh.sjlj.setjmp` needs it: the frame pointer, the
-place where the code continues, and the stack pointer. The sixth word holds the handler that waited before, and the entry `handler` of the
+A `try` keeps a handler of 8 words in the frame of its function. The code fills it as `llvm.eh.sjlj.setjmp` needs it: the second word is the
+place where the code continues, and the third one is the stack pointer. The first word is for a frame pointer, and nobody fills it. The sixth word holds the handler that waited before, and the entry `handler` of the
 machine then points to the new one. Each way out of the `try` puts the handler before it back into the machine. The entry `throw` takes the
-last handler from the machine and continues at its place, with its frame pointer and its stack pointer, as `llvm.eh.sjlj.longjmp` does.
+last handler from the machine and continues at its place with its stack pointer, as `llvm.eh.sjlj.longjmp` does.
 
 A throw jumps over the ends of the methods that it leaves, and each of them would write the old value of its active declaration back. So at
 the safety level 2, the last two words of a handler keep `active_declaration` and `active_writes_declaration` at the start of the `try`, and the
@@ -343,8 +424,15 @@ LLVM keeps no value in a register across the `setjmp`. A variable that gets a va
 `finally`, lives in the frame, and each read and write of it is volatile. So the `catch` and the code after the `try` see its last value.
 
 The code of a `finally` stands at each way out: at the end of the `try` and of the `catch`, before each `return`, `break` and `continue` that
-leaves them, and in a handler of its own, which keeps the exception, runs the code, and throws the exception again. `rethrow()` throws the
+leaves them, and in a handler of its own, which keeps the exception, runs the code, and throws the exception again. Each of these copies makes the boxes of
+the variables that a closure shares with the block. `rethrow()` throws the
 exception that its `catch` took, which the code keeps in the frame.
+
+**The calls that waited belong to a throw,** and not to the value that it throws. The machine has the list of the last throw at `thrown_calls`, up to the function with the
+handler. The block of a `catch` or of a `finally` can throw and catch something else. So the code copies the list into the frame of the function before the block starts: for each
+`finally`, and for a `catch` with `rethrow()` or `catch_backtrace()` in its text. The list has a fixed size of 168 bytes, because nobody reads more than 20 calls of it. The entry `rethrow`
+throws the exception with the kept list, and `make_backtrace` makes the value of `catch_backtrace()` from it. Both add the calls that wait for the function. The function itself is in the
+list already, with the call in its `try`.
 
 `error(text)` makes an `ErrorException` with the text, and calls `throw`, as `throw(value)` does with its value in a box. Without a handler,
 `throw` ends the run, and the type of the exception and its fields give the reason: the text of an `ErrorException`, the reason of the fault for
@@ -374,6 +462,63 @@ fault: the slot of the method and the place of the condition. The run needs it f
 and no print, `objectid` or report shows it, because two stores give one method different slots (`count_shown_fields` of
 [Type.gl](../../../compiler/Type.gl)).
 
+## Scoped values
+
+The machine has a list with one address for each slot of the program, and the scoped value `DEPTH` has the place of its slot `first DEPTH()` in it. The address names a value in the form of a value of an
+open type, and 0 says that no `with` waits. The list has room for the 2^24 slots that a program can have (`SLOT_LIMIT` of [Runtime.h](../../../runtime/Runtime.h)), so it never
+moves. The first `with` maps it without memory behind it, so only the pages of the few slots of scoped values use memory.
+
+```text
+DEPTH[]                       the address at its place: 0 calls the function `first DEPTH()`, and another one gives the value behind it
+with(f, DEPTH => 1)           set_scoped_value(table, slot, a box with 1), the call of f, leave_scoped_values(table, 1)
+```
+
+The function `first DEPTH()` gives the first value. The compiler makes it from the definition of the constant (`make_first_tree` of [ScopedValue.gl](../../../compiler/ScopedValue.gl)). So a read of the first
+value marks this slot, and an edit of the first value gives a program that runs a new function. A read in a `with` takes less than 1 ns, and a read of the first value about 1 ns.
+
+`set_scoped_value` writes the slot, the address from before and the place of its frame in the stack into the list of the changes. The end of a `with` takes the last changes back. **An exception** jumps over
+this end. So before the run continues at a handler, the machine takes back each change whose place is below the stack pointer of the handler (`leave_scopes` of
+[Machine.c](../../../runtime/Machine.c)), as it does with the records of the measures. A `with` needs no handler, so it costs no more than its changes and its call. The end of a run takes all changes back.
+
+## The table of the calls
+
+Behind the code of a block lies a table. With it, the run process can walk from a call over the calls that wait for it, and name the expression that each one is.
+The code itself does nothing for this. The table answers two questions about a place in the code ([CallTable.gl](../../../server/CallTable.gl) has its form):
+
+- **How many words lie between the stack pointer and the return address of the function.** LLVM writes it into the section `.eh_frame` of the object file.
+- **Which call is this?** The answer is a chain, because a small function can lie in the block as a copy. The chain has the slot of each copy with the call in it, the inner
+  one first, and then the call of the function itself.
+
+```text
+function check_twice(x::Int)               the return address behind the second `throw` in the block:
+    return check(x) + check(x * 2)           check(Int), call 2            throw(Oops(x))
+end                                          check_twice(Int), call 3      check(x * 2)
+```
+
+A call has the number of its place among the calls in the text for LLVM of its function, from 1. The text itself does not have these numbers. The server gives them to LLVM as
+the lines of a debugger, before LLVM copies a function into another, and LLVM keeps the chain of each instruction that it copies
+([Llvm.gl](../../../server/Llvm.gl)). Two things keep the numbers right: the attribute `nomerge` of each call keeps LLVM from making one call from two, and the
+attribute `expressions` in the text says which functions have numbers. The callers, the helpers and the code of a made slot have the number 0.
+The code for a traced run has the attribute `traced` and an empty table, because the list in the report of a test comes from the normal run.
+
+A block can have code behind its function. LLVM keeps a helper such as `@throw` as a function of its own there, and also a copy of a small function that calls itself. The table has a row at the start of
+each of them. A call in such a copy has its own chain, and a call in a helper has an empty one.
+
+`ASK_CALL_NODES` gives the expression of each number: the compiler writes the text of the function again and notes the innermost expression at each call
+(`list_call_nodes`). So the names and the expressions stay out of the code file, and an edit of a comment changes no block.
+
+Two calls are not in a list. A call at the end of a function can be a jump, and then the function has no frame any more. When the function is a copy, it has no frame of its own, and the list
+has this call. The first call of a function, which looks whether its test must stop, belongs to no expression. The table has about 96 bytes for each 1,000 bytes of code.
+
+A function with a frame of more than 32 KB touches the pages of its frame one after the other at its start. The distance changes there with each page, so the table says that nobody knows it. No call
+and no fault that has a list lies there, but a full stack does. Then the outcome has no list.
+
+[WaitingCalls.c](../../../runtime/WaitingCalls.c) does the walk ([runtime.md](../runtime/runtime.md#the-calls-that-waited)).
+
+A function must not have a frame of a size that the program computes. Then LLVM needs a frame pointer. The table then does not know the frame, or the server refuses the block. So each `alloca` of the text
+stands at the start of the function, before the first call. LLVM also needs a frame pointer for a frame with an alignment of its own, which it takes when it keeps a register of 32 or 64 bytes
+over a call. The attribute `"no-realign-stack"` of each function forbids this. LLVM then reads and writes such a register at an address without this alignment.
+
 ## The code for two machines
 
 The store keeps the code for two machines. The tests and the programs that run use the code of the processor of this machine. The server in the
@@ -387,10 +532,11 @@ A function holds a copy of each small function that it calls
 ([decision 18](../../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). The setting `copy limit` of the
 compiler says how small: the default is 20 ([questions.md](questions.md#the-settings-of-the-compiler)). A copy marks the slot of the small
 function, so the marks of a test name each function whose code ran, also as a copy. The text of the copy is a part of the text of the caller,
-so an edit of the small function gives the caller another key. A method of default values, such as `default f(Int)`, a slot with keywords and
-the definition of a method with keywords are never copied, so an edit of a default value or of a keyword gives no caller another key. A function
+so an edit of the small function gives the caller another key. A method of default values, such as `default f(Int)`, the first value of a scoped value, such as
+`first DEPTH()`, a slot with keywords and the definition of a method with keywords are never copied, so an edit of a default value, of a first value or of a keyword gives no caller another key. A function
 with a `try` is never copied either, because its handler belongs to its own frame. At the safety level 2, a method that declares `ends`,
 `throws_nothing` or `throws` is never copied: its record is in its frame, and the run finds the calls that an exception leaves by the places of their frames.
+The word `@noinline` before a method says that no caller holds a copy of it, so an edit of the method gives no caller another key.
 
 The nodes of a side statement without code do not count for the limit: a condition whose check does not run at the safety level, and a
 `declares` that the run does not check. So such a statement does not change which callers hold a copy of the method.
@@ -404,6 +550,7 @@ A test that needs the exact calls of a program sets the limit to 0. [testing-gui
 | [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) | the functions in LLVM that the code of a function can call: the stop, the throw, the checks of a condition and the checks of the run process, the memory of a new value, the powers, `llvm.sqrt` and the characters |
 | [LlvmText.gl](../../../compiler/LlvmText.gl) | the code of statements and calls, and the code for a traced run |
 | [LlvmOperation.gl](../../../compiler/LlvmOperation.gl) | the code of the operators and of the functions of the language |
+| [LlvmTuple.gl](../../../compiler/LlvmTuple.gl) | the code of tuples: their parts, the open tuple, `isa` and `===`, a loop over the parts, and a value that is taken apart |
 | [CFunction.gl](../../../compiler/CFunction.gl) | the slot and the block of a C function, and the code of a `ccall` |
 | [Description.gl](../../../compiler/Description.gl) | the description of a type as a constant for LLVM |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types, and the block of their methods |

@@ -16,7 +16,7 @@ An agent repeats a few steps. Each step is one command, and no step needs a file
 | 2 | change the code | `set`, `set --whole`, `rename`, `move`, `delete`, `bind` | built |
 | 3 | know whether the change is good | the answer of the edit, which has the results of the tests | built |
 | 4 | find why a test fails | `explain` | built |
-| 5 | try code on values that took long to make | `start`, `evaluate`, `copy-instance`, `update`, `forget`, `stop`, `instances` | built in the server in the language |
+| 5 | try code on values that took long to make | `start`, `evaluate`, `copy-instance`, `exchange-instances`, `update`, `forget`, `stop`, `instances` | built in the server in the language |
 | 6 | change many definitions with code | the functions of the tools, called from code in an instance | built in the server in the language |
 
 `merge` brings the work of a branch into another one, and `compare` shows what changed. `save` writes the program into git, and `load` reads it back.
@@ -53,8 +53,8 @@ size of a file, which do not exist in Giulia. Section 10.1 of the plan has the c
 - **A query reads the things, and not texts** ([decision 74](architecture-decisions.md#74-a-query-reads-the-things-and-not-files)). Each use points to its
   thing, so `uses` finds no comment, no other thing with the same name and no part of a longer word.
 - **A line in an answer is the line that `show` prints.** So an agent finds it again in the text that it changes.
-- **An answer is short.** The entries of `uses`, `list` and `compare` have at most 10,000 characters together, and the answer says how many entries it left
-  out. `compare` gives only the changed lines of a definition. `show` has no limit, because an agent that changes a cut text and sends it back loses the
+- **An answer is short.** The entries of an answer have at most 10,000 characters together, and the answer says how many entries it left
+  out ([decision 133](architecture-decisions.md#133-the-lists-of-an-answer-share-its-room)). `compare` gives only the changed lines of a definition. `show` has no limit, because an agent that changes a cut text and sends it back loses the
   rest.
 - **A group limits a query.** A group is what a file is in git, so `--in motion.gl` asks what an agent asked of one file before.
 
@@ -131,6 +131,9 @@ giulia stop work
 - **A copy of an instance tries an edit on the values of now.** `copy-instance work try` makes an instance `try` with all variables of `work`, in
   milliseconds. `update try --branch <branch>` gives it the program of another branch. So five versions of a function run on one table that took 3 s to
   make, and `work` does not change ([instance.md](../package/runtime/instance.md#a-copy)). A copy lives until `giulia stop`.
+- **A copy is also the way back.** An agent makes a copy `before` of `work` before an update. When the result is wrong, `exchange-instances work before` lets the two
+  processes change places: `work` has the values from before the update again, and `before` has the newer ones, which the agent can read
+  ([instance.md](../package/runtime/instance.md#a-change-of-places)). It also works when the update ended `work`.
 - **An update changes no value.** `update` gives the instance the newest program of its branch. It is refused when a variable is or holds a struct that
   changed, and the answer names the variable and the way to the struct, such as `table.rows[...]`. The agent then moves the data to the new struct with
   requests of its own. After a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it
@@ -197,6 +200,7 @@ end
 
 | Part | Compiler | Server in Julia | Server in the language |
 | --- | --- | --- | --- |
+| the limit of an answer | | [AnswerList.jl](../../src/AnswerList.jl) | [AnswerList.gl](../../server/AnswerList.gl) |
 | the queries | [Query.gl](../../compiler/Query.gl) | [Query.jl](../../src/Query.jl) | [QueryAnswer.gl](../../server/QueryAnswer.gl) |
 | the text of a program or a group | [WholeText.gl](../../compiler/WholeText.gl), [SavedText.gl](../../compiler/SavedText.gl) | [Commands.jl](../../src/Commands.jl) | [ShowAnswer.gl](../../server/ShowAnswer.gl) |
 | the edits | [Binder.gl](../../compiler/Binder.gl), [Edit.gl](../../compiler/Edit.gl), [WholeText.gl](../../compiler/WholeText.gl) | [Commands.jl](../../src/Commands.jl), [Edit.jl](../../src/Edit.jl) | [EditAnswer.gl](../../server/EditAnswer.gl), [MergeAnswer.gl](../../server/MergeAnswer.gl) |

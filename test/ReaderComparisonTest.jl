@@ -1,13 +1,15 @@
 # Compares the new reader with the parser of Julia.
 
-load_helpers("LanguageComparison", "LanguageText")
+load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
 
 @testset "the reader agrees with the parser of Julia" begin
     definitions = read_compiler_definitions()
     @test length(definitions) > 400
     @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
-    closures = String.(split(CLOSURE_PROGRAM, "\n\n"))
-    @test compare_readers(closures) == (; accepted = length(closures), rejected = 0, stricter = 0, different = 0)
+    @testset "each form of $name" for (name, program) in ("a closure" => CLOSURE_PROGRAM, "a tuple" => TUPLE_PROGRAM, "a type parameter" => TYPE_PARAMETER_PROGRAM)
+        definitions = split_definitions(program)
+        @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
+    end
     @test compare_readers(["function wrap end", "function wrap # a comment\nend", "function wrap\n\nend"]) == (; accepted = 3, rejected = 0, stricter = 0, different = 0)
     @test compare_readers(["function wrap; end", "function end", "function wrap return 1 end"]).different == 0
     # Julia takes `return 1 else` in one line, and no `break else`.
@@ -16,12 +18,32 @@ load_helpers("LanguageComparison", "LanguageText")
     # An assignment such as `*=` has no `=` after it, so `a *==(b)` is `a * ==(b)`. The language refuses the call of `==` with one value.
     signs = ("+", "-", "*", "/", "\\", "^", "%", "&", "|", "//", "<<", ">>", ">>>", "||", "&&", ":", "\$", "<", ">")
     @test compare_readers(["function f(a::Int, b::Int)\n return a $sign==(b)\nend" for sign in signs]).different == 0
+    # The last comma makes a tuple with one part, or one argument that is taken apart, also when a new line or a comment follows it.
+    lists = ["x = (a|)", "x = (a,|)", "x = (a, b,|)", "x = ((a, b),|)", "(a,|) = x", "x = f((a, b),|)", "x = -(a,|) ^ 2", "x = -(a|) ^ 2", "x = ((a, b)|) -> a", "x = ((a, b),|) -> a",
+             "x = ((a, b), c|) -> a", "x = (a,|) -> a", "x = function ((a, b),|)\n return a\nend", "x = function ((a, b)|)\n return a\nend", "for (a, b,|) in x\n f(a)\nend", "for (a,|) in x\n f(a)\nend"]
+    texts = ["function f(x, a, b)\n $(replace(list, "|" => gap))\n return x\nend" for list in lists for gap in ("", " ", "\n", "\n\n", " # c\n", "\n # c\n # d\n ", " #= c =# ")]
+    @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
+    # Without parentheses, the `=` after the last comma is in the same line, and a value after a comma can be in a later line.
+    same_line = ["x, = f(a)", "x, #= c =# = f(a)", "x, a, = f(a)", "x,\na = f(a)", "x, # c\n\na = f(a)", "x = a,\nb"]
+    later_line = ["x,\n= f(a)", "x, # c\n = f(a)", "x, a,\n\n= f(a)", "x,\na,\n = f(a)", "x = a,\n= b"]
+    compare_statements(statements) = compare_readers("function f(x, a, b)\n $statement\n return x\nend" for statement in statements)
+    @test compare_statements(same_line) == (; accepted = length(same_line), rejected = 0, stricter = 0, different = 0)
+    @test compare_statements(later_line) == (; accepted = 0, rejected = length(later_line), stricter = 0, different = 0)
     result = compare_readers(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 400
     @test result.rejected > 3000
-    result = compare_random_texts(MersenneTwister(11), 500)
+    # A small round. The comparison `reader` of `run-comparisons.jl` does the large rounds, with new seeds.
+    result = compare_random_texts(MersenneTwister(11), 200)
     @test result.different == 0
-    @test result.accepted > 250
-    @test result.rejected > 1000
+    @test result.accepted > 100
+    @test result.rejected > 400
+end
+
+@testset "two methods with type parameters have one slot when their types are equal in Julia" begin
+    result = compare_slots(MersenneTwister(11), 1500)
+    @test result.joined == 0
+    # One type with two slots: a type parameter that is one exact type, with a limit such as `Vector{S}`.
+    @test result.split < 10
+    @test result.same > 1000
 end

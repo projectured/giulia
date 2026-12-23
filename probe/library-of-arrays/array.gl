@@ -1,0 +1,294 @@
+# Functions for arrays and other collections, with the names and the results of Julia.
+
+function isempty(items::AbstractVector)
+    return length(items) == 0
+end
+
+function isempty(items::I) where {I}
+    for _ in items
+        return false
+    end
+    return true
+end
+
+function eachindex(items::AbstractVector)
+    return 1:length(items)
+end
+
+function first(items::AbstractVector{T}) where {T}
+    return items[1]
+end
+
+# A range has its ends also when it is empty.
+function first(items::UnitRange{Int})
+    return items.start
+end
+
+function first(items::StepRange{Int,Int})
+    return items.start
+end
+
+function first(text::String)
+    return text[1]
+end
+
+function first(items::I) where {I}
+    for item in items
+        return item
+    end
+    throw(ArgumentError("the collection is empty"))
+end
+
+# The first `count` items, or all of them when there are fewer.
+function first(items::AbstractVector{T}, count::Int) where {T}
+    check_count(count)
+    return items[1:min(count, length(items))]
+end
+
+function first(text::String, count::Int)
+    check_count(count)
+    return text[1:min(nextind(text, 0, count), thisind(text, ncodeunits(text)))]
+end
+
+function last(items::AbstractVector{T}) where {T}
+    return items[length(items)]
+end
+
+function last(items::Tuple)
+    return items[length(items)]
+end
+
+function last(text::String)
+    return text[thisind(text, ncodeunits(text))]
+end
+
+function last(items::UnitRange{Int})
+    return items.stop
+end
+
+function last(items::StepRange{Int,Int})
+    return items.stop
+end
+
+function last(items::AbstractVector{T}, count::Int) where {T}
+    check_count(count)
+    return items[max(1, length(items) - count + 1):end]
+end
+
+function last(text::String, count::Int)
+    check_count(count)
+    place = ncodeunits(text) + 1
+    while count > 0 && place > 1
+        place = prevind(text, place)
+        count = count - 1
+    end
+    return text[place:end]
+end
+
+function check_count(count::Int)
+    if count < 0
+        throw(ArgumentError("the number of items is negative"))
+    end
+    return nothing
+end
+
+function only(items::I) where {I}
+    count = 0
+    for item in items
+        count = count + 1
+        if count == 2
+            throw(ArgumentError("the collection has more than one item"))
+        end
+    end
+    if count == 0
+        throw(ArgumentError("the collection is empty"))
+    end
+    return first(items)
+end
+
+function collect(items::Vector{T}) where {T}
+    return copy(items)
+end
+
+function collect(items::AbstractVector{T}) where {T}
+    return append!(T[], items)
+end
+
+function collect(items::I) where {I}
+    return [item for item in items]
+end
+
+function collect(::Type{T}, items::I) where {T,I}
+    return append!(T[], items)
+end
+
+function in(item::X, items::I) where {X,I}
+    for other in items
+        if other == item
+            return true
+        end
+    end
+    return false
+end
+
+function in(item::Int, items::UnitRange{Int})
+    return items.start <= item && item <= items.stop
+end
+
+function in(::String, ::String)
+    error("`in` asks for a character of a text. For a part of a text, use `occursin`.")
+end
+
+# The function that asks whether a value is in `items`.
+function in(items::I) where {I}
+    return item -> item in items
+end
+
+function append!(items::Vector{T}, others::AbstractVector) where {T}
+    # `others` can be `items`, so the count comes before the first change.
+    for place in 1:length(others)
+        push!(items, others[place])
+    end
+    return items
+end
+
+function append!(items::Vector{T}, others::I) where {T,I}
+    for other in others
+        push!(items, other)
+    end
+    return items
+end
+
+function vcat(a::AbstractVector{A}, b::AbstractVector{B}) where {A,B}
+    T = join_types(A, B)
+    return append!(append!(T[], a), b)
+end
+
+function vcat(a::AbstractVector{A}, item::B) where {A,B}
+    T = join_types(A, B)
+    return push!(append!(T[], a), item)
+end
+
+function vcat(item::A, b::AbstractVector{B}) where {A,B}
+    T = join_types(A, B)
+    return append!(push!(T[], item), b)
+end
+
+function vcat(a::A, b::B, c::C) where {A,B,C}
+    return vcat(vcat(a, b), c)
+end
+
+function vcat(a::A, b::B, c::C, d::D) where {A,B,C,D}
+    return vcat(vcat(a, b, c), d)
+end
+
+# The type of the items of a list that is made of two lists: the one of the two that has the values of both.
+function join_types(::Type{A}, ::Type{B}) where {A,B}
+    if A <: B
+        return B
+    elseif B <: A
+        return A
+    end
+    error("the items of the lists have two types, and none of them is a part of the other one")
+end
+
+function insert!(items::Vector{T}, index::Int, item::X) where {T,X}
+    count = length(items)
+    if index < 1 || index > count + 1
+        throw(BoundsError(items, index))
+    end
+    push!(items, item)
+    # The language converts the item to the type of the list.
+    added = items[count + 1]
+    place = count
+    while place >= index
+        items[place + 1] = items[place]
+        place = place - 1
+    end
+    items[index] = added
+    return items
+end
+
+function pushfirst!(items::Vector{T}, item::X) where {T,X}
+    return insert!(items, 1, item)
+end
+
+function deleteat!(items::Vector{T}, index::Int) where {T}
+    if index < 1 || index > length(items)
+        throw(BoundsError(items, index))
+    end
+    return delete_items!(items, index, index)
+end
+
+function deleteat!(items::Vector{T}, places::UnitRange{Int}) where {T}
+    if places.start > places.stop
+        return items
+    elseif places.start < 1 || places.stop > length(items)
+        throw(BoundsError(items, places))
+    end
+    return delete_items!(items, places.start, places.stop)
+end
+
+# Remove the items from one place to another one, which the list has. `popfirst!` moves no item, so it removes the first items when fewer go than stay.
+function delete_items!(items::Vector{T}, from::Int, to::Int) where {T}
+    count = to - from + 1
+    if from == 1 && 2 * count <= length(items)
+        for place in 1:count
+            popfirst!(items)
+        end
+        return items
+    end
+    for place in to + 1:length(items)
+        items[place - count] = items[place]
+    end
+    return resize!(items, length(items) - count)
+end
+
+# Make a list shorter. The items of a longer list would have no value, so this is an error.
+function resize!(items::Vector{T}, count::Int) where {T}
+    if count < 0
+        throw(ArgumentError("the new length of the list is negative"))
+    elseif count > length(items)
+        error("`resize!` can not make a list longer")
+    end
+    while length(items) > count
+        pop!(items)
+    end
+    return items
+end
+
+function empty!(items::Vector{T}) where {T}
+    return resize!(items, 0)
+end
+
+function reverse(items::AbstractVector{T}) where {T}
+    result = T[]
+    count = length(items)
+    for place in 1:count
+        push!(result, items[count - place + 1])
+    end
+    return result
+end
+
+function reverse(items::UnitRange{Int})
+    return items.stop:-1:items.start
+end
+
+function fill(item::T, count::Int) where {T}
+    if count < 0
+        throw(ArgumentError("the length of the list is negative"))
+    end
+    result = T[]
+    for _ in 1:count
+        push!(result, item)
+    end
+    return result
+end
+
+function zeros(count::Int)
+    return fill(0.0, count)
+end
+
+function zeros(::Type{T}, count::Int) where {T}
+    return fill(T(0), count)
+end

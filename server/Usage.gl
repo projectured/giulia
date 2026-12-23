@@ -45,6 +45,10 @@ function write_usage()
         "                                            stops after 10 s of processor time, or after the seconds of --time\n",
         "  giulia copy-instance <name> <new name>    make a copy of an instance with all its variables; the copy is an\n",
         "                                            instance with a name of its own, and lives until giulia stop\n",
+        "  giulia exchange-instances <name> <copy> [--before <code>] [--then <code>]\n",
+        "                                            let an instance and a copy of it change places, so the copy has the\n",
+        "                                            name from then on; first the code of --before runs in the instance, and\n",
+        "                                            then the code of --then in the copy; a fault changes no name\n",
         "  giulia update <name> [--branch <branch>]  give an instance the newest program of its branch, or of another\n",
         "                                            branch, to which it belongs then; it is refused when a variable holds\n",
         "                                            a struct that changed\n",
@@ -56,10 +60,14 @@ function write_usage()
         "                                            bring the edits of one branch into another one; for a definition\n",
         "                                            that both changed, the input after `-` has the one that holds, and\n",
         "                                            a thing in the command is removed\n",
-        "  giulia merge <from> <into> [<thing>...] --only <definition>... [-]\n",
+        "  giulia merge <from> <into> [<thing>...] --only <definition>... [--with-used] [--replace] [-]\n",
         "                                            bring only the edits of these definitions; a function comes with its\n",
         "                                            methods, a struct with its fields and methods, and a group with all\n",
-        "                                            that is in it; a later merge knows what came\n",
+        "                                            that is in it; a later merge knows what came; --with-used also brings\n",
+        "                                            what they use and the other branch does not have; with --replace, their\n",
+        "                                            version holds also where the other branch changed them\n",
+        "  giulia merge <from> <into> [<thing>...] --known [--with-used] [-]\n",
+        "                                            bring only the edits of the definitions that both branches have\n",
         "  giulia save <branch> <folder>             write the program into a folder of a git repository: a file for each\n",
         "                                            group, and the files `numbers` and `hash`\n",
         "  giulia load <folder> <branch> [<commit>]  let a branch have the program of a commit of git, which is HEAD when the\n",
@@ -87,8 +95,8 @@ function write_usage()
         "lists them with their numbers, such as ", make_example_name(), ". A definition with a number in the input of set is this thing,\n",
         "also when the name before the number is a new one.\n",
         "In the input of set, a line such as `# group motion.gl` says the group of the definitions below it.\n",
-        "An answer of uses, list and compare has at most 10,000 characters of entries, and says how many entries it left\n",
-        "out. With --all, it has each one.\n"
+        "An answer of a query, of an edit and of test has at most 10,000 characters of entries, and says how many entries\n",
+        "it left out. With --all, it has each one.\n"
     ])
 end
 

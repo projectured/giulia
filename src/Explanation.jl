@@ -27,24 +27,43 @@ end
 "The slots that the code of a function names, or none for another slot."
 get_function_called_slots(checks, slot::String) = (check = get(checks, slot, nothing); check isa FunctionCheck ? check.called_slots : String[])
 
+"The slots `called f(T)` of the values that were called in a run."
+list_called_values(program::TracedProgram) = filter(slot -> startswith(slot, Compiler.CALLED_SLOT_START), program.slots)
+
+"Whether the function in a slot can call a value whose code only the run finds. The local facts of the function say so."
+can_call_value(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
+    (; program) = use_questions!(checked)
+    name = Compiler.get_number!(program.names, slot)
+    Compiler.has_made_code(program.names, name) && return false
+    Compiler.find_answer!(program, Compiler.get_question!(program, Compiler.ASK_LOCAL_FACTS, name))
+    facts = Compiler.read_local_facts(program, Compiler.ask(program, Compiler.ASK_LOCAL_FACTS, name))
+    return !facts.is_known || Compiler.get_number!(program.names, Compiler.OPEN_CALL_SLOT) in facts.slots
+end
+
 """
 The functions that ran and whose calls the report can need: those that a changed function calls, also through others, those that call it
-in the same way, the test, and the functions that the test calls. A call with values of open types reaches its method through the slots of
-the selection.
+in the same way, the test, and the functions that the test calls. A call that finds its function in the run reaches it through the slots of a
+selection. The call of a value names no slot, so a function with such a call can call each value whose code ran.
 """
 function find_traced_slots(program::TracedProgram, changed_slots::Vector{String}, test::String)
     (; checks) = program.checked
-    get_called_slots(slot) = get_function_called_slots(checks, slot)
+    values = list_called_values(program)
+    get_called_slots(slot) = !isempty(values) && can_call_value(program.checked, slot) ? [get_function_called_slots(checks, slot); values] : get_function_called_slots(checks, slot)
+    # The slots that `next` gives for some slots, and for these, and so on, with the slots themselves.
+    function follow(next::Function, slots::Vector{String})
+        found, waiting = Set(slots), copy(slots)
+        while !isempty(waiting)
+            new_slots = filter(!in(found), next(pop!(waiting)))
+            union!(found, new_slots)
+            append!(waiting, new_slots)
+        end
+        return found
+    end
     callers = Dict{String,Vector{String}}()
     foreach(slot -> foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), get_called_slots(slot)), program.slots)
-    found, waiting = Set(changed_slots), copy(changed_slots)
-    while !isempty(waiting)
-        new_slots = filter(!in(found), get(callers, pop!(waiting), String[]))
-        union!(found, new_slots)
-        append!(waiting, new_slots)
-    end
-    union!(found, find_reached_slots(checks, changed_slots), [test], get_called_slots(test))
-    return filter(in(found), program.slots)
+    found = union!(follow(slot -> get(callers, slot, String[]), changed_slots), follow(get_called_slots, changed_slots),
+                   follow(slot -> is_selection_slot(slot) ? get_called_slots(slot) : String[], get_called_slots(test)))
+    return filter(slot -> slot == test || slot in found, program.slots)
 end
 
 # The report looks for a program where the test passed for so many seconds. It runs the test where no result is kept.
@@ -79,9 +98,10 @@ function answer_explanation!(server::Server, branch::String, reference::String)
 end
 
 function describe_outcome(checked::CheckedProgram, result::TestResult)
-    result.outcome == stopped && return (; outcome = string(stopped), describe_stop(checked, result.fault)...)
+    calls = describe_waiting_calls(checked, result.calls)
+    result.outcome == stopped && return (; outcome = string(stopped), describe_stop(checked, result.fault)..., calls...)
     result.outcome == crashed && return (; outcome = string(crashed), result.signal)
-    return (; outcome = string(result.outcome))
+    return (; outcome = string(result.outcome), calls...)
 end
 
 "The kept result of a test, or that of a new run."
@@ -123,7 +143,7 @@ const TYPE_KINDS = Dict("nothing" => 1, "Nothing" => 1, "Int" => 2, "UInt8" => 3
                         "UInt16" => 9, "Float64" => 10, "Float32" => 11, "Char" => 12, "Symbol" => 13, "Bool" => 14, "String" => 15,
                         "DataType" => 21)
 const KIND_ADDRESS = 16
-const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN = 17, 18, 19, 20
+const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN, KIND_FUNCTION, KIND_TUPLE, KIND_OPEN_TUPLE = 17, 18, 19, 20, 22, 23, 24
 
 """
 The definitions of the types that the compiler defines, such as `ErrorException`. No program holds them. A field that no program sees has no name,
@@ -136,12 +156,13 @@ function make_defined_types()
         name = names.texts[number]
         tree = CompilerInJulia.make_defined_type_tree(names, number)
         if tree.kind == CompilerInJulia.NODE_ABSTRACT_TYPE
-            definitions[name] = AbstractTypeDefinition(name, "Any", 0, "")
+            definitions[name] = AbstractTypeDefinition(name, names.texts[CompilerInJulia.get_supertype(tree)], 0, "")
         else
             fields = CompilerInJulia.get_fields(tree)
             shown_count = CompilerInJulia.count_shown_fields(number, length(fields))
             typed_names = [TypedName(index <= shown_count ? names.texts[field.name] : "", names.texts[only(field.children).name], 0) for (index, field) in enumerate(fields)]
-            definitions[name] = StructDefinition(name, names.texts[CompilerInJulia.get_supertype(tree)], false, typed_names, 0, "")
+            definitions[name] = StructDefinition(name, names.texts[CompilerInJulia.get_supertype(tree)],
+                                                 tree.kind == CompilerInJulia.NODE_MUTABLE_STRUCT, typed_names, 0, "")
         end
     end
     return definitions
@@ -152,12 +173,44 @@ const DEFINED_TYPES = make_defined_types()
 "The definition of a type of a program or of the compiler, or `nothing` for each other type."
 find_type_definition(program::Program, type::String) = get(() -> get(DEFINED_TYPES, type, nothing), program.definitions, type)
 
+"Whether a type is that of a closure or of a function with a name."
+is_function_type(type::String) = startswith(type, Compiler.CLOSURE_TYPE_START) || startswith(type, Compiler.NAMED_FUNCTION_TYPE_START)
+
+"Whether a type is that of the box of a variable that closures share, such as `Shared {Int}`."
+is_shared_type(type::String) = startswith(type, Compiler.SHARED_TYPE_START)
+
+"The fields of a struct, the variables that a closure uses, the parts of a tuple, or the value in a box, which has no name, with their types. Each other type has none."
+function list_type_fields(checked::CheckedProgram, type::String)
+    definition = find_type_definition(checked.program, type)
+    definition isa StructDefinition && return definition.fields
+    is_shared_type(type) && return [TypedName("", String(chopprefix(chopsuffix(type, "}"), Compiler.SHARED_TYPE_START)), 0)]
+    startswith(type, Compiler.TUPLE_TYPE_START) && return list_tuple_parts(checked, type)
+    startswith(type, Compiler.CLOSURE_TYPE_START) || return TypedName[]
+    return @lock COMPILER_LOCK begin
+        (; program) = use_questions!(checked)
+        number = Compiler.get_number!(program.names, type)
+        Compiler.find_answer!(program, Compiler.get_question!(program, Compiler.ASK_CLOSURE, number))
+        layout = Compiler.ask_function_layout(program, number)
+        [TypedName(program.names.texts[name], program.names.texts[field_type], 0) for (name, field_type) in zip(layout.field_names, layout.field_types)]
+    end
+end
+
+"The parts of a tuple type. The name of each one is its place."
+list_tuple_parts(checked::CheckedProgram, type::String) = @lock COMPILER_LOCK begin
+    (; names) = use_questions!(checked).program
+    [TypedName(string(index), names.texts[part], 0) for (index, part) in enumerate(Compiler.get_part_types(names, Compiler.get_number!(names, type)))]
+end
+
 "The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types."
 function get_type_kind(program::Program, type::String)
+    is_function_type(type) && return KIND_FUNCTION
+    is_shared_type(type) && return KIND_MUTABLE_STRUCT
     definition = find_type_definition(program, type)
     definition isa StructDefinition && return definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
     (definition isa AbstractTypeDefinition || type == "Any" || startswith(type, "Union{")) && return KIND_OPEN
     startswith(type, "Ptr{") && return KIND_ADDRESS
+    startswith(type, Compiler.TUPLE_TYPE_START) && return KIND_TUPLE
+    type == "Tuple" && return KIND_OPEN_TUPLE
     return get(TYPE_KINDS, type, KIND_ARRAY)
 end
 
@@ -176,6 +229,15 @@ find_select_signature(checked::CheckedProgram, slot::String) = @lock COMPILER_LO
     number = Compiler.get_question!(program, Compiler.ASK_RESULT_TYPE, slot_number)
     Compiler.find_answer!(program, number)
     program.answers.texts[program.questions[number].answer], length(Compiler.get_slot_types(program.names, slot_number))
+end
+
+"The arguments and the result type of a function whose tree the compiler makes. The first argument of the code of a closure is the closure, which has no name."
+find_made_signature(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
+    (; program) = use_questions!(checked)
+    get_text(number) = program.names.texts[number]
+    arguments = Compiler.list_code_arguments(program, Compiler.get_number!(program.names, slot))
+    get_name(index) = index == 1 && is_closure_slot(slot) ? "" : get_text(arguments[index].name)
+    [TypedName(get_name(index), get_text(first(arguments[index].children).name), 0) for index in eachindex(arguments)], first(find_select_signature(checked, slot))
 end
 
 "A call in an answer of the run process. `node` is the number of the expression that the function computes, or 0."
@@ -291,22 +353,22 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
     foreach(slot -> write(io, get_number!(slot), get(normal_offsets, slot, -1), get(traced_offsets, slot, -1), Int(slot in changed_slots)), traced.slots)
     foreach(slot -> write(io, get_number!(slot), normal_offsets[slot], -1, 0), data_slots)
 
-    slots = filter(!is_made_slot, traced_slots)
+    slots = filter(slot -> !is_made_slot(slot) || has_made_tree(slot), traced_slots)
+    made_signatures = Dict(slot => find_made_signature(traced.checked, slot) for slot in slots if has_made_tree(slot))
     get_arguments(slot) = is_select_slot(slot) ? [TypedName("argument $index", "Any", 0) for index in 1:last(select_signatures[slot])] :
-                                                  program.definitions[slot].arguments
-    get_result_type(slot) = is_select_slot(slot) ? first(select_signatures[slot]) : checks[slot].result_type
+                          has_made_tree(slot) ? first(made_signatures[slot]) : program.definitions[slot].arguments
+    get_result_type(slot) = is_select_slot(slot) ? first(select_signatures[slot]) : has_made_tree(slot) ? last(made_signatures[slot]) : checks[slot].result_type
     signature_slots = [slots; sort!(collect(keys(select_signatures)))]
-    foreach(slot -> add_type!(types, program, String(chopprefix(slot, Compiler.TYPE_SLOT_START))), type_slots)
-    foreach(slot -> (add_type!(types, program, get_result_type(slot)); foreach(argument -> add_type!(types, program, argument.type), get_arguments(slot))),
+    foreach(slot -> add_type!(types, traced.checked, String(chopprefix(slot, Compiler.TYPE_SLOT_START))), type_slots)
+    foreach(slot -> (add_type!(types, traced.checked, get_result_type(slot)); foreach(argument -> add_type!(types, traced.checked, argument.type), get_arguments(slot))),
             signature_slots)
     write(io, length(types))
     for type in types
-        definition = find_type_definition(program, type)
         kind = get_type_kind(program, type)
         write(io, get_type_number!(type))
-        write_text(io, replace(type, r"~\w+" => number -> get(type_names, number, number)))
+        write_text(io, Compiler.show_function_types(replace(type, r"~\w+" => number -> get(type_names, number, number))))
         write(io, kind, kind == KIND_ARRAY ? get_type_number!(get_element_type(type)) : 0)
-        write_fields(definition isa StructDefinition ? definition.fields : [])
+        write_fields(list_type_fields(traced.checked, type))
     end
     write(io, length(signature_slots))
     for slot in signature_slots
@@ -319,12 +381,11 @@ end
 get_element_type(type::String) = type[ncodeunits("Vector{")+1:end-1]
 
 "Add a type, and each type that a value of it can hold."
-function add_type!(types::Vector{String}, program::Program, type::String)
+function add_type!(types::Vector{String}, checked::CheckedProgram, type::String)
     type in types && return
     push!(types, type)
-    startswith(type, "Vector{") && return add_type!(types, program, get_element_type(type))
-    definition = find_type_definition(program, type)
-    definition isa StructDefinition && foreach(field -> add_type!(types, program, field.type), definition.fields)
+    startswith(type, "Vector{") && return add_type!(types, checked, get_element_type(type))
+    foreach(field -> add_type!(types, checked, field.type), list_type_fields(checked, type))
     return nothing
 end
 
@@ -337,24 +398,25 @@ end
 
 # -------------------------------------------------------------------------------------------------------------------------- the answer
 
-"A call with the values of its arguments. A call of `select f(T)` is a call of `f`."
-function describe_call(call::TracedCall)
-    slot = chopprefix(call.slot, Compiler.SELECT_SLOT_START)
-    return string(slot[1:prevind(slot, findfirst('(', slot))], call.arguments)
-end
+"A call with the values of its arguments, as the program wrote it."
+describe_call(call::TracedCall) = Compiler.get_called_name(call.slot) * call.arguments
 
 """
 The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is `nothing` when the
-function ended before its first call and before its first operation that can end the run, and when the compiler makes its code.
+function ended before its first call and before its first operation that can end the run, and for a function without a definition
+whose text has the expression, such as `==` of two arrays or the small code of a method with keywords.
 """
-function get_expression(program::TracedProgram, call::TracedCall)
-    call.node <= 0 && return nothing
+get_expression(program::TracedProgram, call::TracedCall) = show_expression(program.checked, call.slot, call.node)
+
+"The same for the expression with a number in the code of a slot. It is `nothing` for code that the compiler makes."
+function show_expression(checked::CheckedProgram, slot::String, node::Int)
+    node <= 0 && return nothing
     text = @lock COMPILER_LOCK begin
-        questions = use_questions!(program.checked)
-        thing = Compiler.find_code_thing(questions.bound, Compiler.get_number!(questions.program.names, call.slot))
-        thing == 0 ? nothing : Compiler.find_shown_expression(questions.bound, thing, call.node)
+        questions = use_questions!(checked)
+        number = Compiler.get_number!(questions.program.names, slot)
+        Compiler.find_code_thing(questions.bound, number) == 0 ? "" : Compiler.find_shown_expression(questions.bound, number, node)
     end
-    text === nothing && return nothing
+    isempty(text) && return nothing
     line = replace(text, r"\s+" => " ")
     return length(line) > 100 ? first(line, 99) * "…" : line
 end

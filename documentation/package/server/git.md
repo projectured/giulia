@@ -31,6 +31,10 @@ end
 412(Int) p8w4c6t1xz
 ```
 
+- **An own method of a function of the language** has a line that starts with the name of this function, such as `==(12, 12) v5t8q1x4zn` for
+  `function Base.:(==)(a::Color₁₂, b::Color₁₂)`. The function has no number, because it is no thing of the program. These lines stand before all others,
+  in the order of their texts.
+
 - **The files say all about a program** but the keys of the places.
 - **The line `function wrap₄₁₂ end`** is in a file only when the function has a comment or no method, or when it does not stand directly before its first method in the
   order of the files. Otherwise its place is there.
@@ -100,11 +104,11 @@ One request at a time moves a branch that has the setting. A branch without the 
 | Step | What the request does |
 | --- | --- |
 | 1 | takes the lock of the branch, which is a file in the folder `moves`, reads the newest state of the store, and makes the edit in it |
-| 2 | moves the branch, and adds an entry to the table `waiting_commits`, in one transaction |
+| 2 | moves the branch, adds an entry to the table `waiting_commits`, and makes the answer without the commit and the tests, in one transaction. A fault in the answer changes nothing. |
 | 3 | reads the newest commit of the git branch, and writes it into the entries. The log of the store then goes to the disk. |
 | 4 | gives `git fast-import` one text with the commits of the first 50 entries. Git then moves its branch one time, so it has all these commits or none. |
 | 5 | writes the folder of the git branch to the disk, deletes the entries, and adds the commits to `commits`, in one transaction |
-| 6 | gives the lock free, runs the tests, and answers |
+| 6 | gives the lock free, writes the commit into the answer, runs the tests, and answers |
 
 - **Only the files that changed go to git.** The server compares the numbers that git gives to the files. The holder keeps the text and the hashes of each file, so a move after an edit of
   one definition prints and hashes one file, and also the file `numbers` when a thing is new.

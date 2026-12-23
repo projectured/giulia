@@ -120,19 +120,23 @@ get_answer_text(questions::Questions, slot::String) = questions.program.answers.
 
 find_name(questions::Questions, name::Int) = name == 0 ? nothing : questions.program.names.texts[name]
 
-"The answer about the definition in a slot, as a check. An abstract type has the check of a struct, and a constant that of a struct without errors."
+"""
+The answer about the definition in a slot, as a check. An abstract type has the check of a struct, and so has a constant, which has an answer only
+when it is a set of restrictions, a name for a type or a scoped value.
+"""
 function make_check(questions::Questions, slot::String)
     (; program) = questions
     definition = questions.known.definitions[slot]
-    definition isa ConstantDefinition && return StructCheck([], nothing)
+    definition isa ConstantDefinition && isempty(get_answer_text(questions, slot)) && return StructCheck([], nothing)
     number = Compiler.get_number!(program.names, slot)
     answer = read_answer(questions, slot)
     errors = map(CodeError, Compiler.find_lines(program, number, answer.error_nodes), answer.error_messages)
     obstacle = find_name(questions, answer.obstacle)
-    definition isa Union{StructDefinition,AbstractTypeDefinition} && return StructCheck(errors, obstacle)
+    definition isa FunctionDefinition || return StructCheck(errors, obstacle)
     called_slots = [program.names.texts[name] for name in answer.called_slots]
     warnings = map(CodeError, Compiler.find_lines(program, number, answer.warning_nodes), answer.warning_messages)
-    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle, warnings)
+    value_slots = [program.names.texts[name] for name in answer.value_slots]
+    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle, warnings, value_slots)
 end
 
 function read_answer(questions::Questions, slot::String)
@@ -166,25 +170,37 @@ function write_slot_names(io::IO, names::Vector{Pair{Int,String}})
 end
 is_selection_slot(slot::String) =
     any(start -> startswith(slot, start), (Compiler.SELECT_SLOT_START, Compiler.METHODS_SLOT_START, Compiler.OPEN_SLOT_START, Compiler.BOXED_SLOT_START,
-                                          Compiler.HAS_SLOT_START))
+                                          Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START))
 
 """
-The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran.
-`select` is the slot `select f(T)` of a call, or `has f(T)` of a `hasmethod`.
+The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran, and
+with the keywords of the call. `select` is the slot `select f(T)` of a call, or `has f(T)` of a `hasmethod`.
 """
 function make_selected_name(select::String, type_slots)
     call = select[findfirst(' ', select)+1:end]
-    return string(Compiler.SELECTED_NAME_START, call[1:findfirst('(', call)], join((chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots), ", "), ")")
+    keywords = Compiler.find_slot_byte(call, Int(';'))
+    return string(Compiler.SELECTED_NAME_START, call[1:Compiler.find_slot_byte(call, Int('('))], join((chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots), ", "),
+                  keywords == 0 ? ")" : call[keywords:end])
 end
 
 is_selected_name(name::AbstractString) = startswith(name, Compiler.SELECTED_NAME_START)
 
 """
 Whether a slot has no definition: a C function, the description of a type, a slot behind a call with values of open types, the default
-constructor of a struct, a method of default values, or a slot with keywords.
+constructor of a struct, a method of the language, a method of default values, a slot with keywords, the code of a closure, or the first value of a
+scoped value.
 """
-is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selection_slot(slot) || startswith(slot, Compiler.NEW_SLOT_START) ||
-    startswith(slot, Compiler.DEFAULT_SLOT_START) || occursin(';', slot)
+is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selection_slot(slot) || startswith(slot, Compiler.NEW_SLOT_START) || has_made_tree(slot)
+
+"""
+Whether the compiler makes the tree of a slot: a method of the language, a method of default values, a slot with keywords, the code of a closure, or the
+first value of a scoped value. A slot behind a call with values of open types has none.
+"""
+has_made_tree(slot::String) = is_closure_slot(slot) || startswith(slot, Compiler.FIRST_SLOT_START) || startswith(slot, Compiler.LANGUAGE_SLOT_START) ||
+    startswith(slot, Compiler.DEFAULT_SLOT_START) || !is_c_slot(slot) && !is_selection_slot(slot) && Compiler.find_slot_byte(slot, Int(';')) != 0
+
+"Whether a slot is that of the code of a closure."
+is_closure_slot(slot::String) = startswith(slot, Compiler.CLOSURE_TYPE_START)
 
 """
 The slots without a definition that the functions in some slots need, and the slots without a definition that the code of these needs in turn, such as
@@ -204,20 +220,25 @@ function get_made_slots(checks::Dict{String,Check}, slots)
 end
 
 """
-A check without errors for a slot without a definition. Its called slots are those of its code. A slot with keywords or a method of default values
-whose answer is not valid is blocked by the definition of its method, which has the errors.
+A check without errors for a slot without a definition. Its called slots are those of its code. A slot with keywords, a method of default values or a
+default constructor whose answer is not valid is blocked by the definition that the compiler makes it from, which has the errors, or by the struct of a
+field with an error, and a method of the language by the definition that its body needs.
 """
 function make_made_check(questions::Questions, slot::String)
     called_slots = filter(!=(slot), last(get_llvm_text(questions, slot)))
-    return FunctionCheck(nothing, called_slots, [], find_made_obstacle(questions, slot), [])
+    return FunctionCheck(nothing, called_slots, [], find_made_obstacle(questions, slot), [], [])
 end
 
-"The definition that blocks a slot without a definition, or `nothing`. The answer about the code of the slot read the answer about its function."
+"""
+The definition that blocks a slot without a definition, or `nothing`. The answer about the code of the slot read the answer about its function. That
+answer is empty for a slot that no method has, such as `h(Int; q::Int)` for a method without a keyword `q`. A function with an obstacle before this call
+names the slot, because it does not ask for the error of the call yet, and nothing else blocks the slot.
+"""
 function find_made_obstacle(questions::Questions, slot::String)
     (; program) = questions
-    method = Compiler.find_made_method(program, Compiler.get_number!(program.names, slot))
-    (method == 0 || Compiler.is_function_valid(read_answer(questions, slot))) && return nothing
-    return program.names.texts[method]
+    definition = Compiler.find_blocking_method(program, Compiler.get_number!(program.names, slot))
+    (definition == 0 || isempty(get_answer_text(questions, slot)) || Compiler.is_function_valid(read_answer(questions, slot))) && return nothing
+    return program.names.texts[definition]
 end
 
 """

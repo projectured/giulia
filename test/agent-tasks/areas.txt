@@ -1,0 +1,766 @@
+# The areas of the company around the shop, from which `LargeProgram.jl` writes the large program. An area starts with the names of its thing, for one and for
+# many, and the letters of its codes. The lines below it are:
+#
+#   # ...                                       what the area is, which is the comment of its first group
+#   <field> text                                a text, such as a place
+#   <field> number <unit> <limit> [part]        a number with a unit; a number from the limit on is large; with `part`, functions take a percentage of it
+#   <field> amount <limit> [part]               an amount of money
+#   <field> day                                 a day
+#   <field> link <thing>                        a thing of an area above
+#   <field> customer                            a customer of the shop
+#   states <state> ...                          the states of the thing; a new one has the first state
+#   move <verb> <state> <state>                 a step from one state to another one
+
+region regions RE
+    # The regions in which the company works.
+    capital text
+    towns number towns 40
+    distance number km 300
+    opening day
+    states planned open closed
+    move open planned open
+    move close open closed
+
+depot depots DE
+    # The depots, from which the drivers start.
+    street text
+    area number m2 900
+    gates number gates 6
+    last_check day
+    region link region
+    states ready full closed
+    move fill ready full
+    move clear full ready
+    move close ready closed
+
+driver drivers DR person
+    # The drivers of the company.
+    phone text
+    hours number h 160
+    licence_end day
+    depot link depot
+    states free driving ill
+    move send free driving
+    move welcome driving free
+    move excuse free ill
+
+vehicle vehicles VE
+    # The vehicles that bring the parcels to the customers.
+    plate text
+    weight number kg 3500
+    mileage number km 90000
+    next_check day
+    driver link driver
+    states ready used broken
+    move use ready used
+    move park used ready
+    move repair broken ready
+
+route routes RO
+    # The routes on which the parcels go out.
+    end_town text
+    length number km 120
+    stops number stops 25
+    first_day day
+    depot link depot
+    states planned active stopped
+    move activate planned active
+    move pause active stopped
+    move resume stopped active
+
+delivery deliveries DL
+    # The parcels on their way to a customer.
+    receiver text
+    weight number g 5000
+    arrival day
+    route link route
+    customer customer
+    states packed moving arrived
+    move load packed moving
+    move deliver moving arrived
+
+supplier suppliers SU
+    # The suppliers of the goods.
+    contact text
+    rating number points 70
+    delay number days 5
+    start day
+    region link region
+    states new trusted blocked
+    move trust new trusted
+    move block trusted blocked
+    move forgive blocked trusted
+
+purchase purchases PU
+    # The purchases of goods from the suppliers.
+    reference text
+    price amount 100000 part
+    pieces number pieces 200
+    due day
+    supplier link supplier
+    states asked agreed received
+    move agree asked agreed
+    move receive agreed received
+
+contract contracts CT
+    # The contracts with the suppliers.
+    subject text
+    months number months 24
+    pages number pages 30
+    end_day day
+    supplier link supplier
+    states draft signed ended
+    move sign draft signed
+    move end signed ended
+
+complaint complaints CM
+    # What customers did not like.
+    reason text
+    urgency number points 7
+    replies number replies 4
+    received day
+    customer customer
+    states open answered closed
+    move answer open answered
+    move close answered closed
+    move reopen closed open
+
+parcel_return parcel_returns PR
+    # The parcels that customers sent back.
+    reason text
+    pieces number pieces 5
+    weight number g 4000
+    received day
+    route link route
+    states moving checked stored
+    move check moving checked
+    move store checked stored
+
+workshop workshops WO
+    # The workshops that repair machines and tools.
+    foreman text
+    benches number benches 8
+    jobs number jobs 40
+    next_audit day
+    region link region
+    states open busy closed
+    move fill open busy
+    move clear busy open
+    move close open closed
+
+machine machines MA
+    # The machines in the workshops.
+    maker text
+    power number W 2000
+    hours number h 5000
+    next_service day
+    workshop link workshop
+    states running stopped broken
+    move stop running stopped
+    move restart stopped running
+    move repair broken stopped
+
+tool_set tool_sets TS
+    # The sets of tools that a workshop lends.
+    shelf text
+    tools number tools 20
+    loans number loans 15
+    back day
+    workshop link workshop
+    states stored lent lost
+    move lend stored lent
+    move accept lent stored
+    move find lost stored
+
+spare_part spare_parts SP
+    # The spare parts for the machines.
+    size text
+    pieces number pieces 50
+    weight number g 800
+    ordered day
+    supplier link supplier
+    states missing ordered stored
+    move order missing ordered
+    move store ordered stored
+
+department departments DP
+    # The departments of the company.
+    head text
+    members number members 25
+    desks number desks 30
+    founded day
+    states growing stable shrinking
+    move settle growing stable
+    move shrink stable shrinking
+    move grow shrinking growing
+
+employee employees EM person
+    # The people who work for the company.
+    phone text
+    hours number h 38
+    age number years 60
+    entry day
+    department link department
+    states new active left
+    move confirm new active
+    move release active left
+
+shift shifts SH
+    # The shifts of the employees.
+    place text
+    hours number h 9
+    breaks number breaks 3
+    start day
+    employee link employee
+    states planned running done
+    move begin planned running
+    move finish running done
+
+holiday holidays HO
+    # The holidays of the employees.
+    goal text
+    days number days 14
+    first_day day
+    employee link employee
+    states asked allowed refused
+    move allow asked allowed
+    move refuse asked refused
+    move renew refused asked
+
+salary salaries SA
+    # The salaries of the employees.
+    account text
+    amount amount 400000 part
+    bonus amount 50000
+    pay_day day
+    employee link employee
+    states open checked paid
+    move check open checked
+    move pay checked paid
+
+training trainings TR
+    # The trainings for the departments.
+    teacher text
+    seats number seats 12
+    lessons number lessons 10
+    start day
+    department link department
+    states planned running done
+    move begin planned running
+    move finish running done
+
+building buildings BU
+    # The buildings of the company.
+    street text
+    floors number floors 5
+    area number m2 2000
+    next_check day
+    region link region
+    states used empty closed
+    move clear used empty
+    move occupy empty used
+    move close empty closed
+
+room rooms RM
+    # The rooms in the buildings.
+    colour text
+    seats number seats 20
+    area number m2 45
+    painted day
+    building link building
+    states free booked locked
+    move book free booked
+    move release booked free
+    move lock free locked
+
+meeting meetings ME
+    # The meetings in the rooms.
+    subject text
+    guests number guests 10
+    minutes number minutes 90
+    day day
+    room link room
+    states planned held cancelled
+    move hold planned held
+    move cancel planned cancelled
+
+key_card key_cards KC
+    # The cards that open the doors.
+    colour text
+    doors number doors 12
+    uses number uses 500
+    valid_until day
+    employee link employee
+    states active locked lost
+    move lock active locked
+    move unlock locked active
+    move lose active lost
+
+device devices DV
+    # The computers, telephones and screens in the rooms.
+    maker text
+    age number years 6
+    power number W 400
+    bought day
+    room link room
+    states used stored broken
+    move store used stored
+    move use stored used
+    move repair broken stored
+
+licence licences LI
+    # The licences of the programs that a department uses.
+    program text
+    seats number seats 50
+    users number users 45
+    end_day day
+    department link department
+    states valid expired cancelled
+    move expire valid expired
+    move renew expired valid
+    move cancel valid cancelled
+
+campaign campaigns CP
+    # The campaigns that make the shop known.
+    motto text
+    reach number people 20000 part
+    clicks number clicks 900
+    start day
+    department link department
+    states planned running done
+    move launch planned running
+    move finish running done
+
+newsletter newsletters NL
+    # The letters that go to many readers.
+    title text
+    readers number readers 5000
+    links number links 12
+    sent day
+    campaign link campaign
+    states draft checked sent
+    move check draft checked
+    move send checked sent
+
+banner banners BA
+    # The pictures of a campaign on other pages.
+    page text
+    width number px 800
+    views number views 30000
+    end_day day
+    campaign link campaign
+    states drawn shown hidden
+    move show drawn shown
+    move hide shown hidden
+
+partner partners PA
+    # The companies that sell our goods too.
+    contact text
+    shops number shops 10
+    rating number points 80
+    since day
+    region link region
+    states asked active ended
+    move join asked active
+    move end active ended
+
+offer offers OF
+    # The offers to our partners.
+    subject text
+    price amount 250000
+    pieces number pieces 300
+    valid_until day
+    partner link partner
+    states sent accepted refused
+    move accept sent accepted
+    move refuse sent refused
+    move repeat refused sent
+
+gift_card gift_cards GC
+    # The gift cards of the customers.
+    greeting text
+    points number points 100
+    uses number uses 3
+    valid_until day
+    customer customer
+    states sold used expired
+    move use sold used
+    move expire sold expired
+
+bank banks BK
+    # The banks of the company.
+    contact text
+    branches number branches 60
+    rating number points 75
+    since day
+    region link region
+    states new used left
+    move use new used
+    move leave used left
+
+loan loans LO
+    # The loans from the banks.
+    purpose text
+    amount amount 5000000 part
+    months number months 60
+    end_day day
+    bank link bank
+    states asked running repaid
+    move start asked running
+    move repay running repaid
+
+insurance insurances IN
+    # The insurances of the buildings.
+    company text
+    fee amount 80000
+    claims number claims 2
+    end_day day
+    building link building
+    states asked valid ended
+    move sign asked valid
+    move end valid ended
+
+budget budgets BD
+    # The budgets of the departments.
+    purpose text
+    amount amount 2000000 part
+    entries number entries 40
+    end_day day
+    department link department
+    states draft allowed closed
+    move allow draft allowed
+    move close allowed closed
+
+tax_form tax_forms TF
+    # The forms for the tax office.
+    office text
+    boxes number boxes 80
+    pages number pages 12
+    due day
+    region link region
+    states open filled sent
+    move fill open filled
+    move send filled sent
+
+donation donations DO
+    # What the company gave to others.
+    receiver text
+    parcels number parcels 30 part
+    helpers number helpers 8
+    given day
+    region link region
+    states promised packed given
+    move pack promised packed
+    move give packed given
+
+hall halls HA
+    # The halls of the depots.
+    colour text
+    area number m2 1500
+    height number m 9
+    next_check day
+    depot link depot
+    states free full closed
+    move fill free full
+    move clear full free
+    move close free closed
+
+shelf shelves SF
+    # The shelves in the halls.
+    label text
+    levels number levels 6
+    load number kg 900
+    next_check day
+    hall link hall
+    states free full broken
+    move fill free full
+    move clear full free
+    move repair broken free
+
+pallet pallets PL
+    # The pallets with goods.
+    content text
+    weight number kg 600
+    boxes number boxes 40
+    stored day
+    hall link hall
+    states stored moving empty
+    move lift stored moving
+    move drop moving stored
+
+forklift forklifts FO
+    # The forklifts in the halls.
+    maker text
+    load number kg 2500
+    hours number h 3000
+    next_service day
+    hall link hall
+    states ready loading broken
+    move load ready loading
+    move unload loading ready
+    move repair broken ready
+
+harbour harbours HB
+    # The harbours to which goods come from far away.
+    office text
+    docks number docks 12
+    depth number m 14
+    last_visit day
+    region link region
+    states open busy closed
+    move fill open busy
+    move clear busy open
+    move close open closed
+
+ship ships SI
+    # The ships that bring containers.
+    captain text
+    load number t 20000 part
+    speed number knots 18
+    arrival day
+    harbour link harbour
+    states sailing docked leaving
+    move dock sailing docked
+    move release docked leaving
+
+container containers CN
+    # The containers on the ships.
+    seal text
+    weight number kg 18000
+    pallets number pallets 22
+    opened day
+    ship link ship
+    states closed opened empty
+    move open closed opened
+    move clear opened empty
+
+customs_form customs_forms CF
+    # The forms for the customs office.
+    officer text
+    pages number pages 8
+    goods number goods 60
+    due day
+    harbour link harbour
+    states open filled accepted
+    move fill open filled
+    move accept filled accepted
+
+inspection inspections IP
+    # The inspections of the halls.
+    inspector text
+    faults number faults 4
+    minutes number minutes 120
+    day day
+    hall link hall
+    states planned passed failed
+    move pass planned passed
+    move fail planned failed
+    move repeat failed planned
+
+accident accidents AC
+    # The accidents in the depots.
+    witness text
+    days_lost number days 10
+    photos number photos 6
+    day day
+    depot link depot
+    states reported checked closed
+    move check reported checked
+    move close checked closed
+
+fuel_card fuel_cards FC
+    # The cards with which the drivers buy fuel.
+    station text
+    litres number l 400
+    uses number uses 30
+    valid_until day
+    driver link driver
+    states active locked expired
+    move lock active locked
+    move unlock locked active
+    move expire active expired
+
+parking_lot parking_lots PK
+    # The places for cars beside the buildings.
+    entrance text
+    places number places 80
+    lamps number lamps 14
+    cleaned day
+    building link building
+    states open full closed
+    move fill open full
+    move clear full open
+    move close open closed
+
+visitor visitors VI person
+    # The guests in the buildings.
+    company text
+    visits number visits 6
+    minutes number minutes 180
+    last_visit day
+    building link building
+    states expected inside gone
+    move welcome expected inside
+    move leave inside gone
+
+alarm alarms AL
+    # The alarms in the buildings.
+    place text
+    volume number dB 90
+    tests number tests 12
+    last_test day
+    building link building
+    states ready ringing broken
+    move ring ready ringing
+    move silence ringing ready
+    move repair broken ready
+
+camera cameras CA
+    # The cameras in the buildings.
+    view text
+    range number m 40
+    hours number h 8000
+    cleaned day
+    building link building
+    states on off broken
+    move start off on
+    move stop on off
+    move repair broken off
+
+energy_meter energy_meters EN
+    # What the buildings use.
+    cellar text
+    usage number kWh 9000
+    errors number errors 3
+    last_read day
+    building link building
+    states counting stopped replaced
+    move stop counting stopped
+    move restart stopped counting
+    move replace stopped replaced
+
+waste_bin waste_bins WB
+    # The bins for paper, glass and other waste.
+    content text
+    volume number l 700
+    load number kg 60
+    next_pickup day
+    building link building
+    states empty half full
+    move use empty half
+    move fill half full
+    move clear full empty
+
+garden gardens GA
+    # The gardens around the buildings.
+    gardener text
+    trees number trees 20
+    area number m2 1200
+    watered day
+    building link building
+    states green dry closed
+    move water dry green
+    move neglect green dry
+
+survey surveys SV
+    # The questions to our people.
+    title text
+    questions number questions 25
+    answers number answers 300
+    end_day day
+    department link department
+    states draft open counted
+    move open draft open
+    move count open counted
+
+ticket tickets TI
+    # The faults of the devices.
+    reporter text
+    urgency number points 8
+    messages number messages 15
+    opened day
+    device link device
+    states open working solved
+    move take open working
+    move solve working solved
+    move reopen solved open
+
+website websites WS
+    # The websites of the departments.
+    address text
+    pages number pages 200
+    visits number visits 40000
+    changed day
+    department link department
+    states draft public hidden
+    move publish draft public
+    move hide public hidden
+    move restore hidden public
+
+backup backups BC
+    # The copies of the websites.
+    disk text
+    size number MB 5000
+    files number files 9000
+    made day
+    website link website
+    states running good broken
+    move accept running good
+    move reject running broken
+
+recipe recipes RC
+    # The recipes of the kitchen.
+    cook text
+    minutes number minutes 60
+    steps number steps 12
+    tested day
+    states new loved retired
+    move praise new loved
+    move retire loved retired
+    move revive retired loved
+
+meal meals MM
+    # The meals for the employees.
+    table_name text
+    plates number plates 90
+    salads number salads 35
+    served day
+    recipe link recipe
+    states planned cooked eaten
+    move cook planned cooked
+    move serve cooked eaten
+
+project projects PJ
+    # The projects of the departments.
+    goal text
+    hours number h 1200 part
+    people number people 9
+    end_day day
+    department link department
+    states planned running done
+    move start planned running
+    move finish running done
+    move stop running planned
+
+milestone milestones MI
+    # The large steps of the projects.
+    proof text
+    tasks number tasks 18
+    delay number days 7
+    due day
+    project link project
+    states open reached missed
+    move reach open reached
+    move miss open missed
+    move extend missed open
+
+risk risks RI
+    # What can go wrong in a project.
+    owner text
+    weight number points 60
+    signs number signs 5
+    next_review day
+    project link project
+    states watched solved real
+    move solve watched solved
+    move report watched real

@@ -119,12 +119,13 @@ struct MergeBases
     store::Store
     lists::Vector{Vector{Int}}               # the first list is for each definition without a list of its own
     places::NumberMap                        # the place in `lists` of a definition that has one: an entry behind one of the two programs names it
+    definitions::Vector{Int}                 # the definitions with a list of their own
     lines::Vector{ProgramLine}               # the lines of the programs that the merge read
     line_places::NumberMap                   # the place in `lines` of a program
 end
 
 function make_merge_bases(store::Store, lists::Vector{Vector{Int}})
-    return MergeBases(store, lists, make_number_map(), ProgramLine[], make_number_map())
+    return MergeBases(store, lists, make_number_map(), Int[], ProgramLine[], make_number_map())
 end
 
 # The programs that both programs were made from, without those that another one of them was made from. After merges in both directions there can be more
@@ -143,6 +144,7 @@ function find_merge_bases(store::Store, source::Int, target::Int)
     bases = make_merge_bases(store, [Int[]])
     for place in 1:length(graph.definitions)
         push!(bases.lists, Int[])
+        push!(bases.definitions, graph.definitions[place])
         set_value!(bases.places, graph.definitions[place], place + 1)
     end
     first = 0
@@ -207,18 +209,27 @@ function get_bases(bases::MergeBases, thing::Int)
     return bases.lists[place]
 end
 
+# The line of a program from which a merge starts. The program 0 has none.
+function get_base_line!(bases::MergeBases, program::Int)
+    place = find_value(bases.line_places, program)
+    if place == 0
+        if program == 0
+            push!(bases.lines, ProgramLine(Int[], Int[]))
+        else
+            push!(bases.lines, read_line(bases.store, QUERY_PROGRAM, PROGRAM_QUERY, program))
+        end
+        place = length(bases.lines)
+        set_value!(bases.line_places, program, place)
+    end
+    return bases.lines[place]
+end
+
 # The text of a part of a thing in a program from which a merge starts, or "" when the program has no such part.
 function read_base_part(bases::MergeBases, program::Int, thing::Int, part::Int)
     if program == 0
         return ""
     end
-    place = find_value(bases.line_places, program)
-    if place == 0
-        push!(bases.lines, read_line(bases.store, QUERY_PROGRAM, PROGRAM_QUERY, program))
-        place = length(bases.lines)
-        set_value!(bases.line_places, program, place)
-    end
-    return read_line_text(bases.store, bases.lines[place], thing, part)
+    return read_line_text(bases.store, get_base_line!(bases, program), thing, part)
 end
 
 # ------------------------------------------------------------------------------------------------------------------- what `collect` keeps

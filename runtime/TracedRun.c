@@ -69,6 +69,7 @@ static const unsigned END_LIMIT = 120;  // in seconds; a C function that waits u
 static RequestHeader header;
 static SideInput inputs[2];
 static Program program;
+static int answer_file;                 // the number of the file of the answer
 static Side sides[2];                   // the run of the old program and that of the new one
 static jmp_buf main_place;              // where the process goes on when a run stops
 static Side *volatile current;          // the run that has the processor, or NULL
@@ -255,6 +256,7 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.end_call = end_call;
     machine.note_write = note;
     machine.names = table->names;
+    machine.scoped_values = &side->scoped_values;
     *side_machine = (SideMachine){machine, side};
     table->table[0] = (char *)side_machine;
 }
@@ -273,6 +275,7 @@ static void prepare_side(Side *side, const SideInput *input, bool is_all_traced)
         munmap(side->outer_machine.machine.region, MEMORY_SIZE);
         munmap(side->inner_machine.machine.region, MEMORY_SIZE);
     }
+    leave_scopes(&side->scoped_values, NULL);
     side->input = input;
     fill_table(&side->inner, input->traced_offsets, input->normal_offsets);
     if (is_all_traced) fill_table(&side->outer, input->traced_offsets, input->normal_offsets);
@@ -402,7 +405,8 @@ static void read_fields(Type *type) {
     for (int64_t index = 0; index < type->field_count; index++) {
         type->fields[index].name = read_text();
         type->fields[index].type = read_number();
-        if (type->fields[index].name->count > 0) type->shown_count = index + 1;
+        // The value in the box of a shared variable is the only field, and it has no name.
+        if (type->fields[index].name->count > 0 || type->field_count == 1) type->shown_count = index + 1;
     }
 }
 
@@ -440,11 +444,11 @@ static void read_input(SideInput *input) {
     prepare_types(input, header.slot_count);
 }
 
-static void write_number(int64_t number) { write_bytes(STDOUT_FILENO, &number, sizeof number); }
+static void write_number(int64_t number) { write_bytes(answer_file, &number, sizeof number); }
 
 static void write_text(const char *text, int64_t size) {
     write_number(size);
-    write_bytes(STDOUT_FILENO, text, size);
+    write_bytes(answer_file, text, size);
 }
 
 static void write_description(const Description *description) { write_text(description->bytes, description->count); }
@@ -468,6 +472,8 @@ void compare_test_runs(const char *code_path) {
     read_request(&header, sizeof header);
     program = open_program(code_path, header.slot_count);
     for (int64_t index = 2 - header.program_count; index < 2; index++) read_input(&inputs[index]);
+    empty_file(STDIN_FILENO);
+    answer_file = take_answer_file();
     prepare_signals();
 
     Side *old_side = &sides[0], *new_side = &sides[1];

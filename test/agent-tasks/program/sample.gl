@@ -1,0 +1,97 @@
+# Shops with data: a small one for the tests, and a large one with random orders.
+
+function make_sample_catalog()
+    return read_catalog(join_texts(["B-1;Old maps;book;18.00;650", "B-2;Birds of the north;book;24.50;900", "F-1;Green tea;food;6.20;120",
+                                    "F-2;Honey;food;8.90;520", "T-1;Hammer;tool;15.00;780", "T-2;Work bench;tool;149.00;18500",
+                                    "G-1;Post card;gift;0.80;5"], "\n"))
+end
+
+function make_sample_customers()
+    return read_customers(join_texts(["K1;Anna Berg;AT;1", "K2;Bruno Klein;DE;2", "K3;Clara Holz;AT;3", "K4;David Roth;IT;1"], "\n"))
+end
+
+function make_sample_stock(catalog::Catalog)
+    stock = Stock(StockRow[])
+    for item in catalog.items
+        add_stock!(stock, item.code, 100)
+    end
+    return stock
+end
+
+function make_sample_shop()
+    catalog = make_sample_catalog()
+    shop = Shop(catalog, make_sample_customers(), make_sample_stock(catalog), Order[])
+    place_order!(shop, "K1", Date(2026, 1, 20))
+    order_item!(shop, 1, "B-1", 1)
+    order_item!(shop, 1, "F-1", 3)
+    place_order!(shop, "K2", Date(2026, 2, 27))
+    order_item!(shop, 2, "T-2", 1)
+    order_item!(shop, 2, "T-1", 2)
+    place_order!(shop, "K3", Date(2026, 3, 9))
+    order_item!(shop, 3, "F-2", 10)
+    order_item!(shop, 3, "G-1", 10)
+    place_order!(shop, "K2", Date(2026, 3, 12))
+    order_item!(shop, 4, "B-2", 3)
+    order_item!(shop, 4, "F-1", 1)
+    place_order!(shop, "K4", Date(2026, 3, 30))
+    order_item!(shop, 5, "G-1", 60)
+    place_order!(shop, "K1", Date(2026, 12, 28))
+    order_item!(shop, 6, "T-1", 1)
+    pay_order!(shop, 1)
+    send_order!(shop, 1)
+    pay_order!(shop, 2)
+    cancel_order!(shop, 5)
+    return shop
+end
+
+# Numbers that look random and are the same in each run.
+mutable struct RandomSource
+    state::Int
+end
+
+# The next number from 1 to a limit.
+function take_random!(source::RandomSource, limit::Int)
+    source.state = rem(source.state * 1103515245 + 12345, 2147483648)
+    return rem(div(source.state, 65536), limit) + 1
+end
+
+function make_large_catalog(source::RandomSource)
+    categories = [:book, :food, :tool, :gift]
+    catalog = Catalog(Item[])
+    for number in 1:3000
+        code = join_texts(["I", make_number_text(number)], "")
+        category = categories[take_random!(source, 4)]
+        push!(catalog.items, Item(code, join_texts(["Item ", make_number_text(number)], ""), category, 50 * take_random!(source, 200), 10 * take_random!(source, 300)))
+    end
+    return catalog
+end
+
+function make_large_customers(source::RandomSource)
+    countries = [:AT, :DE, :IT]
+    book = CustomerBook(Customer[])
+    for number in 1:2000
+        code = join_texts(["K", make_number_text(number)], "")
+        name = join_texts(["Customer ", make_number_text(number)], "")
+        push!(book.customers, Customer(code, name, countries[take_random!(source, 3)], take_random!(source, 3)))
+    end
+    return book
+end
+
+# A shop with random orders of the year 2026. All its orders are paid.
+function make_large_shop(order_count::Int)
+    source = RandomSource(42)
+    catalog = make_large_catalog(source)
+    book = make_large_customers(source)
+    shop = Shop(catalog, book, Stock(StockRow[]), Order[])
+    for number in 1:order_count
+        customer = book.customers[take_random!(source, 2000)]
+        order = make_order(number, customer.code, add_days(Date(2026, 1, 1), take_random!(source, 365) - 1))
+        for index in 1:take_random!(source, 4)
+            code = join_texts(["I", make_number_text(take_random!(source, 3000))], "")
+            add_line!(order, get_item(catalog, code), take_random!(source, 60))
+        end
+        order.state = :paid
+        push!(shop.orders, order)
+    end
+    return shop
+end

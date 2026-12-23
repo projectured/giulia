@@ -1,7 +1,8 @@
 # A program prints values and reads numbers
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P7. The owner added `tryparse` on the same day. Step 1 is in work, on the branch
-> `output-of-a-test`. Steps 2 to 4 start when the branch `own-operations` is on `main`, because it changes the same files of the compiler.
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P7. The owner added `tryparse` on the same day. Step 1 is
+> done, and step 2 on 2026-12-23. Step 3 starts when step 2 is on `main`, and step 4 when step 3 is on `main`.
+> Each step goes to `main` and to GitHub when all its tests pass (the owner, 2026-12-22 and 2026-12-23).
 
 ## 1. The goal
 
@@ -144,12 +145,14 @@ number that does not fit.
 
 ### 5.1 A text with values
 
-- **The tree** gets a node `NODE_JOINED_TEXT`. Its children are texts and values, in the order of the text. So the printer gives back the form that the agent wrote, and not a call of
+- **The tree** gets a node `NODE_JOINED_TEXT`. Its children are a text, a value, a text, and so on, with an empty text where two values meet. So the printer gives back the form that the agent wrote, and not a call of
   `string`. The checker and the writer of LLVM treat the node and the call as one thing.
 - **The parser.** The lexer already finds the end of a text with `$(…)`, also with a text inside. The parser reads the parts of such a token. A name inside is a use as
   each other one, so `rename`, `uses` and a merge need nothing new.
-- **One printed form.** It is `$name` when the byte after it can not belong to the name, and `$(name)` in each other case, such as `"$(count)!"`. An expression in
-  `$(…)` stays in one line.
+- **One printed form.** It is `$name` when the byte after it can not belong to the name, and `$(name)` in each other case, such as `"$(count)!"`, because Julia reads `"$count!"` as
+  the variable `count!`. An expression in `$(…)` stays in one line.
+- **What Julia reads and Giulia refuses with a message:** `"$aé"`, `"$a→b"`, `"$a₁₂x"`, the names `$in`, `$isa`, `$where` and `$struct`, and a comment in `$(…)`.
+- **The code of a request** has the number of a thing in the place of its name. In a text, `$name` then becomes `$(var"…")`, because no number can follow a `$`.
 - **The code.** The caller puts the parts on its stack: for each one the kind of the value and its 8 bytes. One function of the run process computes the size, allocates the text,
   and writes the bytes. The texts of the parts lie on the stack during the allocation, so a search for free memory keeps them and does not move them
   ([memory.md](../../documentation/package/runtime/memory.md)).
@@ -213,12 +216,54 @@ of the output, and the text of each plain value. So this plan takes these rows o
 The number of steps is fixed. Each step ends with all tests green, the exact measures of `run-measures.jl` in their limits, the documents up to date, and one commit. Steps 2 to 4
 also need a new seed.
 
-- [ ] **Step 1: the output has a safe place.** Section 5.3. The compiler does not change.
+- [x] **Step 1: the output has a safe place.** Section 5.3. The compiler does not change.
   *Done when* a test that writes 18 bytes with `write`, and one that writes with `puts`, pass beside other tests, and `explain` of a test that writes and fails gives its report.
   This repairs the fault of section 3 without the other steps. The branch `full-stack` changes two of the three files, so the later one of the two merges the other.
-- [ ] **Step 2: a text with values, and `string`.** Section 5.1.
+  *Done on 2026-12-22.* `take_answer_file` in [Process.c](../../runtime/Process.c) gives the answers a new file number and points the standard output to `/dev/null`. The three run
+  processes use it, and the copy that runs a test closes the new number. The same change empties the standard input of a test, so a test that reads there finds the end of the file,
+  as in an instance. The new tests write with `write` and with `puts`, read with `read`, and ask for the report of a test that writes and fails. Before the change, the same
+  checks failed with the fault of section 3.
+- [x] **Step 2: a text with values, and `string`.** Section 5.1.
   *Done when* the text of 10,000 random values of each type of P2 equals the text of stock Julia; `JuliaReader.jl` and Giulia read each form of section 3 in the same way, or refuse it
   with a message; and 100 rounds of the comparisons `reader`, `printer` and `language` with such texts show no new difference.
+  *Done on 2026-12-23,* and built on 2026-12-22. `write_joined_text!` in [LlvmOperation.gl](../../compiler/LlvmOperation.gl)
+  writes the parts, and `join_parts` in [Machine.c](../../runtime/Machine.c) joins them
+  ([decision 157](../../documentation/design/architecture-decisions.md#157-the-run-process-joins-the-values-of-a-text-and-only-plain-values-have-a-text)).
+  The text of 10,000 random values of each type equals that of stock Julia. About 70 forms read the same in both readers, or Giulia refuses them with a message.
+  The measures 1 and 3 hold. [text-value-times.jl](../../probe/text-value-times.jl) gave these times on 2026-12-22, one run on 2 cores beside other jobs:
+
+  | Text | Julia, ns | Giulia, ns | Giulia against Julia |
+  |---|---|---|---|
+  | `string(n)`, a random `Int` | 14.7 | 15.6 | 1.07 |
+  | `string(n)`, from 0 to 999 | 9.3 | 7.2 | 0.78 |
+  | `"$name: $count"` | 77.0 | 14.6 | 0.19 |
+  | `string(x)`, a `Float64` with at most 3 digits after the point | 50.1 | 41.6 | 0.83 |
+
+  With one digit in each step, `string(n)` of a random `Int` took 2.26 times the time of Julia. So the run process writes pairs of digits, eight digits in each step. The small run
+  process has 128,896 bytes, 64 more than before the step.
+
+  The first 100 rounds of each comparison gave no difference for `reader`, 7 rounds with one for `printer` and 2 for `language`. All came from the test tools. The check of long lines
+  counted a place for a new line in the target of an assignment that fits. The random generator wrote no result type for a function whose only `return` lies in a branch that never
+  runs, and the compiler then says that the function gives no value. Both tools are corrected.
+  On 2026-12-23, the branch got the closures, the tuples, the calls that waited, the type parameters, the scoped values, the restrictions and `popfirst!`. The seed has 3,117 functions
+  in 2,805,962 bytes, and 19 test files with 8,776 checks pass on it. The comparisons `scopes` and `queues` give no difference.
+
+  Then 100 rounds of `printer`, `language` and `reader` ran on this code. Four rounds gave a difference, and none is a fault of this step:
+
+  | Round | What differs | Cause |
+  |---|---|---|
+  | `printer` 1040 | a line has 110 letters: a default value with a tuple breaks inside the tuple, and the next argument stays in the line | `main` prints the same line |
+  | `reader` 1004 | an array has a `-` at the end of a line and a text on the next line: Julia reads both as one value, Giulia refuses it | `main` gives the same |
+  | `reader` 1074 | a function starts with `declares(is_side_part(part))`: Julia reads a call, Giulia refuses it | `main` gives the same |
+  | `language` 1048 | the compiler says that a function gives no value | the random generator, corrected |
+
+  In `language` 1048, the types select a branch that ends with `error`, so no `return` after it runs, and the function needs a written result type. The generator writes it now.
+
+  Two measures got more than 2 % worse, and the owner accepted both on 2026-12-23. The smallest executable has 151,643 bytes, 4,096 more: the run process grew by 128 bytes, and the
+  file goes over the end of a page by 31 bytes. The compiler as a file needs up to 378,256 kB for its own source, 5.2 % more, because the last search for free memory comes at another
+  place. For the same source, it needs 380.1 MB with this step and 379.8 MB without it. Five runs of the same code gave 378,256 to 379,536 kB.
+
+  The random programs of `PrinterTest` found a fault that is older than this step: the reader took `Base.: (+)`, and Julia refuses a space after this `:`. The reader refuses it too now.
 - [ ] **Step 3: `print` and `println`.** Section 5.2.
   *Done when* each row of the two tables of section 5.2 has a test with the real server; a request that crashes shows its output; and the output of an executable equals that of stock
   Julia for the same program.

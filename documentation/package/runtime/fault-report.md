@@ -19,6 +19,7 @@ A test that fails says only that it fails. The report says which call gives anot
 
 | Field | What it says |
 | --- | --- |
+| `calls` | the calls that waited when the run ended with an exception or a full stack, the innermost one first ([runtime.md](runtime.md#the-calls-that-waited)) |
 | `passed_in` | the number of the last program of the branch where the test passed, or `null` |
 | `first_difference` | the first call that gives something else than in that program. `place` is `result`, or a way such as `table.counts[2]` from an argument. |
 | `callers` | the calls that wait for it, the innermost one first, with the expression that each one computes. The list ends after some calls, and `more_callers` is the number of the others. |
@@ -68,6 +69,8 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
   type in the 8 bytes before the value. A value of another type than before is a difference, and the report describes each value with its own
   type, such as `Ring(1)` before and `Box(2)` now. Two values of `DataType` are the same when they name the same type.
 - **The way to a place** goes through a value of an open type with the type of the value, such as `result[2].size` in a `Vector{Shape}`.
+- **A tuple is compared part by part,** and the way to a part has its place: `result[2]`, or `pairs[1][1].total` for a tuple in an array. A tuple in a place of an
+  open type is compared with the types in it. Two such tuples with different counts of parts are a difference of the whole tuple.
 - **A changed method that a call selects** runs its traced code, because the traced code of `open f(M)` and `boxed f(M)` holds no copy of it.
 - **A new method that wins, or a method that is gone,** changes the block `methods f(T)`. The server then marks `select f(T)` as changed, so the
   call that selects gets traced code, and the report names it with the name of the function and the results of both methods. A place in its
@@ -75,8 +78,32 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
 - **A new method that changes the answer of `hasmethod`** changes the block `has f(T)`. A function that asks `hasmethod` in the run and reads
   this block is then a changed call.
 - **The callers** list a call that selects only once: its record and the record of the method that it selected are one call of the program.
+- **The call of a closure** is a call of its own, such as `closure 1 of make_adder(Int)(4)`. A place in the variables of the closure is the name of the variable, such
+  as `limit`, also when the closure and its method share it. The expression comes from the text of the method. A value whose type is that of a closure or of a
+  function prints only this type.
+- **The read of a first value** is a call of its own, `first DEPTH()`, so an edit of a first value is named as such. Two calls in a `with` belong together only when the scoped values
+  that a `with` of one of the two runs gave a value are equal too. So after an edit of a value in a `with`, the report names the method with this `with`, and the calls below it have
+  no partner.
+- **An expression with a closure of many lines**, such as a call with a `do` block, ends after the first line of the closure: `each(numbers) do number::Int …`.
+- **A function that calls a value can call each value whose code ran.** The text of `cell.compute(2)` names no slot. So the server takes the functions with such a call from
+  their local facts, and gives traced code to them and to the code of each value that the run called. The callers, the writes and the last calls are then complete.
 - **The types that the server sends** are those that the code that ran reaches, with each type that they hold. A value can only have a type
   whose number this code writes.
+
+## Calls of functions that have no text in the program
+
+The compiler makes some functions itself: `==` of two arrays, `!=` and `<=` of a struct, and the function that a call with fewer arguments
+or with keywords calls ([decision 143](../../design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). The list of the callers has their calls with their names
+and their arguments. The field `expression` of such a call is `null`, because the program has no text of it:
+
+```json
+{"call": "==(Color(1), Color(1))", "place": "result", "before": "true", "now": "false",
+ "callers": [{"call": "==([Color(1)], [Color(1)])", "expression": null},
+             {"call": "test_same()", "expression": "make_colors() == [Color(1)]"}]}
+```
+
+The function behind a call with keywords calls the one with the body of the method, such as `grow(1, 5, 0)` for `grow(size; by, more)`. This call has the
+value of each keyword, and its expressions are those of the definition.
 
 ## The bounds of a traced run
 

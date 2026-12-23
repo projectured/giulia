@@ -3,7 +3,7 @@
 
 const ROOT_FOLDER = dirname(@__DIR__)
 # The files that make a block of machine code from a text for LLVM. A block holds only for their version.
-const BLOCK_FILES = ["Llvm", "CodeBlock"]
+const BLOCK_FILES = ["server/Llvm.gl", "server/CodeBlock.gl", "server/CallTable.gl"]
 const SERVER_FOLDER = joinpath(ROOT_FOLDER, "server")
 
 # The functions of the compiler have the slots before this one, so that a new one changes no number of the server.
@@ -92,15 +92,16 @@ function write_server(folder::String)
     write_slot_names(table_bytes, [type_names; block_names])
     write_file!(joinpath(folder, "seed", "code"), code)
     write_file!(joinpath(folder, "seed", "table"), take!(table_bytes))
-    block_source = bytes2hex(sha256(join(read(joinpath(SERVER_FOLDER, "$name.gl"), String) for name in BLOCK_FILES)))
+    block_source = bytes2hex(sha256(join(read(joinpath(ROOT_FOLDER, name), String) for name in BLOCK_FILES)))
     # The tests never start the server of a clone from this seed, so it names the build as its maker.
     head = "program $(bytes2hex(sha256(source)))\nmaker the build of the tests\nblocks $block_source\n"
     write_file!(joinpath(folder, "seed", "source"), codeunits(head * write_parts(program, numbers, part_slots, part_count)))
     return joinpath(folder, "giulia")
 end
 
-# A server that runs keeps the old file.
+# A server that runs keeps the old file. A file with the same bytes stays, so that the server still has the file at the path open.
 function write_file!(path::String, bytes)
+    isfile(path) && read(path) == bytes && return
     write("$path.new", bytes)
     mv("$path.new", path; force = true)
 end
@@ -118,7 +119,8 @@ function check_server(source::String, starts::Vector{Pair{Int,String}})
     Compiler.update_program!(program)
     errors = String[]
     for definition in reading.definitions
-        definition.tree.kind == Compiler.NODE_CONSTANT && continue
+        definition.tree.kind == Compiler.NODE_CONSTANT && !Compiler.is_type_name(definition.tree) && !Compiler.is_scoped_value(definition.tree) &&
+            !Compiler.is_restriction_set(definition.tree) && continue
         is_function = Compiler.find_function_name(program, definition.slot) != 0
         answer = is_function ? Compiler.read_function_answer(program, ask_compiler(Compiler, program, Compiler.ASK_FUNCTION, definition.slot)) :
                  Compiler.ask_layout(program, definition.slot)

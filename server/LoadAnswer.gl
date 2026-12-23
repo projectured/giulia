@@ -82,18 +82,19 @@ function answer_load(store::Store, folder::String, branch::String, name::String)
     if number == 0
         refuse_request(store, combine_texts(["the files of the commit ", name, " are no program, as the load of a later commit said"]))
     end
-    start_move!(store, branch, combine_texts(["load ", get_text_part(id, 1, 12)]))
-    number = give_program!(store, branch, number)
-    finish_program(git.reader)
+    # The answer comes before the branch gets the program, so a fault in it changes no branch.
     bound = open_program(store, number)
-    finish_move!(store, number, bound)
-    writer = make_json_writer()
-    open_object!(writer)
-    write_text_field!(writer, "branch", branch)
-    write_number_field!(writer, "program", number)
-    write_number_field!(writer, "commits", length(commits))
+    writer = start_load_answer(bound, branch, number, length(commits))
+    start_move!(store, branch, combine_texts(["load ", get_text_part(id, 1, 12)]))
+    known = give_program!(store, branch, number)
+    if known != number
+        # The branch keeps its program, which has the commit already.
+        bound = open_program(store, known)
+        writer = start_load_answer(bound, branch, known, length(commits))
+    end
+    finish_program(git.reader)
+    finish_move!(store, known, bound)
     write_commit_fields!(writer, store.move)
-    write_faults!(writer, bound)
     if length(skipped) > 0
         write_key!(writer, "skipped")
         open_list!(writer)
@@ -108,6 +109,16 @@ function answer_load(store::Store, folder::String, branch::String, name::String)
     end
     close_object!(writer)
     return make_answer(true, writer)
+end
+
+function start_load_answer(bound::BoundProgram, branch::String, number::Int, commit_count::Int)
+    writer = make_json_writer()
+    open_object!(writer)
+    write_text_field!(writer, "branch", branch)
+    write_number_field!(writer, "program", number)
+    write_number_field!(writer, "commits", commit_count)
+    write_faults!(writer, bound)
+    return writer
 end
 
 function make_commit_files()

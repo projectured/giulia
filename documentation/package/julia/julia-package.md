@@ -101,7 +101,7 @@ answer says that only the server in the language has them
 | [CheckedProgram.jl](../../../src/CheckedProgram.jl) | the checks and the keys of a whole program, and how an edit keeps most of them |
 | [Library.jl](../../../src/Library.jl) | finds the LLVM and the SQLite library of the system |
 | [Llvm.jl](../../../src/Llvm.jl) | makes an object file from a text for LLVM |
-| [CodeBlock.jl](../../../src/CodeBlock.jl) | takes the code and its constants out of the object file, as one block without an address |
+| [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl) | take the code and its constants out of the object file, as one block without an address, and put the table of its calls behind it. Both servers use these two files, and `CompilerInJulia` has them. |
 | [Code.jl](../../../src/Code.jl) | makes the code that the store does not have, on all processors, and puts each block into the code file, one time for each key |
 | [Database.jl](../../../src/Database.jl) | a thin layer over the SQLite library |
 | [Store.jl](../../../src/Store.jl) | contents, programs and branches |
@@ -113,6 +113,7 @@ answer says that only the server in the language has them
 | [Save.jl](../../../src/Save.jl) | writes the files of a program into a folder of git |
 | [Git.jl](../../../src/Git.jl), [Load.jl](../../../src/Load.jl) | reads commits and files with the command `git`; gives each commit its program |
 | [Server.jl](../../../src/Server.jl) | the state of each branch in memory, and the socket |
+| [AnswerList.jl](../../../src/AnswerList.jl) | the limit of an answer, and how its lists share the room |
 | [Commands.jl](../../../src/Commands.jl), [Query.jl](../../../src/Query.jl) | the answer to each command; the answers of `uses`, `list` and `compare` |
 | [Json.jl](../../../src/Json.jl) | writes an answer as JSON |
 | [Explanation.jl](../../../src/Explanation.jl) | the command `giulia explain` |

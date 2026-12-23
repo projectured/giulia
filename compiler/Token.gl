@@ -214,15 +214,21 @@ function is_name_text(text::String, first::Int, last::Int)
     return last >= first
 end
 
-# A `!` belongs to a name, but not in `a!=b`. The short number of a thing belongs to it too.
+# The last byte of the name that starts at a place. A `!` belongs to a name, but not in `a!=b`. The short number of a thing belongs to it too.
+function find_name_end(text::String, first::Int)
+    place = first
+    while is_name_start(peek_byte(text, place)) || is_digit(peek_byte(text, place)) || peek_byte(text, place) == 33 && peek_byte(text, place + 1) != 61
+        place = place + 1
+    end
+    while has_low_digit(text, place)
+        place = place + 3
+    end
+    return place - 1
+end
+
 function read_name!(lexer::Lexer)
     first = lexer.place
-    while is_name_start(peek(lexer, 0)) || is_digit(peek(lexer, 0)) || peek(lexer, 0) == 33 && peek(lexer, 1) != 61
-        lexer.place = lexer.place + 1
-    end
-    while has_low_digit(lexer.text, lexer.place)
-        lexer.place = lexer.place + 3
-    end
+    lexer.place = find_name_end(lexer.text, first) + 1
     text = get_text_part(lexer.text, first, lexer.place - 1)
     if text == "var" && peek(lexer, 0) == 34
         read_quoted_name!(lexer, first)
@@ -331,9 +337,8 @@ function skip_quoted!(lexer::Lexer)::Bool
                 skip_byte!(lexer)
             end
         elseif peek(lexer, 0) == 36 && peek(lexer, 1) == 40
-            if !skip_code!(lexer)
-                return false
-            end
+            lexer.place = lexer.place + 1
+            read_code_tokens!(lexer)
         elseif peek(lexer, 0) == quote_byte && (size == 1 || peek(lexer, 1) == quote_byte && peek(lexer, 2) == quote_byte)
             lexer.place = lexer.place + size
             return true
@@ -344,27 +349,60 @@ function skip_quoted!(lexer::Lexer)::Bool
     return false
 end
 
-function skip_code!(lexer::Lexer)::Bool
-    depth = 0
-    while peek(lexer, 0) != -1
-        byte = peek(lexer, 0)
-        if byte == 34 || byte == 96
-            if !skip_quoted!(lexer)
-                return false
-            end
-        else
-            if byte == 40
+# Read the code in parentheses that starts here, which is a part of a text, with a lexer of its own. Its tokens have both parentheses and an end, as those
+# of a whole text. When the last parenthesis is missing, the code goes to the end of the text.
+function read_code_tokens!(lexer::Lexer)::Lexer
+    requires(peek(lexer, 0) == 40)
+    code = Lexer(lexer.text, lexer.names, Token[], Token[], lexer.place, lexer.line)
+    read_token!(code)
+    depth = 1
+    while depth > 0 && code.place <= ncodeunits(code.text)
+        count = length(code.tokens)
+        read_token!(code)
+        if length(code.tokens) > count
+            token = code.tokens[count + 1]
+            if token.kind == TOKEN_SIGN && token.name == NAME_LEFT_PARENTHESIS
                 depth = depth + 1
-            elseif byte == 41
+            elseif token.kind == TOKEN_SIGN && token.name == NAME_RIGHT_PARENTHESIS
                 depth = depth - 1
-            end
-            skip_byte!(lexer)
-            if byte == 41 && depth == 0
-                return true
             end
         end
     end
-    return false
+    lexer.place = code.place
+    lexer.line = code.line
+    add_token!(code, TOKEN_END_OF_TEXT, 0, code.place, code.line)
+    return code
+end
+
+# Add the names in the code of a text to a list, in the order of the text, with those in the texts in quotes: the `name` of `"$name"`, and each name in
+# the code of `"$(…)"`.
+function list_name_tokens!(found::Vector{Token}, code::Lexer)
+    for token in code.tokens
+        if token.kind == TOKEN_NAME
+            push!(found, token)
+        elseif token.kind == TOKEN_TEXT && get_byte(code.text, token.first) == 34
+            list_text_name_tokens!(found, code, token)
+        end
+    end
+end
+
+function list_text_name_tokens!(found::Vector{Token}, code::Lexer, token::Token)
+    lexer = Lexer(code.text, code.names, Token[], Token[], token.first + 1, token.line)
+    while lexer.place < token.last
+        first = lexer.place + 1
+        if peek(lexer, 0) == 92
+            lexer.place = lexer.place + 2
+        elseif peek(lexer, 0) == 36 && peek(lexer, 1) == 40
+            lexer.place = first
+            list_name_tokens!(found, read_code_tokens!(lexer))
+        elseif peek(lexer, 0) == 36 && is_name_start(peek(lexer, 1))
+            last = find_name_end(lexer.text, first)
+            push!(found, Token(TOKEN_NAME, get_number!(lexer.names, get_text_part(lexer.text, first, last)), first, last, lexer.line))
+            lexer.place = last + 1
+        else
+            skip_byte!(lexer)
+        end
+    end
 end
 
 # A single quote directly after a value is an operator. Another one starts a letter in quotes.
@@ -424,8 +462,8 @@ function read_operator!(lexer::Lexer)
     end
     while size > 0
         name = find_number(lexer.names, get_text_part(lexer.text, start, start + size - 1))
-        # Julia reads `a *==(b)` as `a * ==(b)`: an assignment such as `*=` has no `=` after it.
-        is_split = name > NAME_ASSIGN && name < NAME_TILDE && peek(lexer, size) == 61
+        # Julia reads `a *==(b)` as `a * ==(b)`: an assignment such as `*=` has no `=` after it. But `:==` is `:=` and `=`.
+        is_split = name > NAME_ASSIGN && name < NAME_TILDE && peek(lexer, 0) != 58 && peek(lexer, size) == 61
         if name >= FIRST_SIGN && name <= LAST_SIGN && !is_split
             lexer.place = start + size
             add_token!(lexer, kind, name, first, lexer.line)

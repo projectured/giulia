@@ -378,12 +378,15 @@ function choose_random_merge(random, server, branches, branch)
     return [arguments; "-"], rand(random) < 0.5 ? Giulia.write_program(checked) : make_random_text(random, checked)
 end
 
-"A test that passes, fails, stops or can not run, which calls a random function or reads a random constant."
+"A test that passes, fails, stops or can not run, which calls a random function, reads a random constant or compares two structs."
 function choose_random_test(random)
     value() = rand(random, 0:3)
+    make_struct(name = rand(random, RANDOM_NAMES["struct"])) = "$name($(value()))"
     body = rand(random, ["return $(value()) == $(value())",
                          "return $(rand(random, RANDOM_NAMES["function"]))($(value())) == $(value())",
                          "return $(rand(random, RANDOM_NAMES["constant"])) == $(value())",
+                         "return $(make_struct()) $(rand(random, ("==", "!=", "<"))) $(make_struct())",
+                         "return length($(make_struct())) == $(value())",
                          "if $(value()) == 2\n        error(\"stop $(value())\")\n    end\n    return true"])
     return "function test_$(rand(random, ("a", "b", "c")))()\n    $body\nend\n"
 end

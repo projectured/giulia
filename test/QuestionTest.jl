@@ -4,12 +4,6 @@ using Giulia: run_branch_tests!
 
 load_helpers("Example", "NamedProgram", "QuestionComparison", "ServerUse")
 
-"The slots of the methods in all groups of a program, in the order of their texts."
-function list_all_methods(program)
-    read_lines(kind, name) = split(get_answer(program, kind, name), '\n'; keepempty = false)
-    return sort!(reduce(vcat, (read_lines(Compiler.ASK_GROUP_METHODS, group) for group in read_lines(Compiler.ASK_METHOD_GROUPS, "module")); init = String[]))
-end
-
 "What a change made the system do: the functions that it analysed and compiled, and the tests that it ran."
 function run_change!(change, server)
     known = get(server.branches, "main", nothing)
@@ -303,6 +297,339 @@ end
           [(no, 0, true, yes), (no, 0, true, no), (no, 0, true, yes)]
 end
 
+@testset "a shared variable lies in a box, which is no object of an argument, and which can hold one" begin
+    source = """
+        function count_items(values::Vector{Int})
+            count = 0
+            step = () -> begin
+                count = count + length(values)
+            end
+            step()
+            step()
+            return count
+        end
+        function count_down(values::Vector{Int})
+            count = length(values)
+            function step(limit::Int)::Int
+                count = count - 1
+                if count > limit
+                    return step(limit)
+                end
+                return count
+            end
+            return step(0)
+        end
+        function add_to_new(values::Vector{Int})
+            others = Int[]
+            add = () -> begin
+                push!(others, 1)
+                others = Int[]
+            end
+            add()
+            return length(others) + length(values)
+        end
+        function add_to_taken(values::Vector{Int})
+            others = Int[]
+            take = () -> begin
+                others = values
+            end
+            take()
+            push!(others, 1)
+            return 1
+        end
+        function add_in_closure(values::Vector{Int})
+            add = () -> begin
+                push!(values, 1)
+                values = Int[]
+            end
+            add()
+            return 1
+        end
+        function add_after(values::Vector{Int})
+            read = () -> length(values)
+            count = read()
+            push!(values, 1)
+            values = Int[]
+            return count
+        end
+        function add_in_loop(values::Vector{Int}, others::Vector{Int})
+            count = 0
+            for list in [others]
+                add = () -> begin
+                    push!(list, 1)
+                    list = Int[]
+                end
+                add()
+                count = count + 1
+            end
+            return count + length(values)
+        end
+        function give_reader(values::Vector{Int})
+            read = () -> values
+            values = Int[]
+            return read
+        end
+        function get_values(values::Vector{Int})
+            read = () -> values
+            result = read()
+            values = Int[]
+            return result
+        end
+        function add_to_result(values::Vector{Int})
+            push!(get_values(values), 1)
+            return 1
+        end
+        """
+    program = ask_about(source)
+    "The arguments whose objects a method can change, and the fields, without the boxes."
+    function list_changes(slot)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        changes = [argument for argument in 1:2 if (summary.changed >>> (argument - 1)) & 1 == 1 || (summary.changed >>> (argument + Compiler.ARGUMENT_LIMIT - 1)) & 1 == 1]
+        @test (summary.values[Compiler.FACT_READS_ONLY] == Compiler.FACT_YES) == isempty(changes)
+        return (changes, summary.fields)
+    end
+    @test Dict(first(split(slot, '(')) => list_changes(slot) for slot in list_all_methods(program)) ==
+          Dict("count_items" => ([], []), "count_down" => ([], []), "add_to_new" => ([], []), "add_to_taken" => ([1], []), "add_in_closure" => ([1], []),
+               "add_after" => ([1], []), "add_in_loop" => ([2], []), "give_reader" => ([], []), "get_values" => ([], []), "add_to_result" => ([1], []))
+    # The summary of a closure names the box that it changes.
+    closure = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, "Closure {1, count_items(Vector{Int})}()"))
+    @test (closure.changed, closure.fields, closure.values[Compiler.FACT_READS_ONLY]) == (0, ["Shared {Int}.value"], Compiler.FACT_NO)
+end
+
+@testset "the facts of a method with a closure are those of the code that its calls run" begin
+    source = """
+        const LIBC = "libc.so.6"
+        struct Cell
+            compute::Function
+        end
+        function double(value::Int)
+            return 2 * value
+        end
+        function make_cell(step::Int)
+            return Cell((item::Int) -> item + step)
+        end
+        function read_cell(cell::Cell, item::Int)
+            return cell.compute(item)
+        end
+        function read_number(cell::Cell, item::Int)
+            return cell.compute(item)::Int
+        end
+        function read_new(item::Int)
+            return Cell(double).compute(item)
+        end
+        function use_named(item::Int)
+            action = double
+            return action(item)
+        end
+        function use_known(item::Int)
+            add = (value::Int) -> value + item
+            return add(1)
+        end
+        function use_writer(values::Vector{Int})
+            add = () -> begin
+                push!(values, 1)
+            end
+            add()
+            return 1
+        end
+        function make_writer(values::Vector{Int})
+            return () -> begin
+                push!(values, 1)
+            end
+        end
+        function use_outside(item::Int)
+            ask = () -> ccall((:getppid, LIBC), Int32, ())
+            return ask()
+        end
+        function make_outside()
+            return () -> ccall((:getppid, LIBC), Int32, ())
+        end
+        function use_number(values::Vector{Int})
+            ask = () -> objectid(values)
+            return ask()
+        end
+        function get_closure_number(values::Vector{Int})
+            read = () -> values
+            return objectid(read)
+        end
+        function get_plain_number(size::Int)
+            read = () -> size
+            return objectid(read)
+        end
+        function get_box_number(size::Int)
+            read = () -> size
+            size = 2
+            return objectid(read)
+        end
+        function use_division(item::Int)
+            divide = (other::Int) -> div(other, item)
+            return divide(3)
+        end
+        function make_division(item::Int)
+            return (other::Int) -> div(other, item)
+        end
+        function get_typed(value)
+            return value::Int
+        end
+        function get_same(value::Int)
+            return value::Int
+        end
+        function use_while(count::Int)
+            wait = () -> begin
+                while count > 0
+                    count = count - 1
+                end
+                return count
+            end
+            return wait()
+        end
+        function make_while(count::Int)
+            return () -> begin
+                while count > 0
+                    count = count - 1
+                end
+                return count
+            end
+        end
+        function use_measure(count::Int)
+            wait = () -> begin
+                while count > 0
+                    declares(ends, measure = count)
+                    count = count - 1
+                end
+                return count
+            end
+            return wait()
+        end
+        function use_local(count::Int)
+            function walk(rest::Int)::Int
+                if rest == 0
+                    return 0
+                end
+                return walk(rest - 1)
+            end
+            return walk(count)
+        end
+        function walk_through(count::Int)::Int
+            next = (rest::Int) -> walk_through(rest)
+            if count == 0
+                return 0
+            end
+            return next(count - 1)
+        end
+        function walk_measured(count::Int)::Int
+            declares(ends, measure = count)
+            next = (rest::Int) -> walk_measured(rest)
+            if count == 0
+                return 0
+            end
+            return next(count - 1)
+        end
+        function grow_in_loop(values::Vector{Int})
+            add = () -> begin
+                push!(values, 1)
+            end
+            for value in values
+                add()
+            end
+            return 1
+        end
+        function grow_shared(values::Vector{Int})
+            list = Int[]
+            add = () -> begin
+                push!(list, 1)
+            end
+            list = values
+            for value in list
+                add()
+            end
+            return 1
+        end
+        function sum_in_loop(values::Vector{Int})
+            total = 0
+            add = (value::Int) -> begin
+                total = total + value
+            end
+            for value in values
+                add(value)
+            end
+            return total
+        end
+        function call_in_loop(values::Vector{Int}, action::Function)
+            for value in values
+                action(value)
+            end
+            return 1
+        end
+        function catch_all(cell::Cell)
+            try
+                return cell.compute(1)::Int
+            catch
+                return 0
+            end
+        end
+        function throw_again(item::Int)
+            read = () -> begin
+                try
+                    return div(1, item)
+                catch
+                    rethrow()
+                end
+            end
+            return read()
+        end
+        function use_in_catch(item::Int)
+            try
+                return div(1, item)
+            catch exception
+                give = () -> exception
+                throw(give())
+            end
+        end
+        """
+    program = ask_about(source)
+    for slot in list_all_methods(program)
+        @test (slot, Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, slot)).error_messages) == (slot, [])
+    end
+    words = Dict(Compiler.FACT_YES => "yes", Compiler.FACT_NO => "no", Compiler.FACT_UNKNOWN => "unknown", Compiler.FACT_DECLARED_YES => "declared")
+    "The method only reads, has no effect outside of the program, ends, and gives the same result each time; and the types of the exceptions that can leave it."
+    function list_facts(slot)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        facts = (Compiler.FACT_READS_ONLY, Compiler.FACT_NO_OUTSIDE_EFFECT, Compiler.FACT_ENDS, Compiler.FACT_SAME_RESULT)
+        @test (summary.values[Compiler.FACT_THROWS_NOTHING] == Compiler.FACT_YES) == isempty(summary.thrown)
+        return (join((words[summary.values[fact]] for fact in facts), " "), summary.thrown)
+    end
+    known(types...) = ("yes yes yes yes", collect(types))
+    unknown(types...) = ("unknown unknown unknown unknown", collect(types))
+    @test Dict(first(split(slot, '(')) => list_facts(slot) for slot in list_all_methods(program)) == Dict(
+        # A method that only makes a closure or a cell runs none of its code.
+        "make_cell" => known(), "make_writer" => known(), "make_outside" => known(), "make_division" => known(), "make_while" => known(),
+        # Only the run knows the function in a field and in an argument, so nothing is known, also when the method made the cell itself. A `catch` takes
+        # each exception, and `value::Type` throws one of its own.
+        "read_cell" => unknown("Any"), "read_number" => unknown("Any", "TypeError"), "read_new" => unknown("Any"), "call_in_loop" => unknown("Any"), "catch_all" => unknown(),
+        # A variable with one closure or with one function: the facts are those of its code.
+        "double" => known(), "use_named" => known(), "use_known" => known(), "sum_in_loop" => known(), "use_division" => known("DivideError"), "throw_again" => known("DivideError"),
+        "use_writer" => ("no yes yes yes", []), "use_outside" => ("yes no unknown no", ["ErrorException"]), "use_number" => ("no yes yes no", []),
+        # The number of a closure comes from its contents, when they can not change.
+        "get_plain_number" => known(), "get_closure_number" => ("no yes yes no", []), "get_box_number" => ("no yes yes no", []),
+        # The type of the value of `use_in_catch` is open, and `get_same` needs no test of a type.
+        "get_typed" => known("TypeError"), "get_same" => known(), "use_in_catch" => known("Any"),
+        # A closure ends as a method does: it needs a measure for a `while`, and a cycle of calls through a closure is a cycle.
+        "use_while" => ("yes yes unknown yes", []), "use_measure" => known(), "use_local" => ("yes yes unknown yes", []), "walk_through" => ("yes yes unknown yes", []),
+        "walk_measured" => ("yes yes declared yes", []),
+        # A closure that writes the array of a loop gives it more elements, also when the array is the value of a shared variable.
+        "grow_in_loop" => ("no yes unknown yes", []), "grow_shared" => ("no yes unknown yes", []))
+    # The cause of a fact of a closure is a step of its text, which is a part of the text of its method.
+    function read_cause(slot, fact)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[fact])
+        node = Compiler.find_node(Compiler.ask_tree(program, cause.definition), cause.node)
+        return (cause.kind, program.names.texts[cause.definition], node.kind)
+    end
+    @test read_cause("Closure {1, use_measure(Int)}()", Compiler.FACT_ENDS) == (Compiler.STEP_WHILE, "use_measure(Int)", Compiler.NODE_WHILE)
+    @test read_cause("Closure {1, use_division(Int)}(Int)", Compiler.FACT_THROWS_NOTHING) == (Compiler.STEP_THROW, "use_division(Int)", Compiler.NODE_CALL)
+end
+
 @testset "each form of a write gives its argument or its field" begin
     source = """
         const LIBC = "libc.so.6"
@@ -327,6 +654,9 @@ end
         end
         function take_item!(items::Vector{Int})
             return pop!(items)
+        end
+        function take_first!(items::Vector{Int})
+            return popfirst!(items)
         end
         function reset!(holder::Holder)
             holder.counter.total = 0
@@ -371,7 +701,7 @@ end
     # An assignment to a field changes the object of the argument, and names the field.
     @test read_writes("set_total!(Counter, Int)") == (no, first, 0, ["Counter.total"])
     # An assignment to an element, `pop!`, and a C function without the pure declaration are writes of an array, and name no field.
-    @test read_writes("set_item!(Vector{Int}, Int)") == read_writes("take_item!(Vector{Int})") == (no, first, first, [])
+    @test read_writes("set_item!(Vector{Int}, Int)") == read_writes("take_item!(Vector{Int})") == read_writes("take_first!(Vector{Int})") == (no, first, first, [])
     @test read_writes("read_bytes!(Int32, Vector{UInt8})") == (no, second, second, [])
     # `push!` to the array of a field changes the parts of the argument. A field of a part is a field of the parts.
     @test read_writes("add_item!(Counter, Int)") == (no, first_parts, first_parts, [])
@@ -387,6 +717,91 @@ end
                              "function reset!(holder::Holder)\n holder.counter.total = 0\n holder.counter.items = Int[]\n return nothing\nend")
     Compiler.update_program!(program)
     @test read_writes("reset_both!(Holder, Vector{Int})") == (no, first | first_parts | second, second, ["Counter.items", "Counter.total"])
+end
+
+@testset "an object in a tuple is a part of it, and a value that is taken apart gives its objects to the variables" begin
+    source = """
+        mutable struct Counter
+            total::Int
+        end
+        struct Both
+            first::Counter
+            second::Counter
+        end
+        function swap(first::Counter, second::Counter)
+            return (second, first)
+        end
+        function make_both(first::Counter, second::Counter)
+            return Both(second, first)
+        end
+        function count_both(first::Counter, second::Counter)
+            pair = (first.total, second.total)
+            count, other = pair
+            return (count + other, count)
+        end
+        function change_part!(first::Counter, second::Counter)
+            pair = (first, 1)
+            pair[1].total = 2
+            return nothing
+        end
+        function change_taken!(first::Counter, second::Counter)
+            taken, _ = swap(first, second)
+            taken.total = 2
+            return nothing
+        end
+        function change_field_taken!(first::Counter, second::Counter)
+            taken = make_both(first, second).first
+            taken.total = 2
+            return nothing
+        end
+        function change_swapped!(first::Counter, second::Counter)
+            first, second = second, first
+            first.total = 2
+            return nothing
+        end
+        function change_named!(first::Counter, second::Counter)
+            taken, number = (second, 1)
+            taken.total = number
+            return nothing
+        end
+        function change_each!(pairs::Vector{Tuple{Counter,Int}}, second::Counter)
+            for (counter, number) in pairs
+                counter.total = number
+            end
+            return nothing
+        end
+        function change_field!(first::Counter, second::Counter)
+            count, first.total = (1, 2)
+            return count
+        end
+        function change_new!(first::Counter, second::Counter)
+            pair = (Counter(1), first.total)
+            pair[1].total = pair[2]
+            return pair
+        end
+        """
+    program = ask_about(source)
+    read_summary(slot) = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+    both = "(Counter, Counter)"
+    first, second = 1, 2
+    # The result holds the two objects of the arguments, and is none of them, as with a struct in place of the tuple.
+    summary, with_struct = read_summary("swap$both"), read_summary("make_both$both")
+    @test (summary.is_known, summary.changed, summary.given, summary.held & (first | second)) == (true, 0, 0, first | second)
+    @test (summary.given, summary.held, summary.values) == (with_struct.given, with_struct.held, with_struct.values)
+    # A tuple of numbers holds no object.
+    summary = read_summary("count_both$both")
+    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values) == (true, 0, 0, 0, fill(Compiler.FACT_YES, Compiler.FACT_COUNT))
+    read_changed(slot) = (summary = read_summary(slot); (summary.is_known, summary.changed, summary.fields))
+    @test read_changed("change_part!$both") == (true, first, ["Counter.total"])
+    @test read_changed("change_named!$both") == (true, second, ["Counter.total"])
+    @test read_changed("change_field!$both") == (true, first, ["Counter.total"])
+    # The steps of a method have no order, so the object that a part can be is each object that the tuple holds.
+    @test read_changed("change_swapped!$both") == (true, first | second, ["Counter.total"])
+    @test read_changed("change_taken!$both") == read_changed("change_field_taken!$both")
+    @test read_changed("change_taken!$both")[2] & (first | second) == first | second
+    @test read_changed("change_each!(Vector{Tuple{Counter,Int}}, Counter)") == (true, first << 31, ["Counter.total"])
+    # A write into an object that the method made is no change.
+    @test read_changed("change_new!$both") == (true, 0, [])
 end
 
 @testset "the exception of a `catch` can be each object that its method reaches" begin
@@ -472,6 +887,8 @@ end
              ("read_text(text::String, i::Int)", "Int(text[i])", ["Base.InvalidCharError{Char}", "BoundsError", "StringIndexError"], step_throw),
              ("read_byte(text::String, i::Int)", "Int(codeunit(text, i))", ["BoundsError"], step_throw),
              ("take!(values::Vector{Int})", "pop!(values)", ["ArgumentError"], step_throw),
+             ("take_first!(values::Vector{Int})", "popfirst!(values)", ["ArgumentError"], step_throw),
+             ("take_name!(names::Vector{String})", "popfirst!(names)", ["ArgumentError", "UndefRefError"], step_throw),
              ("divide(a::Int, b::Int)", "div(a, b) + rem(a, b)", ["DivideError"], step_throw),
              # A written divisor throws only for 0, and for -1 with the smallest number.
              ("halve(a::Int)", "div(a, 2) + rem(a, -1)", String[], 0),
@@ -488,6 +905,12 @@ end
              ("read_number(a::Char)", "UInt32(a)", ["Base.InvalidCharError{Char}"], step_throw),
              ("make_symbol(text::String)", "Symbol(text)", ["ArgumentError"], step_throw),
              ("call_outside()", "Int(ccall((:getppid, LIBC), Cint, ()))", ["ErrorException"], step_throw),
+             # The checker knows that a tuple has a part with a written number.
+             ("read_second(pair::Tuple{Int,Int})", "pair[2]", String[], 0),
+             ("read_part(pair::Tuple{Int,Int}, i::Int)", "pair[i]", ["BoundsError"], step_throw),
+             # `typeof` of a value that can be a tuple has no result yet when the type of the tuple is open.
+             ("is_number(value)", "typeof(value) === Int", ["ErrorException"], step_throw),
+             ("is_box(kind::Kind)", "typeof(kind) === Box", String[], 0),
              ("select(kind::Kind)", "describe(kind)", ["Any"], step_call),
              # A caller has the types of the method that it calls.
              ("read_twice(values::Vector{Int}, i::Int)", "div(read(values, i), i)", ["BoundsError", "DivideError"], step_call),
@@ -502,6 +925,11 @@ end
               ("count_down(a::Int)", " while a > 0\n  declares(ends, measure = div(a, a))\n  a = a - 1\n end\n return a", ["DivideError"], step_throw),
               ("walk(a::Int)::Int", " declares(ends, measure = div(10, a))\n if a > 0\n  return walk(a - 1)\n end\n return 0", ["DivideError"], step_call),
               ("write!(values::Vector{Int}, i::Int)", " values[i] = 1\n return 0", ["BoundsError"], step_throw),
+              # An array can have fewer elements than the left side has places, and a tuple can not.
+              ("add_pair(pair::Tuple{Int,Int})", " a, b = pair\n return a + b", String[], 0),
+              ("add_two(values::Vector{Int})", " a, b = values\n return a + b", ["BoundsError"], step_throw),
+              ("add_pairs(pairs::Vector{Tuple{Int,Int}})", " total = 0\n for (a, b) in pairs\n  total = total + a * b\n end\n return total", String[], 0),
+              ("add_rows(rows::Vector{Vector{Int}})", " total = 0\n for (a, b) in rows\n  total = total + a * b\n end\n return total", ["BoundsError", "UndefRefError"], step_throw),
               # A `catch` takes each exception of its `try`, and none of its own block.
               ("catch_all(values::Vector{Int})", " try\n  return pop!(values) + read(values, 1)\n catch\n  return 0\n end", String[], 0),
               ("catch_and_divide(a::Int)", " try\n  return div(1, a)\n catch\n  return Int(UInt8(a))\n end", ["InexactError"], step_throw),
@@ -735,6 +1163,11 @@ end
     @test edit("even(Vector{Int}, Int)", "function even(values::Vector{Int}, count::Int)::Bool\n return objectid(values) == UInt64(count) || odd(values, count - 1)\nend") ==
           ([yes, no, unknown, yes, no, no, no, unknown], [yes, yes, declared_yes, yes, yes, yes, no, yes])
     @test find_cause("odd(Vector{Int}, Int)") == (Compiler.STEP_CALL, "even(Vector{Int}, Int)")
+    # So does the read of the value of a weak reference, which a search can make empty. It changes nothing, and it is no effect outside.
+    @test edit("odd(Vector{Int}, Int)", "function odd(values::Vector{Int}, count::Int)::Bool\n return WeakRef(values).value === nothing\nend")[2][6] == yes
+    @test read_values(Compiler.ASK_SAME_RESULT)[6] == no
+    @test find_cause("odd(Vector{Int}, Int)") == (Compiler.STEP_RUN_READ, "WeakRef")
+    @test Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, "odd(Vector{Int}, Int)")).values[Compiler.FACT_READS_ONLY] == yes
 end
 
 @testset "a declaration of what a method changes counts where the compiler can not say" begin
@@ -878,6 +1311,12 @@ end
             end
             return nothing
         end
+        function push_to_both!(pair::Tuple{Vector{Int},Vector{Int}})
+            for items in pair
+                push!(items, length(items))
+            end
+            return nothing
+        end
         mutable struct Holder
             items::Vector{Int}
         end
@@ -970,6 +1409,8 @@ end
     # The body of the `for` can give the array more elements: with a write, and with a call of a method that writes.
     @test (read_end("double_items!(Vector{Int})"), read_cause("double_items!(Vector{Int})")) == (unknown, (Compiler.STEP_FOR, ""))
     @test (read_end("double_by_call!(Vector{Int})"), read_cause("double_by_call!(Vector{Int})")) == (unknown, (Compiler.STEP_FOR, ""))
+    # No body makes a tuple longer, also when it makes the parts longer.
+    @test read_end("push_to_both!(Tuple{Vector{Int},Vector{Int}})") == yes
     # A write after the loop is no write of its body.
     @test read_end("fill_after!(Vector{Int})") == yes
     # Two arguments can be one array, and an argument can be a part of another one: `add_all!(items, items)` gets a new element at each pass.
@@ -1168,55 +1609,354 @@ end
     @test (read_end("count_down(Int)"), read_end("use_down(Int)")) == (declared, yes)
 end
 
-# An update answers one layer of questions after the other.
-"Check that no question of a program reads one of a later layer, and return the pairs of the kinds of a question and of its read."
-function check_layers(program)
-    get_kind(number) = program.questions[number].kind
-    kinds = Set((question.kind, get_kind(read)) for question in program.questions for read in question.reads[1:2:end])
-    @test all(((kind, read),) -> Compiler.get_layer(read) <= Compiler.get_layer(kind), kinds)
-    return kinds
+const OPEN_SHAPES = """
+    const LIBC = "libc.so.6"
+    abstract type Shape end
+    struct Box <: Shape
+        size::Int
+    end
+    struct Circle <: Shape
+        size::Int
+    end
+    mutable struct Place
+        value::Any
+    end
+    struct Holder
+        value::Any
+    end
+    function describe(shape::Box)
+        return shape.size
+    end
+    function describe(shape::Circle)
+        return 0
+    end
+    """
+
+@testset "a method has exact types unless a step depends on a type that only the run knows" begin
+    # The text of the step that is the cause, for each method with one.
+    causes = Dict(
+        "function select(shape::Shape)\n return describe(shape)\nend" => (Compiler.STEP_SELECT, "describe(Shape)"),
+        # A call with a value of an open type selects its method, also when only one method fits.
+        "function make_place(value::Any)\n return Place(value)\nend" => (Compiler.STEP_SELECT, "Place(Any)"),
+        # A value of an exact type goes into a place of an open type: an argument, a field, a variable, a result, and an element.
+        "function call_open(box::Box)\n return take(box)\nend" => (Compiler.STEP_BOX, "Box"),
+        "function make_holder(count::Int)\n return Holder(count)\nend" => (Compiler.STEP_BOX, "Int"),
+        "function set_field(place::Place)\n place.value = 1.5\nend" => (Compiler.STEP_BOX, "Float64"),
+        "function set_element(items::Vector{Any})\n items[1] = true\nend" => (Compiler.STEP_BOX, "Bool"),
+        "function add_element(items::Vector{Any})\n push!(items, 'a')\nend" => (Compiler.STEP_BOX, "Char"),
+        "function set_variable(count::Int)\n found = nothing\n if count > 1\n  found = count\n end\n return found === nothing\nend" => (Compiler.STEP_BOX, "Int"),
+        "function set_argument(count::Int)\n if count > 1\n  count = nothing\n end\n return count === nothing\nend" => (Compiler.STEP_BOX, "Int"),
+        "function give_open(count::Int)::Any\n return count\nend" => (Compiler.STEP_BOX, "Int"),
+        # A function of the language that asks the run process about a type.
+        "function compare(value::Any, other::Any)\n return value === other\nend" => (Compiler.STEP_OPEN_USE, "==="),
+        "function get_number(value::Any)\n return objectid(value)\nend" => (Compiler.STEP_OPEN_USE, "objectid"),
+        "function get_part_number(holder::Holder)\n return objectid(holder)\nend" => (Compiler.STEP_OPEN_USE, "objectid"),
+        "function has_description(value::Any)\n return hasmethod(describe, Tuple{typeof(value)})\nend" => (Compiler.STEP_OPEN_USE, "hasmethod"),
+        # The run finds the code of a value that is a function. A closure in an open place gets a box, and so does what a closure gets or keeps there.
+        "function call_value(compute::Function)\n return compute(1)\nend" => (Compiler.STEP_SELECT, "the call of a value"),
+        "function call_open_closure(count::Int)\n read = value -> 1\n return read(count)\nend" => (Compiler.STEP_BOX, "Int"),
+        "function hold_closure(place::Place, count::Int)\n place.value = () -> count\nend" => (Compiler.STEP_BOX, "Closure {1, hold_closure(Place, Int)}"),
+        "function share_open(count::Int)\n found = nothing\n set = () -> begin\n  found = count\n end\n set()\n return found === nothing\nend" =>
+            (Compiler.STEP_CALL, "Closure {1, share_open(Int)}()"),
+        # A tuple is no value of an open type, but it gets a box in a place of one, and so does a part in the place of an open part.
+        "function hold_pair(place::Place)\n place.value = (1, 2)\nend" => (Compiler.STEP_BOX, "Tuple{Int,Int}"),
+        "function hold_open_pair(place::Place, pair::Tuple{Int,Any})\n place.value = pair\nend" => (Compiler.STEP_BOX, "Tuple{Int,Any}"),
+        "function give_pair()::Tuple{Int,Any}\n return (1, 2)\nend" => (Compiler.STEP_BOX, "Int"),
+        "function take_apart(count::Int)\n found = nothing\n _, found = (1, count)\n return found === nothing\nend" => (Compiler.STEP_BOX, "Int"),
+        "function set_taken_field(place::Place)\n count, place.value = (1, 2.5)\n return count\nend" => (Compiler.STEP_BOX, "Float64"),
+        "function call_chosen(count::Int)\n return invoke(take, Tuple{Any}, count)\nend" => (Compiler.STEP_BOX, "Int"),
+        "function use_scale(count::Int)\n return scale(count; by = 2)\nend" => (Compiler.STEP_BOX, "Int"),
+        # The run finds a part of an open type in a value of an open type, and a part at a place that only the run knows.
+        "function open_pair(value::Any)\n if value isa Tuple{Int,Any}\n  return value[1]\n end\n return 0\nend" => (Compiler.STEP_OPEN_USE, "Tuple{Int,Any}"),
+        "function open_typed(value::Any)\n pair = value::Tuple{Int,Any}\n return pair[1]\nend" => (Compiler.STEP_OPEN_USE, "Tuple{Int,Any}"),
+        "function choose_part(pair::Tuple{Int,String}, index::Int)\n return pair[index]\nend" => (Compiler.STEP_OPEN_USE, "Tuple{Int,String}"),
+        "function count_parts(pair::Tuple{Int,String})\n count = 0\n for part in pair\n  count = count + 1\n end\n return count\nend" =>
+            (Compiler.STEP_OPEN_USE, "Tuple{Int,String}"),
+        "function test_part(value::Any)\n return value isa Tuple{Any,Tuple{Int}}\nend" => (Compiler.STEP_OPEN_USE, "isa"),
+        "function test_known_part(pair::Tuple{Int,Any})\n return pair isa Tuple{Int,Tuple{Any,Tuple{Int}}}\nend" => (Compiler.STEP_OPEN_USE, "isa"),
+        "function compare_pairs(pair::Tuple{Int,Any}, other::Tuple{Int,Any})\n return pair === other\nend" => (Compiler.STEP_OPEN_USE, "==="),
+        "function compare_open_pair(value::Any, pair::Tuple{Int,Any})\n return value === pair\nend" => (Compiler.STEP_OPEN_USE, "==="),
+        "function get_pair_number(pair::Tuple{Int,Any})\n return objectid(pair)\nend" => (Compiler.STEP_OPEN_USE, "objectid"),
+        "function list_open(text::String, count::Int)\n return Any[text, count]\nend" => (Compiler.STEP_BOX, "Int"),
+        "function make_shapes(box::Box)\n return Shape[box]\nend" => (Compiler.STEP_BOX, "Box"),
+        "function list_union(count::Int)\n return Union{Float64,Nothing}[nothing, 1.5]\nend" => (Compiler.STEP_BOX, "Float64"),
+        # A scoped value of an open type is a place of an open type for the value of a `with`.
+        "function set_open_level(count::Int)\n return with(read_level, OPEN_LEVEL => count)\nend" => (Compiler.STEP_BOX, "Int"),
+        "function call_with_level(compute::Function)\n return with(compute, LEVEL => 1)\nend" => (Compiler.STEP_SELECT, "the call of a value"),
+        # The run of a method also runs its conditions.
+        "function check_open(count::Int)\n requires(is_open(count))\n return count\nend" => (Compiler.STEP_BOX, "Int"),
+        "function use_select(shape::Shape)\n return select(shape) + 1\nend" => (Compiler.STEP_SELECT, "select(Shape)"),
+        "function use_holder(count::Int)\n holder = make_holder(count)\n return 1\nend" => (Compiler.STEP_CALL, "make_holder(Int)"),
+        "function check_holder(count::Int)\n requires(use_holder(count) == 1)\n return count\nend" => (Compiler.STEP_SIDE_CALL, "use_holder(Int)"))
+    exact = [
+        # A text, an array and a struct that can change are addresses already, and `nothing` is a constant.
+        "function hold_text(text::String, place::Place)\n place.value = text\n place.value = place\n place.value = nothing\n return Holder([1])\nend",
+        # After a test with `isa`, the type is known, and a value of an open type goes on as it is.
+        "function measure(shape::Shape)\n if shape isa Box\n  return describe(shape)\n end\n return 0\nend",
+        "function pass_open(value::Any)::Any\n other = value\n return other\nend",
+        "function compare_exact(value::Any)\n return value === 1 || value === nothing || typeof(value) === Int\nend",
+        # The compiler knows the code of a closure in a variable. A shared variable of an exact type lies in a box that is no box of a value.
+        "function add_twice(count::Int)\n add = (value::Int) -> value + count\n return add(add(1))\nend",
+        "function count_items(values::Vector{Int})\n count = 0\n step = () -> begin\n  count = count + length(values)\n end\n step()\n return count\nend",
+        "function get_count(place::Place)\n return place.value::Int\nend",
+        # A value without data is a constant in a place of an open type.
+        "function hold_empty(place::Place, marker::Marker)\n place.value = marker\n place.value = ()\nend",
+        # The compiler knows the place of each part of a tuple. An index of the run needs no box when all parts have one type, but in the fault.
+        "function swap(pair::Tuple{Int,String})\n first, second = pair\n return (second, first)\nend",
+        "function pick(pair::Tuple{Int,Int}, index::Int)\n total = pair[index]\n for part in pair\n  total = total + part\n end\n return total\nend",
+        "function read_pair(value::Any)\n if value isa Tuple{Int,Int}\n  return value[1] + value[2]\n end\n return 0\nend",
+        "function pass_part(value::Any, pair::Tuple{Int,Any})\n if value isa Tuple{Int,Any}\n  return nothing\n end\n return pair[2]\nend",
+        "function compare_exact_pair(value::Any, pair::Tuple{Int,String})\n return value === pair || pair === (1, \"a\")\nend",
+        "function read_weak(reference::WeakRef)\n return reference.value\nend",
+        # The value of a `with` is in a box each time, as an exception. So this cost depends on no type of the run when the scoped value has an exact type.
+        "function set_level(count::Int)\n return with(() -> read_level() + count, LEVEL => count + 1)\nend",
+        "function read_open_level()\n return OPEN_LEVEL[]\nend",
+        # The compiler knows the last part of a tuple. An element without a value needs no box.
+        "function take_last(pair::Tuple{Int,String}, counts::Vector{Int})\n return ncodeunits(pair[end]) + counts[end - 1]\nend",
+        "function list_down(count::Int)\n counts = Int[count, true]\n for index in count:-2:1\n  push!(counts, index)\n end\n return counts\nend",
+        "function make_places(count::Int)\n places = Vector{Any}(undef, count)\n return places[count]\nend",
+        "function throw_text(count::Int)\n if count == 0\n  error(\"none\")\n end\n throw(ErrorException(\"some\"))\nend"]
+    helpers = "function take(value::Any)\n return 1\nend\nfunction is_open(value::Any)\n return true\nend\nstruct Marker\nend\n" *
+              "const LEVEL = ScopedValue(0)\nconst OPEN_LEVEL = ScopedValue{Union{Int, Nothing}}(nothing)\nfunction read_level()\n return LEVEL[]\nend\n" *
+              "function scale(count::Int; by::Any = nothing)\n return count\nend\n"
+    program = ask_about(OPEN_SHAPES * helpers * join([collect(keys(causes)); exact], '\n'))
+    get_value(slot) = Compiler.read_fact_value(get_answer(program, Compiler.ASK_EXACT_TYPES, slot))
+    find_slot(text) = only(filter(startswith(match(r"function (\w+\()", text)[1]), filter(endswith(')'), get_slots(program))))
+    for (text, expected) in causes
+        slot = find_slot(text)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_EXACT_TYPES])
+        @test (slot, get_value(slot), cause.kind, program.names.texts[cause.name]) == (slot, Compiler.FACT_NO, expected...)
+        @test (slot, check_exact_types(program, slot)[2]) == (slot, true)
+    end
+    for text in exact
+        @test (text, get_value(find_slot(text))) == (text, Compiler.FACT_YES)
+        @test (text, list_open_steps(program, find_slot(text))) == (text, [])
+    end
 end
 
-@testset "an edit of a body of the compiler computes only the summaries of the methods that reach it" begin
-    program = COMPILER_PROGRAM               # a second program with the whole compiler would need nearly 2 GB more
-    methods = list_all_methods(program)
-    ask_summaries() = foreach(slot -> get_answer(program, Compiler.ASK_SUMMARY, slot), methods)
-    ask_summaries()
-    "The methods that reach a method through calls, with the method itself."
-    function find_reaching(target)
-        callers = Dict{String,Vector{String}}()
-        for slot in methods, callee in split(get_answer(program, Compiler.ASK_CALLS, slot), '\n'; keepempty = false)
-            push!(get!(callers, callee, String[]), slot)
+@testset "a fact that rests on a promise says so, and a caller reads what a method keeps" begin
+    source = OPEN_SHAPES * """
+        const Quiet = restrictions(no_outside_effect, reads_only)
+        function promise(shape::Shape)
+            declares(no_outside_effect)
+            declares(reads_only)
+            declares(throws_nothing)
+            return describe(shape)
         end
-        found, waiting = Set([target]), [target]
-        while !isempty(waiting)
-            for caller in get(callers, pop!(waiting), String[])
-                caller in found || (push!(found, caller); push!(waiting, caller))
+        function use(holder::Holder, box::Box)
+            return promise(box)
+        end
+        function use_twice(box::Box)
+            return use(Holder(1), box) + 1
+        end
+        function plain(box::Box)
+            return describe(box)
+        end
+        function check_use(box::Box)
+            requires(promise(box) == 1)
+            return 1
+        end
+        function catch_all(box::Box)
+            try
+                return promise(box)
+            catch
+                return 0
             end
         end
-        return found
+        function throw_again(box::Box)
+            try
+                return promise(box)
+            catch
+                rethrow()
+            end
+        end
+        function walk(items::Vector{Int}, box::Box)
+            for item in items
+                promise(box)
+            end
+            return 1
+        end
+        function count_down(count::Int)
+            while count > 0
+                declares(ends, measure = count)
+                count = count - 1
+            end
+            return count
+        end
+        function use_count(count::Int)
+            return count_down(count)
+        end
+        function is_even(box::Box, count::Int)::Bool
+            return count == 0 || is_odd(box, count - 1)
+        end
+        function is_odd(box::Box, count::Int)::Bool
+            return count != 0 && promise(box) == 1 && is_even(box, count - 1)
+        end
+        """
+    program = ask_about(source)
+    (; FACT_YES, FACT_NO, FACT_UNKNOWN, FACT_DECLARED_YES, FACT_READS_ONLY, FACT_NO_OUTSIDE_EFFECT, FACT_ENDS, FACT_SAME_RESULT, FACT_THROWS_NOTHING, FACT_EXACT_TYPES) =
+        (; (name => getfield(Compiler, name) for name in names(Compiler; all = true) if startswith(string(name), "FACT_"))...)
+    "The value of a fact of a method, and the step that brings the promise: its kind and its method."
+    function read_fact(slot, fact)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        summary.promises[fact] == 0 && return (summary.values[fact], nothing)
+        step = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.promises[fact])
+        return (summary.values[fact], (step.kind, Compiler.is_call_step(step.kind) ? program.names.texts[step.name] : ""))
     end
-    "Give a method another text, and return the methods whose summary the compiler computed again."
+    (; STEP_CALL, STEP_SIDE_CALL, STEP_FOR, STEP_RETHROW) = Compiler
+    call = (STEP_CALL, "promise(Shape)")
+    # The declared value is itself the promise. The mark goes up through each call.
+    @test read_fact("promise(Shape)", FACT_NO_OUTSIDE_EFFECT) == (FACT_DECLARED_YES, nothing)
+    for fact in (FACT_NO_OUTSIDE_EFFECT, FACT_READS_ONLY, FACT_THROWS_NOTHING)
+        @test read_fact("use(Holder, Box)", fact) == (FACT_YES, call)
+        @test read_fact("use_twice(Box)", fact) == (FACT_YES, (STEP_CALL, "use(Holder, Box)"))
+        @test read_fact("plain(Box)", fact) == (FACT_YES, nothing)
+    end
+    # No declaration says "exact types", so no promise is in it.
+    @test read_fact("use(Holder, Box)", FACT_EXACT_TYPES) == (FACT_NO, nothing)
+    # The rule of a condition accepts a promise, and the run of the method runs its conditions.
+    @test read_fact("check_use(Box)", FACT_READS_ONLY) == read_fact("check_use(Box)", FACT_NO_OUTSIDE_EFFECT) == (FACT_YES, (STEP_SIDE_CALL, "promise(Shape)"))
+    # A `catch` takes each exception, so nothing rests on what the method in the `try` declares, unless `rethrow()` throws it again.
+    @test read_fact("catch_all(Box)", FACT_THROWS_NOTHING) == (FACT_YES, nothing)
+    @test read_fact("throw_again(Box)", FACT_THROWS_NOTHING) == (FACT_YES, (STEP_RETHROW, ""))
+    # A `for` ends when its body does not change the array, and here a declaration says it.
+    @test read_fact("walk(Vector{Int}, Box)", FACT_ENDS) == (FACT_UNKNOWN, (STEP_FOR, ""))
+    # A measure is a promise.
+    @test read_fact("count_down(Int)", FACT_ENDS) == (FACT_DECLARED_YES, nothing)
+    @test read_fact("use_count(Int)", FACT_ENDS) == (FACT_YES, (STEP_CALL, "count_down(Int)"))
+    # In a cycle of calls, each method gets the mark of each other one.
+    @test read_fact("is_odd(Box, Int)", FACT_NO_OUTSIDE_EFFECT) == (FACT_YES, call)
+    @test read_fact("is_even(Box, Int)", FACT_NO_OUTSIDE_EFFECT) == (FACT_YES, (STEP_CALL, "is_odd(Box, Int)"))
+
+    "Give a method another text, and return the methods whose summary and whose rules the compiler computed again."
     function edit(slot, text)
         empty!(program.computed)
         Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
         Compiler.update_program!(program)
-        ask_summaries()
-        return Set(program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == Compiler.ASK_SUMMARY)
+        foreach(slot -> get_answer(program, Compiler.ASK_SUMMARY, slot), ("use_twice(Box)", "is_even(Box, Int)", "walk(Vector{Int}, Box)"))
+        list_computed(kind) = sort!([program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == kind])
+        return list_computed(Compiler.ASK_SUMMARY), list_computed(Compiler.ASK_FUNCTION)
     end
-    kinds = check_layers(program)
-    @test (Compiler.ASK_BODY, Compiler.ASK_RESULT_TYPE) in kinds && (Compiler.ASK_CYCLES, Compiler.ASK_GROUP_CALLS) in kinds
-    for slot in ("has_object(Int, Int)", "append_byte!(Vector{UInt8}, Int)")
-        text = get_part_text(slot)
-        reaching = find_reaching(slot)
-        @test 100 < length(reaching) < length(methods) - 100
-        # The method changes the memory of the run now, so each method that reaches it can get a new summary, and no other method.
-        computed = edit(slot, replace(text, r"\n    (?=\S)" => "\n    GC.gc()\n    "; count = 1))
-        @test slot in computed && issubset(computed, reaching) && length(computed) > 100
-        @test Compiler.read_fact_run_change(get_answer(program, Compiler.ASK_READS_ONLY, slot))
-        # The first text again: each answer of the first program is known, so no summary has a new computation.
-        @test isempty(edit(slot, text))
+    # `use` keeps the two facts now. It breaks its set, and has the error. Its caller reads that `use` keeps them.
+    kept = "function use(holder::Holder, box::Box)\n keeps(Quiet)\n return promise(box)\nend"
+    edit("use(Holder, Box)", kept)
+    @test read_fact("use(Holder, Box)", FACT_READS_ONLY) == read_fact("use(Holder, Box)", FACT_NO_OUTSIDE_EFFECT) == (FACT_YES, call)
+    @test read_fact("use_twice(Box)", FACT_READS_ONLY) == read_fact("use_twice(Box)", FACT_NO_OUTSIDE_EFFECT) == (FACT_YES, nothing)
+    @test read_fact("use_twice(Box)", FACT_THROWS_NOTHING) == (FACT_YES, (STEP_CALL, "use(Holder, Box)"))
+    edit("use_twice(Box)", "function use_twice(box::Box)\n keeps(Quiet)\n return use(Holder(1), box) + 1\nend")
+    # An edit of the body of a method that keeps a set runs the rule of no caller again, also when the edit breaks the set.
+    for body in ("return promise(box) + 2", "return Int(ccall((:getppid, LIBC), Cint, ()))", "GC.gc()\n return 1")
+        _, functions = edit("use(Holder, Box)", replace(kept, "return promise(box)" => body))
+        @test functions == ["use(Holder, Box)"]
+        @test read_fact("use_twice(Box)", FACT_READS_ONLY) == read_fact("use_twice(Box)", FACT_NO_OUTSIDE_EFFECT) == (FACT_YES, nothing)
     end
+    # A method that gives the same result each time has no effect outside of the program, so its callers read the two facts from the one word.
+    edit("use(Holder, Box)", "function use(holder::Holder, box::Box)\n keeps(same_result)\n return Int(ccall((:getppid, LIBC), Cint, ()))\nend")
+    @test read_fact("use(Holder, Box)", FACT_NO_OUTSIDE_EFFECT) == read_fact("use(Holder, Box)", FACT_SAME_RESULT) == (FACT_NO, nothing)
+    @test read_fact("use_twice(Box)", FACT_NO_OUTSIDE_EFFECT) == read_fact("use_twice(Box)", FACT_SAME_RESULT) == (FACT_YES, nothing)
+end
+
+@testset "the promises of a cycle of calls come after its values" begin
+    source = """
+        abstract type Shape end
+        struct Box <: Shape
+            size::Int
+        end
+        function describe(shape::Box)
+            return shape.size
+        end
+        function promise(shape::Shape)
+            declares(no_outside_effect)
+            return describe(shape)
+        end
+        function search(count::Int)
+            while count > 3
+                count = count - 1
+            end
+            return count
+        end
+        # `b` ends by a measure until the compiler finds that `c` calls `search`.
+        function a(count::Int)::Int
+            return c(count - 1)
+        end
+        function b(count::Int)::Int
+            while count > 5
+                declares(ends, measure = count)
+                count = count - 1
+            end
+            return a(count)
+        end
+        function c(count::Int)::Int
+            declares(ends, measure = count)
+            return b(count - 1) + search(count)
+        end
+        # The first step of `d` that rests on a promise is the call of `e`, but the promise is in its last call.
+        function d(box::Box, count::Int)::Int
+            if count == 0 || e(box, count - 1) == 0
+                return 0
+            end
+            return promise(box)
+        end
+        function e(box::Box, count::Int)::Int
+            return f(box, count)
+        end
+        function f(box::Box, count::Int)::Int
+            return d(box, count)
+        end
+        """
+    program = ask_about(source)
+    "The value of a fact of a method, and the step that brings the promise."
+    function read_fact(slot, fact)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        return summary.values[fact], summary.promises[fact]
+    end
+    for slot in ("a(Int)", "b(Int)", "c(Int)")
+        @test (slot, read_fact(slot, Compiler.FACT_ENDS)) == (slot, (Compiler.FACT_UNKNOWN, 0))
+    end
+    for (slot, way) in ("d(Box, Int)" => ["d(Box, Int)", "promise(Shape)"], "f(Box, Int)" => ["f(Box, Int)", "d(Box, Int)", "promise(Shape)"],
+                        "e(Box, Int)" => ["e(Box, Int)", "f(Box, Int)", "d(Box, Int)", "promise(Shape)"])
+        @test read_fact(slot, Compiler.FACT_NO_OUTSIDE_EFFECT)[1] == Compiler.FACT_YES
+        parts = Compiler.list_cause_parts(program, Compiler.get_number!(program.names, slot), Compiler.FACT_NO_OUTSIDE_EFFECT)
+        @test (slot, [program.names.texts[part.method] for part in parts]) == (slot, way)
+    end
+end
+
+"The text of a method with a `keeps` after its `declares`."
+function add_restrictions(text, words)
+    lines = split(text, '\n')
+    place = something(findfirst(!contains(r"^ *(requires|provides|declares)\("), lines[2:end]))
+    return join([lines[1:place]; " keeps($(join(words, ", ")))"; lines[place+1:end]], '\n')
+end
+
+@testset "a method keeps each fact that the compiler shows, and its machine code stays the same" begin
+    random = MersenneTwister(3)
+    facts = [(word, Compiler.find_restricted_fact(word)) for word in RESTRICTIONS]
+    kept = Dict(word => 0 for word in RESTRICTIONS)
+    for _ in 1:4
+        definitions = read_definitions(first(make_language_program(random)) * C_PROGRAM)
+        program = ask_about(join((definition.text for definition in definitions), '\n'))
+        "The words that the compiler shows for a method, or none for a method that can have no `keeps`."
+        function find_shown_words(definition)
+            slot = get_slot(definition)
+            definition isa Giulia.FunctionDefinition && isempty(definition.keywords) && get_answer(program, Compiler.ASK_CODE, slot) != "" || return String[]
+            return [word for (word, fact) in facts if Compiler.is_shown_fact(get_answer(program, Compiler.get_fact_question(fact), slot))]
+        end
+        "The machine code of a method: the text for LLVM and the names of its slots."
+        function read_code(program, slot)
+            code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
+            return program.names.texts[code.slots], code.text
+        end
+        words = Dict(get_slot(definition) => find_shown_words(definition) for definition in definitions)
+        texts = [isempty(words[get_slot(definition)]) ? definition.text : add_restrictions(definition.text, words[get_slot(definition)]) for definition in definitions]
+        other = ask_about(join(texts, '\n'))
+        for (slot, shown) in words
+            isempty(shown) && continue
+            foreach(word -> kept[word] += 1, shown)
+            @test (slot, read_code(other, slot)) == (slot, read_code(program, slot))
+        end
+    end
+    @test all(>=(5), values(kept))
 end
 
 @testset "a long list of texts has the order of its bytes" begin
@@ -1227,24 +1967,6 @@ end
         CompilerInJulia.sort_texts!(sorted)
         @test sorted == sort(texts; by = codeunits)
     end
-end
-
-# A small round. The comparison `questions` of `run-comparisons.jl` does the large rounds, with new seeds.
-@testset "a kept answer is the one of a new computation" begin
-    counts = compare_questions(MersenneTwister(11), 50)
-    @test counts.different == 0
-    # The edits make and break cycles of calls, and they give the two facts each value, also a yes and a no that come from a declaration.
-    @test counts.cycle_edits >= 10 && counts.in_cycles >= 100
-    @test counts.changes >= 10 && counts.effects >= 30 && counts.unknown >= 30 && counts.functions >= counts.unknown + 500
-    @test counts.declared_yes >= 8 && counts.declared_no >= 5
-    # The fact "reads only" has the fields that a function can change, and a yes and a no that come from `reads_only` and from `writes`.
-    @test counts.field_changes >= 10 && counts.declared_reads >= 5 && counts.declared_writes >= 5
-    # The fact "the same result each time" has a no without an effect outside of the program, and a yes that comes from `same_result`.
-    @test counts.other_results >= counts.effects + 10 && counts.declared_same >= 2 && counts.unordered == 0
-    # The fact "ends" has a yes, an unknown, and a yes that comes from the measures of a cycle of calls or from the measure of a loop.
-    @test counts.ended >= 20 && counts.not_ended >= 20 && counts.declared_ends >= counts.loop_ends + 10 && counts.loop_ends >= 5
-    # The fact "throws nothing" has a yes, and a yes and a no that come from `throws_nothing` and from `throws`.
-    @test counts.throw_nothing >= 100 && counts.declared_nothing >= 10 && counts.declared_throws >= 10
 end
 
 # The kept program still has the questions about the slots that the compiler made for `Point`, and the next program has no `Point`.
@@ -1469,4 +2191,30 @@ end
     @test Compiler.read_function_answer(program, Compiler.compute_function(program, slot)) isa Compiler.FunctionAnswer
     program.needed = 0
     program.circle = Int[]
+end
+
+@testset "the kind and the supertype of a definition are the ones of its whole tree" begin
+    program = ask_about("""
+        const LIMIT = 10
+        abstract type Shape end
+        abstract type Round <: Shape end
+        struct Circle <: Round
+            size::Int
+        end
+        mutable struct Counter
+            count::Int
+        end
+        struct Empty end
+        function count_up!(counter::Counter)
+            counter.count = counter.count + LIMIT
+            return Circle(counter.count)
+        end
+        """)
+    slots = Compiler.get_number!.(Ref(program.names), ["LIMIT", "Shape", "Round", "Circle", "Counter", "Empty", "count_up!(Counter)", "Missing"])
+    trees = Compiler.ask_tree.(Ref(program), slots)
+    @test Compiler.ask_tree_kind.(Ref(program), slots) == [tree.kind for tree in trees]
+    @test Compiler.ask_supertype.(Ref(program), slots) == Compiler.get_supertype.(trees)
+    @test allunique(Compiler.ask_tree_kind.(Ref(program), slots[[1, 2, 4, 5, 7, 8]]))
+    @test program.names.texts[Compiler.ask_supertype.(Ref(program), slots[2:5])] == ["Any", "Shape", "Round", "Any"]
+    @test Compiler.has_layout.(Ref(program), slots) == [false, false, false, true, true, true, false, false]
 end

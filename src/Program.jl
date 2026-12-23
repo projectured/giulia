@@ -24,9 +24,9 @@ is_group(content::Content) = content.definition === nothing && is_group_text(con
 compute_hash(text::String) = bytes2hex(sha256(text))
 
 """
-A set of things. Each thing has a long number, such as `~k3f9a2m7qd`, and up to seven parts: its name, its place, its content, its short
-number, such as `412`, and the `requires`, the `provides` and the `declares` of a method. `compiler/Thing.gl` describes them. `definitions` holds
-the definitions that the compiler reads, each in its slot: a content with the side parts of its thing.
+A set of things. Each thing has a long number, such as `~k3f9a2m7qd`, and up to eight parts: its name, its place, its content, its short
+number, such as `412`, and the `requires`, the `provides`, the `declares` and the `keeps` of a method. `compiler/Thing.gl` describes them.
+`definitions` holds the definitions that the compiler reads, each in its slot: a content with the side parts of its thing.
 
 A program that comes directly from a text has only `definitions`, with the names of the text.
 """
@@ -39,9 +39,10 @@ struct Program
     requires::Dict{String,String}
     provides::Dict{String,String}
     declares::Dict{String,String}
+    keeps::Dict{String,String}
 end
 
-Program(definitions::Dict{String,Definition}) = Program(definitions, Dict(), Dict(), Dict(), Dict(), Dict(), Dict(), Dict())
+Program(definitions::Dict{String,Definition}) = Program(definitions, Dict(), Dict(), Dict(), Dict(), Dict(), Dict(), Dict(), Dict())
 
 """
 Make a program from definitions, or from a text.
@@ -51,8 +52,8 @@ make_program(definitions::Vector{Definition}) =
 make_program(text::String) = make_program(read_definitions(text))
 
 const PART_NAME, PART_PLACE, PART_CONTENT, PART_SHORT_NUMBER = Compiler.PART_NAME, Compiler.PART_PLACE, Compiler.PART_CONTENT, Compiler.PART_SHORT_NUMBER
-const PART_REQUIRES, PART_PROVIDES, PART_DECLARES = Compiler.PART_REQUIRES, Compiler.PART_PROVIDES, Compiler.PART_DECLARES
-const SIDE_PARTS = (PART_REQUIRES, PART_PROVIDES, PART_DECLARES)
+const PART_REQUIRES, PART_PROVIDES, PART_DECLARES, PART_KEEPS = Compiler.PART_REQUIRES, Compiler.PART_PROVIDES, Compiler.PART_DECLARES, Compiler.PART_KEEPS
+const SIDE_PARTS = (PART_REQUIRES, PART_PROVIDES, PART_DECLARES, PART_KEEPS)
 const PARTS = (PART_NAME, PART_PLACE, PART_CONTENT, PART_SHORT_NUMBER, SIDE_PARTS...)
 const TEXT_PARTS = (PART_NAME, PART_PLACE, PART_SHORT_NUMBER, SIDE_PARTS...)
 const DEFINITION_PARTS = (PART_CONTENT, SIDE_PARTS...)
@@ -71,7 +72,7 @@ get_version(program::Program, thing::String, part::Int) =
     part == PART_CONTENT ? get_hash(get(program.contents, thing, nothing)) : get(get_texts(program, part), thing, nothing)
 get_texts(program::Program, part::Int) =
     part == PART_NAME ? program.names : part == PART_PLACE ? program.places : part == PART_REQUIRES ? program.requires :
-    part == PART_PROVIDES ? program.provides : part == PART_DECLARES ? program.declares : program.short_numbers
+    part == PART_PROVIDES ? program.provides : part == PART_DECLARES ? program.declares : part == PART_KEEPS ? program.keeps : program.short_numbers
 get_hash(::Nothing) = nothing
 get_hash(content::Content) = content.hash
 
@@ -85,7 +86,7 @@ end
 function find_changed_things(old::Program, new::Program)
     things = Set{String}()
     for (parts, new_parts) in ((old.names, new.names), (old.places, new.places), (old.contents, new.contents), (old.short_numbers, new.short_numbers),
-                               (old.requires, new.requires), (old.provides, new.provides), (old.declares, new.declares))
+                               (old.requires, new.requires), (old.provides, new.provides), (old.declares, new.declares), (old.keeps, new.keeps))
         parts === new_parts && continue
         foreach(((thing, part),) -> is_same_part(get(parts, thing, nothing), part) || push!(things, thing), new_parts)
         foreach(thing -> haskey(new_parts, thing) || push!(things, thing), keys(parts))
@@ -99,10 +100,10 @@ is_same_part(part::Content, other::Content) = part === other || part.hash == oth
 "The program after some changes. `get_content` gives the content of a change."
 function apply_changes(get_content::Function, program::Program, changes::Vector{PartChange})
     has_part(part) = any(change -> change.part == part, changes)
-    names, places, short_numbers, requires, provides, declares =
+    names, places, short_numbers, side_texts... =
         map(part -> has_part(part) ? copy(get_texts(program, part)) : get_texts(program, part), TEXT_PARTS)
     any(has_part, DEFINITION_PARTS) ||
-        return change_parts!(Program(program.definitions, names, places, program.contents, short_numbers, requires, provides, declares), changes)
+        return change_parts!(Program(program.definitions, names, places, program.contents, short_numbers, side_texts...), changes)
     definitions, contents = copy(program.definitions), copy(program.contents)
     things = unique(change.thing for change in changes if change.part in DEFINITION_PARTS)
     # A slot can go from one thing to another one, so each old definition goes away first.
@@ -115,7 +116,7 @@ function apply_changes(get_content::Function, program::Program, changes::Vector{
         delete!(contents, change.thing)
         change.version === nothing || (contents[change.thing] = get_content(change))
     end
-    new = change_parts!(Program(definitions, names, places, contents, short_numbers, requires, provides, declares), changes)
+    new = change_parts!(Program(definitions, names, places, contents, short_numbers, side_texts...), changes)
     for thing in things
         content = get(contents, thing, nothing)
         content === nothing || content.definition === nothing || (definitions[get_slot(content.definition)] = get_definition(new, thing))
@@ -131,7 +132,7 @@ function get_definition(program::Program, thing::String)
     return only(read_definitions(join_definition(content.text, side_parts...)))
 end
 
-"The `requires`, the `provides` and the `declares` of a thing. A part that the thing does not have is the text \"\"."
+"The `requires`, the `provides`, the `declares` and the `keeps` of a thing. A part that the thing does not have is the text \"\"."
 get_side_parts(program::Program, thing::String) = map(part -> get(get_texts(program, part), thing, ""), SIDE_PARTS)
 
 # Change the parts that are texts. They are copies.
@@ -161,7 +162,8 @@ end
 
 """
 What the compiler knows about a function. `result_type` is `nothing` when the function has an error or is blocked. A warning names a call that can
-stop the run, and it blocks nothing.
+stop the run, and it blocks nothing. `value_slots` holds the slots that the
+closures of the function call, and the slot `type Typeof {f}` of each function `f` that it has as a value.
 """
 struct FunctionCheck <: Check
     result_type::Union{String,Nothing}
@@ -169,6 +171,7 @@ struct FunctionCheck <: Check
     errors::Vector{CodeError}
     blocked_by::Union{String,Nothing}
     warnings::Vector{CodeError}
+    value_slots::Vector{String}
 end
 
 """
@@ -179,7 +182,7 @@ is_valid(check::Check) = isempty(check.errors) && check.blocked_by === nothing
 """
 The functions that can not run, each with the definition whose error stops it. A function can not run
 when a run of it can reach a function that is not valid. When it can reach more than one, the first one in the
-order of `sort_slots!` counts, so the answer does not depend on the edits before.
+order of `sort_slots!` counts, so the answer does not depend on the edits before. A function that has `f` as a value can reach each method of `f`.
 """
 function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
     obstacles = Dict{String,String}()
@@ -188,12 +191,13 @@ function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
     for (slot, check) in checks
         check isa FunctionCheck || continue
         is_valid(check) || (obstacles[slot] = find_error_slot(checks, slot))
-        foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), check.called_slots)
+        foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), [check.called_slots; check.value_slots])
     end
+    get_callers(slot) = [get(callers, slot, String[]); get(callers, make_function_type_slot(slot), String[])]
     for invalid_slot in sort_slots!(collect(keys(obstacles)))
         waiting = [invalid_slot]
         while !isempty(waiting)
-            for caller in get(callers, pop!(waiting), String[])
+            for caller in get_callers(pop!(waiting))
                 haskey(obstacles, caller) && continue
                 obstacles[caller] = obstacles[invalid_slot]
                 push!(waiting, caller)
@@ -203,6 +207,9 @@ function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
     return obstacles
 end
 
+"The slot of the type of the function that a slot calls."
+make_function_type_slot(slot::String) = string(Compiler.TYPE_SLOT_START, Compiler.NAMED_FUNCTION_TYPE_START, first(split(slot, '('; limit = 2)), '}')
+
 function find_error_slot(checks::Dict{String,Check}, slot::String)
     while isempty(checks[slot].errors)
         slot = checks[slot].blocked_by::String
@@ -210,14 +217,30 @@ function find_error_slot(checks::Dict{String,Check}, slot::String)
     return slot
 end
 
-"For each of some slots, the functions that call the function in it."
+"""
+For each of some slots, the definitions that call the function in it, also in a closure, and also through a method that the compiler makes. For example, `a != b`
+calls the method of `==`. A function that selects the function only when it runs is no caller.
+"""
 function find_callers(checks::Dict{String,Check}, slots::Vector{String})
-    callers = Dict(slot => Set{String}() for slot in slots)
-    isempty(callers) && return callers
+    direct_callers = Dict(slot => Set{String}() for slot in slots)
+    isempty(direct_callers) && return direct_callers
     for (caller, check) in checks
-        check isa FunctionCheck && foreach(slot -> haskey(callers, slot) && push!(callers[slot], caller), check.called_slots)
+        check isa FunctionCheck && !is_closure_slot(caller) || continue
+        foreach(slot -> (haskey(direct_callers, slot) || has_made_tree(slot)) && push!(get!(Set{String}, direct_callers, slot), caller), [check.called_slots; check.value_slots])
     end
-    return callers
+    return Dict(slot => find_defined_callers(direct_callers, slot) for slot in slots)
+end
+
+function find_defined_callers(direct_callers::Dict{String,Set{String}}, slot::String)
+    found, seen, waiting = Set{String}(), Set{String}(), [slot]
+    while !isempty(waiting)
+        for caller in get(direct_callers, pop!(waiting), ())
+            caller in seen && continue
+            push!(seen, caller)
+            has_made_tree(caller) ? push!(waiting, caller) : is_made_slot(caller) || push!(found, caller)
+        end
+    end
+    return found
 end
 
 """

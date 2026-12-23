@@ -131,8 +131,8 @@ function draw_edit_seed(store::Store)
 end
 
 # Edit a branch. `from` is the number of the program in which the agent read the names and the text. When the branch has another program now, the edit is
-# made in the old one, and then merged.
-function answer_edit(store::Store, holder::Holder, branch::String, from::String, command::EditCommand)
+# made in the old one, and then merged. The entries of the answer have at most `limit` characters together.
+function answer_edit(store::Store, holder::Holder, branch::String, from::String, command::EditCommand, limit::Int)
     known = get_branch_program(store, branch)
     number = read_program_number(from)
     if number != known && !is_ancestor(store, number, known)
@@ -146,14 +146,14 @@ function answer_edit(store::Store, holder::Holder, branch::String, from::String,
     finish_edit!(edited)
     check_edit(edited)
     start_move!(store, branch, get_edit_name(command))
-    stored = store_edit!(store, holder, branch, edited, number, chance, last_number)
+    room = get_change_room(limit, has_tests(command))
+    stored = store_edit!(store, holder, branch, edited, number, chance, last_number, room)
     if !stored.refusal.is_good
         end_move_lock!(store)
         return stored.refusal
     end
-    bound = stored.programs[1]
-    finish_move!(store, stored.number, bound)
-    return answer_changes(bound, stored.number, list_edited_things(bound, stored.changes, list_numbers(edited, edited.given_things)), has_tests(command))
+    finish_move!(store, stored.number, stored.programs[1])
+    return end_change_answer(stored.answer, stored.programs[1], has_tests(command), room)
 end
 
 # The word of the command of an edit.
@@ -164,39 +164,48 @@ function get_edit_name(command::EditCommand)
     return command.name
 end
 
-# An edit as the branch has it after a store: the program with the edit and its number, and the parts that changed. Or why the edit did not take effect.
+# An edit as the branch has it after a store: the program with the edit and its number, and its answer without the commit and the tests. Or why the edit did
+# not take effect.
 struct StoredEdit
     programs::Vector{BoundProgram}           # the program with the edit, or none when the edit did not take effect
     number::Int
-    changes::Vector{PartChange}
+    answer::JsonWriter                       # from `start_change_answer`
     refusal::Answer                          # a good answer without a text when the edit took effect
 end
 
+function make_refused_edit(refusal::Answer)
+    return StoredEdit(BoundProgram[], 0, make_json_writer(), refusal)
+end
+
 # Store an edit that a request made in the program `number` as the new program of the branch. When the branch has another program now, the edit is merged
-# into it, and takes effect only as a whole. An edit that changes nothing stores nothing. The caller starts the move of the branch before, and ends it after.
-function store_edit!(store::Store, holder::Holder, branch::String, edited::BoundProgram, number::Int, chance::UInt64, last_number::Int)
+# into it, and takes effect only as a whole. An edit that changes nothing stores nothing. The answer is made before the transaction ends, so a fault in it
+# changes nothing. Its entries have at most `room` characters together, without the tests. The caller starts the move of the branch before, and ends it after.
+function store_edit!(store::Store, holder::Holder, branch::String, edited::BoundProgram, number::Int, chance::UInt64, last_number::Int,
+                     room::Int)
     known = get_branch_program(store, branch)
+    given = list_numbers(edited, edited.given_things)
     while true
         bound = edited
         if number != known
-            merged = merge_edit(holder, edited, known, number, chance)
-            if !merged.refusal.is_good
-                return StoredEdit(BoundProgram[], known, PartChange[], merged.refusal)
+            bound = open_held_program(holder, store, known)
+            refusal = merge_edit!(bound, edited, number, chance)
+            if !refusal.is_good
+                return make_refused_edit(refusal)
             end
-            bound = merged.programs[1]
         end
         changes = list_changes(bound)
         if length(changes) == 0
-            return StoredEdit([bound], known, changes, Answer(true, ""))
+            return StoredEdit([bound], known, start_change_answer(bound, known, list_edited_things(bound, changes, given), room), Answer(true, ""))
         end
         start_writing!(store)
         if find_branch(store, branch) == known
             move_short_numbers!(bound, last_number)
-            describe_move!(store, bound, list_edited_things(bound, changes, list_numbers(edited, edited.given_things)))
+            describe_move!(store, bound, list_edited_things(bound, changes, given))
             new_number = write_program!(bound, branch, [known], changes)
+            answer = start_change_answer(bound, new_number, list_edited_things(bound, changes, given), room)
             end_writing!(store)
             keep_written_program!(holder, branch, bound, new_number)
-            return StoredEdit([bound], new_number, changes, Answer(true, ""))
+            return StoredEdit([bound], new_number, answer, Answer(true, ""))
         end
         # Another agent was faster.
         cancel_writing!(store)
@@ -204,11 +213,9 @@ function store_edit!(store::Store, holder::Holder, branch::String, edited::Bound
     end
 end
 
-# The program `target` of the branch with an edit that a request made in the older program `base`. The whole edit holds, or the answer has the conflicts or
-# the errors of the merged program.
-function merge_edit(holder::Holder, edited::BoundProgram, target::Int, base::Int, chance::UInt64)
-    link = edited.program.store
-    bound = open_held_program(holder, link.store, target)
+# Make in the program of the branch an edit that a request made in the older program `base`. The whole edit holds, or the answer has the conflicts or the
+# errors of the merged program. It is a good answer without a text when the edit holds.
+function merge_edit!(bound::BoundProgram, edited::BoundProgram, base::Int, chance::UInt64)
     numbers = String[]
     versions = String[]
     things = list_merged_things(edited)
@@ -232,9 +239,10 @@ function merge_edit(holder::Holder, edited::BoundProgram, target::Int, base::Int
     end
     refusal = find_edit_refusal(bound)
     if refusal.is_good && length(conflicts) > 0
-        refusal = make_conflict_answer(target, conflicts)
+        link = bound.program.store
+        refusal = make_conflict_answer(link.program, conflicts)
     end
-    return StoredEdit([bound], target, PartChange[], refusal)
+    return refusal
 end
 
 # The things that an edit changed, and those that the merged program must have for them: what they use, their functions, and their groups.
@@ -278,6 +286,7 @@ function list_versions(bound::BoundProgram, index::Int, is_before_edit::Bool)
     requires_part = thing.requires
     provides_part = thing.provides
     declares_part = thing.declares
+    keeps_part = thing.keeps
     if is_before_edit
         stored = get_stored_thing!(bound, index)
         name = stored.name
@@ -288,8 +297,9 @@ function list_versions(bound::BoundProgram, index::Int, is_before_edit::Bool)
         requires_part = stored.requires
         provides_part = stored.provides
         declares_part = stored.declares
+        keeps_part = stored.keeps
     end
-    versions = ["", "", content, "", requires_part, provides_part, declares_part]
+    versions = ["", "", content, "", requires_part, provides_part, declares_part, keeps_part]
     if name != 0
         versions[PART_NAME] = get_text(names, name)
     end
@@ -334,7 +344,7 @@ function make_conflict_answer(program::Int, conflicts::Vector{MergeConflict})
         start_value!(writer)
         open_object!(writer)
         write_text_field!(writer, "slot", conflict.slot)
-        write_text_field!(writer, "part", ["name", "place", "content", "number", "requires", "provides", "declares"][conflict.part])
+        write_text_field!(writer, "part", ["name", "place", "content", "number", "requires", "provides", "declares", "keeps"][conflict.part])
         write_open_field!(writer, "from", conflict.source)
         write_open_field!(writer, "into", conflict.target)
         close_object!(writer)
@@ -388,8 +398,66 @@ struct ThingChange
     change::String
 end
 
-# Say what changed from the first program to the bound one, and what is wrong now.
-function answer_changes(bound::BoundProgram, number::Int, changed::ChangedThings, is_tested::Bool)
+# The room of what a request did, when the entries of its answer have at most `limit` characters together. The changes and the faults get one half of them, and
+# the tests the other half.
+function get_change_room(limit::Int, is_tested::Bool)
+    if is_tested && limit != NO_ANSWER_LIMIT
+        return div(limit, 2)
+    end
+    return limit
+end
+
+# What an answer says before the changes, such as what a small merge left out: some lists, and the fields of some numbers.
+struct ChangeReport
+    lists::Vector{AnswerList}
+    numbers::JsonWriter
+end
+
+# Say what changed from the first program to the bound one, and what is wrong now. The entries have at most `room` characters together. A request that changes
+# a branch calls this function before the end of its transaction, and `end_change_answer` after it.
+function start_change_answer(bound::BoundProgram, number::Int, changed::ChangedThings, room::Int)
+    return start_reported_answer(bound, number, ChangeReport(AnswerList[], make_json_writer()), changed, room)
+end
+
+# The same with a report. Its lists share the room with the others.
+function start_reported_answer(bound::BoundProgram, number::Int, report::ChangeReport, changed::ChangedThings, room::Int)
+    faults = list_program_faults(bound)
+    lists = copy(report.lists)
+    first = length(lists)
+    push!(lists, list_shown_changes(bound, changed, AnswerRoom(room, first + 4)))
+    push!(lists, faults.errors)
+    push!(lists, faults.warnings)
+    push!(lists, list_same_names(bound, changed))
+    shown = share_room(lists, room)
+    writer = make_json_writer()
+    open_object!(writer)
+    write_number_field!(writer, "program", number)
+    for index in 1:first
+        write_shown_list!(writer, shown[index])
+    end
+    write_made_fields!(writer, report.numbers)
+    write_shown_list!(writer, shown[first + 1])
+    write_shown_list!(writer, shown[first + 2])
+    write_number_field!(writer, "blocked_count", faults.blocked_count)
+    write_shown_list_if_any!(writer, shown[first + 3])
+    write_shown_list_if_any!(writer, shown[first + 4])
+    write_left_out_counts!(writer, shown)
+    return writer
+end
+
+# Bring the answer of `start_change_answer` to its end, after `finish_move!`. The tests need the program in the store, because a process of its own runs them.
+function end_change_answer(writer::JsonWriter, bound::BoundProgram, is_tested::Bool, room::Int)
+    write_commit_fields!(writer, bound.program.store.store.move)
+    if is_tested
+        write_key!(writer, "tests")
+        write_made_value!(writer, find_test_answer(bound, make_test_request(false, PROCESS_LEVEL, room)).value)
+    end
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+# How each thing changed, in the order of the names. The short form of a change has the number of the callers and not their names.
+function list_shown_changes(bound::BoundProgram, changed::ChangedThings, room::AnswerRoom)
     kinds = find_change_kinds(bound, changed)
     slots = String[]
     keys = String[]
@@ -398,29 +466,31 @@ function answer_changes(bound::BoundProgram, number::Int, changed::ChangedThings
         # Two things can have the same slot, such as a method that went away and a new one. Then the long numbers give the order.
         push!(keys, combine_texts([slots[length(slots)], "\n", get_text(bound.program.names, load_thing!(bound, changed.indices[kind.place]).number)]))
     end
-    writer = make_json_writer()
-    open_object!(writer)
-    write_number_field!(writer, "program", number)
-    write_commit_fields!(writer, bound.program.store.store.move)
-    write_key!(writer, "changes")
-    open_list!(writer)
-    for index in compute_text_order(keys)
-        start_value!(writer)
-        open_object!(writer)
-        write_text_field!(writer, "slot", slots[index])
-        write_text_field!(writer, "change", kinds[index].change)
-        write_change!(writer, bound, changed, kinds[index])
-        close_object!(writer)
+    list = make_answer_list("changes", length(kinds))
+    order = compute_text_order(keys)
+    for index in order
+        if list.size <= room.limit
+            add_long_entry!(list, describe_shown_change(bound, changed, kinds[index], slots[index], true))
+        end
     end
-    close_list!(writer)
-    write_faults!(writer, bound)
-    write_same_names!(writer, bound, changed)
-    if is_tested
-        write_key!(writer, "tests")
-        write_made_value!(writer, find_test_answer(bound, make_test_request(false, PROCESS_LEVEL)).value)
+    if needs_short_entries(list, room)
+        for index in order
+            if list.short_size <= room.limit
+                add_short_entry!(list, describe_shown_change(bound, changed, kinds[index], slots[index], false))
+            end
+        end
     end
-    close_object!(writer)
-    return make_answer(true, writer)
+    return list
+end
+
+function describe_shown_change(bound::BoundProgram, changed::ChangedThings, kind::ThingChange, slot::String, has_callers::Bool)
+    entry = make_json_writer()
+    open_object!(entry)
+    write_text_field!(entry, "slot", slot)
+    write_text_field!(entry, "change", kind.change)
+    write_change!(entry, bound, changed, kind, has_callers)
+    close_object!(entry)
+    return entry
 end
 
 # Whether an edit can change the result of a test, so that its answer has the results. A rename and a move can not.
@@ -464,8 +534,10 @@ function find_change(bound::BoundProgram, index::Int, before::StoredThing, is_gi
         return "added"
     elseif before.content != "" && thing.content == ""
         return "removed"
-    elseif before.content != thing.content || before.requires != thing.requires || before.provides != thing.provides || before.declares != thing.declares
-        if is_given
+    elseif before.content != thing.content || before.requires != thing.requires || before.provides != thing.provides || before.declares != thing.declares ||
+           before.keeps != thing.keeps
+        # A text that leaves a struct out makes its thing a function when a method of it stays.
+        if is_given || before.kind != thing.kind
             return "changed"
         end
         return "bound"
@@ -574,8 +646,9 @@ function has_text(texts::Vector{String}, text::String)
     return false
 end
 
-# Write the rest of what an answer says about a change. The callers matter when the result type changed, because their types can change too.
-function write_change!(writer::JsonWriter, bound::BoundProgram, changed::ChangedThings, kind::ThingChange)
+# Write the rest of what an answer says about a change. The callers matter when the result type changed, because their types can change too. Without
+# `has_callers`, the answer has only their number.
+function write_change!(writer::JsonWriter, bound::BoundProgram, changed::ChangedThings, kind::ThingChange, has_callers::Bool)
     program = bound.program
     old_bound = changed.old_bound
     index = changed.indices[kind.place]
@@ -606,13 +679,11 @@ function write_change!(writer::JsonWriter, bound::BoundProgram, changed::Changed
     close_object!(writer)
     if old_result != result
         callers = Int[]
-        for caller in list_old_callers(old_bound, old_slot)
+        for caller in list_calling_definitions(old_bound, old_slot, true)
             push!(callers, move_name(old_bound, bound, caller))
         end
-        for caller in list_callers(bound, slot)
-            if !has_number(callers, caller)
-                push!(callers, caller)
-            end
+        for caller in list_calling_definitions(bound, slot, false)
+            add_number!(callers, caller)
         end
         shown = Int[]
         for caller in callers
@@ -620,7 +691,11 @@ function write_change!(writer::JsonWriter, bound::BoundProgram, changed::Changed
                 push!(shown, caller)
             end
         end
-        write_texts_field!(writer, "callers", show_sorted_names(bound, shown))
+        if has_callers
+            write_texts_field!(writer, "callers", show_sorted_names(bound, shown))
+        else
+            write_number_field!(writer, "caller_count", length(shown))
+        end
     end
 end
 
@@ -632,9 +707,9 @@ function get_name_text(bound::BoundProgram, name::Int)
     return get_text(bound.program.names, name)
 end
 
-# Write the names that an edit gave to a thing while another thing has them too. Each one is a list of the things, with their numbers. An agent can have two
+# The names that an edit gave to a thing while another thing has them too. Each one is a list of the things, with their numbers. An agent can have two
 # functions for one purpose after a merge, and no error says so.
-function write_same_names!(writer::JsonWriter, bound::BoundProgram, changed::ChangedThings)
+function list_same_names(bound::BoundProgram, changed::ChangedThings)
     names = Int[]
     for place in 1:length(changed.indices)
         thing = load_thing!(bound, changed.indices[place])
@@ -657,19 +732,9 @@ function write_same_names!(writer::JsonWriter, bound::BoundProgram, changed::Cha
             push!(keys, join_texts(shown, "\n"))
         end
     end
-    if length(lists) == 0
-        return
-    end
-    write_key!(writer, "same_names")
-    open_list!(writer)
+    list = make_answer_list("same_names", length(lists))
     for index in compute_text_order(keys)
-        start_value!(writer)
-        open_list!(writer)
-        for text in lists[index]
-            start_value!(writer)
-            write_text_value!(writer, text)
-        end
-        close_list!(writer)
+        add_long_entry!(list, make_text_list(lists[index]))
     end
-    close_list!(writer)
+    return list
 end

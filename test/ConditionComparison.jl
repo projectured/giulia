@@ -19,6 +19,8 @@ const OUTCOME_PATTERN = r"\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"(?:, \"e
 # shows what the first exception left in the run.
 const OUTSIDE_PROGRAM = """
     const LIBC = "libc.so.6"
+    const Quiet = restrictions(no_outside_effect, reads_only)
+    const Careful = restrictions(throws_nothing, Quiet)
     abstract type Source end
     struct Fixed <: Source
         number::Int
@@ -122,7 +124,7 @@ const OUTSIDE_PROGRAM = """
         return sum
     end
     """
-const OUTSIDE_NAMES = ("LIBC", "Source", "Fixed", "Parent", "read_source", "read_parent", "read_first", "Tally", "change_tally!", "change_first",
+const OUTSIDE_NAMES = ("LIBC", "Quiet", "Careful", "Source", "Fixed", "Parent", "read_source", "read_parent", "read_first", "Tally", "change_tally!", "change_first",
                        "use_tally", "step_down", "step_other", "step_loop", "Refused", "throw_by", "use_throws", "catch_throws")
 # What `use_tally` can declare about its changes. The compiler can not say what the method changes, so each declaration counts.
 const TALLY_DECLARATIONS = ("", "    declares(reads_only)\n", "    declares(reads_only)\n", "    declares(writes, tally)\n",
@@ -146,6 +148,9 @@ const THROWS_DECLARATIONS = ("", "    declares(throws_nothing)\n", "    declares
                              "    provides(result -> result != 5)\n    declares(throws, DivideError)\n",
                              "    declares(ends, measure = kind)\n", "    declares(ends, measure = kind)\n    declares(throws, Refused)\n")
 const THROWS_KINDS = (1, 2, 3, 4, 5, 6)
+# What a method or a test can keep, and the restrictions of the set `Quiet`.
+const RESTRICTION_WORDS = ("no_outside_effect", "same_result", "reads_only", "throws_nothing", "ends", "exact_types")
+const QUIET_RESTRICTIONS = ("no_outside_effect, reads_only", "reads_only", "same_result", "no_outside_effect, ends")
 # The arguments of a call of `step_down` or of `step_loop` that an edit adds.
 const STEP_NUMBERS = (3, 3, 4, 5, 0, -1)
 const STEP_SIZES = (1, 1, 1, 2, 0, -1)
@@ -176,8 +181,8 @@ is_fixed(definition) = definition.name in OUTSIDE_NAMES
 is_stopped(outcome) = is_broken_condition(outcome) || is_broken_declaration(outcome) || is_missing_method(outcome)
 
 """
-Make random edits of a program with conditions and declarations in two branches of the server in the language. After each edit, five things
-must hold:
+Make random edits of a program with conditions, declarations and sets of restrictions in two branches of the server in the language. After each edit, six
+things must hold:
 
 1. At each level, each test has the outcome that a server with an empty store gives at this level.
 2. At level 2, each test has the outcome of stock Julia, and a run that a condition or a declaration ends ends there with the same reason.
@@ -185,12 +190,14 @@ must hold:
 4. The text that `show` gives, sent back with `set --whole`, makes no new program.
 5. One edit in ten is a pair: one branch changes the body of a method with a side statement, another one changes a side statement of the
    method, and the merge of the two has no conflict and has both changes.
+6. A method that keeps its set never breaks it in a run: with a `declares` for each word of its `keeps`, which the run checks, each test has the same
+   outcome at level 2. A test that keeps `ends` ends.
 
 Return what happened.
 """
 function compare_conditions(random, edit_count)
     counts = Dict(name => 0 for name in (:different, :edits, :refused, :outcomes, :passed, :failed, :stopped, :declared, :test_declared, :result_declared,
-                                        :writes_declared, :measure_declared, :loop_declared, :throws_declared, :no_end, :pairs, :levels_differ))
+                                        :writes_declared, :measure_declared, :loop_declared, :throws_declared, :no_end, :pairs, :levels_differ, :kept, :broken))
     folder, twin_folder = mktempdir(), mktempdir()
     process = start_new_server(folder; seed = 1)
     send(arguments...; input = "") = send_command(folder, arguments...; input)
@@ -208,14 +215,20 @@ function compare_conditions(random, edit_count)
             input, arguments = make_declaration_edit(random, "main", read_shown_program(last(send("show", "main"))), choice)
             arguments === nothing || send(arguments...; input)
         end
+        # Some methods and tests keep a set from the first check on.
+        for _ in 1:6
+            input, arguments = make_restriction_edit(random, send, "main", read_shown_program(last(send("show", "main"))))
+            arguments === nothing || send(arguments...; input)
+        end
         send("branch", "other", "main")
         while counts[:edits] < edit_count && counts[:different] == 0
             branch = rand(random, ("main", "other"))
             program = read_shown_program(last(send("show", branch)))
-            if rand(random) < 0.1
+            chance = rand(random)
+            if chance < 0.1
                 counts[:pairs] += check_pair!(random, send, branch, program, check) ? 1 : 0
             else
-                input, arguments = make_condition_edit(random, branch, program)
+                input, arguments = chance < 0.3 ? make_restriction_edit(random, send, branch, program) : make_condition_edit(random, branch, program)
                 arguments === nothing && continue
                 code, _ = send(arguments...; input)
                 counts[:refused] += code != 0
@@ -246,12 +259,12 @@ function read_outcomes(answer, tests)
     return Dict(test => outcome(test) for test in tests if !(test in blocked))
 end
 
-"The outcomes of the tests of a branch at each level, after the checks of the five things."
+"The outcomes of the tests of a branch at each level, after the checks of the six things."
 function check_branch!(counts, send, twin_folder, branch, check)
     text = last(send("show", branch))
     program = read_shown_program(text)
     tests = sort!([slot for slot in keys(program.definitions) if Giulia.is_test(program, slot)])
-    outcomes = Dict(level => read_outcomes(last(send("test", branch, "--safety", string(level))), tests) for level in SAFETY_LEVELS)
+    outcomes = Dict(level => read_outcomes(last(send("test", branch, "--all", "--safety", string(level))), tests) for level in SAFETY_LEVELS)
     # 1. A server with an empty store at each level. A text with the number of a thing needs the store that has the thing.
     if !occursin(r"[₀-₉]", text)
         for level in SAFETY_LEVELS
@@ -275,6 +288,18 @@ function check_branch!(counts, send, twin_folder, branch, check)
     send("set", branch, "--whole"; input = text)
     again = match(r"^# program (\d+)", last(send("show", branch)))[1]
     check(again == number, "the text of `show` made the program $again from $number:\n$text")
+    # 6. A run with a check for each word of each set, in a server with an empty store.
+    kept, broken = count_sets(program)
+    counts[:kept] += kept
+    counts[:broken] += broken
+    if kept > 0 && !occursin(r"[₀-₉]", text)
+        checked_outcomes = compute_empty_store_outcomes(twin_folder, declare_restrictions(text), 2, tests)
+        for (test, outcome) in outcomes[2]
+            check(get(checked_outcomes, test, "blocked") == outcome, "with a check of each word of the sets, $test gives $(get(checked_outcomes, test, "blocked")), and " *
+                  "without it $outcome, for\n$(declare_restrictions(text))")
+            check(outcome != "no end" || !("ends" in list_restrictions(program, program.definitions[test].text)), "$test keeps `ends` and does not end, for\n$text")
+        end
+    end
     counts[:outcomes] += length(outcomes[2])
     # The run of a test ends at the declaration of a method, or at the one that the test has without a statement. A declaration of what a method
     # changes has a count of its own, and so have a measure of a method, a measure of a loop and a declaration of the exceptions.
@@ -284,6 +309,44 @@ function check_branch!(counts, send, twin_folder, branch, check)
     count_outcome(outcome) = is_broken_condition(outcome) || is_missing_method(outcome) ? :stopped : is_broken_declaration(outcome) ? count_declaration(outcome) :
                              outcome == "no end" ? :no_end : Symbol(outcome)
     foreach(outcome -> counts[count_outcome(outcome)] += 1, values(outcomes[2]))
+end
+
+"The words of a `keeps` or of a set in a text, with those of the sets of a program that it names."
+function list_restrictions(program, text)
+    found = match(r"\b(?:keeps|restrictions)\((.*)\)", text)
+    found === nothing && return String[]
+    names = split(found[1], ", ")
+    return unique(reduce(vcat, (name in RESTRICTION_WORDS ? [String(name)] : list_restrictions(program, program.definitions[name].text) for name in names)))
+end
+
+"How many methods and tests of a program keep their set, and how many break it."
+function count_sets(program)
+    checks = check_program(program)
+    slots = [slot for (slot, definition) in program.definitions if occursin(r"^ +keeps\("m, definition.text)]
+    broken = count(slot -> any(contains("` keeps `"), [error.message for error in checks[slot].errors]), slots)
+    return count(slot -> is_valid(checks[slot]), slots), broken
+end
+
+"""
+The text of a program with a `declares` in the place of each `keeps`, for each word of the set that the run checks at level 2: each word but `ends`, which
+needs a measure, and `exact_types`. A word whose fact the method declares already stays away.
+"""
+function declare_restrictions(text)
+    program = read_shown_program(text)
+    lines, declared = String[], Set{String}()
+    get_fact(word) = word == "outside_effect" ? "no_outside_effect" : word == "writes" ? "reads_only" : word == "throws" ? "throws_nothing" : word
+    for line in split(text, '\n')
+        startswith(line, "function ") && empty!(declared)
+        found = match(r"^ +declares\((\w+)", line)
+        found === nothing || push!(declared, get_fact(found[1]))
+        if occursin(r"^ +keeps\(", line)
+            words = filter(word -> !(word in ("ends", "exact_types")) && !(word in declared), list_restrictions(program, line))
+            append!(lines, ("    declares($word)" for word in words))
+        else
+            push!(lines, line)
+        end
+    end
+    return join(lines, '\n')
 end
 
 """
@@ -300,8 +363,9 @@ function compute_empty_store_outcomes(folder, text, level, tests)
     foreach(name -> rm(joinpath(folder, name); recursive = true), readdir(folder))
     process = start_new_server(folder; seed = 1)
     try
-        send_command(folder, "set", "main"; input = text)
-        return read_outcomes(last(send_command(folder, "test", "main", "--safety", string(level))), tests)
+        code, answer = send_command(folder, "set", "main"; input = text)
+        code == 0 || error("the server refused the program: $answer\n$text")
+        return read_outcomes(last(send_command(folder, "test", "main", "--all", "--safety", string(level))), tests)
     finally
         kill(process, Base.SIGKILL)
         wait(process)
@@ -334,13 +398,13 @@ end
 # The edits.
 
 """
-The first line of a method, the text of each of its side statements, and the lines of the rest of its body. A side statement is a condition or a
-declaration. A long condition can have more than one line, so a side statement ends where its brackets close.
+The first line of a method, the text of each of its side statements, and the lines of the rest of its body. A side statement is a condition, a
+declaration or a `keeps`. A long condition can have more than one line, so a side statement ends where its brackets close.
 """
 function split_conditions(text)
     lines = split(text, '\n')
     conditions, index = String[], 2
-    while index <= length(lines) && occursin(r"^ +(requires|provides|declares)\(", lines[index])
+    while index <= length(lines) && occursin(r"^ +(requires|provides|declares|keeps)\(", lines[index])
         condition, depth = "", 0
         while true
             line = lines[index]
@@ -386,8 +450,8 @@ function make_new_body(random, program, slot, text)
     return join([replace(head, r"\(.*\)" => "(" * join(("a$index::$type" for (index, type) in enumerate(types)), ", ") * ")"); conditions; body], '\n')
 end
 
-"The place of a side statement in the order of the language: each `requires`, then each `provides`, then each `declares`."
-get_side_order(statement) = occursin("requires(", statement) ? 1 : occursin("provides(", statement) ? 2 : 3
+"The place of a side statement in the order of the language: each `requires`, then each `provides`, then each `declares`, then the `keeps`."
+get_side_order(statement) = occursin("requires(", statement) ? 1 : occursin("provides(", statement) ? 2 : occursin(r"^ +keeps\(", statement) ? 4 : 3
 
 "The text of a method with one condition more, one side statement less, or another level of one condition."
 function change_condition(random, program, slot, text)
@@ -430,11 +494,12 @@ function change_declaration(random, text; can_require = false)
     step_call = rand(random) < 0.35 ? "catch_throws($(rand(random, THROWS_KINDS)))" :
                 "$(rand(random, ("step_down", "step_loop")))($(rand(random, STEP_NUMBERS)), $(rand(random, STEP_SIZES)))"
     if choice < 0.42
-        filter!(statement -> get_side_order(statement) < 3, side_statements)
+        filter!(statement -> get_side_order(statement) != 3, side_statements)
         word = rand(random, ("no_outside_effect", "same_result", "outside_effect", ""))
         isempty(word) || push!(side_statements, "    declares($word)")
         rand(random) < 0.3 && push!(side_statements, "    declares(reads_only)")
         rand(random) < 0.3 && push!(side_statements, "    declares($(rand(random, ("throws_nothing", "throws, Refused", "throws, ConditionError"))))")
+        sort!(side_statements; by = get_side_order)
     elseif choice < 0.67
         body = ["    " * rand(random, ("read_first(1)", "read_first(1)", "read_first(1)", "read_first(2)", "read_first(2)", "read_parent()")); body]
     elseif choice < 0.81
@@ -472,6 +537,29 @@ function make_declaration_edit(random, branch, program, choice = rand(random))
     found = choose_method(random, program; is_test_usable = rand(random) < 0.33)
     found === nothing && return "", nothing
     return change_declaration(random, last(found); can_require = !Giulia.is_test(program, first(found))), ["set", branch]
+end
+
+"""
+The input and the arguments of an edit of a `keeps` in a branch, or `nothing` for the arguments. One edit in eight gives the set `Quiet` other restrictions.
+Each other one gives a method or a test another `keeps`, or takes it away. Most of the words are facts that the compiler shows, so most methods keep their
+set until an edit of the method or of what it calls breaks it.
+"""
+function make_restriction_edit(random, send, branch, program)
+    rand(random) < 0.12 && return "const Quiet = restrictions($(rand(random, QUIET_RESTRICTIONS)))", ["set", branch]
+    found = choose_method(random, program; is_test_usable = true)
+    found === nothing && return "", nothing
+    slot, text = found
+    head, side_statements, body = split_conditions(text)
+    had_set = any(==(4), get_side_order.(side_statements))
+    filter!(statement -> get_side_order(statement) < 4, side_statements)
+    if !had_set || rand(random) < 0.6
+        code, answer = send("explain", branch, slot, "--facts")
+        shown = code != 0 ? String[] : [found[1] for found in eachmatch(r"\"(\w+)\": \{\"value\": \"yes\"\}", answer)]
+        words = rand(random) < 0.15 ? [rand(random, RESTRICTION_WORDS)] : [String(word) for word in shuffle(random, shown)[1:min(end, rand(random, 1:3))]]
+        rand(random) < 0.25 && push!(words, rand(random, ("Quiet", "Careful")))
+        isempty(words) || push!(side_statements, "    keeps($(join(words, ", ")))")
+    end
+    return join([head; side_statements; body], '\n'), ["set", branch]
 end
 
 "The input and the arguments of a random edit of a branch, or `nothing` for the arguments."

@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 21:26. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-23, 10:28. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 24 open plans in [plan/pending/](../../plan/pending/) have 143 steps: 48 are done and on `main`, and 95 are open. The port of the editor is a
+The 28 open plans in [plan/pending/](../../plan/pending/) have 163 steps: 62 are done and on `main`, and 101 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 10 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -22,12 +22,11 @@ Nobody works on these steps, and they wait for no other step:
 | Step | Plan |
 | --- | --- |
 | the probe that gives one program to stores with other random numbers, and finds each answer that differs | [the compiler names all](../../plan/pending/the-compiler-names-all-and-never-picks-one.md), step 1 |
-| the store commits each move of a branch to a git branch, with the list of the commits that wait, `giulia branches` and `giulia branch-settings` | [a team has a common program](../../plan/pending/a-team-has-a-common-program.md), step 2 |
+| the sets `condition` and `test`, which give the rules of conditions and of tests as sets | [the restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md), step 4 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
 
-Most other steps wait for the closures and the type parameters, which are steps 3 and 4 of plan B, and for the exceptions, which are step 3 of plan C.
-The scoped values, part 2 of step 4 of plan C, wait only for part 2 of the closures.
+Most other steps wait for the type parameters, which are step 4 of plan B.
 
 ## How to read the pictures
 
@@ -64,6 +63,7 @@ The stages are those of [the roadmap](../../plan/pending/the-roadmap.md#6-the-st
 | Port | [the editor moves to Giulia](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md). Its step 2 is the language plans themselves, so it has no box. |
 | Window | [a program opens a window](../../plan/pending/a-program-opens-a-window.md) |
 | Print | [a program prints values and reads numbers](../../plan/pending/a-program-prints-values-and-reads-numbers.md) |
+| First item, Struct as a function | [a struct is a function, and a list drops its first item](../../plan/pending/a-struct-is-a-function-and-a-list-drops-its-first-item.md) |
 
 ## After the JSON editor
 
@@ -95,7 +95,7 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 | --- | --- |
 | Compiler | [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md). Step 6 is done: agents use the server in the language, and its limits of time that do not hold stay goals. |
 | No Julia | [the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md) |
-| Tools | [the tools of an agent are functions](../../plan/pending/the-tools-of-an-agent-are-functions.md). The first comparison is done on a branch: 60 runs of agents in a small program. The owner approved the design of the comparison in a large program, and it is in work. |
+| Tools | [the tools of an agent are functions](../../plan/pending/the-tools-of-an-agent-are-functions.md). All 7 steps are done. In a large program, a run of an agent with the tools takes 42 % of the time of a run with text files. |
 
 ## Two stores
 
@@ -111,7 +111,7 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 
 ## Facts, measures and tests
 
-![The facts of a method, the restrictions, the same answers in each store, and the measures](../design/diagrams/plan-map-quality.svg)
+![The facts of a method, the restrictions, the memory without a search, the same answers in each store, the measures, the profile of a program, and the tests of a land on GitHub](../design/diagrams/plan-map-quality.svg)
 
 These plans are outside of the roadmap.
 
@@ -119,8 +119,11 @@ These plans are outside of the roadmap.
 | --- | --- |
 | Facts | [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) |
 | Restrictions | [a function keeps a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md) |
+| Without a search | [a part of a program runs without a search](../../plan/pending/a-part-of-a-program-runs-without-a-search.md) |
 | Same answers | [the compiler names all, and never picks one](../../plan/pending/the-compiler-names-all-and-never-picks-one.md) |
 | Measures | [the system is as good as Julia, and a guard keeps each gain](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) |
+| Profile | [a profile names the functions that cost time and memory](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md) |
+| Land on GitHub | [the tests of a land run on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md) |
 
 ## The work on branches
 
@@ -129,28 +132,29 @@ those of `main`.
 
 | Branch | Step | State |
 | --- | --- | --- |
-| `rows-of-an-edit` | B2, parts 6.3 and 6.4 | Part 6.3 is done: the edits of a program with selections in the real server. Part 6.4, the limits of the selection, needs a quiet machine and is planned for 2026-12-23. |
-| `closures`, `closures-shared` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Parts 2 to 4 are done on the branches: their code, the variables that closures share with local functions, and closures in an instance, in a request and in a report. Part 5, the proof, comes after the JSON editor. |
-| `type-parameters` | B4, part 1 of 6 | Part 1 is done: the text of the type parameters, such as `struct Box{T}`, `where` and `Box{Int}(3)`. It lands after the closures. Part 2, the exact types and their code, is next. |
-| `plain-tuples` | A2, part 6.1 | Done: tuples with a known number of parts, such as `(a, b)` and `a, b = get_pair()`. It lands after the closures. |
-| `library-arrays` | A5, part 2 of 3 | In work: the functions of the library for arrays, the functions that take a function, and the order. |
-| no branch yet | D2 | Started: `x.a` where only the run knows the type of `x`. |
-| no branch yet | A4, part 1 of 5 | Started: the small forms, such as `Item[a, b]`, `items[end]` and a loop with a step, and the types above the types of the language, such as `Integer` and `AbstractString`. |
-| in the repository of the editor | Port 1, part 3 of 3 | In work: the converter runs once a day, runs the tests that can run in both languages, and compares its report with that of the day before. Parts 1 and 2 are on `main` there: 7,650 of 36,381 definitions are in the store. |
-| `weak-references` | C4 | Part 1 of 5 is done: `WeakRef(x)` and `@noinline`. It lands after the closures. |
-| `waiting-calls` | C3 | Parts 1 to 3 are on `main`: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, and a `StackOverflowError` for a full stack. Part 4, the list of the calls that waited, is done on the branch. |
-| `own-operations` | Operations 2 | In work: a program writes methods of the functions and operators of the language for its own structs, such as `c[]` and an own `==`. |
-| `keyword-calls` | Operations 3 | Done: calls with keywords that select their method when the program runs, and `invoke`. |
-| `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
-| `agent-tasks` | Tools 7, part 4 | 60 runs of agents in a small program are done. All runs solved their task, and the tools cost a little more than text files there. The owner approved the 100 runs in a program of about 45 times the size. They start on 2026-12-22 at 20:00. |
-| `live-copy` | Live copy 3 | Done: an instance and its copy change places, with the command `exchange-instances`. The owner approved the proposals 22 to 25. The land is open. |
+| on `main` | B2, part 6.4 | Part 6.3 is done: the edits of a program with selections in the real server. Part 6.4 found that the compiler read too much of a type at each question. The repair is on `main`, and the compiler compiles itself with 37 % fewer instructions. The measures of time need a quiet machine and come next. |
+| `exact-types` | B4, part 2 of 6 | Part 1 is done: the text of the type parameters, such as `struct Box{T}`, `where` and `Box{Int}(3)`. The compiler reads and writes each form, and it answers a use with a message. Part 2, the exact types and their code, is in work. |
+| `tasks` | E2, part 2 of 2 | Part 1 is done: the compiler places the checks where a thread can change its task. Part 2, `@async`, the locks, the channels, the timers and the stop of a task, starts with its design. |
+| on `main` | B3, part 5 of 5 | Parts 1 to 4 are done: the text and the code of closures, the variables that they share with local functions, and closures in an instance, in a request and in a report. Part 5, the proof, comes after the JSON editor. |
+| `named-tuples` | A2, part 6.3 | Part 6.1 is done: tuples with a known number of parts, such as `(a, b)` and `a, b = get_pair()`. Part 6.3, the named tuples such as `(name = "a", count = 1)`, is in work. Part 6.2, the tuples of each length, waits for part 3 of the type parameters. |
+| `struct-functions` | Struct as a function 2 | Step 1, `popfirst!`, is on `main`: it takes the first item out of a list, and the other items stay at their places. Step 2, a call of a struct as a function, is in work. |
+| on `main`, in the folder `probe/` | A5, part 2 of 3 | The first half is done: 40 functions for arrays, for functions that take a function, and for the order. They give the same results as those of Julia, in Julia itself. The second half, the same comparison in Giulia, waits for the closures, the type parameters and the ranges. |
+| `open-fields` | D2 | Done: `x.a` where only the run knows the type of `x`. It lands after `small-forms`. |
+| `small-forms` | A4, part 1 of 5 | Done: the small forms, such as `Item[a, b]`, `items[end]` and a loop with a step, and the types above the types of the language, such as `Integer` and `AbstractString`. It lands after the type parameters. |
+| in the repository of the editor | Port 1, part 3 of 3 | Built: a workflow of GitHub runs the converter each night, runs the tests that can run in both languages, and compares its report with that of the run before. The part is done after seven good days in a row, on 2026-12-29 at the earliest. Parts 1 and 2 are on `main` there: Giulia accepts 3,657 of the 15,812 methods of the editor, which is 23.1 %. |
+| on `main` | C3, parts 5 and 6 of 6 | Parts 1 to 4 are done: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, a `StackOverflowError` for a full stack, and the list of the calls that waited. Parts 5 and 6, the report of a fault with exceptions and the proof, come after the JSON editor. |
+| `two-kinds-of-numbers` | Operations 4 | Step 3 is done: calls with keywords that select their method when the program runs, and `invoke`. Step 4, two kinds of numbers in one operation, is in work. |
+| `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. Two gains of speed that this work found land after `open-fields`. |
+| `allocation-facts` | Facts 7 | Done: a summary says whether a call makes a value, and whether something keeps an argument. Each step that makes a value has an object of its own. It lands after `measures`. |
+| `fresh-result` | Facts 8 | Done: a summary says whether the result of a method is new, with no other reference to it. It holds `allocation-facts`, and both land together. |
+| `profile` | Profile 2 | Step 1, the probe, is done on the branch. Step 2 is in work: the command `giulia profile`, which names the functions that cost the time of a program. |
+| `function-restrictions` | Restrictions 2 | In work: a set on a function, so that each method of the function keeps it, and a call that selects its method when the program runs can rely on it. |
 | `c-memory` | Window 3 | Done: `unsafe_load`, `unsafe_store!` and `unsafe_string`, and the plain structs. The last tests run before the land. |
-| `output-of-a-test` | Print 1 | Done: the answer of a test process leaves the standard output, so a test that writes there does not break the results of the other tests. |
-| `result-key` | Results 3 | Done: the key of a test result holds no processor, and a rule covers the C functions that take or give a float. |
+| `text-with-values` | Print 2 | In work: texts with values in them, such as `"$name"`. |
 | `two-kinds-of-tables` | New version 1 | Done: the tables that never change, and the tables that the system computes again. |
-| `small-merge-answer` | Small merge 3 | Done: the answer names what is missing, and the options `--with-used`, `--replace` and `--known`. |
+| `git-branch-follows` | Team 2 | Done: a git branch follows a branch of the store, so a person can read each state of the program as files. It is built on `two-kinds-of-tables` and lands after it. |
+| `small-merge-git` | Small merge 4 | Step 3 is done: the answer names what is missing, and the options `--with-used`, `--replace` and `--known`. Step 4 starts now: the file `origins` in git, so that a clone knows from where each definition came. |
 | `compiler-tests` | No Julia 4 | In work: the tests of the compiler become a program of Giulia in the branch `tests` of the store. Part 1 of 7 is done, the tests of the reader. |
-| `stopped-request`, `answer-before-store` | no step | Built: two faults that stop a request, after which the store refuses each later edit. The converter of the editor found them. |
 
 ## How to change the map
 

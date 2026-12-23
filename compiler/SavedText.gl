@@ -192,11 +192,12 @@ function keep_thing_text!(bound::BoundProgram, texts::Vector{SavedText}, index::
     thing = load_thing!(bound, index)
     answer = get_method_answer(bound, index)
     if saved.version == 0 || saved.content != thing.content || saved.requires != thing.requires || saved.provides != thing.provides ||
-       saved.declares != thing.declares || saved.answer != answer || !has_same_numbers(saved.sources, sources)
+       saved.declares != thing.declares || saved.keeps != thing.keeps || saved.answer != answer || !has_same_numbers(saved.sources, sources)
         saved.content = thing.content
         saved.requires = thing.requires
         saved.provides = thing.provides
         saved.declares = thing.declares
+        saved.keeps = thing.keeps
         saved.answer = answer
         saved.sources = sources
         definition = make_shown_definition(bound, index, is_for_file)
@@ -264,12 +265,24 @@ end
 # The long number of each small number, of each method, and of each group with the name of its file. The lines have the order of the small
 # numbers. A type of a method has its small number too, so a new name changes no line:
 #
+#     ==(12, 12) v5t8q1x4zn
 #     12 h5n2r9v3bk
 #     412 k3f9a2m7qd
 #     412(Int, 12) p8w4c6t1xz
 #     50 a7w3k9p2ds motion.gl
+#
+# A function of the language has no number. The lines of its methods start with its name, and they stand before the others.
 function print_numbers(bound::BoundProgram, groups::Vector{GroupFile})
     bytes = UInt8[]
+    lines = String[]
+    load_things!(bound)
+    for name in FIRST_TYPE:LAST_SIGN
+        index = get_entry(bound.thing_places, name)
+        if index != 0
+            add_method_lines!(lines, bound, index)
+        end
+    end
+    append_sorted_lines!(bytes, lines)
     for number in 1:length(bound.short_places)
         index = bound.short_places[number]
         if index != 0
@@ -308,18 +321,25 @@ function find_file_name(groups::Vector{GroupFile}, index::Int)
 end
 
 function append_methods!(bytes::Vector{UInt8}, bound::BoundProgram, function_index::Int)
-    owner = load_thing!(bound, function_index)
     methods = list_thing_methods(bound, function_index)
     if length(methods) == 1
-        append_method!(bytes, bound, owner, methods[1])
+        append_method!(bytes, bound, load_thing!(bound, function_index), methods[1])
         return
     end
     lines = String[]
-    for index in methods
+    add_method_lines!(lines, bound, function_index)
+    append_sorted_lines!(bytes, lines)
+end
+
+function add_method_lines!(lines::Vector{String}, bound::BoundProgram, function_index::Int)
+    for index in list_thing_methods(bound, function_index)
         line = UInt8[]
-        append_method!(line, bound, owner, index)
+        append_method!(line, bound, load_thing!(bound, function_index), index)
         push!(lines, make_text(line))
     end
+end
+
+function append_sorted_lines!(bytes::Vector{UInt8}, lines::Vector{String})
     sort_texts!(lines)
     for line in lines
         append_text!(bytes, line)
@@ -327,7 +347,11 @@ function append_methods!(bytes::Vector{UInt8}, bound::BoundProgram, function_ind
 end
 
 function append_method!(bytes::Vector{UInt8}, bound::BoundProgram, owner::Thing, index::Int)
-    append_number!(bytes, owner.short_number)
+    if is_language_thing(owner)
+        append_text!(bytes, get_text(bound.program.names, owner.number))
+    else
+        append_number!(bytes, owner.short_number)
+    end
     append_short_types!(bytes, bound, get_text(bound.program.names, load_thing!(bound, index).slot))
     append_long_number!(bytes, bound, index)
     append_byte!(bytes, 10)

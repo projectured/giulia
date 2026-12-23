@@ -34,11 +34,40 @@ function read_line_text(store::Store, line::ProgramLine, thing::Int, part::Int)
     return read_text(store, version)
 end
 
+# The newest versions of the side parts of a thing that count in the program, each or 0: the `requires`, the `provides`, the `declares` and the `keeps`.
+# One query gives them all, because each thing that comes to the memory needs them. The key of the table has this order.
+function read_side_versions(store::Store, line::ProgramLine, thing::Int)
+    versions = make_zeros(PART_KEEPS - PART_REQUIRES + 1)
+    statement = prepare_query!(store, QUERY_SIDE_VERSIONS, "SELECT part, program, line, version FROM changes WHERE thing = ? AND part BETWEEN ? AND ?
+                               ORDER BY part DESC, program DESC")
+    bind_number!(statement, 1, thing)
+    bind_number!(statement, 2, PART_REQUIRES)
+    bind_number!(statement, 3, PART_KEEPS)
+    found_part = 0
+    while next_row!(statement)
+        part = read_number_column(statement, 1)
+        if part != found_part && is_in_line(line, read_number_column(statement, 3), read_number_column(statement, 2))
+            versions[part - PART_REQUIRES + 1] = read_number_column(statement, 4)
+            found_part = part
+        end
+    end
+    return versions
+end
+
+# The text of a side part with one of these versions, or "".
+function read_side_text(store::Store, versions::Vector{Int}, part::Int)
+    version = versions[part - PART_REQUIRES + 1]
+    if version == 0
+        return ""
+    end
+    return read_text(store, version)
+end
+
 # What the store has about a thing, with an entry for each thing in the memory.
 function get_stored_thing!(bound::BoundProgram, index::Int)
     link = bound.program.store
     while length(link.things) < index
-        push!(link.things, StoredThing(0, false, false, false, 0, 0, 0, "", "", "", "", "", KIND_NONE, 0, 0))
+        push!(link.things, StoredThing(0, false, false, false, 0, 0, 0, "", "", "", "", "", "", KIND_NONE, 0, 0))
     end
     return link.things[index]
 end
@@ -59,7 +88,14 @@ function read_thing!(bound::BoundProgram, index::Int, stored::StoredThing)
     if link.program != 0
         stored.number = find_name_number!(program, thing.number)
     end
-    if stored.number == 0
+    if is_language_thing(thing)
+        # The store has only the methods of such a function.
+        stored.name = thing.name
+        stored.kind = thing.kind
+        stored.has_members = stored.number == 0
+        stored.has_users = true
+        return
+    elseif stored.number == 0
         stored.has_members = true
         stored.has_users = true
         return
@@ -84,24 +120,18 @@ function read_thing!(bound::BoundProgram, index::Int, stored::StoredThing)
     end
     content = read_version(link, stored.number, PART_CONTENT)
     if content != 0
-        requires_version = read_version(link, stored.number, PART_REQUIRES)
-        provides_version = read_version(link, stored.number, PART_PROVIDES)
-        declares_version = read_version(link, stored.number, PART_DECLARES)
+        versions = read_side_versions(link.store, link.program_line, stored.number)
         thing.content = read_text(link.store, content)
         stored.content = thing.content
-        if requires_version != 0
-            thing.requires = read_text(link.store, requires_version)
-            stored.requires = thing.requires
-        end
-        if provides_version != 0
-            thing.provides = read_text(link.store, provides_version)
-            stored.provides = thing.provides
-        end
-        if declares_version != 0
-            thing.declares = read_text(link.store, declares_version)
-            stored.declares = thing.declares
-        end
-        read_links!(bound, thing, content, [requires_version, provides_version, declares_version])
+        thing.requires = read_side_text(link.store, versions, PART_REQUIRES)
+        stored.requires = thing.requires
+        thing.provides = read_side_text(link.store, versions, PART_PROVIDES)
+        stored.provides = thing.provides
+        thing.declares = read_side_text(link.store, versions, PART_DECLARES)
+        stored.declares = thing.declares
+        thing.keeps = read_side_text(link.store, versions, PART_KEEPS)
+        stored.keeps = thing.keeps
+        read_links!(bound, thing, content, versions)
     else
         thing.owner = find_struct!(bound, index, stored.number)
     end
@@ -129,13 +159,13 @@ function load_names!(program::Program, numbers::Vector{Int})
 end
 
 # What a content with its side parts says. The request that made it wrote this, so nobody reads the definition again. `side_versions` has the
-# versions of the `requires`, the `provides` and the `declares`.
+# versions of the `requires`, the `provides`, the `declares` and the `keeps`.
 function read_links!(bound::BoundProgram, thing::Thing, content::Int, side_versions::Vector{Int})
     program = bound.program
     statement = prepare_query!(program.store.store, QUERY_CONTENT, "SELECT kind, slot, owner, has_open_field, uses, members, open_names FROM contents
-                               WHERE content = ? AND requires = ? AND provides = ? AND declares = ?")
+                               WHERE content = ? AND requires = ? AND provides = ? AND declares = ? AND keeps = ?")
     bind_number!(statement, 1, content)
-    for place in 1:3
+    for place in 1:length(side_versions)
         bind_number!(statement, place + 1, side_versions[place])
     end
     if !next_row!(statement)

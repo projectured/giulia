@@ -12,7 +12,7 @@ const LOAD_PLACED = 3                        # a file that was read has its defi
 struct FilePart
     first::Int
     last::Int
-    number::Int                              # the short number behind the first name that it defines
+    number::Int                              # the short number behind the first name that it defines, or 0 for a function of the language
     thing::Int                               # the thing that had this text before the load, or 0
 end
 
@@ -104,9 +104,11 @@ end
 
 # -------------------------------------------------------------------------------------------------------------------- the file `numbers`
 
-# A line such as `412(Int, 12) p8w4c6t1xz`, or `50 a7w3k9p2ds motion.gl`. The numbers are places in the text.
+# A line such as `412(Int, 12) p8w4c6t1xz`, `==(12, 12) v5t8q1x4zn`, or `50 a7w3k9p2ds motion.gl`. The numbers are places in the text.
 struct NumberLine
-    number::Int                              # the short number, or 0 for a line that is wrong
+    is_right::Bool
+    first::Int
+    number::Int                              # the short number, or 0 for a line that starts with the name of a function of the language
     types_first::Int                         # the place of the `(`
     types_last::Int                          # the place of the `)`; it is before `types_first` when the line has no types
     long_first::Int
@@ -127,6 +129,9 @@ function read_number_line(text::String, first::Int)
     while last < ncodeunits(text) && get_byte(text, last + 1) != 10
         last = last + 1
     end
+    while number == 0 && place <= last && get_byte(text, place) != 40
+        place = place + 1
+    end
     types_first = place
     if peek_byte(text, place) == 40
         while place <= last && get_byte(text, place) != 41
@@ -139,10 +144,7 @@ function read_number_line(text::String, first::Int)
     for index in (place + 1):long_last
         is_right = is_right && (is_digit(get_byte(text, index)) && index > place + 1 || get_byte(text, index) >= 97 && get_byte(text, index) <= 122)
     end
-    if !is_right
-        number = 0
-    end
-    return NumberLine(number, types_first, place - 1, place + 1, long_last + 2, last)
+    return NumberLine(is_right, first, number, types_first, place - 1, place + 1, long_last + 2, last)
 end
 
 # Find the thing of each line, give it its short number, and list the groups.
@@ -154,13 +156,13 @@ function read_numbers!(load::FileLoad)
     while first <= ncodeunits(text) && bound.fault == ""
         line = read_number_line(text, first)
         has_types = line.types_last >= line.types_first
-        if line.number == 0 || line.number < last_number || (line.number == last_number) != has_types
+        if !line.is_right || line.number < last_number || (line.number == last_number) != has_types || has_types && find_line_owner!(load, line) == 0
             refuse!(bound, combine_texts([NUMBERS_FILE, " has a wrong line: ", get_text_part(text, first, line.last)]))
             return
         end
         index = get_line_thing!(load, line)
         if has_types
-            load.states[find_short_thing!(bound, line.number)] = LOAD_WITH_METHOD
+            set_entry!(load.states, find_line_owner!(load, line), LOAD_WITH_METHOD)
         else
             set_entry!(load.line_starts, line.number, first)
             set_short_number!(bound, index, line.number)
@@ -175,10 +177,27 @@ function read_numbers!(load::FileLoad)
     end
 end
 
+# The thing with the short number of a line, or the function of the language with its name. It is 0 when there is none.
+function find_line_owner!(load::FileLoad, line::NumberLine)
+    if line.number != 0
+        return find_short_thing!(load.bound, line.number)
+    end
+    return find_language_thing!(load.bound, get_text_part(load.numbers, line.first, line.types_first - 1))
+end
+
+# The function of the language with a name, when a program can write methods of it. Otherwise 0.
+function find_language_thing!(bound::BoundProgram, name::String)
+    number = find_number(bound.program.names, name)
+    if !takes_methods(number)
+        return 0
+    end
+    return get_thing!(bound, number)
+end
+
 # The thing of a line. Mostly the program has it already with this short number, and then no text is made.
 function get_line_thing!(load::FileLoad, line::NumberLine)
     bound = load.bound
-    index = find_short_thing!(bound, line.number)
+    index = find_line_owner!(load, line)
     if line.types_last >= line.types_first
         for method in load_members!(bound, index)
             if is_long_number_at(load, method, line.long_first)
@@ -202,21 +221,27 @@ function is_long_number_at(load::FileLoad, index::Int, first::Int)
     return true
 end
 
-# The method of a function with a slot, from its line behind that of the function. It is 0 when there is none.
+# The method of a function with a slot, from its line behind that of the function. The lines of a function of the language stand at the start of the
+# file. It is 0 when there is none.
 function find_listed_method!(load::FileLoad, owner::Int, slot::Int)
     bound = load.bound
     number = load_thing!(bound, owner).short_number
     bytes = UInt8[]
     append_short_types!(bytes, bound, get_text(bound.program.names, slot))
     types = make_text(bytes)
-    line = read_number_line(load.numbers, get_entry(load.line_starts, number))
-    while line.last < ncodeunits(load.numbers) - 1
-        line = read_number_line(load.numbers, line.last + 2)
+    first = 1
+    if number != 0
+        line = read_number_line(load.numbers, get_entry(load.line_starts, number))
+        first = line.last + 2
+    end
+    while first < ncodeunits(load.numbers)
+        line = read_number_line(load.numbers, first)
         if line.number != number
             return 0
-        elseif get_text_part(load.numbers, line.types_first, line.types_last) == types
+        elseif get_text_part(load.numbers, line.types_first, line.types_last) == types && find_line_owner!(load, line) == owner
             return get_line_thing!(load, line)
         end
+        first = line.last + 2
     end
     return 0
 end
@@ -265,13 +290,7 @@ function is_part_end(text::String, first::Int, last::Int)
 end
 
 function is_constant_at(text::String, first::Int)
-    word = "const "
-    for index in 1:ncodeunits(word)
-        if peek_byte(text, first + index - 1) != get_byte(word, index)
-            return false
-        end
-    end
-    return true
+    return has_text_at(text, first, "const ")
 end
 
 # Whether each line of a part is a comment.
@@ -293,24 +312,45 @@ end
 # A part with the thing that has the same text now.
 function find_old_part!(bound::BoundProgram, text::String, first::Int, last::Int)
     place = skip_comment_lines(text, first, last)
-    while place < last && !has_low_digit(text, place) && get_byte(text, place) != 10
-        place = place + 1
+    number = 0
+    index = find_language_function!(bound, text, place)
+    if index == 0
+        while place < last && !has_low_digit(text, place) && get_byte(text, place) != 10
+            place = place + 1
+        end
+        number = read_short_number(text, place)
+        if number != 0
+            index = find_short_thing!(bound, number)
+        end
     end
-    number = read_short_number(text, place)
     thing = 0
-    if number != 0
-        index = find_short_thing!(bound, number)
-        if index != 0 && has_old_text(bound, index, text, first, last)
-            thing = index
-        elseif index != 0 && (load_thing!(bound, index).kind == NODE_FUNCTION_NAME || is_struct_thing(load_thing!(bound, index)))
-            for method in list_thing_methods(bound, index)
-                if thing == 0 && has_old_text(bound, method, text, first, last)
-                    thing = method
-                end
+    if index != 0 && has_old_text(bound, index, text, first, last)
+        thing = index
+    elseif index != 0 && (load_thing!(bound, index).kind == NODE_FUNCTION_NAME || is_struct_thing(load_thing!(bound, index)))
+        for method in list_thing_methods(bound, index)
+            if thing == 0 && has_old_text(bound, method, text, first, last)
+                thing = method
             end
         end
     end
     return FilePart(first, last, number, thing)
+end
+
+# The function of the language whose method a text defines at a place, as in `function Base.:(==)(a::Color₁₂, b::Color₁₂)`. Otherwise 0.
+function find_language_function!(bound::BoundProgram, text::String, first::Int)
+    start = "function Base."
+    if !has_text_at(text, first, start)
+        return 0
+    end
+    place = first + ncodeunits(start)
+    if has_text_at(text, place, ":(")
+        place = place + 2
+    end
+    last = place
+    while last < ncodeunits(text) && get_byte(text, last + 1) != 40 && get_byte(text, last + 1) != 41 && get_byte(text, last + 1) != 10
+        last = last + 1
+    end
+    return find_language_thing!(bound, get_text_part(text, place, last))
 end
 
 # Whether the text of a thing in its file is a part of another text. The end of the last line does not count.
@@ -389,7 +429,7 @@ function read_part!(load::FileLoad, file::LoadedFile, part::FilePart)
         shown = get_text(names, definition.tree.name)
         index = get_shown_thing(load, shown)
         if index == 0
-            refuse!(bound, combine_texts([file.name, " has a definition of ", shown, ", and ", NUMBERS_FILE, " has no such number"]))
+            refuse!(bound, combine_texts([file.name, " has a definition of ", shown, ", and ", NUMBERS_FILE, " has no line for it"]))
             return
         end
         push!(file.definitions, definition)
@@ -422,13 +462,15 @@ function remove_group_number(name::String)
     return combine_texts([get_text_part(start, 1, place - 1), ".gl"])
 end
 
-# The thing with the number behind a name, when the file `numbers` has it. Otherwise 0.
+# The thing with the number behind a name, or the function of the language with a name, when the file `numbers` has it. Otherwise 0.
 function get_shown_thing(load::FileLoad, name::String)
     place = find_short_number(name)
+    index = 0
     if place == 0
-        return 0
+        index = find_language_thing!(load.bound, name)
+    else
+        index = find_short_thing!(load.bound, read_short_number(name, place))
     end
-    index = find_short_thing!(load.bound, read_short_number(name, place))
     if index == 0 || get_state(load, index) == LOAD_MISSING
         return 0
     end
@@ -453,7 +495,7 @@ function remove_missing_things!(load::FileLoad)
             remove_thing!(bound, index)
         end
         # A use of it then has another text than the file, so this file is read too.
-        if state == LOAD_MISSING
+        if state == LOAD_MISSING && !is_language_thing(thing)
             set_short_number!(bound, index, 0)
         end
     end
@@ -464,6 +506,9 @@ function give_definition_name!(load::FileLoad, definition::Definition, index::In
     bound = load.bound
     names = bound.program.names
     thing = load_thing!(bound, index)
+    if is_language_thing(thing)
+        return
+    end
     kind = definition.tree.kind
     if kind == NODE_FUNCTION
         kind = NODE_FUNCTION_NAME
@@ -485,7 +530,7 @@ end
 function give_function_line!(load::FileLoad, index::Int)
     bound = load.bound
     thing = load_thing!(bound, index)
-    if is_struct_thing(thing)
+    if is_struct_thing(thing) || is_language_thing(thing)
         return
     end
     has_old_comment = find_byte(thing.content, 35) != 0 && get_state(load, index) != LOAD_PLACED && !is_in_other_file(load, index)
@@ -548,13 +593,16 @@ function load_definition!(load::FileLoad, file::LoadedFile, definition::Definiti
     add_to_order!(load, file, index)
 end
 
-# Add a thing to the order of a file. A function without a line of its own stands directly before its first method. A struct has its own text.
+# Add a thing to the order of a file. A function without a line of its own stands directly before its first method. A struct has its own text, and a
+# function of the language stands in no file.
 function add_to_order!(load::FileLoad, file::LoadedFile, index::Int)
     thing = load_thing!(load.bound, index)
-    if thing.kind == NODE_FUNCTION && !is_struct_thing(load_thing!(load.bound, thing.owner)) && get_state(load, thing.owner) != LOAD_PLACED &&
-       !is_in_other_file(load, thing.owner)
-        load.states[thing.owner] = LOAD_PLACED
-        push!(file.order, thing.owner)
+    if thing.kind == NODE_FUNCTION
+        owner = load_thing!(load.bound, thing.owner)
+        if !is_struct_thing(owner) && !is_language_thing(owner) && get_state(load, thing.owner) != LOAD_PLACED && !is_in_other_file(load, thing.owner)
+            load.states[thing.owner] = LOAD_PLACED
+            push!(file.order, thing.owner)
+        end
     end
     push!(file.order, index)
 end
@@ -565,6 +613,7 @@ end
 # only the things that moved.
 function order_group!(bound::BoundProgram, group::Int, order::Vector{Int})
     kept = find_rising_places(bound, group, order)
+    others = list_other_keys(bound, group, order)
     low = ""
     place = 1
     for next in 1:(length(kept) + 1)
@@ -578,7 +627,7 @@ function order_group!(bound::BoundProgram, group::Int, order::Vector{Int})
         start = ""
         while place <= last
             if count == START_COUNT
-                start = make_start_between!(bound, low, high)
+                start = make_free_start!(bound, low, high, others)
                 count = 0
             end
             count = count + 1
@@ -614,6 +663,49 @@ function take_places!(bound::BoundProgram, numbers::Vector{String}, places::Vect
     end
     for group in groups
         order_group!(bound, group, copy(load_members!(bound, group)))
+    end
+end
+
+# The keys of the things of a group that an order does not have, such as the line of a function that stays when the text of its group does not name it.
+function list_other_keys(bound::BoundProgram, group::Int, order::Vector{Int})
+    count = 0
+    for index in order
+        if load_thing!(bound, index).group == group
+            count = count + 1
+        end
+    end
+    keys = String[]
+    members = load_members!(bound, group)
+    if count == length(members)
+        return keys
+    end
+    marks = make_zeros(length(bound.things))
+    for index in order
+        marks[index] = 1
+    end
+    for index in members
+        if marks[index] == 0
+            push!(keys, load_thing!(bound, index).key)
+        end
+    end
+    return keys
+end
+
+# The start of keys between two others that no key of a list has. Its digits by chance can be those of another edit.
+function make_free_start!(bound::BoundProgram, low::String, high::String, others::Vector{String})
+    before = low
+    while true
+        start = make_start_between!(bound, before, high)
+        last = ""
+        for key in others
+            if has_text_at(key, 1, start) && is_before(last, key)
+                last = key
+            end
+        end
+        if last == ""
+            return start
+        end
+        before = last
     end
 end
 

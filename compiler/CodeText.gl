@@ -9,15 +9,24 @@
 # does not run at the safety level of the run do not count, and those of a `declares` without code do not count.
 const COPY_LIMIT = 20
 
-# The answer about a small function, or "". A method of default values, a slot with keywords and the definition of a method with keywords are
-# never copied, so that a new default value or a new keyword reaches no caller.
+# The attributes of the code of a function and of a copy of it. The word `expressions` says that each call in the code belongs to an expression of the function,
+# which `ASK_CALL_NODES` gives. The other functions of a module have calls without an expression: a caller, a helper and the code of a made slot.
+const FUNCTION_ATTRIBUTES = " #0 \"expressions\" "
+const COPY_ATTRIBUTES = " alwaysinline #0 \"expressions\" "
+
+# The attributes of the traced code of a function. The word `traced` says that the code needs no table of its calls, because only a normal run makes a list.
+const TRACED_ATTRIBUTES = " #0 \"traced\" "
+
+# The answer about a small function, or "". A method of default values, the first value of a scoped value, a slot with keywords and the definition
+# of a method with keywords are never copied, so that a new default value, a new first value or a new keyword reaches no caller. A method with
+# `@noinline` is never copied either.
 function compute_copy(program::Program, slot::Int)
-    if has_slot_start(program.names, slot, DEFAULT_SLOT_START) || has_keyword_part(program.names, slot)
+    if has_slot_start(program.names, slot, DEFAULT_SLOT_START) || has_slot_start(program.names, slot, FIRST_SLOT_START) || has_keyword_part(program.names, slot)
         return ""
     end
     tree = ask_tree(program, slot)
     # LLVM can not copy each function that holds the start of a handler, so a function with a `try` has no copies.
-    if has_keywords(tree) || has_try(tree)
+    if has_noinline(tree) || has_keywords(tree) || has_try(tree)
         return ""
     end
     limit = COPY_LIMIT
@@ -25,7 +34,7 @@ function compute_copy(program::Program, slot::Int)
     if setting != ""
         limit = read_integer(setting, 1, ncodeunits(setting))
     end
-    if tree.kind != NODE_FUNCTION || number_nodes!(tree, 1) - count_unchecked_nodes(program, tree) > limit + 1
+    if tree.kind != NODE_FUNCTION || number_nodes!(tree, 1) - count_unchecked_nodes(program, tree) - count_made_nodes(program, tree) > limit + 1
         return ""
     end
     # The run finds the calls that an exception leaves by the places of their frames, so a method with a record in its frame has no copies.
@@ -39,8 +48,8 @@ function compute_copy(program::Program, slot::Int)
     return text
 end
 
-# The nodes of the side statements of a method that have no code at the safety level of the run: a condition whose check does not run, and a
-# `declares` that the run does not check, at the start of the body or of a loop. So a statement without code does not change which functions hold
+# The nodes of the side statements of a method that have no code at the safety level of the run: a condition whose check does not run, a
+# `declares` that the run does not check, at the start of the body or of a loop, and a `keeps`. So a statement without code does not change which functions hold
 # a copy of the method.
 function count_unchecked_nodes(program::Program, tree::Node)
     body = tree.children[3]
@@ -63,7 +72,7 @@ function count_unchecked_nodes(program::Program, tree::Node)
             if level < 2 || word == OUTSIDE_EFFECT_WORD || find_declared_fact(word) == 0
                 count = count + count_nodes(statement)
             end
-        elseif get_condition_level(statement) > level
+        elseif statement.kind == NODE_KEEPS || get_condition_level(statement) > level
             count = count + count_nodes(statement)
         end
         place = place + 1
@@ -103,7 +112,7 @@ function compute_code(program::Program, slot::Int)
         return ""
     end
     writer = ModuleWriter(program, [slot], [""], Int[], UInt8[], UInt8[])
-    add_function!(writer, answer, 1, "define ", " #0 ")
+    add_function!(writer, answer, 1, "define ", FUNCTION_ATTRIBUTES)
     return write_code(program, writer.slots, finish_module!(writer))
 end
 
@@ -125,7 +134,7 @@ function finish_module!(writer::ModuleWriter)
         if program.needed != 0
             return ""
         elseif copy_text != ""
-            add_function!(writer, read_function_answer(program, copy_text), place, "define internal ", " alwaysinline #0 ")
+            add_function!(writer, read_function_answer(program, copy_text), place, "define internal ", COPY_ATTRIBUTES)
             push!(copied, place)
         end
     end
@@ -141,7 +150,8 @@ end
 # The code of a function for a traced run. It calls each function through the table.
 function compute_traced_code(program::Program, slot::Int)
     names = program.names
-    if has_slot_start(names, slot, SELECT_SLOT_START) || has_slot_start(names, slot, OPEN_SLOT_START) || has_slot_start(names, slot, BOXED_SLOT_START)
+    if has_slot_start(names, slot, SELECT_SLOT_START) || has_slot_start(names, slot, OPEN_SLOT_START) || has_slot_start(names, slot, BOXED_SLOT_START) ||
+       has_slot_start(names, slot, CALLED_SLOT_START)
         return compute_traced_selection_code(program, slot)
     elseif has_made_code(names, slot)
         return ask(program, ASK_CODE, slot)
@@ -165,8 +175,30 @@ function compute_traced_code(program::Program, slot::Int)
     answer.code = write_function_code(checker, true)
     answer.called_slots = checker.called_slots
     writer = ModuleWriter(program, [slot], [""], Int[], UInt8[], UInt8[])
-    add_function!(writer, answer, 1, "define ", " #0 ")
+    add_function!(writer, answer, 1, "define ", TRACED_ATTRIBUTES)
     return write_code(program, writer.slots, finish_traced_module!(writer))
+end
+
+# The number of the expression of each call in the text for LLVM of the function in a slot, one in each line and in the order of the calls. The answer is ""
+# when no text that an agent sees has these expressions: the compiler makes the code from the slot itself, or from a tree that it makes.
+function compute_call_nodes(program::Program, slot::Int)
+    if find_code_definition(program, slot) == 0
+        return ""
+    end
+    tree = ask_tree(program, slot)
+    if tree.kind != NODE_FUNCTION
+        return ""
+    end
+    checker = check_function(program, slot, tree)
+    if program.needed != 0 || length(checker.error_nodes) > 0 || checker.obstacle != 0
+        return ""
+    end
+    bytes = UInt8[]
+    for node in list_call_nodes(checker)
+        append_number!(bytes, node)
+        append_byte!(bytes, 10)
+    end
+    return make_text(bytes)
 end
 
 # Add a caller of each function that the first function calls, and the helpers. Return the text for LLVM.

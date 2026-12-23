@@ -5,8 +5,8 @@
 //   for each entry: a slot and an offset
 //   the number of the names of the types among the entries, and for each one its slot and its text
 //   for each call: the slot of the function, and the argument as a text
-// The answer for each call: the outcome, the signal, the number of marks, the marked slots, the kind of the fault and its two numbers, and a
-// text. The text is the result, or the text of the fault. A call that ended well has no fault, of the kind 0.
+// The answer for each call: the outcome, the signal, the number of marks, the marked slots, the kind of the fault and its two numbers, the calls that
+// waited at the fault (the count of them, and the slot and the place of each one that `WaitingCalls` holds), and a text. The text is the result, or the text of the fault. A call that ended well has no fault, of the kind 0.
 
 #include "Runtime.h"
 #include <signal.h>
@@ -25,9 +25,11 @@ typedef struct {
 
 static RequestHeader header;
 static Program program;
+static int answer_file;                 // the number of the file of the answers
 
 static void write_answer(enum Outcome outcome, int64_t signal, const Fault *fault, const char *text, int64_t size) {
-    int64_t *answer = allocate(program.slot_count + 7, sizeof *answer), count = 3;
+    static const WaitingCalls no_calls;
+    int64_t *answer = allocate(program.slot_count + 7 + WAITING_CALL_NUMBERS, sizeof *answer), count = 3;
     answer[0] = outcome;
     answer[1] = signal;
     for (int64_t slot = 1; slot <= program.slot_count; slot++)
@@ -36,9 +38,10 @@ static void write_answer(enum Outcome outcome, int64_t signal, const Fault *faul
     answer[count++] = fault ? fault->kind : 0;
     answer[count++] = fault ? fault->first : 0;
     answer[count++] = fault ? fault->second : 0;
+    count += get_call_numbers(fault ? &fault->calls : &no_calls, answer + count);
     answer[count++] = size;
-    write_bytes(STDOUT_FILENO, answer, count * sizeof *answer);
-    write_bytes(STDOUT_FILENO, text, size);
+    write_bytes(answer_file, answer, count * sizeof *answer);
+    write_bytes(answer_file, text, size);
     free(answer);
 }
 
@@ -55,6 +58,7 @@ _Noreturn static void run_copy(int64_t slot, const Text *argument) {
 
 void run_functions(const char *code_path) {
     signal(SIGCHLD, SIG_DFL);
+    answer_file = take_answer_file();
     read_request(&header, sizeof header);
     program = open_program(code_path, header.slot_count);
     read_entries(&program, STDIN_FILENO, header.entry_count);

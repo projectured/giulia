@@ -22,7 +22,7 @@ decision, with the way that was rejected.
 | --- | --- | --- | --- |
 | what the language accepts | `compiler/Parser.gl`, `Reader.gl`, `Checker.gl` | [language.md](../package/compiler/language.md) | `ReaderTest`, `CheckerTest`, `LanguageTest` |
 | names, edits, a merge, a query | `compiler/Binder.gl`, `Edit.gl`, `Merge.gl`, `Query.gl` | [program.md](../package/compiler/program.md) | `BinderTest`, `MergeTest`, `QueryTest` |
-| what the compiler keeps after an edit | `compiler/Question.gl` | [questions.md](../package/compiler/questions.md) | `QuestionTest`, `ProofTest` |
+| what the compiler keeps after an edit | `compiler/Question.gl` | [questions.md](../package/compiler/questions.md) | `QuestionTest`, `KeptAnswerTest`, `ProofTest` |
 | the machine code | `compiler/Llvm*.gl`, `CodeText.gl` | [machine-code.md](../package/compiler/machine-code.md) | `CodeTest`, `LanguageTest`, `SelfCompileTest` |
 | a run, the memory, a limit | `runtime/` | [runtime.md](../package/runtime/runtime.md), [memory.md](../package/runtime/memory.md) | `TestRunTest`, `LanguageTest`, `ProgramRunTest` |
 | a command, the store, a process of the server | `server/`, and `src/` for the server in Julia | [server.md](../package/server/server.md), [store.md](../package/server/store.md) | `NewServerTest`, `ServerTest`, `StoreTest` |
@@ -42,7 +42,7 @@ decision, with the way that was rejected.
    ([testing-guide.md](testing-guide.md#which-command-after-which-change)).
 5. **Update the documents in the same commit** ([writing-rules.md](../rule/writing-rules.md#which-document-a-change-updates)).
 6. **Mark the step in the plan,** with the facts that the work found. Move the plan to `plan/done/` when each step is done.
-7. **Run each test file before a commit:** `julia --project test/runtests.jl`.
+7. **Run the test files that your change reaches before a commit:** `julia --project test/runtests.jl <Name>Test …`. GitHub runs all of them [for the land](testing-guide.md#the-land-on-github).
 
 ## The rules that are easy to break
 

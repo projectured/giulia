@@ -86,6 +86,38 @@ const DEEP_PROGRAM = """
     end
     """
 
+# `use_queue!` lets the array grow after `drop_items!`, so both runs of a report must ask for the same memory there.
+const DROP_PROGRAM = """
+    function drop_items!(queue::Vector{Int}, count::Int)
+        for index in 1:count
+            popfirst!(queue)
+        end
+    end
+    function use_queue!(queue::Vector{Int}, count::Int)
+        for number in 1:count
+            push!(queue, number)
+            push!(queue, number + 100)
+            popfirst!(queue)
+        end
+        return copy(queue)
+    end
+    function sum_items(items::Vector{Int})
+        sum = 0
+        for item in items
+            sum = sum + item
+        end
+        return sum
+    end
+    function run_queue()
+        queue = [5, 6, 7, 8, 9]
+        drop_items!(queue, 3)
+        return 1000 * queue[1] + sum_items(use_queue!(queue, 30))
+    end
+    function test_queue()
+        return run_queue() == 10320
+    end
+    """
+
 const LETTER_PROGRAM = """
     const LIBC = "libc.so.6"
     const LIBC_abs_is_pure = true
@@ -158,6 +190,37 @@ const LETTER_PROGRAM = """
         @test explain("test_pair()", "Pair(array, array)" => "Pair(array, copy(array))") == ("make_pair()", "result.second", "[1, 2]", "[1, 2] in another object")
     end
 
+    @testset "an array that dropped its first elements" begin
+        explain(edits...) = explain_edit("test_queue()", DROP_PROGRAM, replace(DROP_PROGRAM, edits...))
+        # The array has the same elements in another way, so only the function after it gives something else.
+        in_another_way = "popfirst!(queue)\n    end\nend\nfunction use" => "for place in 2:length(queue)\n queue[place - 1] = queue[place]\n end\n pop!(queue)\n    end\nend\nfunction use"
+        @test explain(in_another_way, "sum = 0" => "sum = 1") == ("sum_items([15, 115, 16, 116, 17, 117, 18, 118, … 24 more])", "result", "2320", "2321")
+        @test explain("popfirst!(queue)\n    end\nend" => "pop!(queue)\n    end\nend") == ("drop_items!([5, 6, 7, 8, 9], 3)", "queue[1]", "8", "5")
+        @test explain("return copy(queue)" => "queue[1] = 0\n return copy(queue)") == ("use_queue!([8, 9], 30)", "queue[1]", "15", "0")
+    end
+
+    # A run for a report has no search, so each weak reference still names its value there.
+    @testset "a value behind a weak reference" begin
+        program = """
+            mutable struct Knot
+                number::Int
+            end
+            function set_number!(reference::WeakRef, number::Int)
+                knot = reference.value
+                if knot isa Knot
+                    knot.number = number + 1
+                end
+            end
+            function test_reference()
+                knot = Knot(1)
+                set_number!(WeakRef(knot), 4)
+                return knot.number == 5
+            end
+            """
+        @test explain_edit("test_reference()", program, replace(program, "number + 1" => "number + 2")) ==
+              ("set_number!(WeakRef(Knot(1)), 4)", "reference.value.number", "5", "6")
+    end
+
     @testset "the innermost call of a recursion" begin
         @test explain_edit("test_sum()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "return 0" => "return 1")) == ("add_up(0)", "result", "0", "1")
         answer = explain_edits("test_sum()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "return div(2 * add_up" =>
@@ -184,6 +247,24 @@ const LETTER_PROGRAM = """
         @test contains(last(answers), "\"callers\": [{\"call\": \"area(Ring(1))\", \"expression\": \"triple(ring.size)\"}, " *
                                       "{\"call\": \"total([Box(2), Ring(1)])\", \"expression\": \"area(shape)\"}, " *
                                       "{\"call\": \"test_total()\", \"expression\": \"total(make_shapes())\"}]")
+    end
+
+    @testset "a call with keywords has two calls in the report, and the expressions of its method" begin
+        answer = explain_edits("test_grow()", KEYWORD_PROGRAM, replace(KEYWORD_PROGRAM, "+ halve(by)" => "- halve(by)"))
+        @test read_difference(answer) == ("grow(1, 5, 0)", "result", "8", "4")
+        @test contains(answer, "\"callers\": [{\"call\": \"grow(1, 5)\", \"expression\": null}, {\"call\": \"test_grow()\", \"expression\": \"grow(1; by = 5)\"}]")
+        answer = explain_edits("test_grow()", KEYWORD_PROGRAM, replace(KEYWORD_PROGRAM, "sizes[2]" => "sizes[3]"))
+        @test contains(answer, "\"call\": \"grow(1, 5, 0)\", \"expression\": \"sizes[3]\"")
+        shrink = "function shrink(size::Int, by::Int = 4)\n    return size - by\nend\nfunction test_shrink()\n    return shrink(9) == 5\nend\n"
+        answer = explain_edits("test_shrink()", shrink, replace(shrink, "size - by" => "size + by"))
+        @test read_difference(answer) == ("shrink(9, 4)", "result", "5", "13")
+        @test contains(answer, "\"callers\": [{\"call\": \"shrink(9)\", \"expression\": null}, ")
+    end
+
+    @testset "an invoke is a call of the method that its types select" begin
+        answer = explain_edits("test_next()", change_shapes("return area(shape)" => "return 2 * area(shape)")...)
+        @test contains(answer, "\"callers\": [{\"call\": \"add_area(Ring(1), 1)\", \"expression\": \"invoke(add_area, Tuple{Shape, Any}, ring, item)\"}, " *
+                               "{\"call\": \"test_next()\", \"expression\": \"add_area(shape, 1)\"}]")
     end
 
     @testset "an exception of the language as an argument" begin
@@ -291,7 +372,9 @@ const LETTER_PROGRAM = """
             end
             """
         answer = explain_edits("test_report()", program)
-        @test contains(answer, "\"reason\": \"the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\", \"passed_in\": null, " *
+        @test contains(answer, "\"reason\": \"the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\", " *
+                               "\"calls\": [{\"method\": \"get_share(Int, Int)\", \"expression\": \"requires(0 <= part && part <= whole)\"}, " *
+                               "{\"method\": \"test_report()\", \"expression\": \"get_share(500, 100)\"}], \"passed_in\": null, " *
                                "\"ended\": {\"exception\": \"ConditionError\", \"reason\": \"the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\", " *
                                "\"call\": \"get_share(500, 100)\", \"expression\": \"requires(0 <= part && part <= whole)\", " *
                                "\"callers\": [{\"call\": \"test_report()\", \"expression\": \"get_share(500, 100)\"}]}")

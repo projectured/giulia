@@ -364,7 +364,7 @@ The number of steps is fixed. Each step ends with its tests green and one commit
 
 - **The code.** `src/LlvmText.jl` writes the LLVM text of a function.
   [Llvm.jl](../../src/Llvm.jl) compiles it with the LLVM library of Julia.
-  [CodeBlock.jl](../../src/CodeBlock.jl) takes the block out of the object file, and
+  `CodeBlock.jl` takes the block out of the object file, and
   [Code.jl](../../src/Code.jl) puts it into the code file, one time for each key.
 - **The comparison with Julia.** A generator makes random programs with structs, nested `if`,
   methods and calls. 9,600 programs gave the types of Julia, and each function gave the result of

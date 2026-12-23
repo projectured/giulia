@@ -78,14 +78,14 @@ collect_programs(ask) = Tuple(parse(Int, found[2]) for found in eachmatch(COUNTS
 
             # The versions of parts that this server does not know stay with their things, also when their program goes away.
             thing, line = only(read_rows("SELECT thing, line FROM changes WHERE part = 3 AND program = ?", find_program("main")))
-            for part in (8, 100, 255)
+            for part in (9, 100, 255)
                 read_rows("INSERT INTO changes VALUES (?, ?, ?, ?, ?)", thing, part, find_program("main"), line, thing)
             end
             ask("set", "main"; input = make_own("own")), ask("set", "main"; input = make_own("other"))
             @test collect_programs(ask) == (2, 2)
             read_rows("DELETE FROM kept")
             @test collect_programs(ask) == (1, 1)
-            @test read_rows("SELECT thing, part, program, version FROM changes WHERE part > 7 ORDER BY part") == [(thing, part, find_program("main"), thing) for part in (8, 100, 255)]
+            @test read_rows("SELECT thing, part, program, version FROM changes WHERE part > 8 ORDER BY part") == [(thing, part, find_program("main"), thing) for part in (9, 100, 255)]
             @test contains(show("main"), "return x + 3") && contains(show("main"), "function other(")
 
             # A new branch never has the number of an old one, also when it has its name.
@@ -105,7 +105,7 @@ collect_programs(ask) = Tuple(parse(Int, found[2]) for found in eachmatch(COUNTS
             old_answers = with_new_server(folder; seed = 1) do send
                 send("set", "main"; input = EXAMPLE), send("branch", "other", "main"), send("set", "other"; input = make_wrap(7))
                 make_share(sides...) = "function share(row::Row, x::Int)\n$(join("    " .* sides .* "\n"))    return row.width + LIMIT + x + missing_name(row.missing_field)\nend"
-                sides = ("requires(x > 0)", "provides(result -> result >= 0)", "declares(reads_only)")
+                sides = ("requires(x > 0)", "provides(result -> result >= 0)", "declares(reads_only)", "keeps(no_outside_effect)")
                 send("set", "main", "shape.gl"; input = """
                     abstract type Shape end
                     mutable struct Row <: Shape
@@ -132,7 +132,7 @@ collect_programs(ask) = Tuple(parse(Int, found[2]) for found in eachmatch(COUNTS
                     """ * make_share(sides...))
                 # A store also has the old programs. In each of them one part of a definition changed: a side part, the content, or the name of a group. One
                 # definition has the slot of another one that went away.
-                foreach(count -> send("set", "main"; input = make_share(sides[1:count]...)), (2, 1, 0))
+                foreach(count -> send("set", "main"; input = make_share(sides[1:count]...)), (3, 2, 1, 0))
                 send("delete", "main", "share(Row,Int)"), send("set", "main"; input = make_share(sides...))
                 send("delete", "main", "share(Row,Int)")
                 send("rename", "main", "shape.gl", "form.gl"), send("rename", "main", "form.gl", "shape.gl")
