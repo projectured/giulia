@@ -3,6 +3,7 @@
 > **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. Step 1, the probe, is done: measures 1 to 3
 > hold. Measure 4 needs 0.1 ns more than its limit, and the owner accepted this. It is the fourth of five language plans for the port of the projectured editor. The other steps start after the steps of other plans that section 10 names.
 > Step 2, the open uses, is done since 2026-12-22. [Section 15](#15-the-design-of-step-2) has its design.
+> Step 3, the names as values, is in work since 2026-12-23. [Section 16](#16-the-design-of-step-3) has its design.
 > They come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 
 ## 1. The goal
@@ -397,3 +398,80 @@ The owner agreed to the four decisions and to the smaller points on 2026-12-22. 
     one program to the other for each function that did not change. For the compiler with an edit of about 100 functions, this was about 5 ms and 11.5 MB for each function, and one
     round of the comparison `harmless` with the seed 71000 needed more than 8,000 MB. It needs 3,511 MB now, and 3,379 MB before step 2. In the server in Giulia, an open use in a
     program of 2,000 functions cost 2.4 % of the instructions of a report, and costs 0.2 % now. `Questions.change_count` counts the changes of the program for the test.
+
+## 16. The design of step 3
+
+Written on 2026-12-23 by the assistant, before the code. The points are decisions of the assistant inside sections 2, 4 and 6. One point is a question to the owner, and it stands at the end of this section.
+The rules follow stock Julia 1.14, from a run of 120 calls on this day.
+
+**What the editor uses.** A count with the parser of Julia in its 934 source files:
+
+| Function | Uses | The form |
+|---|---|---|
+| `getfield` | 1,354 | 1,170 with a symbol in the text, about 175 with a name that is a value, about 9 with a number |
+| `fieldnames` | 85 | 56 with `typeof(x)`; 44 stand in a `for` and 14 in a comprehension |
+| `hasfield` | 81 | 67 with `typeof(x)`; 47 with a symbol in the text |
+| `isdefined` | 42 | 9 with a symbol in the text |
+| `fieldtype`, `fieldcount`, `setfield!` | 12, 8, 2 | most with a type or a name that is a value |
+
+### A symbol beside its struct
+
+- **The second value of `getfield`, `setfield!`, `isdefined`, `hasfield` and `fieldtype` is a use of the field when it is a symbol in the text.** The tree has a node of its own for it, `NODE_FIELD_NAME`, so a symbol such as `:size` at another
+  place stays a value. When the compiler knows the struct, the database holds the number, `show` writes `:size`, and `uses` finds it. A new name changes nothing in such a function.
+- **Without a known struct, it keeps its name,** as `item.size` does, and `getfield(item, :size)` has the same rules and the same rows as `item.size`.
+- **What the compiler knows, it computes:** `getfield(label, :size)` is a direct read, `hasfield(Label, :size)` and `isdefined(label, :size)` are `true`, `fieldtype(Label, :size)` is the type, and `fieldcount(Label)` is a number.
+  The code holds no name of a field.
+- **`hasfield(Label, :depth)` is `false` when no field has the name.** This is no error, because the program asks for it. When `Label` gets such a field later, the symbol gets its number, as each open use does.
+- **A deleted field** leaves an error at each of these uses, also in `hasfield`, because the use holds the number of a field that is gone.
+
+### A name that is a value
+
+- **`getfield(x, name)`** looks for the field when the program runs. With a known struct, the result has the type that `item.size` would have for the types of all fields of the struct. Else it is `Any`.
+- **`setfield!(x, name, value)` changes no number,** as in Julia: `setfield!(counter, :total, 1.0)` throws a `TypeError` for a field of the type `Int`, and `counter.total = 1.0` writes 1. It gives the value. When the compiler knows the
+  field and the type of the value, and they do not fit, the use has an error.
+- **`hasfield`, `fieldnames`, `fieldcount` and `fieldtype`** take each value of the type `DataType`: the name of a type, `typeof(x)`, or a variable. `fieldnames` and `fieldcount` of an abstract type throw the `ArgumentError` of Julia, and
+  `fieldtype` of a missing field throws its `FieldError`.
+- **The run ends without a `catch`** where the language has less than Julia, as for `item.size`: for a field that only Julia has, for a struct that can not change, for a tuple as `x`, and for a `Task` and a `Base.Condition`. A `Task` has other
+  fields in Julia: `task.state` is no field there, so `getfield(task, :state)` throws in Julia.
+- **`fieldtype` gives no union.** A union is no value in the language, so the use has an error, or the run ends. It also takes no exception of the language, because some of their fields have another type in Julia: `msg` is an
+  `AbstractString` there.
+- **A number in place of the name** is refused with a message, as in `getfield(x, 1)`.
+
+### The run and the record
+
+- **The names come beside the program table,** as [section 15](#15-the-design-of-step-2) says. A code that looks for a name that is a value has the slot `field ()`, which names no field. So both servers send the names for it without a new rule.
+- **A row of the table of selections** has the symbol in its key. A process has one address for each symbol and keeps it until its end.
+- **The record of a test** gets `found size(Label)` for a name that was looked for, also when the struct does not have it, and `found (Label)` for `fieldnames` and `fieldcount`. The key of the second one is the list of all names in their
+  order. Both keys are answers of the question `ASK_FIELD`, so no new question comes.
+- **A name that no field can have,** such as `Symbol("a b")`, leaves no row in the record, because no edit can make such a field.
+- **`fieldnames(Label)` asks the run too,** as section 6 says. So a new name compiles nothing, and repeats the tests that went through the fields.
+- **The report of a failed test** compares what `found (Label)` gives in the two programs for each type, as it does for each use by a name.
+
+### The facts of a method
+
+- `hasfield`, `fieldnames`, `fieldcount` and `fieldtype` only read a type. `getfield` reads the object, and `setfield!` changes the whole object when the compiler does not know the field.
+- A name that is a value breaks `exact_types`, as a field that the run finds by its name does. `getfield(x, name)` of a value that can be a `WeakRef` can give another result each time.
+
+### The question to the owner
+
+**What does `fieldnames(typeof(x))` give when only the run knows the type of `x`?** Julia gives a tuple with one symbol for each field. The language has no type for a tuple of unknown length yet. It comes with part 6.2 of
+[the values](the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples), which waits for the type parameters. For a known type, such as `fieldnames(Label)`, there is no question: the result is `Tuple{Symbol,Symbol}`.
+
+| | Way | What works in this step |
+|---|---|---|
+| A | the tuple of Julia with the type `Any`; a loop over the call itself gets symbols | `for name in fieldnames(typeof(x))`: 44 of the 85 uses are a `for`. The 14 comprehensions need a form that the language does not have. `names[1]` and `name in names` come with part 6.2. |
+| B | this form is refused until part 6.2 | none of them |
+| C | a `Vector{Symbol}` | all of them, but `fieldnames(T) == (:size,)` and `isa` give another result than Julia |
+
+The proposal is A. The value is the same as after part 6.2, so no program changes then: only its type gets more exact. C breaks the rule that each accepted program gives the result of Julia.
+
+### The parts
+
+Their number is fixed. Each part ends with its test files green and one commit.
+
+- [ ] **Part 1: the text.** The six new names, the node for a symbol beside its struct, its number in the database, `show`, `uses` and `rename`.
+- [ ] **Part 2: what the compiler knows.** The check, the facts and the code for each function with a known struct and a symbol in the text.
+- [ ] **Part 3: the run.** The four entries of the run process, and the record of a test in both servers.
+- [ ] **Part 4: each other run.** The report of a failed test, an instance with its updates, `giulia run`, an executable and a seed.
+- [ ] **Part 5: the proof of the step.** Each function has a test that compares with stock Julia. The random programs use all functions, and the random edits of the comparison `proof` give fields new names. The documents are up to date.
+- [ ] **Part 6: the cost.** The seed and the exact measures of the merged branch.
