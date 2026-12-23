@@ -20,9 +20,6 @@
 #include <time.h>
 #include <unistd.h>
 
-// A function that runs seldom. It has small code, and its callers do not hold it.
-#define RARE __attribute__((noinline, cold))
-
 // After a run, the process keeps this much memory for the next one.
 static const size_t KEPT_SIZE = 16 << 20;
 
@@ -976,14 +973,14 @@ static RARE int64_t get_tuple_size(char **table, const char *tuple) {
     return part.end;
 }
 
-// Makes a tuple from the types and the addresses of its parts. The caller has the addresses on its stack, so a search for free memory finds them and does not
-// move the values.
+// Makes a tuple from the types and the addresses of its parts. Without `types`, each part has the type of its value. The caller has the addresses on its
+// stack, so a search for free memory finds them and does not move the values.
 static char *make_typed_tuple(char **table, int64_t type, int64_t count, const int64_t *types, char *const *values) {
     TuplePart part = {.end = get_values_place(count)};
-    for (int64_t index = 0; index < count; index++) add_part(table, &part, types[index]);
+    for (int64_t index = 0; index < count; index++) add_part(table, &part, types ? types[index] : get_type(values[index]));
     Tuple *tuple = (Tuple *)make_object(table, type, part.end);
     tuple->count = count;
-    for (int64_t index = 0; index < count; index++) tuple->types[index] = types[index];
+    for (int64_t index = 0; index < count; index++) tuple->types[index] = types ? types[index] : get_type(values[index]);
     part = (TuplePart){.tuple = tuple};
     while (find_next_part(table, &part)) {
         const char *value = values[part.index - 1];
@@ -993,12 +990,7 @@ static char *make_typed_tuple(char **table, int64_t type, int64_t count, const i
     return (char *)tuple;
 }
 
-// Each part has the type of its value.
-static char *make_tuple(char **table, int64_t type, int64_t count, char *const *values) {
-    int64_t types[count + 1];
-    for (int64_t index = 0; index < count; index++) types[index] = get_type(values[index]);
-    return make_typed_tuple(table, type, count, types, values);
-}
+static char *make_tuple(char **table, int64_t type, int64_t count, char *const *values) { return make_typed_tuple(table, type, count, NULL, values); }
 
 static TuplePart walk_to_part(char **table, const Tuple *tuple, int64_t index) {
     TuplePart part = {.tuple = tuple};
@@ -1680,8 +1672,8 @@ static bool is_inline_tuple_kind(int64_t kind) { return kind == VALUE_TUPLE || k
 static char *make_open_value(char **table, int64_t type, const char *place);
 
 // The open tuple of the tuple with names at a place. Each part keeps the written type of the tuple type, also an open one.
-static char *make_open_named_tuple(char **table, const JuliaPart *part, const char *place) {
-    if (part->count == 0) return make_typed_tuple(table, part->seed, 0, NULL, NULL);
+static RARE char *make_open_named_tuple(char **table, const JuliaPart *part, const char *place) {
+    if (part->count == 0) return make_tuple(table, part->seed, 0, NULL);
     const Text *symbol = find_symbol(table, get_part_names(part));
     int64_t types[part->count + 1];
     char *values[part->count + 1];
@@ -1749,7 +1741,7 @@ static bool can_hold_type(char **table, int64_t field_type, int64_t type) {
 static bool can_hold_value(char **table, int64_t place_type, const char *value);
 
 // Whether a tuple with names has the names and the written types of a tuple type. Julia converts the parts for such a place, and the run process does not.
-static bool has_written_parts(char **table, const JuliaPart *place_part, const char *value) {
+static RARE bool has_written_parts(char **table, const JuliaPart *place_part, const char *value) {
     TuplePart part = {.tuple = (const Tuple *)value};
     if (part.tuple->count != (place_part->count ? place_part->count + 1 : 0)) return false;
     if (place_part->count == 0) return true;

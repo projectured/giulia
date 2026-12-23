@@ -185,12 +185,12 @@ static bool is_same(Printer *printer, int64_t type, const char *value, const cha
 static bool is_same_object(Printer *printer, int64_t type, const char *value, int64_t other_type, const char *other);
 
 // Whether the parts of two tuples are the same. Two tuples with names have one type only when each part has the same open type, or two times an exact one.
-static bool has_same_parts(Printer *printer, PartWalk walk, PartWalk other_walk, bool has_names) {
-    if (walk.count != other_walk.count) return false;
-    while (read_next_part(printer, &walk) && read_next_part(printer, &other_walk)) {
-        if (has_names && walk.part_type != other_walk.part_type &&
-            (get_kind(printer, walk.part_type) == VALUE_OPEN || get_kind(printer, other_walk.part_type) == VALUE_OPEN)) return false;
-        if (!is_same_object(printer, walk.part_type, walk.part_value, other_walk.part_type, other_walk.part_value)) return false;
+static bool has_same_parts(Printer *printer, PartWalk *walk, PartWalk *other_walk, bool has_names) {
+    if (walk->count != other_walk->count) return false;
+    while (read_next_part(printer, walk) && read_next_part(printer, other_walk)) {
+        if (has_names && walk->part_type != other_walk->part_type &&
+            (get_kind(printer, walk->part_type) == VALUE_OPEN || get_kind(printer, other_walk->part_type) == VALUE_OPEN)) return false;
+        if (!is_same_object(printer, walk->part_type, walk->part_value, other_walk->part_type, other_walk->part_value)) return false;
     }
     return true;
 }
@@ -205,7 +205,7 @@ static bool is_same_object(Printer *printer, int64_t type, const char *value, in
     bool has_names = has_part_names(walk.type_part);
     if (has_names != has_part_names(other_walk.type_part)) return false;
     if (walk.names && other_walk.names && strcmp(walk.names->bytes, other_walk.names->bytes) != 0) return false;
-    return has_same_parts(printer, walk, other_walk, has_names);
+    return has_same_parts(printer, &walk, &other_walk, has_names);
 }
 
 // The same for two values of one type.
@@ -228,8 +228,10 @@ static bool is_same(Printer *printer, int64_t type, const char *value, const cha
 static bool is_shown(Printer *printer, const Shown *shown, int64_t type, const char *value) {
     int64_t kind = get_kind(printer, type);
     if (is_identity(kind)) return shown->type == type && shown->value == value;
-    if (is_tuple_kind(kind) && is_tuple_kind(get_kind(printer, shown->type)))
-        return has_same_parts(printer, start_parts(printer, shown->type, shown->value), start_parts(printer, type, value), false);
+    if (is_tuple_kind(kind) && is_tuple_kind(get_kind(printer, shown->type))) {
+        PartWalk walk = start_parts(printer, shown->type, shown->value), other_walk = start_parts(printer, type, value);
+        return has_same_parts(printer, &walk, &other_walk, false);
+    }
     return is_same_object(printer, shown->type, shown->value, type, value);
 }
 
@@ -329,7 +331,7 @@ static void put_tuple_type(Printer *printer, int64_t type, const Tuple *tuple);
 
 // Shows `(a = 1, b = "a")`. A part with a written open type does not show its type, so the type of the tuple stands before the parts, which then have no names, as
 // in `@NamedTuple{a}((1,))`.
-static void show_named_tuple(Printer *printer, int64_t type, const char *value, int64_t typeinfo) {
+static RARE void show_named_tuple(Printer *printer, int64_t type, const char *value, int64_t typeinfo) {
     PartWalk walk = start_parts(printer, type, value);
     if (walk.count == 0) {
         put(printer, "NamedTuple()");
@@ -379,7 +381,7 @@ static void put_part_type(Printer *printer, const TuplePart *part) {
 }
 
 // Writes `@NamedTuple{a::Int64, b}`, where `b` has the type `Any`. `get_julia_named_tuple_name` of `compiler/NamedTuple.gl` has the same rule.
-static void put_named_tuple_type(Printer *printer, const Tuple *tuple) {
+static RARE void put_named_tuple_type(Printer *printer, const Tuple *tuple) {
     TuplePart part = {.tuple = tuple};
     const char *name = find_next_part(printer->table, &part) ? ((const Text *)read_address(part.value))->bytes : "";
     put(printer, "@NamedTuple{");
