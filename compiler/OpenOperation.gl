@@ -111,7 +111,9 @@ function list_language_types(program::Program, type::Int)
     names = program.names
     types = Int[]
     for member in get_member_types(names, type)
-        if is_open_type(program, member)
+        if is_array_type(names, member)
+            push!(types, member)
+        elseif is_open_type(program, member)
             for language_type in FIRST_TYPE:NAME_DATA_TYPE
                 if is_subtype(program, language_type, member) && !has_number(types, language_type)
                     push!(types, language_type)
@@ -174,12 +176,12 @@ function find_single_result(names::TextTable, name::Int, operation::Int, type::I
             return name
         end
         return 0
-    elseif operation == OPERATION_LENGTH && (is_vector_type(names, type) || is_tuple_type(names, type)) || operation == OPERATION_BYTE_COUNT && type == NAME_STRING
+    elseif operation == OPERATION_LENGTH && (is_array_type(names, type) || is_tuple_type(names, type)) || operation == OPERATION_BYTE_COUNT && type == NAME_STRING
         return NAME_INT
-    elseif operation == OPERATION_COPY && is_vector_type(names, type) || operation == OPERATION_NOT && type == NAME_BOOL
+    elseif operation == OPERATION_COPY && is_array_type(names, type) || operation == OPERATION_NOT && type == NAME_BOOL
         return type
-    elseif (operation == OPERATION_POP || operation == OPERATION_POP_FIRST) && is_vector_type(names, type)
-        return get_element_type(names, type)
+    elseif (operation == OPERATION_POP || operation == OPERATION_POP_FIRST) && is_array_type(names, type)
+        return find_item_type(names, type)
     elseif !is_real_type(type)
         return 0
     elseif operation == OPERATION_NEGATE && type == NAME_BOOL
@@ -240,8 +242,8 @@ function find_read_result(names::TextTable, type::Int, index::Int)
         return NAME_ANY
     elseif !is_whole_type(index)
         return 0
-    elseif is_vector_type(names, type)
-        return get_element_type(names, type)
+    elseif is_array_type(names, type)
+        return find_item_type(names, type)
     elseif type == NAME_STRING
         return NAME_CHAR
     end
@@ -315,7 +317,7 @@ end
 
 function can_be_array(names::TextTable, type::Int)
     for member in get_member_types(names, type)
-        if member == NAME_ANY || is_vector_type(names, member)
+        if member == NAME_ANY || is_array_type(names, member)
             return true
         end
     end
@@ -440,7 +442,7 @@ end
 
 function can_be_collection(names::TextTable, type::Int)
     for member in get_member_types(names, type)
-        if member == NAME_ANY || member == NAME_NAMED_TUPLE || is_vector_type(names, member) || is_tuple_type(names, member)
+        if member == NAME_ANY || member == NAME_NAMED_TUPLE || is_array_type(names, member) || is_tuple_type(names, member)
             return true
         end
     end
