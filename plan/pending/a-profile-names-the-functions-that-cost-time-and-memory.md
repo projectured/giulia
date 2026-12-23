@@ -2,7 +2,7 @@
 
 > **Status (2026-12-23):** written after two answers of the owner, and approved by the owner on the same day, with the start of step 1. Section 2 says which decisions are the
 > owner's. All others are proposals of the assistant, and the owner approved them with the plan. Step 1, the probe, is done on the branch `profile`: all its measures hold
-> (section 10). It changes P6. Step 2 waits for the word of the owner.
+> (section 10). It changed P6, and the owner approved the new form and the start of step 2 on 2026-12-23. Steps 1 and 2 land together, after another word of the owner.
 
 ## 1. The goal
 
@@ -31,7 +31,7 @@ The other decisions are proposals of the assistant.
 | P3 | The memory has one sample for each new page of 64 KB that the program takes. When this gives less than 1,000 samples, the run starts again with a smaller step, down to each value. | A sample for each value of each program: a program that makes 10 million values then needs many times its time. |
 | P4 | The profile runs the function again and again, each time in a new copy of the process, until it has 1,000 samples or its time is over. A request of an instance and an executable run one time, because they can change something. | One run: a function that needs 5 ms gives 5 samples, which say nothing. |
 | P5 | The run process gives only numbers, and the server finds the names, as for the list of a fault. | Names in the run process. |
-| P6 | **Changed by step 1, and not yet approved in this form.** The code asks the machine for the address of a C function before each call of it. So in a run with a profile, the machine gives the address of a small entry, which writes the stack pointer to the place where the entries of the machine write theirs, and goes on with the C function. The code of a program stays the same, and a run without a profile does nothing for it. | The first form of P6: the code itself writes the word before each call of C. Each program then pays for it, also without a profile. A search through the stack for the first address in the code: section 5.3 shows how it gives a wrong function. |
+| P6 | **Changed by step 1, and approved by the owner in this form on 2026-12-23.** The code asks the machine for the address of a C function before each call of it. So in a run with a profile, the machine gives the address of a small entry, which writes the stack pointer to the place where the entries of the machine write theirs, and goes on with the C function. The code of a program stays the same, and a run without a profile does nothing for it. | The first form of P6: the code itself writes the word before each call of C. Each program then pays for it, also without a profile. A search through the stack for the first address in the code: section 5.3 shows how it gives a wrong function. |
 | P7 | An executable has its tables only with `giulia build … --profile`. Its code has the same bytes as without the option. | Tables in each executable: about 10 % more code for each user. |
 | P8 | The expression of a sample inside of a function comes from a second compile of only the functions at the top of the answer. | A larger table behind each block of the store. |
 | P9 | A profile stores nothing: no program, no result of a test, no row. | A history of profiles. The exact measures already keep the numbers that must stay good. |
