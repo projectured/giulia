@@ -429,6 +429,25 @@ make_test(name, value) = "function test_$name()\n    return $value\nend"
         end
     end
 
+    @testset "the `keeps` of a method is a part of its text" begin
+        with_commands() do ask, show, _
+            set_kept(branch, words) = ask("set", branch; input = make_function("size", "x"; first_line = "    keeps($words)\n"))
+            ask("set", "main"; input = make_function("size", "x") * "\n" * make_function("wrap", "size(x)")), foreach(name -> ask("branch", name, "main"), ("alice", "bob", "carol"))
+            ask("set", "alice"; input = "const Strict = restrictions(ends, reads_only)"), ask("set", "alice"; input = make_function("wrap", "size(x) + 1")), set_kept("alice", "Strict")
+            # A used method differs by its set alone, and this is an open edit beside the new constant.
+            @test read_report(ask("merge", "alice", "bob", "--only", "wrap")) ==
+                  make_report(; only = ["wrap(Int)" => "from alice"], differ = ["size(Int)" => ["wrap(Int)"]], still_open = 2)
+            # The set that the method names is missing, and `--with-used` brings it.
+            @test read_report(ask("merge", "alice", "carol", "--only", "size")) ==
+                  make_report(; only = ["size(Int)" => "from alice"], missing_things = ["Strict" => ["size(Int)"]], still_open = 2)
+            @test is_good(ask("merge", "alice", "carol", "--only", "size", "--with-used")) && contains(show("carol"), "const Strict = restrictions(ends, reads_only)")
+            # The target has a newer set, and `--replace` takes the one of the source.
+            set_kept("carol", "ends")
+            @test contains(ask("merge", "alice", "carol", "--only", "size"), "\"result\": \"carol has a newer version\"") && contains(show("carol"), "keeps(ends)")
+            @test contains(ask("merge", "alice", "carol", "--only", "size", "--replace"), "\"result\": \"from alice\"") && contains(show("carol"), "keeps(Strict)")
+        end
+    end
+
     @testset "the options" begin
         with_commands() do ask, show, _
             ask("set", "main"; input = make_function("wrap", "x")), foreach(name -> ask("branch", name, "main"), ("alice", "bob"))
