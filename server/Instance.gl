@@ -313,6 +313,7 @@ function evaluate_in_instance(store::Store, holder::Holder, instance::TakenInsta
     if outcome == OUTCOME_PASSED
         printed = take_answer_print!(reader, text)
     end
+    calls = take_waiting_calls!(reader, program)
     if outcome == INSTANCE_REFUSED
         refuse_request(store, combine_texts(["the request does not fit the instance: ", text]))
     end
@@ -323,6 +324,7 @@ function evaluate_in_instance(store::Store, holder::Holder, instance::TakenInsta
         if !ending.is_kept
             outcome = OUTCOME_STOPPED
             text = INSTANCE_DROP_REASON
+            calls = make_waiting_calls(0)
             if state.has_backup
                 changed = String[]
             end
@@ -338,9 +340,11 @@ function evaluate_in_instance(store::Store, holder::Holder, instance::TakenInsta
             fault = RunFault(kind, find_slot_of_number(program, rem(first, CONDITION_PLACE_UNIT)), div(first, CONDITION_PLACE_UNIT), text)
         end
         write_shown_fault!(writer, bound, fault)
+        write_waiting_calls!(writer, bound, calls)
     elseif request.value_type != 0 && printed.whole_size > 0
         write_text_field!(writer, "value", show_answer_print(bound, printed))
         write_text_field!(writer, "type", show_names(bound, get_text(program.names, request.value_type)))
+        write_waiting_calls!(writer, bound, calls)
     end
     write_texts_field!(writer, "changed", changed)
     if is_edited && !ending.is_kept && !state.has_backup
@@ -599,6 +603,13 @@ function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, bound
             find_old_values!(found, walked, bound, new, functions, variable, get_text(old.names, below), way)
         end
         return
+    elseif is_tuple_type(old.names, old_type)
+        parts = get_part_types(old.names, old_type)
+        for index in 1:length(parts)
+            part_way = combine_texts([way, "[", make_number_text(index), "]"])
+            find_old_values!(found, walked, bound, new, functions, variable, get_text(old.names, parts[index]), part_way)
+        end
+        return
     elseif is_function
         if has_number(functions.old_types, old_type) || !has_number(functions.types, old_type) && is_old_function(old, old_type, new)
             push!(found, OldValue(variable, way, type))
@@ -784,6 +795,8 @@ function can_type_hold_function(walked::Vector{Int}, bound::BoundProgram, type::
             return true
         end
         parts = list_types_below!(bound, type)
+    elseif is_tuple_type(program.names, type)
+        parts = get_part_types(program.names, type)
     elseif is_function_type(program.names, type) || !is_plain_type(type) && type != NAME_STRING && has_layout(program, type)
         parts = find_layout!(program, type).field_types
     end
@@ -1574,6 +1587,16 @@ function take_instance_text!(reader::InstanceReader)
     text = read_memory(get_address(reader.bytes) + reader.place, size)
     reader.place = reader.place + size
     return text
+end
+
+# The calls that waited when the code of a request ended, or those in its value of `catch_backtrace()`.
+function take_waiting_calls!(reader::InstanceReader, program::Program)
+    calls = make_waiting_calls(take_instance_number!(reader))
+    for index in 1:count_kept_calls(calls.count)
+        push!(calls.slots, find_slot_of_number(program, take_instance_number!(reader)))
+        push!(calls.places, take_instance_number!(reader))
+    end
+    return calls
 end
 
 function make_flag(is_set::Bool)

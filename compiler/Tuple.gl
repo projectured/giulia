@@ -1,0 +1,193 @@
+# The types of the tuples. `Tuple{Int,String}` is a type with rules of its own, as `Vector{Int}` and `Union{Int,String}` are: it has any number of parts,
+# and `Tuple{Int}` is below `Tuple{Any}`, as in Julia. A value of it is its parts, as the fields of a struct that can not change, so it has no memory of its
+# own. The names of these fields are the places of the parts. A part of an open type is one pointer.
+#
+# A tuple type with an open part, such as `Tuple{Int,Any}`, is not open itself, because the compiler knows the number of its parts and the place of
+# each one. But it is not exact: the value `(1, "a")` of it has the type `Tuple{Int,String}`.
+
+const TUPLE_TYPE_START = "Tuple{"
+
+function is_tuple_type(names::TextTable, type::Int)
+    return starts_with(get_text(names, type), TUPLE_TYPE_START)
+end
+
+function make_tuple_type(names::TextTable, types::Vector{Int})
+    texts = String[]
+    for type in types
+        push!(texts, get_text(names, type))
+    end
+    return get_number!(names, combine_texts([TUPLE_TYPE_START, join_texts(texts, ","), "}"]))
+end
+
+# The types of the parts of a tuple type.
+function get_part_types(names::TextTable, type::Int)
+    return split_type_list(names, get_text(names, type), ncodeunits(TUPLE_TYPE_START) + 1)
+end
+
+# The types in a text from a place on to the brace that closes them, split at each comma outside of other braces.
+function split_type_list(names::TextTable, text::String, first::Int)
+    types = Int[]
+    start = first
+    depth = 0
+    for index in first:ncodeunits(text)
+        byte = get_byte(text, index)
+        if depth == 0 && (byte == 44 || byte == 125)
+            if index > start
+                push!(types, get_number!(names, get_text_part(text, start, index - 1)))
+            end
+            if byte == 125
+                return types
+            end
+            start = index + 1
+        elseif byte == 123
+            depth = depth + 1
+        elseif byte == 125
+            depth = depth - 1
+        end
+    end
+    return types
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the layout
+
+# The layout of a tuple type, which has no definition in a program. The obstacle is the first part whose type has an error.
+function ask_tuple_layout(program::Program, type::Int)::Layout
+    layout = make_layout(false)
+    types = String[]
+    parts = get_part_types(program.names, type)
+    for index in 1:length(parts)
+        push!(layout.field_names, get_number!(program.names, make_number_text(index)))
+        push!(layout.field_types, parts[index])
+        push!(types, add_part_type!(program, layout, parts[index]))
+    end
+    layout.fields_type = combine_texts(["{ ", join_texts(types, ", "), " }"])
+    return layout
+end
+
+# The type of LLVM of a part of a layout. A struct that can change is an address, so this needs only its kind and not its layout: such a struct can have
+# a field with a tuple that holds the struct.
+function add_part_type!(program::Program, layout::Layout, type::Int)::String
+    names = program.names
+    if is_tuple_type(names, type)
+        part = ask_tuple_layout(program, type)
+        if layout.obstacle == 0
+            layout.obstacle = part.obstacle
+        end
+    elseif is_plain_or_address(names, type) || is_vector_type(names, type) || is_open_type(program, type)
+        layout.has_data = layout.has_data || type != NAME_NOTHING_TYPE
+        return ask_llvm_type(program, type)
+    elseif !is_function_type(names, type) && ask_tree_kind(program, type) == NODE_MUTABLE_STRUCT
+        layout.has_data = true
+        return "ptr"
+    else
+        part = ask_layout(program, type)
+        if layout.obstacle == 0 && !is_layout_valid(part)
+            layout.obstacle = type
+        end
+    end
+    layout.has_data = layout.has_data || part.has_data
+    return part.fields_type
+end
+
+# ------------------------------------------------------------------------------------------------------------------- the rules of the types
+
+# Whether each value of a tuple type is also one of another tuple type: both have the same number of parts, and each part is below the part at its place.
+function is_tuple_subtype(program::Program, type::Int, other::Int)::Bool
+    parts = get_part_types(program.names, type)
+    other_parts = get_part_types(program.names, other)
+    if length(parts) != length(other_parts)
+        return false
+    end
+    for index in 1:length(parts)
+        if !is_subtype(program, parts[index], other_parts[index])
+            return false
+        end
+    end
+    return true
+end
+
+# Whether a value can have both of two tuple types.
+function can_tuples_meet(program::Program, type::Int, other::Int)::Bool
+    parts = get_part_types(program.names, type)
+    other_parts = get_part_types(program.names, other)
+    if length(parts) != length(other_parts)
+        return false
+    end
+    for index in 1:length(parts)
+        if !can_meet(program, parts[index], other_parts[index])
+            return false
+        end
+    end
+    return true
+end
+
+# The tuple type of the values that have both of two tuple types which can meet.
+function narrow_tuple_type(program::Program, type::Int, test::Int)::Int
+    parts = get_part_types(program.names, type)
+    tests = get_part_types(program.names, test)
+    narrowed = Int[]
+    for index in 1:length(parts)
+        push!(narrowed, narrow_type(program, parts[index], tests[index]))
+    end
+    return make_tuple_type(program.names, narrowed)
+end
+
+# The type of a variable that gets values of two tuple types, or 0 when it can have no type: the counts differ, or two parts at one place do not join.
+function join_tuple_types(program::Program, type::Int, other::Int)::Int
+    parts = get_part_types(program.names, type)
+    other_parts = get_part_types(program.names, other)
+    if length(parts) != length(other_parts)
+        return 0
+    end
+    joined = Int[]
+    for index in 1:length(parts)
+        part = join_types(program, parts[index], other_parts[index])
+        if part == 0
+            return 0
+        end
+        push!(joined, part)
+    end
+    return make_tuple_type(program.names, joined)
+end
+
+# Whether the compiler knows the type of each value of a type, so `typeof` of the value is a constant.
+function is_exact_type(program::Program, type::Int)::Bool
+    if !is_tuple_type(program.names, type)
+        return !is_open_type(program, type)
+    end
+    for part in get_part_types(program.names, type)
+        if !is_exact_type(program, part)
+            return false
+        end
+    end
+    return true
+end
+
+# The name of a tuple type as Julia writes it: more than three equal types at the end are one type and their count.
+function get_julia_tuple_name(program::Program, type::Int)::String
+    parts = get_part_types(program.names, type)
+    count = length(parts)
+    if count == 0
+        return "Tuple{}"
+    end
+    tail = 1
+    while tail < count && parts[count - tail] == parts[count]
+        tail = tail + 1
+    end
+    last = get_julia_type_name(program, parts[count])
+    if tail == count && tail > 3
+        return combine_texts(["NTuple{", make_number_text(count), ", ", last, "}"])
+    end
+    texts = String[]
+    shown = count
+    if tail > 3
+        shown = count - tail
+    end
+    for index in 1:shown
+        push!(texts, get_julia_type_name(program, parts[index]))
+    end
+    if tail > 3
+        push!(texts, combine_texts(["Vararg{", last, ", ", make_number_text(tail), "}"]))
+    end
+    return combine_texts([TUPLE_TYPE_START, join_texts(texts, ", "), "}"])
+end

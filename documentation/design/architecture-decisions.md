@@ -227,7 +227,7 @@ the run process makes. The store keeps a result under the keys of the functions 
 - **Rejected:** a limit in clock time, which makes a test fail when other agents use the machine. The stack of the
   process, whose size is a setting. A kept `stack_full`: the function that could not start has no mark, so the
   record of the test would not name it. For the same reason, the store keeps no result of a test that caught a `StackOverflowError`
-  and passed.
+  and passed, and of a test in which a search made a `WeakRef` empty ([decision 49](#49-a-weak-reference-does-not-keep-its-value)).
 - **Shown by:** [TestRunTest.jl](../../test/TestRunTest.jl). A test reaches the same depth with each setting, and
   20 tests that share one processor pass. [ServerTest.jl](../../test/ServerTest.jl) makes random edits and merges.
   10,000 of them kept 222,970 results, and all were equal to those of an empty store.
@@ -276,6 +276,9 @@ other calls go through the table, also those in the copy.
   compiled nearly all of them again, and the server used more than 3 GB of memory.
 - **Rejected for now:** two kinds of code, a quick one after an edit and a fast one later. It keeps each edit
   local, but the proof must then cover both.
+- **`@noinline` before a method** says that no caller holds a copy of it, as in Julia. It is a part of the content of the method, so an agent sees it, and a new one gives the
+  callers new code. The owner approved it with the design of the weak references on 2026-12-22. A test needs it: it makes values in a function that ends, and
+  a copy of this function in the test could keep their addresses in the frame of the test.
 - **Cost:** a new body of a small function reaches the functions that call it. In the compiler itself, an edit of one
   function compiles 2.3 functions in the mean, 1 in the median, 3 at 90 %, and 71 at most.
 - **Shown by:** [call-speed.jl](../../probe/call-speed.jl), and the measures in section 8.3 of the plan.
@@ -728,25 +731,38 @@ with its type and its first value. Only `with` sets it, for the call inside. A n
 
 ## 49. A weak reference does not keep its value
 
-**Planned** in the same plan. **The owner.** `WeakRef` has the meaning of Julia. There are no finalizers: a program closes its files itself.
+**Built** by part 1 of step 4 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md). `WeakKeyDict` is planned there. **The owner.** `WeakRef` has the
+meaning of Julia. There are no finalizers: a program closes its files itself.
 
 - **Why:** a cell knows its readers, and it must not keep them alive. With ordinary references, one walk of the caret in projectured left 690 MB that never became free.
 - **Why no finalizers:** they run at a moment that the program does not know. Projectured uses none.
-- **A proposal:** the store keeps no result of a test in which a search made a `WeakRef` empty. Two machine codes of one method can use different amounts of memory, so
-  the search starts at another place.
+- **The store keeps no result of a test** in which a search made a `WeakRef` empty. Two machine codes of one method can use different amounts of memory, so
+  the search starts at another place. The owner approved this with the design on 2026-12-22.
+- **The search finds the weak references by a sign on their pages, a proposal.** The marks of a page say where its values start, so no list is necessary, and a program without a
+  `WeakRef` pays one test for each page. **Rejected:** a list of all weak references. It needs memory in each search, and a program can have a million of them.
+- **The number of the content of an argument skips the value of a `WeakRef`, a proposal.** A search between the two numbers of a method that declares `reads_only` can make the reference
+  empty, and the run would then end with a wrong fault. So a method that writes the field `value` of a kept argument is found by the compiler, and not by the run.
+- **Shown by:** the tests of the weak references in [LanguageTest.jl](../../test/LanguageTest.jl), which compare with stock Julia, also when each page moves at each search, and the tests of the kept results in
+  [ServerTest.jl](../../test/ServerTest.jl) and [NewServerTest.jl](../../test/NewServerTest.jl).
 
 ## 50. A fault is an exception
 
-**Built in part** by parts 1 to 3 of step 3 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md): `try`, `catch`,
-`finally`, `throw`, `rethrow()`, `error` as a throw, the exceptions of the faults, and a full stack as an exception. The list of the calls is planned
-there. **The owner.** `try`, `catch`, `finally` and `throw` work as in Julia. Each fault with a reason becomes an exception with this reason, also a
-full stack. Full memory ends the process. An exception holds the list of the calls that waited: each with its function and the text of its expression.
+**Built** by parts 1 to 4 of step 3 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md): `try`, `catch`,
+`finally`, `throw`, `rethrow()`, `error` as a throw, the exceptions of the faults, a full stack as an exception, and the list of the calls. **The owner.** `try`, `catch`, `finally` and `throw` work as in Julia. Each fault with a reason becomes an exception with this reason, also a
+full stack. Full memory ends the process. A throw has the list of the calls that waited: each with its function and the text of its expression.
 
 - **Why:** an editor must go on when one part of it has a fault.
 - **Why no lines:** decision 8. An expression says the place, and a comment above it changes nothing.
-- **The way is a proposal:** `try` saves the frame pointer, the place and the stack pointer in its frame, and `throw` goes back to them, as
-  `llvm.eh.sjlj.setjmp` and `llvm.eh.sjlj.longjmp` do ([machine-code.md](../package/compiler/machine-code.md#exceptions)). How the list of the calls
-  finds the frames is open until part 4 of step 3.
+- **The way is a proposal:** `try` saves the place and the stack pointer in its frame, and `throw` goes back to them, as
+  `llvm.eh.sjlj.setjmp` and `llvm.eh.sjlj.longjmp` do ([machine-code.md](../package/compiler/machine-code.md#exceptions)).
+- **The list of the calls finds the frames in a table behind each block, a proposal:** LLVM writes how far the stack pointer is from the end of the frame at each place, and
+  the server keeps it with the number of each call ([machine-code.md](../package/compiler/machine-code.md#the-table-of-the-calls)). The answers of `test`, `explain` and `evaluate`
+  have the list in the field `calls` ([runtime.md](../package/runtime/runtime.md#the-calls-that-waited)).
+- **The value of `catch_backtrace()` is closed: the owner, 2026-12-22.** A program can keep it, pass it on and print it, and the call stands only in the text of a `catch`. It holds the function
+  and the call of each entry, and no address, so each run gives the same value. The text comes later, with `showerror` in the library.
+- **A list has a fixed size, a proposal:** the first 15 calls and the last 5, because no answer shows more. So a `finally` and a `catch` keep it in the frame of their function, and a `try`
+  costs nothing for it. **Rejected:** complete lists that lie on each other in the memory of the machine. Each way out of a `try` must then clean them up, and a full stack makes a list of
+  100,000 calls.
 - **Rejected, a proposal:** a frame pointer in each function, so that the list can follow the frames. It costs programs without a `try` up to 14 %
   more instructions: Fibonacci 501,497 and 573,139 for one round, BinaryTree 8.07 and 9.04 million.
 - **The types of the exceptions: the owner, 2026-12-20.** The compiler knows `Exception` and the exception types of Julia with their fields, as it knows
@@ -777,8 +793,8 @@ full stack. Full memory ends the process. An exception holds the list of the cal
   reaches. For the rule of a declaration, it is a new value, as the result of a call about which nothing is known (decision 123).
 - **Rejected:** each function tells its caller if it failed, which costs each call one more test. **Rejected:** tables as in C++, with which a throw is slow.
 - **Shown by:** [exception-and-dictionary-costs.jl](../../probe/exception-and-dictionary-costs.jl) for Julia: 5 ns for a `try`, and 3.5 µs for a throw that is 10 calls deep. [exception-costs.c](../../probe/exception-costs.c)
-  for the form of the plan: 1.2 ns and 0.03 µs. [exception-measures.jl](../../probe/exception-measures.jl) for Giulia: 2.6 ns for a `try`,
-  and 21.7 ns for a throw that is 10 calls deep.
+  for the form of the plan: 1.2 ns and 0.03 µs. [exception-measures.jl](../../probe/exception-measures.jl) for Giulia: 2.3 ns for a `try`,
+  and 51 to 109 ns for a throw that is 10 calls deep, with the list of the calls.
 
 ## 51. An update looks at the real values
 
@@ -3044,8 +3060,9 @@ function compute_key(box::Box)                       # no: the number of a value
 end
 ```
 
-- **Two steps make the fact a no:** a C function without the pure declaration of [decision 9](#9-a-library-is-a-definition), and `objectid` of a value that
-  can change, which gives the next number of the run at the first ask ([decision 98](#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)).
+- **Three steps make the fact a no:** a C function without the pure declaration of [decision 9](#9-a-library-is-a-definition), `objectid` of a value that
+  can change, which gives the next number of the run at the first ask ([decision 98](#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)),
+  and a read of the value of a `WeakRef`, which a search for free memory can make empty at each moment.
   `GC.gc`, `fix_address!` and `free_address!` give no value, so they make no other result.
 - **This fact is stronger than "no effect outside of the program"** of
   [decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement): a yes here is a yes there,
@@ -3054,8 +3071,8 @@ end
 - **A declaration counts only where the compiler can not say,** as in decision 122: a computed no against `same_result` is an error at the step that is the
   cause, and a computed yes gives a warning.
 - **The run checks the declaration at the safety level 2** with the word `active_declaration` of the machine, which has the number of the fact. A C function
-  without the pure declaration ends the run while a declaration of one of the two facts is active, and `objectid` of a value that can change ends it while
-  `same_result` is active. A method that declares only `no_outside_effect` keeps the word of an active `same_result`, so one word is enough for both facts.
+  without the pure declaration ends the run while a declaration of one of the two facts is active. `objectid` of a value that can change and a read of the
+  value of a `WeakRef` end it while `same_result` is active. The reason names the read as Julia does, `getproperty(WeakRef, :value)`. A method that declares only `no_outside_effect` keeps the word of an active `same_result`, so one word is enough for both facts.
   The reason is "`get_key(Shape)` declares `same_result`, and its run called the function `objectid`".
 - **Rejected: a second call.** The run calls the method again with copies of the arguments, and compares both results. This misses a function that gives the
   same value two times in one run, such as `getppid`. It doubles the time for each declared method in a chain of calls, and it needs a copy and a comparison
@@ -3152,24 +3169,59 @@ plan with it. The other points are proposals of the assistant in the work on the
 ## 146. The tests before a land have a budget, and GitHub does the heavy work
 
 **Built** in steps 2 to 5 of [the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), and the run
-of the night in its step 6. **The owner**, on 2026-12-20 and 2026-12-22: GitHub runs all test files after each push and the heavy random work each
-night, the budget is 60 s with 8 free cores, and one file can use 13 % of it. **Proposals of the assistant**, approved with the plan: the rest.
+of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [its plan](../../plan/pending/the-tests-of-a-land-run-on-github.md). **The owner**, on
+2026-12-20, 2026-12-22 and 2026-12-23: GitHub runs the tests of each land and the heavy random work each night, the budget is 60 s with 8 free cores, one file can use
+13 % of it, and GitHub refuses a commit on `main` without a green run. **Proposals of the assistant**, approved with the plans: the rest.
 
 - **Why:** each plan adds tests, and no single test is the cause when all of them are slow. On 2026-12-20, the test jobs of all sessions took 442
   minutes, and 326 of them were random comparisons and runs with faults.
-- **The budget counts instructions in user mode.** The clock moves with the work of other sessions: the same files took 60 to 116 s on one day. A run of
-  all files over the budget does not pass, and only the owner changes the budget.
-- **Each random comparison has two counts.** The short one takes at most 30 s with 8 free cores, and an agent runs it before a land. The count of a night
+- **The budget counts instructions in user mode.** The clock moves with the work of other sessions: the same files took 60 to 116 s on one day. Only the owner
+  changes the budget.
+- **GitHub tests the merge of each land, and `main` moves to exactly this commit.** A branch waits as a temporary branch `queue/*`, and nothing else holds the state of
+  the queue. A red branch leaves it, and the ones behind it enter again without it. `main` takes no other push, also none of the owner.
+- **The budget is checked after the lands,** by one job each day, and it stops no land. A finding names the files that grew and the lands since the last run, and the
+  session whose land added the most makes room. The second of two runs counts, because the first run of new code also pays for the work of Julia to compile it.
+- **The exact measures stay before the land and on this machine,** one time for a branch, because a loss then has a branch that must explain it.
+- **Each random comparison has two counts.** The short one takes at most 30 s with 8 free cores, and GitHub runs it for a land that names it. The count of a night
   takes about 30 minutes on GitHub.
 - **GitHub uses its standard runner and the official Julia.** It also shows that a clean machine with only the needs of the README runs Giulia.
 - **A fault of a night opens an issue** with the seed and the command that repeats the round. A second night adds a comment. A fault in the compiler that no
   test finds is only in the summary of the run, because some faults change nothing that a program can see.
 - **Rejected:** a limit for each file only, because a file that reaches it is split, and the whole still grows. A runner on the machine of the agents, because a
   pull request of a stranger can run code on it. The same seeds each night, because they test the same work again. An agent that starts for each
-  fault of a night.
-- **Cost:** a fault that only much random work finds is up to one day old, and many lands can be between two nights. GitHub can not count instructions,
-  so only the machine of the agents checks the budget.
-- **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, and sections 14 to 16 of the plan for the measures.
+  fault of a night. A complete run on this machine before each land, because on 2026-12-22 a land waited 10 minutes for free cores. The queue of GitHub, because
+  a public repository needs an organization for it. A second try for each red run, because it hides the tests that fail by chance.
+- **Cost:** a fault that only much random work finds is up to one day old, and many lands can be between two nights. The budget can be over its limit for one day. A
+  land needs about 5 minutes, and a land behind a red one needs two runs. A fault that only this machine shows is found after the land.
+- **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, [LandTest.jl](../../test/LandTest.jl) for the queue and the check of each day, and sections 14 to 16 of
+  the first plan and 11 to 13 of the second one for the measures.
+
+## 151. A tuple in the place of an open type carries the types of its parts
+
+**Built** in part 6.1 of step 2 of the plan [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples). **The owner** approved
+the design on 2026-12-22, and decided that a tuple whose types only the run knows makes no new type. The other points are proposals of the assistant.
+
+```julia
+function split_name(text::String)
+    return (ncodeunits(text), text)
+end
+function show_all(items::Vector{Any})
+    push!(items, split_name("a"))
+end
+```
+
+- **A tuple with a known number of parts is its parts,** as a struct that can not change. `split_name` gives two registers, and no value in memory.
+- **In the array `items`, the tuple is one pointer** to the count, the type number of each part, and the values: `type Tuple | 2 | Int, String | 1 | "a"`. The number before it is that of the slot
+  `type Tuple` for each tuple.
+- **Why:** a program that runs for days meets always new lists of types, such as those of the rows of a table. With a type number for each list, each list would make a description that stays until the
+  process ends.
+- **The checker knows the exact types where the text gives them.** So `isa` tests the parts one time, and then the code reads them as fields.
+- **`==` of two tuples is a small method of the language,** as that of two arrays ([decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). For
+  two pairs, its tree is `return a[1] == b[1] && a[2] == b[2]`. So a part that is a struct gets the own `==` of the program, and an edit of this `==` reaches each caller.
+- **A call selects no method by the types in a tuple yet,** and `typeof` of such a tuple is refused. Both need a list of types as a key, which part 6.2 gives. The checker names `isa` as the way around.
+- **Rejected:** the number of the tuple type before the values, for the reason above. **Rejected:** a box for each part. A tuple of four `Int` would then have five values in memory.
+- **Cost:** the place of a part depends on the types before it. When the code does not know these types, it asks the run process, which walks over the parts.
+- **Shown by:** [TupleTest.jl](../../test/TupleTest.jl), which compares each form with stock Julia.
 
 ## 152. A method declares which exceptions can leave it, and the run ends where another one is thrown
 
@@ -3222,3 +3274,28 @@ end
 | Which name has the project in public? | `giulia`, which is close to the name of another tool for agents |
 | How does an agent write that a C function is pure: with a command of its own, or with a text? | The constant `const LIBC_strlen_is_pure = true` ([decision 9](#9-a-library-is-a-definition)) |
 | How does an agent say which program it read when it decides a merge conflict? | The decision is about the newest programs of the two branches |
+
+## 149. A small merge says what it leaves out
+
+**Built** in step 3 of [the plan of the small merge](../../plan/pending/a-merge-brings-single-definitions.md) ([MergeReport.gl](../../server/MergeReport.gl),
+[program.md](../package/compiler/program.md#a-merge-of-single-definitions)). **The owner** approved the fields and the options with the plan on 2026-12-22. The answer
+of `giulia merge … --only` names what a merged definition uses and the target does not have, and brings it only with `--with-used`.
+
+- **Why the answer names it and does not bring it:** in the probe, one function used 393 others through its calls. An agent that wants one function must see this
+  number before the program gets them.
+- **How:** the source knows which method each call selects, so the answer names methods and not only functions. This holds for the version of the source. For another
+  version of the definition, only the names in its text are known, and the answer names the function.
+- **A method of a function of the language,** such as `length(Color)`, has no name in the text of its callers, and `a != b` calls the method of `==`. The answers of
+  the compiler about the callers find such a method and its tests. A call in a closure counts for the method that has the closure, and `length` as a value counts as
+  a use of each method of `length`, because only the run knows which one it calls.
+- **When:** the server makes the fields before it takes the lock of the store, because they can need more time than the write. So no other agent waits for them. When
+  another agent was faster, the server makes the merge and the fields again. A fault in the fields changes nothing ([decision 77](#77-each-request-has-a-process-of-its-own-which-writes-the-store)).
+- **The tests** are found from the merged definitions to their callers. The other direction reads all tests of the source and all that they call, also when nobody
+  calls the merged definition.
+- **`--known` looks at the versions and not at the history:** it brings a definition when the source has a version that the start of the merge does not have. A `collect`
+  makes the history shorter, so a choice by the history is another one after it.
+- **The field `source_tests`** is not `tests`, because `tests` has the results in the answer of each merge.
+- **Rejected:** `--replace` with `--known`. It would delete each change of the target in a definition that both have, without a name in the command.
+- **Cost:** the time grows with the number of open edits of the source, and with the number of callers of the merged definitions.
+  [The plan](../../plan/pending/a-merge-brings-single-definitions.md#11-what-step-3-built) has the times.
+- **Shown by:** [SmallMergeTest.jl](../../test/SmallMergeTest.jl), and the random comparison `small-merges`, whose model gives the same fields.
