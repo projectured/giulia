@@ -1,8 +1,8 @@
 # A function keeps a set of restrictions
 
 > **Status (2026-12-23):** approved by the owner on 2026-12-22, with its proposals P1 to P7 (section 2), after a discussion on the same day. Step 1 is
-> done: a method keeps a set ([section 15](#15-the-text-and-the-store-as-built) to [section 17](#17-the-proof-as-built)). The steps 2 to 4 are open, and
-> each one needs the word of the owner before it starts.
+> done: a method keeps a set ([section 15](#15-the-text-and-the-store-as-built) to [section 17](#17-the-proof-as-built)). The owner said on 2026-12-23
+> to continue, so step 2 is in work ([section 18](#18-step-2-as-designed)). The steps 3 and 4 are open.
 
 ## 1. The goal
 
@@ -399,3 +399,41 @@ The rule is [decision 154](../../documentation/design/architecture-decisions.md#
   passes this limit pays this search one time.
 - **One query reads the side parts of a method.** The part `keeps` made the read of a stored method one query longer, and the `load` of a commit and `compare` needed 2 % to 4 % more. Now
   one query gives the versions of the `requires`, the `provides`, the `declares` and the `keeps`, and the same commands need 3 % to 6 % less than before the step.
+
+## 18. Step 2, as designed
+
+Written on 2026-12-23, before the code. The points are decisions of the assistant inside the approved plan. The step has five parts, and this list does not grow.
+
+**The set of a function is its line.** Each function has a content of its own today, `function area end`, with a place in a group. The line `keeps(area, Algorithm)` is this line with a set:
+
+| Point | Decision |
+|---|---|
+| The text | `keeps(area, Algorithm)` is a definition of the function `area`, as `function area end` is. A text has one of the two for a function. A comment above it is the comment of the function. |
+| The tree | a `NODE_FUNCTION_NAME` with one child, a `NODE_KEEPS` |
+| The thing | the content stays `function area end`, and the part `keeps` has the set. So a merge, `compare`, `uses` and a rename of a set need no new code, and the store needs no new form. |
+| The place | the line stands in one group, at the place of the function. A group shows it always, as a line with a comment. |
+| An edit | a text with `function area end` takes the set away, and a new method does not. A whole text without the line takes the set away, as it takes the comment away. |
+| The compiler | the definition stands in a slot of its own, `keeps area`. A caller of `area` reads its name and not this slot, so a new set runs the check of no caller again. |
+| Refused | a set of a function of the language, such as `length`, because it is no part of a program; and a set of a struct, as section 6 says |
+
+**The rule.** The set of a method has the words of its `keeps` and those of its function. The local facts of a method hold both, so the summary and the rule need no other
+place. The error names what brought the word: "`no_outside_effect` of `Algorithm`, which the function `area` keeps". An error in the line itself stands at the line, and it is the obstacle of each
+method. A method with keywords has the set of its function too.
+
+**A call that selects its method.** The summary of the slot `select area(Shape)` is unknown today. Now each word of the set of `area` is a yes in it, with two exceptions:
+
+- **`exact_types`:** the call itself is the step that breaks it (section 7).
+- **`throws_nothing`:** the selection can find no method that fits, or two without a winner, and this is an exception
+  ([decision 106](../../documentation/design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). Section 7 did not say this. A method that
+  needs the word tests the value with `isa` first.
+
+**The cycles.** When the set of `area` has `ends`, a caller has a call of `select area(Shape)` in the graph, and this slot calls each method of `area`. A new method changes the answer of this slot alone,
+so each caller keeps its answer. Without `ends` in the set, the call is unknown for `ends` in any case, so the graph stays as it is and costs nothing.
+
+**The cost of a program without a set.** The local facts of a method ask one more input, the text of the slot `keeps area`. The rows of the guard for `load` and for an edit measure it.
+
+- [ ] **Part 1:** the text: the reader, the printer, the parts of the thing, the line in a group, a whole text, and the load from git.
+- [ ] **Part 2:** the check of the line, and the rule of a method with the set of its function.
+- [ ] **Part 3:** the call that selects its method, and the cycles.
+- [ ] **Part 4:** the server and the tools: `show`, `explain --facts`, `compare`, a merge, and stock Julia.
+- [ ] **Part 5:** the proof: the comparisons `questions` and `conditions` give sets to functions; the measures, the documents and the seed.
