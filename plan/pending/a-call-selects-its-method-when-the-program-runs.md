@@ -2203,14 +2203,14 @@ the questions keep an answer for each made thing.
 |---|---|---|
 | an exact type | `Box{Int}` | a made type with a layout and a number of its own |
 | an open type | `Box`, `Box{<:Item}`, `Vector`, `Vector{<:Item}` | no layout; a value is one pointer |
-| an exact code | `exact get_largest(Vector) where {Int}` | the slot of the method, and the type of each type parameter in the order of the definition |
+| an exact code | `get_largest(Vector) where {Int}` | the slot of the method, and the type of each type parameter in the order of the definition; `_` stands for a type parameter without a type |
 | an unknown type | `#T {Item}` | the type parameter `T` with its limit, only in the check of the method itself. The space before the brace says that only the compiler makes it. |
 
 - [x] **Step 2.1: the types.** The tree of a type with braces, the rule of the subtypes with parts in braces, the types that two types join to and meet in, the layouts, `Box{Int}(3)`, `new{T}(…)`, and a name for a type. *Done when*
   random pairs of types have the same answer for `<:` as in stock Julia, and programs with exact types give the same results.
-- [ ] **Step 2.2: the methods.** A call finds the types of the type parameters, the selection compares methods with type parameters, and the call goes to the exact code. `Box(3)` makes a `Box{Int}`. Also methods with keywords, default
+- [x] **Step 2.2: the methods.** A call finds the types of the type parameters, the selection compares methods with type parameters, and the call goes to the exact code. `Box(3)` makes a `Box{Int}`. Also methods with keywords, default
   values and closures. *Done when* random calls select the method that stock Julia selects, with the same types.
-- [ ] **Step 2.3: the two checks and the warning.** The check of the method itself has the unknown types, and an exact code with a fault stops at its place with the exception of Julia. *Done when* a warning compiles no caller.
+- [x] **Step 2.3: the two checks and the warning.** The check of the method itself has the unknown types, and an exact code with a fault stops at its place with the exception of Julia. *Done when* a warning compiles no caller.
 - [ ] **Step 2.4: a method of a type in braces,** `function Box{T}(value) where {T}`, from its text to its code.
 - [ ] **Step 2.5: the ends.** The limit of 5 types inside each other, the errors for two slots with one type in Julia, the random comparisons, the documents and the decision.
 
@@ -2224,6 +2224,42 @@ the questions keep an answer for each made thing.
 - **The compiler knows the names for types of a program,** as an input `ASK_TYPE_NAMES`. The tree of each definition has the meaning in the place of the name, so no later step sees `Cell`. The slot of
   a method keeps the name, as its text has it, and the selection reads its meaning. Rejected: a look at each name when the checker meets it. Then each reader of a tree needs the same step.
 - **A union with a member below another one,** as `Union{Label,Item}`, is another type than `Item` inside of braces. Julia makes one type of the two. Step 2.5 looks at it again.
+
+**What step 2.2 decided:**
+
+- **The slot of an exact code ends with its types:** `f(Vector) where {Int}`, and so also `default f(Vector) where {Int}` for a call that leaves out a value, `f(Vector; k::Int) where {Int}` for a call with a
+  keyword, and `Closure {1, f(Vector) where {Int}}(Any)` for a closure in the method. The text has the form that the `MethodError` of Julia has, and only one function reads it.
+- **The question `ASK_SIGNATURE` gives the types of the arguments of a method and its type parameters with their limits.** A selection reads it for each method that can take the call. So an edit of the body of a
+  method checks no caller again.
+- **The match of a call follows Julia.** An argument gives a type parameter its type; two arguments of one `T` need equal types; a union in braces and a limit that names another type parameter work as in
+  Julia. A type parameter that no argument names has no type, and a use of it is an error in the method.
+- **One difference to Julia is known.** For some pairs of methods where neither accepts fewer types, Julia still finds a winner, and Giulia gives the error for two equal methods. The message names both methods.
+- **`Box(3)` uses the match too.** The fields of the struct give the types of its type parameters, and the call goes to the default constructor of `Box{Int}`.
+- **`Box{Float64}(3)` converts the number,** as Julia does. Each other conversion of a number to the type of a field is not in the language yet.
+- **Two results without a common type give `Any`** in a method with type parameters, as they do in a closure. Each exact code has its own result type.
+- **`T === Int` and `typeof(x) === Int` have their answer in the exact code,** so the branch that does not run has no check.
+- **The value of a keyword gives no type parameter its type yet.** In Julia it does. The message says: name `T` in the type of an argument before the `;`.
+- **A caller of a definition is a definition whose text calls it.** An exact code is no caller, because no agent can edit it.
+
+**What step 2.3 decided:**
+
+- **The own check of a method uses unknown types, and it says only what holds for each type.** A value whose type names an unknown type has no type for the code around it, so no second error follows. A message
+  whose text names an unknown type is dropped, but the errors that are sure for each type stay, such as `Box{T} has no field size`.
+- **A closure in a method with type parameters has an unknown type too,** because each exact code has a closure of its own.
+- **A place of an exact code that its types make wrong is a stop, and no error.** It has one of four kinds: a `MethodError`, a `TypeError`, "not in the language yet", or the call of a function that never comes back. The
+  first two stand only where the types make the exception of Julia sure. No `catch` takes a stop of the third kind, so a program can not hide it.
+- **A call that never comes back is a stop at its place in each function,** so such a call can stand in a value.
+- **An error of the method itself blocks its callers,** as for each other method. These errors of an exact code stay errors: a wrong `declares` or `keeps`, a wrong type in the signature, and a circle of calls
+  without a written result type. They stand at the method and start with `with T = Int: `.
+- **`show` gives the errors of the exact codes of a method too,** because the answer of `explain` and the field `blocked_by` name the exact code.
+- **The warning comes from a walk from the exact code up to its callers.** Each definition that leads to the stop gets one warning at its first call, and the message has each step of the way. So a warning needs
+  no question of its own, and it compiles no caller. An exact code that no definition reaches gives no warning.
+- **The facts of a method with type parameters are those of each exact code** that a call reaches.
+- **An exact code has at most 5 types inside each other.** The limit stands here, because `grow(Box(x))` in `grow` else gives exact codes without end. The braces count, also those in the type of a closure. A
+  call above the limit is a stop "not in the language yet", and the slot has no tree, so no question goes deeper.
+
+**The checks of steps 2.2 and 2.3:** 727 calls of methods with type parameters gave the results and the exceptions of stock Julia, with 66 differences. Each difference is a stop "not in the language yet", such as
+`+` of two types of numbers. 16 random rounds of the two servers had no difference. The checks found one fault of `main`: the traced run of the server in Julia took `Box{Box{Int}}` for an array and crashed.
 
 **What a call without exact types does until part 3:** a call that can reach a method with type parameters by a value of an open type has this method as its obstacle, with a message that names part 3.
 
