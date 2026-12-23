@@ -23,6 +23,34 @@ function read_line_version(store::Store, line::ProgramLine, thing::Int, part::In
     return 0
 end
 
+# The newest versions of the side parts of a thing that count in the program, each or 0: the `requires`, the `provides`, the `declares` and the `keeps`.
+# One query gives them all, because each thing that comes to the memory needs them. The key of the table has this order.
+function read_side_versions(link::ProgramStore, thing::Int)
+    versions = make_zeros(PART_KEEPS - PART_REQUIRES + 1)
+    statement = prepare_query!(link.store, QUERY_SIDE_VERSIONS, "SELECT part, program, line, version FROM changes WHERE thing = ? AND part >= ?
+                               ORDER BY part DESC, program DESC")
+    bind_number!(statement, 1, thing)
+    bind_number!(statement, 2, PART_REQUIRES)
+    found_part = 0
+    while next_row!(statement)
+        part = read_number_column(statement, 1)
+        if part != found_part && is_in_line(link.program_line, read_number_column(statement, 3), read_number_column(statement, 2))
+            versions[part - PART_REQUIRES + 1] = read_number_column(statement, 4)
+            found_part = part
+        end
+    end
+    return versions
+end
+
+# The text of a side part with one of these versions, or "".
+function read_side_text(link::ProgramStore, versions::Vector{Int}, part::Int)
+    version = versions[part - PART_REQUIRES + 1]
+    if version == 0
+        return ""
+    end
+    return read_text(link.store, version)
+end
+
 # What the store has about a thing, with an entry for each thing in the memory.
 function get_stored_thing!(bound::BoundProgram, index::Int)
     link = bound.program.store
@@ -80,29 +108,18 @@ function read_thing!(bound::BoundProgram, index::Int, stored::StoredThing)
     end
     content = read_version(link, stored.number, PART_CONTENT)
     if content != 0
-        requires_version = read_version(link, stored.number, PART_REQUIRES)
-        provides_version = read_version(link, stored.number, PART_PROVIDES)
-        declares_version = read_version(link, stored.number, PART_DECLARES)
-        keeps_version = read_version(link, stored.number, PART_KEEPS)
+        versions = read_side_versions(link, stored.number)
         thing.content = read_text(link.store, content)
         stored.content = thing.content
-        if requires_version != 0
-            thing.requires = read_text(link.store, requires_version)
-            stored.requires = thing.requires
-        end
-        if provides_version != 0
-            thing.provides = read_text(link.store, provides_version)
-            stored.provides = thing.provides
-        end
-        if declares_version != 0
-            thing.declares = read_text(link.store, declares_version)
-            stored.declares = thing.declares
-        end
-        if keeps_version != 0
-            thing.keeps = read_text(link.store, keeps_version)
-            stored.keeps = thing.keeps
-        end
-        read_links!(bound, thing, content, [requires_version, provides_version, declares_version, keeps_version])
+        thing.requires = read_side_text(link, versions, PART_REQUIRES)
+        stored.requires = thing.requires
+        thing.provides = read_side_text(link, versions, PART_PROVIDES)
+        stored.provides = thing.provides
+        thing.declares = read_side_text(link, versions, PART_DECLARES)
+        stored.declares = thing.declares
+        thing.keeps = read_side_text(link, versions, PART_KEEPS)
+        stored.keeps = thing.keeps
+        read_links!(bound, thing, content, versions)
     else
         thing.owner = find_struct!(bound, index, stored.number)
     end

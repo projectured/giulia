@@ -171,6 +171,7 @@ const QUERY_NEW_TEXTS = 92
 const QUERY_LAST_TEXT = 93
 const QUERY_INSTANCE_MERGE = 94
 const QUERY_PROGRAM_PARENT = 95
+const QUERY_SIDE_VERSIONS = 96
 const QUERY_COUNT = 100
 
 mutable struct Store
