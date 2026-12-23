@@ -70,9 +70,10 @@ function write_shown_fault!(writer::JsonWriter, bound::BoundProgram, fault::RunF
 end
 
 # The result of a test. `used` has each slot whose function ran, also when the test did not end. `selections` has the name `selected f(M)` of each method
-# that a call with values of open types selected, and the slot `type Box` of each type whose description the run read. `signal` is that of a crash, and `fault` says why a test stopped. `depends_on_memory` says that the test
-# called too deep, also when a `catch` took the exception and the test passed, or that a search for free memory made a `WeakRef` empty. `calls` has the
-# calls that waited when a fault or a full stack ended the test. The slots are names in the memory.
+# that a call with values of open types selected, and the slot `type Box` of each type whose description the run read. `signal` is that of a crash, and
+# `fault` says why a test stopped. `depends_on_memory` says that the test called too deep, also when a `catch` took the exception and the test passed, or
+# that a search for free memory made a `WeakRef` empty. `calls` has the calls that waited when a fault or a full stack ended the test. The slots are names
+# in the memory.
 struct TestResult
     test::Int
     outcome::Int
