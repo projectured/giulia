@@ -220,7 +220,7 @@ const EXPRESSIONS = ["f(a; b = 1)", "f(a, b = 1)" => "f(a; b = 1)", "f(a; b)", "
 
 # Functions whose line with the name `N` has a place for a new line. An `é` is one letter of two bytes.
 const LINES = ["function f(first::Int, second::N)" => "    return 1"; "function f(first::Int, second::Int)::N" => "    return 1";
-    "function f()" .=> "    " .* ["return f(1, N)", "return f(N, \"é\")", "return f(1, 2).N", "return f(1, 2)[N]", "return f(1, 2)[N[]]", "return f(1, 2)[a.N]", "return f(1, 2)[-N]", "return f(1, 2)[N::Int]", "return f(1, 2)[N, 1]", "return f(1, 2)(N)", "return f(1, 2)(a.N, 1)", "return N[f(1, 2)]", "return [1, N]", "return 1 + N", "return N + 1",
+    "function f()" .=> "    " .* ["return f(1, N)", "return f(N, \"é\")", "return f(1, 2).N", "return f(1, 2)[N]", "return f(1, 2)[N[]]", "return f(1, 2)[\"\$N\"]", "return f(1, 2)[\"\$(1 + N)\", 1]", "return f(1, 2)[a.N]", "return f(1, 2)[-N]", "return f(1, 2)[N::Int]", "return f(1, 2)[N, 1]", "return f(1, 2)(N)", "return f(1, 2)(a.N, 1)", "return N[f(1, 2)]", "return [1, N]", "return 1 + N", "return N + 1",
         "return N == 1 || true || false", "return !(1 == N)", "return f((1 + N) * 2)", "x = 1 + N", "N = 1 + 2", "f(N, 1)", "ccall((:f, N), Int, (Int,), 1)",
         "ccall((:f, LIBRARY), Int, (Int, N), 1, 2)", "ccall((:f, LIBRARY), N, ())", "return f(ccall((:f, LIBRARY), Int, (Int,), N))", "if N == 1", "while N == 1", "return f(1, x -> N)", "return f(1, x -> 1 + N)", "return f(1, (x::Int, y::N) -> 1)", "return f(1, x -> x || error(N))", "g(x::Int, y::N) = 1", "g(x) = f(1, N)", "return a.b(1, N)", "return N.b(1, 2)", "return f(1, 2)::N", "return f(1, N)::Int",
         "for x in f(N, 1)", "for x in 1:f(1, N)"]]

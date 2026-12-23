@@ -662,7 +662,7 @@ end
 
 # Whether no new line can start in the text of a value.
 function is_one_piece(node::Node)::Bool
-    if length(node.children) == 0 || node.kind == NODE_EMPTY_ARRAY
+    if length(node.children) == 0 || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_JOINED_TEXT
         return true
     elseif node.kind == NODE_FIELD || node.kind == NODE_TYPED_VALUE || node.kind == NODE_CALL && node.name == NAME_NOT ||
            node.kind == NODE_CALL && node.name == NAME_MINUS && length(node.children) == 1
