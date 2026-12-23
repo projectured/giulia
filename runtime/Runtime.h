@@ -293,7 +293,8 @@ typedef struct {
     ScopedValues *scoped_values;
     void (*set_scoped_value)(char **table, int64_t slot, char *value);
     void (*leave_scoped_values)(char **table, int64_t count);
-    void (*move_to_start)(char **table, Array *array, int64_t size);     // each element goes to the place of the one before it
+    // `popfirst!` of an array whose elements have no place for the number of the dropped ones moves the other elements with it.
+    void *(*move_bytes)(void *target, const void *source, size_t count);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;
