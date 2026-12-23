@@ -1,0 +1,195 @@
+# The random numbers of a program, with the numbers of Julia for the same seed. `runtime/Random.c` makes them.
+#
+# `rand()` gives a float from 0 to below 1, `rand(first:last)` a number of a range, and `rand(values)` an element of an array. `rand(count)` gives an array of
+# floats, and a count after a range or after an array gives an array of such numbers or elements. `Random.seed!(number)` starts the numbers again, and gives
+# no value. A range is no value of the language, so the node of `rand` has it as its first child, as a `for` has.
+#
+# Each task has its own numbers, which come from those of its maker. A test starts as after `Random.seed!(0)`, so its result can stay. A random number is no
+# effect outside of the program, but it changes the memory of the run and gives another result each time, as a read of the clock.
+
+const RANDOM_FORM = "write `rand()`, `rand(count)`, `rand(first:last)`, `rand(values)`, `rand(first:last, count)` or `rand(values, count)`"
+const SEED_FORM = "write `Random.seed!(number)`"
+
+# Whether a name is that of a function of the random numbers.
+function is_random_name(name::Int)
+    return name == NAME_RAND || name == NAME_SEED
+end
+
+# Whether the first value of a `rand` is a range.
+function has_range(node::Node)
+    return length(node.children) > 0 && node.children[1].kind == NODE_CALL && node.children[1].name == NAME_COLON
+end
+
+# Whether a checked `rand` gives a new array.
+function makes_random_array(node::Node)
+    return length(node.children) == 2 || length(node.children) == 1 && !has_range(node) && node.children[1].type == NAME_INT
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the check
+
+function check_random_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    count = length(node.children)
+    is_good = count <= 2 && (!has_range(node) || length(node.children[1].children) == 2)
+    form = RANDOM_FORM
+    if node.name == NAME_SEED
+        is_good = count == 1
+        form = SEED_FORM
+    end
+    for child in node.children
+        is_good = is_good && child.kind != NODE_KEYWORD
+    end
+    if !is_good
+        add_code_error!(reader.reading, node, form)
+        return
+    end
+    for index in 1:count
+        if index == 1 && node.name == NAME_RAND && has_range(node)
+            for value in node.children[1].children
+                check_expression!(reader, value, assigned)
+            end
+        else
+            check_expression!(reader, node.children[index], assigned)
+        end
+    end
+end
+
+# The type of a call whose name `is_random_name` knows.
+function find_random_type!(checker::FunctionChecker, node::Node)::Int
+    names = checker.program.names
+    if node.name == NAME_SEED
+        check_type_of!(checker, node.children[1], NAME_INT, "Random.seed!")
+        return NAME_NOTHING
+    elseif length(node.children) == 0
+        return NAME_FLOAT64
+    end
+    first = node.children[1]
+    element_type = NAME_INT
+    if has_range(node)
+        for value in first.children
+            check_type_of!(checker, value, NAME_INT, "a range of `rand`")
+        end
+    else
+        type = find_value_type!(checker, first)
+        if type == NAME_INT && length(node.children) == 1
+            return find_type!(checker, get_vector_type(names, NAME_FLOAT64), node)
+        end
+        element_type = find_element_of_type!(checker, first, type, "rand", false)
+    end
+    if length(node.children) == 1
+        return element_type
+    end
+    check_type_of!(checker, node.children[2], NAME_INT, "the count of `rand`")
+    if element_type == 0
+        return 0
+    end
+    return find_type!(checker, get_vector_type(names, element_type), node)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the facts
+
+# An empty range, an array without elements and a negative count end a `rand` with an `ArgumentError`.
+function add_random_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    program = checker.program
+    values = 0
+    for child in node.children
+        if child.kind == NODE_CALL && child.name == NAME_COLON
+            for value in child.children
+                add_value_steps!(facts, checker, value)
+            end
+        else
+            given = add_value_steps!(facts, checker, child)
+            if values == 0
+                values = given
+            end
+        end
+    end
+    add_step!(facts, STEP_EFFECT, 0, node.name, node)
+    if node.name == NAME_SEED || length(node.children) == 0
+        return 0
+    end
+    add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
+    first = node.children[1]
+    element = 0
+    if !has_range(node) && first.type != NAME_INT
+        add_undefined_throws!(facts, checker, first.type, node)
+        if first.type != 0 && can_hold_object(program, get_element_type(program.names, first.type))
+            if values == 0
+                element = get_constant_value!(facts, node)
+            else
+                element = make_value!(facts)
+                add_step!(facts, STEP_LOAD, element, values, node)
+            end
+        end
+    end
+    if !makes_random_array(node)
+        return element
+    end
+    add_make!(facts, checker, node.type, node)
+    array = add_new_value!(facts, 0, node)
+    if element != 0
+        add_step!(facts, STEP_HOLD, array, element, node)
+    end
+    return array
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the code
+
+# A number from `first` to `last`, which are the texts of two values of the code.
+function write_drawn_number!(writer::LlvmWriter, node::Node, first::String, last::String)::String
+    types = write_task_types!(writer)
+    note_node!(writer, node)
+    return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_DRAW_NUMBER), "(ptr %table, i64 ", first, ", i64 ", last, ", ", types, ")"])
+end
+
+# A call of a function of the random numbers. All values come first, in the order of the text.
+function write_random_call!(writer::LlvmWriter, node::Node)::String
+    checker = writer.checker
+    if node.name == NAME_SEED
+        seed = write_value!(writer, node.children[1])
+        note_node!(writer, node)
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_SEED_NUMBERS), "(ptr %table, i64 ", seed, ")"])
+        return "zeroinitializer"
+    elseif length(node.children) == 0
+        # The high 53 bits of a number of 64 bits, times 2^-53. The range of all numbers starts at -2^63, which the `xor` takes away.
+        number = write_drawn_number!(writer, node, "-9223372036854775808", "9223372036854775807")
+        bits = add_value!(writer, ["xor i64 ", number, ", -9223372036854775808"])
+        high = add_value!(writer, ["lshr i64 ", bits, ", 11"])
+        float = add_value!(writer, ["uitofp i64 ", high, " to double"])
+        return add_value!(writer, ["fmul double ", float, ", 0x3CA0000000000000"])
+    end
+    first = "0"
+    last = "0"
+    values = "null"
+    if has_range(node)
+        first = write_value!(writer, node.children[1].children[1])
+        last = write_value!(writer, node.children[1].children[2])
+    else
+        values = write_value!(writer, node.children[1])
+    end
+    if !makes_random_array(node)
+        if has_range(node)
+            return write_drawn_number!(writer, node, first, last)
+        end
+        index = write_drawn_number!(writer, node, "1", write_length!(writer, values))
+        type = get_llvm_type!(checker, node.type)
+        elements = add_value!(writer, ["load ptr, ptr ", values])
+        place = add_value!(writer, ["sub i64 ", index, ", 1"])
+        address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", place])
+        element = add_value!(writer, ["load ", type, ", ptr ", address])
+        write_defined_check!(writer, element, node.type)
+        return element
+    end
+    count = values
+    if length(node.children) == 2
+        count = write_value!(writer, node.children[2])
+    else
+        values = "null"
+    end
+    types = write_task_types!(writer)
+    size = get_size(get_llvm_type!(checker, get_element_type(checker.program.names, node.type)))
+    note_node!(writer, node)
+    array = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_UNDEFINED_ARRAY), "(ptr %table, i64 ", get_type_number!(writer, node.type), ", i64 ", count,
+        ", i64 ", size, ", ptr null)"])
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_FILL_ARRAY), "(ptr %table, ptr ", array, ", ptr ", values, ", i64 ", first, ", i64 ", last, ", ", types, ")"])
+    return array
+end

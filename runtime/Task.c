@@ -40,6 +40,14 @@ static int64_t read_run_clock(TaskLine *tasks) {
     return now;
 }
 
+// The state of the random numbers of the task that runs. The first task of a run gets it from the system at its first use.
+static RandomState *find_random_state(TaskLine *tasks) {
+    if (tasks->current != &tasks->first_record) return &tasks->current->task->random;
+    const uint64_t *words = tasks->random.words;
+    if (!(words[0] | words[1] | words[2] | words[3])) start_random_state(&tasks->random);
+    return &tasks->random;
+}
+
 // Lets the run wait until a time of this clock. The last time never comes, so a test waits for it until its limit.
 static void wait_for_time(TaskLine *tasks, int64_t time) {
     if (!tasks->test_time || time == INT64_MAX) sleep_in_run(time);
@@ -235,6 +243,8 @@ void start_tasks(Machine *machine, const CallStack *stack) {
     tasks->first = tasks->last = NULL;
     tasks->sleeping = (TaskList){0};
     tasks->test_time = has_test_clock ? TEST_START : 0;
+    if (has_test_clock) seed_random_state(&tasks->random, 0);
+    else if (!has_run_before()) tasks->random = (RandomState){0};
     tasks->first_record = (TaskRecord){.stack = *stack};
     tasks->current = &tasks->first_record;
     machine->scoped_values->changes = machine->scoped_values->first_changes;
@@ -465,6 +475,7 @@ Task *make_task(char **table, char *function, const int64_t *types) {
     task->code = function;
     task->active_declaration = machine->active_declaration;
     task->active_writes_declaration = machine->active_writes_declaration;
+    split_random_state(&task->random, find_random_state(machine->tasks));
     if (machine->scoped_values->change_count > 0) copy_scopes(table, add_record(table, task));
     return task;
 }
@@ -594,6 +605,48 @@ double read_time(char **table) {
 int64_t read_clock(char **table) {
     check_task_use(table, "time_ns", true);
     return read_run_clock(get_machine(table)->tasks);
+}
+
+// -------------------------------------------------------------------------------------------------------------------- the random numbers
+
+// `rand(first:last)`, and the 64 bits of `rand()`.
+int64_t draw_number(char **table, int64_t first, int64_t last, const int64_t *types) {
+    check_task_use(table, "rand", true);
+    TaskLine *tasks = get_machine(table)->tasks;
+    tasks->types = types;
+    if (last < first) throw_argument_error(table, "collection must be non-empty");
+    return (int64_t)((uint64_t)first + draw_below(find_random_state(tasks), (uint64_t)last - (uint64_t)first + 1));
+}
+
+// `rand(count)`, `rand(first:last, count)` and `rand(values, count)`. The array is new, and its elements are 0.
+void fill_array(char **table, Array *array, const Array *values, int64_t first, int64_t last, const int64_t *types) {
+    check_task_use(table, "rand", true);
+    TaskLine *tasks = get_machine(table)->tasks;
+    tasks->types = types;
+    RandomState *state = find_random_state(tasks);
+    if (!values && has_floats(table, array)) {
+        draw_floats(state, (double *)array->elements, array->count);
+        return;
+    }
+    uint64_t count = values ? (uint64_t)values->count : (uint64_t)last - (uint64_t)first + 1;
+    if (values ? count == 0 : last < first) throw_argument_error(table, "collection must be non-empty");
+    int64_t size = find_element_size(table, array);
+    for (int64_t index = 0; index < array->count; index++) {
+        uint64_t number = draw_below(state, count);
+        if (!values) {
+            ((int64_t *)array->elements)[index] = (int64_t)((uint64_t)first + number);
+            continue;
+        }
+        const char *element = values->elements + number * size;
+        check_element(table, values, element);
+        memcpy(array->elements + index * size, element, size);
+    }
+}
+
+// `Random.seed!(seed)`.
+void seed_numbers(char **table, int64_t seed) {
+    check_task_use(table, "Random.seed!", false);
+    seed_random_state(find_random_state(get_machine(table)->tasks), seed);
 }
 
 // ------------------------------------------------------------------------------------------------------------------- the start and the end

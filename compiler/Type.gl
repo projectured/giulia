@@ -303,7 +303,8 @@ function make_defined_type_tree(names::TextTable, name::Int)
         for field in ["result", "exception", "backtrace", "code", "first", "last", "next", "holder", "given"]
             add_field!(fields, names, field, NAME_ANY)
         end
-        for field in ["wait", "is_exception", "is_ended", "has_failed", "is_monitored", "active_declaration", "active_writes_declaration", "record"]
+        for field in ["wait", "is_exception", "is_ended", "has_failed", "is_monitored", "active_declaration", "active_writes_declaration", "record",
+                      "random1", "random2", "random3", "random4", "random5"]
             add_field!(fields, names, field, NAME_INT)
         end
         return make_node(NODE_MUTABLE_STRUCT, name, fields)

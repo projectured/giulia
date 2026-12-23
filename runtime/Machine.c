@@ -1353,6 +1353,20 @@ void check_outside_effect(char **table, const char *function_name) {
     if (declaration) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
 }
 
+_Noreturn void throw_argument_error(char **table, const char *message) {
+    const int64_t *types = get_machine(table)->tasks->types;
+    throw_exception(table, make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, message)));
+}
+
+static const TypeDescription *describe_array(char **table, const Array *array) { return find_description(table, get_type(array), (const char *)array); }
+
+int64_t find_element_size(char **table, const Array *array) { return describe_array(table, array)->size; }
+
+// Whether the elements of an array have the type `Float64`.
+bool has_floats(char **table, const Array *array) {
+    return find_julia_part(describe_array(table, array))->count == get_machine(table)->tasks->types[FLOAT64_TYPE];
+}
+
 // The exception of `sleep(seconds)` for a number below 0, for `NaN`, and for one whose milliseconds do not fit into a `UInt64`, as in Julia.
 enum { UINT64_PLACE = 4 };              // among the types of the language, from `FIRST_TYPE` on
 _Noreturn void throw_sleep_error(char **table, double seconds, char *value) {
@@ -2330,6 +2344,11 @@ static uint64_t compute_content(char **table, int64_t type, const char *value, c
 
 #include "OpenOperation.h"
 
+// An element that has no value yet ends the run, as an index of it does.
+void check_element(char **table, const Array *array, const char *element) {
+    if (find_undefined(table, find_julia_part(describe_array(table, array))->count, element) == 1) stop(table, FAULT_UNDEFINED, 0, 0);
+}
+
 // The entries of the machine for the code of a program. A `catch` or a `finally` near the end of the stack can have no stack for a function, so the
 // entry of `take_exception` gives an exception that is there itself: 256 is the place of `exception` in the machine.
 _Static_assert(offsetof(Machine, exception) == 256, "the entry of `take_exception` reads the wrong place");
@@ -2404,6 +2423,9 @@ MAKE_OPEN_ENTRY(read_time, "");
 MAKE_OPEN_ENTRY(read_clock, "");
 MAKE_OPEN_ENTRY(add_waiter, "");
 MAKE_OPEN_ENTRY(monitor_task, "");
+MAKE_OPEN_ENTRY(draw_number, "");
+MAKE_OPEN_ENTRY(fill_array, "");
+MAKE_OPEN_ENTRY(seed_numbers, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
@@ -2433,6 +2455,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_operation = enter_compute_operation, .test_operation = enter_test_operation, .convert_value = enter_convert_value,
                      .print_parts = enter_print_parts,
                      .parse_number = enter_parse_number,
+                     .draw_number = enter_draw_number, .fill_array = enter_fill_array, .seed_numbers = enter_seed_numbers,
                      .tasks = &main_tasks, .switch_task = switch_task, .region = region, .leave = leave};
 }
 
@@ -3299,6 +3322,9 @@ void prepare_pages(size_t size, void (*leave)(void)) {
 
 // Each run after this one continues with all that the runs before it made: the values, the marks of the last search, and the fixed values.
 void keep_region(void) { is_region_kept = true; }
+
+// Whether the next run continues with what another run made.
+bool has_run_before(void) { return is_region_kept && has_kept_run; }
 
 // Gives the machine to a program, with its whole region free, or with what the runs of an instance made. `stack` is that of the first task of the run.
 void start_run(Program *program, const CallStack *stack) {

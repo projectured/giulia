@@ -126,9 +126,14 @@
 # `print` and `println` use the next one:
 #   136    print_parts(table, parts, count, has_line_end)   gives the texts of the `count` values at `parts` to the output of the process, with a line
 #                                                        end after them when `has_line_end` is 1. It ends the run when `active_declaration` is above 0
-# `parse` and `tryparse` use the last one:
+# `parse` and `tryparse` use the next one:
 #   139    parse_number(table, text, kind, bits, can_miss, word)   writes the number in a text to `word`, as a number of a `PART_` kind with `bits` bits.
 #                                                        It gives 1, and 0 for a text without such a number when `can_miss` is 1. Else it ends the run
+# The random numbers use the last three:
+#   143    draw_number(table, first, last, types)        gives a number of a range, or ends the run for an empty one
+#   144    fill_array(table, array, values, first, last, types)   writes random elements into a new array: those of `values`, or when it is null, floats
+#                                                        into an array of floats, and else numbers of a range
+#   145    seed_numbers(table, seed)                     starts the numbers of the task again
 # `runtime/Machine.c`, `runtime/OpenOperation.h` and `runtime/Task.c` have these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -212,6 +217,8 @@ const SCOPED_VALUES_PLACE = 106
 const MAKE_TASK_PLACE = 119
 # The place of the word `stop_delays`.
 const STOP_DELAYS_PLACE = 132
+# The place of the first of the three functions for the random numbers.
+const DRAW_NUMBER_PLACE = 143
 
 # How a run broke the declaration `ends` of a method or of a loop.
 const MEASURE_NEGATIVE = 1                   # the measure is less than 0
@@ -308,7 +315,10 @@ const HELPER_TEST_OPERATION = 86
 const HELPER_CONVERT_VALUE = 87
 const HELPER_PRINT_PARTS = 88
 const HELPER_PARSE_NUMBER = 91               # the numbers 89 and 90 are empty
-const HELPER_COUNT = 91
+const HELPER_DRAW_NUMBER = 95                # the random numbers; the numbers 92 to 94 are empty
+const HELPER_FILL_ARRAY = 96
+const HELPER_SEED_NUMBERS = 97
+const HELPER_COUNT = 97
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -324,7 +334,7 @@ function get_helper_name(helper::Int)
              "@count_memory", "@check_effect", "@check_read", "@copy_c_text",
              "@make_task", "@get_current_task", "@schedule_task", "@yield_task", "@wait_for_task", "@wait_for_notice", "@notify_tasks", "@sleep_task",
              "@read_time", "@read_clock", "@add_waiter", "@monitor_task", "@compute_operation", "@test_operation", "@convert_value",
-             "@print_parts", "", "", "@parse_number"]
+             "@print_parts", "", "", "@parse_number", "", "", "", "@draw_number", "@fill_array", "@seed_numbers"]
     return names[helper]
 end
 
@@ -543,6 +553,15 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_PARSE_NUMBER
         return combine_texts(["define internal i1 @parse_number(ptr %table, ptr %text, i64 %kind, i64 %bits, i1 %can_miss, ptr %word) alwaysinline #0 {\n", read_machine(139),
             "  %is_found = call i1 %f(ptr %table, ptr %text, i64 %kind, i64 %bits, i1 zeroext %can_miss, ptr %word)\n  ret i1 %is_found\n}\n"])
+    elseif helper == HELPER_DRAW_NUMBER
+        return combine_texts(["define internal i64 @draw_number(ptr %table, i64 %first, i64 %last, ptr %types) alwaysinline #0 {\n", read_machine(DRAW_NUMBER_PLACE),
+            "  %number = call i64 %f(ptr %table, i64 %first, i64 %last, ptr %types)\n  ret i64 %number\n}\n"])
+    elseif helper == HELPER_FILL_ARRAY
+        return combine_texts(["define internal void @fill_array(ptr %table, ptr %array, ptr %values, i64 %first, i64 %last, ptr %types) alwaysinline #0 {\n",
+            read_machine(DRAW_NUMBER_PLACE + 1), "  call void %f(ptr %table, ptr %array, ptr %values, i64 %first, i64 %last, ptr %types)\n  ret void\n}\n"])
+    elseif helper == HELPER_SEED_NUMBERS
+        return combine_texts(["define internal void @seed_numbers(ptr %table, i64 %seed) alwaysinline #0 {\n", read_machine(DRAW_NUMBER_PLACE + 2),
+            "  call void %f(ptr %table, i64 %seed)\n  ret void\n}\n"])
     end
     return write_trace_helper(helper)
 end

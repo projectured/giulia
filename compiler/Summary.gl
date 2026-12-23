@@ -1797,6 +1797,8 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     name = node.name
     if is_task_name(name) || is_wait_name(name)
         return add_task_steps!(facts, checker, node)
+    elseif is_random_name(name)
+        return add_random_steps!(facts, checker, node)
     elseif is_language_function(name) && name != NAME_NEW
         return add_language_call_steps!(facts, checker, node)
     elseif name == NAME_AND || name == NAME_OR
@@ -3123,14 +3125,14 @@ function apply_effect!(solution::FactSolution, step::Int, name::Int)::Bool
     is_changed = is_changed || !solution.changes_run
     solution.changes_run = true
     keep_change_cause!(solution, step)
-    if name == NAME_OBJECTID || is_task_name(name) || is_wait_name(name)
+    if name == NAME_OBJECTID || is_task_name(name) || is_wait_name(name) || is_random_name(name)
         is_changed = keep_no_cause!(solution, FACT_SAME_RESULT, step) || is_changed
     end
     return is_changed
 end
 
-# Whether a function of the language with an effect changes the memory of the run. A C function and a print do not. A read of the clock does, because it moves
-# the clock of a test. `errormonitor` changes the tasks, and has an effect outside of the program too.
+# Whether a function of the language with an effect changes the memory of the run. A C function and a print do not. A read of the clock and a random number do, because
+# the next one is another one. `errormonitor` changes the tasks, and has an effect outside of the program too.
 function changes_run_memory(name::Int)
     return name != NAME_CCALL && !is_print_name(name)
 end

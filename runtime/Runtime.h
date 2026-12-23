@@ -270,6 +270,12 @@ typedef struct {
     struct Task *first, *last;
 } TaskList;
 
+// The state of the random numbers of a task: the words of the generator, and the word that gives each new task a state of its own. The words of the
+// generator are never all 0, so such a state did not start.
+typedef struct {
+    uint64_t words[4], split;
+} RandomState;
+
 // Where a task waits: nowhere when it runs or was never scheduled, in the line of the tasks that can run, for a `Base.Condition`, for the end of
 // another task, or for a time.
 enum TaskWait { WAIT_NONE, WAIT_LINE, WAIT_CONDITION, WAIT_TASK, WAIT_TIME };
@@ -289,6 +295,7 @@ typedef struct Task {
     int64_t is_exception, is_ended, has_failed, is_monitored;
     int64_t active_declaration, active_writes_declaration;     // those of the task that made this one
     struct TaskRecord *record;          // NULL before the first run of the task and after its end
+    RandomState random;                 // of each task but the first one of a run
 } Task;
 
 // The words of the machine that belong to the task that runs. `Machine` describes them.
@@ -323,6 +330,7 @@ typedef struct TaskLine {
     Task *first, *last;
     TaskList sleeping;                  // the tasks that wait for a time, in the order of their times
     int64_t test_time;                  // what the clock of a test shows, in nanoseconds since 1970, or 0 for a run with the clocks of the system
+    RandomState random;                 // of the first task of the run
     TaskRecord *current;
     TaskRecord first_record;            // of the task that the run starts with
     TaskRecord *records;                // of each other task that started and did not end
@@ -475,9 +483,16 @@ typedef struct {
     void (*print_parts)(char **table, TextPart *parts, int64_t count, int64_t has_line_end);
     // The entries 137 and 138 are empty.
     void *empty_entries[2];
-    // `parse` and `tryparse` use the last one. It writes the number in the text to `word`. For a text without such a number it gives false when `can_miss` is
+    // `parse` and `tryparse` use the next one. It writes the number in the text to `word`. For a text without such a number it gives false when `can_miss` is
     // true, and it ends the run else.
     bool (*parse_number)(char **table, const Text *text, int64_t kind, int64_t bits, bool can_miss, int64_t *word);
+    // The entries 140 to 142 are empty.
+    void *more_empty_entries[3];
+    // The random numbers use the last three. `draw_number` gives a number from `first` to `last`. `fill_array` writes random elements into a new array: those
+    // of `values`, or without it floats into an array of floats, and else numbers from `first` to `last`. `types` is that of the tasks.
+    int64_t (*draw_number)(char **table, int64_t first, int64_t last, const int64_t *types);
+    void (*fill_array)(char **table, Array *array, const Array *values, int64_t first, int64_t last, const int64_t *types);
+    void (*seed_numbers)(char **table, int64_t seed);
     // Only the process uses the rest.
     TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
     Text **names;                       // those of the program that runs, which the print reads
@@ -618,6 +633,16 @@ double read_time(char **table);
 int64_t read_clock(char **table);
 void add_waiter(char **table, Task *task, Task *waiter, const int64_t *types);
 void monitor_task(char **table, Task *task);
+int64_t draw_number(char **table, int64_t first, int64_t last, const int64_t *types);
+void fill_array(char **table, Array *array, const Array *values, int64_t first, int64_t last, const int64_t *types);
+void seed_numbers(char **table, int64_t seed);
+
+// The random numbers, in `Random.c`.
+uint64_t draw_below(RandomState *state, uint64_t count);
+void draw_floats(RandomState *state, double *floats, int64_t count);
+void split_random_state(RandomState *made, RandomState *maker);
+void start_random_state(RandomState *state);
+void seed_random_state(RandomState *state, int64_t seed);
 
 // What the tasks need from `Machine.c`.
 void set_stack(const CallStack *stack, const char *const *entry_stack);
@@ -629,6 +654,11 @@ void check_task_use(char **table, const char *function_name, bool is_wait);
 void check_outside_effect(char **table, const char *function_name);
 void write_task_failure(char **table, const Task *task);
 _Noreturn void throw_sleep_error(char **table, double seconds, char *value);
+_Noreturn void throw_argument_error(char **table, const char *message);
+int64_t find_element_size(char **table, const Array *array);
+bool has_floats(char **table, const Array *array);
+void check_element(char **table, const Array *array, const char *element);
+bool has_run_before(void);
 Task *make_task_object(char **table, const int64_t *types);
 int64_t get_task_type(const TaskLine *tasks);
 void note_task_failure(char **table, Task *task);
