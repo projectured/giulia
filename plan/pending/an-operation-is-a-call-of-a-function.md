@@ -460,6 +460,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   - *With the small merge* (2026-12-23). The answer of `giulia merge --only` names each definition that the merged one calls. It missed the calls in the body of a method that has a keyword without a
     default value, because the code of the definition only throws there. Now it reads the body too, and [SmallMergeTest.jl](../../test/SmallMergeTest.jl) has this case, a call with keywords that selects
     when the program runs, and an `invoke`.
+  - *The measures* (2026-12-23). The step makes 12 exact rows worse, 7 of them by 2.1 to 2.9 %, and the owner accepted them. The source of the compiler is 1.7 % larger, and the same
+    source as before costs 0.02 % more. The first `load` of 10,000 functions has one more search of the memory, 14 in place of 13, which is 1.7 % of its 2.1 %.
   - *The first numbers* of measures 3 and 4 of section 12, on a machine that did other work too. A loop over 1,000 values of an open type calls a method of a small body; the best of 7 runs:
 
     | Call | ns for each call |
