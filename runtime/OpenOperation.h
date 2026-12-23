@@ -627,8 +627,8 @@ static RARE bool converts_value(char **table, int64_t needed, const JuliaPart *p
     if (place->kind == VALUE_ARRAY) return value->kind == VALUE_ARRAY;
     if (place->kind == VALUE_TUPLE || place->kind == VALUE_NAMED_TUPLE) {
         bool has_names = place->kind == VALUE_NAMED_TUPLE;
-        return is_open_tuple_kind(value->kind) && has_names == is_named_tuple(table, value->value) &&
-               (has_names || place->count == count_shown_parts(table, (const Tuple *)value->value));
+        if (!is_open_tuple_kind(value->kind) || has_names != is_named_tuple(table, value->value)) return false;
+        return has_names ? has_written_names(table, place, value->value) : place->count == count_shown_parts(table, (const Tuple *)value->value);
     }
     if ((is_struct_kind(place->kind) || place->kind == VALUE_OPEN) && (is_number || value->kind == VALUE_CHAR || value->kind == VALUE_POINTER)) {
         int64_t above = place->kind == VALUE_OPEN ? needed : 0;
@@ -909,8 +909,17 @@ static char *compute_round_to(char **table, const Operand *first, const Operand 
 // Ends the run for a call with another count of values than the language has, such as `items[1, 1]`. Julia has some of these methods.
 _Noreturn static RARE void refuse_count(char **table, int64_t operation, int64_t count, const Operand *first) {
     int64_t kind = first->kind;
-    bool takes_value = operation == OPERATION_BYTE ? kind == VALUE_TEXT : operation == OPERATION_XOR ? is_whole_kind(kind) : operation == OPERATION_CHANGE ||
-                       kind == VALUE_ARRAY || (operation == OPERATION_READ && (is_number_kind(kind) || kind == VALUE_CHAR));
+    bool takes_value = false;
+    switch (operation) {
+    case OPERATION_BYTE: takes_value = kind == VALUE_TEXT; break;
+    case OPERATION_AND: case OPERATION_OR: case OPERATION_XOR: takes_value = is_whole_kind(kind); break;
+    case OPERATION_ADD: takes_value = is_number_kind(kind); break;
+    case OPERATION_MULTIPLY: takes_value = is_number_kind(kind) || kind == VALUE_CHAR || kind == VALUE_TEXT; break;
+    case OPERATION_READ: takes_value = kind == VALUE_ARRAY || is_number_kind(kind) || kind == VALUE_CHAR; break;
+    case OPERATION_PUSH: takes_value = kind == VALUE_ARRAY || count == 1; break;
+    case OPERATION_CHANGE: takes_value = true; break;
+    default: takes_value = kind == VALUE_ARRAY;
+    }
     char name[TYPE_NAME_ROOM];
     write_type_name(table, name, first);
     const char *function = operation == OPERATION_CHANGE ? "Symbol" : operation_names[operation];

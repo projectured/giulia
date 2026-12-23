@@ -50,7 +50,8 @@ function find_open_operation(name::Int, count::Int)
     if name == NAME_SETINDEX && count == 3
         return OPERATION_WRITE
     elseif name == NAME_GETINDEX && count != 2 || name == NAME_SETINDEX || name == NAME_PUSH && count != 2 || name == NAME_CODEUNIT && count == 1 ||
-           name == NAME_XOR && count != 2 || name == NAME_SYMBOL && count != 1
+           name == NAME_XOR && count != 2 || name == NAME_SYMBOL && count != 1 ||
+           count == 1 && (name == NAME_PLUS || name == NAME_TIMES || name == NAME_AMPERSAND || name == NAME_BAR)
         return OPERATION_OTHER_COUNT
     elseif count == 1
         return find_single_operation(name)

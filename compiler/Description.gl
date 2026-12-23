@@ -223,9 +223,17 @@ function add_calls!(program::Program, type::Int, slots::Vector{Int}, words::Vect
     end
 end
 
-# The counts of the values that a call of a function without keywords can give.
+# The counts of the values that a call of a function without keywords can give. The language has its own ones for a function such as `length` and `-`.
 function list_call_counts(program::Program, name::Int)
     counts = Int[]
+    if is_value_function(name)
+        for count in 1:2
+            operation = find_open_operation(name, count)
+            if operation != 0
+                push!(counts, count)
+            end
+        end
+    end
     for method in read_lines(program, ask(program, ASK_METHODS, name))
         for count in count_required_arguments(ask_tree(program, method)):length(get_slot_types(program.names, method))
             if !has_number(counts, count)

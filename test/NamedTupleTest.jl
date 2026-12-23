@@ -1062,7 +1062,7 @@ const NAMED_FIELD_PROGRAM = """
         push!(tests, shelf.choice === 9)
         return count_true(tests)
     end
-    # The run ends for each of them, and Julia gives a value or converts one.
+    # For the first five, the run ends, and Julia gives a value or converts one.
     function use_limit(text::String)
         shelf = make_shelf(text)
         if text == "read"
@@ -1106,15 +1106,10 @@ const NAMED_FIELD_PROGRAM = """
         @test find_differences(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM, runs; copy_limit) == []
     end
     is_tuple = "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part size"
-    size, parts = "the field size of Shelf is @NamedTuple{width::Int64, height::Int64}", "the run does not convert it"
     ends = ["read" => is_tuple, "missing" => is_tuple, "mixed" => is_tuple, "write" => is_tuple,
-            "type" => "$size, and the new value is @NamedTuple{width::Int64, height::UInt8}; $parts",
-            "written type" => "the field choice of Shelf is Union{Nothing, Int64, @NamedTuple{value}}, and the new value is @NamedTuple{value::Int64}; $parts",
-            "name" => "$size, and the new value is @NamedTuple{width::Int64, depth::Int64}; $parts",
-            "order" => "$size, and the new value is @NamedTuple{height::Int64, width::Int64}; $parts",
-            "no names" => "$size, and the new value is Tuple{Int64, Int64}; $parts",
-            "names" => "the field options of Crate is Tuple{Int64, Int64}, and the new value is @NamedTuple{a::Int64, b::Int64}; $parts",
-            "tuple" => "the field options of Shelf is NamedTuple, and the new value is Tuple{Int64, Int64}; $parts"]
+            "type" => "Giulia does not change a value of `@NamedTuple{width::Int64, height::UInt8}` into `@NamedTuple{width::Int64, height::Int64}` yet, and Julia does"]
+    # Julia has no change for other names, for a place with two types, and between a tuple and a tuple with names.
+    @test find_differences(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM, ["run_limit" => text for text in ("written type", "name", "order", "no names", "names", "tuple")]) == []
     results = run_calls(compile_program(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM), ["run_limit" => first(pair) for pair in ends])
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
     @test all(result -> result.outcome == Giulia.stopped, results)

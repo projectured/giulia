@@ -253,7 +253,8 @@ const PRINTED_FORMS = replace(raw"""
     """, "@@@" => "\"\"\"")
 
 # The printer gives these back as they are, or in the form after the `=>`.
-const EXPRESSIONS = ["f(a; b = 1)", "f(a, b = 1)" => "f(a; b = 1)", "f(a; b)", "f(a; b = b)" => "f(a; b)", "f(; b = 1, c = d)",
+const EXPRESSIONS = ["f(+, a)", "f((-), (*))" => "f(-, *)", "(+)" => "+", "(+).a", "(+)[1]", "(+) === f", "a == (==)", "!(+)", "-(!)", "[+, -]", "[(-)]" => "[-]", "(+, 1)", "x -> +",
+    "f(a; b = >>>)", "(+)::Function", "(+)(a, b)" => "a + b", "(-)(a)" => "-a", "(!)(a)" => "!a", "f(<)(a)", "f(a; b = 1)", "f(a, b = 1)" => "f(a; b = 1)", "f(a; b)", "f(a; b = b)" => "f(a; b)", "f(; b = 1, c = d)",
     "(a + b) * c", "a + b * c", "a - (b - c)", "a - b - c", "a + b - c", "(a || b) || c", "a || b || c", "a || (b || c)" => "a || b || c", "a || (b || c) || d", "a || ((b || c) || d)" => "a || (b || c) || d",
     "a && b || c && d", "a && (b || c)", "(a == b) == c", "a == (b == c)", "a + 1 == b * 2", "a == b && !c", "!(a && b)", "!(a == b)", "!a.b", "(!a).b", "!!a", "!f(a)", "(a + b).c",
     "(a + b)[c]", "f(a).b[c].d", "A(1).b", "(-1).a", "(5).a", "(true).a", "(\"a\").b", "-1 + -2", "a - -1", "(a & 1) == 0", "a & b & c", "a & (b & c)", "(a | b) & c", "a | (b & c)", "(a << 1) + b",

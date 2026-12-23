@@ -178,6 +178,11 @@ function is_statement_end(token::Token)
     return token.kind == TOKEN_NEW_LINE || token.kind == TOKEN_END_OF_TEXT || is_sign(token, NAME_SEMICOLON) || is_block_end(token)
 end
 
+# Whether a token ends a value, so that an operator before it has no value behind it.
+function is_value_end(token::Token)
+    return is_statement_end(token) || is_sign(token, NAME_COMMA) || is_sign(token, NAME_RIGHT_PARENTHESIS) || is_sign(token, NAME_RIGHT_BRACKET)
+end
+
 # Whether a token ends a block of statements.
 function is_block_end(token::Token)
     return token.kind == TOKEN_END_OF_TEXT ||
@@ -848,7 +853,10 @@ function parse_prefix!(parser::Parser)::Node
     end
     take_token!(parser)
     next = get_token(parser)
-    if start.name == NAME_MINUS || start.name == NAME_PLUS
+    if is_method_operator(start.name) && is_value_end(next)
+        # `+` alone is the function, as in `reduce(+, items)`.
+        return finish_node(parser, start, NODE_NAME, start.name, Node[])
+    elseif start.name == NAME_MINUS || start.name == NAME_PLUS
         if (next.kind == TOKEN_INTEGER || next.kind == TOKEN_OTHER_NUMBER) && is_adjacent(parser) && !is_sign(peek_token(parser), NAME_POWER)
             take_token!(parser)
             if next.kind == TOKEN_OTHER_NUMBER

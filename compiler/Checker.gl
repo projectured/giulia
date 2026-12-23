@@ -2048,21 +2048,20 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         end
         return NAME_DATA_TYPE
     end
-    constant = ask_tree(program, node.name)
-    if constant.kind != NODE_CONSTANT && is_function_name(program, node.name)
-        type = make_named_function_type(program.names, node.name)
-        if selects_by_tuple(program, node.name)
-            add_check_error!(checker, node, combine_texts([get_text(program.names, node.name), " has methods that differ only in the types of tuples, so the call of it as ",
-                "a value is not in the language yet; write a closure that calls it, such as `value::Type -> ", get_text(program.names, node.name), "(value)`"]))
-            return 0
-        end
-        add_value_slots!(checker, [get_type_slot(program.names, type)])
-        return type
-    elseif constant.kind != NODE_CONSTANT && node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
+    if is_value_function(node.name)
+        return find_function_value_type!(checker, node)
+    elseif node.name == NAME_GETINDEX || node.name == NAME_SETINDEX
+        add_check_error!(checker, node, combine_texts([get_text(program.names, node.name), " is no value; write a closure with an index, such as `(object, index) -> object[index]`"]))
+        return 0
+    elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         name = get_text(program.names, node.name)
         add_check_error!(checker, node, combine_texts([name, " is a function of the language, which is no value; write a closure that calls it, such as `value -> ",
             name, "(value)`"]))
         return 0
+    end
+    constant = ask_tree(program, node.name)
+    if constant.kind != NODE_CONSTANT && is_function_name(program, node.name)
+        return find_function_value_type!(checker, node)
     elseif constant.kind != NODE_CONSTANT
         add_check_error!(checker, node, describe_missing_thing(program, node.name, "there is no variable or constant ", "constant"))
         return 0
@@ -2082,6 +2081,22 @@ function find_name_type!(checker::FunctionChecker, node::Node)
     node.kind = value.kind
     node.name = value.name
     return find_value_type!(checker, node)
+end
+
+# The type of a function with a name as a value: of one of the program, or of one of the language that takes methods, such as `length` and `+`.
+function find_function_value_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    names = program.names
+    if selects_by_tuple(program, node.name)
+        add_check_error!(checker, node, combine_texts([get_text(names, node.name), " has methods that differ only in the types of tuples, so the call of it as ",
+            "a value is not in the language yet; write a closure that calls it, such as `value::Type -> ", get_text(names, node.name), "(value)`"]))
+        return 0
+    elseif node.name == NAME_PUSH && !check_ambiguous_method!(checker, node, get_slot!(names, NAME_PUSH, [NAME_ANY, NAME_ANY]))
+        return 0
+    end
+    type = make_named_function_type(names, node.name)
+    add_value_slots!(checker, [get_type_slot(names, type)])
+    return type
 end
 
 # Make an array with the type of its elements from an index with a type before the `[`, as in `Item[a, b]`. Return whether the node is such an array.
@@ -2338,10 +2353,7 @@ function find_open_method_type!(checker::FunctionChecker, node::Node, name::Int,
        length(find_possible_methods(program, slot)) == 0
         return NO_METHOD
     end
-    ambiguous = find_ambiguous_method(program, slot)
-    if ambiguous != 0
-        add_check_error!(checker, node, combine_texts(["Julia has a method of `", get_text(names, name), "` for each array, and it finds the call ", get_text(names, get_slot!(names, name, types)),
-            " ambiguous for an array, because ", get_text(names, ambiguous), " takes other values too; write a method for arrays only, or give the first argument a type that holds no array"]))
+    if !check_ambiguous_method!(checker, node, slot)
         return 0
     elseif has_run_tuple(program, types) && !check_tuple_selection!(checker, node, slot)
         return 0
@@ -2349,6 +2361,19 @@ function find_open_method_type!(checker::FunctionChecker, node::Node, name::Int,
         return find_missing_open_type!(checker, node, slot, types)
     end
     return find_select_type!(checker, node, slot)
+end
+
+# Refuse a call that Julia finds ambiguous for an array, because it has its own method for each one. Return whether there is no such method of the program.
+function check_ambiguous_method!(checker::FunctionChecker, node::Node, slot::Int)
+    program = checker.program
+    names = program.names
+    ambiguous = find_ambiguous_method(program, slot)
+    if ambiguous != 0
+        add_check_error!(checker, node, combine_texts(["Julia has a method of `", get_text(names, find_function_name(program, slot)), "` for each array, and it finds the call ",
+            get_text(names, get_shown_call(names, slot)), " ambiguous for an array, because ", get_text(names, ambiguous),
+            " takes other values too; write a method for arrays only, or give the first argument a type that holds no array"]))
+    end
+    return ambiguous == 0
 end
 
 # Whether the array or the index of a call that is an instruction has an open type. The new value of an element is the second value of `push!` and `setindex!`.
@@ -2446,6 +2471,11 @@ function find_operation_type!(checker::FunctionChecker, node::Node)
         # `find_power_type!` reads the mark. The checker sets it before a constant becomes its value.
         node.children[2].target = 1
     end
+    return find_operator_type!(checker, node)
+end
+
+# The type of the call of an operator that takes methods, whose exponent can have the mark.
+function find_operator_type!(checker::FunctionChecker, node::Node)
     types = find_argument_types!(checker, node)
     type = find_method_type!(checker, node, node.name, types)
     if type == NO_METHOD

@@ -3656,6 +3656,31 @@ end
   compiler were all found. The random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) mix the types of numbers in operations and places, and the rules that refuse a program are
   in [CheckerTest.jl](../../test/CheckerTest.jl).
 
+## 172. The run process computes an operation with open types
+
+**Built** in step 5 of [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md#6-operations-with-open-types) ([OpenOperation.gl](../../compiler/OpenOperation.gl),
+[SelectionCode.gl](../../compiler/SelectionCode.gl), [Checker.gl](../../compiler/Checker.gl), [OpenOperation.h](../../runtime/OpenOperation.h)). **The owner** approved section 6 of the plan with its
+corrections. The other points are proposals of the assistant in the work on the step. [language.md](../package/compiler/language.md#operations-with-open-types) has the rules.
+
+- **`a + b` with an open value calls the slot `select +(Any, Int)`,** as each other call with such a value ([decision 106](#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)).
+  So the summary, the record of a test, the warnings and the obstacles know such an operation already.
+- **The code of the slot has up to four ways.** Two values of the type `Int` have their instructions in the slot. Then the run process computes the operation, when no value has a type of the program.
+  Then the table of selections gives the own method. When no method wins, the run process gives the exception of Julia. A slot whose places can hold no value of the program has no third way, and one
+  whose places can hold only values of the program has no second way.
+- **One function of the run process does each operation for all types:** it reads the kind of a value in the description of its type. The compiler writes the types that a result can have into the code
+  as a list of type numbers, because a run process has no type that the program does not reach.
+- **The trees of the language stay in the language.** `a < b` of two structs is `isless(a, b)`, and `==` of two arrays compares each pair of elements, which can call an own method. So the run
+  process gives these values back to the code, which calls a tree such as `language ==(Any, Any)`.
+- **The run ends where Julia has a method and Giulia has none** (P2), and no `catch` takes this end. A `MethodError` in its place would make a program run on with another result than in Julia.
+- **A changed place asks the run process** only when the value has another type than the place, so a value that fits costs one test in the code.
+- **A struct with own methods has the default constructor a second time,** as `new Row(Any, Any)`, the last method of its block. It changes the numbers. A struct with type parameters has only one.
+- **A function of the language is a value** of the type `typeof(length)`. The entry of its call, `called length(Any)`, calls `select length(Any)`.
+- **Rejected:** a slot of code for each list of exact types that a run meets. It is faster for a loop, and it makes a compilation in the middle of a run.
+- **Rejected:** the operations as trees in the language, with a test for each pair of types. The tree of `+` has 100 pairs, and each edit of the language text would compile it again.
+- **Cost:** a wrong type shows only when the test runs, and an operation with open types needs a call. The plan has the measures.
+- **Shown by:** [OpenOperationTest.jl](../../test/OpenOperationTest.jl), which gives each operation each pair of 39 values and compares the result, its type and its exception with stock Julia, and by the
+  random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl), which use operations with open types.
+
 ## Open decisions
 
 | Question | Used now |

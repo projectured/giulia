@@ -1243,14 +1243,19 @@ function is_operation(node::Node)
     return node.kind == NODE_CALL && get_rank(node.name) > 0
 end
 
-# Whether a value goes on after its first part, so that it is in parentheses beside an operator: an operation, or `x -> value`.
+# Whether a value goes on after its first part, so that it is in parentheses beside an operator: an operation, or `x -> value`. An operator as a value is too.
 function takes_rest(node::Node)
-    return is_operation(node) || node.kind == NODE_CLOSURE
+    return is_operation(node) || node.kind == NODE_CLOSURE || is_operator_value(node)
+end
+
+# Whether a node is an operator as a value, such as the `+` of `reduce(+, items)`.
+function is_operator_value(node::Node)
+    return node.kind == NODE_NAME && is_method_operator(node.name)
 end
 
 # Whether a field, an index, a call or a type can follow a value without parentheses.
 function can_have_suffix(node::Node)
-    return node.kind == NODE_NAME || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
+    return node.kind == NODE_NAME && !is_operator_value(node) || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
            node.kind == NODE_NAMED_TUPLE ||
            node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_CALL && !is_operation(node) && node.name != NAME_NOT
 end
@@ -1258,7 +1263,7 @@ end
 # Whether a value of an operation is in parentheses. The operators of bits always need them beside another operator, because
 # few people know their order.
 function needs_parentheses(node::Node, value::Node, is_left::Bool)
-    if value.kind == NODE_CLOSURE
+    if value.kind == NODE_CLOSURE || is_operator_value(value)
         return true
     elseif !is_operation(value)
         return false

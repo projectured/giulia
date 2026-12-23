@@ -9,12 +9,20 @@ const OPEN_VALUES = ["7", "-3", "true", "UInt8(200)", "Int32(5)", "UInt32(9)", "
     "'b'", "\"ab\"", ":ab", "nothing", "Int", "C_NULL", "[1, 2]", "make_items()", "make_colors()", "[1.0, 2.0]", "[\"a\", \"b\"]", "(1, 2)", "(1.0, 2)", "(size = 1, name = \"a\")",
     "make_color(1)", "make_color(2)", "Money(3)", "Coin(3)", "Tag(3)", "Letter(3)", "Word(3)", "Pen(3)", "add_one", "make_adder(3)", "DivideError()", "WeakRef(nothing)"]
 
+"The conditions, the places with a type, the constructors, and the calls of a function of the language as a value."
+const PLACE_ACTIONS = ["choose(a)", "count_while(a)", "take_and(a, a)", "take_and(true, a)", "take_or(a, a)", "take_or(false, a)",
+    ("give_$name(a)" for name in ("int", "float", "byte", "char", "bool", "text", "symbol", "item", "numbers", "color", "pair"))...,
+    "set_width(a)", "set_item(a)", "set_open_width(a)", "set_open_item(a)", "set_element(a)", "add_element(a)", "make_floats(a)", "make_choices(a)", "give_scale(a)",
+    "make_row(a)", "make_own_row(a)", "make_own_row(a, 1)", "make_own_row(1, a)",
+    ("call_one($name, a)" for name in ("length", "copy", "sqrt", "round", "ncodeunits", "pop!", "-", "!", "+", "*", "xor", "==", "codeunit", "isless"))...,
+    ("call_two($name, a, b)" for name in ("+", "==", "<", "isless", "push!", "length"))..., "call_three(+, a, a, a)", "call_three(-, a, a, a)"]
+
 "The operations on `a`, `b` and `c`. After one that changes `a`, the result is `a`."
 const OPEN_ACTIONS = ["a + b", "a - b", "a * b", "a / b", "a ^ b", "a & b", "a | b", "xor(a, b)", "a << b", "a >>> b", "div(a, b)", "rem(a, b)", "a == b", "a != b", "a < b",
     "a <= b", "a > b", "a >= b", "isless(a, b)", "a[b]", "codeunit(a, b)", "round(a, b)", "push!(a, b)",
     "-a", "!a", "a ^ 2", "a ^ 3", "sqrt(a)", "round(a)", "length(a)", "copy(a)", "ncodeunits(a)", "pop!(a)", "popfirst!(a)", "Int(a)", "UInt8(a)", "Int32(a)", "UInt32(a)", "UInt64(a)", "Int8(a)",
-    "Int16(a)", "UInt16(a)", "Float64(a)", "Float32(a)", "Char(a)", "Symbol(a)", "a[c] = b"]
-count_action_values(action) = occursin("c]", action) ? 3 : occursin("b", action) ? 2 : 1
+    "Int16(a)", "UInt16(a)", "Float64(a)", "Float32(a)", "Char(a)", "Symbol(a)", "a[c] = b", PLACE_ACTIONS...]
+count_action_values(action) = occursin("c]", action) ? 3 : occursin(r"\bb\b", action) ? 2 : 1
 changes_value(action) = occursin(r"push!|c\]", action)
 
 const OPEN_PROGRAM = """
@@ -121,6 +129,113 @@ const OPEN_PROGRAM = """
         push!(items, Color(2))
         return items
     end
+    mutable struct Holder
+        width::Float64
+        item::Union{Nothing,Int}
+    end
+    struct Row
+        width::Int
+        size::Float64
+    end
+    struct OwnRow
+        width::Int
+        size::Float64
+    end
+    function OwnRow(width::Int)
+        return OwnRow(width, 0.25)
+    end
+    const SCALE = ScopedValue(0.5)
+    function choose(a)::Int
+        if a
+            return 1
+        end
+        return 2
+    end
+    function count_while(a)::Int
+        count = 0
+        while a
+            count = count + 1
+            if count == 3
+                return count
+            end
+        end
+        return count
+    end
+    function take_and(a, b)
+        return a && b
+    end
+    function take_or(a, b)
+        return a || b
+    end
+$(join("    function give_$name(a)::$type\n        return a\n    end\n" for (name, type) in ("int" => "Int", "float" => "Float64", "byte" => "UInt8", "char" => "Char",
+        "bool" => "Bool", "text" => "String", "symbol" => "Symbol", "item" => "Union{Nothing,Int}", "numbers" => "Vector{Int}", "color" => "Color",
+        "pair" => "Tuple{Int,Int}")))    function set_width(a)
+        holder = Holder(0.5, 1)
+        holder.width = a
+        return holder.width
+    end
+    function set_item(a)
+        holder = Holder(0.5, 1)
+        holder.item = a
+        return holder.item
+    end
+    function change_open!(holder, is_width::Bool, a)
+        if is_width
+            holder.width = a
+        else
+            holder.item = a
+        end
+    end
+    function set_open_width(a)
+        holder = Holder(0.5, 1)
+        change_open!(holder, true, a)
+        return holder.width
+    end
+    function set_open_item(a)
+        holder = Holder(0.5, 1)
+        change_open!(holder, false, a)
+        return holder.item
+    end
+    function set_element(a)
+        items = [0.5]
+        items[1] = a
+        return items
+    end
+    function add_element(a)
+        items = [0.5]
+        push!(items, a)
+        return items
+    end
+    function make_floats(a)
+        return Float64[a, 1]
+    end
+    function make_choices(a)
+        return Union{Nothing,Int}[a][1]
+    end
+    function give_scale(a)
+        return with(() -> SCALE[], SCALE => a)
+    end
+    function make_row(a)
+        row = Row(a, a)
+        return Float64[row.width, row.size]
+    end
+    function make_own_row(a)
+        row = OwnRow(a)
+        return Float64[row.width, row.size]
+    end
+    function make_own_row(a, b)
+        row = OwnRow(a, b)
+        return Float64[row.width, row.size]
+    end
+    function call_one(action, a)
+        return action(a)
+    end
+    function call_two(action, a, b)
+        return action(a, b)
+    end
+    function call_three(action, a, b, c)
+        return action(a, b, c)
+    end
     function make_value(index::Int)::Any
 $(join("        if index == $index\n            return $value\n        end\n" for (index, value) in enumerate(OPEN_VALUES)))        return nothing
     end
@@ -220,6 +335,9 @@ const ACTION_FUNCTIONS = Dict("==" => ==, "!=" => ==, "<" => isless, "<=" => isl
 
 "Whether Julia has a method for the values of an action. The comparisons have a method for each two values that calls `isless`, which has none."
 function has_julia_method(action, values)
+    called = match(r"^call_\w+\((\S+), ", action)
+    called === nothing || return hasmethod(getglobal(Base, Symbol(called[1])), typeof(startswith(action, "call_three") ? ntuple(_ -> values[1], 3) : values[1:count_action_values(action)]))
+    action in PLACE_ACTIONS && return false
     name = something(match(r"^a (\S+) b$", action), match(r"^([\w!]+)\(", action), match(r"^(-|!|a \^)", action), [action])[1]
     called = get(() -> getglobal(Base, Symbol(name == "a ^" ? "^" : name)), ACTION_FUNCTIONS, name)
     arguments = count_action_values(action) == 3 ? (values[1], values[2], values[3]) : values[1:count_action_values(action)]
@@ -246,14 +364,15 @@ function find_wrong_actions(julia, calls, results)
     return wrong, limits
 end
 
-"Each action with each value at each place. For three values, the first one is mostly an array."
+"Each action with each value at each place. For three values, the first one is mostly an array. The calls of a value have a few second values."
 function list_actions()
     calls = NTuple{4,Int}[]
     indexes = [1, 3, 4, 7, 11, 14, 18, 20, 25, 35]
     for (action, text) in enumerate(OPEN_ACTIONS), a in eachindex(OPEN_VALUES)
         count = count_action_values(text)
         count == 3 && !occursin(r"\[|make_i|Pen|7|\(1", OPEN_VALUES[a]) && continue
-        for b in (count > 1 ? eachindex(OPEN_VALUES) : 1:1), c in (count > 2 ? indexes : (1:1))
+        others = startswith(text, "call_") ? indexes : eachindex(OPEN_VALUES)
+        for b in (count > 1 ? others : 1:1), c in (count > 2 ? indexes : (1:1))
             push!(calls, (action, a, b, c))
         end
     end

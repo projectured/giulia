@@ -227,11 +227,26 @@ static const char *get_type_name(char **table, int64_t value) {
     return name ? name : "of an unknown type";
 }
 
-// Writes the reason of the call of a value that takes no such values.
-static void write_call_reason(char **table, int64_t called, int64_t count) {
+// Whether Julia has a method of a function of the language for a count of values that no entry has: `+` of three numbers, and `==(1)`, which gives a function.
+static bool has_julia_count(const char *type_name, int64_t count) {
+    static const char *const many[] = {"typeof(+)", "typeof(*)", "typeof(&)", "typeof(|)", "typeof(xor)", "typeof(push!)"};
+    static const char *const one[] = {"typeof(==)", "typeof(!=)", "typeof(<)", "typeof(<=)", "typeof(>)", "typeof(>=)"};
+    for (size_t index = 0; index < sizeof many / sizeof many[0]; index++)
+        if (count > 2 && strcmp(type_name, many[index]) == 0) return true;
+    for (size_t index = 0; index < sizeof one / sizeof one[0]; index++)
+        if (count == 1 && strcmp(type_name, one[index]) == 0) return true;
+    return false;
+}
+
+// Writes the reason of the call of a value that takes no such values, and returns the kind of the fault.
+static int64_t write_call_reason(char **table, int64_t called, int64_t count) {
     int64_t type = *(const int32_t *)((const char *)called - HEADER_SIZE);
     int64_t kind = find_julia_part((const TypeDescription *)table[type])->kind;
     const char *name = get_type_name(table, called);
+    if (kind == VALUE_FUNCTION && has_julia_count(name, count)) {
+        snprintf(fault_text, sizeof fault_text, "Giulia has no call of %s with %" PRId64 " %s yet, and Julia has one", name, count, count == 1 ? "value" : "values");
+        return FAULT_LANGUAGE_LIMIT;
+    }
     if (kind == VALUE_DATA_TYPE)
         snprintf(fault_text, sizeof fault_text, "no method fits the call of a value that is a type; the language does not call a type as a value yet");
     else if (kind != VALUE_FUNCTION)
@@ -240,6 +255,7 @@ static void write_call_reason(char **table, int64_t called, int64_t count) {
         snprintf(fault_text, sizeof fault_text, "no method fits the call of %s with the types of its values", name);
     else
         snprintf(fault_text, sizeof fault_text, "no method fits the call of %s with %" PRId64 " %s", name, count, count == 1 ? "value" : "values");
+    return FAULT_METHOD;
 }
 
 // Whether an address is that of a tuple in the place of an open type. In the machine code of the compiler, each value has the type number 0.
@@ -402,8 +418,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
     Machine *machine = get_machine(table);
     if (kind == FAULT_METHOD && second) stop_selection(table, second, -1, -1);
     if (kind == FAULT_CALL) {
-        write_call_reason(table, first, second);
-        kind = FAULT_METHOD;
+        kind = write_call_reason(table, first, second);
         first = second = 0;
     }
     if (is_exception(kind)) {
@@ -1757,15 +1772,22 @@ static bool can_hold_type(char **table, int64_t field_type, int64_t type) {
 
 static bool can_hold_value(char **table, int64_t place_type, const char *value);
 
-// Whether a tuple with names has the names and the written types of a tuple type. Julia converts the parts for such a place, and the run process does not.
-static RARE bool has_written_parts(char **table, const JuliaPart *place_part, const char *value) {
+// Whether a tuple with names has the names of a tuple type. The first part of its value holds them.
+static RARE bool has_written_names(char **table, const JuliaPart *place_part, const char *value) {
     TuplePart part = {.tuple = (const Tuple *)value};
     if (part.tuple->count != (place_part->count ? place_part->count + 1 : 0)) return false;
     if (place_part->count == 0) return true;
     const Text *names = get_part_names(place_part);
     find_next_part(table, &part);
     const Text *symbol = *(const Text *const *)part.value;
-    if (symbol->count != names->count || memcmp(symbol->bytes, names->bytes, names->count)) return false;
+    return symbol->count == names->count && memcmp(symbol->bytes, names->bytes, names->count) == 0;
+}
+
+// Whether a tuple with names has the names and the written types of a tuple type. Julia converts the parts for such a place, and the run process does not.
+static RARE bool has_written_parts(char **table, const JuliaPart *place_part, const char *value) {
+    if (!has_written_names(table, place_part, value)) return false;
+    TuplePart part = {.tuple = (const Tuple *)value};
+    find_next_part(table, &part);
     while (find_next_part(table, &part)) {
         int64_t type = place_part->fields[2 * part.index - 3];
         if (is_inline_tuple_kind(find_julia_part((const TypeDescription *)table[type])->kind)) {

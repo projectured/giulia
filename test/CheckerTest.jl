@@ -190,8 +190,14 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_errors_of_body("Int", step("", "n - 1")) == [(4, "g calls itself and has no written result type")]
         @test find_errors_of_body("Int", step("::Int", "\"a\"")) == [(4, "the value 1 of Closure {1, f(Int)} is Int, the value gives String")]
         # What stays outside of the language.
-        @test find_errors_of_body("Int", "g = length\nreturn g(\"a\")") ==
-              [(2, "length is a function of the language, which is no value; write a closure that calls it, such as `value -> length(value)`")]
+        @test find_errors_of_body("Int", "g = string\nreturn g(\"a\")") ==
+              [(2, "string is a function of the language, which is no value; write a closure that calls it, such as `value -> string(value)`")]
+        @test find_errors_of_body("Int", "g = getindex\nreturn 1") ==
+              [(2, "getindex is no value; write a closure with an index, such as `(object, index) -> object[index]`")]
+        # A function of the language as a value has the errors of its call.
+        @test find_errors_of_body("Int", "g = ncodeunits\nadd = +\nreturn add(g(\"a\"), 1)") == []
+        @test find_errors_of_body("Int", "g = ncodeunits\nreturn g([1])") == find_errors_of_body("Int", "\nreturn ncodeunits([1])")
+        @test find_errors_of_body("Int", "add = +\nreturn add(1, 2, 3)") == [(3, "the operator `+` as a value takes no 3 values in the language yet")]
     end
 
     @testset "a closure whose method has an error blocks nothing else than its callers" begin
