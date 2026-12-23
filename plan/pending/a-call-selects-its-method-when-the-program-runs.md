@@ -2272,7 +2272,9 @@ The model of `texts` took `C{A}` as the name of the method `C{A}(value)`; the na
 
 **The start of a clone with an old seed,** measured on 2026-12-23: `CloneTest` uses 17.9 % of the budget, over the 13 % of one file, until the branch has a seed of its own. The two new kinds of questions change
 the number of the computed tables, so the second round of the start computes everything again: 222 G instructions in place of 37 G. With a seed of this branch, the start costs 242 G instructions and 226 G in the
-base with its own seed, which is 7 % more for 6 % more functions. So the land needs the new seed before the run of all tests.
+base with its own seed, which is 7 % more for 6 % more functions. A seed of an older code is enough when its number of the computed tables is the same: a seed of the base with only the two constants of the new
+kinds gives 280 G instructions. So the branch `struct-conditions`, which lands before this one and adds the kind 46, takes the kinds 44 and 45 into its list and makes the seed for both (session "Giulia coordinator",
+2026-12-23). The order is `ASK_FRESH_RESULT`, `ASK_TYPE_NAMES`, `ASK_SIGNATURE`, `ASK_CHANGED_READS`, `LIST_GROUPS`. No other constant of the list changes in this branch.
 
 **The seeds of `KeptAnswerTest`** are 3041 and 3053. With the random methods of this branch, the two rounds of the base (3031 and 3036) had only 6 functions that keep their set. Both compilers give the same count for
 the same 96 programs, so this is chance: the 50 programs of one round are nearly the same. After the last merge the counts are others again, and another pair of seeds can be necessary.
