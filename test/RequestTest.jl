@@ -88,11 +88,15 @@ const REQUEST_CODES = ["sum_rows(table)", "total = sum_rows(table)", "total = to
                        "first, _ = table.rows\nfirst", "for (index, name) in [(1, \"a\")]\n    total = index\nend", "[(1, point), (2, point)]", "((1, total), \"a\")[1]",
                        "typeof((1, total))"]
 
+# More requests for LLVM. Some of them end with a throw, and one gives a variable the type `Any`, so the comparison with Julia does not run them.
+const OTHER_REQUEST_CODES = ["throw(total)", "x = total\nerror(\"no\")", "if total > 0\n    for index in 1:1\n        y = 5\n    end\nelse\n    y = 7\nend",
+                             "try\n    error(\"a\")\ncatch total\nend", "try\n    total = 2\ncatch exception\n    other = exception\nend"]
+
 @testset "requests" begin
     program = ask_about(REQUEST_PROGRAM)
 
     @testset "LLVM compiles the code of each request" begin
-        for code in REQUEST_CODES
+        for code in [REQUEST_CODES; OTHER_REQUEST_CODES]
             @test !isempty(compile_request_code(program, ask_request(program, code).code))
         end
     end
