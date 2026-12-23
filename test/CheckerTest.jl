@@ -245,27 +245,25 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         end
     end
 
-    @testset "a call with a value of an open type waits for part 3, when a method with type parameters can take it" begin
-        wait_for(method, type) = [(2, "the selection of $method for a value of the type $type$(Compiler.NOT_IN_RUN_YET)")]
+    @testset "a call with a value of an open type can select a method with type parameters" begin
         @test find_check_errors("function f(x::T) where {T}\n return x\nend\nfunction g()\n return f(1)\nend") == Dict()
         methods = "function f(x::Vector{T}) where {T}\n return 1\nend\nfunction f(x)\n return 2\nend\nfunction f(x::Int)\n return 3\nend\n"
-        for (call, waits) in ("f([1])" => false, "f(x)" => true, "hasmethod(f, Tuple{Bool})" => false, "hasmethod(f, Tuple{typeof(x)})" => true, "f(1)" => false,
-                              "invoke(f, Tuple{Bool}, true)" => false, "invoke(f, Tuple{typeof(x)}, x)" => true, "invoke(f, Tuple{Any}, x)" => false)
-            @test find_check_errors(methods * "function g(x)\n return $call\nend") == (waits ? Dict("g(Any)" => wait_for("f(Vector)", "Any")) : Dict())
+        for call in ("f([1])", "f(x)", "hasmethod(f, Tuple{Bool})", "hasmethod(f, Tuple{typeof(x)})", "f(1)", "invoke(f, Tuple{Bool}, true)", "invoke(f, Tuple{typeof(x)}, x)", "invoke(f, Tuple{Any}, x)")
+            @test find_check_errors(methods * "function g(x)\n return $call\nend") == Dict()
         end
         # The slot has a limit before the use of its number, and the name of the limit can have one letter.
         for name in ("T", "Item"), (type, value) in ("A" => "x", "Vector{A}" => "$name[]")
             errors = find_check_errors("abstract type $name end\nfunction f(x::A, y::$type) where {A<:$name}\n return 1\nend\nfunction g(x::$name)\n return f(x, $value)\nend")
-            @test errors == Dict("g($name)" => wait_for("f(#1<:$name, $(replace(type, "A" => "#1")))", name))
+            @test errors == Dict()
         end
         # Only a method with a keyword takes a call with keywords.
-        for (keyword, waits) in ("; k = 1" => true, "" => false), call in ("f(true; k = 2)", "f(x; k = 2)")
+        for keyword in ("; k = 1", ""), call in ("f(true; k = 2)", "f(x; k = 2)")
             errors = find_check_errors("function f(x::Vector{T}$keyword) where {T}\n return 1\nend\nfunction f(x; k = 1)\n return k\nend\nfunction g(x)\n return $call\nend")
-            @test errors == (waits && call == "f(x; k = 2)" ? Dict("g(Any)" => wait_for("f(Vector)", "Any")) : Dict())
+            @test errors == Dict()
         end
         # The slots that the compiler makes for default values and for keywords, a closure, and a method of a function of the language.
         errors = find_check_errors("function f(x::T, y::T = x; z::T) where {T}\n return 1\nend\nfunction g()\n return f(1; z = 2)\nend\nfunction h()\n return (x -> f(x; z = 1))(1)\nend")
-        @test errors == Dict("h()" => wait_for("f(#1)", "Any"), "Closure {1, h()}(Any)" => "h()")
+        @test errors == Dict()
     end
 
     @testset "a method with type parameters has a check of its own" begin

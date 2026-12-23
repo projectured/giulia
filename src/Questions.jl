@@ -225,8 +225,11 @@ type parameters, the code of a closure, or the first value of a scoped value. A 
 has_made_tree(slot::String) = is_closure_slot(slot) || is_exact_slot(slot) || startswith(slot, Compiler.FIRST_SLOT_START) || startswith(slot, Compiler.LANGUAGE_SLOT_START) ||
     startswith(slot, Compiler.DEFAULT_SLOT_START) || !is_c_slot(slot) && !is_selection_slot(slot) && Compiler.find_slot_byte(slot, Int(';')) != 0
 
-"Whether a slot is that of an exact code, such as `f(Vector) where {Int}`. The text of a type can also end with a brace, but it has no parenthesis outside its braces."
-is_exact_slot(slot::String) = endswith(slot, '}') && Compiler.find_slot_byte(slot, Int(')')) != 0
+"""
+Whether a slot is that of an exact code, such as `f(Vector) where {Int}`, or of a general code, `f(Vector) where {*}`. The text of a type can also end with a brace, but it has no
+parenthesis outside its braces. The entry `boxed f(Vector) where {*}` of a code is no such slot.
+"""
+is_exact_slot(slot::String) = endswith(slot, '}') && Compiler.find_slot_byte(slot, Int(')')) != 0 && !is_selection_slot(slot)
 
 "Whether a slot is that of the code of a closure."
 is_closure_slot(slot::String) = startswith(slot, Compiler.CLOSURE_TYPE_START)

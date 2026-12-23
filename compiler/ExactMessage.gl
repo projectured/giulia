@@ -99,9 +99,12 @@ function describe_run_method(program::Program, slot::Int)
     return get_text(names, get_shown_method(names, get_positional_slot(names, slot)))
 end
 
-# The types of an exact code: `with T = Label`.
+# The types of an exact code: `with T = Label`. A general code runs for each type.
 function describe_exact_types(program::Program, slot::Int)
     names = program.names
+    if is_general_code(names, slot)
+        return "for a call that selects in the run"
+    end
     parameters = ask_signature(program, get_positional_slot(names, get_general_slot(names, slot))).parameters
     types = get_exact_types(names, slot)
     texts = String[]

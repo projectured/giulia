@@ -13,10 +13,11 @@ const NO_TYPE_MARK = "_"
 # run finds, so each place of it has the open type of the method there: `Vector` for `Vector{T}`, and the limit of `T` for `T`.
 const GENERAL_MARK = "*"
 
-# Whether a slot is that of the code of a method for a list of types. The text of a type can also end with a brace, but it has no parenthesis outside its braces.
+# Whether a slot is that of the code of a method for a list of types. The text of a type can also end with a brace, but it has no parenthesis outside its braces. The entry
+# `boxed f(Vector) where {*}` of a code is no such slot.
 function is_exact_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
-    return get_byte(text, ncodeunits(text)) == 125 && find_slot_byte(text, 41) != 0
+    return get_byte(text, ncodeunits(text)) == 125 && find_slot_byte(text, 41) != 0 && !is_selection_slot(names, slot)
 end
 
 # The slot of a method for a list of types, with a 0 for a type parameter without a type.
