@@ -487,7 +487,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   - *The random programs* of `language`, `memory` and six more kinds mix the types of numbers in operations, comparisons, indexes and places.
   - *One row more than section 5:* `rem` of two floats. The instruction of LLVM calls the C library, which the code can not do. So the run process computes it, as it computes `^`.
   - *A call of the default constructor* with a value of an open type that its field takes makes the value in place, when the struct has no method of its own. Before, the run process selected the constructor each time.
-    Without this, a number beside such a value did not change. **For step 5:** a struct with methods of its own, and a number in a value of an open type.
+    Without this, a number beside such a value did not change. **For step 5:** a struct with methods of its own, and a number in a value of an open type. For `S1(x, 1)` with
+    `x::Union{Bool,Int}` and a field `Bool`, the run stops now and Julia changes the number. The comparison `proof` counts such a stop as `limited`: 15 of 43,368 outcomes on 2026-12-23. Step 5 takes this exception out.
   - *A fault of `main` that the work found and corrected:* a `Char` that becomes a float can throw a `Base.InvalidCharError`, and the fact of a method did not name it. So `throws_nothing` got a yes for such a method.
   - *The merge with the scoped values* (2026-12-23): a `with` is a place with a type too. It computes all its values, then changes each number into the type of its scoped value, and then calls the
     function. A run of stock Julia showed this order. The first value of a scoped value changes nothing, as before.

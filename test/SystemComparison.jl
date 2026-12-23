@@ -52,6 +52,12 @@ function run_tests_in_julia(program, tests)
                 end for test in tests)
 end
 
+"Whether a slot is the selection of the constructor of a struct when the program runs, such as `select S1(Union{Bool,Int})`."
+function selects_constructor(program, slot)
+    found = match(r"^select (\w+)\(", slot)
+    return found !== nothing && any(definition -> definition isa StructDefinition && definition.name == found[1], values(program.definitions))
+end
+
 "A program without the definitions that have an error or need one that has an error."
 remove_errors(program, checks) = Giulia.Program(filter(((slot, _),) -> is_valid(checks[slot]), program.definitions))
 
@@ -210,7 +216,7 @@ Sometimes the server starts again, and it deletes what it does not need. With `k
 happened.
 """
 function compare_three_systems(random, edit_count; known_store = nothing)
-    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :passed, :failed, :stopped, :no_end, :crashed, :blocked, :kept, :ran, :compiled, :changed, :merges, :late, :restarts, :renames, :moves))
+    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :passed, :failed, :stopped, :no_end, :crashed, :blocked, :kept, :ran, :compiled, :changed, :merges, :late, :restarts, :renames, :moves, :limited))
     folder = mktempdir()
     cp(get_runtime_path(), joinpath(folder, "giulia"))
     draw_seed = make_seed_source(1)
@@ -302,7 +308,12 @@ function compare_three_systems(random, edit_count; known_store = nothing)
             # Where a test that never ends stops is not the same in each system. Julia runs only the functions of the program, and no slot that the
             # compiler makes, such as `select f(T)` or `language !=(S1, S1)`.
             ran = intersect!(Set(sort_selection_names(exact_slots[slot]) for slot in used_slots), definitions)
-            return outcome == "no end" == first(julia_outcome) || (outcome, ran) == (first(julia_outcome), Set(sort_selection_names.(last(julia_outcome))))
+            julia_ran = Set(sort_selection_names.(last(julia_outcome)))
+            (outcome == "no end" == first(julia_outcome) || (outcome, ran) == (first(julia_outcome), julia_ran)) && return true
+            # A default constructor changes no number in a value of an open type, and Julia does. So the run stops here, and goes on in Julia.
+            is_limited = outcome == "stopped" && issubset(ran, julia_ran) && any(slot -> selects_constructor(new_program, slot), used_slots)
+            counts[:limited] += is_limited
+            return is_limited
         end
         is_equal || @error "the three systems do not agree" counts[:edits] branch report new_report julia_outcomes program = write_program(after)
         counts[:different] += !is_equal
