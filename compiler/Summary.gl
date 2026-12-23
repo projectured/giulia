@@ -1136,7 +1136,7 @@ end
 # such element.
 function add_undefined_throws!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
     names = checker.program.names
-    if type != 0 && is_vector_type(names, type) && can_be_undefined(checker, get_element_type(names, type))
+    if type != 0 && is_array_type(names, type) && can_be_undefined(checker, find_item_type(names, type))
         add_throw!(facts, checker, NAME_UNDEF_REF_ERROR, node)
     end
 end
@@ -1462,6 +1462,11 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
             add_step!(facts, STEP_FOR, 0, array, node)
             loop = length(facts.kinds)
         end
+        if values.type != 0 && is_open_type(checker.program, values.type)
+            # The run process gives each element as a value of an open type, in a box when its type needs one.
+            add_open_step!(facts, STEP_OPEN_USE, NAME_GETINDEX, node.number)
+            add_make!(facts, checker, NAME_GETINDEX, node)
+        end
         add_pass_steps!(facts, checker, array, type, node.target, node)
         add_undefined_throws!(facts, checker, values.type, values)
         if node.name == 0
@@ -1509,8 +1514,8 @@ function get_pass_type(checker::FunctionChecker, values::Node)
         return NAME_INT
     elseif values.type == NAME_STRING
         return NAME_CHAR
-    elseif values.type != 0 && is_vector_type(names, values.type)
-        return get_element_type(names, values.type)
+    elseif values.type != 0 && is_array_type(names, values.type)
+        return find_item_type(names, values.type)
     elseif values.type != 0 && is_tuple_type(names, values.type) && length(get_part_types(names, values.type)) > 0
         return find_common_type(get_part_types(names, values.type))
     end
@@ -1784,6 +1789,15 @@ function add_part_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     return value
 end
 
+# The run process finds the text of a part of an open type by the type of its value.
+function add_open_text_step!(facts::LocalFacts, checker::FunctionChecker, parts::Vector{Node}, name::Int, node::Node)
+    for part in parts
+        if part.type != 0 && is_open_type(checker.program, part.type)
+            add_open_step!(facts, STEP_OPEN_USE, name, node.number)
+        end
+    end
+end
+
 # `"$a: $b"` and `string(a, b)` make a text, as in `write_joined_text!`. The text of one text is this text.
 function add_joined_text_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     parts = list_joined_parts(checker.program.names, node)
@@ -1796,6 +1810,7 @@ function add_joined_text_steps!(facts::LocalFacts, checker::FunctionChecker, nod
     elseif length(parts) == 1 && parts[1].type == NAME_STRING
         return value
     end
+    add_open_text_step!(facts, checker, parts, NAME_STRING_CALL, node)
     add_make!(facts, checker, NAME_STRING, node)
     return add_new_value!(facts, 0, node)
 end
@@ -2033,6 +2048,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
     if is_print_name(name)
         # A print makes no text of its values, and none of a joined text among them, as in `write_print!`.
         values = list_joined_parts(program.names, node)
+        add_open_text_step!(facts, checker, values, name, node)
     end
     for child in values
         value = add_value_steps!(facts, checker, child)

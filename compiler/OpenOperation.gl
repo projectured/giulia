@@ -374,7 +374,7 @@ end
 
 function has_array_member(names::TextTable, type::Int)
     for member in get_member_types(names, type)
-        if is_vector_type(names, member)
+        if is_array_type(names, member)
             return true
         end
     end
@@ -695,6 +695,14 @@ function write_language_way!(writer::LlvmWriter, call::Int, operation::Int, tree
     end
     value = add_value!(writer, ["icmp ne i64 ", answer, ", 0"])
     add_way!(writer, ways, write_converted!(writer, value, NAME_BOOL, result), start, number)
+end
+
+# The element of an array whose element type only the run knows. `index` counts from 0. The run process gives it as a value of an open type.
+function write_open_element!(writer::LlvmWriter, array::String, index::String, type::Int)
+    place = write_box!(writer, add_value!(writer, ["add i64 ", index, ", 1"]), NAME_INT)
+    value = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COMPUTE_OPERATION), "(ptr %table, i64 ", make_number_text(OPERATION_READ + OPERATION_WITHOUT_METHOD),
+        ", ptr ", array, ", ptr ", place, ", ptr null, ptr ", write_language_types!(writer), ")"])
+    return write_converted!(writer, value, NAME_ANY, type)
 end
 
 # A number as an address, for a function of the run process that takes a number in the place of a value.

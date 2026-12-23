@@ -2022,8 +2022,8 @@ end
 # as a loop over numbers does.
 function write_array_loop!(writer::LlvmWriter, node::Node)
     values = write_value!(writer, node.children[1])
-    element_type = get_element_type(writer.checker.program.names, node.children[1].type)
-    type = get_llvm_type!(writer.checker, element_type)
+    array_type = node.children[1].type
+    element_type = find_item_type(writer.checker.program.names, array_type)
     number = make_label_number!(writer)
     counter = get_variable(node.target + 1)
     add_line!(writer, ["store i64 0, ptr ", counter])
@@ -2040,12 +2040,19 @@ function write_array_loop!(writer::LlvmWriter, node::Node)
     has_pass = add_value!(writer, ["icmp ult i64 ", index, ", ", bound])
     add_line!(writer, ["br i1 ", has_pass, ", label %body", number, ", label %after", number])
     add_label!(writer, "body", number)
-    elements = add_value!(writer, ["load ptr, ptr ", values])
-    address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", index])
-    element = add_value!(writer, ["load ", type, ", ptr ", address])
-    if can_be_undefined(writer.checker, element_type)
+    element = ""
+    if is_open_type(writer.checker.program, array_type)
         note_node!(writer, node.children[1])
-        write_defined_check!(writer, element, element_type)
+        element = write_open_element!(writer, values, index, element_type)
+    else
+        type = get_llvm_type!(writer.checker, element_type)
+        elements = add_value!(writer, ["load ptr, ptr ", values])
+        address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", index])
+        element = add_value!(writer, ["load ", type, ", ptr ", address])
+        if can_be_undefined(writer.checker, element_type)
+            note_node!(writer, node.children[1])
+            write_defined_check!(writer, element, element_type)
+        end
     end
     write_loop_variable!(writer, node, element, element_type)
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))

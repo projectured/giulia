@@ -1145,6 +1145,7 @@ const PART_FLOAT64 = 3                       # its bits
 const PART_FLOAT32 = 4                       # the bits of the `Float64` with the same value
 const PART_CHARACTER = 5
 const PART_BOOL = 6
+const PART_OPEN = 7                          # the address of a value of an open type, whose own type says how its text is
 
 # `"$a: $b"` and `string(a, b)`. The run process joins the texts of the parts, which lie in `%parts`: for each one its kind and 8 bytes. All values
 # have their places before the first part is there, because a value can be such a text too. The text of one text is this text.
@@ -1205,11 +1206,20 @@ end
 function write_text_parts!(writer::LlvmWriter, parts::Vector{Node})
     words = String[]
     for part in parts
-        push!(words, write_part_word!(writer, part.type, write_value!(writer, part)))
+        value = write_value!(writer, part)
+        if is_open_type(writer.checker.program, part.type)
+            push!(words, add_value!(writer, ["ptrtoint ptr ", value, " to i64"]))
+        else
+            push!(words, write_part_word!(writer, part.type, value))
+        end
     end
     for index in 1:length(parts)
         place = add_value!(writer, ["getelementptr { i64, i64 }, ptr %parts, i64 ", make_number_text(index - 1)])
-        add_line!(writer, ["store i64 ", make_number_text(get_part_kind(parts[index].type)), ", ptr ", place])
+        kind = PART_OPEN
+        if !is_open_type(writer.checker.program, parts[index].type)
+            kind = get_part_kind(parts[index].type)
+        end
+        add_line!(writer, ["store i64 ", make_number_text(kind), ", ptr ", place])
         word_place = add_value!(writer, ["getelementptr i64, ptr ", place, ", i64 1"])
         add_line!(writer, ["store i64 ", words[index], ", ptr ", word_place])
     end

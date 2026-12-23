@@ -2528,6 +2528,11 @@ What the language has for open values then does the work: a field by its name, a
 - [ ] **Step 3.3: `T` as a type in a general code,** and the types that only the run makes. *Done when* the layouts of 10,000 random types are equal in the compiler and in the run process.
 - [ ] **Step 3.4: the forms of the language on open values,** which a general code needs where the exact code has exact types: `for value in values`, a tuple with an open part, a text with a value in it, and `[value]`.
   It also adds `maintains(Box, …)` for each type of a struct with type parameters, and `maintains(Box{Int}, …)` for one type.
+  - *The first half stands before step 3.3,* because the run process already had these operations for a value of the type `Any`. `length`, an index, `push!`, `pop!`, `copy`, the comparisons and `for` take an array
+    with open elements, and a text and a `print` take a value of an open type. `[value]` needs a type that the run makes, so it follows step 3.3.
+  - *A text with an open value:* the code gives the address of the value as a part of its own kind (`PART_OPEN`), and the run process takes the text by the type of the value. The language has no text of a struct, of an array
+    or of a tuple, so the run ends there with "Giulia has no `string` of …", and no `catch` takes this end. A value of the type `Any` in a method without type parameters gets the same.
+  - *`for` over an open array* reads each element with the index operation of the run process. The loop keeps its blocks of passes, and it reads the length before each pass, as a loop over an exact array does.
 - [ ] **Step 3.5: the other ways to a method:** a closure in such a method, keywords, default values, a method of a type in braces, the call of a struct value, a function as a value, `invoke` and `hasmethod`.
 - [ ] **Step 3.6: the ends.** A call that selects in the run takes the exact code when the test reaches this code by its text. The random comparisons run each program with exact codes and with only general codes, and the
   measures and the documents follow.

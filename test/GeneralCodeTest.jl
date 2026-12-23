@@ -247,3 +247,138 @@ end
         @test (definition, after.outcome, after.text) == (definition, Giulia.stopped, "the type T$place in a call that selects its method in the run$NOT_IN_RUN")
     end
 end
+
+# In a general code, `values::Vector{T}` is an array whose element type only the run knows, and each element is a value of an open type.
+const GENERAL_ARRAYS = """
+    abstract type Item end
+    struct Label <: Item
+        size::Int
+    end
+    mutable struct Cell
+        value::Int
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    function make_cells()
+        return Vector{Cell}(undef, 2)
+    end
+    function name(value)
+        return "a value"
+    end
+    function name(value::Int)
+        return "Int"
+    end
+    function name(value::String)
+        return "String"
+    end
+    function name(value::Item)
+        return "Item"
+    end
+    function count_all(values::Vector{T}) where {T}
+        count = 0
+        for value in values
+            count = count + 1
+        end
+        return string(count, " of ", length(values))
+    end
+    function name_all(values::Vector{T}) where {T}
+        text = ""
+        for value in values
+            text = string(text, name(value), ";")
+        end
+        return text
+    end
+    function sum_sizes(values::Vector{T}) where {T<:Item}
+        sum = 0
+        for value in values
+            sum = sum + value.size
+        end
+        return string(sum)
+    end
+    function sum_sizes(values)
+        return "no items"
+    end
+    function write_all(values::Vector{T}) where {T}
+        text = "["
+        for value in values
+            text = "\$text\$value,"
+        end
+        return "\$text]"
+    end
+    function write_first(values::Vector{T}) where {T}
+        return string(values[1])
+    end
+    function grow(values::Vector{T}) where {T}
+        passes = 0
+        for value in values
+            passes = passes + 1
+            if passes < 3000
+                push!(values, value)
+            end
+        end
+        return string(passes, " ", length(values))
+    end
+    function skip(values::Vector{T}) where {T}
+        text = ""
+        for value in values
+            if value isa Int
+                continue
+            elseif value isa Float64
+                break
+            end
+            text = string(text, name(value))
+        end
+        return text
+    end
+    function pass_twice(values::Vector{T}) where {T}
+        count = 0
+        for value in values
+            for other in values
+                if value === other
+                    count = count + 1
+                end
+            end
+        end
+        return string(count)
+    end
+    function keep_action(values::Vector{T}) where {T}
+        actions = Function[]
+        for value in values
+            push!(actions, () -> name(value))
+        end
+        text = ""
+        for action in actions
+            text = string(text, action())
+        end
+        return text
+    end
+    function take_apart(values::Vector{T}) where {T}
+        text = ""
+        for (first, second) in values
+            text = string(text, name(first), name(second))
+        end
+        return text
+    end
+    function change(values::Vector{T}) where {T}
+        copied = copy(values)
+        push!(copied, values[1])
+        copied[1] = copied[length(copied)]
+        last = pop!(copied)
+        return string(length(values), length(copied), name(last), copied == values)
+    end
+    """
+const ARRAY_VALUES = ["[1, 2]", "Int[]", "[\"x\", \"yz\"]", "[2.5f0]", "[1.0, -0.0, NaN]", "[true, false]", "['a', 'é']", "[:one, :two]", "[nothing]", "Any[1, \"x\", 2.5, nothing, :a, 'b']",
+                      "UInt8[1, 255]", "Union{Nothing,Int}[1, nothing]", "[Label(1), Label(2)]", "Item[Label(3)]", "[[1], [2, 3]]", "[(1, \"a\"), (2, \"b\")]", "Any[(1, 2), Any[3, \"x\"]]", "make_cells()",
+                      "Vector{String}(undef, 2)", "1", "\"text\""]
+const ARRAY_CALLS = ["$name(hide($value))" for value in ARRAY_VALUES
+                     for name in ("count_all", "name_all", "sum_sizes", "write_all", "write_first", "grow", "skip", "pass_twice", "keep_action", "take_apart", "change")]
+
+@testset "an array and its elements in a general code" begin
+    differences = find_call_differences(GENERAL_ARRAYS, ARRAY_CALLS)
+    # The language has no text of an array, a tuple or a struct.
+    @test all(startswith("write_"), first.(differences))
+    @test all(contains(r"^Giulia has no `string` of `.*` yet, and Julia has one$"), last.(differences))
+    @test Set(chopsuffix(chopprefix(call, r"write_\w+\(hide\("), "))") for (call, _) in differences) ==
+          Set(["[Label(1), Label(2)]", "Item[Label(3)]", "[[1], [2, 3]]", "[(1, \"a\"), (2, \"b\")]", "Any[(1, 2), Any[3, \"x\"]]"])
+end

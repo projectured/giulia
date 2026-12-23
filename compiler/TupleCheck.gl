@@ -128,7 +128,9 @@ end
 function find_loop_type!(checker::FunctionChecker, values::Node)
     names = checker.program.names
     type = get_checked_type(checker, values, find_value_type!(checker, values))
-    if type == 0 || !is_tuple_type(names, type)
+    if type != 0 && is_array_type(names, type)
+        return find_item_type(names, type)
+    elseif type == 0 || !is_tuple_type(names, type)
         return find_element_of_type!(checker, values, type, "`for`", true)
     end
     parts = get_part_types(names, type)
