@@ -2931,7 +2931,7 @@ them that it was made from the program of the source. A later merge of this defi
   an older program for the function than for its method. It then makes a program that changes nothing, or it sees two changes when an agent gives the function another name.
 - **Two methods with the same types** under two numbers belong together, because a function can not have both. One side deleted the method and wrote it again. A small merge of one of
   them compares both. With an entry for the new method alone, the target keeps the old one, and the next full merge deletes it: the function then has no such method, without a question.
-  When an open name gives two methods the same types only in the merge, the method that does not come gets no entry.
+  When an open name gives two methods the same types only in the merge, the method that does not come gets no entry, except when the agent decided about the two methods.
 - **`collect`** keeps each program from which the merge of a definition can start, and moves an entry to the nearest programs that stay. A `collect` changes no
   answer.
 - **Rejected:** a command `take` that always gives the version of the source, because it deletes a change of the target without a word. Also

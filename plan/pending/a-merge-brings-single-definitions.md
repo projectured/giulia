@@ -762,7 +762,9 @@ Only a merge with the name of the method had the fault. A merge of the whole fun
 method of the other side with the same types (`add_double_methods!` in [MergeAnswer.gl](../../server/MergeAnswer.gl)). With `--replace`, the version of the source holds for both.
 
 - `missing` and `--with-used` do not count such a method as one that the target does not have. When the texts differ, it is in `differ`.
-- An open name can get its thing in the merge, and give two methods the same types only then. The method of the source then does not come and gets no entry (`list_sure_entries`).
+- An open name can get its thing in the merge, and give two methods the same types only then. The method of the source then does not come and gets no entry (`list_sure_entries`),
+  so a later merge compares both. After a decision, the method of the text has an entry too, and the entry says that the merge compared both. Without it, the later merge asks the
+  same question again.
 - An entry that a server wrote before this repair stays. When a small merge of steps 2 to 4 met this case, the next full merge still deletes the method. The older programs of the store
   keep it.
 

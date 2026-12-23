@@ -277,6 +277,18 @@ end
             ask("set", "fred"; input = "function h(x::Box)\n    return 1\nend"), ask("branch", "gwen-2", "fred"), ask("delete", "fred", "h(Box)")
             ask("set", "fred"; input = "struct Box\n    size::Int\nend\nfunction h(x::Box)\n    return 1\nend")
             @test is_good(ask("merge", "fred", "gwen-2", "--only", "h(Box)", "Box")) && is_good(ask("merge", "fred", "gwen-2")) && show("gwen-2") == show("fred")
+            # The same with another text in the target. The agent decides, and the later merge does not ask again.
+            write_size(value) = "function f(x::Box)\n    return $value\nend"
+            ask("set", "fred"; input = write_size(1)), ask("set", "eve"; input = write_size(2))
+            @test find_conflicts(ask("merge", "fred", "eve", "--only", "f(Box)", "Box")) == ["f(Box)"]
+            @test is_good(ask("merge", "fred", "eve", "--only", "f(Box)", "Box", "-"; input = write_size(3)))
+            @test is_good(ask("merge", "fred", "eve")) && contains(show("eve"), write_size(3))
+            # A `bind` gives the method of the source other types, and the decision writes a new method with them.
+            ask("set", "fred"; input = "struct Tray\nend"), ask("branch", "hal", "fred"), ask("bind", "fred", "Box", "Tray"), ask("set", "hal"; input = write_size(2))
+            write_tray = replace(write_size(3), "Box" => "Tray")
+            @test find_conflicts(ask("merge", "fred", "hal", "--only", "f")) == ["f(Box)"]
+            @test is_good(ask("merge", "fred", "hal", "f(Box)", "--only", "f", "-"; input = write_tray))
+            @test is_good(ask("merge", "fred", "hal")) && contains(show("hal"), write_tray)
         end
     end
 

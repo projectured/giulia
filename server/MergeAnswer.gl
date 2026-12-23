@@ -478,16 +478,24 @@ function list_noted_things(merge::SmallMerge, bound::BoundProgram)
 end
 
 # The things of `noted` that the merge really compared. An open name can get its thing in the merge, and only then two methods have the same types. The one of the
-# source goes away, and without an entry for it, a later merge compares both.
+# source goes away, and without an entry for it, a later merge compares both. When the text of the request gave the method, the agent decided about both, so both
+# get an entry. A new method of the text has no number in the store, and no other program has it.
 function list_sure_entries(merge::SmallMerge, bound::BoundProgram, noted::Vector{Int})
-    compared = Int[]
+    compared = make_distinct_numbers()
     for number in noted
         double = find_double_method(merge.source_bound, bound, number)
-        if double == 0 || find_value(merge.things.is_listed, get_stored_number!(bound, double)) != 0
-            push!(compared, number)
+        known = 0
+        if double != 0
+            known = get_stored_number!(bound, double)
+        end
+        if known == 0 || find_value(merge.things.is_listed, known) != 0
+            add_number!(compared, number)
+        elseif has_number(bound.given_things, double)
+            add_number!(compared, number)
+            add_number!(compared, known)
         end
     end
-    return compared
+    return compared.numbers
 end
 
 # Whether both programs have the same version of a thing. A short number is no part of a version.
