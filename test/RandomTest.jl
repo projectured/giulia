@@ -165,7 +165,7 @@ end
     @test_throws "write `Random.seed!(number)`" ask("Random.seed!()")
     @test occursin("rand needs an array, ", find_message("x = rand(text)"))
     @test occursin("rand needs an array, ", find_message("x = rand(Bool)"))
-    @test occursin("a range of `rand` needs Int", find_message("x = rand(1.0:2.0)"))
+    @test occursin("a range of `rand` needs Int", find_message("x = rand(n:2.0)"))
     @test occursin("rand needs an array, ", find_message("x = rand(n, 2)"))
 end
 
