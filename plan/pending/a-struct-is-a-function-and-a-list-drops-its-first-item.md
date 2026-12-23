@@ -1,8 +1,8 @@
 # A struct is a function, and a list drops its first item
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P6. The owner asked for a plan for the two gaps that
-> [part 5.2 of the library](the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found) found. Step 1 is done on the branch `first-item`
-> ([what it found](#what-step-1-found)). Steps 2 and 3 are not started.
+> [part 5.2 of the library](the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found) found. Step 1 is on `main` since 2026-12-23
+> ([what it found](#what-step-1-found)). Step 2 is in work on the branch `struct-functions` ([its design in the code](#the-design-of-step-2-in-the-code)). Step 3 is not started.
 
 ## 1. The goal
 
@@ -123,6 +123,23 @@ end
 
 **The other parts of the system** treat the value as the struct that it is: its print, its hash, a comparison, a report of a fault, and an update of an instance. An update needs no rule for its code, because
 the code belongs to a method of the program, and not to a place in a text as that of a closure.
+
+### The design of step 2 in the code
+
+Written on 2026-12-23, before the code. These choices are proposals of the assistant.
+
+- **Inside the compiler, the slot is `value AtLeast(Int)`, and each answer shows `(::AtLeast)(Int)`.** Section 4 gave the slot the text of Julia. But the functions that read a slot search its first `(`, such as
+  `get_slot_types` and `find_function_name`, and eight more places do it with `find_byte`. A hidden word before the name is the form that `called width(Any)`, `select width(Any)` and `first DEPTH()` have
+  already, so these functions stay as they are. The name of the function is then `value AtLeast`, and a constructor keeps `AtLeast(Int)`.
+- **The called value is the first argument of the method.** Its code gets the value and then the arguments, as the code of a closure does. The tree of the method keeps the name and the type of the value apart from the list of the
+  arguments, because the count of the arguments is that of the call.
+- **The methods of a value are those of its struct and of each type above it.** So `(shape::Shape)(x)` holds for a `Circle`. The selection compares the type of the value as a first type, by the rule for each other argument.
+- **`find_value_call_type!` of [ClosureCheck.gl](../../compiler/ClosureCheck.gl) gets one case more.** Today a struct is an error there: "a call needs a function". With a method, the call is a call with exact types, and without one the error stays.
+- **The description of a struct with methods names its entries `called …`,** in the list that closures and functions have at the end of their descriptions. Such an entry is `called value AtLeast(Any)`. A struct without a method has the
+  description of today, so a program without this form has the same code.
+
+**Other branches in the same files.** `exact-types` writes the methods with type parameters, and gives `get_method_types`, which this step uses. `small-forms` has the largest change of the parser. So this step starts with the parts that no other
+branch changes, and it changes the parser after `small-forms` is on `main`.
 
 ## 5. The short forms
 
