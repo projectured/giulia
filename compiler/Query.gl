@@ -171,7 +171,7 @@ function find_method_callers(bound::BoundProgram, method::Int)
 end
 
 # The definitions that call a method of a function of the language. A content does not name such a method, as in `a + b`, so the answers of the compiler
-# about the callers find them.
+# about the callers find them. The steps that can break the condition of a struct call the condition, as `maintains(List)`.
 function find_method_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_limit::Int)
     callers = find_method_callers(bound, load_thing!(bound, index).slot)
     users = Int[]
@@ -202,6 +202,11 @@ function find_calling_nodes(bound::BoundProgram, index::Int, slots::Vector{Int})
                 add_number!(nodes, number)
             end
         end
+        for step in calls.steps
+            if step.node == number && has_number(slots, get_condition_slot(bound.program.names, step.type))
+                add_number!(nodes, number)
+            end
+        end
     end
     return nodes
 end
@@ -221,6 +226,7 @@ end
 # The slot of each call in the code of a slot, at the number of the call. It is 0 for each other node, and for a call without a method that the checker knows.
 struct CodeCalls
     slots::Vector{Int}
+    steps::Vector{StructStep}                # the steps that can break the condition of a struct, also those of the closures
     has_error::Bool
 end
 
@@ -230,7 +236,13 @@ function find_code_calls(program::Program, slot::Int)
     calls = make_zeros(count_nodes(tree))
     checker = check_definition(program, slot, tree)
     note_called_slots!(calls, checker, checker.called_slots, tree)
-    return CodeCalls(calls, length(checker.error_nodes) > 0)
+    steps = copy(checker.struct_steps)
+    for closure in checker.closures
+        for step in closure.struct_steps
+            push!(steps, step)
+        end
+    end
+    return CodeCalls(calls, steps, length(checker.error_nodes) > 0)
 end
 
 function check_definition(program::Program, slot::Int, tree::Node)
@@ -244,22 +256,30 @@ end
 # method of each call without a value of an unknown type, also of a call that no exact code runs.
 struct DefinitionCalls
     lists::Vector{Vector{Int}}               # for each code of the definition, and for its own check, the slot at the number of each call, or 0
+    steps::Vector{StructStep}                # the steps of each code that can break the condition of a struct
     has_unknown::Bool                        # whether a 0 can stand for a method that the checker does not know
 end
 
 function find_definition_calls(bound::BoundProgram, slot::Int)
     program = bound.program
     lists = Vector{Int}[]
+    steps = StructStep[]
     has_unknown = false
     for code in list_reached_codes(bound, slot)
         calls = find_code_calls(program, code)
         push!(lists, calls.slots)
+        for step in calls.steps
+            push!(steps, step)
+        end
         has_unknown = has_unknown || calls.has_error
     end
     calls = find_code_calls(program, slot)
     has_unknown = has_unknown || length(lists) == 0 && (calls.has_error || has_type_parameters(ask_tree(program, slot)))
     push!(lists, calls.slots)
-    return DefinitionCalls(lists, has_unknown)
+    for step in calls.steps
+        push!(steps, step)
+    end
+    return DefinitionCalls(lists, steps, has_unknown)
 end
 
 # Put the slot of each call in a node into `calls`, at the number of the call. The calls in a closure have their targets in the list of the closure. A closure without a
@@ -333,7 +353,7 @@ function find_used_nodes(bound::BoundProgram, index::Int, searched::SearchedName
     slot = load_thing!(bound, index).slot
     # The written tree has the names for types, and not their meanings.
     tree = ask_written_tree(bound.program, slot)
-    calls = DefinitionCalls([Int[]], true)
+    calls = DefinitionCalls([Int[]], StructStep[], true)
     # A struct with an error can have a function in the place of a type.
     if searched.slot != 0 && tree.kind == NODE_FUNCTION
         calls = find_definition_calls(bound, slot)
