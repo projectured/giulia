@@ -246,6 +246,15 @@ end
         end
     end
 
+    @testset "an error in a condition of the merged definition" begin
+        with_commands() do ask, show, _
+            ask("branch", "alice", "main"), ask("set", "main"; input = "struct A\nend")
+            ask("set", "alice"; input = "function i(x::Int)\n    declares(throws, A{Vector{Int}})\n    return isless(x, 1)\nend")
+            # The open name gets its struct in the merge, so the definition is not the one of the source.
+            @test read_report(ask("merge", "alice", "main", "--only", "i")) == make_report(; only = ["i(Int)" => "from both"])
+        end
+    end
+
     @testset "what a definition uses, and its names" begin
         with_commands() do ask, show, _
             ask("set", "main"; input = "const LIMIT = 9"), ask("branch", "alice", "main"), ask("branch", "bob", "main")
