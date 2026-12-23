@@ -151,3 +151,7 @@ The owner approved the design with the three proposals on 2026-12-23:
 
   **Another way, not built:** `load` takes a file with an older form when its definitions, read and printed again, are the text that the new version writes. The answer then names the definitions with another text. This needs a change of the
   check in [LoadAnswer.gl](../../server/LoadAnswer.gl) and tests with old files. It would hold for each later change of the printer too.
+- **The tests** at the commit `27ebae13`: the 61 local test files without `GitBranchTest` pass, and `ReaderComparisonTest` and `SeedTest` pass. The random comparisons `reader` (10 rounds), `printer` (4), `language` (2), `operations`,
+  `numbers` and `library` (1 each) have no difference.
+- **`CloneTest` is over its limit:** it needs 18.1 % of the budget, and the limit is 13 %. Nobody measured the commit before this step, so the part of this step is not known.
+- **Open before a land:** the one merge of `main` after `compiler-tests-cut`, the decision about a new seed, the exact measures, and the word of the owner about the older files and the land.
