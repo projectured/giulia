@@ -222,6 +222,24 @@ end
         end
     end
 
+    @testset "the set of a function comes with the function, and the answer names it also when it goes away" begin
+        with_commands() do ask, show, _
+            method, other_method = make_function("area", "x"), "function area(x::Bool)\n    return 1\nend"
+            ask("set", "main"; input = "keeps(area, ends)\n\n$method"), foreach(branch -> ask("branch", branch, "main"), ("alice", "bob", "carol", "dan"))
+            ask("set", "alice"; input = "keeps(area, ends, reads_only)\n\n$other_method")
+            # A method alone brings no set.
+            @test is_good(ask("merge", "alice", "bob", "--only", "area(Bool)")) && contains(show("bob"), "keeps(area, ends)\n") && contains(show("bob"), "x::Bool")
+            answer = ask("merge", "alice", "bob", "--only", "area")
+            @test is_good(answer) && contains(answer, "{\"definition\": \"area\", \"result\": \"from alice\"}") && contains(show("bob"), "keeps(area, ends, reads_only)\n")
+            ask("set", "carol"; input = "function area end")
+            answer = ask("merge", "carol", "dan", "--only", "area")
+            @test is_good(answer) && contains(answer, "{\"definition\": \"area\", \"result\": \"from carol\"}") && !contains(show("dan"), "keeps")
+            # Both sides changed the set, and the text decides.
+            @test find_conflicts(ask("merge", "alice", "carol", "--only", "area")) == ["area"]
+            @test is_good(ask("merge", "alice", "carol", "--only", "area", "-"; input = "keeps(area, reads_only)")) && contains(show("carol"), "keeps(area, reads_only)\n")
+        end
+    end
+
     @testset "what a definition uses, and its names" begin
         with_commands() do ask, show, _
             ask("set", "main"; input = "const LIMIT = 9"), ask("branch", "alice", "main"), ask("branch", "bob", "main")

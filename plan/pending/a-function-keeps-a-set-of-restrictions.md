@@ -442,5 +442,7 @@ so each caller keeps its answer. Without `ends` in the set, the call is unknown 
   come back to the caller is in no cycle.
   The check of a caller read the list of the methods, because it looks for two methods without a winner, so a new method ran it again, also without a set. This search has its own
   answer now, `ASK_SELECTION` of the slot `select f(T)`, so a new method runs the check of a caller again only when the result type or the warning changes.
-- [ ] **Part 4:** the server and the tools: `show`, `explain --facts`, `compare`, a merge, and stock Julia.
+- [x] **Part 4:** the server and the tools: `show`, `explain --facts`, `compare`, a merge, and stock Julia.
+  Four places did not know the line of a function: the errors in the answer of an edit, the merge of a set with an open name, the tests that wait for a method behind a call that
+  selects, and the named definitions of a small merge. Stock Julia reads the line as `function area end`.
 - [ ] **Part 5:** the proof: the comparisons `questions` and `conditions` give sets to functions; the measures, the documents and the seed.

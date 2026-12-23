@@ -1,8 +1,8 @@
 # A method has four side parts beside its content: the `requires` and the `provides`, which are its conditions, the `declares`, which are the
-# facts that it declares, and the `keeps`, which has the restrictions that it keeps. The line of a function has one, its `keeps`. A side part holds its statements as the printer writes them at
-# the start of the body, with their comments. It names an argument by its place, as `var"#2"` for the second one, and a type parameter as
-# `var"#T1"`, so a new name of one of them changes only the content. Only the printer writes this form, into a part, and only the join of the parts
-# reads it.
+# facts that it declares, and the `keeps`, which has the restrictions that it keeps. The line of a function has one, its `keeps`. A side part
+# holds its statements as the printer writes them at the start of the body, with their comments. It names an argument by its place, as `var"#2"`
+# for the second one, and a type parameter as `var"#T1"`, so a new name of one of them changes only the content. Only the printer writes this
+# form, into a part, and only the join of the parts reads it.
 
 mutable struct DefinitionParts
     content::String                          # the definition without its side statements
