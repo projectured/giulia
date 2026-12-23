@@ -99,10 +99,12 @@ the same time, each with a third of them (`runtests.jl --part 1/3`). The limit o
 | for each push to `main`, and for each pull request | the check of the documents, and all test files |
 | the same, when only plans and documents changed after a green commit | the check of the documents |
 | for a push to `main` of a commit that has a green run | the check of the documents |
-| for each push to a branch `queue/*` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges` |
+| for each push to a branch `queue/*` | the same as for `main`, and the short comparisons that a line of the message names, such as `Comparisons: proof merges`. At most eight jobs share the comparisons. |
 | by hand, with `gh workflow run tests.yml` | the check of the documents, and all test files |
 
 So a green commit always means that its code passed all tests.
+The last job of each run has the name `green`, and it passes when all others passed. GitHub refuses a push to `main` when its newest commit does not have this check.
+So each change lands with [land.sh](../../.github/land.sh), also one that changes only documents.
 
 After a push to `main`:
 
@@ -147,6 +149,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `StoreUse.jl` | a store for a test, the run process, and the check of the code file |
 | `ServerUse.jl` | a server for a test, its commands, and a program that runs |
 | `NewServerUse.jl` | the server in the language for a test: its build, and its start with a seed and with settings of the compiler |
+| `SmallMergeUse.jl` | what the answer of a small merge says, as a test expects it |
 | `EditCost.jl` | a program whose calls select their method, edits of it, and the names of the functions that each edit checks and compiles and of the tests that it runs, read from the store of the server in the language |
 | `InstanceUse.jl` | the answers of the server in the language as values of JSON |
 | `CloneUse.jl` | a clone of this commit as a person makes it, with a seed, and the start of its server in rounds |
@@ -157,6 +160,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `RandomOperation.jl` | the own methods of operations in a random program, such as `Base.:(==)(a::S1, b::S1)`: their names, their calls, and which values a function can compare without a call that never ends |
 | `LanguageComparison.jl`, `LibraryComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `LoadComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl`, `ServerComparison.jl`, `ExchangeComparison.jl`, `ExecutableComparison.jl`, `ConditionComparison.jl`, `AgainComparison.jl`, `InstanceComparison.jl` | the random comparisons: of the language, of the functions of the library, of the kept answers of the compiler, of the names of things, of the merge, of the files in git, of the queries, of the edits with a whole text, of the whole system, of the two servers, of two servers that share a program through git, of the executables, of the conditions and the declarations at the safety levels, of the kept results with a new run of each test, and of the instances with the REPL of Julia |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
+| `Depot.jl` | not a helper of a test: each process of the tests keeps the compiled code of the packages in `build/depot`, so a build in another worktree does not delete it |
 | `Workers.jl`, `TestFiles.jl`, `run-test-file.jl` | not a helper of a test: the processes of the three commands, the list of the test files, and the run of one test file in a process |
 | `make-printable.jl` | writes `runtime/Printable.h` with the version of Julia that the tests compare with |
 | `make-character-tables.jl` | writes the tables of characters of `library/character.gl` from the functions of Julia ([library.md](../package/library/library.md#the-tables-of-characters)) |
@@ -249,7 +253,7 @@ what it printed, and each other one names the file with what it printed. The sec
 | `collect` | 300 commands: a server that deletes gives the answers of one that keeps all | `collect`, the store |
 | `servers` | 300 commands: the server in the language gives the answers and the programs of the server in Julia | the server in the language, the interface of the store in the compiler |
 | `store` | 300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one | the store of the server in the language, the records |
-| `small-merges` | 60 steps: edits, merges of single functions and full merges give what a plain model says, with a slow search for the start of each merge; small merges and then a full one give the program of one full merge; and a server that collects between the commands gives the same answers | the graph of each definition, `merge --only`, `collect` |
+| `small-merges` | 60 steps: edits, merges of single functions with each option and full merges give the program and the report that a plain model says, with a slow search for the start of each merge; small merges and then a full one give the program of one full merge; and a server that collects between the commands gives the same answers | the graph of each definition, `merge --only`, `merge --known`, `collect` |
 | `exchange` | 60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange | `save`, `load`, the merge |
 | `instances` | 15 requests to an instance, with edits by code, edits by the agent with `update`, crashes and kills: the variables and the branch are both from before or both from after each request, the outcome and the value are those of the REPL of Julia, where a call that stops because only Julia finds a winner counts as a `no_winner`, and an edit by code gives the program and the test results of `set` | the instances, the tools of an agent, the request of the compiler |
 | `kills` | about 90 kills of a process of a holder, each before one of its system calls: the agent gets one answer, the store has the whole edit or nothing of it, one process at most did the request, and the server goes on. 8 rounds reach nearly each call | the messages between the server and a holder, the end of a request |

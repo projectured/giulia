@@ -2,7 +2,7 @@
 # them for its structs, as `Base.length(stack::Stack)`, and a call with a value of such a type selects its method as each other call does.
 #
 # The language has methods too. For its own types, most of them are instructions in the code of the caller. The others have a tree in the language,
-# as in Julia: `a != b` is `!(a == b)` for all types, and `==` of two arrays compares their elements. Each one is a made slot with the types of the
+# as in Julia: `a != b` is `!(a == b)` for all types, and `==` of two arrays or two tuples compares their elements. Each one is a made slot with the types of the
 # values, such as `language ==(Color, Color)`. The code of its caller holds a copy of a small one.
 const LANGUAGE_SLOT_START = "language "
 
@@ -120,9 +120,27 @@ const LESS_BOOL_BODY = "return !a && b"
 # `isless` orders all floats: `-0.0` stands before `0.0`, and `NaN` behind each other one.
 const LESS_FLOATS_BODY = "if a != a || b != b\nreturn a == a\nelseif a == b\nreturn 1.0 / Float64(a) < 1.0 / Float64(b)\nend\nreturn a < b"
 
+# Two tuples are equal when they have the same count of parts, and the two parts at each place are equal.
+function make_equal_tuples_body(names::TextTable, type::Int, other::Int)
+    count = length(get_part_types(names, type))
+    if count != length(get_part_types(names, other))
+        return "return false"
+    elseif count == 0
+        return "return true"
+    end
+    tests = String[]
+    for index in 1:count
+        part = make_number_text(index)
+        push!(tests, combine_texts(["a[", part, "] == b[", part, "]"]))
+    end
+    return combine_texts(["return ", join_texts(tests, " && ")])
+end
+
 function get_language_body(names::TextTable, name::Int, type::Int, other::Int)
     if name == NAME_EQUAL && is_vector_type(names, type) && is_vector_type(names, other)
         return EQUAL_ARRAYS_BODY
+    elseif name == NAME_EQUAL && is_tuple_type(names, type) && is_tuple_type(names, other)
+        return make_equal_tuples_body(names, type, other)
     elseif name == NAME_EQUAL
         return EQUAL_VALUES_BODY
     elseif name == NAME_NOT_EQUAL

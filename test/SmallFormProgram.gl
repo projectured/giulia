@@ -723,6 +723,71 @@ function codeunits_of(text::String)
     return bytes
 end
 
+function make_numbers()
+    return [1, 2, 3]
+end
+
+function run_tuples(text::String)
+    texts = UInt8[]
+    pair = (ncodeunits(text), "last")
+    for byte in codeunits_of(pair[end])
+        push!(texts, byte)
+    end
+    add_number(texts, pair[end - 1])
+    pairs = Tuple{Int,String}[(7, "a"), pair]
+    add_number(texts, pairs[end][1])
+    add_number(texts, pairs[end - 1][end - 1])
+    mixed = Tuple{Int,Any}[(1, "a"), (2, 3)]
+    add_test(texts, mixed[end][end] === 3)
+    for (number, name) in pairs
+        add_number(texts, number + ncodeunits(name))
+    end
+    first, second = Vector{Int}[[1], [2, 3]]
+    add_number(texts, first[end] + second[end])
+    items = Vector{Tuple{String,Int}}(undef, 2)
+    items[end] = (text, 4)
+    add_number(texts, items[2][end])
+    items[end - 1], number = ("x", 6), 5
+    add_number(texts, items[1][end] + number)
+    make_numbers()[end], number = 8, 9
+    add_number(texts, number)
+    for index in 6:-2:1
+        add_number(texts, (index, 1)[1])
+    end
+    return String(copy(texts))
+end
+
+function run_undefined_tuple(text::String)
+    return Vector{Tuple{String,Int}}(undef, 2)[1][1]
+end
+
+function run_undefined_union_part(text::String)
+    pair = Vector{Tuple{Union{Nothing,Int},Int}}(undef, 1)[1]
+    if pair[1] === nothing
+        return "nothing"
+    end
+    return "a number"
+end
+
+function run_undefined_parts(text::String)
+    first, second = Vector{String}(undef, 2)
+    return first
+end
+
+function run_undefined_loop_part(text::String)
+    for (name, number) in Vector{Tuple{String,Int}}(undef, 1)
+        return name
+    end
+    return "no pass"
+end
+
+function run_undefined_reference(text::String)
+    if Vector{WeakRef}(undef, 1)[1].value === nothing
+        return "empty"
+    end
+    return "a value"
+end
+
 function run_closures(text::String)
     texts = UInt8[]
     values = [2, 1, ncodeunits(text)]

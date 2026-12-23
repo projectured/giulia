@@ -116,6 +116,29 @@ const INSTANCE_PROGRAM = """
         end
         return total
     end
+    # Make `count` tuples with different lists of types: the digits of the index say which types the parts have.
+    function make_tuples(count::Int)
+        values = Any[]
+        push!(values, 1)
+        push!(values, "a")
+        push!(values, 1.5)
+        push!(values, UInt8(1))
+        push!(values, true)
+        push!(values, nothing)
+        push!(values, Point(1, 2))
+        push!(values, [1])
+        kept = Any[]
+        push!(kept, nothing)
+        size = 0
+        for index in 1:count
+            kept[1] = (values[rem(index, 8) + 1], values[rem(div(index, 8), 8) + 1], values[rem(div(index, 64), 8) + 1],
+                values[rem(div(index, 512), 8) + 1], values[rem(div(index, 4096), 8) + 1])
+            if kept[1] isa Tuple{Int,Any,Any,Any,Any}
+                size = size + 1
+            end
+        end
+        return size
+    end
     function make_wide()
         return Wide(Int32(-3), UInt8(7), UInt32(9), UInt64(11), true, "w")
     end
@@ -417,14 +440,7 @@ function add_needed_slots!(instance::TestInstance, slots)
 end
 
 "Put a block of code at the end of the code file, and return its offset."
-function add_code_block!(compiled::CompiledProgram, llvm_text)
-    return open(compiled.code_path, "a") do file
-        write(file, zeros(UInt8, mod(-position(file), 64)))
-        offset = position(file)
-        write(file, make_block(llvm_text))
-        offset
-    end
-end
+add_code_block!(compiled::CompiledProgram, llvm_text) = open(file -> append_block!(file, llvm_text), compiled.code_path, "a")
 
 write_instance_text(io, text) = (write(io, Int64(ncodeunits(text))); write(io, text))
 read_instance_text(io) = String(read(io, read(io, Int64)))
@@ -686,6 +702,20 @@ end
         stop_instance(instance)
     end
 
+    @testset "tuples with 10,000 different lists of types leave nothing behind" begin
+        # An update of the instance searches its memory, and the state names the memory after it. From some hundred values on, the searches use a page
+        # more than for 100 values, also when all tuples have the same types.
+        memory = map((100, 1000, 10000)) do count
+            instance = start_instance(compiled)
+            @test evaluate!(instance, "make_tuples($count)").text == string(div(count, 8))
+            @test first(update!(instance, 5)) == 0
+            memory = get_state(instance).memory
+            stop_instance(instance)
+            memory
+        end
+        @test memory[2] == memory[3] <= memory[1] + 65536
+    end
+
     @testset "a request that fails takes no effect" begin
         for has_backup in (true, false)
             instance = start_instance(compiled; has_backup)
@@ -931,7 +961,13 @@ end
                  "Vector{String}(undef, 2)", "[Vector{Any}(undef, 1)]", "Vector{Symbol}(undef, 1)", "Vector{Table}(undef, 25)", "Vector{Union{Nothing,Label}}(undef, 2)",
                  "Vector{Union{Nothing,Int}}(undef, 2)", "Vector{Int}[Vector{Int}(undef, 0)]", "rows = Vector{Table}(undef, 2)\nrows[end] = make_table(1)\nrows",
                  "\"\"\"\n  a\n    \"b\"\n  \"\"\"", "\"\\x41\\u00e9\\U1F600\"", "['\\x41', '\\u00e9']",
-                 "values = Any[]\npush!(values, C_NULL)\nvalues", "typeof(Link(Ptr{Link}(C_NULL), Cint(1)).next)"]
+                 "values = Any[]\npush!(values, C_NULL)\nvalues", "typeof(Link(Ptr{Link}(C_NULL), Cint(1)).next)",
+                 "()", "(1,)", "(1, 2)", "(1, \"a\", 2.5, 'x', :y, true, nothing)", "(Int32(1), UInt8(2), 1.5f0)", "((1, 2), (\"a\",), ())", "(Point(1, 2), [1, 2])",
+                 "[(1, 2), (3, 4)]", "[(1, \"a\")]", "[(Int32(1), 2)]", "[((1, 2), Point(1, 2))]", "[(1,)]", "Tuple{Int,Int}[]", "[[(1, 2)], Tuple{Int,Int}[]]",
+                 "[()]", "[(UInt8(1), UInt8(2))]", "([UInt8(1)], Int[])", "a, b = 1, \"x\"", "c, d = 1, 2\nc, d = d, c", "(b, a, c, d)", "typeof((1, \"a\"))",
+                 "typeof((1, 2, 3, 4))", "typeof(())", "[typeof((1,))]", "values = Any[]\npush!(values, (1, \"a\"))\npush!(values, ())\nvalues",
+                 "values[1]", "objectid(values[1]) == objectid((1, \"a\"))", "values[1] === (1, \"a\")", "(1, \"a\", 2)[end]", "Tuple{Int,Any}[(1, \"a\"), (2, 3)]",
+                 "Vector{Tuple{String,Int}}(undef, 2)", "Vector{Tuple{Any,Int}}(undef, 1)", "Vector{Tuple{Int,Int}}(undef, 0)", "[(Vector{String}(undef, 1), 1)]"]
         for code in codes
             answer = evaluate!(instance, code)
             @test (code, answer isa InstanceAnswer ? answer.text : answer) == (code, repr_in_julia(program_module, code))

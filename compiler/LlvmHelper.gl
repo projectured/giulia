@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 100 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 106 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -62,8 +62,17 @@
 #   99     active_throws                                 the address of the record of the newest call of such a method that did not end yet, or
 #                                                        0. A record is in the frame of its call: the address of a constant with the slot of the
 #                                                        method and the declared types, and the address of the record before it
+# A tuple in the place of an open type uses the next three, where the code does not know the types of its parts:
+#   100    make_tuple(table, type, count, values)        gives an open tuple with the parts whose addresses are at `values`, each one a value of an
+#                                                        open type; `type` is the number of the slot `type Tuple`
+#   101    find_part(table, tuple, index)                gives the address of a part in an open tuple
+#   102    take_part(table, tuple, index)                gives a part of an open tuple as a value of an open type
+# A `finally`, `rethrow()` and `catch_backtrace()` use the next three:
+#   103    thrown_calls                                  the address of the list of the calls that waited at the last throw, up to the handler
+#   104    rethrow(table, exception, calls)              the same as `throw` with the kept list `calls` and the calls that wait for the function
+#   105    make_backtrace(table, calls, type, array_type)   gives the value of `catch_backtrace()` with these calls
 # `Vector{T}(undef, count)` uses the last one:
-#   100    make_undefined_array(table, type, count, size, filler)   gives an array with `count` elements of a size, or throws for a bad count. Each
+#   106    make_undefined_array(table, type, count, size, filler)   gives an array with `count` elements of a size, or throws for a bad count. Each
 #                                                        element is 0, or `filler` when this is not null
 # `runtime/Machine.c` has these functions.
 #
@@ -72,9 +81,10 @@
 # other 31 bits hold the number of `objectid`, or 0.
 
 # Functions of the C library must not be called, because the code can hold no address. A function with a large frame touches
-# each page of it, so that a full stack always reaches the pages without access at its end.
-# Only a function with a `try` keeps its frame pointer, because its handler holds the address of the frame.
-const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"probe-stack\"=\"inline-asm\" }\n"
+# each page of it, so that a full stack always reaches the pages without access at its end. The frame of a function has the alignment that each call
+# gives, also when LLVM keeps a register of 32 or 64 bytes in it. With another one, the function has a frame pointer, and `server/CallTable.gl` can
+# not count its frame.
+const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"no-realign-stack\" \"probe-stack\"=\"inline-asm\" }\n"
 
 # Why a run ended. `runtime/Runtime.h` has the same numbers.
 const FAULT_ERROR = 1                        # `error(text)`
@@ -95,7 +105,8 @@ const FAULT_TEXT_INDEX = 17                  # an index in the middle of a chara
 const FAULT_SYMBOL = 18                      # the text of a symbol with a byte 0
 const FAULT_DECLARES = 19                    # a broken declaration: the word of the machine, and the address of the name of the function that
                                              # the run called, or the word with the place of the argument that the run changed, and 0, or the
-                                             # slot with the number of the fact, and the address of the name of the type of an exception
+                                             # slot with the number of the fact, and the address of the name of the type of an exception. The word of
+                                             # a `same_result` and 0 say that the run read the value of a `WeakRef`
 const FAULT_THROWN = 20                      # an exception that no `catch` took and that no other kind describes: the number of its type
 const FAULT_TEXT_BOUNDS = 21                 # an index outside of a text: the index, and the address of the text
 const FAULT_METHOD = 22                      # a call that selects its method and finds none, or two without a winner
@@ -183,13 +194,20 @@ const HELPER_COUNT_DOWN = 42
 const HELPER_COMPUTE_OPEN_OBJECT_ID = 43
 const HELPER_COMPUTE_CONTENT = 44
 const HELPER_THROW = 45
-const HELPER_FRAME_ADDRESS = 46               # the frame pointer, the stack pointer and the start of a handler, which LLVM declares
-const HELPER_STACK_SAVE = 47
+const HELPER_TAKE_EXCEPTION = 46
+const HELPER_STACK_SAVE = 47                  # the stack pointer and the start of a handler, which LLVM declares
 const HELPER_SET_JUMP = 48
 const HELPER_FIND_ENTRY = 49
-const HELPER_FIND_LAST_CHARACTER = 50
-const HELPER_MAKE_UNDEFINED_ARRAY = 51
-const HELPER_COUNT = 51
+const HELPER_MAKE_TUPLE = 50
+const HELPER_FIND_PART = 51
+const HELPER_TAKE_PART = 52
+const HELPER_COPY_BYTES = 53                  # the bytes of a memory, whose count is a constant, which LLVM declares
+const HELPER_KEEP_CALLS = 54
+const HELPER_RETHROW = 55
+const HELPER_MAKE_BACKTRACE = 56
+const HELPER_FIND_LAST_CHARACTER = 57
+const HELPER_MAKE_UNDEFINED_ARRAY = 58
+const HELPER_COUNT = 58
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -198,8 +216,9 @@ function get_helper_name(helper::Int)
              "@is_same_value", "@has_method", "@compute_float_power", "@compute_single_power", "@compute_whole_power", "@llvm.sqrt.f64", "@llvm.sqrt.f32",
              "@make_character", "@read_code_point", "@read_character", "@next_character", "@read_continued", "@find_character_start", "@llvm.ctlz.i32",
              "@llvm.cttz.i32", "@make_symbol", "@count_down",
-             "@compute_open_object_id", "@compute_content", "@throw", "@llvm.frameaddress.p0", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp",
-             "@find_entry", "@find_last_character", "@make_undefined_array"]
+             "@compute_open_object_id", "@compute_content", "@throw", "@take_exception", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp",
+             "@find_entry", "@make_tuple", "@find_part", "@take_part", "@llvm.memcpy.inline.p0.p0.i64", "@keep_calls", "@rethrow", "@make_backtrace",
+             "@find_last_character", "@make_undefined_array"]
     return names[helper]
 end
 
@@ -227,6 +246,8 @@ function get_needed_helpers(helper::Int)
         return [HELPER_STOP]
     elseif helper == HELPER_FIND_LAST_CHARACTER
         return [HELPER_FIND_CHARACTER_START]
+    elseif helper == HELPER_KEEP_CALLS
+        return [HELPER_COPY_BYTES]
     end
     return Int[]
 end
@@ -329,8 +350,9 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_THROW
         return combine_texts(["define internal void @throw(ptr %table, ptr %exception) cold noinline noreturn #0 {\n", read_machine(32),
             "  call void %f(ptr %table, ptr %exception)\n  unreachable\n}\n"])
-    elseif helper == HELPER_FRAME_ADDRESS
-        return "declare ptr @llvm.frameaddress.p0(i32)\n"
+    elseif helper == HELPER_TAKE_EXCEPTION
+        return combine_texts(["define internal ptr @take_exception(ptr %table, ptr %types) alwaysinline #0 {\n", read_machine(34),
+            "  %exception = call ptr %f(ptr %table, ptr %types)\n  ret ptr %exception\n}\n"])
     elseif helper == HELPER_STACK_SAVE
         return "declare ptr @llvm.stacksave.p0()\n"
     elseif helper == HELPER_SET_JUMP
@@ -341,7 +363,27 @@ function write_helper(helper::Int)::String
         return write_last_character_helper()
     elseif helper == HELPER_MAKE_UNDEFINED_ARRAY
         return combine_texts(["define internal ptr @make_undefined_array(ptr %table, i64 %type, i64 %count, i64 %size, ptr %filler) alwaysinline #0 {\n",
-            read_machine(100), "  %array = call ptr %f(ptr %table, i64 %type, i64 %count, i64 %size, ptr %filler)\n  ret ptr %array\n}\n"])
+            read_machine(106), "  %array = call ptr %f(ptr %table, i64 %type, i64 %count, i64 %size, ptr %filler)\n  ret ptr %array\n}\n"])
+    elseif helper == HELPER_MAKE_TUPLE
+        return combine_texts(["define internal ptr @make_tuple(ptr %table, i64 %type, i64 %count, ptr %values) alwaysinline #0 {\n", read_machine(100),
+            "  %tuple = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %values)\n  ret ptr %tuple\n}\n"])
+    elseif helper == HELPER_FIND_PART
+        return combine_texts(["define internal ptr @find_part(ptr %table, ptr %tuple, i64 %index) alwaysinline #0 {\n", read_machine(101),
+            "  %part = call ptr %f(ptr %table, ptr %tuple, i64 %index)\n  ret ptr %part\n}\n"])
+    elseif helper == HELPER_TAKE_PART
+        return combine_texts(["define internal ptr @take_part(ptr %table, ptr %tuple, i64 %index) alwaysinline #0 {\n", read_machine(102),
+            "  %part = call ptr %f(ptr %table, ptr %tuple, i64 %index)\n  ret ptr %part\n}\n"])
+    elseif helper == HELPER_COPY_BYTES
+        return "declare void @llvm.memcpy.inline.p0.p0.i64(ptr, ptr, i64, i1)\n"
+    elseif helper == HELPER_KEEP_CALLS
+        return combine_texts(["define internal void @keep_calls(ptr %table, ptr %calls) alwaysinline #0 {\n", read_machine(103),
+            "  call void @llvm.memcpy.inline.p0.p0.i64(ptr %calls, ptr %f, i64 ", make_number_text(CALLS_SIZE), ", i1 false)\n  ret void\n}\n"])
+    elseif helper == HELPER_RETHROW
+        return combine_texts(["define internal void @rethrow(ptr %table, ptr %exception, ptr %calls) alwaysinline #0 {\n", read_machine(104),
+            "  call void %f(ptr %table, ptr %exception, ptr %calls)\n  unreachable\n}\n"])
+    elseif helper == HELPER_MAKE_BACKTRACE
+        return combine_texts(["define internal ptr @make_backtrace(ptr %table, ptr %calls, i64 %type, i64 %array_type) alwaysinline #0 {\n", read_machine(105),
+            "  %backtrace = call ptr %f(ptr %table, ptr %calls, i64 %type, i64 %array_type)\n  ret ptr %backtrace\n}\n"])
     end
     return write_trace_helper(helper)
 end

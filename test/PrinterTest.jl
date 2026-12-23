@@ -263,13 +263,15 @@ const EXPRESSIONS = ["f(a; b = 1)", "f(a, b = 1)" => "f(a; b = 1)", "f(a; b)", "
     "x -> x", "(x)->x" => "x -> x", "(x::Int) -> x", "x::Int -> x" => "(x::Int) -> x", "() -> 1", "(::Int, y) -> y", "x -> y -> x + y", "f(x -> x, 1)", "[x -> x, y -> y]", "(x -> x)(1)", "(x -> x).a", "a + (x -> x)", "!(x -> x)", "-(x -> x)", "f(1; a = x -> x)",
     "function (x) return x end" => "x -> x", "x -> begin return x end" => "x -> x", "f(() -> push!(a, 1))", "f(() -> a.b = 1)" => "f(() -> (a.b = 1))", "f(x -> x || error(\"a\"), 1)", "f(x -> x && (a.b = 1), 1)",
     "a[end]", "a[end - 1]", "a[f(b[end], end)]", "a[end][end]", "Int[1, 2]", "Vector{Int}[a, b]", "Vector{Int}(undef, a + 1)", "\"\\x41\"", "\"\\u00E9\"", "'\\u00e9'", "\"\"\"a \"b\" c\"\"\"",
+    # The new line after the last quotes is no part of the text.
+    "f(\"\"\"a\"\"\"\n, b)" => "f(\"\"\"a\"\"\", b)", "f(\"\\x41\"\n, '\\x41'\n)" => "f(\"\\x41\", '\\x41')",
     "a.b(1)", "f(1)(2)", "a[1](2)", "(a + b)(1)", "f(a)::Int", "a::Int", "(a::Int)::Int", "(-1)::Int", "-1::Int" => "(-1)::Int", "-a::Int", "!f(a)::Bool", "(a + b)::Int", "(a::Int).b", "a::Int ^ 2", "f(a)::Vector{Int} == b", "(x -> x)::Function",
     # A call without a value stays a statement, so its closure is no `x -> f(x)`.
     "f(x -> begin f(x) end, 1)" => "f(1) do x\n        f(x)\n    end", "f(1, function (x) f(x) end)" => "f(1, function (x)\n        f(x)\n    end)"]
 
 # Functions whose line with the name `N` has a place for a new line. An `é` is one letter of two bytes.
 const LINES = ["function f(first::Int, second::N)" => "    return 1"; "function f(first::Int, second::Int)::N" => "    return 1";
-    "function f()" .=> "    " .* ["return f(1, N)", "return f(N, \"é\")", "return f(1, 2).N", "return f(1, 2)[N]", "return N[f(1, 2)]", "return [1, N]", "return 1 + N", "return N + 1",
+    "function f()" .=> "    " .* ["return f(1, N)", "return f(N, \"é\")", "return f(1, 2).N", "return f(1, 2)[N]", "return N[f(1, 2)]", "return [1, N]", "return Vector{Int}(undef, N)", "return Vector{Int}(undef, 1).N", "return 1 + N", "return N + 1",
         "return N == 1 || true || false", "return !(1 == N)", "return f((1 + N) * 2)", "x = 1 + N", "N = 1 + 2", "f(N, 1)", "ccall((:f, N), Int, (Int,), 1)",
         "ccall((:f, LIBRARY), Int, (Int, N), 1, 2)", "ccall((:f, LIBRARY), N, ())", "return f(ccall((:f, LIBRARY), Int, (Int,), N))", "if N == 1", "while N == 1", "return f(1, x -> N)", "return f(1, x -> 1 + N)", "return f(1, (x::Int, y::N) -> 1)", "return f(1, x -> x || error(N))", "g(x::Int, y::N) = 1", "g(x) = f(1, N)", "return a.b(1, N)", "return N.b(1, 2)", "return f(1, 2)::N", "return f(1, N)::Int",
         "for x in f(N, 1)", "for x in 1:f(1, N)"]]
@@ -303,6 +305,10 @@ end
     # The names of C mean the types of the language, and `Cvoid` behind an address is `Nothing`, so the printed text has these types.
     @test print_text("function f(x::Cint, y::Ptr{Cvoid})\n return Cdouble(x) + g(Ptr{Csize_t}(y), Clong[], typeof(x) === Cint)\nend") ==
           "function f(x::Int32, y::Ptr{Nothing})\n    return Float64(x) + g(Ptr{UInt64}(y), Int[], typeof(x) === Int32)\nend\n"
+    # `@noinline` stands in the line of its `function`.
+    marked = "# why no caller copies it\n@noinline function f(a::Int)::Int\n    return a\nend\n"
+    @test print_text(marked) == marked
+    @test print_text("@noinline   function f(a::Int) # one\n return a end") == "@noinline function f(a::Int)                 # one\n    return a\nend\n"
     # A condition is a statement at the start of the body, with its comments.
     conditions = "function f(a::Int)::Int\n    # what the caller gives\n    requires(a > 0)\n    provides(r -> r > a)\n    return a + 1\nend\n"
     @test print_text(conditions) == conditions
@@ -326,15 +332,20 @@ end
     @test print_text(PRINTED_FORMS) == PRINTED_FORMS
 
     @test print_text(CLOSURE_PROGRAM) == CLOSURE_PROGRAM
+    @test print_text(TUPLE_PROGRAM) == TUPLE_PROGRAM
+    # Two values or more stand without parentheses beside a tuple of places, and with them in each other place and where the line is too short.
+    @test print_text("function f(p)\n(a, b) = (1, 2); (a,) = p; c = 1, 2; return a, b\nend") ==
+          "function f(p)\n    a, b = 1, 2\n    (a,) = p\n    c = (1, 2)\n    return (a, b)\nend\n"
     # The comments in the block of a closure stay there. The closure that a call gets first goes behind its other values.
     @test print_text(WRITTEN_CLOSURES) == PRINTED_CLOSURES
 
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String) for file in CompilerInJulia.FILES]
-    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 5, different = 0)
+    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 6, different = 0)
     result = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 1000
-    result = compare_random_prints(MersenneTwister(21), 40)
+    # A small round. The comparison `printer` of `run-comparisons.jl` does the large rounds, with new seeds.
+    result = compare_random_prints(MersenneTwister(21), 16)
     @test result.different == 0
-    @test result.accepted > 200
+    @test result.accepted > 80
 end

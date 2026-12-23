@@ -1,0 +1,447 @@
+# Writes the text for LLVM of tuples. A tuple is the values of its parts, as a value of a struct that can not change, so it has no memory of its own.
+#
+# In a place of an open type, a tuple is the address of an open tuple, which is the same for each tuple with the same parts:
+#
+#   type Tuple | count | the number of the type of each part, in 4 bytes | the value of each part, at the place that a struct of LLVM gives it
+#
+# The first word is the header of each value behind an address, with the number of the slot `type Tuple`. The part that is a text, an array, a struct that can
+# change or a tuple is an address, and the last one is the address of its own open tuple. So a list of types makes no description that stays in the
+# process. `runtime/Machine.c` makes, reads and searches the same form. The place of a part depends on the types before it, so the run process finds
+# each part after one of an open type.
+
+function write_tuple!(writer::LlvmWriter, node::Node)
+    type = get_value_type(writer, node)
+    values = String[]
+    for part in node.children
+        push!(values, write_value!(writer, part))
+    end
+    value = "zeroinitializer"
+    for index in 1:length(values)
+        value = write_with_part!(writer, type, value, get_value_type(writer, node.children[index]), values[index], index)
+    end
+    return value
+end
+
+# A tuple with another value of the part `index`. `type` and `part_type` are types of LLVM.
+function write_with_part!(writer::LlvmWriter, type::String, value::String, part_type::String, part::String, index::Int)
+    return add_value!(writer, ["insertvalue ", type, " ", value, ", ", part_type, " ", part, ", ", make_number_text(index - 1)])
+end
+
+function write_part!(writer::LlvmWriter, value::String, type::Int, index::Int)
+    return add_value!(writer, ["extractvalue ", get_llvm_type!(writer.checker, type), " ", value, ", ", make_number_text(index - 1)])
+end
+
+# A tuple in the form of another tuple type with the same count, such as `Tuple{Int,Int}` in a place of the type `Tuple{Int,Any}`.
+function write_converted_tuple!(writer::LlvmWriter, value::String, from::Int, to::Int)::String
+    checker = writer.checker
+    parts = get_part_types(checker.program.names, from)
+    others = get_part_types(checker.program.names, to)
+    type = get_llvm_type!(checker, to)
+    converted = "zeroinitializer"
+    for index in 1:length(parts)
+        part = write_converted!(writer, write_part!(writer, value, from, index), parts[index], others[index])
+        converted = write_with_part!(writer, type, converted, get_llvm_type!(checker, others[index]), part, index)
+    end
+    return converted
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the open tuple
+
+# The type of LLVM of an open tuple with `count` parts, up to the part `last`. The parts before `last` have types that the code knows.
+function get_open_tuple_type(checker::FunctionChecker, parts::Vector{Int}, count::Int, last::Int)
+    types = ["i64", combine_texts(["[", make_number_text(count), " x i32]"])]
+    for index in 1:last
+        if is_tuple_type(checker.program.names, parts[index])
+            push!(types, "ptr")
+        else
+            push!(types, get_llvm_type!(checker, parts[index]))
+        end
+    end
+    return combine_texts(["{ ", join_texts(types, ", "), " }"])
+end
+
+# The number of the type that a value of a type which is not open has before it, and that an open tuple has for such a part.
+function get_part_number!(writer::LlvmWriter, type::Int)
+    if is_tuple_type(writer.checker.program.names, type)
+        return get_type_number!(writer, NAME_TUPLE)
+    end
+    return get_type_number!(writer, type)
+end
+
+# The address of the open tuple of a tuple. The code makes it when it knows all types, and else the run process does.
+function write_tuple_box!(writer::LlvmWriter, value::String, type::Int)::String
+    checker = writer.checker
+    names = checker.program.names
+    parts = get_part_types(names, type)
+    count = length(parts)
+    if count == 0
+        # The constant has the header and the count 0.
+        return write_empty_value!(writer, NAME_TUPLE)
+    elseif !is_exact_type(checker.program, type)
+        return write_run_tuple!(writer, value, type)
+    end
+    values = String[]
+    for index in 1:count
+        part = write_part!(writer, value, type, index)
+        if is_tuple_type(names, parts[index])
+            part = write_tuple_box!(writer, part, parts[index])
+        end
+        push!(values, part)
+    end
+    form = get_open_tuple_type(checker, parts, count, count)
+    tuple = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_OBJECT), "(ptr %table, i64 ", get_type_number!(writer, NAME_TUPLE), ", i64 ",
+        get_size(form), ")"])
+    add_line!(writer, ["store i64 ", make_number_text(count), ", ptr ", tuple])
+    for index in 1:count
+        number = add_value!(writer, ["getelementptr i32, ptr ", tuple, ", i64 ", make_number_text(index + 1)])
+        add_line!(writer, ["store i32 ", get_part_number!(writer, parts[index]), ", ptr ", number])
+        if is_tuple_type(names, parts[index]) || has_data(checker, parts[index])
+            part_type = "ptr"
+            if !is_tuple_type(names, parts[index])
+                part_type = get_llvm_type!(checker, parts[index])
+            end
+            address = add_value!(writer, ["getelementptr ", form, ", ptr ", tuple, ", i32 0, i32 ", make_number_text(index + 1)])
+            add_line!(writer, ["store ", part_type, " ", values[index], ", ptr ", address])
+        end
+    end
+    return tuple
+end
+
+# The open tuple of a tuple with a part of an open type. The run process gets each part as the address of a value with the number of its type before it. A
+# number lies on the stack for this.
+function write_run_tuple!(writer::LlvmWriter, value::String, type::Int)::String
+    checker = writer.checker
+    parts = get_part_types(checker.program.names, type)
+    count = make_number_text(length(parts))
+    list = make_memory!(writer, combine_texts(["[", count, " x ptr]"]))
+    for index in 1:length(parts)
+        part = write_part!(writer, value, type, index)
+        if is_open_type(checker.program, parts[index]) || is_tuple_type(checker.program.names, parts[index]) || !has_data(checker, parts[index]) ||
+           !needs_box(checker.program, parts[index])
+            part = write_converted!(writer, part, parts[index], NAME_ANY)
+        else
+            part = write_stack_box!(writer, part, parts[index])
+        end
+        address = add_value!(writer, ["getelementptr ptr, ptr ", list, ", i64 ", make_number_text(index - 1)])
+        add_line!(writer, ["store ptr ", part, ", ptr ", address])
+    end
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_TUPLE), "(ptr %table, i64 ", get_type_number!(writer, NAME_TUPLE), ", i64 ", count,
+        ", ptr ", list, ")"])
+end
+
+# The address of a value on the stack with the number of its type before it. It lives until the code writes the same place again.
+function write_stack_box!(writer::LlvmWriter, value::String, type::Int)
+    llvm_type = get_llvm_type!(writer.checker, type)
+    box = make_memory!(writer, combine_texts(["{ i64, ", llvm_type, " }"]))
+    add_line!(writer, ["store i64 ", get_type_number!(writer, type), ", ptr ", box])
+    address = add_value!(writer, ["getelementptr i8, ptr ", box, ", i64 8"])
+    add_line!(writer, ["store ", llvm_type, " ", value, ", ptr ", address])
+    return address
+end
+
+# The tuple of a type which the open tuple at an address holds.
+function write_tuple_unbox!(writer::LlvmWriter, tuple::String, type::Int)::String
+    checker = writer.checker
+    parts = get_part_types(checker.program.names, type)
+    llvm_type = get_llvm_type!(checker, type)
+    value = "zeroinitializer"
+    for index in 1:length(parts)
+        if has_data(checker, parts[index])
+            part = write_open_part!(writer, tuple, parts, index)
+            value = write_with_part!(writer, llvm_type, value, get_llvm_type!(checker, parts[index]), part, index)
+        end
+    end
+    return value
+end
+
+# The value of a part of an open tuple whose parts have some types.
+function write_open_part!(writer::LlvmWriter, tuple::String, parts::Vector{Int}, index::Int)::String
+    checker = writer.checker
+    if is_open_type(checker.program, parts[index])
+        return write_taken_part!(writer, tuple, make_number_text(index))
+    end
+    address = write_open_part_address!(writer, tuple, parts, index)
+    if is_tuple_type(checker.program.names, parts[index])
+        return write_tuple_unbox!(writer, add_value!(writer, ["load ptr, ptr ", address]), parts[index])
+    end
+    return add_value!(writer, ["load ", get_llvm_type!(checker, parts[index]), ", ptr ", address])
+end
+
+# The part of an open tuple as a value of an open type, from the run process. The number `index` is a value of LLVM.
+function write_taken_part!(writer::LlvmWriter, tuple::String, index::String)
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_TAKE_PART), "(ptr %table, ptr ", tuple, ", i64 ", index, ")"])
+end
+
+# The address of a part in an open tuple. The part itself has no open type.
+function write_open_part_address!(writer::LlvmWriter, tuple::String, parts::Vector{Int}, index::Int)
+    checker = writer.checker
+    for before in 1:(index - 1)
+        if is_open_type(checker.program, parts[before])
+            return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_FIND_PART), "(ptr %table, ptr ", tuple, ", i64 ", make_number_text(index), ")"])
+        end
+    end
+    return add_value!(writer, ["getelementptr ", get_open_tuple_type(checker, parts, length(parts), index), ", ptr ", tuple, ", i32 0, i32 ",
+        make_number_text(index + 1)])
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the tests
+
+const TUPLE_TYPE_ERROR = "typeof of a tuple in the place of a value of an open type is not in the language yet; test the value with `isa` first"
+
+# Whether a value of a type, which can be open, or a tuple with a part of an open type, has another type.
+function write_known_type_test!(writer::LlvmWriter, value::String, type::Int, test::Int)::String
+    program = writer.checker.program
+    names = program.names
+    if is_subtype(program, type, test)
+        return "true"
+    elseif !can_meet(program, type, test)
+        return "false"
+    elseif is_open_type(program, type)
+        return write_type_test!(writer, value, test)
+    end
+    result = "false"
+    if is_union_type(names, test)
+        for member in get_member_types(names, test)
+            result = add_value!(writer, ["or i1 ", result, ", ", write_known_type_test!(writer, value, type, member)])
+        end
+        return result
+    end
+    parts = get_part_types(names, type)
+    tests = get_part_types(names, test)
+    result = "true"
+    for index in 1:length(parts)
+        if !is_subtype(program, parts[index], tests[index])
+            part = write_part!(writer, value, type, index)
+            result = add_value!(writer, ["and i1 ", result, ", ", write_known_type_test!(writer, part, parts[index], tests[index])])
+        end
+    end
+    return result
+end
+
+# Whether a value of an open type has a tuple type. `number` is the number of its type.
+function write_open_tuple_test!(writer::LlvmWriter, number::String, value::String, test::Int)::String
+    label = make_label_number!(writer)
+    is_tuple = add_value!(writer, ["icmp eq i64 ", number, ", ", get_type_number!(writer, NAME_TUPLE)])
+    before = writer.label
+    add_line!(writer, ["br i1 ", is_tuple, ", label %tuple", label, ", label %tuple_end", label])
+    add_label!(writer, "tuple", label)
+    return write_tested_end!(writer, write_parts_test!(writer, value, get_part_types(writer.checker.program.names, test)), before, label)
+end
+
+# Whether an open tuple has as many parts as `tests`, and each part has the type at its place.
+function write_parts_test!(writer::LlvmWriter, tuple::String, tests::Vector{Int})::String
+    count = add_value!(writer, ["load i64, ptr ", tuple])
+    result = add_value!(writer, ["icmp eq i64 ", count, ", ", make_number_text(length(tests))])
+    for index in 1:length(tests)
+        if tests[index] != NAME_ANY
+            # The test of a part reads the open tuple only where the tests before it hold.
+            label = make_label_number!(writer)
+            before = writer.label
+            add_line!(writer, ["br i1 ", result, ", label %part", label, ", label %tuple_end", label])
+            add_label!(writer, "part", label)
+            result = write_tested_end!(writer, write_part_test!(writer, tuple, tests, index, tests[index]), before, label)
+        end
+    end
+    return result
+end
+
+# The end of a test that runs only when the one before it holds: `false` from the block `before`, and else `result`.
+function write_tested_end!(writer::LlvmWriter, result::String, before::String, label::String)
+    last = writer.label
+    add_line!(writer, ["br label %tuple_end", label])
+    add_label!(writer, "tuple_end", label)
+    return add_value!(writer, ["phi i1 [ false, %", before, " ], [ ", result, ", %", last, " ]"])
+end
+
+# Whether the part `index` of an open tuple has the type `test`. The parts before it have the types in `tests`.
+function write_part_test!(writer::LlvmWriter, tuple::String, tests::Vector{Int}, index::Int, test::Int)::String
+    program = writer.checker.program
+    if is_union_type(program.names, test)
+        result = "false"
+        for member in get_member_types(program.names, test)
+            result = add_value!(writer, ["or i1 ", result, ", ", write_part_test!(writer, tuple, tests, index, member)])
+        end
+        return result
+    end
+    place = add_value!(writer, ["getelementptr i32, ptr ", tuple, ", i64 ", make_number_text(index + 1)])
+    number = add_value!(writer, ["zext i32 ", add_value!(writer, ["load i32, ptr ", place]), " to i64"])
+    if !is_tuple_type(program.names, test)
+        return write_number_test!(writer, number, test)
+    end
+    label = make_label_number!(writer)
+    is_tuple = add_value!(writer, ["icmp eq i64 ", number, ", ", get_type_number!(writer, NAME_TUPLE)])
+    before = writer.label
+    add_line!(writer, ["br i1 ", is_tuple, ", label %tuple", label, ", label %tuple_end", label])
+    add_label!(writer, "tuple", label)
+    types = copy(tests)
+    types[index] = test
+    inner = add_value!(writer, ["load ptr, ptr ", write_open_part_address!(writer, tuple, types, index)])
+    return write_tested_end!(writer, write_parts_test!(writer, inner, get_part_types(program.names, test)), before, label)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- comparison
+
+# `===` of two tuples: each pair of parts is the same.
+function write_identical_tuples!(writer::LlvmWriter, left::String, right::String, left_type::Int, right_type::Int)::String
+    names = writer.checker.program.names
+    parts = get_part_types(names, left_type)
+    others = get_part_types(names, right_type)
+    if length(parts) != length(others)
+        return "false"
+    end
+    result = "true"
+    for index in 1:length(parts)
+        part = write_part!(writer, left, left_type, index)
+        other = write_part!(writer, right, right_type, index)
+        result = add_value!(writer, ["and i1 ", result, ", ", write_pair_identity!(writer, part, other, parts[index], others[index])])
+    end
+    return result
+end
+
+# ----------------------------------------------------------------------------------------------------------------- the part at a chosen place
+
+# `pair[index]`. A number in the text reads the part. For another index, the code writes the tuple into memory, where the index chooses the part.
+function write_indexed_part!(writer::LlvmWriter, node::Node)
+    type = node.children[1].type
+    value = write_value!(writer, node.children[1])
+    if node.children[2].kind == NODE_INTEGER
+        return write_part!(writer, value, type, node.children[2].name)
+    end
+    index = write_value!(writer, node.children[2])
+    note_node!(writer, node)
+    number = make_label_number!(writer)
+    place = add_value!(writer, ["sub i64 ", index, ", 1"])
+    is_good = add_value!(writer, ["icmp ult i64 ", place, ", ", make_number_text(length(get_part_types(writer.checker.program.names, type)))])
+    add_line!(writer, ["br i1 ", is_good, ", label %has_part", number, ", label %no_part", number])
+    add_label!(writer, "no_part", number)
+    # The exception holds the tuple, so only this path makes its open tuple.
+    address = add_value!(writer, ["ptrtoint ptr ", write_tuple_box!(writer, value, type), " to i64"])
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_INDEX), ", i64 ", index, ", i64 ", address, ")"])
+    add_line!(writer, ["unreachable"])
+    add_label!(writer, "has_part", number)
+    return write_chosen_part!(writer, write_part_memory!(writer, value, type), type, index)
+end
+
+function has_one_type(parts::Vector{Int})
+    for part in parts
+        if part != parts[1]
+            return false
+        end
+    end
+    return true
+end
+
+# The memory from which an index chooses a part: the tuple itself when all parts have one type, because it lies there as an array does, and else its open tuple.
+function write_part_memory!(writer::LlvmWriter, value::String, type::Int)
+    checker = writer.checker
+    if !has_one_type(get_part_types(checker.program.names, type))
+        return write_tuple_box!(writer, value, type)
+    end
+    llvm_type = get_llvm_type!(checker, type)
+    memory = make_memory!(writer, llvm_type)
+    add_line!(writer, ["store ", llvm_type, " ", value, ", ptr ", memory])
+    return memory
+end
+
+# The part at an index, which is a value of LLVM from 1 to the count, from the memory of `write_part_memory!`.
+function write_chosen_part!(writer::LlvmWriter, memory::String, type::Int, index::String)
+    parts = get_part_types(writer.checker.program.names, type)
+    if !has_one_type(parts)
+        return write_taken_part!(writer, memory, index)
+    end
+    llvm_type = get_llvm_type!(writer.checker, parts[1])
+    place = add_value!(writer, ["sub i64 ", index, ", 1"])
+    address = add_value!(writer, ["getelementptr ", llvm_type, ", ptr ", memory, ", i64 ", place])
+    return add_value!(writer, ["load ", llvm_type, ", ptr ", address])
+end
+
+# A loop over the parts of a tuple. The text of the program gives the count of its passes, so it has no check.
+function write_tuple_loop!(writer::LlvmWriter, node::Node)
+    checker = writer.checker
+    type = node.children[1].type
+    parts = get_part_types(checker.program.names, type)
+    memory = write_part_memory!(writer, write_value!(writer, node.children[1]), type)
+    number = make_label_number!(writer)
+    counter = get_variable(node.target + 1)
+    add_line!(writer, ["store i64 1, ptr ", counter])
+    add_line!(writer, ["br label %loop", number])
+    add_label!(writer, "loop", number)
+    index = add_value!(writer, ["load i64, ptr ", counter])
+    has_pass = add_value!(writer, ["icmp ule i64 ", index, ", ", make_number_text(length(parts))])
+    add_line!(writer, ["br i1 ", has_pass, ", label %body", number, ", label %end", number])
+    add_label!(writer, "body", number)
+    write_loop_variable!(writer, node, write_chosen_part!(writer, memory, type, index), find_common_type(parts))
+    write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
+    add_label!(writer, "step", number)
+    passed = add_value!(writer, ["load i64, ptr ", counter])
+    add_line!(writer, ["store i64 ", add_value!(writer, ["add i64 ", passed, ", 1"]), ", ptr ", counter])
+    add_line!(writer, ["br label %loop", number])
+    add_label!(writer, "end", number)
+end
+
+# Give the variables of `for (a, b) in values` the parts of the value of a pass. A name such as `_` is no variable.
+function write_loop_parts!(writer::LlvmWriter, node::Node, value::String, type::Int)
+    checker = writer.checker
+    places = list_given_places(node)
+    for index in 1:length(places)
+        part = write_read_part!(writer, node, value, type, index)
+        variable = places[index].target
+        if variable != 0
+            write_store_variable!(writer, variable, write_converted!(writer, part, get_read_type(checker, type, index), checker.variable_types[variable]))
+        end
+    end
+end
+
+# ---------------------------------------------------------------------------------------------------------------- a value that is taken apart
+
+# The type of the part `index` of a tuple or of an array.
+function get_read_type(checker::FunctionChecker, type::Int, index::Int)
+    if is_tuple_type(checker.program.names, type)
+        return get_part_types(checker.program.names, type)[index]
+    end
+    return get_element_type(checker.program.names, type)
+end
+
+# The part `index` of a tuple or of an array. The run stops when an array has too few elements.
+function write_read_part!(writer::LlvmWriter, node::Node, value::String, type::Int, index::Int)
+    checker = writer.checker
+    if is_tuple_type(checker.program.names, type)
+        return write_part!(writer, value, type, index)
+    end
+    llvm_type = get_llvm_type!(checker, get_element_type(checker.program.names, type))
+    note_node!(writer, node)
+    write_index_check!(writer, make_number_text(index), write_length!(writer, value), FAULT_INDEX, value)
+    elements = add_value!(writer, ["load ptr, ptr ", value])
+    address = add_value!(writer, ["getelementptr ", llvm_type, ", ptr ", elements, ", i64 ", make_number_text(index - 1)])
+    element = add_value!(writer, ["load ", llvm_type, ", ptr ", address])
+    write_defined_check!(writer, element, get_element_type(checker.program.names, type))
+    return element
+end
+
+# `a, b = value`. The places get their parts in the order that `check_taken_apart!` describes, and a name such as `_` is no variable. Return the whole value.
+function write_taken_apart!(writer::LlvmWriter, node::Node)
+    places = node.children[1].children
+    source = node.children[2]
+    value = write_value!(writer, source)
+    has_values = source.kind == NODE_TUPLE
+    parts = String[]
+    for index in 1:length(places)
+        part = write_read_part!(writer, node, value, source.type, index)
+        push!(parts, part)
+        if places[index].kind == NODE_NAME
+            if places[index].target != 0
+                write_given_value!(writer, places[index].target, part, get_read_type(writer.checker, source.type, index))
+            end
+        elseif has_values
+            write_place!(writer, places[index], "", part, get_read_type(writer.checker, source.type, index))
+        end
+    end
+    if !has_values
+        for index in 1:length(places)
+            if places[index].kind != NODE_NAME
+                write_place!(writer, places[index], "", parts[index], get_read_type(writer.checker, source.type, index))
+            end
+        end
+    end
+    return value
+end

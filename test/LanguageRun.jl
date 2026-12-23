@@ -1,7 +1,7 @@
 # Compiles programs of the whole language, and runs them in the run process. A program has functions that get a
 # text and give a text, so the tests compare these texts with those of stock Julia.
 
-using Giulia: compile_llvm_text, make_code_block, with_target_machine
+using Giulia: compile_stored_block, with_target_machine
 
 load_helpers("StockJulia")
 
@@ -16,12 +16,16 @@ struct CompiledProgram
     caller_offset::Int
 end
 
-"What a call of a function gave. `text` is its result, or why the run ended, and `exception` the type of the exception that ended it."
+"""
+What a call of a function gave. `text` is its result, or why the run ended, and `exception` the type of the exception that ended it. `waiting` has the
+calls that waited then.
+"""
 struct CallResult
     outcome::Giulia.TestOutcome
     text::String
     exception::String
     used_slots::Set{String}
+    waiting::Giulia.WaitingCalls
 end
 
 "The questions of the compiler about a program, with the settings of the compiler."
@@ -71,9 +75,21 @@ end
 
 const TEXT_SLOT = Compiler.TYPE_SLOT_START * "String"
 
-# The blocks of code by their texts for LLVM, because many programs have the same functions.
+# The blocks of code by their texts for LLVM, because many programs have the same functions. Each one has its size before it, and the table of its
+# calls behind it.
 const CODE_BLOCKS = Dict{String,Vector{UInt8}}()
-make_block(llvm_text) = get!(() -> make_code_block(with_target_machine(machine -> compile_llvm_text(llvm_text, machine))), CODE_BLOCKS, llvm_text)
+make_stored_block(llvm_text) = get!(() -> with_target_machine(machine -> compile_stored_block(llvm_text, machine)), CODE_BLOCKS, llvm_text)
+
+"The block of a text for LLVM alone."
+make_block(llvm_text) = (block = make_stored_block(llvm_text); block[9:8+only(reinterpret(Int, block[1:8]))])
+
+"Write the block of a text for LLVM at the end of a code file, and return its offset."
+function append_block!(file, llvm_text)
+    write(file, zeros(UInt8, mod(-8 - position(file), 64)))
+    offset = position(file) + 8
+    write(file, make_stored_block(llvm_text))
+    return offset
+end
 
 function compile_program(text::String; settings...)
     program = ask_about(text; settings...)
@@ -85,21 +101,15 @@ function compile_program(text::String; settings...)
     code_path = tempname()
     caller_offset = 0
     open(code_path, "w") do file
-        function add_block!(llvm_text)
-            write(file, zeros(UInt8, mod(-position(file), 64)))
-            offset = position(file)
-            write(file, make_block(llvm_text))
-            return offset
-        end
         # Each argument is a text, so the run process needs the number of its type.
         slots = [filter(endswith(')'), get_slots(program)); TEXT_SLOT]
         for slot in slots
             code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
             numbers = [number_slot!(program.names.texts[name]) for name in code.slots]
-            offsets[slot] = add_block!(Compiler.fill_slot_numbers(code.text, numbers))
+            offsets[slot] = append_block!(file, Compiler.fill_slot_numbers(code.text, numbers))
             append!(slots, filter(name -> Giulia.is_made_slot(name) && !(name in slots), keys(slot_numbers)))         # the loop also comes to them
         end
-        caller_offset = add_block!(get_answer(program, Compiler.ASK_CALLER, "String\nString"))
+        caller_offset = append_block!(file, get_answer(program, Compiler.ASK_CALLER, "String\nString"))
     end
     return CompiledProgram(program, code_path, slot_numbers, offsets, caller_offset)
 end
@@ -140,11 +150,14 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         signal = read(answer, Int64)
         used_slots = Set(slots[read(answer, Int64)] for _ in 1:read(answer, Int64))
         kind, first, _ = read(answer, Int64), read(answer, Int64), read(answer, Int64)
+        waiting_count = read(answer, Int64)
+        waiting = [(slots[read(answer, Int64)], read(answer, Int64)) for _ in 1:min(waiting_count, Giulia.WAITING_CALL_LIMIT)]
         text = describe_fault(program, slots, kind, first, String(read(answer, read(answer, Int64))))
         exception = Compiler.get_exception_name(program.questions.names, kind, kind == Compiler.FAULT_THROWN ? Compiler.get_number!(program.questions.names, slots[first]) : 0)
         !is_complete || exception in ("", "StackOverflowError") || can_throw(program.questions, "$name(String)", exception) ||
             error("$name($(repr(argument))) throws $exception, and the compiler says that it can throw only $(join(find_thrown_types(program.questions, "$name(String)"), ", "))")
-        CallResult(outcome, signal == 0 ? text : "signal $signal", find_exception_name(program, slots, kind, first), used_slots)
+        CallResult(outcome, signal == 0 ? text : "signal $signal", find_exception_name(program, slots, kind, first), used_slots,
+                   Giulia.WaitingCalls(waiting_count, waiting))
     end
 end
 
@@ -215,10 +228,20 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ArgumentError && startswith(exception.msg, "invalid GenericMemory size") && return "the count of a new array "
     exception isa UndefRefError && return "the program reads an element "
     # The message reads the functions of the program, which are newer than the world of a test set.
-    exception isa TypeError && return "the value has the type "
+    exception isa TypeError && exception.func === :typeassert && return "the value has the type "
     exception isa MethodError && return occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
+    # The `expected` and the `got` of Julia are tuples of all values here. In the language they are the first wrong value and its type.
+    exception isa TypeError && exception.func === Symbol("invoke: argument type error") && return "TypeError($(repr(exception.func)), \"\", "
     # Another exception is a value of the program, and the reason is its print.
-    return repr(exception; context = :module => program_module)
+    try
+        return repr(exception; context = :module => program_module)
+    catch
+        # Julia prints a value below `AbstractChar` or `AbstractString` by its letters, and a struct of the program has none. So the value of the
+        # exception of a keyword can have no print in Julia, and the reason is the print up to this value.
+        exception isa TypeError || rethrow()
+        without_value = TypeError(exception.func, exception.context, exception.expected, nothing)
+        return chopsuffix(repr(without_value; context = :module => program_module), "nothing)")
+    end
 end
 
 "Define a program in a new module of Julia. `known` is a module whose functions the program can call. To interpret saves the time of the compiler."
