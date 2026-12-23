@@ -484,5 +484,5 @@ Their number is fixed. Each part ends with its test files green and one commit. 
 - [x] **Part 3: the run.** *(done 2026-12-23)* The four entries of the run process, and the record of a test in both servers.
 - [x] **Part 4: each other run.** *(done 2026-12-23)* The report of a failed test, an instance with its updates, `giulia run` and an executable. A seed gets the names as an executable does; the seed of the merged branch shows it in part 6.
 - [x] **Part 5: the proof of the step.** *(done 2026-12-23)* Each function has a test that compares with stock Julia. The random programs use all functions, and the random edits of the comparison `proof` give fields new names. The documents are up to date.
-  The random programs found that a list in the check of the memory did not have the new entries. They found no wrong result.
+  The random programs found that two checks did not know the new entries: the one of the memory, and the one of `exact_types`. They found no wrong result. `fieldnames(Label)` keeps `exact_types`, because the compiler knows the type.
 - [ ] **Part 6: the cost.** The seed and the exact measures of the merged branch.

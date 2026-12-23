@@ -2,7 +2,7 @@
 # run is compared with stock Julia, with a symbol in the text and with a name that is a value, for a struct that the compiler knows and for one that only the
 # run knows.
 
-load_helpers("LanguageRun", "LanguageText")
+load_helpers("LanguageRun", "LanguageText", "QuestionComparison")
 
 const FIELD_NAME_PROGRAM = TEXT_FUNCTIONS * """
     abstract type Item end
@@ -577,4 +577,42 @@ const WRONG_COUNTS = [
     @test [body => found for (body, expected) in WRONG_BODIES for found in [check_body(body)] if found != expected] == []
     read_errors(body) = Compiler.read_definitions("function f(sheet)\n$body\nend\n", Compiler.make_program().names).error_messages
     @test [body => found for (body, expected) in WRONG_COUNTS for found in [read_errors(body)] if found != [expected]] == []
+end
+
+# The use that breaks the fact "exact types", for each body with one. The other bodies have exact types.
+const OPEN_BODIES = [
+    "return getfield(label, name)" => "field ()",
+    "return getfield(value, name)" => "field ()",
+    "return getfield(item, :size)" => "field size",
+    "return getfield((a = 1, b = 2), name)" => "getfield",
+    "return setfield!(sheet, name, 1.5)" => "field ()",
+    "return setfield!(value, :size, 5)" => "field size",
+    "return isdefined(label, name)" => "field ()",
+    "return isdefined(value, :size)" => "field size",
+    "return hasfield(Label, name)" => "field ()",
+    "return hasfield(typeof(value), :depth)" => "field depth",
+    "return fieldtype(Label, name)" => "field ()",
+    "return fieldtype(type, :size)" => "field size",
+    "return fieldcount(type)" => "fieldcount",
+    "return fieldnames(type)" => "fieldnames",
+    "return fieldnames(typeof(value))" => "fieldnames",
+    "count = 0\nfor field in fieldnames(type)\ncount = count + 1\nend\nreturn count" => "fieldnames"]
+const EXACT_BODIES = [
+    "return getfield(label, :size)", "return setfield!(sheet, :size, 5)", "return isdefined(label, :depth)", "return hasfield(Label, :size)", "return fieldtype(Label, :size)",
+    "return fieldcount(Label)", "return fieldnames(Label)", "return fieldnames(Empty)", "return fieldnames(typeof(sheet))",
+    "count = 0\nfor field in fieldnames(Label)\ncount = count + 1\nend\nreturn count"]
+
+# The use that breaks the fact in the function with a body, or "", and whether the machine code agrees with it.
+function find_open_use(body::String)
+    slot = "f(Label, Sheet, Item, Any, Symbol, DataType)"
+    program = ask_about("$(FIELD_NAME_PROGRAM)function f(label::Label, sheet::Sheet, item::Item, value, name::Symbol, type::DataType)\n$body\nend\n")
+    summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+    is_right = isempty(find_errors(program)) && check_exact_types(program, slot)[2]
+    summary.values[Compiler.FACT_EXACT_TYPES] == Compiler.FACT_YES && return "", is_right
+    cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_EXACT_TYPES])
+    return program.names.texts[cause.name], is_right && cause.kind == Compiler.STEP_OPEN_USE
+end
+
+@testset "a function has exact types unless the run finds a field or a type, and its machine code agrees" begin
+    @test [body => found for (body, use) in [OPEN_BODIES; EXACT_BODIES .=> ""] for found in [find_open_use(body)] if found != (use, true)] == []
 end
