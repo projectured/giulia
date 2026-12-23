@@ -8,7 +8,7 @@ function is_abstract_type(program::Program, type::Int)
        is_function_type(program.names, type) || is_tuple_type(program.names, type)
         return false
     end
-    return ask_tree(program, type).kind == NODE_ABSTRACT_TYPE
+    return ask_tree_kind(program, type) == NODE_ABSTRACT_TYPE
 end
 
 function is_open_type(program::Program, type::Int)
@@ -39,10 +39,10 @@ function find_supertypes(program::Program, type::Int)
         push!(found, NAME_FUNCTION_TYPE)
         return found
     end
-    supertype = get_supertype(ask_tree(program, type))
+    supertype = ask_supertype(program, type)
     while supertype != NAME_ANY && supertype != type && !has_number(found, supertype) && is_abstract_type(program, supertype)
         push!(found, supertype)
-        supertype = get_supertype(ask_tree(program, supertype))
+        supertype = ask_supertype(program, supertype)
     end
     return found
 end

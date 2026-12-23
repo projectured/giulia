@@ -471,10 +471,10 @@ const WAITING_PROGRAM = """
         @test show_calls("call_operator") == ["check(Int): throw(Oops(x))", "+(Point, Point): check(point.x + other.x)", "call_operator(String): Point(1) + Point(ncodeunits(text))"]
         @test show_calls("call_brackets") == ["check(Int): throw(Oops(x))", "getindex(Point, Int): check(place + point.x)", "call_brackets(String): Point(1)[ncodeunits(text)]"]
         # A closure waits with its own slot. The code between the call of a function as a value and the function has no place in the list.
-        @test show_calls("call_closure") == ["check(Int): throw(Oops(x))", "Closure{1, call_closure(String)}(Int): check(x + limit)", "apply(Function, Int): f(x)",
+        @test show_calls("call_closure") == ["check(Int): throw(Oops(x))", "Closure {1, call_closure(String)}(Int): check(x + limit)", "apply(Function, Int): f(x)",
                                              "call_closure(String): apply((x::Int) -> 1 + check(x + limit), ncodeunits(text))"]
         @test show_calls("call_name") == [thrown; "apply(Function, Int): f(x)"; "call_name(String): apply(add_one, ncodeunits(text))"]
-        @test show_calls("call_local") == [thrown; "Closure{1, call_local(String)}(Int): add_one(x)"; "call_local(String): add(ncodeunits(text))"]
+        @test show_calls("call_local") == [thrown; "Closure {1, call_local(String)}(Int): add_one(x)"; "call_local(String): add(ncodeunits(text))"]
         # A tuple of exact types is no value in memory, and one in the place of an open type is a value of the machine.
         @test show_calls("call_tuple") == [thrown; "call_tuple(String): add_one(ncodeunits(text))"]
         @test show_calls("call_part") == ["pick_part(Tuple{Any,Any}, Int): parts[place]", "call_part(String): pick_part((1, text), ncodeunits(text))"]

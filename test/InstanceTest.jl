@@ -563,9 +563,9 @@ function stop_instance(instance::TestInstance)
     return io === nothing ? nothing : read(io, Int64)
 end
 
-"Compile the run process with its test points into a folder, and return its path."
-function build_test_point_runtime(folder)
-    path = joinpath(folder, "giulia")
+"The run process with its test points."
+const get_test_point_runtime = OncePerProcess{String}() do
+    path = joinpath(mktempdir(), "giulia")
     run(`sh $(joinpath(Giulia.RUNTIME_FOLDER, "compile.sh")) $path -DTEST_POINTS`)
     return path
 end
@@ -874,11 +874,9 @@ end
 
     @testset "a connection that closes during the code ends the instance, and its copy keeps the values from before the request" begin
         instance = start_instance(compiled)
-        evaluate!(instance, "values = make_values(10)\nlimit = 20000")
-        code = "fill_values!(values, 1)\nmake_short_lived(limit)"
-        duration = @elapsed evaluate!(instance, code)
-        evaluate!(instance, "fill_values!(values, 0)\nlimit = $(max(20000, round(Int, 20000 * 2 / duration)))")
-        request = @async evaluate!(instance, code)
+        # The code needs minutes, so it runs when the connection closes, also on a fast machine.
+        evaluate!(instance, "values = make_values(10)\nlimit = 1000000000")
+        request = @async evaluate!(instance, "fill_values!(values, 1)\nmake_short_lived(limit)")
         sleep(0.3)
         close(instance.connection)
         @test fetch(request) === nothing
@@ -1020,12 +1018,9 @@ end
                     "12" => (Giulia.passed, "1", nothing, nothing),
                     "13" => (Giulia.passed, "1", nothing, nothing),
                     "2,13" => (nothing, nothing, nothing, nothing)]
-        mktempdir() do folder
-            runtime = build_test_point_runtime(folder)
-            for (points, outcomes) in expected
-                found = (stop_at_points(compiled, runtime, points, succeeds)..., stop_at_points(compiled, runtime, points, fails)...)
-                @test (points, found) == (points, outcomes)
-            end
+        for (points, outcomes) in expected
+            found = (stop_at_points(compiled, get_test_point_runtime(), points, succeeds)..., stop_at_points(compiled, get_test_point_runtime(), points, fails)...)
+            @test (points, found) == (points, outcomes)
         end
     end
 
@@ -1042,12 +1037,9 @@ end
                     "16" => (kept, lost, ended),
                     "17" => (lost, dropped, ended),
                     "18" => (lost, dropped, ended)]
-        mktempdir() do folder
-            runtime = build_test_point_runtime(folder)
-            for (points, outcomes) in expected
-                found = Tuple(stop_edit_at_points(compiled, runtime, points, word) for word in (1, 0, nothing))
-                @test (points, found) == (points, outcomes)
-            end
+        for (points, outcomes) in expected
+            found = Tuple(stop_edit_at_points(compiled, get_test_point_runtime(), points, word) for word in (1, 0, nothing))
+            @test (points, found) == (points, outcomes)
         end
         # Without a backup, drop keeps the variables of the request.
         instance = start_instance(compiled; has_backup = false)
@@ -1073,11 +1065,8 @@ end
                     "23" => (0, "1", :gone),
                     "24" => (0, :gone, "1"),
                     "20,24" => (nothing, :gone, :gone)]
-        mktempdir() do folder
-            runtime = build_test_point_runtime(folder)
-            for (points, outcomes) in expected
-                @test (points, copy_at_points(compiled, runtime, points)) == (points, outcomes)
-            end
+        for (points, outcomes) in expected
+            @test (points, copy_at_points(compiled, get_test_point_runtime(), points)) == (points, outcomes)
         end
     end
 

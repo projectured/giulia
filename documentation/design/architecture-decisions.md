@@ -299,12 +299,12 @@ for an `Item`". What is behind the slot is one method, or the code that selects 
 
 **Built** in part 2 of step 3 of the plan
 [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). **A proposal** of the assistant.
-The type of a closure is the slot of its method and its number in the text there: `Closure{1, make_adder(Int)}`. An answer shows it as
+The type of a closure is the slot of its method and its number in the text there: `Closure {1, make_adder(Int)}`. An answer shows it as
 `closure 1 of make_adder(Int)`. A value of this type holds the variables that the closure uses, in the order of their first use, and nothing else.
 
 - **The check of the method checks each closure in place,** with the types that the variables have there. `ASK_CLOSURE` gives the slot of the code of one closure
   and its variables, so the code of a closure reads only its own part of the tree and this answer.
-- **A variable that can get another value after the closure was made** lies in a box, a value of the type `Shared{Int}` that can change. The function
+- **A variable that can get another value after the closure was made** lies in a box, a value of the type `Shared {Int}` that can change. The function
   and its closures hold the box. The compiler finds these variables in the text alone, so the check of a body starts with them, and a function without
   such a variable has no box. The function makes the box of a variable at the start of the block that the variable belongs to: the function, a pass of
   a loop, or a block of a `try`.
@@ -3249,24 +3249,59 @@ Julia. When none of them has it, the edit is refused. The rest is **a proposal**
 ## 146. The tests before a land have a budget, and GitHub does the heavy work
 
 **Built** in steps 2 to 5 of [the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), and the run
-of the night in its step 6. **The owner**, on 2026-12-20 and 2026-12-22: GitHub runs all test files after each push and the heavy random work each
-night, the budget is 60 s with 8 free cores, and one file can use 13 % of it. **Proposals of the assistant**, approved with the plan: the rest.
+of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [its plan](../../plan/pending/the-tests-of-a-land-run-on-github.md). **The owner**, on
+2026-12-20, 2026-12-22 and 2026-12-23: GitHub runs the tests of each land and the heavy random work each night, the budget is 60 s with 8 free cores, one file can use
+13 % of it, and GitHub refuses a commit on `main` without a green run. **Proposals of the assistant**, approved with the plans: the rest.
 
 - **Why:** each plan adds tests, and no single test is the cause when all of them are slow. On 2026-12-20, the test jobs of all sessions took 442
   minutes, and 326 of them were random comparisons and runs with faults.
-- **The budget counts instructions in user mode.** The clock moves with the work of other sessions: the same files took 60 to 116 s on one day. A run of
-  all files over the budget does not pass, and only the owner changes the budget.
-- **Each random comparison has two counts.** The short one takes at most 30 s with 8 free cores, and an agent runs it before a land. The count of a night
+- **The budget counts instructions in user mode.** The clock moves with the work of other sessions: the same files took 60 to 116 s on one day. Only the owner
+  changes the budget.
+- **GitHub tests the merge of each land, and `main` moves to exactly this commit.** A branch waits as a temporary branch `queue/*`, and nothing else holds the state of
+  the queue. A red branch leaves it, and the ones behind it enter again without it. `main` takes no other push, also none of the owner.
+- **The budget is checked after the lands,** by one job each day, and it stops no land. A finding names the files that grew and the lands since the last run, and the
+  session whose land added the most makes room. The second of two runs counts, because the first run of new code also pays for the work of Julia to compile it.
+- **The exact measures stay before the land and on this machine,** one time for a branch, because a loss then has a branch that must explain it.
+- **Each random comparison has two counts.** The short one takes at most 30 s with 8 free cores, and GitHub runs it for a land that names it. The count of a night
   takes about 30 minutes on GitHub.
 - **GitHub uses its standard runner and the official Julia.** It also shows that a clean machine with only the needs of the README runs Giulia.
 - **A fault of a night opens an issue** with the seed and the command that repeats the round. A second night adds a comment. A fault in the compiler that no
   test finds is only in the summary of the run, because some faults change nothing that a program can see.
 - **Rejected:** a limit for each file only, because a file that reaches it is split, and the whole still grows. A runner on the machine of the agents, because a
   pull request of a stranger can run code on it. The same seeds each night, because they test the same work again. An agent that starts for each
-  fault of a night.
-- **Cost:** a fault that only much random work finds is up to one day old, and many lands can be between two nights. GitHub can not count instructions,
-  so only the machine of the agents checks the budget.
-- **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, and sections 14 to 16 of the plan for the measures.
+  fault of a night. A complete run on this machine before each land, because on 2026-12-22 a land waited 10 minutes for free cores. The queue of GitHub, because
+  a public repository needs an organization for it. A second try for each red run, because it hides the tests that fail by chance.
+- **Cost:** a fault that only much random work finds is up to one day old, and many lands can be between two nights. The budget can be over its limit for one day. A
+  land needs about 5 minutes, and a land behind a red one needs two runs. A fault that only this machine shows is found after the land.
+- **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, [LandTest.jl](../../test/LandTest.jl) for the queue and the check of each day, and sections 14 to 16 of
+  the first plan and 11 to 13 of the second one for the measures.
+
+## 150. A type parameter is a part of its definition, and a type with braces is one name
+
+**Built** in part 1 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#19-the-design-of-step-4)
+([TypeParameter.gl](../../compiler/TypeParameter.gl)). The owner approved the design of the step on 2026-12-22. **Decisions of the assistant** in this part: the points below.
+
+- **A type parameter is no thing.** `T` stands under its own name in the content of its definition, as an argument does. So a new name for `T` changes only this content, no other definition can
+  use it, and a thing with the name `T` gets its number in the text where a type parameter hides it.
+- **A type with braces is one name whose text is the whole type,** as `Vector{Int}` was before. `Box{<:Item}` holds the numbers of `Box` and of `Item`, so a rename changes no use. Each type has one
+  text: `Vector{<:Any}` is `Vector`, and `where {S<:T} where {T}` is `where {T, S<:T}`.
+- **The slot says which calls a method accepts, and it has no name of a type parameter.** `f(a::A) where {A<:Item}` has the slot `f(Item)`, so it is a new text of the method `f(a::Item)`,
+  and a merge sees one method. A type parameter that no type can replace gets a number: `f(a::A, b::A) where {A<:Item}` has the slot `f(#1<:Item, #1)`.
+- **A type that stands at two arguments is one exact type in Julia.** So `f(a::A, b::A) where {A}` is not `f(Any, Any)`, but `f(a::A, b::B) where {A, B<:A}` is. The limit of a parameter takes its place
+  only when each use is a bound from above, and at most one use is the type of an argument itself.
+- **A definition that the checker does not know yet blocks what could use it.** A call with as many values as a refused method has this method as its obstacle, unless another method has exactly the
+  types of the call. So a call never runs another method than stock Julia does because one is refused.
+- **A type that only the compiler makes has a space before its brace,** as `Shared {Int}`, `Closure {1, f(Int)}` and `Typeof {width}`. The text of a type of a program never has this space. So a
+  struct `Shared{T}` of a program is another type than the box of a shared variable, and the program can have each name that it has in Julia.
+- **The rule for an own method of an operation** ([decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)) reads the name before the braces, and the
+  limit of a type parameter. So `Base.length(x::Box{T}) where {T}` is right, and `Base.length(x::T) where {T}` is an error, because it takes each value.
+- **Rejected:** a number for each type parameter in the store. The number would say nothing that the place does not say, and each merge would compare one table more. A slot with the names of the
+  type parameters: two agents who write the same method with `T` and with `S` would then get two methods. A slot from the rules of Julia for the equality of two types: the compiler does not have
+  them, and it would need them for each edit. An error for a struct with the name `Shared`, `Closure` or `Typeof`: three names that a program of Julia can have would then be wrong here.
+- **Cost:** some pairs of texts are one method in Julia and get two slots, for example `f(a::A, b::A) where {S, A<:Vector{S}}` and `f(a::A, b::A) where {A<:Vector}`. Part 2 of the step, which knows the
+  subtypes, must give an error for such a pair.
+- **Shown by:** `compare_slots` of [SlotComparison.jl](../../test/SlotComparison.jl), which compares the slots of random methods with the types of stock Julia, and the
+  comparison of the readers, whose random texts have each new form.
 
 ## 151. A tuple in the place of an open type carries the types of its parts
 
@@ -3355,6 +3390,40 @@ have no value.
 - **Rejected:** no check while no code of the program makes an array with `undef`. The first line with `undef` would then make each function that reads such an element compile again.
 - **Rejected:** the check at the end of the function that made the array. The array can leave the function before, and Julia permits it.
 - **Shown by:** [SmallFormTest.jl](../../test/SmallFormTest.jl), also with a search for free memory at each new value, [InstanceTest.jl](../../test/InstanceTest.jl) for the print, and the comparison `language`.
+
+## 159. A scoped value has its first value in a method, and the run takes back what a `with` set
+
+> **Status:** a proposal of the assistant inside of the design that the owner approved on 2026-12-22 · **Read more:** [language.md](../package/compiler/language.md#scoped-values),
+> [machine-code.md](../package/compiler/machine-code.md#scoped-values)
+
+A program has no global state. A value that many calls need, such as the depth of a print, is a scoped value, as in Julia:
+
+```julia
+const DEPTH = ScopedValue(0)
+
+function print_deep(limit::Int)::Int
+    if DEPTH[] == limit
+        return DEPTH[]
+    end
+    return with(() -> print_deep(limit), DEPTH => DEPTH[] + 1)
+end
+```
+
+- **The first value is the result of a method that the compiler makes,** the slot `first DEPTH()`. So the type of a read, the record of a test, the edit of a first value in a program that runs, and the
+  report of a fault need no rule of their own. **Rejected: the first value in the code of each read.** Then an edit of it changes the code of each reader, and also the tests run again whose `with` always
+  sets the value.
+- **The compiler knows `with`, and its pairs are a part of the call.** So a `with` needs no `Pair` and no type parameter, and the compiler checks each value.
+  **Rejected: a scoped value as a value,** which a program can give to a function. Then nobody knows from the text which scoped values a method reads.
+- **The run has a list with one address for each slot.** A read is one load and one test. The list has room for the 2^24 slots that a program can have, and it needs memory only for the pages with a scoped
+  value. **Rejected: a list that grows,** because it needs more code in the run process of each executable. **Rejected: a number for each scoped value,** which the
+  run gives when it first loads code that names it. Then the run process has a second table of names.
+- **The end of a `with` is no `finally`.** Each change keeps its place in the stack, and an exception takes back each change below its handler, as for the records of the measures
+  ([decision 152](#152-a-method-declares-which-exceptions-can-leave-it-and-the-run-ends-where-another-one-is-thrown)). **Rejected: a handler for each `with`.** Each variable around it then lives in the frame, and
+  its method has no copies.
+- **What it costs:** less than 1 ns for a read in a `with`, about 1 ns for a read of the first value, and about 6 ns for a `with` with one value. Stock Julia needs 18 to 22 ns, 7 ns and 16 to 22 ns. A function without a scoped value has the same code as before.
+- **What differs from stock Julia:** `ScopedValue{Float64}(1)`, two pairs with one name, and a `with` without a pair are errors.
+- **Shown by:** [ScopedValueTest.jl](../../test/ScopedValueTest.jl) with stock Julia, [ScopedValueServerTest.jl](../../test/ScopedValueServerTest.jl) with both servers, the comparison `scopes` with random programs
+  ([ScopedComparison.jl](../../test/ScopedComparison.jl)), and [scoped-value-measures.jl](../../probe/scoped-value-measures.jl).
 
 ## Open decisions
 

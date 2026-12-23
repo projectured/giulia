@@ -165,12 +165,15 @@ function find_made_method(program::Program, slot::Int)::Int
 end
 
 # The definition that an agent reads and edits in place of a slot that the compiler makes from it, or 0 for a slot with a definition of its own. For the
-# default constructor `new Row(Int)` it is the struct `Row`, which has each error of the types of its fields. For each other slot it is the method of
+# default constructor `new Row(Int)` it is the struct `Row`, which has each error of the types of its fields, and for `first DEPTH()` it is the scoped
+# value `DEPTH`. For each other slot it is the method of
 # `find_made_method`. An obstacle and a walk to an error name this definition.
 function find_made_definition(program::Program, slot::Int)
     names = program.names
     if has_slot_start(names, slot, NEW_SLOT_START)
         return find_function_name(program, get_inner_slot(names, slot))
+    elseif has_slot_start(names, slot, FIRST_SLOT_START)
+        return get_scoped_name(program, slot)
     end
     return find_made_method(program, slot)
 end
@@ -193,7 +196,8 @@ function get_call_error(text::String)
 end
 
 # The result type of a slot with keywords: that of the body, the error of a call that always throws, or `NO_FUNCTION` when no method has the types
-# before the `;`, or when the selection gives another slot: another method, or the declared types of the keywords.
+# before the `;`, or when the selection gives another slot: another method, or the declared types of the keywords. It is "" for a method with type
+# parameters, which the checker refuses.
 function compute_keyword_result_type(program::Program, slot::Int)
     names = program.names
     call = get_positional_slot(names, slot)
@@ -210,6 +214,8 @@ function compute_keyword_result_type(program::Program, slot::Int)
         return make_call_error([message])
     elseif make_fitting_slot(program, call, slot) != slot
         return NO_FUNCTION
+    elseif has_type_parameters(tree)
+        return ""
     end
     return compute_method_result_type(program, get_body_slot(names, call, list_keywords(tree)), tree)
 end
@@ -230,7 +236,7 @@ function find_keyword_error(program::Program, slot::Int, tree::Node)
             return combine_texts([shown, " has no keyword ", name])
         end
         declared = keyword.children[1].name
-        if !can_meet(program, types[index], declared)
+        if !can_meet(program, types[index], declared) && !is_keyword_unchecked(program, tree, declared)
             return combine_texts(["the keyword ", name, " of ", shown, " needs ", get_text(names, declared), ", the call gives ", get_text(names, types[index])])
         end
     end
@@ -239,6 +245,12 @@ function find_keyword_error(program::Program, slot::Int, tree::Node)
         return combine_texts([shown, " needs the keyword ", get_text(names, missing.name)])
     end
     return ""
+end
+
+# Whether the checker refuses the method or the type of a keyword of it, so that a value of the keyword gives no error of the call. `tree` is that of the
+# method.
+function is_keyword_unchecked(program::Program, tree::Node, declared::Int)
+    return has_type_parameters(tree) || describe_unchecked_type(program.names, declared) != "" || has_type_name(program, declared)
 end
 
 # The result type of a method of default values, with or without keywords. Its code calls the function again with all values, and this call can
@@ -306,9 +318,9 @@ function keep_keyword_methods(program::Program, methods::Vector{Int})
     return kept
 end
 
-# Whether a method with a keyword fits the values before the `;`.
+# Whether a method with a keyword fits the values before the `;`. `call` can also be the slot `new Row(Int)` of a default constructor.
 function has_keyword_method(program::Program, call::Int)
-    for method in list_fitting_methods(program, call)
+    for method in list_fitting_methods(program, get_shown_method(program.names, call))
         if has_keywords(ask_tree(program, find_keyword_method(program, method)))
             return true
         end
@@ -317,19 +329,24 @@ function has_keyword_method(program::Program, call::Int)
 end
 
 # The slot of a method for the keywords of a call: the declared type of each keyword whose value always fits it, and the type of the value of each
-# other one. A method of default values gives each keyword to the next call, so it keeps the types of the values.
+# other one. A keyword that the checker refuses gets its declared type too, so that the slot is one of the method. A method of default values gives each
+# keyword to the next call, so it keeps the types of the values.
 function make_fitting_slot(program::Program, method::Int, slot::Int)
     names = program.names
     if has_slot_start(names, method, DEFAULT_SLOT_START)
         return copy_keywords(names, slot, method)
     end
-    keywords = list_keywords(ask_tree(program, method))
+    tree = ask_tree(program, method)
+    keywords = list_keywords(tree)
     given = list_keyword_names(names, slot)
     types = list_keyword_types(names, slot)
     for index in 1:length(given)
         keyword = find_keyword(keywords, given[index])
-        if keyword.kind != NODE_NONE && is_subtype(program, types[index], keyword.children[1].name)
-            types[index] = keyword.children[1].name
+        if keyword.kind != NODE_NONE
+            declared = keyword.children[1].name
+            if is_subtype(program, types[index], declared) || is_keyword_unchecked(program, tree, declared)
+                types[index] = declared
+            end
         end
     end
     return make_keyword_slot(names, method, given, types)

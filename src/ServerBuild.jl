@@ -99,8 +99,9 @@ function write_server(folder::String)
     return joinpath(folder, "giulia")
 end
 
-# A server that runs keeps the old file.
+# A server that runs keeps the old file. A file with the same bytes stays, so that the server still has the file at the path open.
 function write_file!(path::String, bytes)
+    isfile(path) && read(path) == bytes && return
     write("$path.new", bytes)
     mv("$path.new", path; force = true)
 end
@@ -118,7 +119,7 @@ function check_server(source::String, starts::Vector{Pair{Int,String}})
     Compiler.update_program!(program)
     errors = String[]
     for definition in reading.definitions
-        definition.tree.kind == Compiler.NODE_CONSTANT && continue
+        definition.tree.kind == Compiler.NODE_CONSTANT && !Compiler.is_type_name(definition.tree) && !Compiler.is_scoped_value(definition.tree) && continue
         is_function = Compiler.find_function_name(program, definition.slot) != 0
         answer = is_function ? Compiler.read_function_answer(program, ask_compiler(Compiler, program, Compiler.ASK_FUNCTION, definition.slot)) :
                  Compiler.ask_layout(program, definition.slot)

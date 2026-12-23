@@ -1,5 +1,5 @@
-# The fields of a struct, and its type in LLVM. A function that uses a struct reads its layout. An abstract type has a layout without fields, so
-# that the errors of its definition reach the store as those of a struct.
+# The fields of a struct, and its type in LLVM. A function that uses a struct reads its layout. An abstract type and a constant that is a name for a
+# type have a layout without fields, so that the errors of their definitions reach the store as those of a struct.
 #
 # A value of a struct that can not change is its fields. A value of a struct that can change is the address of its fields, and so a
 # text and an array are addresses too.
@@ -13,7 +13,7 @@ mutable struct Layout
     field_types::Vector{Int}
     fields_type::String                      # the type of LLVM for the fields
     has_data::Bool                           # whether a value has any byte
-    is_abstract::Bool                        # the layout of an abstract type
+    is_abstract::Bool                        # the layout of an abstract type, of a name for a type or of a scoped value, which only holds the errors
 end
 
 function make_layout(is_mutable::Bool)
@@ -32,14 +32,27 @@ function get_layout_type(layout::Layout)
     return layout.fields_type
 end
 
-# The layout of the struct or the abstract type with a name, as a text, or "" when there is none.
+# The layout of the struct or the abstract type with a name, of a name for a type or of a scoped value, as a text, or "" when there is none.
 function compute_layout(program::Program, name::Int)
     tree = ask_tree(program, name)
-    if !is_type_definition(tree)
+    if is_scoped_value(tree)
+        return write_layout(program, make_scoped_layout(program, tree))
+    elseif !is_type_definition(tree) && !is_type_name(tree)
         return ""
     end
     layout = make_layout(tree.kind == NODE_MUTABLE_STRUCT)
-    layout.is_abstract = tree.kind == NODE_ABSTRACT_TYPE
+    layout.is_abstract = !is_struct(tree)
+    message = describe_unchecked_definition(tree)
+    if message != ""
+        add_layout_error!(layout, tree, message)
+        if is_struct(tree)
+            for field in get_fields(tree)
+                push!(layout.field_names, field.name)
+                push!(layout.field_types, field.children[1].name)
+            end
+        end
+        return write_layout(program, layout)
+    end
     check_supertype!(program, layout, tree, name)
     if layout.is_abstract
         layout.has_data = false
@@ -64,9 +77,16 @@ function check_supertype!(program::Program, layout::Layout, tree::Node, name::In
         return
     end
     node = tree.children[1]
+    message = describe_unchecked_type(program.names, supertype)
+    if message != ""
+        add_layout_error!(layout, node, message)
+        return
+    end
     other = ask_tree(program, supertype)
     if is_struct(other)
         add_layout_error!(layout, node, combine_texts([get_text(program.names, supertype), " is a struct, so it can not be a supertype"]))
+    elseif is_type_name(other)
+        layout.obstacle = supertype
     elseif other.kind != NODE_ABSTRACT_TYPE
         add_layout_error!(layout, node, describe_missing_thing(program, supertype, "there is no abstract type ", "type"))
     elseif supertype == name || has_number(find_supertypes(program, supertype), name)
@@ -80,10 +100,21 @@ end
 # its types, and not their layouts.
 function add_field_type!(program::Program, layout::Layout, field::Node, type::Int)
     names = program.names
+    message = describe_unchecked_type(names, type)
+    if message != ""
+        add_layout_error!(layout, field, message)
+        return ""
+    end
     named = Int[]
     collect_named_types!(named, names, type)
     for name in named
-        if !is_type_definition(ask_tree(program, name))
+        tree = ask_tree(program, name)
+        if is_type_name(tree)
+            if layout.obstacle == 0
+                layout.obstacle = name
+            end
+            return ""
+        elseif !is_type_definition(tree)
             add_layout_error!(layout, field, describe_missing_thing(program, name, "there is no type ", "type"))
             return ""
         end
@@ -323,7 +354,7 @@ function has_layout(program::Program, name::Int)
         return false
     end
     text = ask(program, ASK_LAYOUT, name)
-    return text != "" && !read_layout(program, text).is_abstract
+    return text != "" && !read_layout_start!(TextReader(text, 1), program).is_abstract
 end
 
 # The layout of a struct that exists, of the type of a function, or of a tuple type.
@@ -343,6 +374,17 @@ end
 
 # Read a layout from the place of a reader on.
 function read_layout_part!(reader::TextReader, program::Program)
+    layout = read_layout_start!(reader, program)
+    count = read_number_field!(reader)
+    for index in 1:count
+        push!(layout.field_names, read_name_field!(reader, program))
+        push!(layout.field_types, read_name_field!(reader, program))
+    end
+    return layout
+end
+
+# Read the parts of a layout before its fields.
+function read_layout_start!(reader::TextReader, program::Program)
     layout = make_layout(false)
     read_errors!(reader, layout.error_nodes, layout.error_messages)
     layout.obstacle = read_name_field!(reader, program)
@@ -350,11 +392,6 @@ function read_layout_part!(reader::TextReader, program::Program)
     layout.fields_type = read_field!(reader)
     layout.has_data = read_number_field!(reader) == 1
     layout.is_abstract = read_number_field!(reader) == 1
-    count = read_number_field!(reader)
-    for index in 1:count
-        push!(layout.field_names, read_name_field!(reader, program))
-        push!(layout.field_types, read_name_field!(reader, program))
-    end
     return layout
 end
 

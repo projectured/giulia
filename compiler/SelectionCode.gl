@@ -3,7 +3,7 @@
 # `open f(M)` and `boxed f(M)` get each argument as a pointer, read the values, and call the method `f(M)`. `has f(T)` is the block of a
 # `hasmethod` that the run process answers.
 #
-# `called f(Any)` and `called Closure{1, f(Int)}(Any)` get the called value and then each argument as a pointer to a value of an open type, and give the
+# `called f(Any)` and `called Closure {1, f(Int)}(Any)` get the called value and then each argument as a pointer to a value of an open type, and give the
 # result in the same form, or a null address when the function gives none. They test the types of the arguments, or select the method.
 #
 # The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, the number of the places of the call, and the place
@@ -242,7 +242,7 @@ function write_missing_box!(writer::LlvmWriter, result::Int)
     return write_empty_value!(writer, result)
 end
 
-# The code of `called f(Any)` or of `called Closure{1, f(Int)}(Any)`. A closure and the only method for this count of arguments get a test of the types of
+# The code of `called f(Any)` or of `called Closure {1, f(Int)}(Any)`. A closure and the only method for this count of arguments get a test of the types of
 # the arguments. With more methods, the run process selects one, as for `select f(T)`. The code tells the machine nothing about its call, because it
 # is the same call of the program as the call of the method.
 function compute_called_code(program::Program, slot::Int, is_traced::Bool)

@@ -120,7 +120,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | The list of the calls that waited at a throw, each with its method and its expression, in the answers of `test`, `explain` and `evaluate`, and `catch_backtrace()` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, part 4 |
 | ⬜ | The report of a fault with exceptions | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, parts 5 and 6 |
 | ✅ | `@noinline`, for a function whose code no caller copies | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 1 |
-| ⬜ | Scoped values and dictionaries | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, parts 2 to 5 |
+| ✅ | Scoped values: `const DEPTH = ScopedValue(0)`, `DEPTH[]` and `with(DEPTH => 1) do` … `end` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 2 |
+| ⬜ | Dictionaries and sets | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, parts 3 to 5 |
 | ⬜ | Macros, as a program of their own. An edit of a macro repeats only the work that used it | [the macros](plan/pending/the-macros-are-a-program-of-their-own.md) |
 | 🔶 | A program opens a window with the C library SDL2 and draws, and a test shows it without a screen. It uses the forms of Julia for an address, which are `Ptr{T}` and `C_NULL`, and the names of the types of C, such as `Cint`. Open: `unsafe_load`, `unsafe_store!`, `unsafe_string` and `Ref` | [the window](plan/pending/a-program-opens-a-window.md) |
 
@@ -143,6 +144,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | `WeakRef`, a reference that does not keep its value: a search for free memory empties it when nothing else holds the value | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 1 |
 | ⬜ | `WeakKeyDict` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 5 |
 | ⬜ | The check of the live values before the update of a running program | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 5 |
+| ⬜ | Values become free at the end of a call, and a program needs less memory without a new word in it | [without a search](plan/pending/a-part-of-a-program-runs-without-a-search.md), steps 1 and 2 |
+| ⬜ | A part of a program that no search stops: an arena, which one task at a time enters, `Owned` and `Counted` values with a known end, and the restrictions `never_searches` and `never_waits` | [without a search](plan/pending/a-part-of-a-program-runs-without-a-search.md), steps 3 to 6 |
 | 🔶 | Tasks on one thread: `@async`, locks, channels, timers and the stop of a task. The first part, the places where a task can stop, is done | [tasks and files](plan/pending/a-program-has-tasks-files-and-processes.md), step 2 |
 | ⬜ | Deterministic tests: the order of the tasks, the clock, random numbers and files as inputs | [tasks and files](plan/pending/a-program-has-tasks-files-and-processes.md), step 3 |
 | ⬜ | Processes, sockets, watched files, and C code that calls Giulia | [tasks and files](plan/pending/a-program-has-tasks-files-and-processes.md), step 4 |
@@ -167,8 +170,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | 🔶 | One table of the measures, and one command that runs them: the time, the memory, the size and the use of the processor, for the compiler, the server and ten programs that stock Julia runs too | [the measures](plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), steps 1 to 4. Step 1 is in work |
 | ⬜ | A guard before each land and a guard of each day keep each gain, with a record of the measures in git and a history of each run | [the measures](plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), steps 5 and 6 |
 | ⬜ | Rounds that remove one cost each, until each program needs at most the time and the memory of stock Julia | [the measures](plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), step 7 |
-| 🔶 | A budget bounds the work of all test files: 60 s with 8 free cores, and at most 13 % of it for one file. So an agent waits for at most 90 s of test work before a land | [the short tests](plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 1 and 2. The budget works, and its runs on a quiet machine are open |
-| ✅ | GitHub runs all test files on a clean machine after each push of code, with the official Julia and only what this README names | [the short tests](plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 3 and 4 |
+| 🔶 | A budget bounds the work of all test files: 60 s with 8 free cores, and at most 13 % of it for one file. A job of each day checks it | [the short tests](plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 1 and 2. The budget works, and all files need 69 s, so the way to 60 s is open |
+| ✅ | GitHub runs all test files for each land on a clean machine, with the official Julia and only what this README names, and `main` takes only a commit that passed there | [the short tests](plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 3 and 4 |
 | ✅ | Each night, GitHub runs each random comparison with many rounds and new seeds, and the runs with planted faults. A difference opens an issue | [the short tests](plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 5 and 6 |
 
 ### Development from within

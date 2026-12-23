@@ -791,8 +791,12 @@ What the last step showed:
 - **The new seed has 98 functions more,** 2,786 in 2,471,114 bytes, which is 5.1 % more. A clone with the old seed wrote it, and two more clones, each with the seed of the one before, wrote the same bytes.
 - **`FaultsTest.jl` has a limit for an endless loop.** The random faults come from the text of the reader, and with the tuples one of the six faults made a loop without an end. The test process ran until its limit of 14 s and used 350 G
   instructions, which is 11 % of the budget of all test files. The test now stops each fault after 8 s and uses the faults 7 to 12, which have no such loop. `WorkersTest.jl` tests the stop of an endless loop.
+- **The random texts found a second fault of the parser,** which is corrected. In `total,` with `= 0, "none"` in the next line, the parser accepted the `=`, and Julia refuses it. A value after a comma can be in a later line, and the `=` after the last comma can
+  not. `ReaderTest.jl` and `ReaderComparisonTest.jl` test both.
 - **The tests made room for the new ones.** All test files together used 101.2 % of their budget. `run-faults.jl` now checks its command before it loads the compiler, so a wrong command costs 2 G instructions in place of 19 G. And the random
   rounds of `PrinterTest.jl` and `ReaderComparisonTest.jl` are smaller, because the comparisons `printer` and `reader` do the same with more rounds.
+- **The exact measures of the land.** 29 rows are worse than on `main`, and the owner accepted each group. The compiler itself: up to 9.9 %, because it has 96 functions more. The small run process, `giulia` and each executable: 5 to 7 %, because the
+  run process has the code for a tuple in a place of an open type. The seed: 5.1 %. All other rows: up to 3.0 %. The same source, that of `2bb1785`, costs the compiler 0.3 % more.
 
 ### Part 7: the proof of the step
 
@@ -1235,7 +1239,17 @@ the checker follow, both decisions of the assistant:
   and the function then has a frame pointer. The attribute `"no-realign-stack"` forbids it ([machine-code.md](../../documentation/package/compiler/machine-code.md)). Decision of the assistant.
 
 The comparisons themselves got seven corrections, for forms that they judged wrongly. 65 rounds of `language`, 120 of `printer` and 192 of `reader` ran, and each round with a difference passes after its correction.
-One difference stays: the reader takes `x,` with `= value` in the next line, which Julia refuses. The branch `plain-tuples` has the correction (4e4de0e0).
+One difference stayed: the reader took `x,` with `= value` in the next line, which Julia refuses. The correction of `plain-tuples` (4e4de0e0) came with the next merge.
+
+**The merge with the type parameters and the scoped values, 2026-12-23.** The checker does not know type parameters yet, so the two parts meet in the reader and in the messages. The decisions are of the assistant:
+
+- **`Vector{T}(undef, count)` goes through the same check as `Box{Int}(3)`,** so `Vector{<:Item}(undef, 3)` gets the error about a limit in the braces of a call. `T` can be a type parameter there and in `T[a, b]`.
+- **A type that the checker refuses is a type before `[…]` too.** So `Box{Int}[a, b]` gets one error, about `Box{Int}`, and not one about an index.
+- **The conditions of a method with type parameters have no check,** because their nodes have no types.
+- **A call of a method with an error has the type 0,** also in a condition. The compiler stopped at `requires(broken(x)[1] == 1)`, because the new check of an element read this type. It also stopped at
+  `requires(Int(broken(x)) == 1)`, and this fault is older than this part. Now each step of the summary accepts the type 0. `CheckerTest` has 15 such conditions.
+
+`run_small_forms` of [ScopedValueTest.jl](../../test/ScopedValueTest.jl) compares a scoped value in an index, in a step, in the count of a new array and with the type `Integer` with Julia.
 
 **The exact measures.** Of the 91 rows, 22 break a rule, and 12 are more than 3 % worse than their records: `Bodies` 6.6 %, the first build of the compiler 6.4 %, the machine code and the size of the compiler 5.0 % to
 5.4 %, the compiler on its own source 4.7 % and 5.1 %, the functions of the first build 3.7 % (42 more functions), a build without an edit and after an edit 3.4 % and 3.0 %, and `evaluate` 3.0 % and 3.3 %.

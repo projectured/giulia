@@ -42,7 +42,7 @@ decision, with the way that was rejected.
    ([testing-guide.md](testing-guide.md#which-command-after-which-change)).
 5. **Update the documents in the same commit** ([writing-rules.md](../rule/writing-rules.md#which-document-a-change-updates)).
 6. **Mark the step in the plan,** with the facts that the work found. Move the plan to `plan/done/` when each step is done.
-7. **Run each test file before a commit:** `julia --project test/runtests.jl`.
+7. **Run the test files that your change reaches before a commit:** `julia --project test/runtests.jl <Name>Test …`. GitHub runs all of them [for the land](testing-guide.md#the-land-on-github).
 
 ## The rules that are easy to break
 

@@ -19,6 +19,9 @@
 #include <time.h>
 #include <unistd.h>
 
+// A function that runs seldom. It has small code, and its callers do not hold it.
+#define RARE __attribute__((noinline, cold))
+
 // After a run, the process keeps this much memory for the next one.
 static const size_t KEPT_SIZE = 16 << 20;
 
@@ -57,6 +60,7 @@ static int64_t read_bits(float number) {
     return bits;
 }
 
+_Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second);
 static size_t get_memory_size(const Machine *run);
 static char *allocate_in_region(char **table, int64_t size);
 static char *allocate_in_pages(char **table, int64_t size);
@@ -102,12 +106,52 @@ static void leave_measures(Machine *machine, const Handler *handler) {
             machine->active_measures[group] = machine->active_measures[group]->outer;
 }
 
+// The scoped values.
+//
+// A `with` writes the address of a value into the list of the run, and the address before goes into the list of the changes. The list has a place for each
+// slot that a program can have. Only the pages of the few slots of scoped values use memory.
+enum { SCOPED_ROOM = SLOT_LIMIT + 1, SCOPED_CHANGE_ROOM = 1 << 20 };
+
+static ScopedValues main_scoped_values;
+
+// The change is in its list before the address changes, so that a run which the time limit stops between the two leaves nothing behind.
+static void set_scoped_value(char **table, int64_t slot, char *value) {
+    ScopedValues *scoped = get_machine(table)->scoped_values;
+    if (!scoped->values) {
+        scoped->values = map_memory(SCOPED_ROOM * sizeof *scoped->values + SCOPED_CHANGE_ROOM * sizeof *scoped->changes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+        scoped->changes = (ScopedChange *)(scoped->values + SCOPED_ROOM);
+    }
+    if (scoped->change_count == SCOPED_CHANGE_ROOM) stop(table, FAULT_STACK, 0, 0);
+    scoped->changes[scoped->change_count] = (ScopedChange){value, scoped->values[slot], slot, __builtin_frame_address(0)};
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    scoped->change_count++;
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    scoped->values[slot] = value;
+}
+
+static __attribute__((noinline)) void take_scoped_value_back(ScopedValues *scoped) {
+    const ScopedChange *change = &scoped->changes[scoped->change_count - 1];
+    scoped->values[change->slot] = change->before;
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    scoped->change_count--;
+}
+
+static void leave_scoped_values(char **table, int64_t count) {
+    while (count-- > 0) take_scoped_value_back(get_machine(table)->scoped_values);
+}
+
+// Takes back the changes of each `with` that an exception leaves, or all changes without a handler.
+void leave_scopes(ScopedValues *scoped, const Handler *handler) {
+    while (scoped->change_count > 0 && is_left(scoped->changes[scoped->change_count - 1].frame, handler)) take_scoped_value_back(scoped);
+}
+
 // Continues the run at the handler of the last `try` that waits, as `llvm.eh.sjlj.longjmp` does: with the stack pointer of its third word, and at
 // the place of its second word. The code there reads no other register.
 _Noreturn static void jump_to_handler(Machine *machine) {
     Handler *handler = machine->handler;
     machine->handler = handler->before;
     leave_measures(machine, handler);
+    leave_scopes(machine->scoped_values, handler);
     __asm__ volatile("movq 8(%0), %%rcx\n\tmovq 16(%0), %%rsp\n\tjmpq *%%rcx" : : "a"(handler) : "rcx", "memory");
     __builtin_unreachable();
 }
@@ -207,11 +251,18 @@ static void list_thrown_calls(const Handler *handler) {
     add_calls(&thrown_calls, *entry_stack - 1, true, entry_stack + 1, get_throw_end(handler));
 }
 
-// Ends the run with a fault, which keeps the numbers that its reason needs: none for `error`, whose text is the reason, and the slot of the method with the
+// The calls of a list that a `catch` or a `finally` kept, and then the calls that wait for its function. The kept list ends with the call in this function, so
+// the function itself is not in the list a second time.
+static RARE void continue_calls(WaitingCalls *list, const WaitingCalls *kept, const char *end) {
+    *list = *kept;
+    add_calls(list, *entry_stack - 1, false, entry_stack + 1, end);
+}
+
+// Writes the fault of a run, which keeps the numbers that its reason needs: none for `error`, whose text is the reason, and the slot of the method with the
 // place of the condition for a broken condition, whose text is the value of the method or "". A broken declaration keeps the slot of the method with
 // the number of the fact, and its text is the name of the function that the run called or of the type of the exception that left the method, or ""
 // when the run changed an argument.
-_Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t second) {
+static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t second) {
     fault = (Fault){.kind = kind, .first = first, .second = second, .text = fault_text, .size = 0};
     if (is_exception(kind)) fault.calls = thrown_calls;
     switch ((enum FaultKind)kind) {
@@ -306,6 +357,11 @@ _Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t
         break;
     }
     }
+}
+
+// Ends the run with a fault.
+_Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t second) {
+    write_fault(table, kind, first, second);
     get_machine(table)->leave();
     fail("cannot leave a run");
 }
@@ -358,7 +414,7 @@ static bool is_full_stack_access(const char *instruction) { return instruction =
 // Throws the exception of a full stack at an instruction. `stack` is the stack pointer there. It gives the last handler and takes it from the list, and the
 // caller, which handles a signal, continues the run at the handler. It gives NULL when the run ends: without a `try` that waits, and in the middle of the
 // work of a C function, whose calls nobody knows.
-const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack) {
+RARE const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack) {
     bool is_code = is_program_code(program, instruction);
     const Handler *handler = is_code || is_full_stack_access(instruction) ? machine.handler : NULL;
     if (is_full_stack_access(instruction)) {
@@ -368,10 +424,7 @@ const Handler *throw_full_stack(const Program *program, const char *instruction,
         if (is_code) add_calls(&thrown_calls, instruction, false, stack, get_throw_end(handler));
     }
     if (!handler) {
-        clear_fault();
-        fault.kind = FAULT_STACK;
-        fault.calls = thrown_calls;
-        set_fault(sprintf(fault_text, "the stack is full"));
+        write_fault(program->table, FAULT_STACK, 0, 0);
         return NULL;
     }
     int64_t slot = program->slot_count;
@@ -381,6 +434,7 @@ const Handler *throw_full_stack(const Program *program, const char *instruction,
     machine.exception = full_stack_exception.data;
     machine.handler = handler->before;
     leave_measures(&machine, handler);
+    leave_scopes(machine.scoped_values, handler);
     // A declaration says nothing about a full stack.
     while (machine.active_throws && is_left(machine.active_throws, handler)) machine.active_throws = machine.active_throws->outer;
     return handler;
@@ -504,11 +558,9 @@ _Noreturn static void throw_exception(char **table, char *exception) {
     continue_throw(table, exception);
 }
 
-// Throws an exception that a `catch` or a `finally` took. `calls` is the list that it kept, which ends with the call in its function. So the calls that wait
-// for this function follow, and the function itself is not in the list a second time.
+// Throws an exception that a `catch` or a `finally` took. `calls` is the list that it kept.
 _Noreturn static void rethrow(char **table, char *exception, const WaitingCalls *calls) {
-    thrown_calls = *calls;
-    add_calls(&thrown_calls, *entry_stack - 1, false, entry_stack + 1, get_throw_end(get_machine(table)->handler));
+    continue_calls(&thrown_calls, calls, get_throw_end(get_machine(table)->handler));
     continue_throw(table, exception);
 }
 
@@ -754,8 +806,6 @@ static char **find_next_pointer(char **table, TuplePart *part) {
 }
 
 // A search for free memory reads millions of values, and few are tuples. So its loops call the code for a tuple, and do not hold it.
-#define RARE __attribute__((noinline, cold))
-
 static RARE int64_t get_tuple_size(char **table, const char *tuple) {
     TuplePart part = {.tuple = (const Tuple *)tuple, .end = sizeof(Tuple)};
     while (find_next_part(table, &part)) {
@@ -911,8 +961,8 @@ static char *take_exception(char **table, const int64_t *types) {
 
 // Makes the value of `catch_backtrace()` from the list that its `catch` kept: a struct with an array of the numbers of `get_call_numbers`.
 static char *make_backtrace(char **table, const WaitingCalls *calls, int64_t type, int64_t array_type) {
-    WaitingCalls all = *calls;
-    add_calls(&all, *entry_stack - 1, false, entry_stack + 1, NULL);
+    WaitingCalls all;
+    continue_calls(&all, calls, NULL);
     int64_t numbers[WAITING_CALL_NUMBERS], count = get_call_numbers(&all, numbers);
     Array *array = (Array *)make_object(table, array_type, sizeof *array);
     *array = (Array){make_elements(table, array_type, count, sizeof *numbers), count, count};
@@ -1615,6 +1665,8 @@ MAKE_ENTRY(find_part, "");
 MAKE_ENTRY(take_part, "");
 MAKE_ENTRY(rethrow, "");
 MAKE_ENTRY(make_backtrace, "");
+MAKE_ENTRY(set_scoped_value, "");
+MAKE_ENTRY(leave_scoped_values, "");
 MAKE_ENTRY(allocate_in_pages, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
@@ -1630,6 +1682,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_content = enter_compute_content, .throw_exception = enter_throw_exception, .take_exception = enter_take_exception,
                      .make_tuple = enter_make_tuple, .find_part = enter_find_part, .take_part = enter_take_part,
                      .thrown_calls = &thrown_calls, .rethrow = enter_rethrow, .make_backtrace = enter_make_backtrace,
+                     .scoped_values = &main_scoped_values, .set_scoped_value = enter_set_scoped_value, .leave_scoped_values = enter_leave_scoped_values,
                      .make_undefined_array = enter_make_undefined_array,
                      .region = region, .leave = leave};
 }
@@ -1648,7 +1701,8 @@ Machine make_machine(size_t size, void (*leave)(void)) {
 
 enum { PAGE_SIZE = 1 << 16, LARGE_SIZE = PAGE_SIZE / 4, FREE_PATTERN = 0xdb };
 enum { HELD_WORD_ROOM = 1 << 20 };     // the held words of `hold_words`
-enum { HELD_ROOM = (4 << 20) + 2 * HELD_WORD_ROOM };              // two for each word of a stack of 16 MB, and for each held word
+// Two for each word of a stack of 16 MB, for each held word, and for the value of each change of a scoped value.
+enum { HELD_ROOM = (4 << 20) + 2 * HELD_WORD_ROOM + 2 * SCOPED_CHANGE_ROOM };
 static const int64_t SEARCH_SIZE = (int64_t)256 << 20;
 enum PageState { PAGE_UNUSED, PAGE_SMALL, PAGE_LARGE_FIRST, PAGE_LARGE_REST };
 
@@ -1794,15 +1848,22 @@ static void add_held_word(char **table, const char *word) {
     add_held_value(find_value(table, (const char *)((uintptr_t)word - 1)));             // a word that points exactly to the end of a value
 }
 
-// Reads each word of the stack from the frame of this function to the start of the run, each held word of `hold_words`, and the exception of
-// the last throw. It runs before the marks of the last search go.
+// Adds words that lie `step` words from each other.
+static __attribute__((noinline)) void add_held_words(char **table, const void *start, int64_t count, int64_t step) {
+    for (const char *const *word = start; count > 0; count--, word += step) add_held_word(table, *word);
+}
+
+// Reads each word of the stack from the frame of this function to the start of the run, each held word of `hold_words`, the exception of the last
+// throw, and the value of each `with` that waits. It runs before the marks of the last search go.
 static __attribute__((noinline)) void find_held_values(char **table) {
     volatile int64_t here = 0;
+    const char *stack = (const char *)((uintptr_t)&here & -(uintptr_t)8);
+    const Machine *machine = get_machine(table);
     memory.held_count = 0;
-    for (const char *const *word = (const char *const *)((uintptr_t)&here & -(uintptr_t)8); (const char *)word < memory.stack_end; word++)
-        add_held_word(table, *word);
-    for (int64_t index = 0; index < memory.held_word_count; index++) add_held_word(table, memory.held_words[index]);
-    add_held_word(table, get_machine(table)->exception);
+    add_held_words(table, stack, (memory.stack_end - stack + 7) / 8, 1);
+    add_held_words(table, memory.held_words, memory.held_word_count, 1);
+    add_held_words(table, &machine->exception, 1, 1);
+    add_held_words(table, machine->scoped_values->changes, machine->scoped_values->change_count, sizeof(ScopedChange) / sizeof(char *));
 }
 
 static void add_work(char *value) {
@@ -2415,6 +2476,7 @@ void start_run(Program *program, const char *stack_end) {
     has_emptied_reference = false;
     memset(machine.active_measures, 0, sizeof machine.active_measures);
     machine.active_throws = NULL;
+    leave_scopes(machine.scoped_values, NULL);
     clear_fault();
     if (is_region_kept && has_kept_run) {
         memory.stack_end = stack_end;

@@ -358,12 +358,29 @@ static void start_comparison(const Side *side, const Side *other_side) {
     start_object(NULL, NULL, 0);
 }
 
-// Whether the innermost calls of both runs start with the same arguments and the same memory.
+static const char *get_scoped_value(const Side *side, int64_t slot) { return side->scoped_values.values ? side->scoped_values.values[slot] : NULL; }
+
+// Whether each scoped value that a `with` of one side gives a value is the same in both runs. A value of a `with` and the first value count as two values.
+static bool compare_scoped_values(const Side *side) {
+    for (int64_t index = 0; index < side->scoped_values.change_count; index++) {
+        const char *value = get_scoped_value(before, side->scoped_values.changes[index].slot);
+        const char *other = get_scoped_value(now, side->scoped_values.changes[index].slot);
+        if (!value || !other) return false;
+        const char *open_value, *open_other;
+        int64_t type = read_open_value(before->input, (const char *)&value, &open_value);
+        int64_t other_type = read_open_value(now->input, (const char *)&other, &open_other);
+        if (!compare_value(type, other_type, open_value, open_other)) return false;
+    }
+    return true;
+}
+
+// Whether the innermost calls of both runs start with the same arguments, the same scoped values and the same memory.
 bool compare_arguments(Side *side, Side *other_side) {
     start_comparison(side, other_side);
     const Call *call = side->call, *other = other_side->call;
-    return compare_runs(side, other_side, compare_fields(&side->input->signatures[call->slot].arguments, &other_side->input->signatures[other->slot].arguments,
-                                                         call->arguments, other->arguments));
+    bool is_same = compare_fields(&side->input->signatures[call->slot].arguments, &other_side->input->signatures[other->slot].arguments,
+                                  call->arguments, other->arguments);
+    return compare_runs(side, other_side, is_same && compare_scoped_values(side) && compare_scoped_values(other_side));
 }
 
 // Whether the innermost calls of both runs, which end now, gave the same.
