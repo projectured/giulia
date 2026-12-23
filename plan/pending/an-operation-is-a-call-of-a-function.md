@@ -507,6 +507,25 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 5: operations with open types.** Section 6 with the two rules for the speed, and a value of an open type that goes into a place with a type.
   *Done when* the random programs of the language use operations with open types, and 3,000 of them give the result of stock Julia or stop with the message of P2. *Needs* steps 2 and 4. An index of an array of unknown elements
   needs the general code of step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md), and a function of the language as a value needs its step 3.
+  - *The design* (2026-12-23), a proposal of the assistant inside the rules of section 6:
+    1. **An operation with an open value calls the slot `select +(Any, Int)`,** as each other call with such a value. The node of the operation holds the call, so each part of the system that knows a
+       call that selects its method knows this one.
+    2. **The code of the slot has three ways.** Two values with the type `Int` have their instructions in the slot. Then the run process computes the operation, when no value has a type of the program.
+       Else the table of selections gives the method, as today. A slot whose types can have no value of the program has no third way, and asks for no method.
+    3. **The run process has two functions for it:** `compute_operation` gives a value of an open type, and `test_operation` gives a comparison. A third one, `convert_value`, changes a value for a place
+       with a type. They read the kind of a value in the description of its type, so one function does the work for all types of arrays.
+    4. **The fallbacks of Julia are one more row in the block of the methods:** `language !=(Any, Any)` is `!(a == b)`, with the trees of step 2. Each own method accepts fewer types than this row.
+       Two arrays and two tuples take the row of `==` too, because the comparison of their elements can call an own method.
+    5. **The type of the result** is the join of the types of the own methods and of the type that the language gives for the types of the call: `x + 1` with `x::Union{Nothing,Int}` is an `Int`.
+    6. **P2** has the kind of fault that the use of a field already has: the run process has the text, and no `catch` takes it.
+    7. **A condition** with an open type tests for a `Bool` in the code, without a call. `x && y` with an open `y` has the type of `y`, because Julia gives `y` without a test.
+    8. **A struct with own methods** gets a second default constructor in the block of its methods, `new Row(Any, Any)`, as in Julia. It changes the values into the types of the fields.
+  - *The parts:*
+    - [ ] Part 1: the operators and the comparisons, with the fallbacks and the message of P2.
+    - [ ] Part 2: `length`, `copy`, `pop!`, `push!`, an index, `sqrt`, `round` and the changes of a type.
+    - [ ] Part 3: the conditions, the places with a type, and the constructors.
+    - [ ] Part 4: a function of the language as a value.
+    - [ ] Part 5: the comparison of each pair of types with stock Julia, the random programs, both servers, the documents and the measures.
 - [ ] **Step 6: questions about types.** Section 9.
   *Done when* each function of section 9 has a test that compares with stock Julia, and the last two rows of section 10 come from the real server. *Needs* functions as values, step 3 of the plan of the calls, for
   `list_argument_types` and `nameof(f)`. `Type{T}` and `Val{key}` need its step 4.
