@@ -261,7 +261,7 @@ also need a new seed.
 
   Two measures got more than 2 % worse, and the owner accepted both on 2026-12-23. The smallest executable has 151,643 bytes, 4,096 more: the run process grew by 128 bytes, and the
   file goes over the end of a page by 31 bytes. The compiler as a file needs up to 378,256 kB for its own source, 5.2 % more, because the last search for free memory comes at another
-  place. For the same source, it needs 380.1 MB with this step and 379.8 MB without it.
+  place. For the same source, it needs 380.1 MB with this step and 379.8 MB without it. Five runs of the same code gave 378,256 to 379,536 kB.
 
   The random programs of `PrinterTest` found a fault that is older than this step: the reader took `Base.: (+)`, and Julia refuses a space after this `:`. The reader refuses it too now.
 - [ ] **Step 3: `print` and `println`.** Section 5.2.
