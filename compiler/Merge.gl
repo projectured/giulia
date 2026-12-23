@@ -13,7 +13,8 @@ const PART_SHORT_NUMBER = 4
 const PART_REQUIRES = 5
 const PART_PROVIDES = 6
 const PART_DECLARES = 7
-const PART_COUNT = 7
+const PART_KEEPS = 8
+const PART_COUNT = 8
 
 # A conflict, with the version of each side as an agent reads it in the merged program. The version is "" where a side deleted the thing.
 struct MergeConflict
@@ -72,7 +73,7 @@ function merge_things!(bound::BoundProgram, numbers::Vector{String}, versions::V
         end
         set_thing!(bound, numbers[item], get_merged_version(merge, item, PART_NAME), get_merged_version(merge, item, PART_PLACE),
                    get_merged_version(merge, item, PART_CONTENT), short_number, get_merged_version(merge, item, PART_REQUIRES),
-                   get_merged_version(merge, item, PART_PROVIDES), get_merged_version(merge, item, PART_DECLARES))
+                   get_merged_version(merge, item, PART_PROVIDES), get_merged_version(merge, item, PART_DECLARES), get_merged_version(merge, item, PART_KEEPS))
     end
     for item in 1:length(places)
         give_short_number!(merge, item)
@@ -158,7 +159,7 @@ function choose_versions!(merge::Merge, item::Int)
         content = source
     end
     merged = DefinitionParts(content, choose_side_part!(merge, item, PART_REQUIRES, content), choose_side_part!(merge, item, PART_PROVIDES, content),
-                             choose_side_part!(merge, item, PART_DECLARES, content))
+                             choose_side_part!(merge, item, PART_DECLARES, content), choose_side_part!(merge, item, PART_KEEPS, content))
     if !has_fitting_parts(merge, item, merged) || !has_fitting_parts(merge, item, find_conflict_source(merge, merge.conflicts, index, merged))
         # The name of the result of a `provides` of one side is a name in the body of the other side. The definitions conflict.
         thing = load_thing!(bound, index)
@@ -187,12 +188,13 @@ function choose_versions!(merge::Merge, item::Int)
     push!(merge.merged_versions, merged.requires)
     push!(merge.merged_versions, merged.provides)
     push!(merge.merged_versions, merged.declares)
+    push!(merge.merged_versions, merged.keeps)
 end
 
 # Whether the parts of a thing make one definition that the reader accepts. The parts of one side always do, and no content is no definition.
 function has_fitting_parts(merge::Merge, item::Int, parts::DefinitionParts)
     thing = load_thing!(merge.bound, merge.places[item])
-    if parts.content == "" || parts.requires == "" && parts.provides == "" && parts.declares == ""
+    if parts.content == "" || !has_side_text(parts)
         return true
     elseif has_definition_parts(thing, parts)
         return true
@@ -206,18 +208,19 @@ end
 
 function is_source_definition(merge::Merge, item::Int, parts::DefinitionParts)
     source = get_source_parts(merge, item)
-    return parts.content == source.content && parts.requires == source.requires && parts.provides == source.provides && parts.declares == source.declares
+    return parts.content == source.content && parts.requires == source.requires && parts.provides == source.provides && parts.declares == source.declares &&
+           parts.keeps == source.keeps
 end
 
 function get_source_parts(merge::Merge, item::Int)
     return DefinitionParts(get_version(merge, item, 0, PART_CONTENT), get_version(merge, item, 0, PART_REQUIRES), get_version(merge, item, 0, PART_PROVIDES),
-                           get_version(merge, item, 0, PART_DECLARES))
+                           get_version(merge, item, 0, PART_DECLARES), get_version(merge, item, 0, PART_KEEPS))
 end
 
 # The parts of the definition that the conflicts of a thing show as the source: `parts`, with the source version of each part in conflict. A
 # conflict of the content shows the whole definition of the source.
 function find_conflict_source(merge::Merge, conflicts::Vector{OpenConflict}, index::Int, parts::DefinitionParts)
-    shown = DefinitionParts(parts.content, parts.requires, parts.provides, parts.declares)
+    shown = DefinitionParts(parts.content, parts.requires, parts.provides, parts.declares, parts.keeps)
     for conflict in conflicts
         if conflict.index == index && conflict.part == PART_CONTENT && conflict.source != ""
             shown = find_source_parts(merge, conflict, shown)
@@ -258,11 +261,10 @@ function choose_side_part!(merge::Merge, item::Int, part::Int, content::String)
     return target
 end
 
-# Whether one side changed a side part of a thing. A change of a condition or of a declaration is an edit of the definition, as a change of
-# the body is.
+# Whether one side changed a side part of a thing. Such a change is an edit of the definition, as a change of the body is.
 function has_new_side_parts(merge::Merge, item::Int, is_source::Bool)
     thing = load_thing!(merge.bound, merge.places[item])
-    for part in PART_REQUIRES:PART_DECLARES
+    for part in PART_REQUIRES:PART_KEEPS
         version = get_side_part(thing, part)
         if is_source
             version = get_version(merge, item, 0, part)
@@ -318,7 +320,7 @@ end
 
 # The text of a content with one side part.
 function join_side_part(names::TextTable, content::String, part::Int, text::String)
-    parts = DefinitionParts(content, "", "", "")
+    parts = DefinitionParts(content, "", "", "", "")
     set_side_text!(parts, part, text)
     return join_definition(names, parts)
 end
@@ -329,8 +331,10 @@ function get_side_text(parts::DefinitionParts, part::Int)
         return parts.requires
     elseif part == PART_PROVIDES
         return parts.provides
+    elseif part == PART_DECLARES
+        return parts.declares
     end
-    return parts.declares
+    return parts.keeps
 end
 
 function set_side_text!(parts::DefinitionParts, part::Int, text::String)
@@ -339,8 +343,10 @@ function set_side_text!(parts::DefinitionParts, part::Int, text::String)
         parts.requires = text
     elseif part == PART_PROVIDES
         parts.provides = text
-    else
+    elseif part == PART_DECLARES
         parts.declares = text
+    else
+        parts.keeps = text
     end
 end
 
@@ -348,9 +354,9 @@ function get_side_part(thing::Thing, part::Int)
     return get_side_text(get_definition_parts(thing), part)
 end
 
-# Whether a part holds statements of the start of a body: the conditions and the declarations of a method.
+# Whether a part holds statements of the start of a body: the conditions, the declarations and the restrictions of a method.
 function is_side_part(part::Int)
-    return part == PART_REQUIRES || part == PART_PROVIDES || part == PART_DECLARES
+    return part >= PART_REQUIRES && part <= PART_KEEPS
 end
 
 function get_short_number_text(thing::Thing)
@@ -563,7 +569,8 @@ function restore_thing!(merge::Merge, index::Int)
         if merge.places[item] == index
             set_thing!(bound, get_text(bound.program.names, load_thing!(bound, index).number), get_merged_version(merge, item, PART_NAME),
                        get_version(merge, item, 0, PART_PLACE), get_version(merge, item, 0, PART_CONTENT), get_short_number_text(load_thing!(bound, index)),
-                       get_version(merge, item, 0, PART_REQUIRES), get_version(merge, item, 0, PART_PROVIDES), get_version(merge, item, 0, PART_DECLARES))
+                       get_version(merge, item, 0, PART_REQUIRES), get_version(merge, item, 0, PART_PROVIDES), get_version(merge, item, 0, PART_DECLARES),
+                       get_version(merge, item, 0, PART_KEEPS))
             push!(merge.emptied_things, item)
         end
     end
@@ -599,6 +606,9 @@ function drop_double_method!(merge::Merge, index::Int)
             end
             if method.declares != other.declares
                 add_conflict!(merge, other_index, PART_DECLARES, method.declares, other.declares)
+            end
+            if method.keeps != other.keeps
+                add_conflict!(merge, other_index, PART_KEEPS, method.keeps, other.keeps)
             end
             remove_thing!(bound, index)
         end
@@ -715,7 +725,7 @@ function find_source_parts(merge::Merge, conflict::OpenConflict, parts::Definiti
             return get_source_parts(merge, item)
         end
     end
-    return DefinitionParts(conflict.source, parts.requires, parts.provides, parts.declares)
+    return DefinitionParts(conflict.source, parts.requires, parts.provides, parts.declares, parts.keeps)
 end
 
 # A version as an agent reads it. A version of a side part is the definition that has it.

@@ -27,6 +27,11 @@ function share(x::Int)
     return x
 end
 
+function guard(x::Int)
+    keeps(reads_only)
+    return x
+end
+
 function area(x::Int)
     return x
 end
@@ -67,6 +72,7 @@ const EDITS = [
     ("State", value -> "struct State\n    position::Int\n    speed$value::Int\nend", "State"),
     ("LIMIT", value -> "const LIMIT = $value", "LIMIT"),
     ("share", value -> make_function("share", "x"; first_line = "    requires(x > $value)\n"), "share(Int)"),
+    ("guard", value -> make_function("guard", "x"; first_line = "    keeps($(value == 2 ? "ends" : "throws_nothing"))\n"), "guard(Int)"),
     ("==(Color, Color)", value -> "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red + $value\nend", "==(Color, Color)"),
     ("length", value -> "function Base.length(a::Color)\n    return a.red + $value\nend", "length(Color)"),
     ("shape.gl", value -> make_function("side", "x + $value") * "\n" * make_function("corner$value", "x"), "side(Int)"),
@@ -324,17 +330,21 @@ make_test(name, value) = "function test_$name()\n    return $value\nend"
                      ("add", "function add(x::Int, y::Int = double(x))\n    return x + y\nend", ["double(Int)"], 1),
                      ("frame", make_function("frame", "label(x) + label(x; width = 2)"), ["label(Int)"], 3),
                      ("label", "function label(x::Int; width::Int = double(3))\n    return size(true) + width\nend", ["double(Int)", "size(Bool)"], 2),
+                     ("scale", "function scale(x::Int; by::Int, more::Int = size(true))\n    return double(x) * by + more\nend", ["double(Int)", "size(Bool)"], 2),
+                     ("paint", "function paint(x::Any)\n    return tint(x; by = 2)\nend", ["tint(Bool)", "tint(Int)"], 2),
+                     ("force", "function force(x::Any)\n    return invoke(size, Tuple{Bool}, x)\nend", ["size(Bool)"], 1),
                      ("use", make_function("use", "double(true)"), ["double"], 1),
                      ("move", "function move(state::State)\n    return state.position + state.speed\nend", ["State.speed"], 0)]
             others = "function size(x::Bool)\n    return 1\nend\nfunction size(x::String)\n    return 2\nend\n" * make_function("double", "x + x") *
-                     "\nstruct State\n    position::Int\n    speed::Int\nend\n"
+                     "\nfunction tint(x::Int; by::Int)\n    return by\nend\nfunction tint(x::Bool; by::Int = 1)\n    return 2\nend\n" *
+                     "struct State\n    position::Int\n    speed::Int\nend\n"
             ask("set", "alice"; input = others * join((text for (_, text, _, _) in cases), "\n"))
             for (name, _, names, with_used) in cases
                 ask("branch", name, "main")
                 slot = match(r"\"definition\": \"([^\"]*)", ask("merge", "alice", name, "--only", name))[1]
                 answer = ask("merge", "alice", name, "--only", name)
                 differ = name == "move" ? ["State" => [slot]] : []
-                @test read_report(answer) == make_report(; only = [slot => "the same in both"], missing_things = [thing => [slot] for thing in names], with_used, differ, still_open = 11)
+                @test read_report(answer) == make_report(; only = [slot => "the same in both"], missing_things = [thing => [slot] for thing in names], with_used, differ, still_open = 16)
                 answer = ask("merge", "alice", name, "--only", name, "--with-used")
                 @test name == "move" ? contains(answer, "\"missing\": [{") : contains(answer, "\"missing\": [], ")
                 @test length(findall("\"change\": \"added\"", answer)) == with_used
@@ -377,6 +387,10 @@ make_test(name, value) = "function test_$name()\n    return $value\nend"
             @test contains(ask("merge", "alice", "finn", "--only", "length(Color)"), "\"source_tests\": [\"test_hide()\", \"test_pass()\", \"test_total()\"], ")
             answer = ask("merge", "alice", "dan", "--only", "hide", "pass", "test_hide", "test_pass", "--with-used")
             @test is_good(answer) && contains(answer, "\"missing\": [], ") && contains(answer, "\"passed\": 2, \"problems\": []")
+            # The code of a definition with a keyword without a default value never reaches the body.
+            ask("set", "alice"; input = "function stretch(x::Disk; by::Int)\n    return length(x) * by\nend\n" * make_test("stretch", "stretch(Disk(1); by = 2) == 10"))
+            ask("branch", "gwen", "main")
+            @test contains(ask("merge", "alice", "gwen", "--only", "length(Shape)"), "\"source_tests\": [\"test_measure()\", \"test_pass()\", \"test_stretch()\"], ")
         end
     end
 
@@ -412,6 +426,25 @@ make_test(name, value) = "function test_$name()\n    return $value\nend"
             edit("carol", "kept" => "x + 9")
             @test contains(ask("merge", "alice", "carol", "--only", "kept"), "\"result\": \"carol has a newer version\"") && contains(show("carol"), "x + 9")
             @test contains(ask("merge", "alice", "carol", "--only", "kept", "--replace"), "\"result\": \"from alice\"") && !contains(show("carol"), "x + 9")
+        end
+    end
+
+    @testset "the `keeps` of a method is a part of its text" begin
+        with_commands() do ask, show, _
+            set_kept(branch, words) = ask("set", branch; input = make_function("size", "x"; first_line = "    keeps($words)\n"))
+            ask("set", "main"; input = make_function("size", "x") * "\n" * make_function("wrap", "size(x)")), foreach(name -> ask("branch", name, "main"), ("alice", "bob", "carol"))
+            ask("set", "alice"; input = "const Strict = restrictions(ends, reads_only)"), ask("set", "alice"; input = make_function("wrap", "size(x) + 1")), set_kept("alice", "Strict")
+            # A used method differs by its set alone, and this is an open edit beside the new constant.
+            @test read_report(ask("merge", "alice", "bob", "--only", "wrap")) ==
+                  make_report(; only = ["wrap(Int)" => "from alice"], differ = ["size(Int)" => ["wrap(Int)"]], still_open = 2)
+            # The set that the method names is missing, and `--with-used` brings it.
+            @test read_report(ask("merge", "alice", "carol", "--only", "size")) ==
+                  make_report(; only = ["size(Int)" => "from alice"], missing_things = ["Strict" => ["size(Int)"]], still_open = 2)
+            @test is_good(ask("merge", "alice", "carol", "--only", "size", "--with-used")) && contains(show("carol"), "const Strict = restrictions(ends, reads_only)")
+            # The target has a newer set, and `--replace` takes the one of the source.
+            set_kept("carol", "ends")
+            @test contains(ask("merge", "alice", "carol", "--only", "size"), "\"result\": \"carol has a newer version\"") && contains(show("carol"), "keeps(ends)")
+            @test contains(ask("merge", "alice", "carol", "--only", "size", "--replace"), "\"result\": \"from alice\"") && contains(show("carol"), "keeps(Strict)")
         end
     end
 

@@ -9,7 +9,7 @@ has the form of each request, and [the store](../server/store.md) says where the
 ## Things, names and places
 
 A program is a set of things. A **thing** is a struct, a field, a function, a method of a function or of a struct, a constant or a group. It has a
-**long number** that never changes, such as `~k3f9a2m7qd`, and up to seven parts. Each part has versions of its own:
+**long number** that never changes, such as `~k3f9a2m7qd`, and up to eight parts. Each part has versions of its own:
 
 | Part | What it is |
 | --- | --- |
@@ -20,6 +20,7 @@ A program is a set of things. A **thing** is a struct, a field, a function, a me
 | requires | the conditions that a method needs from its caller, as the first lines of its body. An argument has its place, as `var"#2"`, in the place of its name. A level that is not the default is a second argument, as in `requires(is_sorted(values), 2)`. Only a method has it. |
 | provides | the conditions that a method gives back, after the lines of `requires`, in the same form. Only a method has it. |
 | declares | the facts that a method declares, after the lines of `provides`, as in `declares(terminates, decreases = var"#2")`. A value without a name is a use as each other one: `declares(writes, var"#1", var"~h7c2p9x4ab".var"~t5w8n3k6ye")` names the first argument, and a field with its struct by their numbers. Only a method has it. |
+| keeps | the restrictions that a method keeps, as one statement after the lines of `declares`: words of the language, and sets by their long numbers, as in `keeps(var"~d6r1m8b3zu", reads_only)`. Only a method has it. |
 
 ```julia
 function var"~k3f9a2m7qd"(position::Int)            # the content of the method `wrap(Int)`
@@ -31,10 +32,11 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   [The questions](questions.md#the-kinds-of-questions) list the answers that read one, under `ASK_NAME`.
 - **A use that no thing fits** keeps its name, and its definition has an error. It gets its number as soon as exactly one thing has this name.
 - **A deleted thing** stays an error in each use, also when another thing gets its name. `giulia bind` gives these uses the other thing.
-- **A method is one definition with four parts:** its content, and the **side parts** `requires`, `provides` and `declares`. The binder takes the
-  side parts out of its tree, and `read_content` joins the four parts into one text again
+- **A method is one definition with five parts:** its content, and the **side parts** `requires`, `provides`, `declares` and `keeps`. The binder takes the
+  side parts out of its tree, and `read_content` joins the five parts into one text again
   ([decision 103](../../design/architecture-decisions.md#103-the-conditions-of-a-method-are-two-parts-of-its-thing),
-  [decision 121](../../design/architecture-decisions.md#121-a-method-declares-a-fact-with-a-statement-and-its-declarations-are-a-third-side-part-of-its-thing)).
+  [decision 121](../../design/architecture-decisions.md#121-a-method-declares-a-fact-with-a-statement-and-its-declarations-are-a-third-side-part-of-its-thing),
+  [decision 154](../../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)).
   So the checker and the uses see one definition, and a merge takes a new body, a new condition and a new declaration together.
 - **The field of a use** depends on the type of its object. So the compiler checks the function first, and then the binder writes the number of
   the field. The number stays when the object gets another type, and then the use has an error. A use whose object can be of more than one struct keeps its name:
@@ -51,8 +53,10 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   new method goes to its function.
 - **A method of a type,** such as `function Row(item::Label)`, belongs to the thing of the struct `Row`. The struct has its fields and its methods
   as members, and its content names only the fields. `delete` and `move` of a struct take its methods with it. In a whole text, such a method
-  belongs to the struct when the text defines it, or when the text does not cover the group of the struct. When a whole text or a load drops the
-  struct, its thing is a function now, with its name, its number and the methods
+  belongs to the struct when the text defines it, or when the text does not cover the group of the struct. Two structs can have one name, so a method
+  with a number belongs only to the struct with this number, or to one that the text writes without a number. When a whole text or a load drops the
+  struct, its thing is a function now, with its name, its number and the methods. This is also so for the text of one group, when a method stays in
+  another group: the function goes directly before the first of these methods
   ([decision 109](../../design/architecture-decisions.md#109-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).
 - **The text of a struct** holds its inner methods of the same group, after the fields, and the text of the group does not write them again
   ([decision 110](../../design/architecture-decisions.md#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)). The reader makes a
@@ -64,7 +68,8 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   A content does not name such a method, because `a + b` has only the operator. So `uses` finds its callers in the answers of the checker.
 - **A merge keeps a struct** that one side deleted while the other side gives it a method, as it keeps such a function.
 - **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another
-  one, so a thing that moves changes no other thing.
+  one, so a thing that moves changes no other thing. The keys of new things have two digits by chance. When a thing of the group has such a key
+  already, the new things go behind it, so an edit gives no two things one key. Only a merge can do this.
 
 ## The files that change a program
 

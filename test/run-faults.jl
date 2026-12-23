@@ -50,7 +50,7 @@ const PROJECT = dirname(@__DIR__)
 
 """
 The machine code of each function that another text of the function `name` changes. Or `nothing` when the compiler does not accept the text, when
-the function gives another type, or when the code stays the same.
+the function gives another type, when the code stays the same, or when LLVM makes a table of addresses for the code, which no block can hold.
 """
 function compile_fault(name, text)
     reading = Compiler.read_definitions(text, COMPILER_PROGRAM.names)
@@ -61,7 +61,12 @@ function compile_fault(name, text)
     set_function_text!(COMPILER_PROGRAM, name, text)
     answer, blocks = read_answer(), Pair{Int,Vector{UInt8}}[]
     if isempty(answer.error_nodes) && answer.obstacle == 0 && answer.result_type == result_type
-        update_parts!((index, llvm_text) -> push!(blocks, index => make_block(llvm_text)))
+        try
+            update_parts!((index, llvm_text) -> push!(blocks, index => make_block(llvm_text)))
+        catch exception
+            exception isa Giulia.CodeBlockException || rethrow()
+            empty!(blocks)
+        end
     end
     set_function_text!(COMPILER_PROGRAM, name, get_part_text(name))
     update_parts!((_, _) -> nothing)
@@ -99,14 +104,16 @@ end
 const COMPILER_PARTS = [
     "the reader" => (["Text", "TextTable", "FixedNames", "Token", "Node", "FloatBits", "Note", "Parser", "JuliaNames", "Reader"],
                      ["ReaderTest", "NamesTest", "PrinterTest", "ReaderComparisonTest"]),
+    "the type parameters" => (["TypeParameter"], ["ReaderTest", "BinderTest", "CheckerTest"]),
     "the printer" => (["Printer", "ShownText", "SavedText"], ["SaveTest", "PrinterTest", "QueryTest"]),
     "the things and the edits" => (["Thing", "Binder", "Edit", "Use", "Place", "WholeText", "Field"], ["StoreTest", "WholeTextTest", "BinderTest"]),
     "the merge and the load" => (["Merge", "Load"], ["LoadTest", "MergeTest"]),
     "the queries and the requests" => (["Query", "Request"], ["RequestTest", "QueryTest", "InstanceTest"]),
     "the checker" => (["Type", "Subtype", "Selection", "OpenField", "Keyword", "LanguageMethod", "Condition", "Checker", "CFunction"], ["CheckerTest", "MutationTest", "CheckedProgramTest", "LanguageTest", "OpenFieldTest"]),
     "the closures" => (["Closure", "ClosureCheck"], ["ClosureTest", "CheckerTest"]),
+    "the scoped values" => (["ScopedValue"], ["ScopedValueTest", "CheckerTest"]),
     "the tuples" => (["Tuple", "TupleCheck", "LlvmTuple"], ["TupleTest", "ReaderTest", "CheckerTest"]),
-    "the questions and the facts" => (["Question", "Summary", "Cycle", "Description", "EmptyStore", "NoStore"], ["CheckedProgramTest", "KeptAnswerTest", "QuestionTest", "MergeTest"]),
+    "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "Cycle", "Description", "EmptyStore", "NoStore"], ["CheckedProgramTest", "KeptAnswerTest", "QuestionTest", "MergeTest"]),
     "the machine code" => (["Layout", "SelectionCode", "LlvmText", "LlvmHelper", "LlvmOperation", "CodeText"], ["CodeTest", "TestRunTest", "LanguageTest"])]
 
 "The functions in some files of the compiler."

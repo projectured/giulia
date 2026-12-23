@@ -66,6 +66,8 @@ end
 
 "Start a server in a process of its own, and call a function with a function that sends a command to it."
 function with_server_process(action, folder)
+    runtime_path = joinpath(folder, "giulia")
+    ispath(runtime_path) || cp(get_runtime_path(), runtime_path)    # the server does not build it again
     julia = `$(Base.julia_cmd()) --startup-file=no --threads=4 --project=$(Base.active_project()) -m Giulia $folder`
     process = open(pipeline(julia; stderr))
     try

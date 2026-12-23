@@ -563,9 +563,9 @@ function stop_instance(instance::TestInstance)
     return io === nothing ? nothing : read(io, Int64)
 end
 
-"Compile the run process with its test points into a folder, and return its path."
-function build_test_point_runtime(folder)
-    path = joinpath(folder, "giulia")
+"The run process with its test points."
+const get_test_point_runtime = OncePerProcess{String}() do
+    path = joinpath(mktempdir(), "giulia")
     run(`sh $(joinpath(Giulia.RUNTIME_FOLDER, "compile.sh")) $path -DTEST_POINTS`)
     return path
 end
@@ -874,11 +874,9 @@ end
 
     @testset "a connection that closes during the code ends the instance, and its copy keeps the values from before the request" begin
         instance = start_instance(compiled)
-        evaluate!(instance, "values = make_values(10)\nlimit = 20000")
-        code = "fill_values!(values, 1)\nmake_short_lived(limit)"
-        duration = @elapsed evaluate!(instance, code)
-        evaluate!(instance, "fill_values!(values, 0)\nlimit = $(max(20000, round(Int, 20000 * 2 / duration)))")
-        request = @async evaluate!(instance, code)
+        # The code needs minutes, so it runs when the connection closes, also on a fast machine.
+        evaluate!(instance, "values = make_values(10)\nlimit = 1000000000")
+        request = @async evaluate!(instance, "fill_values!(values, 1)\nmake_short_lived(limit)")
         sleep(0.3)
         close(instance.connection)
         @test fetch(request) === nothing
@@ -941,7 +939,7 @@ end
                  "[Int[]]", "Vector{Int}[]", "[[UInt8(1)]]", "[Int32(1)]", "[UInt64(1)]", "make_wide()", "[make_wide(), make_wide()]", "Empty()",
                  "[Empty(), Empty()]", "Empty[]", "Point(1, -2)", "[Point(1, 2)]", "[[Point(1, 2)]]", "make_table(0)", "make_table(25)",
                  "make_table(25).rows", "make_table(21).rows", "make_table(20).rows", "[make_table(2), make_table(1)]", "make_tree()",
-                 "[make_tree()]", "\"\"", "\"a\\\$b\\\"c\\\\d\"", "make_code_points(0, 127)", "make_nul_before_digit()",
+                 "[make_tree()]", "\"\"", "\"a\\\$b\\\"c\\\\d\"", "\"\$(1 + 1)a\$(nothing)\"", "x = 1.5f0\n\"\$x\$(x)a\"", "string('a', :b, true)", "make_code_points(0, 127)", "make_nul_before_digit()",
                  "[make_code_points(1, 2), \"\"]", "String[]", "[[\"a\"]]", "Box(2)", "make_shapes()", "make_shapes()[2]",
                  "make_values()", "make_labels()", "[nothing, nothing]", "Nothing[]", "x = nothing\nx", "Row(Box(1), true, nothing)",
                  "Row(Round(1), 2, Label(\"x\"))", "[Row(Box(1), [1], nothing)]", "typeof(Box(1))", "typeof([Box(1)])", "[typeof(Box(1))]",
@@ -957,12 +955,17 @@ end
                  "[[:a], Symbol[]]", "Named(:x, 2)", "[Named(Symbol(\"a b\"), 1)]",
                  "C_NULL", "C_NULL + 255", "Ptr{Cint}(C_NULL)", "Ptr{Int}(C_NULL) - 1", "Ptr{Ptr{UInt8}}(C_NULL)", "Ptr{Link}(C_NULL)", "[C_NULL, C_NULL + 1]",
                  "Ptr{Cdouble}[]", "typeof(C_NULL)", "Link(Ptr{Link}(C_NULL), Cint(1))", "[Link(Ptr{Link}(C_NULL + 16), Cint(1))]", "Int(C_NULL + 7)",
+                 "Int[1, UInt8(2), true]", "Any[1, \"a\", nothing]", "Shape[Box(1), Round(2)]", "[4, 5, 6][end - 1]", "make_shapes()[end]", "\"é\"[end]",
+                 "Vector{String}(undef, 2)", "[Vector{Any}(undef, 1)]", "Vector{Symbol}(undef, 1)", "Vector{Table}(undef, 25)", "Vector{Union{Nothing,Label}}(undef, 2)",
+                 "Vector{Union{Nothing,Int}}(undef, 2)", "Vector{Int}[Vector{Int}(undef, 0)]", "rows = Vector{Table}(undef, 2)\nrows[end] = make_table(1)\nrows",
+                 "\"\"\"\n  a\n    \"b\"\n  \"\"\"", "\"\\x41\\u00e9\\U1F600\"", "['\\x41', '\\u00e9']",
                  "values = Any[]\npush!(values, C_NULL)\nvalues", "typeof(Link(Ptr{Link}(C_NULL), Cint(1)).next)",
                  "()", "(1,)", "(1, 2)", "(1, \"a\", 2.5, 'x', :y, true, nothing)", "(Int32(1), UInt8(2), 1.5f0)", "((1, 2), (\"a\",), ())", "(Point(1, 2), [1, 2])",
                  "[(1, 2), (3, 4)]", "[(1, \"a\")]", "[(Int32(1), 2)]", "[((1, 2), Point(1, 2))]", "[(1,)]", "Tuple{Int,Int}[]", "[[(1, 2)], Tuple{Int,Int}[]]",
                  "[()]", "[(UInt8(1), UInt8(2))]", "([UInt8(1)], Int[])", "a, b = 1, \"x\"", "c, d = 1, 2\nc, d = d, c", "(b, a, c, d)", "typeof((1, \"a\"))",
                  "typeof((1, 2, 3, 4))", "typeof(())", "[typeof((1,))]", "values = Any[]\npush!(values, (1, \"a\"))\npush!(values, ())\nvalues",
-                 "values[1]", "objectid(values[1]) == objectid((1, \"a\"))", "values[1] === (1, \"a\")"]
+                 "values[1]", "objectid(values[1]) == objectid((1, \"a\"))", "values[1] === (1, \"a\")", "(1, \"a\", 2)[end]", "Tuple{Int,Any}[(1, \"a\"), (2, 3)]",
+                 "Vector{Tuple{String,Int}}(undef, 2)", "Vector{Tuple{Any,Int}}(undef, 1)", "Vector{Tuple{Int,Int}}(undef, 0)", "[(Vector{String}(undef, 1), 1)]"]
         for code in codes
             answer = evaluate!(instance, code)
             @test (code, answer isa InstanceAnswer ? answer.text : answer) == (code, repr_in_julia(program_module, code))
@@ -1015,12 +1018,9 @@ end
                     "12" => (Giulia.passed, "1", nothing, nothing),
                     "13" => (Giulia.passed, "1", nothing, nothing),
                     "2,13" => (nothing, nothing, nothing, nothing)]
-        mktempdir() do folder
-            runtime = build_test_point_runtime(folder)
-            for (points, outcomes) in expected
-                found = (stop_at_points(compiled, runtime, points, succeeds)..., stop_at_points(compiled, runtime, points, fails)...)
-                @test (points, found) == (points, outcomes)
-            end
+        for (points, outcomes) in expected
+            found = (stop_at_points(compiled, get_test_point_runtime(), points, succeeds)..., stop_at_points(compiled, get_test_point_runtime(), points, fails)...)
+            @test (points, found) == (points, outcomes)
         end
     end
 
@@ -1037,12 +1037,9 @@ end
                     "16" => (kept, lost, ended),
                     "17" => (lost, dropped, ended),
                     "18" => (lost, dropped, ended)]
-        mktempdir() do folder
-            runtime = build_test_point_runtime(folder)
-            for (points, outcomes) in expected
-                found = Tuple(stop_edit_at_points(compiled, runtime, points, word) for word in (1, 0, nothing))
-                @test (points, found) == (points, outcomes)
-            end
+        for (points, outcomes) in expected
+            found = Tuple(stop_edit_at_points(compiled, get_test_point_runtime(), points, word) for word in (1, 0, nothing))
+            @test (points, found) == (points, outcomes)
         end
         # Without a backup, drop keeps the variables of the request.
         instance = start_instance(compiled; has_backup = false)
@@ -1068,11 +1065,8 @@ end
                     "23" => (0, "1", :gone),
                     "24" => (0, :gone, "1"),
                     "20,24" => (nothing, :gone, :gone)]
-        mktempdir() do folder
-            runtime = build_test_point_runtime(folder)
-            for (points, outcomes) in expected
-                @test (points, copy_at_points(compiled, runtime, points)) == (points, outcomes)
-            end
+        for (points, outcomes) in expected
+            @test (points, copy_at_points(compiled, get_test_point_runtime(), points)) == (points, outcomes)
         end
     end
 

@@ -28,7 +28,7 @@
 #   code_file  the number of the code file, which holds the blocks of the table `code`: `code-1`, `code-2`, and so on
 
 const STORE_FILE = "store.sqlite"
-const STORE_VERSION = 106
+const STORE_VERSION = 107
 
 const STORE_TABLES = "
 CREATE TABLE texts (number INTEGER PRIMARY KEY AUTOINCREMENT, hash INTEGER NOT NULL, text TEXT NOT NULL);
@@ -43,9 +43,9 @@ CREATE TABLE commits (folder TEXT, id TEXT, program INTEGER, PRIMARY KEY (folder
 CREATE TABLE changes (thing INTEGER, part INTEGER, program INTEGER, line INTEGER NOT NULL, version INTEGER NOT NULL, PRIMARY KEY (thing, part, program)) WITHOUT ROWID;
 CREATE INDEX changes_by_version ON changes (part, version, thing);
 CREATE INDEX changes_by_program ON changes (program);
-CREATE TABLE contents (content INTEGER, requires INTEGER, provides INTEGER, declares INTEGER, kind INTEGER NOT NULL, slot INTEGER NOT NULL,
+CREATE TABLE contents (content INTEGER, requires INTEGER, provides INTEGER, declares INTEGER, keeps INTEGER, kind INTEGER NOT NULL, slot INTEGER NOT NULL,
     owner INTEGER NOT NULL, uses BLOB, members BLOB, open_names BLOB, has_open_field INTEGER NOT NULL,
-    PRIMARY KEY (content, requires, provides, declares)) WITHOUT ROWID;
+    PRIMARY KEY (content, requires, provides, declares, keeps)) WITHOUT ROWID;
 CREATE TABLE users (used INTEGER, user INTEGER, PRIMARY KEY (used, user)) WITHOUT ROWID;
 CREATE TABLE places (container INTEGER, key TEXT, thing INTEGER, PRIMARY KEY (container, key, thing)) WITHOUT ROWID;
 CREATE TABLE checks (number INTEGER PRIMARY KEY AUTOINCREMENT, program INTEGER NOT NULL, parent INTEGER NOT NULL, line INTEGER NOT NULL, compiler INTEGER NOT NULL);
@@ -66,7 +66,7 @@ CREATE TABLE runs (number INTEGER PRIMARY KEY AUTOINCREMENT, test INTEGER NOT NU
 CREATE UNIQUE INDEX runs_by_test ON runs (test, slots);
 CREATE TABLE results (run INTEGER, codes BLOB, outcome INTEGER NOT NULL, PRIMARY KEY (run, codes)) WITHOUT ROWID;
 CREATE TABLE libraries (path TEXT PRIMARY KEY, size INTEGER NOT NULL, seconds INTEGER NOT NULL, nanoseconds INTEGER NOT NULL, version INTEGER NOT NULL) WITHOUT ROWID;
-PRAGMA user_version = 106;"
+PRAGMA user_version = 107;"
 
 const LIST_GROUPS = 1                        # things that were a group
 const LIST_OPEN_FIELDS = 2                   # things with a use of a field without a number
@@ -171,7 +171,8 @@ const QUERY_NEW_TEXTS = 92
 const QUERY_LAST_TEXT = 93
 const QUERY_INSTANCE_MERGE = 94
 const QUERY_PROGRAM_PARENT = 95
-const QUERY_TYPE_SLOTS = 96
+const QUERY_SIDE_VERSIONS = 96
+const QUERY_TYPE_SLOTS = 97
 const QUERY_COUNT = 100
 
 mutable struct Store

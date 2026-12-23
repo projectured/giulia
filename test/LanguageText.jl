@@ -1,10 +1,28 @@
 # The texts that use the whole language: programs, the definitions of the compiler, and pieces of text for each place of a definition.
 
 const TEXT_FUNCTIONS = read(joinpath(CompilerInJulia.FOLDER, "Text.gl"), String)
-const LANGUAGE_PROGRAM = TEXT_FUNCTIONS * read(joinpath(@__DIR__, "LanguageProgram.gl"), String)
+const DESCRIPTION_FUNCTIONS = TEXT_FUNCTIONS * read(joinpath(@__DIR__, "Descriptions.gl"), String)
+const LANGUAGE_PROGRAM = DESCRIPTION_FUNCTIONS * read(joinpath(@__DIR__, "LanguageProgram.gl"), String)
 
-# Each form of a closure, of a local function, of the call of a value, and of the type of a value.
+# Each form of a closure, of a local function, of the call of a value, of the type of a value, and of a scoped value.
 const CLOSURE_PROGRAM = """
+    # How deep the walk is.
+    const DEPTH = ScopedValue(0)                 # each call adds one
+    const NAMES = ScopedValue{Union{Nothing,Vector{String}}}(nothing)
+
+    function walk(limit::Int)::Int
+        names = String[]
+        with(DEPTH => DEPTH[] + 1, NAMES => names) do
+            # The last call finds the limit.
+            DEPTH[] < limit && walk(limit)
+        end
+        size = with(() -> walk(limit - DEPTH[]), DEPTH => limit)
+        return size + with(get_size, NAMES => nothing) + with(NAMES => ["a", "b"], DEPTH => 0) do
+            size = walk(1)
+            return size
+        end
+    end
+
     # Sum the places of the boxes.
     function sum_places(boxes::Vector{Box}, limit::Int, show!)::Int
         total = 0
@@ -51,6 +69,86 @@ const CLOSURE_PROGRAM = """
                 # the last one
             end
         end, name = :tools)
+    end
+    """
+
+# Each form of a type parameter, of a type with something in braces, and of a name for a type.
+const TYPE_PARAMETER_PROGRAM = """
+    # A box of one value.
+    struct Box{T}
+        value::T                                 # the value
+    end
+
+    mutable struct Couple{K, V<:Item} <: Base{K,Vector{V}}
+        first::K
+        second::Union{Nothing,V}
+        others::Vector{Couple{K,<:Item}}
+
+        # Without a second value.
+        function Couple(first::K) where {K}
+            return new{K,Item}(first, nothing, Couple{K,<:Item}[])
+        end
+    end
+
+    abstract type Base{K, V} end
+
+    abstract type List{T<:Union{Nothing,Item}} <: Base{Int,T} end
+
+    const Cell = Box{Any}
+
+    const Size = Int
+
+    const Shapes = Union{Nothing,Box{<:Item},Vector}
+
+    # The first value that fits.
+    function find_value(boxes::Vector{Box{T}}, other::S, ::Type{T}; size::S = 3)::Union{Nothing,T} where {T, S<:Vector{T}} # or nothing
+        for box in boxes
+            box isa Box{Int} && return box.value::T
+            box isa Couple{Int,<:Item} && return T(size)
+        end
+        return Box{T}(other)
+    end
+
+    function draw(::Val{K}, theme::Val{:dark}, places::Val{-1}, flag::Val{true}, any::Val, type::Type, box::Box, items::Vector) where {K}
+        values = Vector{K}[]
+        push!(values, K[])
+        name = K
+        kind = Box{Vector{K}}
+        draw(Val(:dark), Val{:dark}(), Val{K}(), Val{12}(), Couple{K,Item}(name; size = 3), kind)
+        is_known = hasmethod(draw, Tuple{Box{K}, Type{Int}, Val{:dark}, Val{K}, Vector{<:K}})
+        first = invoke(draw, Tuple{Val{K},Vector{<:K}}, kind, (values, name)::Tuple{Vector,Type{K}})
+        return Couple{K,Item}(1) do value::Box{K}
+            return K(value)
+        end
+    end
+
+    @noinline function wrap(a, b::Vector{<:Vector{<:Any}}, c::Couple{Int,<:Any}, d::Tuple{S,NTuple{2,T}}) where S<:T where {T<:Any}
+        return Box{Couple{<:S,T}}(a)
+    end
+    """
+
+"The definitions of a program that has an empty line between two of them. An empty line in a definition comes before an indented line."
+split_definitions(program) = String.(split(program, r"\n\n(?=\S)"))
+
+# Each form of a text with values in it.
+const JOINED_TEXT_PROGRAM = """
+    # Write a line about each box.
+    function write_lines(boxes::Vector{Box}, limit::Int)::String
+        lines = ""
+        for index in 1:length(boxes)
+            box = boxes[index]                   # one box
+            line = "\$index: \$(box.name) has \$(box.size)\$(limit)mm"
+            box.size > limit && (line = "\$line!=\\\$\$limit")
+            lines = "\$lines\$(line)\\n\$(string(' ', "(\$(index + 1))", nothing))"
+        end
+        return lines
+    end
+
+    function write_table(name::String, limit::Int)
+        text = "\$(")") \$("\\"\$name\\"")
+    \$name.size \$(name)[1] \$name(\$(limit * 2 - 1)) \$(f(name, "a", 'b')) \$(limit == 1 || !g(limit))
+    "
+        return string(text, "\$text", string(), 1.5, :size, "\$(limit)é\$(limit)_\$limit\\\\")
     end
     """
 
@@ -176,8 +274,38 @@ const PIECES = [
     "x[]", "x[1, 2]", "x[1, 2] = 3", "x[] = 3", "f(x)[]", "x[1][]", "Int[] = 1", "x[1; 2]", "x[1, y = 2]", "x[1, 2,]", "getindex(x, 1)", "setindex!(x, 1, 2)", "isless(x, x)",
     " Base.length", " Base.:(==)", " Base.:+", " Base.:length", " Base.:(length)", " Base.:!", " Base.sin", " Base.Int", " Base.error", " Main.length", " Base.length.x", " Base . length", " Base.:(===)", " Base.:(", " Base.:",
     "x::Vector{Int}[1]", "x::f(x)", "f(x)::Int = 1", "x.y::Int = 1", "x::(Int) -> x", "x::Int < 2", "x::Int:3",
+    "[end - 1]", "[x[end] + end]", "[end][end]", "[end].y", "[end](1)", "[end]end", "[y -> end]", "[end end]", "(end)", "[(end)]", "[f(end - 1, end)]", "[:end]", "[\nend\n]",
+    "[1:2]", "Int[1, 2]", "Int[1]", "Int[1,]", "Int[1; 2]", "Int[a = 1]", "Int[end]", "Cint[x, x]", "Vector{Int}[[x], [x]]", "Vector{Int}[]", "Union{Int,Nothing}[x, x]", "Ptr{UInt8}[C_NULL]",
+    "f(x)[1, 2]", "x.y[1, 2]", "[1][1, 2]", "Vector{Int}(undef, 3)", "Vector{Int}(undef, 3).x", "Vector{Int}(undef)", "Vector{Int}(3, undef)", "Vector{Int}(undef, 3, 4)",
+    "Vector{Int}(undef, n = 3)", "Vector{Int}(undef; n = 3)", "Vector{Int}()", "Vector(undef, 3)", "Vector{Int} (undef, 3)", "undef", "f(undef)",
+    "for y in 1:2:3:4 end", "for y in (1:2:3) end", "for y in x[end]:-1:1 end", "for y = x:x:x end", "for y in 1:(2:3) end", "for y in (1:2):3 end", "for y in 1:2:\n3 end",
+    "\"\"\"a\"\"\"", "\"\"\"\n a\n  b\n \"\"\"", "\"\"\"\n a\n  b\"\"\"", "\"\"\"a \"b\" \\\"c\\\"\"\"\"", "\"\"\"\$x\"\"\"", "\"\"\"\n\"\"\"", "\"\"\"\"a\"\"\"", "\"\"\"a\\\nb\"\"\"", "\"\"\"a\"\"\"b",
+    "\"\\x4\"", "\"\\x\"", "\"\\xg\"", "\"\\xff\"", "\"\\x414\"", "\"\\u00e9\"", "\"\\ue9 e\"", "\"\\U1F600\"", "\"\\U110000\"", "\"\\ud800\"", "\"\\x00\"", "\"\\u0\"", "\"\\x1b[0m\"", "\"\\e\"", "\"\\101\"",
+    "'\\u41'", "'\\u00e9'", "'\\U1F600'", "'\\xff'", "'\\x00'", "'\\x4'", "'\\x414'", "'\\x41b'", "'\\ud800'", "'\\xc3\\xa9'", "'\\u'",
+    "Tuple{Int,Int}[(1, 2)]", "Tuple{Int,Int}[(1, 2), x]", "(1, 2)[end]", "Vector{Tuple{Int,Int}}(undef, 3)", "for (y, z) in 1:2:3 end",
+    "with(x, A => 1)", " with(x, A => 1, B => x + 1)", "with(A => 1) do\n f(A[])\nend", " with(A => x) do f(x) end", "with(f, A => 1) do\nend", "with(A => 1) do y\n f(y)\nend", "with()", "with(x)", "with(x, 1)", "with", " = with",
+    "with(x; A => 1)", "with(x, A => B => 1)", "with(x, A => 1, A => 2)", "with(x, A => y -> y)", "with(x, A => (1))", "with(x, (A => 1))", "with(x, A => 1, 2)", "with(x, A[] => 1)", "with(x, a = 1)", "with(x, A => x < 1 || x)",
+    "with(x, A\n=> 1)", "with(x, A =>\n1)", "with(x, A => 1,)", "with(x, A = > 1)", "with(x, A=>1)", "with(() -> x, A => 1)[1]", "with(x, 1 => A)", "with(x, A => x ? 1 : 2)", "A[]", " A[]", "A[] + 1", "A => 1", " => 1", "[A => 1]", "f(A => 1)",
+    "const A = ScopedValue(1)", "const A = ScopedValue(-1)", "const A = ScopedValue(nothing)", "const A = ScopedValue(\"a\")", "const A = ScopedValue(:a)", "const A = ScopedValue{Int}(1)", "const A = ScopedValue{Union{Int, Nothing}}(-1)",
+    "const A = ScopedValue{Vector{Int}}(nothing)", "const A = ScopedValue(x)", "const A = ScopedValue()", "const A = ScopedValue(1, 2)", "const A = ScopedValue{Int}", "const A = ScopedValue{}(1)", "const A = ScopedValue{Int, Int}(1)", "const A = ScopedValue",
+    "const A = ScopedValue{Int}(1; x = 2)", "const A = ScopedValue([1])", "const A = ScopedValue{Int}(1)(2)", "const A = ScopedValue{Int}(x = 1)", "const A = ScopedValue(1)::Int", "const A = ScopedValue{Int} (1)", "const A = ScopedValue {Int}(1)",
+    "ScopedValue(1)", "ScopedValue{Int}(1)", "x = ScopedValue(1)", "const A = ScopedValue(1) + 1", "const A = ScopedValue((1))", "const A = (ScopedValue(1))",
     "@noinline", "@noinline ", "@noinline\n", "@ noinline ", "@noinline(", "@noinline @noinline ", "@inline ", "@noinline function g(y) return y end", "@noinline function g end\n", "@noinline g(y) = y",
-    "@noinline struct B end", "@noinline f(x)", "@noinline function (y) f(y) end", "@noinline #=c=# ", "@noinline;", "x = @noinline f(x)", "noinline", "noinline "]
+    "@noinline struct B end", "@noinline f(x)", "@noinline function (y) f(y) end", "@noinline #=c=# ", "@noinline;", "x = @noinline f(x)", "noinline", "noinline ",
+    " where {T}", " where T", " where {T, S<:T}", " where {S<:T, T}", " where {T, T}", " where S<:T where T", " where {S<:T} where {T}", " where {}", " where {T,}", "\nwhere {T}", " where\n{T}", " where {T}::Int", "::Int where {T}", " where {T<:Any}",
+    " where {T <:Int}", " where {T\n<:Int}", " where {T -b}", " where {T,\nS\n}", "::Box{<:\nInt}", "::Box{\nInt\n,\nInt\n,}", " where {T>:Int}", " where {A<:T<:B}", " where T == 1", " where {T; S}", " where {T S}", " where {Int}", " where {f}", " where {x}", " where {Vector}", " where {T<:Vector{T}}", " where {T::Int}", " where {T} (x)", " where {T}(x)", " where", " where {1}",
+    "::Vector{T} where {T}", "x::Vector{T} where T = 3", "{T}", "{T, S<:Item}", "{T} <: Base{T}", " {T}", " <: Base{T}", " <: Base{<:Item}", " <: Base", "<:Any", " <: Any{Int}", " <: Vector{Int}", " <: T", "{<:Int}", "{<: Int}", "{ <:Int }", "{<:Any}", "{Int,<:Any}", "{<:Any, Int}",
+    "{<:Vector{<:Int}}", "{>:Int}", "{:a}", "{1}", "{-1}", "{- 1}", "{true}", "{1.5}", "{\"a\"}", "{'a'}", "{x}", "{(Int)}", "{f(x)}", "{Int; A}", "{Int A}", "{Int}{Int}", "{Int\n, A}", "{Int}(1)", "{Int}()", "{Int}(1, a = 2)", "{Int} (1)", "{<:Int}(1)", "{Int}.x", "{Int}::Int",
+    "Box{Int}", "Box{Int}(x)", "Box{Int}(x; a = 1)", "Box{Int}(a = 1)", "Box{<:Int}(x)", "Box{Int}(x) do y f(y) end", "Box{Int}(x).y", "Box{Int}[]", "Box{Int}[1]", "Box{Int, Bool}(x, x)", "Box{Box{Int}}", "Box{Int,<:Any}(x)", "Box{}", "Box{}(x)", "f(Box{Int})", "::Box{Int}", "::Box{<:Item,Int}",
+    "::Box{Item,<:Any}", "::Vector", "::Type", "::Type{Int}", "::Type{<:Item}", "::Type{Int, Int}", "::Val", "::Val{:a}", "::Val{1}", "::Val{-1}", "::Val{true}", "::Val{Int}", "::Val{1.5}", "::Val{:a, :b}", "::Val{x}", "::Val{<:Int}", "::Ptr{<:Int}", "::Ptr", "::Union", "::Union{Int,<:Item}", "::Union{}",
+    "::Union{Box{Int},Box{Bool},Nothing}", "::Int{Int}", "::Any{Int}", "::Nothing{Int}", "::Tuple{Int}", "::length{Int}", "::Cint{Int}", "::Box{Cint}", "::Vector{Cint}", "::Box{Vector}", "::Type{Type{Int}}", "::Box{Val{:a}}", "::Box{:a}", "::Vector{:a}", "::Vector{<:Any}", "::x{Int}",
+    "Val(:a)", "Val(1)", "Val(x)", "Val()", "Val(x, x)", "Val{:a}()", "Val{:a}(x)", "Val{:a}(; x)", "Val{1}()", "Val{x}()", "Val{:a}", "Vector{Int}()", "Union{Int,Bool}(x)", "Type{Int}(x)", "Type(x)", "Int{Int}(x)", "Type", "Val", "Vector", "Vector[]", "Type = 1", "Val = 1", "Val -> 1",
+    "new{Int}(x)", "new{Int}(x; a = 1)", "new{<:Int}(x)", "new{Int}", "new{}(x)", "new{Int,Bool}(x, x)", "x isa Box{Int}", "x isa Box{<:Int}", "x isa Box{T} where T", "x isa Vector", "x isa Type{Int}", "x isa Val{:a}", "x <: Int", "Int <: x", "<:(x, x)", "<:(x)", "<:x", "x <: Int <: Any", "<:Box{Int}",
+    "hasmethod(f, Tuple{Box{Int}})", "hasmethod(f, Tuple{<:Int})", "hasmethod(f, Tuple{Val{:a}, Type{Int}})", "hasmethod(f, Tuple{Int}) where T", "ccall((:f, L), Ptr{Box{Int}}, ())",
+    "const A = Int", "const A = Cint", "const A = Box{Int}", "const A = Box{<:Int}", "const A = Union{Int,Bool}", "const A = Vector", "const A = Vector{T} where T", "const A = Vector{T} where {T}", "const A = nothing", "const A = length", "const A = Box{Int}(1)", "const A = Tuple{Int}", "const A{T} = Vector{T}",
+    "abstract type A{T} end", "abstract type A{T} <: B{T} end", "abstract type A{T<:B} <: C end", "abstract type A{} end", "abstract type A{T, T} end", "abstract type A{T} x end", "struct B{T} x::T end", "struct B{T}x::T end", "struct B{T}<:A{T}x::T end", "struct B{T}<:A x::T end", "struct B{T}\n x::T\nend", "mutable struct B{K, V<:Item} <: C{K,V}\n x::Vector{V}\nend",
+    "struct B{T}\n x::T\n function B{T}(x) where {T}\n  return new{T}(x)\n end\nend", "struct B{T}\n x::T\n function B(x::T) where {T}\n  return new{T}(x)\n end\nend", "struct B{T}\n x::T\n function B(x)\n  return new{Int}(x)\n end\nend",
+    "function g(x::T) where {T} f(x) end", "function g{T}(x::T) f(x) end", "function (x::T) where {T} f(x) end", "g(x::T) where {T} = x", "g(x::T)::T where {T} = x", "g{T}(x::T) = x", "(x::T) where {T} -> x"]
 const PLACES = [
     "function f(x::Int)|\n return x\nend", "function f(x::Int)\n if x < 1|\n  return 1\n end\n return x\nend",
     "function f(x::Int)\n if x < 1\n  return 1\n else|\n  return 2\n end\n return x\nend", "function f(x::Int)\n y = x|\n return x\nend",
@@ -193,6 +321,23 @@ const PLACES = [
     "function f(x::Vector|)\nend", "function f(x::Int)\n return |\nend", "|", "function f(x::Int)\n x = Vector|\nend", "function f(x::Int)\n x.y| = 1\nend",
     "function f(x::Int)\n x = g(x, |)\nend", "function|(x::State, y::State)\n return x\nend",
     "|function f(x::Int)\n return x\nend", "struct A\n x::Int\n |function A(x::Int)\n  return new(x)\n end\nend"]
+
+# The parts of a text in quotes: letters, spaces and new lines, the signs after `\` that the language knows, and some that it does not know.
+const TEXT_PARTS = ["a", "word", "é", "😀", " ", "  ", "    ", "\t", "\n", "\n", "\n    ", "\n        ", "\n\t", "\n\n", "\\n", "\\t", "\\r", "\\\\", "\\\"", "\\\$",
+                    "\"", "\"\"", "'", "\\x41", "\\x9", "\\xff", "\\xc3\\xa9", "\\x7f", "\\u00e9", "\\u20ac", "\\u202e", "\\U1F600", "#", "end"]
+const REFUSED_TEXT_PARTS = ["\\e", "\\0", "\\101", "\\x", "\\u", "\\ud800", "\\U110000", "\\\n", "\\'", "\\x00"]
+
+const TEXT_VALUES = ["\$a", "\$(a)", "\$(a + 1)", "\$(\"\\x41\$a\")", "\$(\"\"\"a\"\"\")"]
+
+"A text in one or in three quotes, or a character, with random parts. The language refuses some of them, and Julia too. Only a text in one quote has values in it."
+function make_random_literal(random)
+    # A new line in a character is a form that only Julia takes.
+    rand(random) < 0.15 && return "'$(rand(random, filter(!contains('\n'), TEXT_PARTS)))'"
+    quotes = rand(random) < 0.7 ? "\"\"\"" : "\""
+    make_part() = rand(random) < 0.02 ? rand(random, REFUSED_TEXT_PARTS) : rand(random) < (quotes == "\"" ? 0.1 : 0.01) ? rand(random, TEXT_VALUES) : rand(random, TEXT_PARTS)
+    parts = [make_part() for _ in 1:rand(random, 0:12)]
+    return quotes * join(parts) * quotes
+end
 
 "The text of each definition of the compiler."
 function read_compiler_definitions()

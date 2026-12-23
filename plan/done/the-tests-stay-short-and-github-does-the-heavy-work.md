@@ -675,8 +675,37 @@ tests. So Giulia accepted `value.name"text"` again, which Julia refuses.
 More sessions work on 2026-12-22, and they run more jobs: 645 runs of chosen files against 187, and 221 runs of comparisons against 43. One run of a comparison
 takes 1.8 minutes against 2.8. The runs with faults lost most of their time.
 
+**The quiet runs (measures 1 and 2), 2026-12-23, 06:00 to 06:17,** on `main` at 674a9774. Each run had 8 held cores and less than 0.6 cores of other work.
+
+| | Result | Limit |
+|---|---|---|
+| 1, the time of all test files | a median of 71.0 s, from 70.2 to 71.4 s, with 103.5 to 104.1 % of the budget | 60 s: **does not hold** |
+| 2, the runs of ten in which a file did not pass | 0 | 0: holds. The other half of this measure, 10 runs beside other work, passed in step 2 |
+
+- **The run before them, which builds the package and does not count, had a file that did not pass.** The check of `InstanceTest` "a connection that closes during
+  the code" took the length of its loop from one time of a short call. The call took 39 ms in place of about 6 ms, so the loop ended before the connection closed.
+- **The budget is no longer 60 s.** On the same cores, by turns, the 40 files of 418e2cfe (step 2) need 58.7 s with 93.3 % of the budget, and the 51 files of
+  674a9774 need 70.6 s with 102.9 %. The clock of the cores is the same, 4.8 GHz. The new tests run more processes, and wait more for them. So 100 % of
+  the budget takes about 68 s now.
+- **Where the instructions go:** the processes of Julia 66 %, the programs of Giulia 28 %, and the C compiler 6 %. Julia compiles its code in 128 of the 547
+  seconds that the files take together. About 39 of these seconds compile a function that the process of another file compiles too.
+
+**Room, first part (2026-12-23, 96466a5b).** A complete run compiled the C program of the run process 13 times, and 6 of them made a
+file that was there. Now a server in a process of its own gets the run process of the tests, and `InstanceTest` compiles the one with test points one
+time. The endless loop of the check above needs no time measurement. All files need 68.9 s and 99.5 % of the budget.
+
+**Room, second part (2026-12-23).** The owner asked for two changes of this list, with their measured gain:
+
+- **The clone whose server has an error has a server of three functions.** Its start took the whole server and the compiler before, only to find one error. `CloneErrorTest` needs 0.7 %
+  in place of 4.1 %, and 2.6 s in place of 20.4 s. Without the error, the same clone stops at a later step with another message. `CloneTest` starts a clone with the whole server.
+- **Rejected: a package with the compiled code that many test processes need.** The trial had 695 functions of Julia and of the package, each one compiled by five or more files. All files
+  went from 101.5 % to 97.3 and 99.2 % of the budget, and from 99.8 s to 95 s beside other work. Each build after a change of the compiler or of the package needs 4.5 s
+  more, and the list gets old. An agent runs few files after most changes, so it would wait longer.
+
+In the same runs, the tests of the calls with keywords came to `main`, and `LanguageTest` went from 6.2 to 10.3 % of the budget. So all files need 101.5 % again, with both parts of the
+room.
+
 **What is open:**
 
-- **Measures 1 and 2, the quiet runs.** A job runs them in the night of 2026-12-22 on `main`. If the median is over 60 s, a commit of its own makes room.
-- **Measure 7, three nights.** The first one is 2026-12-23. The counts of a night change when a job does not fit into its time.
-- **The budget is full again.** Runs of one commit differ by 10 % of the budget, and `main` needs 95 to 100 % of it. The owner decides what happens.
+- **The way to 60 s,** or another number. The owner decides.
+- **Measure 7, three nights.** GitHub started no scheduled run in the first night, 2026-12-23. The counts of a night change when a job does not fit into its time.

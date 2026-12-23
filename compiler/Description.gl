@@ -66,10 +66,10 @@ function has_made_code(names::TextTable, slot::Int)
 end
 
 # Whether the compiler makes the tree of a slot: a method of the language, and a method of default values, a slot with keywords or the code of a closure,
-# whose trees come from the definition of its method.
+# whose trees come from the definition of its method, and the first value of a scoped value.
 function has_made_tree(names::TextTable, slot::Int)
     return has_slot_start(names, slot, LANGUAGE_SLOT_START) || has_slot_start(names, slot, DEFAULT_SLOT_START) || has_keyword_part(names, slot) ||
-           is_closure_slot(names, slot)
+           is_closure_slot(names, slot) || has_slot_start(names, slot, FIRST_SLOT_START)
 end
 
 # Whether a slot has no definition, because the compiler makes its code or its tree.
@@ -358,6 +358,16 @@ function is_pointer_type(program::Program, type::Int)
     end
     layout = ask_layout(program, type)
     return layout.is_mutable
+end
+
+# Whether a value of a type is a pointer or has one inside.
+function has_pointer(program::Program, type::Int)
+    if is_pointer_type(program, type)
+        return true
+    end
+    places = String[]
+    add_places!(program, places, type, "", "")
+    return length(places) > 0
 end
 
 # Add the place and the size of each part of the fields of a struct that can not change, where a part is a number, a `Bool` or an address of C.

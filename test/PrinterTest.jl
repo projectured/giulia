@@ -200,6 +200,58 @@ const PRINTED_CLOSURES = """
     end
     """
 
+# A `@@@` stands for three quotes, because these texts stand in three quotes.
+const WRITTEN_FORMS = replace(raw"""
+    const HELP = @@@
+          Use it so:
+
+              open FILE
+          @@@
+    const ESCAPE = "\x1b[0m\u00e9" # reset
+    const LETTER = '\x41'
+    function f(a::Vector{Int})
+      for i in 10:-1:1 g(a[ end ], a[end-i]) end
+      for i in (1):(2+3):length( a )
+        g(Int[ 1,2 ], Vector{Int}( undef,i+1 )) end
+      write_text(@@@one "line" here@@@, @@@
+      first
+        second
+      @@@, 1)
+      a[1] == 1 && return @@@
+         a
+
+         b@@@
+      return "plain\ttab"
+    end
+    """, "@@@" => "\"\"\"")
+const PRINTED_FORMS = replace(raw"""
+    const HELP = @@@
+        Use it so:
+
+            open FILE
+        @@@
+    const ESCAPE = "\x1b[0m\u00e9"               # reset
+    const LETTER = '\x41'
+
+    function f(a::Vector{Int})
+        for i in 10:-1:1
+            g(a[end], a[end - i])
+        end
+        for i in 1:(2 + 3):length(a)
+            g(Int[1, 2], Vector{Int}(undef, i + 1))
+        end
+        write_text(@@@one "line" here@@@, @@@
+            first
+              second
+            @@@, 1)
+        a[1] == 1 && return @@@
+            a
+
+            b@@@
+        return "plain\ttab"
+    end
+    """, "@@@" => "\"\"\"")
+
 # The printer gives these back as they are, or in the form after the `=>`.
 const EXPRESSIONS = ["f(a; b = 1)", "f(a, b = 1)" => "f(a; b = 1)", "f(a; b)", "f(a; b = b)" => "f(a; b)", "f(; b = 1, c = d)",
     "(a + b) * c", "a + b * c", "a - (b - c)", "a - b - c", "a + b - c", "(a || b) || c", "a || b || c", "a || (b || c)" => "a || b || c", "a || (b || c) || d", "a || ((b || c) || d)" => "a || (b || c) || d",
@@ -210,13 +262,20 @@ const EXPRESSIONS = ["f(a; b = 1)", "f(a, b = 1)" => "f(a; b = 1)", "f(a; b)", "
     "a.b.c", "((a))" => "a", "(a * b) + c" => "a * b + c", "+(a, b, c)" => "a + b + c", "Vector{ Int }[]" => "Vector{Int}[]",
     "x -> x", "(x)->x" => "x -> x", "(x::Int) -> x", "x::Int -> x" => "(x::Int) -> x", "() -> 1", "(::Int, y) -> y", "x -> y -> x + y", "f(x -> x, 1)", "[x -> x, y -> y]", "(x -> x)(1)", "(x -> x).a", "a + (x -> x)", "!(x -> x)", "-(x -> x)", "f(1; a = x -> x)",
     "function (x) return x end" => "x -> x", "x -> begin return x end" => "x -> x", "f(() -> push!(a, 1))", "f(() -> a.b = 1)" => "f(() -> (a.b = 1))", "f(x -> x || error(\"a\"), 1)", "f(x -> x && (a.b = 1), 1)",
+    "a[end]", "a[end - 1]", "a[f(b[end], end)]", "a[f(\"\$(end)\")]", "a[end][end]", "Int[1, 2]", "Vector{Int}[a, b]", "Vector{Int}(undef, a + 1)", "\"\\x41\"", "\"\\u00E9\"", "\"\\x41\$a\\u00E9\$(a)\"" => "\"\\x41\$(a)\\u00E9\$a\"", "\"\$a\\x41\"" => "\"\$(a)\\x41\"", "'\\u00e9'", "\"\"\"a \"b\" c\"\"\"",
+    # The new line after the last quotes is no part of the text.
+    "f(\"\"\"a\"\"\"\n, b)" => "f(\"\"\"a\"\"\", b)", "f(\"\\x41\"\n, '\\x41'\n)" => "f(\"\\x41\", '\\x41')",
     "a.b(1)", "f(1)(2)", "a[1](2)", "(a + b)(1)", "f(a)::Int", "a::Int", "(a::Int)::Int", "(-1)::Int", "-1::Int" => "(-1)::Int", "-a::Int", "!f(a)::Bool", "(a + b)::Int", "(a::Int).b", "a::Int ^ 2", "f(a)::Vector{Int} == b", "(x -> x)::Function",
+    # A name in a text has parentheses when the next byte can belong to a name, and each other value always has them. A value stays in its line.
+    "\"\$a\"", "\"\$(a)\"" => "\"\$a\"", "\"\$(a)b\"", "\"\$(a)_\$(a)1\$(a)!\$(a)é\"", "\"\$(a) \$(a).b\$(a)[1]\$(a)(1)\"" => "\"\$a \$a.b\$a[1]\$a(1)\"", "\"\$a!=1\"" => "\"\$(a)!=1\"",
+    "\"\$(a.b)\$(a[1])\$( a+1 )\"" => "\"\$(a.b)\$(a[1])\$(a + 1)\"", "\"\$(\"a\")\"", "\"\$(\"\$(\"\$a\")\")\"", "\"\\\$\$a\\n\\\"\"", "\"\$(-1)\$(1_000)\$(1.50)\$(:a)\$('b')\$(true)\$nothing\"",
+    "\"\$(f(a,\n b))\n\"" => "\"\$(f(a, b))\\n\"", "string(a,b)" => "string(a, b)", "(\"\$a\").b", "\"\$(x->x)\"" => "\"\$(x -> x)\"",
     # A call without a value stays a statement, so its closure is no `x -> f(x)`.
     "f(x -> begin f(x) end, 1)" => "f(1) do x\n        f(x)\n    end", "f(1, function (x) f(x) end)" => "f(1, function (x)\n        f(x)\n    end)"]
 
 # Functions whose line with the name `N` has a place for a new line. An `é` is one letter of two bytes.
 const LINES = ["function f(first::Int, second::N)" => "    return 1"; "function f(first::Int, second::Int)::N" => "    return 1";
-    "function f()" .=> "    " .* ["return f(1, N)", "return f(N, \"é\")", "return f(1, 2).N", "return f(1, 2)[N]", "return N[f(1, 2)]", "return [1, N]", "return 1 + N", "return N + 1",
+    "function f()" .=> "    " .* ["return f(1, N)", "return f(N, \"é\")", "return f(1, 2).N", "return f(1, 2)[N]", "return f(1, 2)[N[]]", "return f(1, 2)[\"\$N\"]", "return f(1, 2)[\"\$(1 + N)\", 1]", "return f(1, 2)[a.N]", "return f(1, 2)[-N]", "return f(1, 2)[N::Int]", "return f(1, 2)[N, 1]", "return f(1, 2)(N)", "return f(1, 2)(a.N, 1)", "return N[f(1, 2)]", "return [1, N]", "return Vector{Int}(undef, N)", "return Vector{Int}(undef, 1).N", "return 1 + N", "return N + 1",
         "return N == 1 || true || false", "return !(1 == N)", "return f((1 + N) * 2)", "x = 1 + N", "N = 1 + 2", "f(N, 1)", "ccall((:f, N), Int, (Int,), 1)",
         "ccall((:f, LIBRARY), Int, (Int, N), 1, 2)", "ccall((:f, LIBRARY), N, ())", "return f(ccall((:f, LIBRARY), Int, (Int,), N))", "if N == 1", "while N == 1", "return f(1, x -> N)", "return f(1, x -> 1 + N)", "return f(1, (x::Int, y::N) -> 1)", "return f(1, x -> x || error(N))", "g(x::Int, y::N) = 1", "g(x) = f(1, N)", "return a.b(1, N)", "return N.b(1, 2)", "return f(1, 2)::N", "return f(1, N)::Int",
         "for x in f(N, 1)", "for x in 1:f(1, N)"]]
@@ -253,6 +312,7 @@ end
     # `@noinline` stands in the line of its `function`.
     marked = "# why no caller copies it\n@noinline function f(a::Int)::Int\n    return a\nend\n"
     @test print_text(marked) == marked
+    @test print_text("@noinline function f(a::T) where T # one\n return a end") == "@noinline function f(a::T) where {T}         # one\n    return a\nend\n"
     @test print_text("@noinline   function f(a::Int) # one\n return a end") == "@noinline function f(a::Int)                 # one\n    return a\nend\n"
     # A condition is a statement at the start of the body, with its comments.
     conditions = "function f(a::Int)::Int\n    # what the caller gives\n    requires(a > 0)\n    provides(r -> r > a)\n    return a + 1\nend\n"
@@ -271,6 +331,18 @@ end
     @test print_text(written) == written
     @test print_text("function f(c::Counter) declares( writes,c ,Counter.total ) ; return 1 end") ==
           "function f(c::Counter)\n    declares(writes, c, Counter.total)\n    return 1\nend\n"
+    # A `keeps` is a statement after the declarations, with its comments, and a set of restrictions is the value of a constant.
+    kept = "# the smaller language\nconst Algorithm = restrictions(no_outside_effect, ends) # of a sort\nconst Query = restrictions(Algorithm, reads_only)\n\n" *
+           "function f(a::Int)\n    declares(pure)\n    # why\n    keeps(Query, ends)                       # both\n    return a\nend\n"
+    @test print_text(kept) == kept
+    @test print_text("const A=restrictions( ends,reads_only ); function f(a::Int) keeps( A,ends ) ; return a end") ==
+          "const A = restrictions(ends, reads_only)\n\nfunction f(a::Int)\n    keeps(A, ends)\n    return a\nend\n"
+    long = join(("SetOfRestrictions$index" for index in 1:9), ", ")
+    @test all(line -> length(line) <= 160, split(print_text("const A = restrictions($long)\nfunction f()\n keeps($long)\n return 1\nend"), '\n'))
+
+    # A text keeps its form, and the lines of a long one get the spaces of their place. A letter that can not stand in quotes gets its number.
+    @test print_text(WRITTEN_FORMS) == PRINTED_FORMS
+    @test print_text(PRINTED_FORMS) == PRINTED_FORMS
 
     @test print_text(CLOSURE_PROGRAM) == CLOSURE_PROGRAM
     @test print_text(TUPLE_PROGRAM) == TUPLE_PROGRAM
@@ -280,8 +352,22 @@ end
     # The comments in the block of a closure stay there. The closure that a call gets first goes behind its other values.
     @test print_text(WRITTEN_CLOSURES) == PRINTED_CLOSURES
 
+    # Type parameters stand behind the result type, and in the braces behind the name of a type.
+    generic = "function find(x::T, ::Type{S}; y::Val{:a})::Union{Nothing,T} where {T, S<:Vector{<:T}} # why\n    return new{T,S}(x, Box{S}[], Val{-1}())\nend\n"
+    @test print_text(generic) == generic
+    @test print_text("function Base.:(==)(x::Box{ T },y::Box{S}) where T where S<:Item\n return x.value==y.value;end") ==
+          "function Base.:(==)(x::Box{T}, y::Box{S}) where {S<:Item, T}\n    return x.value == y.value\nend\n"
+    @test print_text("mutable struct Pair{K,V <: Item}<:Base{K , V}; first::K ; end; abstract type Base{K,V<:Any}end;const Cell=Box{ Any }") ==
+          "mutable struct Pair{K, V<:Item} <: Base{K,V}\n    first::K\nend\n\nabstract type Base{K, V} end\n\nconst Cell = Box{Any}\n"
+    # A long signature with type parameters has a place for a new line, and no line is too long.
+    for count in 1:12, size in 1:12
+        arguments = join(["argument_$index::Vector{Type$index}" for index in 1:count], ", ")
+        parameters = join(["Type$index<:Item" for index in 1:size], ", ")
+        @test find_printer_fault("function f($arguments)::Vector{Type1} where {$parameters}\n return 1\nend") === nothing
+    end
+
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String) for file in CompilerInJulia.FILES]
-    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 6, different = 0)
+    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 7, different = 0)
     result = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 1000

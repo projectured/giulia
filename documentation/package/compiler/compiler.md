@@ -71,6 +71,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [Token.gl](../../../compiler/Token.gl), [Node.gl](../../../compiler/Node.gl), [FloatBits.gl](../../../compiler/FloatBits.gl), [Type.gl](../../../compiler/Type.gl), [Note.gl](../../../compiler/Note.gl), [Parser.gl](../../../compiler/Parser.gl) | a text to tokens; a tree and its text; the bits of a written float, exactly rounded, which the compiler computes with whole numbers; a type as a name, with the arrays and the unions; the comments and the spelling of the numbers, which stand beside the tree; tokens to trees |
 | [JuliaNames.gl](../../../compiler/JuliaNames.gl) | the names that Julia has already |
 | [Reader.gl](../../../compiler/Reader.gl) | the rules of one definition alone; a definition of each method inside a struct, and the text of each definition |
+| [TypeParameter.gl](../../../compiler/TypeParameter.gl) | the type parameters of a definition, the types in braces, and the slot of a method with type parameters |
 | [Printer.gl](../../../compiler/Printer.gl) | a tree and its notes to a text. It decides each line end and each space of a content. |
 | [Field.gl](../../../compiler/Field.gl), [Question.gl](../../../compiler/Question.gl) | the parts of an answer; the questions, the records, and the way of an edit |
 | [Layout.gl](../../../compiler/Layout.gl) | the answers about structs and abstract types |
@@ -83,6 +84,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [Tuple.gl](../../../compiler/Tuple.gl) | the rules of a tuple type: its parts, its layout, the subtype, the type that two tuple types join to, and its name |
 | [Checker.gl](../../../compiler/Checker.gl), [ClosureCheck.gl](../../../compiler/ClosureCheck.gl), [TupleCheck.gl](../../../compiler/TupleCheck.gl) | the answer about the types of a function; the check of a closure at its place, of the call of a value, and of `value::Type`; the check of a tuple, of its parts, and of a value that is taken apart |
 | [LlvmHelper.gl](../../../compiler/LlvmHelper.gl), [LlvmText.gl](../../../compiler/LlvmText.gl), [LlvmOperation.gl](../../../compiler/LlvmOperation.gl), [LlvmTuple.gl](../../../compiler/LlvmTuple.gl), [CFunction.gl](../../../compiler/CFunction.gl) | the code that each function can use, such as the check of an index; the code of statements and calls; of operators and functions of the language; of tuples; of C functions |
+| [ScopedValue.gl](../../../compiler/ScopedValue.gl) | the scoped values: the errors of a definition, the method that gives the first value, and the check and the code of a read and of a `with` |
 | [Description.gl](../../../compiler/Description.gl) | the description of a type: its kind, its size, the place of each pointer in it, the abstract types above it, how `===` compares two of its values, and the kind, the name and the fields that the print and `objectid` read |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function, with its copies |
 | [Request.gl](../../../compiler/Request.gl) | a request of an instance as a function: its reader, its check, its blocks in memory, and the slot of the type of its value |
@@ -108,6 +110,6 @@ The table follows the order of [server/groups](../../../server/groups). The last
 ## Limits of today
 
 - A text that names no group goes into the group `main.gl`. The compiler has no other rule for the group of a new thing.
-- The compiler uses no macros and no type parameters, because the language has none yet
+- The compiler uses no macros and no type parameters, because the language has no macros, and the checker does not know type parameters yet
   ([language.md](language.md#what-the-language-does-not-have)). So its files repeat some code for each type of element.
 - The limits of the language, of the merge and of the questions stand in the documents of these parts.

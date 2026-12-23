@@ -8,6 +8,10 @@
 # definition. The run process keeps the name of now of the field beside its table, for this slot.
 const FIELD_SLOT_START = "field "
 
+function make_field_slot(names::TextTable, field::Int)
+    return make_selection_slot(names, FIELD_SLOT_START, field)
+end
+
 # Whether no value of a type has a field with a name in Julia.
 function has_no_fields(names::TextTable, type::Int)
     return type == NAME_NOTHING_TYPE || type == NAME_CHAR || type == NAME_SYMBOL || type == NAME_BOOL || type == NAME_STRING || is_number_type(type) ||

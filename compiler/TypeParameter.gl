@@ -1,0 +1,422 @@
+# The type parameters of a method, a struct or an abstract type, what stands in the braces of a type, and the slot of a method with type parameters.
+#
+# A type parameter is a part of its definition, as an argument is, and no thing. In a type it stands under its own name, such as `T` in `Vector{T}`.
+
+const VALUES_ARE = "`Val` takes a symbol, a whole number, `true`, `false` or a type parameter in its braces, as in `Val{:dark}`; no other type takes a value there"
+const WHOLE_TYPE_ONLY = "write each type in the braces here, and not a limit such as `<:Item`"
+
+# Check the type parameters of a definition, and let the types of the definition see them. A limit sees the type parameters before it. A wrong type
+# parameter leaves the tree, so each limit in the tree names only type parameters before it.
+function check_type_parameters!(reading::Reading, node::Node)
+    names = reading.names
+    parameters = get_type_parameters(node)
+    right_parameters = Node[]
+    for index in 1:length(parameters)
+        parameter = parameters[index]
+        if parameter.kind == NODE_OTHER
+            add_code_error!(reading, parameter, get_text(names, parameter.name))
+        else
+            name = get_text(names, parameter.name)
+            check_name!(reading, parameter.name, parameter.line)
+            check_condition_name!(reading, parameter.name, parameter.line)
+            is_right = false
+            if is_thing_number(name) || find_short_number(name) != 0
+                add_error!(reading, parameter.line, combine_texts(["`", name, "` is the name of a thing, so it can not be a type parameter"]))
+            elseif is_language_name(parameter.name)
+                add_error!(reading, parameter.line, combine_texts([name, " has a meaning here, so it can not be a type parameter"]))
+            elseif has_number(reading.type_parameters, parameter.name)
+                add_error!(reading, parameter.line, combine_texts(["there are two type parameters with the name ", name]))
+            else
+                is_right = true
+            end
+            limit = parameter.children[1]
+            check_type!(reading, limit)
+            named = Int[]
+            collect_named_types!(named, names, limit.name)
+            for place in index:length(parameters)
+                if has_number(named, parameters[place].name)
+                    add_code_error!(reading, parameter, combine_texts(["the limit of ", name, " can name only the type parameters before it, and not ",
+                        get_text(names, parameters[place].name)]))
+                    is_right = false
+                end
+            end
+            push!(reading.type_parameters, parameter.name)
+            if is_right
+                push!(right_parameters, parameter)
+            end
+        end
+    end
+    if length(parameters) > 0
+        node.children[find_type_parameters(node)].children = right_parameters
+    end
+end
+
+# The name of a type in braces, which is the same for each way to write the type, or 0 after an error.
+function read_braces_type!(reading::Reading, node::Node)::Int
+    names = reading.names
+    family = node.name
+    parts = node.children
+    if family == NAME_UNION && length(parts) > 0
+        members = Int[]
+        for member in parts
+            check_type!(reading, member)
+            push!(members, member.name)
+        end
+        return make_union_type(names, members)
+    elseif family == NAME_PTR && length(parts) == 1
+        check_address_target!(reading, parts[1])
+        return get_address_type(names, parts[1].name)
+    elseif family == NAME_TUPLE || family == NAME_NTUPLE
+        return read_tuple_type!(reading, node)
+    elseif has_number(reading.type_parameters, family)
+        add_code_error!(reading, node, combine_texts([get_text(names, family), " is a type parameter, so nothing stands in braces behind it"]))
+        return 0
+    end
+    text = get_text(names, family)
+    if length(parts) == 0 || is_family_name(family) && length(parts) != 1 || family == NAME_UNION || family == NAME_PTR
+        add_code_error!(reading, node, TYPES_ARE)
+        return 0
+    elseif !is_family_name(family) && is_language_name(family)
+        add_code_error!(reading, node, combine_texts(["nothing stands in braces behind `", text, "`"]))
+        return 0
+    end
+    check_name!(reading, family, node.line)
+    return make_braces_type(names, family, read_type_parts!(reading, node))
+end
+
+# The parts in the braces of a type.
+function read_type_parts!(reading::Reading, node::Node)
+    parts = Int[]
+    for part in node.children
+        push!(parts, read_type_part!(reading, part, node.name == NAME_VAL))
+    end
+    return parts
+end
+
+function read_type_part!(reading::Reading, node::Node, is_in_val::Bool)::Int
+    names = reading.names
+    if is_type_value_node(node)
+        if !is_in_val
+            add_code_error!(reading, node, VALUES_ARE)
+        end
+        return get_number!(names, print_flat_value(names, node))
+    elseif is_in_val && (node.kind != NODE_NAME || !has_number(reading.type_parameters, node.name))
+        add_code_error!(reading, node, VALUES_ARE)
+        return NAME_TRUE
+    elseif is_limit_node(node)
+        check_type!(reading, node.children[1])
+        return make_limit(names, node.children[1].name)
+    end
+    check_type!(reading, node)
+    return node.name
+end
+
+function is_type_value_node(node::Node)
+    return node.kind == NODE_SYMBOL || node.kind == NODE_INTEGER || node.kind == NODE_BOOL
+end
+
+# Whether a node is a limit in braces, such as `<:Item`.
+function is_limit_node(node::Node)
+    return node.kind == NODE_CALL && node.name == NAME_SUBTYPE && length(node.children) == 1
+end
+
+# The text of a value in braces.
+function print_flat_value(names::TextTable, node::Node)
+    printer = make_printer(names, Note[])
+    print_parts!(printer, node, false, 0)
+    return make_text(printer.bytes)
+end
+
+# A supertype and the type that a call makes have no limit in their braces.
+function check_whole_type!(reading::Reading, type::Node)
+    for part in type.children
+        if is_limit_node(part)
+            add_code_error!(reading, type, WHOLE_TYPE_ONLY)
+        end
+    end
+end
+
+# Check the type that a call makes a value of, such as `Box{Int}` of `Box{Int}(3)`, `Val{:dark}` of `Val{:dark}()`, `Vector{T}`, `Ptr{T}`, or `new{T}`.
+function check_made_type!(reader::PathReader, type::Node)
+    reading = reader.reading
+    check_whole_type!(reading, type)
+    if type.name == NAME_NEW && length(type.children) > 0
+        for part in type.children
+            check_written_names!(reader, part)
+        end
+        type.name = make_braces_type(reading.names, NAME_NEW, read_type_parts!(reading, type))
+        type.kind = NODE_NAME
+        type.children = Node[]
+        return
+    elseif type.name == NAME_NEW || type.name > NAME_PTR && type.name <= NAME_TYPE_TYPE
+        add_code_error!(reading, type, NOT_IN_LANGUAGE)
+    end
+    check_inner_type!(reader, type)
+end
+
+# Whether the name of a call is `new`, or `new` with types in braces, such as `new{T}`. The call of a value has the name 0.
+function is_name_of_new(names::TextTable, name::Int)
+    return name == NAME_NEW || name != 0 && starts_with(get_text(names, name), "new{")
+end
+
+# ------------------------------------------------------------------------------------------------------------- what the checker refuses
+
+const NOT_CHECKED_YET = " is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
+
+# Why the compiler has no layout and no code for a type, because it or a part of it has type parameters, or "". The slot of a method also has the
+# types `#1` and `#1<:Item`.
+function describe_unchecked_type(names::TextTable, type::Int)::String
+    if is_plain_type(type)
+        return ""
+    elseif has_braces(names, type)
+        parts = get_type_arguments(names, type)
+        is_known = is_vector_type(names, type) || is_address_type(names, type) || is_union_type(names, type) || is_tuple_type(names, type)
+        if is_known && !has_limit(names, parts)
+            for part in parts
+                message = describe_unchecked_type(names, part)
+                if message != ""
+                    return message
+                end
+            end
+            return ""
+        end
+    elseif !is_family_name(type) && get_byte(get_text(names, type), 1) != 35
+        return ""
+    end
+    return combine_texts(["the type ", get_text(names, type), NOT_CHECKED_YET])
+end
+
+function has_limit(names::TextTable, parts::Vector{Int})
+    for part in parts
+        if is_limit(names, part)
+            return true
+        end
+    end
+    return false
+end
+
+# Why the compiler does not check a definition: it has type parameters, or it is a name for a type. Else "".
+function describe_unchecked_definition(tree::Node)
+    kind = ""
+    if is_type_name(tree)
+        kind = "a name for a type"
+    elseif !has_type_parameters(tree)
+        return ""
+    elseif is_struct(tree)
+        kind = "a struct with type parameters"
+    elseif tree.kind == NODE_ABSTRACT_TYPE
+        kind = "an abstract type with type parameters"
+    else
+        kind = "a method with type parameters"
+    end
+    return combine_texts([kind, NOT_CHECKED_YET])
+end
+
+# Whether a definition is a constant that is a name for a type, such as `const Cell = ReactiveCell{Any}`.
+function is_type_name(tree::Node)
+    return tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_NAME
+end
+
+# -------------------------------------------------------------------------------------------------------------------------- the slot
+
+# Two texts define one method when they accept the same calls, as `f(a::Item)` and `f(a::A) where {A<:Item}`. So the slot of a method has no name of a
+# type parameter:
+#
+# - One that only bounds other types from above is its limit there: `f(Item)` for `f(a::A)`, `f(Vector{<:Item})` for `f(a::Vector{<:A})`, and `f(Any, Any)`
+#   for `f(a::A, b::B) where {A, B<:A}`. A wider type accepts more calls at these places, so the widest one decides. But one that is the type of two
+#   arguments keeps its own number, because Julia then takes only one exact type for it: `f(a::A, b::A)` is not `f(Any, Any)`.
+# - One that stands one time in the braces of an argument, and nowhere else, is `<:` and its limit: `f(Vector{<:Item})` for `f(a::Vector{A})`.
+# - Each other one gets a number in the order of the first uses, with its limit at the first use: `f(#1<:Item, #1)` for `f(a::A, b::A)`.
+#
+# The type of a keyword selects no method, so it does not count.
+
+# The type parameters of a method that need a number in its slot.
+mutable struct SlotParameters
+    names::TextTable
+    parameters::Vector{Int}
+    limits::Vector{Int}
+    marks::Vector{Int}                       # `#1` for the first one that the slot uses, or 0 before its first use
+    count::Int                               # how many have a mark
+end
+
+# The types of the arguments in the slot of a method.
+function compute_slot_types(names::TextTable, types::Vector{Int}, parameters::Vector{Node})
+    slot_types = copy(types)
+    numbers = SlotParameters(names, Int[], Int[], make_zeros(length(parameters)), 0)
+    for parameter in parameters
+        push!(numbers.parameters, parameter.name)
+        push!(numbers.limits, parameter.children[1].name)
+    end
+    has_changed = true
+    while has_changed
+        has_changed = false
+        for index in 1:length(parameters)
+            if numbers.limits[index] != 0 && put_limit!(numbers, slot_types, index)
+                numbers.limits[index] = 0
+                has_changed = true
+            end
+        end
+    end
+    for index in 1:length(slot_types)
+        slot_types[index] = number_parameters!(numbers, slot_types[index])
+    end
+    return slot_types
+end
+
+# Where a type names a type parameter: at each place, only where it bounds other types from above, or only where it is the type itself or a member of
+# the union or a part of the tuple.
+const USE_AT_EACH_PLACE = 1
+const USE_AS_LIMIT = 2
+const USE_ALONE = 3
+
+function count_uses(names::TextTable, type::Int, name::Int, place::Int)::Int
+    if type == name
+        return 1
+    elseif is_limit(names, type)
+        return count_uses(names, get_limit_type(names, type), name, place)
+    elseif !has_braces(names, type)
+        return 0
+    end
+    count = 0
+    is_wider = grows_with_parts(names, type)
+    for part in get_type_arguments(names, type)
+        if is_wider || place == USE_AT_EACH_PLACE || place == USE_AS_LIMIT && is_limit(names, part)
+            count = count + count_uses(names, part, name, place)
+        end
+    end
+    return count
+end
+
+# Whether a type accepts more values when a part in its braces does: `Tuple{Any}` and `Union{Any}` do, and `Vector{Any}` is no wider type than `Vector{Int}`.
+function grows_with_parts(names::TextTable, type::Int)
+    return is_union_type(names, type) || is_tuple_type(names, type)
+end
+
+# Put the limit of a type parameter into its places when the types then accept the same calls. Return whether this is so. No type names it then.
+function put_limit!(numbers::SlotParameters, types::Vector{Int}, index::Int)
+    names = numbers.names
+    parameter = numbers.parameters[index]
+    count = 0
+    limit_count = 0
+    alone_count = 0
+    for type in types
+        count = count + count_uses(names, type, parameter, USE_AT_EACH_PLACE)
+        limit_count = limit_count + count_uses(names, type, parameter, USE_AS_LIMIT)
+        alone_count = alone_count + count_uses(names, type, parameter, USE_ALONE)
+    end
+    for limit in numbers.limits
+        if limit != 0
+            count = count + count_uses(names, limit, parameter, USE_AT_EACH_PLACE)
+            limit_count = limit_count + count_uses(names, limit, parameter, USE_AS_LIMIT)
+        end
+    end
+    limit = numbers.limits[index]
+    if limit_count == count && alone_count < 2
+        for place in 1:length(types)
+            types[place] = replace_named_type(names, types[place], parameter, limit)
+        end
+        for place in 1:length(numbers.limits)
+            if numbers.limits[place] != 0
+                numbers.limits[place] = replace_named_type(names, numbers.limits[place], parameter, limit)
+            end
+        end
+        return true
+    elseif count == 1
+        for place in 1:length(types)
+            type = put_limit_into_braces(names, types[place], parameter, limit)
+            if type != types[place]
+                types[place] = type
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# The type of an argument with `<:` and the limit in the place of a type parameter that stands directly in its braces.
+function put_limit_into_braces(names::TextTable, type::Int, parameter::Int, limit::Int)::Int
+    if !has_braces(names, type)
+        return type
+    end
+    is_wider = grows_with_parts(names, type)
+    parts = Int[]
+    for part in get_type_arguments(names, type)
+        if is_wider
+            push!(parts, put_limit_into_braces(names, part, parameter, limit))
+        elseif part == parameter
+            push!(parts, make_limit(names, limit))
+        else
+            push!(parts, part)
+        end
+    end
+    return make_braces_type(names, get_type_family(names, type), parts)
+end
+
+# A type with numbers in the place of the type parameters. The members of a union are in the order of their texts, which the names of the type
+# parameters change, so they get their numbers in the order of the texts without these names.
+function number_parameters!(numbers::SlotParameters, type::Int)::Int
+    names = numbers.names
+    for index in 1:length(numbers.parameters)
+        if numbers.parameters[index] == type
+            return get_parameter_number!(numbers, index)
+        end
+    end
+    if is_limit(names, type)
+        return make_limit(names, number_parameters!(numbers, get_limit_type(names, type)))
+    elseif !has_braces(names, type)
+        return type
+    elseif is_union_type(names, type)
+        members = Int[]
+        for member in sort_members(numbers, get_member_types(names, type))
+            push!(members, number_parameters!(numbers, member))
+        end
+        return make_union_type(names, members)
+    end
+    parts = Int[]
+    for part in get_type_arguments(names, type)
+        push!(parts, number_parameters!(numbers, part))
+    end
+    return make_braces_type(names, get_type_family(names, type), parts)
+end
+
+# The number of a type parameter, with its limit at the first use.
+function get_parameter_number!(numbers::SlotParameters, index::Int)::Int
+    names = numbers.names
+    if numbers.marks[index] != 0
+        return numbers.marks[index]
+    end
+    numbers.count = numbers.count + 1
+    mark = get_number!(names, combine_texts(["#", make_number_text(numbers.count)]))
+    numbers.marks[index] = mark
+    limit = number_parameters!(numbers, numbers.limits[index])
+    if limit == NAME_ANY
+        return mark
+    end
+    return get_number!(names, combine_texts([get_text(names, mark), "<:", get_text(names, limit)]))
+end
+
+# The members of a union in the order of their texts with `#` in the place of each type parameter.
+function sort_members(numbers::SlotParameters, members::Vector{Int})
+    names = numbers.names
+    mark = get_number!(names, "#")
+    sorted = Int[]
+    texts = String[]
+    for member in members
+        masked = member
+        for parameter in numbers.parameters
+            masked = replace_named_type(names, masked, parameter, mark)
+        end
+        push!(sorted, member)
+        push!(texts, get_text(names, masked))
+        place = length(sorted)
+        while place > 1 && is_before(texts[place], texts[place - 1])
+            sorted[place] = sorted[place - 1]
+            sorted[place - 1] = member
+            text = texts[place]
+            texts[place] = texts[place - 1]
+            texts[place - 1] = text
+            place = place - 1
+        end
+    end
+    return sorted
+end

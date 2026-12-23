@@ -156,7 +156,7 @@ function make_defined_types()
         name = names.texts[number]
         tree = CompilerInJulia.make_defined_type_tree(names, number)
         if tree.kind == CompilerInJulia.NODE_ABSTRACT_TYPE
-            definitions[name] = AbstractTypeDefinition(name, "Any", 0, "")
+            definitions[name] = AbstractTypeDefinition(name, names.texts[CompilerInJulia.get_supertype(tree)], 0, "")
         else
             fields = CompilerInJulia.get_fields(tree)
             shown_count = CompilerInJulia.count_shown_fields(number, length(fields))
@@ -176,7 +176,7 @@ find_type_definition(program::Program, type::String) = get(() -> get(DEFINED_TYP
 "Whether a type is that of a closure or of a function with a name."
 is_function_type(type::String) = startswith(type, Compiler.CLOSURE_TYPE_START) || startswith(type, Compiler.NAMED_FUNCTION_TYPE_START)
 
-"Whether a type is that of the box of a variable that closures share, such as `Shared{Int}`."
+"Whether a type is that of the box of a variable that closures share, such as `Shared {Int}`."
 is_shared_type(type::String) = startswith(type, Compiler.SHARED_TYPE_START)
 
 "The fields of a struct, the variables that a closure uses, the parts of a tuple, or the value in a box, which has no name, with their types. Each other type has none."

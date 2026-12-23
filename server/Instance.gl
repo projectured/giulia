@@ -698,7 +698,7 @@ function list_closure_texts(program::Program, method::Int)
     return texts
 end
 
-# Whether a program has the function of a type, such as `Typeof{width}` or `Closure{1, f(Int)}`.
+# Whether a program has the function of a type, such as `Typeof {width}` or `Closure {1, f(Int)}`.
 function has_function(program::Program, type::Int)
     if is_closure_type(program.names, type)
         method = get_closure_method(program.names, type)
@@ -1249,12 +1249,22 @@ function bind_request_code!(bound::BoundProgram, state::InstanceState, code::Str
     end
     bytes = UInt8[]
     place = 1
-    for token in read_tokens(code, names).tokens
-        if token.kind == TOKEN_NAME && find_number_place(written, token.name) != 0
+    tokens = Token[]
+    list_name_tokens!(tokens, read_tokens(code, names))
+    for token in tokens
+        if find_number_place(written, token.name) != 0
             append_text!(bytes, get_text_part(code, place, token.first - 1))
+            # The `$name` of a text has its number in parentheses.
+            is_after_dollar = token.first > 1 && get_byte(code, token.first - 1) == 36
+            if is_after_dollar
+                append_text!(bytes, "(")
+            end
             append_text!(bytes, "var\"")
             append_text!(bytes, get_text(names, numbers[find_number_place(written, token.name)]))
             append_text!(bytes, "\"")
+            if is_after_dollar
+                append_text!(bytes, ")")
+            end
             place = token.last + 1
         end
     end

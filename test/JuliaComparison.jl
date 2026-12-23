@@ -84,7 +84,7 @@ end
 
 """
 The text of a program in an order that Julia can run: the constants are first, a type comes after its supertype and after the types of its
-fields, the functions come after the types, and the tests are last.
+fields, the scoped values, which can name a type, and the functions come after the types, and the tests are last.
 """
 function write_julia_program(program::Giulia.Program)
     definitions = [program.definitions[slot] for slot in sort!(collect(keys(program.definitions)))]
@@ -92,7 +92,8 @@ function write_julia_program(program::Giulia.Program)
     foreach(definition -> is_type_definition(definition) && add_type!(types, program, definition), definitions)
     functions = filter(definition -> definition isa FunctionDefinition, definitions)
     constants = filter(definition -> definition isa Giulia.ConstantDefinition, definitions)
-    parts = [constants; types; filter(!Giulia.is_test, functions); filter(Giulia.is_test, functions)]
+    is_scoped(definition) = contains(definition.text, "= ScopedValue")
+    parts = [filter(!is_scoped, constants); types; filter(is_scoped, constants); filter(!Giulia.is_test, functions); filter(Giulia.is_test, functions)]
     return join((definition.text * "\n" for definition in parts), '\n')
 end
 
