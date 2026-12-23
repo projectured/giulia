@@ -1775,3 +1775,56 @@ functions of the compiler that are not known to end now get a yes.
 - The check showed one place where the fact was less exact than it can be: an `error("no field " * name)` after a loop with a `return`. The rule for a value that only an exception needs now starts after the
   last statement that can jump, and not only in a block without a jump.
 - 40 faults on purpose, one for each place of a rule, are all found: 37 by the machine code, and 3 by the assertions of `QuestionTest`. Two rules said nothing new, and went away.
+
+## 22. Step 8: the design in the work
+
+Fact 11 says whether the result of a call is new, and whether the caller has the only reference to it. The design below is **a proposal** of the assistant, inside section 8. This fact
+has no declaration, so step 8 has three parts.
+
+```julia
+function copy_items(items::Vector{Int})::Vector{Int}          # fresh: a new array, and nothing else holds it
+    return copy(items)
+end
+function add_item!(list::List, name::String)::Item            # not fresh: `list` holds the item too
+    item = Item(name)
+    push!(list.items, item)
+    return item
+end
+function get_name(kind::Int)::String                          # not fresh: a written text is a part of the program, and each call gives the same one
+    return "item"
+end
+function make_chain(count::Int)::Node                         # unknown: a node holds the node of the pass before, and all of them come from one place
+    node = Node(0, nothing)
+    for number in 1:count
+        node = Node(number, node)
+    end
+    return node
+end
+```
+
+**What "fresh" says.** After a call that comes back, each object to which the place of the result refers is new, and there is no other reference to it. So the caller can free these objects.
+
+- **The object itself, and not what it holds.** The items of `copy_items(lists)` can be old ones. The fact "keeps nothing" says which ones.
+- **A tuple and a struct that can not change need no memory of their own.** So `return (copy(items), count)` is fresh when the copy is, and `return (items, items)` is not. In a place of an open
+  type, such a value lies in a box, and the box is then the object. **The rejected way** asks only about the tuple itself. The answer is then always yes, and it says nothing about the arrays.
+- **A result without an object is a yes,** such as an `Int` or `nothing`: the caller has nothing to free. So `Union{Item,Nothing}` can be fresh.
+- **An address that C can keep is another reference,** as for fact 6.
+
+**The three values.** A no has the step that shows it: the result can be an object of an argument or a part of the program, or something else can hold it. The fact is unknown when one object of the
+summary stands for more than one value of the run, and the compiler can not tell them apart, as in `make_chain`. It is unknown too when nothing is known about a called method.
+
+**Part 1: the objects that the summary does not have yet.**
+
+- **A written text** and the name of a constant with a text are no objects today, because no fact needed them. The method now has one object for all of them.
+- **A box.** `cell::Any = 5` makes a box, and two places of an open type can then hold this one box. Today the value of an `Int` has no object. Each place that makes a box now has one.
+- **The result of a call.** All new values of a call are one object today, which can hold itself. So `return make_items(3)` could never be fresh. The result now has an object, its parts have one when
+  it is a tuple or a struct that can not change, and all other new values of the call have a third one. When the result of the called method is not fresh, the three can hold each other, as today.
+
+**Part 2: the fact.** The summary says for the result: whether it can be a new object, and whether this object is fresh. The caller reads both. `ASK_FRESH_RESULT` is the question, and `explain --facts`
+shows `fresh_result` with its cause. The statement `declares(fresh_result)` is an error with the reason, because the owner decided that this fact is computed or proved, and never only declared.
+
+**Part 3: the proof and the measures.**
+
+- **Stock Julia proves a yes,** with the check of step 7: after each call, the objects of the result are no old ones and no written texts, and the only reference to each of them is the result.
+- `questions` compares the fact, and faults on purpose show that the proof works.
+- Then measures 1, 2 and 4, and the count of the step: how many methods of the compiler are unknown only because their made values are one object.
