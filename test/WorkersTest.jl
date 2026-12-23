@@ -180,6 +180,13 @@ read_group(path) = parse(Int, read(path * ".group", String))
         @test sort!(reduce(vcat, [select_part(TEST_FILES, "$number/3") for number in 1:3])) == sort(TEST_FILES)
     end
 
+    @testset "the command finds the files that use the server" begin
+        uses_server(name) = loads_helper(get_test_path(name), "NewServerUse")
+        # `CloneTest` and `InstanceComparisonTest` reach the helper through other helpers.
+        @test all(uses_server, ["HolderTest", "CloneTest", "InstanceComparisonTest"]) && !any(uses_server, ["NamesTest", "StoreTest", "MergeTest"])
+        @test !uses_server("no-file.jl")
+    end
+
     @testset "the budget of all files, and the limit of one file" begin
         make_result(name, instructions) = JobResult(Job(name, `true`), "", String[], "", 1.0, 0, instructions)
         make_results(shares) = [make_result("File$index", round(Int, share * BUDGET)) for (index, share) in enumerate(shares)]
