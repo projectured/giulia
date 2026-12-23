@@ -700,6 +700,11 @@ The owner approved both on 2026-12-23.
 without row 12. A text or a deletion for `far` answers both, and the merged program is the same. So the test expects `["far", "far(Int)"]` after the merge of the two branches.
 With this one change, both repairs together pass `SmallMergeTest` (373 checks), 24 rounds of `small-merges` and 16 rounds of `git-merges`.
 
+**The comparison `git-moves` after the merge with `git-branch-follows`:** 2 of 88 rounds ended early, on 2026-12-23. The second writer of the test could not write its commit,
+because the git branch moved between its read and its write (`not updating refs/heads/main`). The server compared nothing wrong in these rounds. The cause is probably a git that a
+stopped request left, as `write_program!` of the comparison says for the same case. Nobody saw this git at work: the two rounds came at a high load of the machine, and 64 later
+rounds did not show it again. The second writer now tries again.
+
 **What stays open, as limits** ([git.md](../../documentation/package/server/git.md#limits-of-today)):
 
 - Two programs with equal files have one hash, so an entry can name the other one after a load. The comparison ends such a round and counts it.
