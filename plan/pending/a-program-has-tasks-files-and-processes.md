@@ -673,7 +673,7 @@ counted none. The count stayed the same with the rule that a function that calls
 
 ## 20. The tasks on one thread: part 2 of step 2
 
-**Status: a design of 2026-12-23.** The points below are proposals of the assistant, except where they name the owner. Two questions to the owner are open, at the end of this section.
+**Status: a design of 2026-12-23.** The points below are proposals of the assistant, except where they name the owner. One question to the owner is open, at the end of this section.
 
 Part 2 gives a program tasks that share one thread. One task runs until it waits or ends, and then the next one runs:
 
@@ -831,16 +831,21 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 **Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the fixed order with turns and the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,
 whose five uses in the editor become scoped values.
 
-### Questions to the owner
+### How a channel gets the type of its values
 
-1. **How does a channel get the type of its values?** `Channel{Int}(8)` needs the type parameters of plan B. Their text is on `main`, and the compiler does not take them yet. Of the 14 places where the
-   editor makes a channel, 8 make a `Channel{Any}`.
-   - **A, the proposal:** the channels are the last piece of part 2.5. When part 2 of the type parameters is on `main` then, the library gets `Channel{T}`. Else it gets a `Channel` for each value, which is
-     `Channel{Any}` in Julia, and `Channel{T}` later replaces it. No program changes then, because `Channel(8)` stays right.
-   - **B:** the compiler knows `Channel{T}` itself, as it knows `Vector{T}`. It works at once, and its code in the compiler goes away again when the type parameters come.
-   - **C:** the channels wait for the type parameters.
+**The owner, on 2026-12-23: build the channels last.** `Channel{Int}(8)` needs the type parameters of plan B. Their text is on `main`, and the compiler does not take them yet. So the channels are the last piece of
+part 2.5:
 
-   **What `Channel{T}` needs from [part 2 of the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4):** a struct with a parameter and a field `Vector{T}`, a method of a type in
-   braces, `Channel{T}(size::Int) where {T}`, and a method whose result is the parameter, `take!(channel::Channel{T})::T where {T}`. That part has all three already, so its order does not change.
-2. **Can `@lock` and `@sync` wait for [the plan of the macros](the-macros-are-a-program-of-their-own.md)?** Section 4 names both. The editor has 4 uses of `@lock` and none of `@sync`, and `lock(owned) do … end` does the
-   same work as `@lock`.
+- **When part 2 of the type parameters is on `main` then,** the library gets `Channel{T}`.
+- **Else** it gets a `Channel` for each value, which is `Channel{Any}` in Julia, and a program writes `take!(channel)::Int`. `Channel{T}` later replaces it. No program changes then, because `Channel(8)` stays
+  right. Of the 14 places where the editor makes a channel, 8 make a `Channel{Any}`.
+
+**What `Channel{T}` needs from [part 2 of the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4):** a struct with a parameter and a field `Vector{T}`, a method of a type in
+braces, `Channel{T}(size::Int) where {T}`, and a method whose result is the parameter, `take!(channel::Channel{T})::T where {T}`. That part has all three already, so its order does not change.
+
+**Rejected:** the compiler knows `Channel{T}` itself, as it knows `Vector{T}`. Its code in the compiler goes away again when the type parameters come. **Rejected:** the channels wait for the type parameters.
+
+### A question to the owner
+
+**Can `@lock` and `@sync` wait for [the plan of the macros](the-macros-are-a-program-of-their-own.md)?** Section 4 names both. The editor has 4 uses of `@lock` and none of `@sync`, and `lock(owned) do … end` does the
+same work as `@lock`.
