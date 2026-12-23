@@ -243,8 +243,75 @@ const TUPLE_TEST_PROGRAM = """
     end
     """
 
+# Tuples with names whose types the code knows, and tuples with names in places of `NamedTuple` and of `Any`.
+const NAMED_TUPLE_TEST_PROGRAM = """
+    mutable struct Counter
+        total::Int
+    end
+    function make_size(number::Int)
+        return (width = number, height = 2 * number)
+    end
+    function test_size()
+        size = make_size(3)
+        return size.width == 3 && size.height == 6
+    end
+    function make_options(text::String)
+        options = NamedTuple[]
+        push!(options, (name = text, size = (width = 1, height = 2.5)))
+        push!(options, (;))
+        return options
+    end
+    function test_options()
+        options = make_options("a")
+        return options[1] === (name = "a", size = (width = 1, height = 2.5)) && options[2] === (;)
+    end
+    function make_note(value)::@NamedTuple{value}
+        return (value = value,)
+    end
+    function make_notes()
+        notes = Any[]
+        push!(notes, make_note(1))
+        return notes
+    end
+    function test_notes()
+        return make_notes()[1] isa @NamedTuple{value}
+    end
+    function add_steps!(rows::Vector{@NamedTuple{counter::Counter,step::Int}})
+        for row in rows
+            row.counter.total = row.counter.total + row.step
+        end
+        return length(rows)
+    end
+    function test_steps()
+        counter = Counter(1)
+        add_steps!([(counter = counter, step = 2)])
+        return counter.total == 3
+    end
+    function add_open!(items::Vector{Any}, number::Int)
+        item = items[1]
+        if item isa @NamedTuple{step::Int,counter::Counter}
+            item.counter.total = number
+        end
+        return nothing
+    end
+    function test_open()
+        counter = Counter(1)
+        items = Any[]
+        push!(items, (step = 5, counter = counter))
+        add_open!(items, 4)
+        return counter.total == 4
+    end
+    function hold_value(value)
+        return (first = value, second = 1)
+    end
+    function test_hold()
+        return hold_value(Counter(4)).second == 1
+    end
+    """
+
 change_shapes(edit) = (SHAPE_PROGRAM, replace(SHAPE_PROGRAM, edit))
 change_tuples(edit) = (TUPLE_TEST_PROGRAM, replace(TUPLE_TEST_PROGRAM, edit))
+change_named_tuples(edit) = (NAMED_TUPLE_TEST_PROGRAM, replace(NAMED_TUPLE_TEST_PROGRAM, edit))
 
 """
 For each test: the test, its programs, and the first difference that the report gives: the call, the place, and the value before and now, as they
@@ -302,6 +369,16 @@ const OPEN_VALUE_CASES = [
     ("test_items()", change_tuples("text, (2, 3.5)))\n" => "text))\n"),
      ("make_items(\\\"a\\\")", "result[1]", "(UInt8(1), \\\"a\\\", (2, 3.5))", "(UInt8(1), \\\"a\\\")")),
     ("test_open()", change_tuples("total = number" => "total = number + 1"), ("add_open!([(5, Counter(1))], 4)", "items[1][2].total", "4", "5")),
+    # The same for tuples with names. A tuple with other names, a tuple without parts and a tuple with another written type of a part are other values.
+    ("test_size()", change_named_tuples("height = 2 * number" => "height = 3 * number"), ("make_size(3)", "result.height", "6", "9")),
+    ("test_steps()", change_named_tuples("+ row.step" => "+ 1"), ("add_steps!([(counter = Counter(1), step = 2)])", "rows[1].counter.total", "3", "2")),
+    ("test_options()", change_named_tuples("height = 2.5)))\n    push!" => "height = 4.5)))\n    push!"), ("make_options(\\\"a\\\")", "result[1].size.height", "2.5", "4.5")),
+    ("test_options()", change_named_tuples("(name = text" => "(title = text"),
+     ("make_options(\\\"a\\\")", "result[1]", "(name = \\\"a\\\", size = (width = 1, height = 2.5))", "(title = \\\"a\\\", size = (width = 1, height = 2.5))")),
+    ("test_options()", change_named_tuples("push!(options, (;))" => "push!(options, (a = text,))"), ("make_options(\\\"a\\\")", "result[2]", "NamedTuple()", "(a = \\\"a\\\",)")),
+    ("test_notes()", change_named_tuples("make_note(1))" => "(value = 1,))"), ("make_notes()", "result[1].value", "1", "1 of another type")),
+    ("test_open()", change_named_tuples("total = number" => "total = number + 1"), ("add_open!([(step = 5, counter = Counter(1))], 4)", "items[1].counter.total", "4", "5")),
+    ("test_hold()", change_named_tuples("second = 1)" => "second = 2)"), ("hold_value(Counter(4))", "result.second", "1", "2")),
     # A new method changes the call that selects, and the method that it selects calls a changed function.
     ("test_total()", (TRIPLE_PROGRAM, replace(TRIPLE_PROGRAM, "3 * number" => "4 * number") * "function area(dot::Dot)\n    return 0\nend\n"),
      ("triple(1)", "result", "3", "4")),

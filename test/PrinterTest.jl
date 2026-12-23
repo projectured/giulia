@@ -346,6 +346,12 @@ end
 
     @test print_text(CLOSURE_PROGRAM) == CLOSURE_PROGRAM
     @test print_text(TUPLE_PROGRAM) == TUPLE_PROGRAM
+    @test print_text(NAMED_TUPLE_PROGRAM) == NAMED_TUPLE_PROGRAM
+    # A part whose value is the variable with its name makes the form with a `;`, and a part without a type has the type `Any`.
+    @test print_text("function f(a, b)\n(;a=1, b=2); (;a); (a=a,); (a=a, b=1); (;a=1,); (a=b, b=b); (;); return (a=1, ).x\nend") ==
+          "function f(a, b)\n    (a = 1, b = 2)\n    (; a)\n    (; a)\n    (; a, b = 1)\n    (a = 1,)\n    (; a = b, b)\n    (;)\n    return (a = 1,).x\nend\n"
+    @test print_text("function f(x::@NamedTuple{a ::Int , b::Any, c, })\nreturn @NamedTuple{ }[]\nend") ==
+          "function f(x::@NamedTuple{a::Int,b,c})\n    return @NamedTuple{}[]\nend\n"
     # Two values or more stand without parentheses beside a tuple of places, and with them in each other place and where the line is too short.
     @test print_text("function f(p)\n(a, b) = (1, 2); (a,) = p; c = 1, 2; return a, b\nend") ==
           "function f(p)\n    a, b = 1, 2\n    (a,) = p\n    c = (1, 2)\n    return (a, b)\nend\n"
@@ -382,7 +388,7 @@ end
     end
 
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String) for file in CompilerInJulia.FILES]
-    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 7, different = 0)
+    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; NAMED_TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 8, different = 0)
     result = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 1000

@@ -64,6 +64,7 @@ const NODE_JOINED_TEXT = 50                  # a text with values in it, such as
                                              # It starts and ends with a `NODE_TEXT`, which can be empty, so `"$("a")"` is not the text `"a"`.
 const NODE_LAST_INDEX = 51                   # `end` in an index; the checker gives it the array or the text of the index as its child
 const NODE_TYPED_ARRAY = 52                  # only in the checker: the elements of `Item[a, b]`, and `name` is their written type
+const NODE_NAMED_TUPLE = 53                  # the parts of a tuple with names, such as `(width = 3, height = 4)`: each one is a `NODE_KEYWORD` with its value
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an

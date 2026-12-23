@@ -59,6 +59,17 @@ machine. So a block has the same bytes in each process, and its key can be the h
   A part that is a text, an array, a struct that can change or a tuple is an address. No part has an open type, because the form holds the type that the value has. The slot `type Tuple` has a
   description of its own kind, which says only this form, so a new list of types makes nothing that stays in the process. The code makes an open tuple when it knows the type of each part, and
   else `make_tuple` of the machine does. `isa` compares the count and then the types of the parts. `find_part` and `take_part` read a part whose place depends on a type that only the run knows.
+- **Tuples with names.** The code of a tuple with names is that of its parts. The names are only in its type. In a place of an open type, the first word is the number of the slot `type NamedTuple`, and the
+  first part is a symbol with all names ([decision 164](../../design/architecture-decisions.md#164-a-tuple-with-names-has-the-type-of-julia)):
+
+  ```
+  type NamedTuple | 3 | Symbol, Int, String | :width,height | 3 | "a"
+  ```
+
+  So the search, `===`, `objectid` and `isa` read the names as they read a part. `(;)` has the count 0. A part of a written type such as `@NamedTuple{a::Any}` has the number of this open type, because
+  `typeof` gives it, and its value is an address with the number of its own type before it. The slot is also the abstract type `NamedTuple`, so `isa NamedTuple` and a method with this type
+  only read the number. In a field or in an array, a tuple with names has no word with its type: the description of its type has the names as a text, for the print and for `objectid`. It also says
+  whether only the run knows the type of a part, because the print of `(a = item,)` shows no type, and the print of a value of `@NamedTuple{a}` does.
 - **Calls with values of open types.** `width(item)` with `item::Item` calls the slot `select width(Item)`. Its code gives the run process the type
   at each place, and calls the entry `open width(M)` or `boxed width(M)` that the run process gives, with each argument as one pointer. The block
   `methods width(Item)` lists the methods that can fit, the types that each accepts, and which one accepts fewer types than which other one
@@ -124,7 +135,7 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 115 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 116 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
@@ -159,6 +170,7 @@ and the 106th is the list of the scoped values ([Scoped values](#scoped-values))
 | `throw` | continues the run at the handler of the last `try` that waits, or ends the run; it never returns |
 | `rethrow`, `make_backtrace` | throws an exception again with the calls that waited at its first throw; gives the value of `catch_backtrace()` |
 | `set_scoped_value`, `leave_scoped_values` | gives a scoped value a new value at the start of a `with`; takes the last changes back at its end |
+| `take_named_part` | gives the part of an open tuple with a name as a value of an open type, or ends the run: for `options.width` with `options::NamedTuple`, and for `getfield` with a name that is a value |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.

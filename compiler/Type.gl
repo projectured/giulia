@@ -163,7 +163,7 @@ function make_shared_tree(names::TextTable, type::Int)
 end
 
 # A text in which each type of a function is as a person reads it: `closure 1 of f(Int)` for `Closure {1, f(Int)}`, `closure 1 of a request` for a closure of a
-# request, and `typeof(width)` for `Typeof {width}`.
+# request, `typeof(width)` for `Typeof {width}`, and `@NamedTuple{width::Int}` for `NamedTuple{:width,Tuple{Int}}`.
 function show_function_types(text::String)
     if find_byte(text, 123) == 0
         return text
@@ -174,7 +174,13 @@ function show_function_types(text::String)
     index = 1
     while index <= ncodeunits(text)
         byte = get_byte(text, index)
-        if has_text_at(text, index, CLOSURE_TYPE_START)
+        after = 0
+        if has_text_at(text, index, NAMED_TUPLE_TYPE_START)
+            after = add_shown_named_tuple!(bytes, text, index)
+        end
+        if after != 0
+            index = after
+        elseif has_text_at(text, index, CLOSURE_TYPE_START)
             comma = find_comma(text, index)
             append_text!(bytes, "closure ")
             append_text!(bytes, get_text_part(text, index + ncodeunits(CLOSURE_TYPE_START), comma - 1))
@@ -232,7 +238,7 @@ function make_defined_type_tree(names::TextTable, name::Int)
         return make_node(NODE_MUTABLE_STRUCT, name, fields)
     end
     children = [make_node(NODE_SUPERTYPE, NAME_EXCEPTION, Node[])]
-    if name == NAME_EXCEPTION || name == NAME_FUNCTION_TYPE
+    if name == NAME_EXCEPTION || name == NAME_FUNCTION_TYPE || name == NAME_NAMED_TUPLE
         return make_node(NODE_ABSTRACT_TYPE, name, Node[])
     elseif is_language_supertype(name)
         supertype = get_language_supertype(name)

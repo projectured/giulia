@@ -71,6 +71,10 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
 - **The way to a place** goes through a value of an open type with the type of the value, such as `result[2].size` in a `Vector{Shape}`.
 - **A tuple is compared part by part,** and the way to a part has its place: `result[2]`, or `pairs[1][1].total` for a tuple in an array. A tuple in a place of an
   open type is compared with the types in it. Two such tuples with different counts of parts are a difference of the whole tuple.
+- **A tuple with names** is described as `(width = 3, height = 6)`, and the way to a part has its name: `result.height`. Two tuples with other names, or with the same
+  names in another order, are a difference of the whole tuple in a place of an open type.
+- **Two values can show the same and have two types,** as the part `value` of `@NamedTuple{value}` and of `@NamedTuple{value::Int}`. The report then writes `1 of another type` for
+  the new value. Two objects of one type that show the same are `[1, 2]` and `[1, 2] in another object`.
 - **A changed method that a call selects** runs its traced code, because the traced code of `open f(M)` and `boxed f(M)` holds no copy of it.
 - **A new method that wins, or a method that is gone,** changes the block `methods f(T)`. The server then marks `select f(T)` as changed, so the
   call that selects gets traced code, and the report names it with the name of the function and the results of both methods. A place in its

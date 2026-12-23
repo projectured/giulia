@@ -9,7 +9,8 @@
 # `runtime/Runtime.h` has the same numbers, and the search for free memory reads only the parts before the supertypes.
 #
 # Each tuple in the place of an open type has the type number of the slot `type Tuple`, and its own types lie in the value (`LlvmTuple.gl`). So the description of
-# this slot names only the form.
+# this slot names only the form. A tuple with names has the slot `type NamedTuple`, which is also the abstract type above it. So the description has its own slot as
+# its supertype, and the number 1 at its end says that the first part has the names.
 #
 # The description is a constant in a text for LLVM, so its block comes from LLVM as the code of a function does. LLVM computes the places
 # from the types of the fields, so they are the places that the code uses.
@@ -53,6 +54,7 @@ const VALUE_OPEN = 21                        # an abstract type, `Any` or a unio
 const VALUE_FUNCTION = 22                    # a closure or a function with a name: the fields are those of a struct that can not change, and the print shows none
 const VALUE_TUPLE = 23                       # a tuple in a field, in an array or as a result: its parts are those of a struct that can not change
 const VALUE_OPEN_TUPLE = 24                  # a tuple in the place of an open type, with the types of its parts in it
+const VALUE_NAMED_TUPLE = 25                 # as `VALUE_TUPLE`, for a tuple with names: the names follow the fields
 
 # Whether a slot is that of a type, such as `type State`.
 function is_type_slot(names::TextTable, slot::Int)
@@ -104,6 +106,10 @@ function compute_description(program::Program, slot::Int)
         return write_code(program, [slot], combine_texts(["; the description of a tuple in the place of an open type\n",
             "@f\$0 = constant [11 x i64] [i64 ", make_number_text(DESCRIPTION_TUPLE), ", i64 8, i64 0, i64 0, i64 0, i64 ", make_number_text(IDENTITY_CONTENTS),
             ", i64 0, i64 ", make_number_text(VALUE_OPEN_TUPLE), ", i64 \$0, i64 \$0, i64 0], align 8\n"]))
+    elseif type == NAME_NAMED_TUPLE
+        return write_code(program, [slot], combine_texts(["; the description of a tuple with names in the place of an open type\n",
+            "@f\$0 = constant [12 x i64] [i64 ", make_number_text(DESCRIPTION_TUPLE), ", i64 8, i64 0, i64 0, i64 1, i64 \$0, i64 ", make_number_text(IDENTITY_CONTENTS),
+            ", i64 0, i64 ", make_number_text(VALUE_OPEN_TUPLE), ", i64 \$0, i64 \$0, i64 1], align 8\n"]))
     elseif !has_type(program, type) || program.needed != 0
         return ""
     end
@@ -232,19 +238,19 @@ end
 
 # The words of the part of a description for the print and for `objectid`, each a constant of LLVM without its type: the kind of a value, the
 # type number of the type itself, the number with which `objectid` starts for the type, and then for an array the type number of its
-# elements, or for a struct and a tuple the count of its shown fields and, for each one, its offset and the type number of its type. It holds no
-# name: the print reads the names of the types in the names of the program. The type numbers are slots that it adds to `slots`, so a code that reaches
-# a type reaches each type that the print of its values can meet. `slots` starts with the slot of the type itself.
+# elements, or for a struct and a tuple the count of its shown fields and, for each one, its offset and the type number of its type. A tuple with
+# names then has the type number of `Symbol`, whether only the run knows the type of a part, and a text with the names, such as `width,height`. It holds no other
+# name: the print reads the names of the types in the names of the program. The type numbers are slots that it adds to `slots`, so a code that reaches a type reaches each type that the print of its values can meet. `slots` starts with the slot of the type itself.
 function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_type::String)
     names = program.names
     kind = get_value_kind(program, type)
     part = [make_number_text(kind), "\$0", compute_object_seed(program, type)]
-    if kind == VALUE_TUPLE
-        part[3] = add_type_slot!(names, slots, NAME_TUPLE)
+    if kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE
+        part[3] = add_type_slot!(names, slots, get_form_type(names, type))
     end
     if kind == VALUE_ARRAY
         push!(part, add_type_slot!(names, slots, get_element_type(names, type)))
-    elseif kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE
+    elseif kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE
         layout = ask_layout(program, type)
         count = count_shown_fields(type, length(layout.field_types))
         push!(part, make_number_text(count))
@@ -252,10 +258,35 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_t
             push!(part, combine_texts(["ptrtoint (ptr getelementptr (", llvm_type, ", ptr null, i32 0, i32 ", make_number_text(index - 1), ") to i64)"]))
             push!(part, add_type_slot!(names, slots, layout.field_types[index]))
         end
+        if kind == VALUE_NAMED_TUPLE
+            push!(part, add_type_slot!(names, slots, NAME_SYMBOL))
+            if has_parts_limit(names, type)
+                push!(part, "1")
+            else
+                push!(part, "0")
+            end
+            add_text_words!(part, join_part_names(names, type))
+        end
     else
         push!(part, "0")
     end
     return part
+end
+
+# Add a text to the words of a description, as the run process has it: the count of its bytes, and the bytes with a zero byte after them.
+function add_text_words!(words::Vector{String}, text::String)
+    count = ncodeunits(text)
+    push!(words, make_number_text(count))
+    for start in 0:div(count, 8)
+        word = 0
+        for place in 1:8
+            index = 8 * start + place
+            if index <= count
+                word = word | (get_byte(text, index) << (8 * (place - 1)))
+            end
+        end
+        push!(words, make_number_text(word))
+    end
 end
 
 # The type number of a type in a description, as `$n` of the slot of the type in `slots`, which gets it when it is not there.
@@ -271,7 +302,7 @@ end
 
 # The number with which `objectid` of a value of a type starts, as a constant of LLVM in the description of the type: the number of the name of
 # a plain type, the type number of another address or of a struct that can not change, or 0 for a value whose `objectid` is the number of its
-# address or the hash of its text. `make_julia_part` gives each tuple the number of `type Tuple`. `write_object_id!` starts from the same numbers.
+# address or the hash of its text. `make_julia_part` gives each tuple the number of `type Tuple` or of `type NamedTuple`. `write_object_id!` starts from the same numbers.
 function compute_object_seed(program::Program, type::Int)
     if is_plain_type(type)
         return make_number_text(type)
@@ -302,6 +333,8 @@ function get_value_kind(program::Program, type::Int)
         return VALUE_OPEN
     elseif is_function_type(program.names, type)
         return VALUE_FUNCTION
+    elseif is_named_tuple_type(program.names, type)
+        return VALUE_NAMED_TUPLE
     elseif is_tuple_type(program.names, type)
         return VALUE_TUPLE
     elseif ask_layout(program, type).is_mutable
