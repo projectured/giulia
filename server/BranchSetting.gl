@@ -1,19 +1,30 @@
 # The commands `branch-settings` and `branches`: what a branch declares, and the state of each branch.
 
-# Show the settings of a branch, or give it the setting that `words` has, such as `git=/srv/shop.git:main:program`. An empty value takes the setting away.
+# Show the settings of a branch, or give it the setting that `words` has, such as `git=/srv/shop.git:main:program` or `tests=no-worse`. An empty value takes the setting
+# away.
 function answer_branch_settings(store::Store, branch::String, words::Vector{String})
     get_branch_program(store, branch)
     dropped_count = 0
     if length(words) > 0
-        start = combine_texts([GIT_SETTING, "="])
-        if !starts_with(words[1], start)
-            refuse_request(store, combine_texts(["a branch has no setting ", words[1], "; it can have `git=<repository>:<branch>:<folder>`"]))
+        place = find_byte(words[1], 61)
+        name = get_text_part(words[1], 1, place - 1)
+        value = get_text_part(words[1], place + 1, ncodeunits(words[1]))
+        if place == 0 || name != GIT_SETTING && name != TESTS_SETTING
+            refuse_request(store, combine_texts(["a branch has no setting ", words[1], "; it can have `git=<repository>:<branch>:<folder>`, and `tests=no-worse` or `tests=all-pass`"]))
+        elseif name == TESTS_SETTING && value != "" && value != RULE_NO_WORSE && value != RULE_ALL_PASS
+            refuse_request(store, combine_texts(["the setting `tests` is no-worse or all-pass, and not ", value]))
         end
-        value = get_text_part(words[1], ncodeunits(start) + 1, ncodeunits(words[1]))
         # No request moves the branch while its setting changes.
         lock_branch!(store, branch, true)
         number = get_branch_program(store, branch)
-        if value == ""
+        if name == TESTS_SETTING
+            start_writing!(store)
+            drop_tests_rule!(store, store.move.branch)
+            if value != ""
+                add_setting!(store, store.move.branch, TESTS_SETTING, value)
+            end
+            end_writing!(store)
+        elseif value == ""
             start_writing!(store)
             dropped_count = drop_git_branch!(store, store.move.branch)
             end_writing!(store)
@@ -54,7 +65,8 @@ function set_git_branch!(store::Store, branch::String, value::String)
         refuse_request(store, combine_texts(["the folder ", tip.folder, " has the branch ", setting.branch, " open, and its files would look as if somebody changed them; ",
                                              "take another branch, or a repository without files (`git init --bare`)"]))
     end
-    if find_branch_setting(store, number, GIT_SETTING) == text && tip.commit != NO_COMMIT
+    state = find_branch_state(store, branch)
+    if state.git == text && tip.commit != NO_COMMIT
         return 0
     end
     check_other_settings(store, number, setting)
@@ -71,18 +83,29 @@ function set_git_branch!(store::Store, branch::String, value::String)
         end
     end
     dropped_count = drop_git_branch!(store, number)
-    statement = prepare_statement(store.database, "INSERT INTO branch_settings VALUES (?, ?, ?)")
-    bind_number!(statement, 1, number)
-    bind_text!(statement, 2, GIT_SETTING)
-    bind_text!(statement, 3, text)
-    run_statement!(statement)
+    add_setting!(store, number, GIT_SETTING, text)
     write_known_git_branch!(store, number, tip.commit, "")
     if store.move.commit == ""
         store.move.source = combine_texts(["the program of the branch ", branch])
-        add_waiting_commit!(store, branch, program)
+        add_waiting_commit!(store, BranchState(branch, number, program, text, state.tests), program)
     end
     end_writing!(store)
     return dropped_count
+end
+
+# Give a branch a setting that it does not have.
+function add_setting!(store::Store, number::Int, name::String, value::String)
+    statement = prepare_statement(store.database, "INSERT INTO branch_settings VALUES (?, ?, ?)")
+    bind_number!(statement, 1, number)
+    bind_text!(statement, 2, name)
+    bind_text!(statement, 3, value)
+    run_statement!(statement)
+end
+
+function drop_tests_rule!(store::Store, number::Int)
+    statement = prepare_statement(store.database, "DELETE FROM branch_settings WHERE branch = ? AND name = 'tests'")
+    bind_number!(statement, 1, number)
+    run_statement!(statement)
 end
 
 # Take the git branch of a branch away, with the commits that wait. Return their number. The git branch stays as it is.
@@ -151,24 +174,13 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the branches
 
-# A branch with its number and its program.
-struct BranchState
-    name::String
-    number::Int
-    program::Int
-end
-
-function find_branch_state(store::Store, branch::String)
-    return BranchState(branch, find_branch_number(store, branch), find_branch(store, branch))
-end
-
 # Give each branch with its program, its settings, its commits, and the number of its tests that pass and that do not. This runs no test, so it also counts the tests without
 # a kept result.
 function answer_branches(store::Store)
-    statement = prepare_statement(store.database, "SELECT name, number, program FROM branches ORDER BY name")
+    statement = prepare_statement(store.database, combine_texts([BRANCH_STATES, " ORDER BY branches.name"]))
     states = BranchState[]
     while next_row!(statement)
-        push!(states, BranchState(read_text_column(statement, 1), read_number_column(statement, 2), read_number_column(statement, 3)))
+        push!(states, read_branch_state(statement))
     end
     writer = make_json_writer()
     open_object!(writer)
@@ -192,12 +204,14 @@ function write_branch_state!(writer::JsonWriter, store::Store, state::BranchStat
     write_number_field!(writer, "program", state.program)
     write_key!(writer, "settings")
     open_object!(writer)
-    value = find_branch_setting(store, state.number, GIT_SETTING)
-    if value != ""
-        write_text_field!(writer, GIT_SETTING, value)
+    if state.git != ""
+        write_text_field!(writer, GIT_SETTING, state.git)
+    end
+    if state.tests != ""
+        write_text_field!(writer, TESTS_SETTING, state.tests)
     end
     close_object!(writer)
-    if value == ""
+    if state.git == ""
         return
     end
     known = read_known_git_branch(store, state.number)

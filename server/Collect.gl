@@ -102,11 +102,11 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------- code and results
 
-# The code and the results that the programs of the branches and of the instances use: the code of each function and of each C function and type that it needs, the code
+# The code and the results that the programs of the branches, the candidates of branches, and the programs of the instances use: the code of each function and of each C function and type that it needs, the code
 # that calls the tests or the start function of an executable, and the results of the tests with this code.
 function find_kept_work(store::Store, instances::Vector{Int})
     work = KeptWork(make_number_map(), Int[], Vector{Int}[])
-    statement = prepare_query!(store, QUERY_BRANCH_PROGRAMS, "SELECT DISTINCT program FROM branches")
+    statement = prepare_query!(store, QUERY_BRANCH_PROGRAMS, "SELECT program FROM branches UNION SELECT program FROM kept WHERE reason LIKE 'candidate %'")
     for number in add_new_numbers!(take_numbers!(statement), instances)
         bound = open_program(store, number)
         program = bound.program

@@ -87,17 +87,19 @@ end
 
 # What a request asks of the tests. `has_lists` gives the names of the compiled functions and of the tests that ran, and not only their number. `level` is the
 # safety level, or `PROCESS_LEVEL` for that of the process. With `is_again`, a test runs also when it has a kept result. `tests` has the slots of the tests
-# that the request names, or no slot for all tests of the program. The entries of the answer have at most `limit` characters together.
+# that the request names, or no slot for all tests of the program. The entries of the answer have at most `limit` characters together. `candidate` is the program when
+# its branch does not have it yet.
 struct TestRequest
     has_lists::Bool
     level::Int
     is_again::Bool
     tests::Vector{Int}
     limit::Int
+    candidate::Candidate
 end
 
 function make_test_request(has_lists::Bool, level::Int, limit::Int)
-    return TestRequest(has_lists, level, false, Int[], limit)
+    return TestRequest(has_lists, level, false, Int[], limit, make_no_candidate())
 end
 
 # A test whose new run gave another outcome than its kept result, although the code that ran is the same.
@@ -489,7 +491,7 @@ function answer_tests_again(store::Store, holder::Holder, branch::String, refere
             push!(tests, test)
         end
     end
-    answer = find_test_answer(bound, TestRequest(true, level, true, tests, limit))
+    answer = find_test_answer(bound, TestRequest(true, level, true, tests, limit, make_no_candidate()))
     return make_answer(answer.is_good, answer.value)
 end
 
@@ -515,11 +517,15 @@ function find_meant_test(store::Store, bound::BoundProgram, branch::String, refe
     return tests[1]
 end
 
-# The results of the tests as an object, and whether the answer is good: each test passed, and none has another outcome than its kept result.
+# The results of the tests as an object, and whether the answer is good: each test passed, and none has another outcome than its kept result. `lists` has what
+# `compare_candidate` gives for a candidate. It is empty for each other program, and after a fault in the run.
 struct TestAnswer
     is_good::Bool
     value::JsonWriter
+    lists::Vector{Vector{String}}
 end
+
+const COMPARED_LIST_COUNT = 5                # the lists that `compare_candidate` gives
 
 # The results of the tests that a request asks for. A copy of this process runs them, so a fault in the run ends only the copy, and the answer says why. The
 # program is in the store already.
@@ -532,6 +538,10 @@ function find_test_answer(bound::BoundProgram, request::TestRequest)
         store = bound.program.store.store
         connect_again!(store)
         start_reading!(store)
+        candidate = request.candidate
+        if candidate.rule != ""
+            bound = renew_candidate(bound, candidate)
+        end
         use_safety_level!(bound, request.level)
         report = run_program_tests(bound, request)
         bytes = UInt8[]
@@ -539,6 +549,9 @@ function find_test_answer(bound::BoundProgram, request::TestRequest)
             append_byte!(bytes, 1)
         else
             append_byte!(bytes, 0)
+        end
+        if candidate.rule != ""
+            append_name_lists!(bytes, compare_candidate(bound, candidate, report))
         end
         writer = make_json_writer()
         write_test_report!(writer, bound, request, report)
@@ -549,10 +562,15 @@ function find_test_answer(bound::BoundProgram, request::TestRequest)
     code = wait_for_process(process)
     writer = make_json_writer()
     is_good = false
+    lists = Vector{String}[]
     if code == 0
         bytes = read_at(output, 0, get_file_size(output))
         is_good = bytes[1] == UInt8(1)
-        for index in 2:length(bytes)
+        place = 2
+        if request.candidate.rule != ""
+            place = read_name_lists!(lists, bytes, place)
+        end
+        for index in place:length(bytes)
             push!(writer.bytes, bytes[index])
         end
     else
@@ -566,7 +584,37 @@ function find_test_answer(bound::BoundProgram, request::TestRequest)
     end
     close_file(output)
     close_file(fault)
-    return TestAnswer(is_good, writer)
+    return TestAnswer(is_good, writer, lists)
+end
+
+# Add the lists of a compared candidate for the process that waits for them. Each name ends with a line end, and each list with a 0.
+function append_name_lists!(bytes::Vector{UInt8}, lists::Vector{Vector{String}})
+    for names in lists
+        for name in names
+            append_text!(bytes, name)
+            append_byte!(bytes, 10)
+        end
+        append_byte!(bytes, 0)
+    end
+end
+
+# Read the lists of `append_name_lists!` from a place on. Return the place behind them.
+function read_name_lists!(lists::Vector{Vector{String}}, bytes::Vector{UInt8}, place::Int)
+    while length(lists) < COMPARED_LIST_COUNT
+        names = String[]
+        while bytes[place] != UInt8(0)
+            name = UInt8[]
+            while bytes[place] != UInt8(10)
+                push!(name, bytes[place])
+                place = place + 1
+            end
+            push!(names, make_text(name))
+            place = place + 1
+        end
+        push!(lists, names)
+        place = place + 1
+    end
+    return place
 end
 
 function count_passed(report::TestReport)

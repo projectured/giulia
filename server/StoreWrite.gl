@@ -452,10 +452,10 @@ end
 
 # ---------------------------------------------------------------------------------------------------------------------------- programs
 
-# Write an edited program, which was made from the programs `origins`, with its check, and let a branch have it. Return its number.
-function write_program!(bound::BoundProgram, branch::String, origins::Vector{Int}, changes::Vector{PartChange})
+# Write an edited program, which was made from the programs `origins`, with its check, and let a branch have it, or have it after its tests. Return its number.
+function write_program!(bound::BoundProgram, state::BranchState, origins::Vector{Int}, changes::Vector{PartChange})
     number = store_program!(bound, origins, changes)
-    move_branch!(bound.program.store.store, branch, number)
+    place_program!(bound.program.store.store, state, number)
     return number
 end
 

@@ -1,0 +1,206 @@
+# The setting `tests` of a branch: which moves it refuses, what the answers say, and what a request that ends before its work leaves.
+
+load_helpers("GitBranchUse")
+
+"What the commands show of the branch `main`. A refused edit changes nothing of it."
+show_state(send) = [send(arguments...) for arguments in (("show", "main"), ("branches",), ("list", "main"), ("test", "main"), ("branch-settings", "main"))]
+
+"Send a command that the setting refuses, check that nothing changed, and return the answer."
+function refuse(send, arguments...; options...)
+    state = show_state(send)
+    code, answer = send(arguments...; options...)
+    code == 1 && contains(answer, "\"refused\"") || error("$(join(arguments, ' ')): $answer")
+    @test show_state(send) == state
+    return answer
+end
+
+"Send a command that must take effect, and return its answer."
+function accept(send, arguments...; options...)
+    code, answer = send(arguments...; options...)
+    code == 0 && !contains(answer, "\"refused\"") || error("$(join(arguments, ' ')): $answer")
+    return answer
+end
+
+count_candidates(folder) = only(only(run_store_query(folder, "SELECT COUNT(*) FROM kept WHERE reason LIKE 'candidate %'")))
+
+const RULE_PROGRAM = """
+const LIMIT = 10
+const OTHER_LIMIT = 20
+
+function wrap(x::Int)
+    return rem(x, LIMIT)
+end
+
+function check_wrap()
+    return wrap(12) == 5
+end
+
+function test_wrap()
+    return wrap(12) == 2
+end
+"""
+
+@testset "the setting `tests`" begin
+    @testset "each command that moves a branch, with $rule" for rule in ("no-worse", "all-pass")
+        with_followed_store() do followed
+            with_new_server(followed.folder) do send
+                accept(send, "set", "main", "main.gl"; input = RULE_PROGRAM)
+                @test accept(send, "branch-settings", "main", "tests=$rule") == """{"branch": "main", "program": 2, "settings": {"tests": "$rule"}}\n"""
+                refused(tests...) = "\"refused\": {\"setting\": \"tests=$rule\", \"tests\": $(repr(collect(String, tests))), \"errors_in\": []}"
+                bad, good = "function wrap(x::Int)\n    return 1\nend", "function wrap(x::Int)\n    return rem(x + 0, LIMIT)\nend"
+                # An edit, also one from an older program.
+                answer = refuse(send, "set", "main"; input = bad)
+                @test startswith(answer, "{\"program\": 2, $(refused("test_wrap()")), \"changes\": [") && contains(answer, "\"problems\": [{\"test\": \"test_wrap()\", \"outcome\": \"failed\"")
+                @test contains(accept(send, "set", "main"; input = good), "\"tests\": {\"passed\": 1, \"problems\": []")
+                @test contains(refuse(send, "set", "main", "--from", "2"; input = "function test_new()\n    return false\nend"), refused("test_new()"))
+                @test contains(refuse(send, "bind", "main", "LIMIT", "OTHER_LIMIT"), refused("test_wrap()"))
+                accept(send, "move", "main", "wrap", "other.gl")
+                # A rename can make a function a test. Its answer has the results of the tests, because they ran.
+                @test contains(refuse(send, "rename", "main", "check_wrap", "test_it"), refused("test_it()"))
+                @test contains(accept(send, "rename", "main", "check_wrap", "check_it"), "\"tests\": {\"passed\": 1")
+                # A merge that takes the program of the other branch, one of two edits, and one of a single definition.
+                accept(send, "branch", "agent", "main"), accept(send, "set", "agent"; input = bad)
+                @test contains(refuse(send, "merge", "agent", "main"), refused("test_wrap()")) && contains(refuse(send, "merge", "agent", "main", "--only", "wrap"), refused("test_wrap()"))
+                accept(send, "set", "main"; input = "const A = 1")
+                @test contains(refuse(send, "merge", "agent", "main"), refused("test_wrap()"))
+                accept(send, "set", "agent"; input = good * "\n\nconst B = 1"), accept(send, "merge", "agent", "main", "--only", "B"), accept(send, "merge", "agent", "main")
+                accept(send, "merge", "main", "agent"), accept(send, "set", "agent"; input = "const C = 1"), accept(send, "merge", "agent", "main")
+                # A commit of git.
+                clone = joinpath(followed.folder, "clone")
+                git(followed.folder, "init", "-q", clone)
+                accept(send, "save", "agent", joinpath(clone, "program")), commit_folder(clone)
+                accept(send, "set", "agent"; input = bad), accept(send, "save", "agent", joinpath(clone, "program")), commit_folder(clone)
+                accept(send, "load", joinpath(clone, "program"), "main", "HEAD~1")
+                answer = refuse(send, "load", joinpath(clone, "program"), "main")
+                @test contains(answer, refused("test_wrap()")) && contains(answer, "\"tests\": {\"passed\": 0, \"problems\": [")
+                @test count_candidates(followed.folder) == 0
+            end
+        end
+    end
+
+    # Each row of the table in `BranchRule.gl`, for a test and for a definition with an error.
+    @testset "what the program before has decides with no-worse" begin
+        with_followed_store() do followed
+            with_new_server(followed.folder) do send
+                accept(send, "set", "main", "main.gl"; input = RULE_PROGRAM)
+                accept(send, "set", "main"; input = """
+                    function find_nothing()
+                        return missing_name()
+                    end
+
+                    function test_blocked()
+                        return find_nothing() == 1
+                    end
+
+                    function test_broken()
+                        return wrap(12) == 3
+                    end
+                    """)
+                accept(send, "branch-settings", "main", "tests=no-worse"), accept(send, "branch-settings", "main", "git=$(followed.repository):main:program")
+                old = "\"failed_before\": [\"test_blocked()\", \"test_broken()\"], \"errors_before\": [\"find_nothing()\"]"
+                # What did not pass before stops no edit, and the answer and the commit name it. Another error of the same definition is no new one.
+                answer = accept(send, "set", "main"; input = "const A = 1\n\nfunction find_nothing()\n    return other_name()\nend")
+                @test contains(answer, old) && contains(answer, "\"tests\": {\"passed\": 1,")
+                @test git(followed.repository, "log", "-1", "--format=%B", "main") == "set: A, find_nothing()\n\nchanged: A, find_nothing()\nfailed before: test_blocked(), test_broken()\n"
+                # The same test and the same definition with other names.
+                @test contains(accept(send, "rename", "main", "test_broken", "test_later"), "[\"test_blocked()\", \"test_later()\"]")
+                @test contains(accept(send, "rename", "main", "find_nothing", "find_none"), "\"errors_before\": [\"find_none()\"]")
+                # A definition with an error where the program before has none, one where it has no such definition, and a test that reaches it.
+                answer = refuse(send, "set", "main"; input = "function wrap(x::Int)\n    return missing_name(x)\nend")
+                @test contains(answer, "\"refused\": {\"setting\": \"tests=no-worse\", \"tests\": [\"test_wrap()\"], \"errors_in\": [\"wrap(Int)\"]}")
+                @test contains(answer, "\"failed_before\": [\"test_blocked()\", \"test_later()\"], \"errors_before\": [\"find_none()\"]")
+                @test contains(refuse(send, "set", "main"; input = "struct Box\n    size::Missing\nend"), "\"tests\": [], \"errors_in\": [\"Box\"]")
+                # A test that goes away stops nothing: one that is deleted, one with another name, and one that gets an argument.
+                @test contains(accept(send, "delete", "main", "test_blocked"), "\"removed_tests\": [\"test_blocked()\"]")
+                @test contains(accept(send, "rename", "main", "test_later", "check_later"), "\"removed_tests\": [\"test_later()\"]")
+                answer = accept(send, "set", "main", "main.gl", "--whole"; input = replace(RULE_PROGRAM, "test_wrap()" => "test_wrap(count::Int)"))
+                @test contains(answer, "\"removed_tests\": [\"test_wrap()\"]") && !contains(answer, "failed_before")
+                @test endswith(git(followed.repository, "log", "-1", "--format=%B", "main"), "removed tests: test_wrap()\n")
+                # Each test and each error counts with all-pass, also an old one. An edit that repairs all of it passes.
+                accept(send, "branch-settings", "main", "tests="), accept(send, "set", "main"; input = "function test_two()\n    return missing_name()\nend\n\nfunction test_one()\n    return false\nend")
+                @test accept(send, "branch-settings", "main", "tests=all-pass") |> contains("\"tests\": \"all-pass\"}")
+                @test contains(refuse(send, "move", "main", "LIMIT", "other.gl"), "\"refused\": {\"setting\": \"tests=all-pass\", \"tests\": [\"test_one()\", \"test_two()\"], \"errors_in\": [\"test_two()\"]}")
+                @test contains(accept(send, "set", "main"; input = "function test_two()\n    return true\nend\n\nfunction test_one()\n    return true\nend"), "\"tests\": {\"passed\": 2,")
+                @test contains(last(send("branch-settings", "main", "tests=red")), "is no-worse or all-pass, and not red")
+            end
+        end
+    end
+
+    # The program has a test that waits for a file. So a request stays between the write of its program and the move of the branch until the test makes this file.
+    @testset "a request that runs its tests" begin
+        mktempdir() do folder
+            go = joinpath(folder, "go")
+            wait_program = """
+                const LIBC = "libc.so.6"
+
+                function has_file(path::String)
+                    return ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0)) == Int32(0)
+                end
+
+                function test_wait()
+                    declares(outside_effect)
+                    while !has_file("$go")
+                        ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(1000))
+                    end
+                    return true
+                end
+                """
+            # Send some edits at the same time, and call a function when the first one waits for its tests.
+            function edit_and_wait(action, texts, branch = "main")
+                rm(go)
+                program = string(only(only(run_store_query(folder, "SELECT program FROM branches WHERE name = '$branch'"))))
+                edits = [(@async send_request(folder, ["set", branch, "--from", program], text)) for text in texts]
+                @test timedwait(() -> count_candidates(folder) == 1, 5; pollint = 0.005) == :ok
+                action()
+                touch(go)
+                return fetch.(edits)
+            end
+            touch(go)
+            text, lost = "", Task(() -> nothing)
+            with_new_server(folder) do send
+                accept(send, "set", "main"; input = wait_program), accept(send, "branch-settings", "main", "tests=no-worse")
+                state = show_state(send)
+                # The others see the program before, the second edit waits for the first one, and `collect` keeps the candidate.
+                answers = edit_and_wait(["const A = 1", "const B = 1"]) do
+                    @test send("show", "main") == state[1] && send("branches") == state[2]
+                    accept(send, "collect")
+                    @test count_candidates(folder) == 1 && send("show", "main") == state[1]
+                end
+                @test first.(answers) == [0, 0] && contains(last(send("show", "main")), "const A = 1") && contains(last(send("show", "main")), "const B = 1")
+                # The branch goes away.
+                accept(send, "branch", "agent", "main"), accept(send, "branch-settings", "agent", "tests=all-pass")
+                answers = edit_and_wait(() -> accept(send, "delete-branch", "agent"), ["const C = 1"], "agent")
+                @test answers == [(1, "{\"error\": \"the branch agent went away while the tests of its new program ran\"}\n")]
+                @test run_store_query(folder, "SELECT * FROM kept") == [] && run_store_query(folder, "SELECT name, value FROM branch_settings") == [["tests", "no-worse"]]
+                # The setting comes while a request is on its way: this test writes it in a transaction for which the request waits.
+                accept(send, "branch-settings", "main", "tests=")
+                database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+                foreach(command -> Giulia.run_query!(database, command), ("PRAGMA busy_timeout = 60000", "BEGIN IMMEDIATE", "INSERT INTO branch_settings SELECT number, 'tests', 'all-pass' FROM branches"))
+                late = @async send("set", "main"; input = "function test_late()\n    return false\nend")
+                sleep(0.2)
+                Giulia.run_query!(database, "COMMIT"), Giulia.close_database!(database)
+                @test contains(last(fetch(late)), "\"refused\": {\"setting\": \"tests=all-pass\", \"tests\": [\"test_late()\"]")
+                # The code of an instance gets the edit of its request only when the tests hold, and otherwise the variables stay too.
+                accept(send, "start", "main", "work")
+                edit_in_code(text) = send("evaluate", "work", "count = 1\nset_text!(program, \"$(escape_string(text))\")\n0")
+                code, answer = edit_in_code("function test_code()\n    return false\nend")
+                @test code == 1 && contains(answer, "\"outcome\": \"stopped\", \"reason\": \"the edit of the request did not take effect\", \"changed\": []")
+                @test contains(answer, "\"edit\": {\"program\": ") && contains(answer, "\"refused\": {\"setting\": \"tests=all-pass\", \"tests\": [\"test_code()\"]")
+                code, answer = edit_in_code("function test_code()\n    return true\nend")
+                @test code == 0 && contains(answer, "\"edit\": {\"program\": ") && contains(answer, "\"tests\": {\"passed\": 2,")
+                # The server stops while the tests run. The branch has the program before, and the next request that moves it deletes the candidate.
+                rm(go)
+                text = last(send("show", "main"))
+                lost = @async send("set", "main"; input = "const LOST = 1")
+                @test timedwait(() -> count_candidates(folder) == 1, 5; pollint = 0.005) == :ok
+            end
+            @test first(fetch(lost)) != 0 && count_candidates(folder) == 1
+            touch(go)
+            with_new_server(folder) do send
+                @test last(send("show", "main")) == text
+                accept(send, "set", "main"; input = "const NEXT = 1")
+                @test count_candidates(folder) == 0 && contains(last(send("show", "main")), "const NEXT = 1") && !contains(last(send("show", "main")), "LOST")
+            end
+        end
+    end
+end

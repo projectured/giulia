@@ -136,13 +136,15 @@ function add_branch!(store::Store, branch::String, program::Int)
 end
 
 # Let a branch have another program. When a git branch follows it, the list of the commits that wait gets an entry.
-function move_branch!(store::Store, branch::String, program::Int)
+function move_branch!(store::Store, state::BranchState, program::Int)
     store.has_news = true
-    statement = prepare_query!(store, QUERY_MOVE_BRANCH, "UPDATE branches SET program = ? WHERE name = ?")
+    statement = prepare_query!(store, QUERY_MOVE_BRANCH, "UPDATE branches SET program = ? WHERE number = ?")
     bind_number!(statement, 1, program)
-    bind_text!(statement, 2, branch)
+    bind_number!(statement, 2, state.number)
     run_statement!(statement)
-    add_waiting_commit!(store, branch, program)
+    if state.git != ""
+        add_waiting_commit!(store, state, program)
+    end
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ programs

@@ -86,15 +86,23 @@ function answer_load(store::Store, folder::String, branch::String, name::String)
     bound = open_program(store, number)
     writer = start_load_answer(bound, branch, number, length(commits))
     start_move!(store, branch, combine_texts(["load ", get_text_part(id, 1, 12)]))
-    known = give_program!(store, branch, number)
-    if known != number
-        # The branch keeps its program, which has the commit already.
-        bound = open_program(store, known)
-        writer = start_load_answer(bound, branch, known, length(commits))
-    end
+    known = give_program!(store, branch, bound, number)
     finish_program(git.reader)
-    finish_move!(store, known, bound)
+    check = store.move.check
+    if check.is_refused
+        writer = start_load_answer(bound, branch, known, length(commits))
+        end_move_lock!(store)
+    else
+        if known != number
+            # The branch keeps its program, which has the commit already.
+            bound = open_program(store, known)
+            writer = start_load_answer(bound, branch, known, length(commits))
+        end
+        finish_move!(store, known, bound)
+    end
+    write_refusal_field!(writer, check)
     write_commit_fields!(writer, store.move)
+    write_check_fields!(writer, check)
     if length(skipped) > 0
         write_key!(writer, "skipped")
         open_list!(writer)
@@ -108,7 +116,7 @@ function answer_load(store::Store, folder::String, branch::String, name::String)
         close_list!(writer)
     end
     close_object!(writer)
-    return make_answer(true, writer)
+    return make_answer(!check.is_refused, writer)
 end
 
 function start_load_answer(bound::BoundProgram, branch::String, number::Int, commit_count::Int)
@@ -949,8 +957,8 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the branch
 
-# Let a branch have a program, and return the number of the program that it has then.
-function give_program!(store::Store, branch::String, number::Int)
+# Let a branch have the bound program `number`, and return the number of the program that it has then.
+function give_program!(store::Store, branch::String, bound::BoundProgram, number::Int)
     while true
         known = find_branch(store, branch)
         if known != 0 && is_ancestor(store, number, known)
@@ -961,21 +969,25 @@ function give_program!(store::Store, branch::String, number::Int)
                                                  "and bring the two together with `giulia merge`"]))
         end
         if known != 0 && store.move.branch != 0
-            new_bound = open_program(store, number)
-            describe_move!(store, new_bound, list_compared_things(open_program(store, known), new_bound))
+            describe_move!(store, bound, list_compared_things(open_program(store, known), bound))
         end
         start_writing!(store)
         # Another agent can change the branch, or make it, before this load ends.
-        if find_branch(store, branch) == known
-            if known == 0
-                add_branch!(store, branch, number)
-            else
-                move_branch!(store, branch, number)
-            end
+        state = find_branch_state(store, branch)
+        if known == 0 && state.number == 0
+            add_branch!(store, branch, number)
             end_writing!(store)
             return number
+        elseif known != 0 && is_move_open(store.move, state, known)
+            place_program!(store, state, number)
+            end_writing!(store)
+            if try_candidate!(store, branch, known, bound, number, ANSWER_LIMIT)
+                return number
+            end
+            return known
         end
         cancel_writing!(store)
+        lock_branch!(store, branch, false)
     end
 end
 

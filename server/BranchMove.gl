@@ -1,12 +1,16 @@
-# The move of a branch that a git branch follows. Such a branch has the setting `git`. One request at a time moves it, and each move adds a commit to a list in the
-# store. `GitBranch.gl` makes the commits of the list. A branch without the setting takes no lock and adds no commit.
+# The move of a branch that has a setting. One request at a time moves it. With the setting `git`, a git branch follows the branch: each move adds a commit to a list in
+# the store, and `GitBranch.gl` makes the commits of the list. With the setting `tests`, a new program is a candidate at first, and `BranchRule.gl` runs its tests before
+# the branch has it. A branch without a setting takes no lock, and it has the new program at once.
 #
-#   start_move!     waits for the lock of the branch, and reads the store again
-#   move_branch!    moves the branch, and adds the commit to the list in the same transaction
-#   finish_move!    makes the commits of the list, and gives the lock free
+#   start_move!      waits for the lock of the branch, and reads the store again
+#   place_program!   moves the branch, or keeps the new program as a candidate
+#   try_candidate!   runs the tests of the candidate, and moves the branch when the setting holds
+#   move_branch!     moves the branch, and adds the commit to the list in the same transaction
+#   finish_move!     makes the commits of the list, and gives the lock free
 
 const MOVE_LOCKS = "moves"                   # a folder in the store with one file for each branch, whose name is the number of the branch
 const GIT_SETTING = "git"                    # the setting with the git branch that follows a branch
+const TESTS_SETTING = "tests"                # the setting with what the tests of a new program of a branch must show
 const NAME_LINE_LIMIT = 72                   # the most characters of the first line of a commit that has no text of an agent
 const COMMIT_NAME_LIMIT = 100                # the most names of definitions in the text of a commit
 const STORE_AUTHOR = "Giulia <giulia>"       # the committer of each commit, and the author when the settings of git have no name
@@ -15,10 +19,13 @@ const STORE_AUTHOR = "Giulia <giulia>"       # the committer of each commit, and
 mutable struct BranchMove
     lock::Int                                # the open file whose lock the request has, or -1
     branch::Int                              # the number of the branch of the lock, or 0
+    rule::String                             # the value of the setting `tests` of this branch, or ""
     source::String                           # what moves the branch, such as `set` or `merge agent-a`
     message::String                          # the text of the option `--message`, or ""
     changed::Vector{String}                  # the names of the definitions that the move changes
     removed::Vector{String}
+    test_slots::Vector{String}               # the slots without arguments that the move changes, and where a test can go away
+    check::MoveCheck                         # what the tests of the candidate showed
     author::String                           # `<name> <address>`, or "" before the request asked git for it
     entry::Int                               # the number of the entry of the move in the list, or 0
     commit::String                           # the commit of the move, or "" when git does not have it
@@ -27,16 +34,40 @@ mutable struct BranchMove
 end
 
 function make_branch_move()
-    return BranchMove(0 - 1, 0, "", "", String[], String[], "", 0, "", 0, "")
+    return BranchMove(0 - 1, 0, "", "", "", String[], String[], String[], make_no_check(), "", 0, "", 0, "")
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the settings
 
-# The number of a branch, or 0.
-function find_branch_number(store::Store, branch::String)
-    statement = prepare_query!(store, QUERY_BRANCH_NUMBER, "SELECT number FROM branches WHERE name = ?")
+# A branch: its number and its program, and the value of each of its settings, which is "" without the setting. The number and the program are 0 when the store does not
+# have the branch.
+struct BranchState
+    name::String
+    number::Int
+    program::Int
+    git::String
+    tests::String
+end
+
+# Gives a row for each branch, which `read_branch_state` reads.
+const BRANCH_STATES = "SELECT branches.name, branches.number, branches.program, IFNULL(git.value, ''), IFNULL(tests.value, '') FROM branches
+    LEFT JOIN branch_settings AS git ON git.branch = branches.number AND git.name = 'git'
+    LEFT JOIN branch_settings AS tests ON tests.branch = branches.number AND tests.name = 'tests'"
+
+function read_branch_state(statement::Int)
+    return BranchState(read_text_column(statement, 1), read_number_column(statement, 2), read_number_column(statement, 3), read_text_column(statement, 4),
+                       read_text_column(statement, 5))
+end
+
+function find_branch_state(store::Store, branch::String)
+    statement = prepare_query!(store, QUERY_BRANCH_STATE, combine_texts([BRANCH_STATES, " WHERE branches.name = ?"]))
     bind_text!(statement, 1, branch)
-    return take_number!(statement)
+    state = BranchState(branch, 0, 0, "", "")
+    if next_row!(statement)
+        state = read_branch_state(statement)
+        end_rows!(statement)
+    end
+    return state
 end
 
 # The value of a setting of the branch with a number, or "".
@@ -66,19 +97,30 @@ function start_move!(store::Store, branch::String, source::String)
 end
 
 # Wait until no other request moves a branch, and then read the newest state of the store. What this request read before is still true, because no row changes. When
-# `is_always` is false, only a branch with the setting `git` has a lock. While this request waits, another one can delete the branch and make it again.
+# `is_always` is false, only a branch with a setting has a lock. While this request waits, another one can delete the branch and make it again.
 function lock_branch!(store::Store, branch::String, is_always::Bool)
+    move = store.move
     while true
-        number = find_branch_number(store, branch)
-        if number == store.move.branch
+        state = find_branch_state(store, branch)
+        if state.number == move.branch
+            move.rule = state.tests
+            if state.tests != "" || is_always
+                delete_left_candidates!(store, state.number)
+            end
             return
         end
         end_move_lock!(store)
-        if number == 0 || !is_always && find_branch_setting(store, number, GIT_SETTING) == ""
+        if state.number == 0 || !is_always && state.git == "" && state.tests == ""
             return
         end
-        take_move_lock!(store, number)
+        take_move_lock!(store, state.number)
     end
+end
+
+# Whether this request can move a branch from the program `known` now. The request writes into the store now, so the branch stays as `state` says. If not, another request
+# was faster, or the branch got the setting `tests` after this request started. The request then cancels its transaction, locks the branch, and begins again.
+function is_move_open(move::BranchMove, state::BranchState, known::Int)
+    return state.program == known && (state.number == move.branch || move.branch == 0 && state.tests == "")
 end
 
 function take_move_lock!(store::Store, branch::Int)
@@ -101,6 +143,7 @@ function end_move_lock!(store::Store)
         move.lock = 0 - 1
     end
     move.branch = 0
+    move.rule = ""
 end
 
 # Make the commits that wait for the branch of this request, and let the next request move it. `bound` is the program `number`, which the branch mostly has now. A
@@ -129,30 +172,22 @@ struct WaitingCommit
     start::String                            # the newest commit of the git branch when a try started, or `NO_COMMIT`, or "" before the first try
 end
 
-# Add the commit of a program to the list of a branch, when a git branch follows it. The request writes into the store now.
-function add_waiting_commit!(store::Store, branch::String, program::Int)
+# Add the commit of a program to the list of a branch that a git branch follows. The request writes into the store now.
+function add_waiting_commit!(store::Store, state::BranchState, program::Int)
     move = store.move
-    number = find_branch_number(store, branch)
-    setting = find_branch_setting(store, number, GIT_SETTING)
-    if setting == ""
-        return
-    end
-    move.branch = number
+    move.branch = state.number
     if move.author == ""
-        move.author = find_git_author(read_git_setting(setting))
+        move.author = find_git_author(read_git_setting(state.git))
     end
     statement = prepare_query!(store, QUERY_ADD_WAITING, "INSERT INTO waiting_commits (branch, program, author, time, message, start) VALUES (?, ?, ?, ?, ?, '')")
-    bind_number!(statement, 1, number)
+    bind_number!(statement, 1, state.number)
     bind_number!(statement, 2, program)
     bind_text!(statement, 3, move.author)
     bind_number!(statement, 4, get_time_of_day())
     bind_text!(statement, 5, make_commit_message(move))
     run_statement!(statement)
     move.entry = get_last_row(store)
-    statement = prepare_query!(store, QUERY_KEEP_PROGRAM, "INSERT INTO kept VALUES (?, ?)")
-    bind_number!(statement, 1, program)
-    bind_text!(statement, 2, make_waiting_reason(move.entry))
-    run_statement!(statement)
+    keep_program!(store, program, make_waiting_reason(move.entry))
 end
 
 # Why `collect` keeps the program of a commit that waits.
@@ -160,14 +195,26 @@ function make_waiting_reason(entry::Int)
     return combine_texts(["waiting commit ", make_number_text(entry)])
 end
 
+# Let `collect` keep a program, until `keep_no_program!` gets the same reason.
+function keep_program!(store::Store, program::Int, reason::String)
+    statement = prepare_query!(store, QUERY_KEEP_PROGRAM, "INSERT INTO kept VALUES (?, ?)")
+    bind_number!(statement, 1, program)
+    bind_text!(statement, 2, reason)
+    run_statement!(statement)
+end
+
+function keep_no_program!(store::Store, program::Int, reason::String)
+    statement = prepare_query!(store, QUERY_KEEP_NO_PROGRAM, "DELETE FROM kept WHERE program = ? AND reason = ?")
+    bind_number!(statement, 1, program)
+    bind_text!(statement, 2, reason)
+    run_statement!(statement)
+end
+
 function delete_waiting_commit!(store::Store, entry::WaitingCommit)
     statement = prepare_query!(store, QUERY_DELETE_WAITING, "DELETE FROM waiting_commits WHERE number = ?")
     bind_number!(statement, 1, entry.number)
     run_statement!(statement)
-    statement = prepare_query!(store, QUERY_KEEP_NO_PROGRAM, "DELETE FROM kept WHERE program = ? AND reason = ?")
-    bind_number!(statement, 1, entry.program)
-    bind_text!(statement, 2, make_waiting_reason(entry.number))
-    run_statement!(statement)
+    keep_no_program!(store, entry.program, make_waiting_reason(entry.number))
 end
 
 # The commits that wait for a branch, the oldest first.
@@ -190,8 +237,8 @@ end
 
 # ----------------------------------------------------------------------------------------------------------------------- the text of a commit
 
-# Keep the names of the definitions that a move changes, for the text of its commit. Only a branch with a git branch needs them. A definition whose names only got
-# another thing is in the text when nothing else changed, as after `bind`.
+# Keep the names of the definitions that a move changes, for the text of its commit, and the slots where a test can go away. Only a branch with a setting needs them. A
+# definition whose names only got another thing is in the text when nothing else changed, as after `bind`.
 function describe_move!(store::Store, bound::BoundProgram, changed::ChangedThings)
     move = store.move
     if move.branch == 0
@@ -217,6 +264,9 @@ function describe_move!(store::Store, bound::BoundProgram, changed::ChangedThing
     end
     move.changed = sort_shown_texts(names)
     move.removed = sort_shown_texts(removed)
+    if move.rule != ""
+        move.test_slots = list_left_test_slots(bound, changed)
+    end
 end
 
 # The text of the agent, or a line with what moved the branch and the names of what changed. Then a line for the source of a merge, and all names.
@@ -234,6 +284,12 @@ function make_commit_message(move::BranchMove)
     end
     if length(move.removed) > 0
         push!(lines, combine_texts(["removed: ", list_commit_names(move.removed)]))
+    end
+    if length(move.check.removed_tests) > 0
+        push!(lines, combine_texts(["removed tests: ", list_commit_names(move.check.removed_tests)]))
+    end
+    if length(move.check.failed_before) > 0
+        push!(lines, combine_texts(["failed before: ", list_commit_names(move.check.failed_before)]))
     end
     if length(lines) == 2
         pop!(lines)
