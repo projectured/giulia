@@ -38,7 +38,7 @@ BinderTest           over the limit of 180 s  181.1 s    9.6 %
 
 ## How the test command works
 
-[TestFiles.jl](../../test/TestFiles.jl) has the list of the 49 files, and says which 13 need the setting `copy limit=0`. These tests say which
+[TestFiles.jl](../../test/TestFiles.jl) has the list of the files, and says which 13 need the setting `copy limit=0`. These tests say which
 functions an edit compiles, so they hold only when no function is copied into another. The command gives them the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 13 % of
@@ -49,6 +49,11 @@ its limit, the answer says which test ran and in which lines. When the memory of
 full, the system ends a process. Such a file runs again when there is room, at most two more times. Each process has a group of its own for the processes that it starts, such as a server. This group ends
 with the file, and also when someone stops the command. A path in place of a name runs a file that is not a part of the tests, with all
 the helpers.
+
+The runner switches off the report that the system writes of a crash. On GitHub, a program reads all the memory of the process for it, and the end of the process waits.
+
+The command builds the server in a process of its own before the files, when one of them uses it. The build needs up to 3 GB, so a file that made it could reach its
+memory limit. The command finds these files by the names in `load_helpers`: each one loads `NewServerUse`, also through another helper.
 
 ## The budget of all test files
 
@@ -73,9 +78,10 @@ A run of all files, or of a part of them, builds the server one time before the 
 cost of the build. The first build in a folder costs much more than a later one, so the build belongs to no file and is not in the sum. A run of chosen
 files does not build the server first: a file that needs the server builds it.
 
-Do not start a second command that builds the server in the same folder during a run, such as a comparison or a run of chosen files. Each build replaces
-the files in `build/seed`, also with the same bytes. Then the check in [HolderTest.jl](../../test/HolderTest.jl) that a holder has the same open files
-before and after a fault can fail. Use a worktree for each command that runs at the same time.
+A second command can build the server in the same folder during a run, such as a comparison or a run of chosen files, because a build keeps each file of
+`build/seed` whose bytes stay the same. Do not change the source during a run: a build then replaces these files, and the check in
+[HolderTest.jl](../../test/HolderTest.jl) that a holder has the same open files before and after a fault can fail. To change the source at the same time, use
+another worktree.
 
 **The check of each day.** GitHub can not count instructions, and a complete run on this machine before each land makes the lands wait. So one job each day checks the
 budget of `main`: `test/check-budget.sh <folder>`, in a job with 4 cores and 8 GB. It runs all test files two times and takes the second run. The first run of new code also
@@ -118,6 +124,9 @@ commit that GitHub tested. After the owner approved the land of a branch, run th
 | 3 | GitHub gave no result | look at the state of GitHub, and start again |
 
 - **A red branch leaves the queue,** and the branches behind it enter again without it. So they need the time of two runs.
+- **A job can stop without an answer,** for example when its processes fill the memory of the machine on GitHub. The entries behind it wait too. When a job works longer than
+  its limit of 15 minutes, stop your command, remove your entry with `git push origin :queue/<number>-facts`, and start the command again. When the same kind of
+  comparison stops two times, look for the cause before the next start.
 - **No kind with an open fault on `main` is in `--compare`,** because its result would be red without a fault of the branch.
 - **GitHub refuses each other push to `main`,** also from the owner. So nobody commits on `main` or merges a branch there by hand.
 - **A branch with a new seed** gets the merge with `main` first, and then its seed. Such branches land one after the other.
@@ -170,7 +179,7 @@ A test file starts with the names of the helper files that it uses, for example
 | Helper file | What it holds |
 |---|---|
 | `Setup.jl` | what each process loads first: the packages and `load_helpers`. It sets `GIULIA_CHECK_MEMORY=1`, `GIULIA_SEARCH_EACH=100` and `GIULIA_MOVE_ALL=1` for each run process ([memory.md](../package/runtime/memory.md#the-settings-of-the-tests)). |
-| `Example.jl`, `LanguageText.jl`, `LanguageProgram.gl` | the texts of programs, and pieces of text for each place of a definition |
+| `Example.jl`, `LanguageText.jl`, `LanguageProgram.gl`, `Descriptions.gl` | the texts of programs, and pieces of text for each place of a definition |
 | `WindowProgram.gl` | a program that draws into a window of SDL2. Its function `show_window` opens the window on the screen. |
 | `AddressState.jl`, `OpenValueProgram.jl` | programs for the tests of both servers: a state with a symbol and addresses of C, and edits of values of open types and of addresses for a report |
 | `OutputProgram.jl` | a program whose tests write to the standard output and read the standard input |
@@ -180,11 +189,13 @@ A test file starts with the names of the helper files that it uses, for example
 | `NewServerUse.jl` | the server in the language for a test: its build, and its start with a seed and with settings of the compiler |
 | `SmallMergeUse.jl` | what the answer of a small merge says, as a test expects it |
 | `EditCost.jl` | a program whose calls select their method, edits of it, and the names of the functions that each edit checks and compiles and of the tests that it runs, read from the store of the server in the language |
+| `CommandCount.jl` | the instructions, the processor time and the largest memory of a command, and the cost of a round of a program of the measure |
 | `InstanceUse.jl` | the answers of the server in the language as values of JSON |
 | `CloneUse.jl` | a clone of this commit as a person makes it, with a seed, and the start of its server in rounds |
 | `JuliaComparison.jl`, `JuliaReader.jl`, `StockJulia.jl` | the same program in stock Julia; the same text with the parser of Julia; the functions of the language that stock Julia does not have |
 | `GitUse.jl` | a git repository for a test, and the stores that share their programs through it |
 | `LanguageRun.jl`, `MachineCode.jl` | the calls of compiled functions, in the run process and in the test process |
+| `SlotComparison.jl` | random methods with type parameters: two of them have one slot when stock Julia finds their types equal |
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
 | `RandomOperation.jl` | the own methods of operations in a random program, such as `Base.:(==)(a::S1, b::S1)`: their names, their calls, and which values a function can compare without a call that never ends |
 | `LanguageComparison.jl`, `LibraryComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `LoadComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl`, `ServerComparison.jl`, `ExchangeComparison.jl`, `ExecutableComparison.jl`, `ConditionComparison.jl`, `AgainComparison.jl`, `InstanceComparison.jl` | the random comparisons: of the language, of the functions of the library, of the kept answers of the compiler, of the names of things, of the merge, of the files in git, of the queries, of the edits with a whole text, of the whole system, of the two servers, of two servers that share a program through git, of the executables, of the conditions and the declarations at the safety levels, of the kept results with a new run of each test, and of the instances with the REPL of Julia |
@@ -228,15 +239,17 @@ Some kinds of tests are special:
   report, and the report must name the changed function or one that calls it.
 - **The measures:** [run-measures.jl](../../test/run-measures.jl) measures the requests of an agent to the server in the language, the memory of
   the programs that run and of the server, and the executables. It compares each number with its row in [record.tsv](../../measure/record.tsv).
-- **The cost of an edit with selections:** [run-selection-measures.jl](../../test/run-selection-measures.jl) makes the edits of a program with abstract types and 100 callers of
-  each kind, and prints how many functions each edit checks and compiles and how many tests it runs. `NewServerTest` compares the names with 3 callers.
+- **The cost of an edit with selections:** [run-selection-measures.jl](../../test/run-selection-measures.jl) with `edits` makes the edits of a program with abstract types and
+  100 callers of each kind, and prints how many functions each edit checks and compiles and how many tests it runs. `NewServerTest` compares the names with 3 callers.
+- **The limits of the selection:** the same script with `limits` measures an edit of one of 400 methods, a call that selects one of them against stock Julia, the compile of the
+  compiler against an older commit, and the memory of 10,000 selections. It needs a machine without other work, about 6 minutes, and a job with 4 cores and 8 GB.
 - **The memory:** each run process searches for free memory after each 100 values, moves each page that can move, puts a pattern into each free page,
   and checks its values after each call. Two functions of [LanguageTest.jl](../../test/LanguageTest.jl) make 20 MB of short-lived values in a run of 1 MB.
   The first one ends only when the search gives their memory back. The second one keeps each 100th value, so it ends only when the moves empty the pages.
 - **The checks:** a test of the text shows the check at the start of a function that calls a function, of its copy and of the code for a traced
   run, no check in a function that calls none, and the checks after the blocks of each kind of loop. The language program gives the results of stock Julia with a search at each check ([LanguageTest.jl](../../test/LanguageTest.jl)).
 - **The seed:** the seed in git starts a clone of this commit, and the compiler of the clone compiles itself to the same bytes. `write-seed`
-  writes the code of the store of this clone, and no test starts a clone from the written seed. A source with an error stops the start with the error ([SeedTest.jl](../../test/SeedTest.jl), [CloneTest.jl](../../test/CloneTest.jl),
+  writes the code of the store of this clone, and no test starts a clone from the written seed. A build keeps a file whose bytes stay the same. A source with an error stops the start with the error ([SeedTest.jl](../../test/SeedTest.jl), [CloneTest.jl](../../test/CloneTest.jl),
   [CloneErrorTest.jl](../../test/CloneErrorTest.jl)).
 - **An executable:** [BuildTest.jl](../../test/BuildTest.jl) builds a program and runs the file, also in a container of `bwrap` with only the C library
   and its loader. Two builds of one program give the same bytes, and a build after an edit of one function compiles one function. A machine where
@@ -293,9 +306,10 @@ what it printed, and each other one names the file with what it printed. The sec
 | `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
 | `language` | 20 programs give the results of stock Julia, and the compiler selects for the functions with more than one method the method that `which` of stock Julia gives. A call that stops for two methods without a winner where Julia finds one counts as a `no_winner`, not as a difference | the checker, the machine code, the selection of a method |
+| `scopes` | 20 programs with scoped values, exceptions and closures give the results of stock Julia, at the safety levels 1 and 2, with and without copies of small functions, and with a frequent or a rare search | a `with`, the read of a scoped value, the end of a `with` by an exception, `runtime/Machine.c` |
 | `library` | 1,250 calls of each function of the library give the same results in Giulia, in stock Julia with the same code, and with the function of stock Julia; and 10 programs as `language` call them too | `library/`, the calls of C functions |
 | `memory` | 20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value, with a search at each check of the code, and with the normal start, and the result of stock Julia | the search, the moves, the checks, the run process |
-| `questions` | 150 edits, of which some make and break cycles of calls, some change a field of an argument and some give a method a declaration: each kept answer is equal to a new one | the questions of the compiler, what an answer reads, the facts of a method |
+| `questions` | 150 edits, of which some make and break cycles of calls, some change a field of an argument and some give a method a declaration or a set of restrictions: each kept answer is equal to a new one, the rule of a set agrees with the facts of its method, and the code of a method with exact types selects no method and makes no box | the questions of the compiler, what an answer reads, the facts of a method, the sets of restrictions |
 | `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |
 | `merges` | 1,000 edits, merges and edits from older programs: each part has the version that the rules say | the merge, the binder |
 | `loads` | 200 edits: the files for git give the same program again, whatever program was there before | `save`, `load`, the files of a program |
@@ -305,7 +319,7 @@ what it printed, and each other one names the file with what it printed. The sec
 | `harmless` | a change without an effect in a quarter of the functions of the compiler: the report of a broken test names none of them | `explain` |
 | `executables` | 20 programs with a start function: each call of a file gives the output, the error output and the exit code of the same call with the code of the tests | the build, the run process, `runtime/Executable.c` |
 | `builds` | 50 edits: a build after the delete of all code of the store gives the answer and the bytes of a build with kept code | the build, the code of the store, `collect` |
-| `conditions` | 7 edits of a program with conditions and declarations in the server in the language: at each safety level each test gives the outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both. About one edit in seven changes a declaration `no_outside_effect`, `same_result`, `outside_effect`, `reads_only`, `writes`, `throws_nothing` or `throws`, or adds a call that reaches a C function, one that changes a field of its argument or the memory of the run, or one that throws or catches an exception. Each exception that ends a test is in the list of the types that can leave this test | the conditions, the declarations of a method and their checks at level 2, the exceptions that can leave a method, the safety levels, the merge of the parts of a method |
+| `conditions` | 7 edits of a program with conditions, declarations and sets of restrictions in the server in the language. A run that checks each word of each set gives each test the same outcome, so no method that the compiler accepted breaks its set. At each safety level each test gives the outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both. About one edit in seven changes a declaration `no_outside_effect`, `same_result`, `outside_effect`, `reads_only`, `writes`, `throws_nothing` or `throws`, or adds a call that reaches a C function, one that changes a field of its argument or the memory of the run, or one that throws or catches an exception. Each exception that ends a test is in the list of the types that can leave this test | the conditions, the declarations of a method and their checks at level 2, the exceptions that can leave a method, the safety levels, the merge of the parts of a method |
 | `again` | 50 edits as in `conditions`: `test --again` gives each test its kept outcome and names no change. After some kept outcomes in the store became wrong, it names exactly these tests, and the right outcome takes the place of the wrong one | the kept results of tests, `test --again` |
 
 The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--limit`), a process can use 6,000 MB (`--memory`), and a process ends

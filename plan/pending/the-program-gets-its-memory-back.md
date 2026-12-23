@@ -1161,6 +1161,21 @@ end
 - **The record of a test** holds the slot of each scoped value that it read. The content of this slot is the type and the first value.
 - **The facts of a method:** a read of a scoped value makes the fact "the same result each time" a no, because the result depends on more than the arguments. A `with` changes nothing outside of its call, so it changes no other fact.
 
+**How it is built.** Written on 2026-12-23, before the code. These points are proposals of the assistant, inside of the approved design. They become decision 159.
+
+- **The first value is a method that the compiler makes:** the slot `first DEPTH()`, with the first value as its result. So the record of a test, the edit of a first value in a running program and the traced
+  run need nothing new. No code holds a copy of it, so an edit of the first value compiles only this method, and a test whose `with` always sets the value does not run again. The read of a first value takes 0.9 ns
+  in this form, and nothing that can be measured with a copy.
+- **The errors of the definition** are in the layout of the scoped value, as those of a struct are: a type that the program does not have, and a first value of another type. The stock language changes the first value
+  into the written type, as in `ScopedValue{Float64}(1)`. Here this is an error.
+- **`=>` stays a sign of the text.** The reader takes it only in a `with`. Part 3 makes it a value.
+- **A `with` has one pair or more,** and names each scoped value one time.
+- **The run process** has a list with one address for each slot, and a scoped value has the place of its slot `first DEPTH()`. So it needs no numbers of its own. The list is mapped without memory behind it, and only the
+  pages of the slots of scoped values use memory. A second list has the changes: the slot, the address from before, and the place of the `with` in the stack.
+- **A change of the approved design: the end of a `with` is no `finally`.** A `with` writes the old pointers back at its end. A throw takes back each change whose place in the stack is below the stack pointer of the
+  handler, as for the records of the measures, so a handler notes nothing. A `finally` needs a handler of its own for each `with`, it makes each variable around it volatile, and its function has no copies. The result for a program is the same.
+- **`with` and `ScopedValue` are names of the language,** as `hasmethod` is. A variable can have the name `with`, and a function of the program can not.
+
 ### Loops, pairs and `hash`
 
 These functions are ordinary code. The branch `library` of section 7 of [plan A](the-language-gets-the-values-of-julia.md#7-the-library) starts with them.
@@ -1254,14 +1269,32 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
       976 kB with it and 4,268 kB without it, and a test has a limit of 2,048 kB.
     - **A limit that the random graphs found:** the start of the memory of a value is also the end of the value before it, and the end of a value counts. So a variable can keep the dead value right before its own.
       With a search at each new value, this occurred in 2 of 428 graphs, and with the settings of the tests in none of 400. [memory.md](../../documentation/package/runtime/memory.md) names it.
-- [ ] **Part 2: scoped values.** *Done when* random programs with nested `with`s, exceptions and closures give the result of stock Julia, an edit of a first value repeats only the tests that read it, both servers give the same answers,
+- [x] **Part 2: scoped values.** *Done when* random programs with nested `with`s, exceptions and closures give the result of stock Julia, an edit of a first value repeats only the tests that read it, both servers give the same answers,
   and measure 7 holds. *Needs* part 2 of [the closures](a-call-selects-its-method-when-the-program-runs.md#the-parts).
+  - **Built on 2026-12-23,** as "How it is built" of section 18 says, with [decision 159](../../documentation/design/architecture-decisions.md#159-a-scoped-value-has-its-first-value-in-a-method-and-the-run-takes-back-what-a-with-set).
+    What the work found:
+    - **A copy of the first value in the code of a reader was the first form, and it broke "repeats only the tests that read it".** A test whose `with` always sets the value ran again, because the code of its
+      reader changed. Now no code holds a copy. This costs about 0.6 ns for each read of a first value.
+    - **Measure 7 holds:** a read in a `with` takes 0.24 to 0.66 ns, a read of the first value 0.85 to 1.19 ns, and a `with` with one value about 6 ns. Stock Julia needs about 18 to 22 ns, 7 ns and 16 to 22 ns
+      ([scoped-value-measures.jl](../../probe/scoped-value-measures.jl)).
+    - **What it costs the compiler:** 23 functions and 1.1 % of the seed. The same source needs 0.3 % more instructions, the source of the compiler 1.9 %, and three small executables are one page larger.
+    - **The comparison `scopes`** has random programs with nested `with`s, exceptions and closures, at two safety levels, with a frequent and a rare search.
+      134 rounds with 2,680 programs and 8,040 calls gave no difference from stock Julia. The random edits of the comparison `questions` have scoped values too.
+    - **Five lines of the run process were broken by hand,** one at a time: the list goes back at a handler, at the end of a run in an instance, before the next run of an instance without a backup, and by each
+      pair of a `with`, and the search marks the value of each `with` that waits. The two test files find each one. The first memory test did not find the last one, because the closure of the `with` still held the
+      value, so the test makes the value in a function of its own.
+    - **The list has room for the 2^24 slots that a program can have,** so it never moves, and a program in a file has now the limit that an instance had before. A list that grows needs more code
+      in the small run process, and then more executables pass the end of a page of 4,096 bytes. With the fixed room, 7 of the 10 programs of the measures keep their size, and 3 are one page larger.
+    - **The report of a fault** compares the values that a `with` gave, so it names the method whose `with` changed. An edit of a first value is named as the call `first DEPTH()`.
+    - **A program that runs, an instance and an executable** need no rule of their own. A program takes an edit of a first value and of its type between two steps.
+    - **A fact of a method:** the array or the struct of a scoped value can also be an argument of the method, and the compiler does not know whether it is. So the fact "reads only" of a method that changes such a
+      value is unknown, and a method can still declare it.
 - [ ] **Part 3: `iterate`, `Pair`, `hash` and `isequal`.** *Done when* each rule of "Loops, pairs and `hash`" has a test, and equal values have equal hashes for 10,000 random pairs of values. *Needs* part 3 of
   [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), the plain tuples, which are part 6.1 of step 2 of [plan A](the-language-gets-the-values-of-julia.md), and the own methods of
   `==`, which are step 2 of [the operations](an-operation-is-a-call-of-a-function.md).
 - [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** *Done when* 10,000 random series of edits, also in loops, give the result of a dictionary with the same order in stock Julia, and measure 8 holds. *Needs* part 3.
 - [ ] **Part 5: the rest and the proof.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). `WeakKeyDict`, which the editor uses for one field;
-  the report of a fault that compares the values of a `with`; and all parts of this step in the random programs of the comparisons.
+  and all parts of this step in the random programs of the comparisons.
 
 **What waits for which part:**
 

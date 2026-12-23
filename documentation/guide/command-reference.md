@@ -160,7 +160,7 @@ giulia compare main agent-a
 - **`uses`** gives a call with all its lines. The name of a function means all its methods. `wrap(Int)` means one method, and then only the calls of this method count. A
   call with an error counts for each method, because the checker does not know which one it means. A call in code that never runs calls no method, so the name of the function finds
   it. When the function has only one method, both names mean the same. A method of a struct, such as `Row(String)`, counts only the calls that
-  select it: the name `Row` as a type and a call of the default constructor use the struct. The name of a function in `hasmethod` uses the function, and no method of it. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
+  select it: the name `Row` as a type and a call of the default constructor use the struct. The name of a function in `hasmethod` uses the function, and no method of it. An `invoke` uses the method that its types select, as a call does. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
   the definitions where the same name has no thing yet.
 - **`list`** with a text searches the definitions with their comments, and the comments of the groups. The text is a part of one line.
 - **`compare`** says for each thing one of these: `added` and `removed`, with the whole text; `changed`, with the lines; `bound`, when the text is equal and a name in it means another thing;
@@ -226,7 +226,7 @@ An agent can change this text and send it back. What `set` does with it depends 
 | a name that gets another kind, such as a constant that becomes a function | is refused | the old thing is deleted |
 
 - **With a group,** the text is about this group only, and has no line of a group. `show main motion.gl` prints such a text. With `--whole`, the other groups do not change, and a function
-  stays when it has a method in one of them.
+  stays when it has a method in one of them. A struct that the text leaves out is then the function of these methods, and the answer names it with `changed`.
 - **A whole text is refused** when it is empty, or when it is a whole program without the line of a group. So a lost text deletes no program. The line of a group with nothing below it empties this group.
 - **The numbers.** `show --numbers` prints the form of the files in git. A definition in such a text that has another name is still the same thing, with the same uses.
   Without its number, it is a new thing, and the old one is deleted.

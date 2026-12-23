@@ -100,6 +100,8 @@ function list_called_methods(bound::BoundProgram, slot::Int)
     methods = make_distinct_numbers()
     slots = make_distinct_numbers()
     add_number!(slots, slot)
+    # The body of a method with keywords has a slot of its own, which the code of the definition calls only when each keyword has a default value.
+    add_number!(slots, get_body_slot(program.names, slot, list_keywords(ask_tree(program, slot))))
     place = 1
     while place <= length(slots.numbers)
         for called in list_reached_slots(bound, slots.numbers[place])
@@ -157,7 +159,7 @@ end
 function has_same_definition(source_bound::BoundProgram, source::Int, bound::BoundProgram, target::Int)
     from = list_versions(source_bound, source, false)
     into = list_versions(bound, target, false)
-    for part in [PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES]
+    for part in list_text_parts()
         if from[part] != into[part]
             return false
         end
@@ -311,7 +313,7 @@ function is_open_edit(merge::SmallMerge, bound::BoundProgram, number::Int)
     target = find_stored_thing!(bound, number)
     is_in_source = is_live(load_thing!(merge.source_bound, source))
     is_in_target = is_live(load_thing!(bound, target))
-    parts = [PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES]
+    parts = list_text_parts()
     if is_in_source && is_in_target
         push!(parts, PART_NAME)
         if is_definition(merge.source_bound, source)
@@ -401,10 +403,15 @@ function list_possible_callers(bound::BoundProgram, slot::Int)
                 question = program.questions[reader]
                 if question.kind != ASK_BODY || is_closure_slot(program.names, question.name)
                     # The method that has the closure reads the question too.
-                elseif is_made_slot(program.names, question.name)
-                    add_number!(slots, question.name)
                 else
-                    caller = find_slot_thing(bound, question.name)
+                    caller = question.name
+                    if is_made_slot(program.names, caller)
+                        add_number!(slots, caller)
+                        caller = find_made_method(program, caller)
+                    end
+                    if caller != 0
+                        caller = find_slot_thing(bound, caller)
+                    end
                     if caller != 0 && load_thing!(bound, caller).kind == NODE_FUNCTION
                         add_number!(callers, caller)
                     end

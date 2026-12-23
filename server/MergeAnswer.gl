@@ -195,12 +195,18 @@ function find_stored_thing!(bound::BoundProgram, number::Int)
     return get_thing!(bound, load_name!(bound.program, number))
 end
 
+# The parts of a definition that its text shows: its content and its side parts. The name, the place and the short number are apart.
+function list_text_parts()
+    return [PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES, PART_KEEPS]
+end
+
 # Give each program from which a merge starts the text, the side parts and the name of the target. So the version of the source holds. The place and the short
 # number of a thing are no part of its text, and they stay as the merge finds them.
 function hide_target_edit!(sides::Vector{String}, versions::Vector{String})
     base_count = div(length(sides), PART_COUNT) - 1
     for base in 1:base_count
-        for part in [PART_NAME, PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES]
+        sides[base * PART_COUNT + PART_NAME] = versions[PART_NAME]
+        for part in list_text_parts()
             sides[base * PART_COUNT + part] = versions[part]
         end
     end
@@ -329,12 +335,12 @@ end
 function has_other_parts(merge::SmallMerge, bound::BoundProgram, number::Int)
     from = list_versions(merge.source_bound, find_stored_thing!(merge.source_bound, number), false)
     into = list_versions(bound, find_stored_thing!(bound, number), false)
-    for part in [PART_NAME, PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES]
+    for part in list_text_parts()
         if from[part] != into[part]
             return true
         end
     end
-    return false
+    return from[PART_NAME] != into[PART_NAME]
 end
 
 # Add what the definitions of the merge use and the target does not have, what this uses, and so on. The merge takes each of these things, also when the target
@@ -376,7 +382,7 @@ function comes_from_source(merge::SmallMerge, bound::BoundProgram, number::Int)
         return true
     end
     versions = list_versions(merge.source_bound, source, false)
-    for part in [PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES]
+    for part in list_text_parts()
         if has_new_part(merge.bases, number, part, versions[part])
             return true
         end

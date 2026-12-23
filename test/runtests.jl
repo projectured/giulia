@@ -43,8 +43,8 @@ function show_result((; job, fault, places, output, time, instructions))
 end
 
 build_package()
-# A run of all files, or of a part of them, builds the server once. A run of chosen files leaves the build to the files that need it.
-const SERVER = isempty(NAMES) ? build_test_server() : nothing
+# A build of the server takes most of the memory that a file can use, so no file makes it.
+const SERVER = any(name -> loads_helper(get_test_path(name), "NewServerUse"), CHOSEN_FILES) ? build_test_server() : nothing
 const TIME = @elapsed const RESULTS = run_jobs(show_result, [make_test_job(name, get_report_path(name); server = SERVER) for name in CHOSEN_FILES]; process_count = OPTIONS.processes, time_limit = OPTIONS.limit,
                                                memory_limit = OPTIONS.memory * 2^20, instruction_limit = round(Int, FILE_SHARE * BUDGET))
 const FAULT_COUNT = count(result -> !isempty(result.fault), RESULTS)

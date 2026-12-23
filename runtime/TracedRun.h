@@ -72,6 +72,7 @@ typedef struct Side {
     const SideInput *input;
     Program outer, inner;
     SideMachine outer_machine, inner_machine;
+    ScopedValues scoped_values;         // of both machines
     char **partners;                    // for each 8 bytes of the inner region: the address of the same object in the other run, or NULL
     char *young;                        // the objects in the inner region from here on are not known outside of the open call
     Write *writes;                      // since both runs had the same memory for the last time
