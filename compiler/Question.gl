@@ -43,7 +43,8 @@ const ASK_CALL_NODES = 36                    # the number of the expression of e
 const ASK_EXACT_TYPES = 37                   # the fact that the method in a slot has no step whose cost depends on a type that only the run knows
 const ASK_TYPE_NAMES = 38                    # an input: the constants that are names for types, such as `Cell` of `const Cell = Box{Any}`, one in each line; its name is
                                              # `NAME_MODULE`
-const KIND_COUNT = 38
+const ASK_SIGNATURE = 39                     # the types of the arguments of a method and its type parameters, or "" for a method without type parameters
+const KIND_COUNT = 39
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -951,6 +952,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_summary(program, name)
     elseif kind == ASK_CLOSURE
         return compute_closure(program, name)
+    elseif kind == ASK_SIGNATURE
+        return compute_signature(program, name)
     end
     for fact in 1:FACT_COUNT
         if kind == get_fact_question(fact)
@@ -963,7 +966,8 @@ end
 # The tree in a slot. The text of a program can be read, because the store takes no other text. The compiler makes the tree of a type that it
 # defines, the tree of a method of the language, the tree of a default constructor from the fields of its struct, and the tree of a method of default
 # values, of a slot with keywords and of the code of a closure from the definition of its method, and the tree of the first value of a scoped value from
-# its definition. The name of the method of a request holds its text. The tree of `Box{Int}` comes from the definition of `Box`. A name for a type is not in a tree:
+# its definition. The tree of an exact code comes from the definition of its method, with the types in the place of the type parameters. The name of the method
+# of a request holds its text. The tree of `Box{Int}` comes from the definition of `Box`. A name for a type is not in a tree:
 # its meaning stands there.
 function compute_tree(program::Program, slot::Int)
     bytes = UInt8[]
@@ -996,6 +1000,12 @@ function compute_tree(program::Program, slot::Int)
         return make_text(bytes)
     elseif is_closure_slot(program.names, slot)
         tree = make_closure_tree(program, slot)
+        if tree.kind == NODE_FUNCTION
+            append_tree!(bytes, program.names, tree)
+        end
+        return make_text(bytes)
+    elseif is_exact_slot(program.names, slot)
+        tree = make_exact_tree(program, slot)
         if tree.kind == NODE_FUNCTION
             append_tree!(bytes, program.names, tree)
         end

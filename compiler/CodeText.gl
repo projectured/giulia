@@ -42,7 +42,7 @@ function compute_copy(program::Program, slot::Int)
         return ""
     end
     text = ask(program, ASK_FUNCTION, slot)
-    if program.needed != 0 || !is_function_valid(read_function_answer(program, text))
+    if program.needed != 0 || !has_code(read_function_answer(program, text))
         return ""
     end
     return text
@@ -84,6 +84,11 @@ function is_function_valid(answer::FunctionAnswer)
     return answer.result_type != 0
 end
 
+# Whether a function has code: it is valid, and no method with type parameters, of which only the exact codes run.
+function has_code(answer::FunctionAnswer)
+    return is_function_valid(answer) && answer.code.signature != ""
+end
+
 # The module of a function, while its parts come together.
 mutable struct ModuleWriter
     program::Program
@@ -108,7 +113,7 @@ function compute_code(program::Program, slot::Int)
         return ""
     end
     answer = read_function_answer(program, text)
-    if !is_function_valid(answer)
+    if !has_code(answer)
         return ""
     end
     writer = ModuleWriter(program, [slot], [""], Int[], UInt8[], UInt8[])
@@ -161,7 +166,7 @@ function compute_traced_code(program::Program, slot::Int)
         return ""
     end
     answer = read_function_answer(program, text)
-    if !is_function_valid(answer)
+    if !has_code(answer)
         return ""
     end
     tree = get_code_tree(program, slot, ask_tree(program, slot))

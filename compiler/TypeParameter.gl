@@ -165,8 +165,7 @@ const NOT_CHECKED_YET = " is not in the language yet: step 4 of plan/pending/a-c
 
 const NOT_IN_RUN_YET = " is not in the language yet: part 3 of step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
 
-# Why the compiler has no layout and no code for a type, because it or a part of it is `Type` or `Val`, or "". The slot of a method also has the types `#1` and
-# `#1<:Item`.
+# Why the compiler has no layout and no code for a type, because it or a part of it is `Type` or `Val`, or "".
 function describe_unchecked_type(names::TextTable, type::Int)::String
     if is_plain_type(type)
         return ""
@@ -181,7 +180,7 @@ function describe_unchecked_type(names::TextTable, type::Int)::String
             end
             return ""
         end
-    elseif type != NAME_TYPE_TYPE && type != NAME_VAL && (get_byte(get_text(names, type), 1) != UNKNOWN_TYPE_START || is_unknown_type(names, type))
+    elseif type != NAME_TYPE_TYPE && type != NAME_VAL
         return ""
     end
     return combine_texts(["the type ", get_text(names, type), NOT_CHECKED_YET])

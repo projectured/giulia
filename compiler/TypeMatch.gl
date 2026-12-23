@@ -1,0 +1,774 @@
+# The methods with type parameters. A call finds a type for each type parameter of a method, as Julia does: `f([1, 2])` finds `T = Int` for
+# `f(items::Vector{T}) where {T}`. The code for these types has a slot of its own, `f(Vector) where {Int}`: the slot of the method, and the type of each type
+# parameter in the order of the definition. Its tree is the tree of the method with the types in the place of the type parameters. The method itself has no code.
+
+# ----------------------------------------------------------------------------------------------------------------- the slot of an exact code
+
+const EXACT_SLOT_PART = ") where {"
+
+# In the slot of an exact code, the mark of a type parameter that the call leaves without a type, as `T` of `f(x::Union{Nothing,T})` for `f(nothing)`.
+const NO_TYPE_MARK = "_"
+
+# Whether a slot is that of the code of a method for a list of types. The text of a type can also end with a brace, but it has no parenthesis outside its braces.
+function is_exact_slot(names::TextTable, slot::Int)
+    text = get_text(names, slot)
+    return get_byte(text, ncodeunits(text)) == 125 && find_slot_byte(text, 41) != 0
+end
+
+# The slot of a method for a list of types, with a 0 for a type parameter without a type.
+function make_exact_slot(names::TextTable, method::Int, types::Vector{Int})
+    texts = String[]
+    for type in types
+        if type == 0
+            push!(texts, NO_TYPE_MARK)
+        else
+            push!(texts, get_text(names, type))
+        end
+    end
+    text = get_text(names, method)
+    return get_number!(names, combine_texts([get_text_part(text, 1, ncodeunits(text) - 1), EXACT_SLOT_PART, join_texts(texts, ", "), "}"]))
+end
+
+# The slot without the list of types: `f(Vector)` for `f(Vector) where {Int}`.
+function get_general_slot(names::TextTable, slot::Int)
+    if !is_exact_slot(names, slot)
+        return slot
+    end
+    text = get_text(names, slot)
+    return get_number!(names, get_text_part(text, 1, find_slot_byte(text, 41)))
+end
+
+# The part of the text of a slot after its types: ` where {Int}`, or "".
+function get_exact_part(names::TextTable, slot::Int)
+    text = get_text(names, slot)
+    if get_byte(text, ncodeunits(text)) != 125
+        return ""
+    end
+    return get_text_part(text, find_slot_byte(text, 41) + 1, ncodeunits(text))
+end
+
+# The types in the slot of an exact code, with a 0 for a type parameter without a type.
+function get_exact_types(names::TextTable, slot::Int)
+    text = get_exact_part(names, slot)
+    types = Int[]
+    first = ncodeunits(EXACT_SLOT_PART)
+    depth = 0
+    for index in first:ncodeunits(text)
+        byte = get_byte(text, index)
+        if depth == 0 && (byte == 44 || byte == 125)
+            part = get_text_part(text, first, index - 1)
+            if part == NO_TYPE_MARK
+                push!(types, 0)
+            else
+                push!(types, get_number!(names, part))
+            end
+            first = index + 2
+        elseif byte == 123
+            depth = depth + 1
+        elseif byte == 125
+            depth = depth - 1
+        end
+    end
+    return types
+end
+
+# Put the types of an exact slot into the tree of its method. The other nodes keep their numbers, because the type parameters come after them.
+function put_exact_types!(names::TextTable, slot::Int, tree::Node)
+    place = find_type_parameters(tree)
+    if place == 0 || !is_exact_slot(names, slot)
+        return
+    end
+    parameters = tree.children[place].children
+    kept = Node[]
+    for index in 1:length(tree.children)
+        if index != place
+            push!(kept, tree.children[index])
+        end
+    end
+    tree.children = kept
+    found = Node[]
+    types = Int[]
+    slot_types = get_exact_types(names, slot)
+    for index in 1:length(parameters)
+        if index <= length(slot_types) && slot_types[index] != 0
+            push!(found, parameters[index])
+            push!(types, slot_types[index])
+        end
+    end
+    replace_tree_parameters!(names, tree, found, types)
+end
+
+# The tree of an exact code, or a `NODE_NONE` when an edit took the type parameters or the method away.
+function make_exact_tree(program::Program, slot::Int)
+    tree = ask_tree(program, get_general_slot(program.names, slot))
+    if !has_type_parameters(tree) || length(get_type_parameters(tree)) != length(get_exact_types(program.names, slot))
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    put_exact_types!(program.names, slot, tree)
+    return tree
+end
+
+# ------------------------------------------------------------------------------------------------------------- what selects a method
+
+# The types of the arguments of a method, which can name its type parameters. A method without type parameters has no names of them.
+mutable struct MethodSignature
+    types::Vector{Int}
+    parameters::Vector{Node}
+end
+
+# The answer about the signature of a method: its types and its type parameters, or "" for a method without type parameters, whose slot has its types. So a new
+# body of a method changes no selection.
+function compute_signature(program::Program, method::Int)
+    bytes = UInt8[]
+    if ends_with_method_parameters(ask(program, ASK_TREE, method))
+        tree = ask_tree(program, method)
+        append_tree!(bytes, program.names, make_signature_node(list_argument_nodes(tree), get_type_parameters(tree)))
+    end
+    return make_text(bytes)
+end
+
+# Whether the text of the tree of a method has type parameters. They come after its arguments, its result type and its block.
+function ends_with_method_parameters(text::String)
+    if text == "" || get_byte(text, 1) != NODE_FUNCTION
+        return false
+    end
+    reader = TextReader(text, 1)
+    skip_node_head!(reader)
+    for index in 1:3
+        skip_node!(reader)
+    end
+    return get_byte(text, reader.place) == NODE_TYPE_PARAMETERS
+end
+
+function make_signature_node(types::Vector{Node}, parameters::Vector{Node})
+    return make_node(NODE_LIST, 0, [make_node(NODE_LIST, 0, types), make_node(NODE_TYPE_PARAMETERS, 0, parameters)])
+end
+
+# The types of the arguments of a method that select it, as nodes.
+function list_argument_nodes(tree::Node)
+    types = Node[]
+    for argument in tree.children[1].children
+        if argument.kind != NODE_KEYWORD
+            push!(types, argument.children[1])
+        end
+    end
+    return types
+end
+
+# The signature of a method, of a method of default values, or of a default constructor.
+function ask_signature(program::Program, method::Int)
+    names = program.names
+    if has_slot_start(names, method, NEW_SLOT_START)
+        return find_constructor_signature(program, method)
+    end
+    definition = method
+    if has_slot_start(names, method, DEFAULT_SLOT_START)
+        definition = find_default_method(program, method)
+    end
+    text = ""
+    if definition != 0
+        text = ask(program, ASK_SIGNATURE, definition)
+    end
+    if text == ""
+        return MethodSignature(get_method_types(program, method), Node[])
+    end
+    node = read_tree!(TextReader(text, 1), names)
+    types = Int[]
+    for index in 1:length(get_slot_types(names, method))
+        push!(types, node.children[1].children[index].name)
+    end
+    return MethodSignature(types, node.children[2].children)
+end
+
+# The signature of the default constructor in a slot `new Row(String, Int)`, or `new Box(Any)` for a struct with type parameters.
+function find_constructor_signature(program::Program, slot::Int)
+    names = program.names
+    name = find_function_name(program, get_inner_slot(names, slot))
+    if has_braces(names, name) || !takes_type_parts(program, name)
+        return MethodSignature(get_method_types(program, slot), Node[])
+    end
+    tree = ask_tree(program, name)
+    return MethodSignature(list_field_types(tree), get_type_parameters(tree))
+end
+
+function list_field_types(tree::Node)
+    types = Int[]
+    for field in tree.children
+        if field.kind == NODE_TYPED_NAME
+            push!(types, field.children[1].name)
+        end
+    end
+    return types
+end
+
+# The slot of the default constructor of a struct with type parameters, `new Box(Any)` for `Box`, or 0. As in Julia, there is one when the fields name each type
+# parameter, because the values of the fields then give its type.
+function find_open_constructor(program::Program, name::Int)
+    names = program.names
+    kind = ask_tree_kind(program, name)
+    if kind != NODE_STRUCT && kind != NODE_MUTABLE_STRUCT || has_braces(names, name) || !takes_type_parts(program, name) || has_inner_method(program, name)
+        return 0
+    end
+    tree = ask_tree(program, name)
+    types = list_field_types(tree)
+    parameters = get_type_parameters(tree)
+    for parameter in parameters
+        count = 0
+        for type in types
+            count = count + count_uses(names, type, parameter.name, USE_AT_EACH_PLACE)
+        end
+        if count == 0
+            return 0
+        end
+    end
+    return make_selection_slot(names, NEW_SLOT_START, get_slot!(names, name, compute_slot_types(names, types, parameters)))
+end
+
+# The slot that a call with some types calls when its method is `method`: the method itself, or its exact code for these types. The default constructor of `Box`
+# is that of `Box{Int}`.
+function find_called_slot(program::Program, method::Int, types::Vector{Int})
+    names = program.names
+    signature = ask_signature(program, method)
+    if length(signature.parameters) == 0
+        return method
+    end
+    found = find_parameter_types(program, types, signature, Int[])
+    if !has_slot_start(names, method, NEW_SLOT_START) || has_number(found, 0)
+        return make_exact_slot(names, method, found)
+    end
+    return find_default_constructor(program, make_braces_type(names, find_function_name(program, get_inner_slot(names, method)), found))
+end
+
+# Whether each call with the types can go to a method. `single_types` are those of `find_parameter_types`.
+function fits_signature(program::Program, types::Vector{Int}, signature::MethodSignature, single_types::Vector{Int})
+    if length(signature.parameters) == 0
+        return fits_types(program, types, signature.types)
+    end
+    return length(find_parameter_types(program, types, signature, single_types)) > 0
+end
+
+# Whether a call with some types fits a method. Only a method whose slot takes the types gives its signature.
+function fits_method(program::Program, types::Vector{Int}, method::Int)
+    method_types = get_method_types(program, method)
+    if length(types) != length(method_types) || !has_slot_mark(program.names, method_types) && !fits_types(program, types, method_types)
+        return false
+    end
+    return fits_signature(program, types, ask_signature(program, method), Int[])
+end
+
+# Whether the types in the slot of a method have a number for a type parameter, as `f(#1<:Item, #1)`.
+function has_slot_mark(names::TextTable, types::Vector{Int})
+    for type in types
+        if find_byte(get_text(names, type), UNKNOWN_TYPE_START) != 0
+            return true
+        end
+    end
+    return false
+end
+
+# ------------------------------------------------------------------------------------------------------------- the types that a call finds
+
+# A search for the types of the type parameters of a method. A union in the signature can fit in more than one way, so the search tries them one after the other:
+# `choices` has the member that each union takes now.
+mutable struct TypeMatch
+    program::Program
+    parameters::Vector{Node}
+    lower_types::Vector{Int}                 # for each type parameter, the type that it is or has below it, or 0
+    equal_types::Vector{Int}                 # the type that it is, because it stands in braces, or 0
+    upper_places::Vector{Int}                # the type parameters that must be below a type, because they stand in a union in braces
+    upper_types::Vector{Int}                 # and this type
+    value_counts::Vector{Int}                # how many values have the type parameter itself as their type
+    single_types::Vector{Int}                # the unknown types that stand for one exact type
+    choices::Vector{Int}
+    choice_counts::Vector{Int}               # how many ways each union has
+    choice_place::Int                        # how many unions the search met until now
+end
+
+function make_match(program::Program, signature::MethodSignature, single_types::Vector{Int})
+    count = length(signature.parameters)
+    return TypeMatch(program, signature.parameters, make_zeros(count), make_zeros(count), Int[], Int[], make_zeros(count), single_types, Int[], Int[], 0)
+end
+
+# The type of each type parameter of a method for a call with some types, or an empty list when the call does not fit the method. A 0 stands for a type parameter
+# that the call leaves without a type. The rules are those of Julia:
+#
+# - A type parameter in braces is the type that stands there. Each other place takes a type below it.
+# - Without a place in braces, it is the type of the values: their union, when they have more than one.
+# - When it is the type of two values or more, and stands nowhere in braces, it is one exact type. So `f(1, "a")` does not fit `f(a::T, b::T)`. The unknown types
+#   in `single_types` count as exact.
+function find_parameter_types(program::Program, types::Vector{Int}, signature::MethodSignature, single_types::Vector{Int})
+    if length(types) != length(signature.types)
+        return Int[]
+    end
+    choices = Int[]
+    choice_counts = Int[]
+    while true
+        match = make_match(program, signature, single_types)
+        match.choices = choices
+        match.choice_counts = choice_counts
+        if fit_arguments!(match, types, signature.types)
+            return match.equal_types
+        end
+        while length(choices) > 0 && choices[length(choices)] == choice_counts[length(choices)]
+            pop!(choices)
+            pop!(choice_counts)
+        end
+        if length(choices) == 0
+            return Int[]
+        end
+        choices[length(choices)] = choices[length(choices)] + 1
+    end
+end
+
+# The member that the next union of the search takes, from 1 to `count`.
+function choose_member!(match::TypeMatch, count::Int)
+    requires(count >= 1)
+    provides(result -> result >= 1 && result <= count)
+    match.choice_place = match.choice_place + 1
+    if match.choice_place > length(match.choices)
+        push!(match.choices, 1)
+        push!(match.choice_counts, count)
+    end
+    return match.choices[match.choice_place]
+end
+
+function fit_arguments!(match::TypeMatch, types::Vector{Int}, method_types::Vector{Int})
+    for index in 1:length(types)
+        if !fit_type!(match, types[index], method_types[index], true)
+            return false
+        end
+    end
+    # The limit of a type parameter names only those before it, and it can give them a type.
+    place = length(match.parameters)
+    while place >= 1
+        if !close_parameter!(match, place, method_types)
+            return false
+        end
+        place = place - 1
+    end
+    return true
+end
+
+# Give a type parameter its type when no other place says something about it. Return whether the type fits each place and the limit.
+function close_parameter!(match::TypeMatch, place::Int, method_types::Vector{Int})
+    program = match.program
+    type = match.equal_types[place]
+    lower = match.lower_types[place]
+    if type == 0
+        type = lower
+    elseif lower != 0 && !is_subtype(program, lower, type)
+        return false
+    end
+    if type == 0
+        return true
+    elseif match.value_counts[place] > 1 && !stands_in_braces(match, match.parameters[place].name, method_types) && !is_exact_type(program, type) &&
+           !has_number(match.single_types, type)
+        return false
+    end
+    for index in 1:length(match.upper_places)
+        if match.upper_places[index] == place && !is_subtype(program, type, match.upper_types[index])
+            return false
+        end
+    end
+    match.equal_types[place] = type
+    limit = match.parameters[place].children[1].name
+    return limit == NAME_ANY || fit_type!(match, type, limit, false)
+end
+
+# Whether a type parameter stands in braces, and not only as a limit there, in a type of the method or in the limit of another type parameter.
+function stands_in_braces(match::TypeMatch, name::Int, method_types::Vector{Int})
+    types = copy(method_types)
+    for parameter in match.parameters
+        push!(types, parameter.children[1].name)
+    end
+    for type in types
+        if count_uses(match.program.names, type, name, USE_AT_EACH_PLACE) != count_uses(match.program.names, type, name, USE_AS_LIMIT)
+            return true
+        end
+    end
+    return false
+end
+
+# The place of the type parameter that a type is, or 0.
+function find_parameter(match::TypeMatch, type::Int)
+    for index in 1:length(match.parameters)
+        if match.parameters[index].name == type
+            return index
+        end
+    end
+    return 0
+end
+
+function names_parameter(match::TypeMatch, type::Int)::Bool
+    names = match.program.names
+    if is_limit(names, type)
+        return names_parameter(match, get_limit_type(names, type))
+    elseif has_braces(names, type)
+        for part in get_type_arguments(names, type)
+            if names_parameter(match, part)
+                return true
+            end
+        end
+        return false
+    end
+    return find_parameter(match, type) != 0
+end
+
+# Whether each value of `type` can have the type `other` of the method, and keep what this says about its type parameters. `is_value` says that the type is that of
+# a value, and not the limit of another type.
+function fit_type!(match::TypeMatch, type::Int, other::Int, is_value::Bool)::Bool
+    program = match.program
+    names = program.names
+    index = find_parameter(match, other)
+    if index != 0
+        add_lower_type!(match, index, open_filled_type(names, type))
+        if is_value
+            match.value_counts[index] = match.value_counts[index] + 1
+        end
+        return true
+    elseif !names_parameter(match, other)
+        return is_subtype(program, type, other)
+    elseif is_union_type(names, type)
+        return fit_each_member!(match, type, other, is_value)
+    elseif is_union_type(names, other)
+        return fit_member!(match, type, other, is_value)
+    elseif is_unknown_type(names, type)
+        return fit_type!(match, get_unknown_limit(names, type), other, is_value)
+    elseif is_tuple_type(names, other)
+        return is_tuple_type(names, type) && fit_tuple!(match, type, other, is_value)
+    end
+    above = find_type_above(program, fill_open_parts(program, type), get_type_family(names, other))
+    if above == 0
+        return false
+    end
+    parts = get_type_parts(names, above)
+    other_parts = get_type_arguments(names, other)
+    for place in 1:length(other_parts)
+        if !is_limit(names, other_parts[place])
+            if !equal_type!(match, parts[place], other_parts[place])
+                return false
+            end
+        elseif is_type_value(names, parts[place]) || !fit_type!(match, parts[place], get_limit_type(names, other_parts[place]), false)
+            return false
+        end
+    end
+    return true
+end
+
+# The same for a union: each member must fit. They are the types of one value, so they count as one.
+function fit_each_member!(match::TypeMatch, type::Int, other::Int, is_value::Bool)::Bool
+    first_counts = match.value_counts
+    counts = copy(first_counts)
+    for member in get_member_types(match.program.names, type)
+        match.value_counts = copy(first_counts)
+        if !fit_type!(match, member, other, is_value)
+            return false
+        end
+        for index in 1:length(counts)
+            if match.value_counts[index] > counts[index]
+                counts[index] = match.value_counts[index]
+            end
+        end
+    end
+    match.value_counts = counts
+    return true
+end
+
+# The same for a union of the method. The order of the members is that of Julia: first those without a type parameter, so `f(nothing)` leaves the `T` of
+# `Union{Nothing,T}` without a type, and last a type parameter itself.
+function fit_member!(match::TypeMatch, type::Int, other::Int, is_value::Bool)::Bool
+    names = match.program.names
+    open_members = Int[]
+    parameters = Int[]
+    for member in get_member_types(names, other)
+        if find_parameter(match, member) != 0
+            push!(parameters, member)
+        elseif names_parameter(match, member)
+            push!(open_members, member)
+        elseif is_subtype(match.program, type, member)
+            return true
+        end
+    end
+    if !leaves_part_open(match.program, type)
+        # An open type, as in the limit of `Vector{<:Union{Nothing,T}}`, fits no `T` in a union.
+        for parameter in parameters
+            push!(open_members, parameter)
+        end
+    end
+    if length(open_members) == 0
+        return false
+    end
+    return fit_type!(match, type, open_members[choose_member!(match, length(open_members))], is_value)
+end
+
+function fit_tuple!(match::TypeMatch, type::Int, other::Int, is_value::Bool)::Bool
+    parts = get_part_types(match.program.names, type)
+    other_parts = get_part_types(match.program.names, other)
+    if length(parts) != length(other_parts)
+        return false
+    end
+    for index in 1:length(parts)
+        if !fit_type!(match, parts[index], other_parts[index], is_value)
+            return false
+        end
+    end
+    return true
+end
+
+function add_lower_type!(match::TypeMatch, index::Int, type::Int)
+    lower = match.lower_types[index]
+    if lower == 0 || is_subtype(match.program, lower, type)
+        match.lower_types[index] = type
+    elseif !is_subtype(match.program, type, lower)
+        match.lower_types[index] = make_union_type(match.program.names, [lower, type])
+    end
+end
+
+# Whether a type or a limit in braces is the one of the method at this place, and keep what this says about the type parameters.
+function equal_type!(match::TypeMatch, type::Int, other::Int)::Bool
+    program = match.program
+    names = program.names
+    index = find_parameter(match, other)
+    if index != 0
+        if is_limit(names, type) || open_filled_type(names, type) != type
+            return false
+        elseif match.equal_types[index] == 0
+            match.equal_types[index] = type
+            return true
+        end
+        return is_same_type(program, match.equal_types[index], type)
+    elseif !names_parameter(match, other)
+        return is_same_type(program, type, other)
+    elseif is_limit(names, other)
+        # A limit in two braces gives a type parameter no type, as in Julia.
+        return is_limit(names, type) && fit_type!(copy_match(match), get_limit_type(names, type), get_limit_type(names, other), false)
+    elseif is_union_type(names, other)
+        return equal_union!(match, type, other)
+    elseif is_limit(names, type) || is_type_value(names, type) || get_type_name(names, type) != get_type_family(names, other)
+        return false
+    end
+    parts = get_type_parts(names, type)
+    other_parts = get_type_arguments(names, other)
+    if length(parts) > length(other_parts)
+        return false
+    end
+    for place in 1:length(other_parts)
+        part = make_limit(names, NAME_ANY)
+        if place <= length(parts)
+            part = parts[place]
+        end
+        if !equal_type!(match, part, other_parts[place])
+            return false
+        end
+    end
+    return true
+end
+
+# The same for a union of the method: `Union{Nothing,Int}` gives the `T` of `Union{Nothing,T}` the type `Int`. The members with a type parameter get the members
+# of the type that no other member has. `T` can be the whole union too, when another place needs it.
+function equal_union!(match::TypeMatch, type::Int, other::Int)::Bool
+    program = match.program
+    names = program.names
+    left_members = list_members(names, type)
+    open_members = Int[]
+    for member in get_member_types(names, other)
+        if names_parameter(match, member)
+            push!(open_members, member)
+        elseif !is_subtype(program, member, type)
+            return false
+        else
+            left_members = remove_lower_types(program, left_members, member)
+        end
+    end
+    parameter = 0
+    for member in open_members
+        if find_parameter(match, member) != 0
+            parameter = member
+        elseif length(left_members) == 0
+            return false
+        else
+            place = choose_member!(match, length(left_members))
+            if !equal_type!(match, left_members[place], member)
+                return false
+            end
+            left_members = remove_lower_types(program, left_members, left_members[place])
+        end
+    end
+    if parameter == 0
+        return length(left_members) == 0
+    end
+    push!(match.upper_places, find_parameter(match, parameter))
+    push!(match.upper_types, type)
+    return length(left_members) == 0 || fit_type!(match, make_union_type(names, left_members), parameter, false)
+end
+
+# The types of a list that are not below a type.
+function remove_lower_types(program::Program, types::Vector{Int}, upper::Int)
+    left_types = Int[]
+    for type in types
+        if !is_subtype(program, type, upper)
+            push!(left_types, type)
+        end
+    end
+    return left_types
+end
+
+function is_same_type(program::Program, type::Int, other::Int)
+    names = program.names
+    if type == other
+        return true
+    elseif is_limit(names, type) || is_limit(names, other)
+        return is_limit(names, type) && is_limit(names, other) && is_same_type_pair(program, get_limit_type(names, type), get_limit_type(names, other))
+    end
+    return !is_type_value(names, type) && !is_type_value(names, other) && is_same_type_pair(program, type, other)
+end
+
+function is_same_type_pair(program::Program, type::Int, other::Int)
+    return is_subtype(program, type, other) && is_subtype(program, other, type)
+end
+
+# A copy that a test can change.
+function copy_match(match::TypeMatch)
+    return TypeMatch(match.program, match.parameters, copy(match.lower_types), copy(match.equal_types), copy(match.upper_places), copy(match.upper_types),
+                     copy(match.value_counts), match.single_types, Int[], Int[], 0)
+end
+
+# A type with a limit again at each place that `fill_open_parts` filled: `Box{<:Item}` for `Box{#1 {Item}}`, and `Item` for `#1 {Item}` itself.
+function open_filled_type(names::TextTable, type::Int)::Int
+    if is_filled_part(names, type)
+        return get_unknown_limit(names, type)
+    elseif !has_braces(names, type)
+        return type
+    end
+    parts = Int[]
+    for part in get_type_arguments(names, type)
+        if is_filled_part(names, part)
+            push!(parts, make_limit(names, get_unknown_limit(names, part)))
+        elseif is_limit(names, part)
+            push!(parts, make_limit(names, open_filled_type(names, get_limit_type(names, part))))
+        else
+            push!(parts, open_filled_type(names, part))
+        end
+    end
+    return make_braces_type(names, get_type_family(names, type), parts)
+end
+
+# Whether a type is an unknown type that `fill_open_parts` made. Its name is a number.
+function is_filled_part(names::TextTable, type::Int)
+    return is_unknown_type(names, type) && is_digit(get_byte(get_text(names, type), 2))
+end
+
+# The types that a value must meet at each argument of a method: a type parameter is its limit, and a type with one in its braces is its name.
+function find_widest_types(program::Program, method::Int)
+    types = get_method_types(program, method)
+    if !has_slot_mark(program.names, types)
+        return types
+    end
+    signature = ask_signature(program, method)
+    match = make_match(program, signature, Int[])
+    for index in 1:length(types)
+        types[index] = find_widest_type(match, signature.types[index])
+    end
+    return types
+end
+
+function find_widest_type(match::TypeMatch, type::Int)::Int
+    names = match.program.names
+    index = find_parameter(match, type)
+    if index != 0
+        return find_widest_type(match, match.parameters[index].children[1].name)
+    elseif !names_parameter(match, type)
+        return type
+    elseif !is_union_type(names, type) && !is_tuple_type(names, type)
+        return get_type_family(names, type)
+    end
+    parts = Int[]
+    for part in get_type_arguments(names, type)
+        push!(parts, find_widest_type(match, part))
+    end
+    return make_braces_type(names, get_type_family(names, type), parts)
+end
+
+# ------------------------------------------------------------------------------------------------------------- the comparison of two methods
+
+# A call that stands for each call of a method: its types with an unknown type for each type parameter and for each part that a type leaves open.
+mutable struct GeneralCall
+    types::Vector{Int}
+    single_types::Vector{Int}                # the unknown types that are one exact type in each call
+end
+
+function make_general_call(program::Program, signature::MethodSignature)
+    names = program.names
+    unknown_types = list_unknown_types(names, signature.parameters)
+    match = make_match(program, signature, Int[])
+    single_types = Int[]
+    for index in 1:length(signature.parameters)
+        name = signature.parameters[index].name
+        count = 0
+        for type in signature.types
+            count = count + count_uses(names, type, name, USE_ALONE)
+        end
+        if count > 1 && !stands_in_braces(match, name, signature.types)
+            push!(single_types, unknown_types[index])
+        end
+    end
+    types = Int[]
+    for type in signature.types
+        push!(types, close_value_type(program, replace_parameters(names, type, signature.parameters, unknown_types), length(types) + 1))
+    end
+    return GeneralCall(types, single_types)
+end
+
+# The type of one value with an open type: `Vector{#+1 {Item}}` for `Vector{<:Item}`, because each value has one type there. `place` is that of its argument.
+function close_value_type(program::Program, type::Int, place::Int)::Int
+    names = program.names
+    if is_union_type(names, type) || is_tuple_type(names, type)
+        parts = Int[]
+        for part in get_type_arguments(names, type)
+            push!(parts, close_value_type(program, part, place * 10 + length(parts)))
+        end
+        return make_braces_type(names, get_type_family(names, type), parts)
+    end
+    filled = fill_open_parts(program, type)
+    if filled == type
+        return type
+    end
+    parts = get_type_parts(names, filled)
+    for index in 1:length(parts)
+        if is_filled_part(names, parts[index])
+            parts[index] = make_unknown_type(names, combine_texts(["+", make_number_text(place), ".", make_number_text(index)]), get_unknown_limit(names, parts[index]))
+        end
+    end
+    return make_braces_type(names, get_type_name(names, type), parts)
+end
+
+# Whether each call that a general call stands for fits a method. A value with a union as its type has one member in each call.
+function fits_each_call(program::Program, call::GeneralCall, signature::MethodSignature, first::Int)::Bool
+    if length(signature.parameters) > 0
+        for index in first:length(call.types)
+            if is_union_type(program.names, call.types[index])
+                for member in get_member_types(program.names, call.types[index])
+                    types = copy(call.types)
+                    types[index] = member
+                    if !fits_each_call(program, GeneralCall(types, call.single_types), signature, index + 1)
+                        return false
+                    end
+                end
+                return true
+            end
+        end
+    end
+    return fits_signature(program, call.types, signature, call.single_types)
+end
+
+# Whether the method `method` accepts fewer types than `other`, which has the same number of arguments: each call of it fits the other one, and not the other
+# way around.
+function accepts_fewer_types(program::Program, method::Int, other::Int)
+    signature = ask_signature(program, get_positional_slot(program.names, get_general_slot(program.names, method)))
+    other_signature = ask_signature(program, get_positional_slot(program.names, get_general_slot(program.names, other)))
+    if length(signature.parameters) + length(other_signature.parameters) == 0
+        return fits_types(program, signature.types, other_signature.types) && !fits_types(program, other_signature.types, signature.types)
+    end
+    return fits_each_call(program, make_general_call(program, signature), other_signature, 1) &&
+           !fits_each_call(program, make_general_call(program, other_signature), signature, 1)
+end

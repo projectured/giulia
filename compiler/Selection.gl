@@ -15,7 +15,7 @@ function compute_selection(program::Program, slot::Int)
     types = get_slot_types(names, slot)
     is_in_place = find_language_method(names, find_function_name(program, slot), types) == LANGUAGE_IN_PLACE
     for method in list_best_methods(program, slot)
-        push!(texts, get_text(names, method))
+        push!(texts, get_text(names, find_called_slot(program, method, types)))
         is_in_place = is_in_place && meets_language_method(program, method, types)
     end
     if is_in_place
@@ -61,7 +61,7 @@ function list_fitting_methods(program::Program, call::Int)
     types = get_slot_types(program.names, call)
     fitting = Int[]
     for method in list_call_methods(program, find_function_name(program, call), length(types))
-        if fits_types(program, types, get_method_types(program, method))
+        if fits_method(program, types, method)
             push!(fitting, method)
         end
     end
@@ -107,13 +107,6 @@ function fits_types(program::Program, types::Vector{Int}, method_types::Vector{I
     return true
 end
 
-# Whether the method in the slot `method` accepts fewer types than the one in the slot `other`, which has the same number of arguments.
-function accepts_fewer_types(program::Program, method::Int, other::Int)
-    method_types = get_method_types(program, get_positional_slot(program.names, method))
-    other_types = get_method_types(program, get_positional_slot(program.names, other))
-    return fits_types(program, method_types, other_types) && !fits_types(program, other_types, method_types)
-end
-
 # ------------------------------------------------------------------------------------------------------------- the default constructor
 
 # A struct without an inner method has a default constructor: the made slot `new Row(String, Int)`, with the types of the fields. Its tree is
@@ -146,9 +139,14 @@ function has_inner_method(program::Program, name::Int)
     return false
 end
 
-# The slot of the default constructor of a struct, or 0 when the name is no struct or when the struct has an inner method.
+# The slot of the default constructor of a struct, or 0 when the name is no struct or when the struct has an inner method. The values of `Box(3)` give the type
+# in the braces of a struct with type parameters.
 function find_default_constructor(program::Program, name::Int)
-    if !has_layout(program, name) || has_inner_method(program, name) || has_braces(program.names, name) && has_inner_method(program, get_type_family(program.names, name))
+    if is_function_type(program.names, name) || is_tuple_type(program.names, name) || ask(program, ASK_LAYOUT, name) == ""
+        return 0
+    elseif is_abstract_type(program, name)
+        return find_open_constructor(program, name)
+    elseif !has_layout(program, name) || has_inner_method(program, name) || has_braces(program.names, name) && has_inner_method(program, get_type_family(program.names, name))
         return 0
     end
     slot = get_slot!(program.names, name, ask_layout(program, name).field_types)
@@ -158,6 +156,7 @@ end
 # The slot of a method as a person sees it. The default constructor `new Row(String, Int)` is `Row(String, Int)`, and the method of default values
 # `default f(Int)` is `f(Int)`, as in Julia. The method `language ==(Color, Color)` is `==(Color, Color)`, and `first DEPTH()` is `DEPTH[]`.
 function get_shown_method(names::TextTable, method::Int)
+    method = get_general_slot(names, method)
     if has_slot_start(names, method, NEW_SLOT_START) || has_slot_start(names, method, DEFAULT_SLOT_START) || has_slot_start(names, method, LANGUAGE_SLOT_START)
         return get_inner_slot(names, method)
     elseif has_slot_start(names, method, FIRST_SLOT_START)
@@ -278,6 +277,7 @@ function make_default_tree(program::Program, slot::Int)
         return make_node(NODE_NONE, 0, Node[])
     end
     tree = ask_tree(program, method)
+    put_exact_types!(names, slot, tree)
     given = list_keyword_names(names, slot)
     types = list_keyword_types(names, slot)
     count = length(get_slot_types(names, call))
@@ -427,7 +427,7 @@ function find_possible_methods(program::Program, call::Int)::Vector{Int}
     written = list_written_places(names, call)
     possible = Int[]
     for method in list_call_methods(program, find_function_name(program, call), length(types))
-        method_types = get_method_types(program, method)
+        method_types = find_widest_types(program, method)
         can_fit = length(method_types) == length(types)
         for index in 1:length(types)
             if can_fit && has_number(written, index)
@@ -593,7 +593,7 @@ function compute_select_result_type(program::Program, slot::Int)
     errors = String[]
     for method in methods
         text = ask(program, ASK_RESULT_TYPE, method)
-        if program.needed != 0 || text == ""
+        if program.needed != 0 || text == "" || text == NO_FUNCTION
             return ""
         elseif is_call_error(text)
             push!(errors, get_call_error(text))

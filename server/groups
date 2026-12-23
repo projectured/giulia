@@ -16,6 +16,7 @@ compiler/Question.gl
 compiler/Layout.gl
 compiler/Subtype.gl
 compiler/BracesType.gl
+compiler/TypeMatch.gl
 compiler/Tuple.gl
 compiler/Selection.gl
 compiler/Keyword.gl

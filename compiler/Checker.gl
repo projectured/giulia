@@ -81,7 +81,8 @@ mutable struct FunctionAnswer
     value_slots::Vector{Int}                 # the slots that its closures call, and the slot `type Typeof {f}` of each function `f` that it has as a value
 end
 
-# The type that the function in a slot gives, or "" when an error hides it. `NO_FUNCTION` says that the slot has no function. A text that starts
+# The type that the function in a slot gives, or "" when an error hides it. `NO_FUNCTION` says that the slot has no function. A method with type parameters has
+# only exact codes, so a call asks the selection for one. A text that starts
 # with `CALL_ERROR_START` is the error of each call of the slot, such as a keyword that the call does not give.
 const NO_FUNCTION = "-"
 
@@ -94,7 +95,7 @@ function compute_result_type(program::Program, slot::Int)
         return compute_language_result_type(program, slot)
     end
     tree = ask_tree(program, slot)
-    if tree.kind != NODE_FUNCTION
+    if tree.kind != NODE_FUNCTION || has_type_parameters(tree)
         return NO_FUNCTION
     elseif has_slot_start(program.names, slot, DEFAULT_SLOT_START)
         return compute_default_result_type(program, slot)
@@ -166,7 +167,9 @@ function compute_body(program::Program, slot::Int)
     tree = ask_tree(program, slot)
     if tree.kind != NODE_FUNCTION
         return ""
-    elseif has_keywords(tree) && !has_keyword_part(program.names, slot) && !has_type_parameters(tree)
+    elseif has_type_parameters(tree)
+        return write_general_method(program)
+    elseif has_keywords(tree) && !has_keyword_part(program.names, slot)
         return write_keyword_definition(program, slot, tree)
     end
     return write_checked_function(program, slot, tree)
@@ -186,7 +189,9 @@ function compute_function(program::Program, slot::Int)
         return ""
     end
     tree_text = ask(program, ASK_TREE, slot)
-    if has_child_of_kind(tree_text, 1, NODE_KEYWORD, NODE_KEYWORD) && !has_keyword_part(program.names, slot)
+    if ends_with_method_parameters(tree_text)
+        return body
+    elseif has_child_of_kind(tree_text, 1, NODE_KEYWORD, NODE_KEYWORD) && !has_keyword_part(program.names, slot)
         text = ask(program, ASK_FUNCTION, get_body_slot(program.names, slot, list_keywords(ask_tree(program, slot))))
         if program.needed != 0 && length(program.circle) == 0
             return ""
@@ -298,6 +303,11 @@ function skip_node!(reader::TextReader)::Int
     end
     reader.place = reader.place + 1
     return reader.place
+end
+
+# The answer about a method with type parameters. It has no code of its own, because a call runs an exact code of it.
+function write_general_method(program::Program)
+    return write_function_answer(program, FunctionAnswer(NAME_ANY, Int[], String[], 0, Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[]))
 end
 
 # The answer about the function of a tree in a slot, after a check of the tree.
@@ -2710,10 +2720,12 @@ function add_form_error!(checker::FunctionChecker, node::Node, call::Int)
     names = program.names
     types = get_slot_types(names, get_positional_slot(names, call))
     for method in find_possible_methods(program, call)
-        method_types = get_method_types(program, get_positional_slot(names, method))
+        method = get_positional_slot(names, method)
+        method_types = get_method_types(program, method)
+        has_parameters = length(ask_signature(program, method).parameters) > 0
         for index in 1:length(types)
-            if !is_exact_type(program, types[index]) && !is_subtype(program, types[index], method_types[index]) && needs_type_form(program, method_types[index])
-                add_check_error!(checker, node, combine_texts(["the selection of ", get_text(names, get_shown_method(names, get_positional_slot(names, method))),
+            if !is_exact_type(program, types[index]) && (has_parameters || !is_subtype(program, types[index], method_types[index]) && needs_type_form(program, method_types[index]))
+                add_check_error!(checker, node, combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)),
                     " for a value of the type ", get_text(names, types[index]), NOT_IN_RUN_YET]))
                 return true
             end
@@ -2980,7 +2992,7 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
     program = checker.program
     if checker.obstacle != 0
         method = slot
-        if !has_number(read_lines(program, ask(program, ASK_METHODS, node.name)), slot)
+        if !has_number(read_lines(program, ask(program, ASK_METHODS, node.name)), slot) || ask(program, ASK_SIGNATURE, slot) != ""
             method = select_method!(checker, node, slot)
         end
         if method != 0 && !is_made_in_place(program.names, method)
@@ -2996,7 +3008,7 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
             return 0
         elseif is_made_in_place(program.names, method)
             # The code makes the value in place, as `new` does.
-            return find_type!(checker, node.name, node)
+            return find_type!(checker, find_function_name(program, get_inner_slot(program.names, method)), node)
         end
         result = ask(program, ASK_RESULT_TYPE, method)
     end

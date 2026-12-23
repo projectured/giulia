@@ -106,6 +106,163 @@ end
     @test compare_random_types(Xoshiro(1), 4000) == []
 end
 
+# ----------------------------------------------------------------------------------------------------------------------- the rule of the selection
+
+const LIMIT_TYPES = ["", "", "", "<:Item", "<:Item", "<:Union{Int,String}", "<:Vector", "<:Holder"]
+const PLAIN_ARGUMENT_TYPES = ["Any", "Int", "String", "Item", "Label", "Vector{Int}", "Vector", "Vector{<:Item}", "Box", "Box{Int}", "Holder", "Holder{Int}",
+                              "Union{Nothing,Int}", "Union{Int,String}", "Cell"]
+const OPEN_ARGUMENT_TYPES = ["T", "T", "T", "Vector{T}", "Vector{T}", "Vector{<:T}", "Box{T}", "Box{<:T}", "Holder{T}", "Holder{Vector{T}}", "Slot{T}", "Slot{T,T}",
+                             "NamedHolder{T,Int}", "Union{Nothing,T}", "Union{Int,T}", "Vector{Union{Nothing,T}}", "Union{Nothing,Vector{T}}", "Vector{Vector{T}}",
+                             "Vector{<:Vector{T}}", "Tuple{T,T}", "Tuple{T,Int}", "Vector{Tuple{T,Int}}", "Vector{Box{T}}"]
+const TWO_NAME_TYPES = ["Slot{T,S}", "Slot{S,T}", "NamedHolder{T,S}", "Tuple{T,S}", "Vector{Slot{T,S}}", "Union{T,Vector{S}}"]
+
+"The text of the head of a random method, such as `f(::T, ::Vector{S}) where {T<:Item,S}`."
+function make_random_method(random, name, count)
+    choice = rand(random, 1:6)
+    if choice == 1
+        parameters = String[]
+        types = rand(random, PLAIN_ARGUMENT_TYPES, count)
+    elseif choice <= 4
+        parameters = ["T" * rand(random, LIMIT_TYPES)]
+        types = [rand(random, 1:4) == 1 ? rand(random, PLAIN_ARGUMENT_TYPES) : rand(random, OPEN_ARGUMENT_TYPES) for _ in 1:count]
+    else
+        parameters = ["T" * rand(random, LIMIT_TYPES), "S" * rand(random, ["", "", "<:T", "<:Item", "<:Vector{T}", "<:Union{Nothing,T}"])]
+        types = [(open = rand(random, OPEN_ARGUMENT_TYPES); part = rand(random, 1:4);
+                  part == 1 ? rand(random, TWO_NAME_TYPES) : part == 2 ? replace(open, "T}" => "S}", r"^T$" => "S") : open) for _ in 1:count]
+    end
+    parameters = filter(parameter -> any(type -> occursin(parameter[1:1] * (length(parameter) == 1 ? "" : ""), replace(type, "Tuple" => "", "String" => "", "Slot" => "")), types), parameters)
+    any(startswith("S<:T"), parameters) && !any(startswith("T"), parameters) && pushfirst!(parameters, "T")
+    any(parameter -> occursin("T}", parameter), parameters) && !any(startswith("T"), parameters) && pushfirst!(parameters, "T")
+    head = string(name, "(", join(("::" * type for type in types), ", "), ")")
+    return isempty(parameters) ? head : string(head, " where {", join(parameters, ","), "}")
+end
+
+"The text of the type of a random value. What stands in its braces can be open."
+function make_random_value_type(random, depth)
+    choice = rand(random, 1:12)
+    (depth <= 1 || choice <= 4) && return rand(random, ["Int", "Int", "String", "Label", "Image", "Nothing", "Tray"])
+    choice <= 6 && return string("Vector{", make_random_part(random, depth - 1), "}")
+    choice <= 8 && return string("Box{", make_random_part(random, depth - 1), "}")
+    choice == 9 && return string("Slot{", make_random_part(random, depth - 1), ",", make_random_part(random, depth - 1), "}")
+    choice == 10 && return string("Shelf{", make_random_part(random, depth - 1), "}")
+    choice == 11 && return string("Tuple{", make_random_value_type(random, depth - 1), ",", make_random_value_type(random, depth - 1), "}")
+    return rand(random, ["ItemBox{Label}", "ItemBox{Item}", "Cell"])
+end
+
+"The text of the type of a value that can fit an argument with the type `text`. `names` are types for `T` and `S`."
+function make_fitting_type(random, text, names)
+    text = replace(text, r"\b[TS]\b" => name -> names[name])
+    if startswith(text, "Union{")
+        text = String(rand(random, split_parts(text[7:(end - 1)])))
+    end
+    text = replace(text, "<:" => "")
+    startswith(text, "Holder{Vector{") && return rand(random, Bool) ? string("Shelf", text[14:(end - 1)]) : string("Box", text[7:end])
+    startswith(text, "Holder{") && return string("Box", text[7:end])
+    if startswith(text, "NamedHolder{")
+        parts = split_parts(text[13:(end - 1)])
+        return string("Slot{", last(parts), ",", first(parts), "}")
+    end
+    startswith(text, "Slot{") && length(split_parts(text[6:(end - 1)])) == 1 && return string(text[1:(end - 1)], ",Int}")
+    text in ("Any", "Item", "Vector", "Box", "Holder") && return Dict("Any" => "String", "Item" => "Image", "Vector" => "Vector{Any}", "Box" => "Box{Int}", "Holder" => "Tray")[text]
+    return text
+end
+
+"The parts of a list in braces."
+function split_parts(text)
+    parts, depth, first = String[], 0, 1
+    for (index, letter) in pairs(text)
+        depth += (letter == '{') - (letter == '}')
+        if letter == ',' && depth == 0
+            push!(parts, text[first:(index - 1)])
+            first = index + 1
+        end
+    end
+    return push!(parts, text[first:end])
+end
+
+"The types of the arguments in the head of a method."
+list_argument_types(head) = map(part -> String(part[3:end]), split_parts(replace(match(r"\((.*)\)", head)[1], ", " => ",")))
+
+make_random_part(random, depth) = rand(random, 1:4) == 1 ? make_random_type(random, depth) : make_random_value_type(random, depth)
+
+"""
+The line of the method that stock Julia selects for some types, with the type of each type parameter. The line is 0 when no method fits, and -1 when two fit and none
+wins. A type parameter without a type is `nothing`; `Union{}` of Julia, which has no value, counts as none.
+"""
+function find_julia_method(program_module, name, types)
+    signature = Tuple{typeof(Core.eval(program_module, name)),types...}
+    match = ccall(:jl_gf_invoke_lookup, Any, (Any, Any, UInt), signature, nothing, Base.get_world_counter())
+    match === nothing && return any(method -> signature <: method.sig, methods(Core.eval(program_module, name))) ? -1 : 0, Any[]
+    parameters = ccall(:jl_type_intersection_with_env, Any, (Any, Any), signature, match.sig)[2]
+    return Int(match.line), Any[type isa Type && type !== Union{} ? type : nothing for type in parameters]
+end
+
+"The random calls for which the compiler selects another method than stock Julia, or finds other types for its type parameters."
+function compare_random_selections(random, count)
+    program_module = define_in_julia(TYPE_DEFINITIONS)
+    heads = [[make_random_method(random, "f$index", argument_count) for _ in 1:rand(random, 1:3)] for index in 1:count for argument_count in rand(random, 1:3)]
+    program = ask_about(TYPE_DEFINITIONS)
+    differences = String[]
+    counts = Dict("a method" => 0, "types" => 0, "no method" => 0, "no winner" => 0, "a winner only in Julia" => 0)
+    for (index, functions) in enumerate(heads)
+        name = Symbol("f", index)
+        slots = String[]
+        for (line, head) in enumerate(functions)
+            Core.eval(program_module, Meta.parse(string('\n'^(line - 1), head, " = ", line)))
+        end
+        for head in functions
+            text = string("function ", replace(head, "::" => (count = Ref(0); _ -> (count[] += 1; "a$(count[])::"))), "\nend\n")
+            reading = Compiler.read_definitions(text, program.names)
+            isempty(reading.error_messages) || error(string(text, reading.error_messages))
+            push!(slots, program.names.texts[reading.definitions[1].slot])
+            Compiler.set_definition!(program, reading.definitions[1].slot, Compiler.get_read_definition_text(reading, 1))
+        end
+        # Two texts of one method are no test of the selection. Some types of Julia have two slots.
+        allunique(slots) && length(methods(Core.eval(program_module, name))) == length(slots) || continue
+        Compiler.update_program!(program)
+        argument_count = count_arguments(functions[1])
+        for _ in 1:12
+            texts = [make_random_value_type(random, 3) for _ in 1:argument_count]
+            rand(random, Bool) && argument_count > 1 && (texts[end] = texts[1])
+            if rand(random, 1:4) > 1
+                names = Dict("T" => make_random_value_type(random, 2), "S" => make_random_value_type(random, 2))
+                fitting = [make_fitting_type(random, type, names) for type in list_argument_types(rand(random, functions))]
+                texts = [rand(random, 1:6) == 1 ? text : fitting_text for (text, fitting_text) in zip(texts, fitting)]
+            end
+            types = [read_julia_type(program_module, text) for text in texts]
+            nothing in types && continue
+            place, julia_types = find_julia_method(program_module, name, types)
+            slot = Compiler.get_slot!(program.names, Compiler.get_number!(program.names, string(name)), [read_compiler_type(program, text) for text in texts])
+            found = split(ask_answer(program, Compiler.ASK_SELECTION, slot), '\n', keepempty = false)
+            call = string(join(functions, "; "), " for ", join(texts, ", "))
+            if length(found) != 1
+                # Julia finds a winner for some pairs of methods where none accepts fewer types. The compiler then has an error for the call.
+                counts[isempty(found) ? "no method" : place > 0 ? "a winner only in Julia" : "no winner"] += 1
+                (place == 0) == isempty(found) || push!(differences, "$call: Julia selects $place, and the compiler finds $found")
+                continue
+            end
+            counts["a method"] += 1
+            exact_slot = Compiler.get_number!(program.names, String(only(found)))
+            found_place = findfirst(==(program.names.texts[Compiler.get_general_slot(program.names, exact_slot)]), slots)
+            if found_place != place
+                push!(differences, "$call: Julia selects $place, and the compiler $found_place")
+                continue
+            end
+            found_types = Any[type == 0 ? nothing : read_julia_type(program_module, program.names.texts[type]) for type in Compiler.get_exact_types(program.names, exact_slot)]
+            counts["types"] += length(found_types)
+            found_types == julia_types || push!(differences, "$call: the types are $julia_types, and not $found_types")
+        end
+    end
+    return differences, counts
+end
+
+count_arguments(head) = count("::", head)
+
+function ask_answer(program, kind, slot)
+    Compiler.find_answer!(program, Compiler.get_question!(program, kind, slot))
+    return Compiler.ask(program, kind, slot)
+end
+
 # ----------------------------------------------------------------------------------------------------------------------------------- the values
 
 const VALUE_PROGRAM = TEXT_FUNCTIONS * TYPE_DEFINITIONS * """
