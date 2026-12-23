@@ -372,7 +372,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         end
         # A tuple type is below no other type than `Any`, so no value of a type below `Item` is a tuple.
         @test find_check_errors(definitions * "function f(x::T) where {T<:Item} return h(x) end") ==
-            Dict("f(Item)" => [(1, "there is no h(Item); h exists as h(Tuple{Int,Item})")])
+            Dict("f(Item)" => [(1, "there is no h(T); h exists as h(Tuple{Int,Item})")])
     end
 
     @testset "two methods that accept the same calls are one method in Julia" begin

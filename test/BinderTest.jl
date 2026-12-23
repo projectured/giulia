@@ -965,6 +965,7 @@ end
 
 @testset "random edits keep the thing of each name" begin
     counts = check_random_edits(MersenneTwister(513), 400)
-    @test counts[:made] > 180 && counts[:refused] > 160 && counts[:opened] > 13 && counts[:shown] > 30 && counts[:valid] > 4counts[:made]
-    @test counts[:other_name] > 3
+    # The edits do each thing often enough.
+    least = Dict(:made => 180, :refused => 160, :opened => 13, :shown => 30, :valid => 4counts[:made], :other_name => 3)
+    @test Dict(name => (counts[name], number) for (name, number) in least if counts[name] <= number) == Dict()
 end
