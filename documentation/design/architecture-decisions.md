@@ -1764,7 +1764,8 @@ end
 - **Why a text, and not a tree:** a part is stored, compared and merged as a content is.
 - **The merge** works on each part alone. Three rules make a condition a part of the definition, as the body is:
   1. A delete on one side and a new condition on the other side give a conflict of the content, as a delete and a new body do.
-  2. A condition where only open names got their things is no edit.
+  2. A condition where only open names got their things is no edit. The name that counts is the one of the source, also when the target gave the thing another name. Otherwise
+     a call that an agent changed from `g` to `u` looks as if the open name `g` got its thing, when the target has the function `u` under the name `g`.
   3. When the merged parts do not make a definition that the reader accepts, the definitions conflict, and the merged program keeps the definition of
      the target. This occurs when the name of the result of a `provides` of one side is a name in the body of the other side. A conflict shows the
      merged parts with the source version of each part in conflict, or the whole definition of the source for a conflict of the content.
@@ -2941,6 +2942,11 @@ them that it was made from the program of the source. A later merge of this defi
   28 % of the conflicts were then no question for an agent, and 5.5 % with the note.
 - **The function, the struct and the group** of such a definition get the note too, when both programs have the same version of it. Otherwise a later merge can start from
   an older program for the function than for its method. It then makes a program that changes nothing, or it sees two changes when an agent gives the function another name.
+- **Two methods with the same types** under two numbers belong together, because a function can not have both. One side deleted the method and wrote it again. A small merge of one of
+  them compares both. With an entry for the new method alone, the target keeps the old one, and the next full merge deletes it: the function then has no such method, without a question.
+  When an open name gives two methods the same types only in the merge, the method that does not come gets no entry, except when the agent decided about the two methods.
+- **A function, a struct or a group that the source deleted** stays while the target has something in it. When the merge did not look at this other thing, the function gets no
+  entry. So the merge that brings the delete of the last method deletes the function too.
 - **`collect`** keeps each program from which the merge of a definition can start, and moves an entry to the nearest programs that stay. A `collect` changes no
   answer.
 - **Rejected:** a command `take` that always gives the version of the source, because it deletes a change of the target without a word. Also

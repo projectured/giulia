@@ -416,6 +416,15 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "an edit of an open name, and another name for its thing in the target" begin
+        make_call(name) = "function f(x::Int)\n    return $name()\nend"
+        with_program(make_call("g") * "\nfunction u()\n    return 1\nend\nfunction v()\n    return 2\nend") do store, edit
+            # Each branch gives the call a function of its own. One of them then gets the open name in the target, and the edit of the source stays an edit.
+            edit("a", "set"; input = make_call("u")), edit("b", "set"; input = make_call("v")), edit("b", "rename", "u", "g")
+            @test describe(() -> merge_branch!(store, "a", "b")) == [(slot = "f(Int)", part = "content", from = make_call("g"), into = make_call("v"))]
+        end
+    end
+
     @testset "both branches make something with the same name" begin
         with_program("function f(x::Int)\n    return x\nend") do store, edit
             # Two methods of one function with the same types are a conflict. Equal ones are not.

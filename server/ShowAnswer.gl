@@ -69,7 +69,7 @@ end
 # The answer about the function in a slot, as it is now.
 function ask_function_answer(bound::BoundProgram, slot::Int)
     program = bound.program
-    return read_function_answer(program, ask(program, ASK_FUNCTION, slot))
+    return read_function_answer(program, find_question_text!(program, ASK_FUNCTION, slot))
 end
 
 # The type that a function gives, from the text of the answer about it, or 0.
