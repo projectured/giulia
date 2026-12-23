@@ -158,6 +158,28 @@ const LETTER_PROGRAM = """
         @test explain("test_pair()", "Pair(array, array)" => "Pair(array, copy(array))") == ("make_pair()", "result.second", "[1, 2]", "[1, 2] in another object")
     end
 
+    # A run for a report has no search, so each weak reference still names its value there.
+    @testset "a value behind a weak reference" begin
+        program = """
+            mutable struct Knot
+                number::Int
+            end
+            function set_number!(reference::WeakRef, number::Int)
+                knot = reference.value
+                if knot isa Knot
+                    knot.number = number + 1
+                end
+            end
+            function test_reference()
+                knot = Knot(1)
+                set_number!(WeakRef(knot), 4)
+                return knot.number == 5
+            end
+            """
+        @test explain_edit("test_reference()", program, replace(program, "number + 1" => "number + 2")) ==
+              ("set_number!(WeakRef(Knot(1)), 4)", "reference.value.number", "5", "6")
+    end
+
     @testset "the innermost call of a recursion" begin
         @test explain_edit("test_sum()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "return 0" => "return 1")) == ("add_up(0)", "result", "0", "1")
         answer = explain_edits("test_sum()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "return div(2 * add_up" =>
@@ -291,7 +313,9 @@ const LETTER_PROGRAM = """
             end
             """
         answer = explain_edits("test_report()", program)
-        @test contains(answer, "\"reason\": \"the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\", \"passed_in\": null, " *
+        @test contains(answer, "\"reason\": \"the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\", " *
+                               "\"calls\": [{\"method\": \"get_share(Int, Int)\", \"expression\": \"requires(0 <= part && part <= whole)\"}, " *
+                               "{\"method\": \"test_report()\", \"expression\": \"get_share(500, 100)\"}], \"passed_in\": null, " *
                                "\"ended\": {\"exception\": \"ConditionError\", \"reason\": \"the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\", " *
                                "\"call\": \"get_share(500, 100)\", \"expression\": \"requires(0 <= part && part <= whole)\", " *
                                "\"callers\": [{\"call\": \"test_report()\", \"expression\": \"get_share(500, 100)\"}]}")

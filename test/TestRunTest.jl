@@ -1,4 +1,4 @@
-load_helpers("Example", "MachineCode", "NamedProgram", "StoreUse")
+load_helpers("Example", "MachineCode", "NamedProgram", "OutputProgram", "StoreUse")
 
 "Compile and run tests of the branch `main` after an edit, or all of them. Return the results by test, with names."
 function run_branch_tests(store, text; tests = nothing, runtime_path = get_runtime_path(), options...)
@@ -44,6 +44,24 @@ make_deep_test(depth) = """
                 write(path, other)
                 @test readchomp(`$(build_runtime(path)) runtime-version`) == Giulia.compute_runtime_version()
             end
+        end
+    end
+
+    @testset "two C compilers give one version, and a change of a source gives another one" begin
+        mktempdir() do folder
+            sources = cp(Giulia.RUNTIME_FOLDER, joinpath(folder, "sources"))
+            path = joinpath(folder, "giulia")
+            compiler = joinpath(mkdir(joinpath(folder, "compiler")), "cc")
+            write(compiler, "#!/bin/sh\nexec $(Sys.which("cc")) \"\$@\" -O0\n")
+            chmod(compiler, 0o700)
+            function find_version()
+                run(addenv(`sh $(joinpath(sources, "compile.sh")) $path`, "PATH" => "$(dirname(compiler)):$(ENV["PATH"])"))
+                return readchomp(`$path runtime-version`)
+            end
+            @test find_version() == Giulia.compute_runtime_version()
+            @test read(path) != read(get_runtime_path())
+            open(file -> println(file, "// another version"), joinpath(sources, "Main.c"), "a")
+            @test find_version() != Giulia.compute_runtime_version()
         end
     end
 
@@ -121,6 +139,15 @@ make_deep_test(depth) = """
         @test length(results) == 300
         @test all(i -> results["test_$i()"].outcome == (i % 7 == 0 ? Giulia.failed : Giulia.passed), 1:300)
         @test all(i -> results["test_$i()"].used_slots == Set(["test_$i()"]), 1:300)
+    end
+
+    @testset "the standard files of a test are empty, and what it writes there is not in the answer" begin
+        with_store() do store
+            tests = ["test_write()", "test_puts()", "test_read()", "test_plain()"]
+            results = run_branch_tests(store, OUTPUT_PROGRAM; tests)
+            @test get_outcomes(results) == Dict(test => Giulia.passed for test in tests)
+            @test results["test_write()"].used_slots == Set(["test_write()", "compute_size(String)", "write_text(String)", "ccall((:write, LIBC))"])
+        end
     end
 
     @testset "the machine does not change a result" begin

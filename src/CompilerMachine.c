@@ -10,6 +10,12 @@ static jmp_buf start;
 
 static void leave_call(void) { longjmp(start, 1); }
 
+// The reason of a fault goes to Julia, without the calls that waited.
+int64_t get_call_numbers(const WaitingCalls *list, int64_t *numbers) {
+    numbers[0] = list->count;
+    return 1;
+}
+
 _Noreturn void fail(const char *message) {
     fprintf(stderr, errno ? "%s: %s\n" : "%s\n", message, strerror(errno));
     _Exit(100);

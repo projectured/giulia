@@ -451,8 +451,8 @@ The owner took stage 3, the plain parts of the run process as a program of Giuli
   variables, and a changed struct with a conversion. A conversion that fails changes nothing.
 - [ ] **Stage 5: the copy of a live program.** Section 5.2: the try, the way back and the question.
   *Plans:* [an agent works on a copy of a live program](an-agent-works-on-a-copy-of-a-live-program.md), approved by the owner on 2026-12-22. Its
-  probe is done: the change of places works, and a window opens in a copy when the program closed its own before. Step 2 is done too: an agent
-  copies an instance, and gives the copy the program of another branch.
+  probe is done: the change of places works, and a window opens in a copy when the program closed its own before. Steps 2 and 3 are done too: an agent
+  copies an instance, gives the copy the program of another branch, and lets the two change places.
   *Done when* an agent tries an edit on a copy of the program of stage 4, goes back to the copy after an update that gave a wrong result, and N
   copies of one program run N versions with only the memory of the pages that they write.
 - [ ] **Stage 6: the editor is developed from within.** The three examples of section 1.1, in the live editor, with an agent that the
@@ -481,14 +481,16 @@ The owner took stage 3, the plain parts of the run process as a program of Giuli
   each move, and a member sees no branch that is not shared.
 - [ ] **Stage 9: a part of a program.** Section 5.9.
   *Plans:* [a merge brings single definitions](a-merge-brings-single-definitions.md), approved by the owner on 2026-12-22. Its probe is done: the
-  median definition misses 0 or 1 others, and the plan has six corrections, which the owner approved on 2026-12-22. Its step 2 is done too: a merge
-  brings single definitions with `--only`.
+  median definition misses 0 or 1 others, and the plan has six corrections, which the owner approved on 2026-12-22. Its steps 2 and 3 are done
+  too: a merge brings single definitions with `--only` and `--known`, and the answer names what is missing. So the sentence below holds inside one store. The
+  rest is git and another store.
   *Done when* Bob takes two functions of Alice without the rest of her program, a take names each thing that is missing, a fix of a function of
   a library goes from a program into the branch of the library without another thing, and the next merge of the library into this program has
   no conflict.
 - [ ] **Stage 10: the test results go with a version.** Section 5.10.
   *Plans:* [the test results go with a version](the-test-results-go-with-a-version.md), approved by the owner on 2026-12-22. Its probe is done: a result is
-  equal on four kinds of processors, and the plan has six corrections, which the owner approved on 2026-12-22.
+  equal on four kinds of processors, and the plan has six corrections, which the owner approved on 2026-12-22. Steps 2 and 3 are done too: a test runs again with
+  `--again`, and the key of a result has no processor, but not for a test that gives C a float or takes one from it. Steps 4 and 5 wait for stage 7.
   *Done when* a store answers `giulia test` for a copied version without a compile and without a run of a test, after a copy from a store that
   it names. A store that it does not name gives it no result, and no result goes over two stores.
 

@@ -1,0 +1,169 @@
+# Functions for the order of items, with the names and the results of Julia.
+
+# Whether `a` stands before `b` in the order of a sort.
+function is_before(a::A, b::B, lt::L, by::F, rev::Bool) where {A,B,L,F}
+    if rev
+        return lt(by(b), by(a))
+    end
+    return lt(by(a), by(b))
+end
+
+# Sort a list. Two items that are equal in the order keep their places to each other, as in Julia.
+function sort!(items::Vector{T}; lt = isless, by = identity, rev::Bool = false) where {T}
+    return sort_part!(items, copy(items), 1, length(items), (a, b) -> is_before(a, b, lt, by, rev))
+end
+
+function sort(items::Vector{T}; lt = isless, by = identity, rev::Bool = false) where {T}
+    return sort!(copy(items); lt = lt, by = by, rev = rev)
+end
+
+# The places of the items in the order of the sort.
+function sortperm(items::AbstractVector{T}; lt = isless, by = identity, rev::Bool = false) where {T}
+    places = Int[]
+    for place in 1:length(items)
+        push!(places, place)
+    end
+    return sort_part!(places, copy(places), 1, length(places), (a, b) -> is_before(items[a], items[b], lt, by, rev))
+end
+
+# Sort a part of a list: a short one by moving each item to its place, and a long one in two halves. `spare` has room for each item.
+function sort_part!(items::Vector{T}, spare::Vector{T}, from::Int, to::Int, is_less::F) where {T,F}
+    if to - from < 20
+        for index in from + 1:to
+            item = items[index]
+            place = index
+            while place > from && is_less(item, items[place - 1])
+                items[place] = items[place - 1]
+                place = place - 1
+            end
+            items[place] = item
+        end
+        return items
+    end
+    middle = from + div(to - from, 2)
+    sort_part!(items, spare, from, middle, is_less)
+    sort_part!(items, spare, middle + 1, to, is_less)
+    if is_less(items[middle + 1], items[middle])
+        merge_halves!(items, spare, from, middle, to, is_less)
+    end
+    return items
+end
+
+# Merge two parts of a list that stand one after the other, and that are sorted. The items of the first one move to `spare` before.
+function merge_halves!(items::Vector{T}, spare::Vector{T}, from::Int, middle::Int, to::Int, is_less::F) where {T,F}
+    for place in from:middle
+        spare[place] = items[place]
+    end
+    left = from
+    right = middle + 1
+    place = from
+    while left <= middle
+        if right <= to && is_less(items[right], spare[left])
+            items[place] = items[right]
+            right = right + 1
+        else
+            items[place] = spare[left]
+            left = left + 1
+        end
+        place = place + 1
+    end
+    return items
+end
+
+function issorted(items::AbstractVector{T}; lt = isless, by = identity, rev::Bool = false) where {T}
+    for place in 2:length(items)
+        if is_before(items[place], items[place - 1], lt, by, rev)
+            return false
+        end
+    end
+    return true
+end
+
+# The place of the last item that is not after `item`, in a sorted list, or 0.
+function searchsortedlast(items::AbstractVector{T}, item::X) where {T,X}
+    low = 0
+    high = length(items) + 1
+    while low < high - 1
+        middle = low + div(high - low, 2)
+        if isless(item, items[middle])
+            high = middle
+        else
+            low = middle
+        end
+    end
+    return low
+end
+
+function unique(items::I) where {I}
+    return unique!(collect(items))
+end
+
+# The items of a range differ, so the range stays.
+function unique(items::UnitRange{Int})
+    return items
+end
+
+function unique(items::StepRange{Int,Int})
+    return items
+end
+
+# Keep the first one of the items that are equal.
+function unique!(items::Vector{T}) where {T}
+    seen = Set{T}()
+    count = 0
+    for place in 1:length(items)
+        item = items[place]
+        if !(item in seen)
+            push!(seen, item)
+            count = count + 1
+            items[count] = item
+        end
+    end
+    return resize!(items, count)
+end
+
+# Whether a value is a smaller minimum than another one: a `NaN` is smaller than each other float, as `minimum` gives it.
+function is_smaller(a::A, b::B) where {A,B}
+    return isless(a, b)
+end
+
+function is_smaller(a::Float64, b::Float64)
+    # Only a `NaN` differs from itself.
+    if a != a || b != b
+        return a != a && b == b
+    end
+    return isless(a, b)
+end
+
+# The place of the smallest item.
+function argmin(items::AbstractVector{T}) where {T}
+    if length(items) == 0
+        throw(ArgumentError("a list without items has no smallest item"))
+    end
+    best = 1
+    for place in 2:length(items)
+        if is_smaller(items[place], items[best])
+            best = place
+        end
+    end
+    return best
+end
+
+# The item for which the function gives the smallest value.
+function argmin(change::F, items::I) where {F,I}
+    is_first = true
+    best = nothing
+    smallest = nothing
+    for item in items
+        value = change(item)
+        if is_first || is_smaller(value, smallest)
+            is_first = false
+            best = item
+            smallest = value
+        end
+    end
+    if is_first
+        throw(ArgumentError("a collection without items has no smallest item"))
+    end
+    return best
+end

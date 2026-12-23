@@ -31,12 +31,14 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia start <branch> <name> [--no-backup] [--safety <level>]` | starts an instance: a process with the program of the branch that keeps variables between requests |
 | `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the code stops after 10 s of processor time, or after the seconds of `--time` |
 | `giulia copy-instance <name> <new name>` | makes a copy of an instance with all its variables; the copy is an instance, and lives until `giulia stop` |
+| `giulia exchange-instances <name> <copy> [--before <code>] [--then <code>]` | lets an instance and a copy of it change places, so the copy has the name from then on; first the code of `--before` runs in the instance, and then the code of `--then` in the copy; a fault changes no name. A copy can also take the place of an instance that ended |
 | `giulia update <name> [--branch <branch>]` | gives an instance the newest program of its branch, or of another branch, to which it belongs then |
 | `giulia forget <name> <variable>...` | removes variables from an instance |
 | `giulia stop <name>` | ends an instance |
 | `giulia instances` | gives the state of each instance: its branch, program, memory and variables, and for a copy its origin and its own memory |
 | `giulia merge <from> <into> [<thing>...] [-] [--all]` | brings the edits of one branch into another one |
-| `giulia merge <from> <into> [<thing>...] --only <definition>... [-] [--all]` | brings only the edits of the named definitions; only the server in the language |
+| `giulia merge <from> <into> [<thing>...] --only <definition>... [--with-used] [--replace] [-] [--all]` | brings only the edits of the named definitions; with `--with-used` also what they use, and with `--replace` also over an edit of the other branch; only the server in the language |
+| `giulia merge <from> <into> [<thing>...] --known [--with-used] [-] [--all]` | brings only the edits of the definitions that both branches have; only the server in the language |
 | `giulia save <branch> <folder>` | writes the program as files into a folder of a git repository |
 | `giulia load <folder> <branch> [<commit>]` | lets a branch have the program of a commit, which is `HEAD` when the command names none |
 | `giulia collect` | deletes what no branch, no file in git and no process needs |
@@ -52,7 +54,7 @@ runs at the level of the setting `safety level` in `GIULIA_SETTINGS`.
 
 | Level | The conditions that run | The declarations | Use |
 |---|---|---|---|
-| 2 | each condition | the run ends when a method that declares `no_outside_effect`, or a test, reaches a C function without the pure declaration, when a method that declares `same_result` reaches such a function or `objectid` of a value that can change, when a method changes an argument that its `reads_only` or `writes` keeps, when the measure of an `ends` is not smaller in a call inside of a call, or in the next pass of a `while`, and when an exception leaves a method whose `throws_nothing` or `throws` does not have its type | the default of each run |
+| 2 | each condition | the run ends when a method that declares `no_outside_effect`, or a test, reaches a C function without the pure declaration, when a method that declares `same_result` reaches such a function, `objectid` of a value that can change or a read of the value of a `WeakRef`, when a method changes an argument that its `reads_only` or `writes` keeps, when the measure of an `ends` is not smaller in a call inside of a call, or in the next pass of a `while`, and when an exception leaves a method whose `throws_nothing` or `throws` does not have its type | the default of each run |
 | 1 | each condition with the level 1 | no check | a program for a user |
 | 0 | none | no check | a measure of speed |
 
@@ -112,6 +114,10 @@ A thing in a command is a name, such as `wrap`, `'wrap(Int)'` or `State.speed`. 
 their small numbers, such as `wrap₄₁₂`, and the agent sends the command again with one of them
 ([program.md](../package/compiler/program.md#things-names-and-places)).
 
+An own method of a function of the language has a name such as `'length(Stack)'` or `'==(Color, Color)'`, and the name in its definition is right too:
+`'Base.length(Stack)'`. The function itself belongs to the language, so `length` alone means its own methods in the program. `giulia show main length`
+prints the only one, or lists all of them when there are more.
+
 ### The limit of an answer
 
 The entries of an answer have at most 10,000 characters together, so that an agent reads the whole answer
@@ -122,13 +128,13 @@ entries are not in the answer:
 - **An edit, a merge and `test`,** also with `--only` and `--again`, have more than one list, so `left_out` has a number for each list that is not complete: `"left_out": {"problems": 57}`.
 
 In the answer of an edit that runs tests, the changes, the errors, the warnings and the equal names have one half of the room, and the results of the tests
-have the other half. A list that needs less than an equal part of its half is complete, and the others share the rest. A list that is not complete has
-numbers in place of long lists of names:
+have the other half. The lists of a merge with `--only` or `--known`, such as `missing`, share the first half too. A list that needs less than an equal part of its
+half is complete, and the others share the rest. A list that is not complete has numbers in place of long lists of names:
 
 | In place of | The answer has | In |
 | --- | --- | --- |
 | `callers` | `caller_count` | a change of a function whose result type changed |
-| `used` | `used_count` | a problem of a test |
+| `used`, `calls` | `used_count`, `call_count` | a problem of a test |
 | `compiled`, `ran` | `compiled_count`, `ran_count` | the answer of `test` |
 
 The edits of the code of an instance have the limit too. `evaluate` has no `--all`, and `test --all` and `compare --all` give the rest. A text that an agent
@@ -241,7 +247,7 @@ of an agent.
 | `run` | [runtime.md](../package/runtime/runtime.md#a-program-that-runs) |
 | `start`, `evaluate`, `update`, `forget`, `stop`, `instances` | [instance.md](../package/runtime/instance.md) |
 | `merge` | [program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) |
-| `merge --only` | [program.md](../package/compiler/program.md#a-merge-of-single-definitions) |
+| `merge --only`, `merge --known` | [program.md](../package/compiler/program.md#a-merge-of-single-definitions) |
 | `save`, `load` | [git.md](../package/server/git.md) |
 | `collect` | [store.md](../package/server/store.md#what-collect-deletes) |
 | `write-seed` | [seed.md](../package/server/seed.md) |

@@ -40,6 +40,8 @@ function find_head(block)
     line = match(r"^(?!#).*"m, block).match
     startswith(line, "function") || return String(split(line, ' ')[startswith(line, "mutable") || startswith(line, "abstract") ? 3 : 2])
     endswith(line, " end") && !contains(line, '(') && return chopprefix(line, "function ")
+    # An argument without a type takes each value, and its name can be the name of a struct.
+    line = replace(line, r"(?<=[(, ])\w+(?=[,)])(?![^{]*})" => "Any")
     return String(replace(line, "function " => "", r"\w+::" => ""))
 end
 

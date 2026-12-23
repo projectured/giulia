@@ -5,30 +5,35 @@
 # Bring the edits of the branch `source` into the branch `target`. Where both sides changed a part, the definitions of `text` hold, and the things of `removed`
 # go away. Without them, the answer has the conflicts, and nothing changes. The entries of the answer have at most `limit` characters together.
 function answer_merge(store::Store, holder::Holder, source::String, target::String, text::String, removed::Vector{String}, limit::Int)
+    room = get_change_room(limit, true)
     while true
         source_number = get_branch_program(store, source)
         known = get_branch_program(store, target)
         if is_ancestor(store, source_number, known)
             # The target has each edit of the source.
-            return answer_no_merge(open_held_program(holder, store, known), known, limit)
+            return answer_no_merge(open_held_program(holder, store, known), known, room)
         end
         bases = find_merge_bases(store, source_number, known)
         bound = open_held_program(holder, store, known)
         if length(bases.lists[1]) == 1 && bases.lists[1][1] == known
             # The source was made from the target, so the target takes its program.
+            new_bound = open_program(store, source_number)
+            writer = start_change_answer(new_bound, source_number, list_compared_things(bound, new_bound), room)
             start_writing!(store)
             if find_branch(store, target) == known
                 move_branch!(store, target, source_number)
                 end_writing!(store)
-                new_bound = open_program(store, source_number)
                 keep_written_program!(holder, target, new_bound, source_number)
-                return answer_changes(new_bound, source_number, list_compared_things(bound, new_bound), true, limit)
+                return end_change_answer(writer, new_bound, true, room)
             end
             cancel_writing!(store)
         else
             source_bound = open_program(store, source_number)
-            merged = compare_things(bound, source_bound, bases, list_changed_numbers(bound, source_bound))
-            answer = store_merge!(holder, target, bound, merged, text, removed, source_number, [0], limit)
+            merged = compare_things(bound, source_bound, bases, list_changed_numbers(bound, source_bound), make_number_map())
+            last_number = find_last_short_number(store)
+            merge_programs(bound, merged, draw_edit_seed(store), last_number, text, removed)
+            report = ChangeReport(AnswerList[], make_json_writer())
+            answer = store_merge!(holder, target, bound, merged, last_number, report, source_number, [0], room)
             if answer.text != ""
                 return answer
             end
@@ -36,48 +41,99 @@ function answer_merge(store::Store, holder::Holder, source::String, target::Stri
     end
 end
 
-# The same for the definitions that `only` names. The rest of the source stays away. The new program gets an entry for each of these things, so a later merge
-# of one of them starts from the source of this one.
-function answer_small_merge(store::Store, holder::Holder, source::String, target::String, text::String, removed::Vector{String}, only::Vector{String},
-                            limit::Int)
+# What the command says about a merge of single definitions.
+struct MergeOptions
+    only::Vector{String}                     # the names of the definitions, or none for the definitions that both programs have
+    has_used::Bool                           # what they use and the target does not have comes too
+    is_replaced::Bool                        # the version of the source holds, also when the target changed the definition
+    limit::Int                               # the largest number of characters of the entries in the answer together
+end
+
+# The same for single definitions. The rest of the source stays away. The new program gets an entry for each of these things, so a later merge of one of them
+# starts from the source of this one.
+function answer_small_merge(store::Store, holder::Holder, source::String, target::String, text::String, removed::Vector{String}, options::MergeOptions)
+    room = get_change_room(options.limit, true)
     while true
-        source_number = get_branch_program(store, source)
         known = get_branch_program(store, target)
-        bases = find_merge_bases(store, source_number, known)
         bound = open_held_program(holder, store, known)
-        source_bound = open_program(store, source_number)
-        things = list_named_things(bound, source_bound, bases, source, only)
-        has_news = false
-        for number in things.numbers
-            starts = get_bases(bases, number)
-            has_news = has_news || length(starts) != 1 || starts[1] != source_number
-        end
-        if !has_news
+        merge = start_small_merge(store, bound, source, target, options)
+        if !has_news(merge)
             # The target has each edit of these definitions.
-            return answer_no_merge(bound, known, limit)
+            writer = start_reported_answer(bound, known, make_merge_report(merge, bound, String[], room), list_edited_things(bound, PartChange[], String[]), room)
+            return end_change_answer(writer, bound, true, room)
         end
-        merged = compare_things(bound, source_bound, bases, things.numbers)
-        add_used_names!(merged, bound, source_bound, things)
-        answer = store_merge!(holder, target, bound, merged, text, removed, source_number, things.numbers, limit)
+        merged = compare_things(bound, merge.source_bound, merge.bases, merge.things.numbers, merge.taken)
+        add_used_names!(merged, bound, merge.source_bound, merge.things)
+        last_number = find_last_short_number(store)
+        merge_programs(bound, merged, draw_edit_seed(store), last_number, text, removed)
+        # The report can need much more time than the store, so it comes before the transaction, which lets no other agent write.
+        report = make_merge_report(merge, bound, list_numbers(bound, bound.given_things), room)
+        answer = store_merge!(holder, target, bound, merged, last_number, report, merge.source_number, merge.things.numbers, room)
         if answer.text != ""
             return answer
         end
     end
 end
 
-# The answer of a merge that has nothing to bring.
-function answer_no_merge(bound::BoundProgram, known::Int, limit::Int)
-    return answer_changes(bound, known, list_edited_things(bound, PartChange[], String[]), true, limit)
+# Find the things of a merge of single definitions, and the programs from which the merge of each one starts.
+function start_small_merge(store::Store, bound::BoundProgram, source::String, target::String, options::MergeOptions)
+    known = bound.program.store.program
+    source_number = get_branch_program(store, source)
+    source_bound = open_program(store, source_number)
+    bases = find_merge_bases(store, source_number, known)
+    changed = list_changed_numbers(bound, source_bound)
+    is_known = length(options.only) == 0
+    things = make_distinct_numbers()
+    if is_known
+        add_known_things!(things, bound, source_bound, bases)
+    else
+        add_named_things!(things, bound, source_bound, bases, source, options.only)
+    end
+    merge = SmallMerge(source, target, source_number, source_bound, bases, is_known, changed, things, length(things.numbers), make_number_map())
+    if options.is_replaced
+        take_named_things!(merge, bound)
+    end
+    if options.has_used
+        take_used_things!(merge, bound)
+    end
+    add_owners!(things, bound, source_bound)
+    return merge
 end
 
-# Make a merge in the bound program of a branch, and store it. The new program was made from the program of the branch, and from the program `source` for
-# each of `definitions`, where 0 is all of them. When another agent was faster, the answer has no text, and nothing changed.
-function store_merge!(holder::Holder, branch::String, bound::BoundProgram, merged::MergedThings, text::String, removed::Vector{String}, source::Int,
-                      definitions::Vector{Int}, limit::Int)
+# Whether the source has a version that a program from which the merge starts does not have, or the merge takes a thing that the target has otherwise.
+function has_news(merge::SmallMerge)
+    for number in merge.things.numbers
+        if find_value(merge.taken, number) != 0 || has_new_version(merge.bases, merge.source_bound, number)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether the source has another version of a thing than a program from which the merge starts. The texts decide this and not the programs, because a `collect`
+# can take some programs away. A short number is no version of a thing.
+function has_new_version(bases::MergeBases, source_bound::BoundProgram, number::Int)
+    versions = list_versions(source_bound, find_stored_thing!(source_bound, number), false)
+    for part in 1:PART_COUNT
+        if part != PART_SHORT_NUMBER && has_new_part(bases, number, part, versions[part])
+            return true
+        end
+    end
+    return false
+end
+
+# The answer of a merge that has nothing to bring.
+function answer_no_merge(bound::BoundProgram, known::Int, room::Int)
+    return end_change_answer(start_change_answer(bound, known, list_edited_things(bound, PartChange[], String[]), room), bound, true, room)
+end
+
+# Store a merge that `merge_programs` made in the bound program of a branch, and answer it with `report`. The new program was made from the program
+# of the branch, and from the program `source` for each of `definitions`, where 0 is all of them. `last_number` is the last small number that the store had before
+# the merge. When another agent was faster, the answer has no text, and nothing changed.
+function store_merge!(holder::Holder, branch::String, bound::BoundProgram, merged::MergedThings, last_number::Int, report::ChangeReport, source::Int,
+                      definitions::Vector{Int}, room::Int)
     store = bound.program.store.store
     known = bound.program.store.program
-    last_number = find_last_short_number(store)
-    merge_programs(bound, merged, draw_edit_seed(store), last_number, text, removed)
     given = list_numbers(bound, bound.given_things)
     for number in merged.numbers
         push!(given, number)
@@ -93,9 +149,10 @@ function store_merge!(holder::Holder, branch::String, bound::BoundProgram, merge
     for definition in definitions
         add_origin!(store, number, source, definition)
     end
+    writer = start_reported_answer(bound, number, report, list_edited_things(bound, changes, given), room)
     end_writing!(store)
     keep_written_program!(holder, branch, bound, number)
-    return answer_changes(bound, number, list_edited_things(bound, changes, given), true, limit)
+    return end_change_answer(writer, bound, true, room)
 end
 
 # ---------------------------------------------------------------------------------------------------------------------- the compared parts
@@ -106,8 +163,9 @@ struct MergedThings
     sides::Vector{Vector{String}}
 end
 
-# The parts of some things, which have their numbers in the store. Those that the merge does not need are not in the list.
-function compare_things(bound::BoundProgram, source_bound::BoundProgram, bases::MergeBases, numbers::Vector{Int})
+# The parts of some things, which have their numbers in the store. Those that the merge does not need are not in the list. For the things of `taken`, it looks as
+# if only the source changed them.
+function compare_things(bound::BoundProgram, source_bound::BoundProgram, bases::MergeBases, numbers::Vector{Int}, taken::NumberMap)
     merged = MergedThings(String[], Vector{String}[])
     for number in numbers
         source = find_stored_thing!(source_bound, number)
@@ -118,6 +176,9 @@ function compare_things(bound::BoundProgram, source_bound::BoundProgram, bases::
             for part in 1:PART_COUNT
                 push!(sides, read_base_part(bases, base, number, part))
             end
+        end
+        if find_value(taken, number) != 0
+            hide_target_edit!(sides, versions)
         end
         hide_left_name!(sides, versions, is_live(load_thing!(source_bound, source)), is_live(load_thing!(bound, target)))
         # The merge also needs what the target does not have, because the source can use it.
@@ -132,6 +193,17 @@ end
 # The place in `things` of a bound program of a thing with a number in the store.
 function find_stored_thing!(bound::BoundProgram, number::Int)
     return get_thing!(bound, load_name!(bound.program, number))
+end
+
+# Give each program from which a merge starts the text, the side parts and the name of the target. So the version of the source holds. The place and the short
+# number of a thing are no part of its text, and they stay as the merge finds them.
+function hide_target_edit!(sides::Vector{String}, versions::Vector{String})
+    base_count = div(length(sides), PART_COUNT) - 1
+    for base in 1:base_count
+        for part in [PART_NAME, PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES]
+            sides[base * PART_COUNT + part] = versions[part]
+        end
+    end
 end
 
 # A side can have only the name of a thing, because a small merge brought a use of it and not the thing. This is no edit of the name. So when no program from
@@ -193,43 +265,139 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------ single definitions
 
-# Some things, by their numbers in the store, each one time.
-struct StoredThings
+# Some numbers, each one time, in the order in which they came.
+struct DistinctNumbers
     numbers::Vector{Int}
     is_listed::NumberMap
 end
 
-function add_thing!(things::StoredThings, number::Int)
-    if find_value(things.is_listed, number) == 0
-        set_value!(things.is_listed, number, 1)
-        push!(things.numbers, number)
+function make_distinct_numbers()
+    return DistinctNumbers(Int[], make_number_map())
+end
+
+function add_number!(list::DistinctNumbers, number::Int)
+    if find_value(list.is_listed, number) == 0
+        set_value!(list.is_listed, number, 1)
+        push!(list.numbers, number)
     end
 end
 
-# The things of the definitions that `only` names, with what they hold in the source and in the target. The function, the struct and the group of a thing are in
-# the list too when the target does not have them.
-function list_named_things(bound::BoundProgram, source_bound::BoundProgram, bases::MergeBases, source::String, only::Vector{String})
-    things = StoredThings(Int[], make_number_map())
+# Add the things of the definitions that `only` names, with what they hold in the source and in the target.
+function add_named_things!(things::DistinctNumbers, bound::BoundProgram, source_bound::BoundProgram, bases::MergeBases, source::String, only::Vector{String})
     for reference in only
         number = find_named_thing(bound, source_bound, bases, source, reference)
         add_held_things!(things, source_bound, number)
         add_held_things!(things, bound, number)
     end
+end
+
+# Add the things that both programs have, and of which the source has a version that a program does not have from which the merge starts. Such a thing changed
+# between the two programs, or an entry names it. A struct comes with the fields that it has in each program.
+function add_known_things!(things::DistinctNumbers, bound::BoundProgram, source_bound::BoundProgram, bases::MergeBases)
+    numbers = make_distinct_numbers()
+    for program in bases.lists[1]
+        for number in list_line_changes(bases.store, get_base_line!(bases, program), source_bound.program.store.program_line)
+            add_number!(numbers, number)
+        end
+    end
+    for number in bases.definitions
+        add_number!(numbers, number)
+    end
+    for number in numbers.numbers
+        if has_stored_thing(source_bound, number) && has_stored_thing(bound, number) && has_new_version(bases, source_bound, number)
+            add_number!(things, number)
+            add_fields!(things, source_bound, find_stored_thing!(source_bound, number))
+            add_fields!(things, bound, find_stored_thing!(bound, number))
+        end
+    end
+end
+
+# Take the version of the source for each named thing that it has or that it deleted. A thing that only the target made stays.
+function take_named_things!(merge::SmallMerge, bound::BoundProgram)
+    for number in merge.things.numbers
+        is_taken = has_stored_thing(merge.source_bound, number)
+        for base in get_bases(merge.bases, number)
+            is_taken = is_taken || read_base_part(merge.bases, base, number, PART_CONTENT) != ""
+        end
+        if is_taken && has_other_parts(merge, bound, number)
+            set_value!(merge.taken, number, 1)
+        end
+    end
+end
+
+# Whether the text, a side part or the name of a thing is another one in the source than in the target.
+function has_other_parts(merge::SmallMerge, bound::BoundProgram, number::Int)
+    from = list_versions(merge.source_bound, find_stored_thing!(merge.source_bound, number), false)
+    into = list_versions(bound, find_stored_thing!(bound, number), false)
+    for part in [PART_NAME, PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES]
+        if from[part] != into[part]
+            return true
+        end
+    end
+    return false
+end
+
+# Add what the definitions of the merge use and the target does not have, what this uses, and so on. The merge takes each of these things, also when the target
+# deleted it.
+function take_used_things!(merge::SmallMerge, bound::BoundProgram)
+    source_bound = merge.source_bound
+    missing_things = make_used_things()
+    for number in merge.things.numbers
+        source = find_stored_thing!(source_bound, number)
+        target = find_stored_thing!(bound, number)
+        if comes_from_source(merge, bound, number)
+            if is_definition(source_bound, source)
+                add_missing_things!(missing_things, bound, source_bound, source_bound, source, "")
+            end
+        elseif is_definition(bound, target)
+            add_missing_things!(missing_things, bound, source_bound, bound, target, "")
+        end
+    end
+    for index in list_needed_things(bound, source_bound, missing_things.things)
+        take_definition!(merge, index)
+    end
+end
+
+# Take the version of the source for a definition, which has its place there. A struct comes with its fields.
+function take_definition!(merge::SmallMerge, index::Int)
+    taken = list_struct_fields(merge.source_bound, index)
+    push!(taken, index)
+    for thing in taken
+        number = get_stored_number!(merge.source_bound, thing)
+        add_number!(merge.things, number)
+        set_value!(merge.taken, number, 1)
+    end
+end
+
+# Whether the merged program can get the version of the source, which can be that the definition goes away. It can not when only the target changed it.
+function comes_from_source(merge::SmallMerge, bound::BoundProgram, number::Int)
+    source = find_stored_thing!(merge.source_bound, number)
+    if find_value(merge.taken, number) != 0 || has_same_definition(merge.source_bound, source, bound, find_stored_thing!(bound, number))
+        return true
+    end
+    versions = list_versions(merge.source_bound, source, false)
+    for part in [PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES]
+        if has_new_part(merge.bases, number, part, versions[part])
+            return true
+        end
+    end
+    return false
+end
+
+# Add the function, the struct and the group of each thing when the target does not have them. When the target deleted one of them, the compiler restores it for
+# a thing that comes. A function of the language, such as `length`, is in each program.
+function add_owners!(things::DistinctNumbers, bound::BoundProgram, source_bound::BoundProgram)
     place = 1
     while place <= length(things.numbers)
         thing = load_thing!(source_bound, find_stored_thing!(source_bound, things.numbers[place]))
         for other in [thing.owner, thing.group]
-            if other != 0
-                number = get_stored_number!(source_bound, other)
-                if !is_live(load_thing!(bound, find_stored_thing!(bound, number)))
-                    add_thing!(things, number)
-                    add_fields!(things, source_bound, other)
-                end
+            if other != 0 && !is_language_thing(load_thing!(source_bound, other)) && !has_stored_thing(bound, get_stored_number!(source_bound, other))
+                add_number!(things, get_stored_number!(source_bound, other))
+                add_fields!(things, source_bound, other)
             end
         end
         place = place + 1
     end
-    return things
 end
 
 # The thing that a name after `--only` means in the source. When the source deleted it, the name means the thing of the target, and the merge deletes it there.
@@ -263,7 +431,7 @@ function find_live_definition(bound::BoundProgram, reference::String)
     if length(found) == 0
         return 0
     elseif length(found) > 1
-        refuse_request(store, combine_texts(["more than one thing has the name ", reference, ": ", list_things(bound, found), "; write its number too"]))
+        refuse_request(store, describe_same_names(bound, reference, found))
     elseif is_field(load_thing!(bound, found[1]))
         refuse_request(store, combine_texts([reference, " is a field; it comes only with its struct"]))
     end
@@ -277,12 +445,12 @@ function get_stored_number!(bound::BoundProgram, index::Int)
 end
 
 # Add a thing and what it holds in a program: the methods of a function, the fields and the methods of a struct, and the things of a group.
-function add_held_things!(things::StoredThings, bound::BoundProgram, number::Int)
+function add_held_things!(things::DistinctNumbers, bound::BoundProgram, number::Int)
     index = find_stored_thing!(bound, number)
-    add_thing!(things, number)
+    add_number!(things, number)
     for member in load_members!(bound, index)
         if load_thing!(bound, index).kind != KIND_GROUP
-            add_thing!(things, get_stored_number!(bound, member))
+            add_number!(things, get_stored_number!(bound, member))
         else
             add_group_member!(things, bound, index, member)
         end
@@ -290,32 +458,32 @@ function add_held_things!(things::StoredThings, bound::BoundProgram, number::Int
 end
 
 # A struct in a group comes with its fields. A function without a text of its own is in a group only when one of its methods is there.
-function add_group_member!(things::StoredThings, bound::BoundProgram, group::Int, member::Int)
+function add_group_member!(things::DistinctNumbers, bound::BoundProgram, group::Int, member::Int)
     thing = load_thing!(bound, member)
     if has_shown_text(bound, member)
-        add_thing!(things, get_stored_number!(bound, member))
+        add_number!(things, get_stored_number!(bound, member))
         add_fields!(things, bound, member)
     end
     if thing.kind == NODE_FUNCTION && load_thing!(bound, thing.owner).group == group
-        add_thing!(things, get_stored_number!(bound, thing.owner))
+        add_number!(things, get_stored_number!(bound, thing.owner))
     end
 end
 
-function add_fields!(things::StoredThings, bound::BoundProgram, index::Int)
+function add_fields!(things::DistinctNumbers, bound::BoundProgram, index::Int)
     if is_struct_thing(load_thing!(bound, index))
         for field in list_struct_fields(bound, index)
-            add_thing!(things, get_stored_number!(bound, field))
+            add_number!(things, get_stored_number!(bound, field))
         end
     end
 end
 
 # Give the target the name and the small number of each thing that a listed one uses and that has no name there. So an error of a definition that comes says
 # the name of the thing that is missing.
-function add_used_names!(merged::MergedThings, bound::BoundProgram, source_bound::BoundProgram, things::StoredThings)
-    names = StoredThings(Int[], make_number_map())
+function add_used_names!(merged::MergedThings, bound::BoundProgram, source_bound::BoundProgram, things::DistinctNumbers)
+    names = make_distinct_numbers()
     for number in things.numbers
         for used in load_thing!(source_bound, find_stored_thing!(source_bound, number)).uses
-            add_thing!(names, get_stored_number!(source_bound, used))
+            add_number!(names, get_stored_number!(source_bound, used))
         end
     end
     for number in names.numbers

@@ -1,6 +1,8 @@
 # Runs jobs in many processes at the same time. Each job has its own limits, and a job that ends in a bad way does not stop the others.
 # The processes of the jobs also load this file.
 
+include("Depot.jl")
+
 const PROCESS_LIMIT = 8
 # A process needs about this much memory, so a machine with less free memory gets fewer processes.
 const MEMORY_OF_A_PROCESS = 2^30

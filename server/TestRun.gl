@@ -51,7 +51,7 @@ function describe_run_fault(bound::BoundProgram, fault::RunFault)
     end
     names = bound.program.names
     slot = get_positional_slot(names, fault.slot)
-    definition = show_definition(bound, find_slot_thing(bound, slot))
+    definition = show_definition(bound, find_code_thing(bound, fault.slot))
     return describe_method_fault(bound.program, definition, get_text(names, slot), fault.kind, fault.place, fault.text)
 end
 
@@ -70,16 +70,18 @@ function write_shown_fault!(writer::JsonWriter, bound::BoundProgram, fault::RunF
 end
 
 # The result of a test. `used` has each slot whose function ran, also when the test did not end. `selections` has the name `selected f(M)` of each method
-# that a call with values of open types selected. `signal` is that of a crash, and `fault` says why a test stopped. `was_stack_full` says that the test
-# called too deep, also when a `catch` took the exception and the test passed. The slots are names in the memory.
+# that a call with values of open types selected. `signal` is that of a crash, and `fault` says why a test stopped. `depends_on_memory` says that the test
+# called too deep, also when a `catch` took the exception and the test passed, or that a search for free memory made a `WeakRef` empty. `calls` has the
+# calls that waited when a fault or a full stack ended the test. The slots are names in the memory.
 struct TestResult
     test::Int
     outcome::Int
     signal::Int
-    was_stack_full::Bool
+    depends_on_memory::Bool
     used::Vector{Int}
     selections::Vector{Int}
     fault::RunFault
+    calls::WaitingCalls
 end
 
 # What a request asks of the tests. `has_lists` gives the names of the compiled functions and of the tests that ran, and not only their number. `level` is the
@@ -252,9 +254,11 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
         selections_start = place + 10 + words[place + 8]
         start = selections_start + words[place + 9]
         selections = read_selections(program, slots, words, selections_start, start)
+        calls = read_waiting_calls(slots, words, start)
+        start = start + 1 + 2 * length(calls.slots)
         text = read_memory(get_text_address(ending.output) + 8 * (start - 1), size)
         fault = read_run_fault(slots, words[place + 4], words[place + 5], text)
-        push!(results, TestResult(find_value(slots, words[place]), words[place + 1], words[place + 2], words[place + 3] == 1, used, selections, fault))
+        push!(results, TestResult(find_value(slots, words[place]), words[place + 1], words[place + 2], words[place + 3] == 1, used, selections, fault, calls))
         place = start + div(size + 7, 8)
     end
     return results
@@ -285,10 +289,11 @@ end
 # ------------------------------------------------------------------------------------------------------------------------ kept results
 
 # Only the code decides whether a test passes or fails. The other outcomes can come from the machine. A test whose stack was full depends on the size of the
-# frames in its code, and on a function that could not start, which has no mark. A C function can also read what the store does not see, such as a file or a
+# frames in its code, and on a function that could not start, which has no mark. A test in which a search made a `WeakRef` empty depends on when the search
+# started, and so on the memory that its code uses. `depends_on_memory` says both. A C function can also read what the store does not see, such as a file or a
 # clock, unless the program declares that its result depends only on its arguments.
 function is_kept(program::Program, result::TestResult)
-    if result.outcome != OUTCOME_PASSED && result.outcome != OUTCOME_FAILED || result.was_stack_full
+    if result.outcome != OUTCOME_PASSED && result.outcome != OUTCOME_FAILED || result.depends_on_memory
         return false
     end
     for slot in result.used
@@ -322,7 +327,7 @@ end
 # The kept result of a test, or a result with the outcome -1.
 function find_kept_result(program::Program, test::Int)
     store = program.store.store
-    none = TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault())
+    none = TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault(), make_waiting_calls(0))
     key = find_question_answer!(program, ASK_CODE, test)
     if key == 0
         return none
@@ -344,7 +349,7 @@ function find_kept_result(program::Program, test::Int)
                     push!(used, name)
                 end
             end
-            return TestResult(test, outcome, 0, false, used, selections, make_no_fault())
+            return TestResult(test, outcome, 0, false, used, selections, make_no_fault(), make_waiting_calls(0))
         end
     end
     return none
@@ -367,13 +372,40 @@ function find_runs(store::Store, key::Int)
     return runs
 end
 
-# The codes under which a result of a run holds in a program: the machine, and the key of each name.
+# The codes under which a result of a run holds in a program: the maker or the machine, and the key of each name.
 function find_run_codes!(program::Program, run::TestedRun)
-    codes = [program.store.store.machine]
-    for number in run.names
-        push!(codes, find_name_key!(program, load_name!(program, number)))
+    names = load_names!(program, run.names)
+    codes = [find_run_maker!(program, names)]
+    for name in names
+        push!(codes, find_name_key!(program, name))
     end
     return codes
+end
+
+# What the result of a run with these names belongs to: the maker of the code, so the result holds on each processor. When the run reached C, and one of its
+# functions gives C a float or takes one from it, it is the machine, which has the processor. The code of a function also has the calls of the small functions
+# that it holds a copy of.
+function find_run_maker!(program::Program, names::Vector{Int})
+    store = program.store.store
+    if !has_c_name(program.names, names)
+        return store.maker
+    end
+    line = combine_texts(["\n  ", C_FLOAT_LINE, "\n"])
+    for name in names
+        if !is_selected_name(program.names, name) && find_part(find_question_text!(program, ASK_CODE, name), line, 1) != 0
+            return store.machine
+        end
+    end
+    return store.maker
+end
+
+function has_c_name(table::TextTable, names::Vector{Int})
+    for name in names
+        if is_c_slot(table, name)
+            return true
+        end
+    end
+    return false
 end
 
 # Delete each kept result of a test that holds in a program. A test that gives two outcomes can have more than one, each with other names that ran.
@@ -416,9 +448,9 @@ function keep_results!(program::Program, results::Vector{TestResult}, is_again::
             bind_number!(statement, 1, test)
             bind_numbers!(statement, 2, numbers)
             run = take_number!(statement)
-            codes = [store.machine]
-            for number in numbers
-                name = load_name!(program, number)
+            names = load_names!(program, numbers)
+            codes = [find_run_maker!(program, names)]
+            for name in names
                 push!(codes, store_question_answer!(program, get_key_kind(program, name), get_key_name(program, name)))
             end
             statement = prepare_query!(store, QUERY_ADD_RESULT, "INSERT OR REPLACE INTO results VALUES (?, ?, ?)")
@@ -587,7 +619,8 @@ function write_names_or_count!(writer::JsonWriter, name::String, names::Vector{S
     return room - size
 end
 
-# The tests that did not pass, in the order of the names. The short form of a problem has the number of the functions that the test used and not their names.
+# The tests that did not pass, in the order of the names. The short form of a problem has the numbers of the functions that the test used and of the calls that
+# waited, and not their names.
 function list_problems(bound::BoundProgram, report::TestReport, room::AnswerRoom)
     problems = TestResult[]
     names = String[]
@@ -614,7 +647,7 @@ function list_problems(bound::BoundProgram, report::TestReport, room::AnswerRoom
     return list
 end
 
-function describe_problem(bound::BoundProgram, problem::TestResult, name::String, has_used_names::Bool)
+function describe_problem(bound::BoundProgram, problem::TestResult, name::String, has_names::Bool)
     entry = make_json_writer()
     open_object!(entry)
     write_text_field!(entry, "test", name)
@@ -624,9 +657,13 @@ function describe_problem(bound::BoundProgram, problem::TestResult, name::String
     else
         write_number_field!(entry, "signal", problem.signal)
     end
-    if has_used_names
+    if has_names
+        write_waiting_calls!(entry, bound, problem.calls)
         write_texts_field!(entry, "used", show_sorted_names(bound, problem.used))
     else
+        if problem.calls.count > 0
+            write_number_field!(entry, "call_count", problem.calls.count)
+        end
         write_number_field!(entry, "used_count", length(problem.used))
     end
     close_object!(entry)

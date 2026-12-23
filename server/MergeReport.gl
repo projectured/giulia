@@ -1,0 +1,596 @@
+# What the answer of a merge of single definitions says beside the changes: what occurred to each named definition, what the merged ones use and the target
+# does not have or has in another version, the tests of the source that the target does not have, and how much a full merge would still change.
+
+# A merge of single definitions while the server makes it. The things have their numbers in the store.
+struct SmallMerge
+    source::String                           # the two branches
+    target::String
+    source_number::Int                       # the program of the source
+    source_bound::BoundProgram
+    bases::MergeBases
+    is_known::Bool                           # the merge brings the definitions that both programs have, and not named ones
+    changed::Vector{Int}                     # the things that can differ in the two programs
+    things::DistinctNumbers                  # what the merge looks at: first the named things with what they hold, and then what comes with them
+    named_count::Int
+    taken::NumberMap                         # the things that get the version of the source, also when the target changed them
+end
+
+# Whether a program has a thing with a number in the store.
+function has_stored_thing(bound::BoundProgram, number::Int)
+    return is_live(load_thing!(bound, find_stored_thing!(bound, number)))
+end
+
+# Whether a thing is a definition with a text of its own. The line of a function says nothing that its methods do not say, unless it has a comment.
+function is_definition(bound::BoundProgram, index::Int)
+    kind = load_thing!(bound, index).kind
+    return kind != KIND_NONE && kind != KIND_GROUP && has_shown_text(bound, index)
+end
+
+# ------------------------------------------------------------------------------------------------------------------- what a definition uses
+
+# Some things that merged definitions use, by their places in the source, each one with the names of its users.
+struct UsedThings
+    places::NumberMap                        # the place in `things` of a thing
+    things::Vector{Int}
+    users::Vector{Vector{String}}
+end
+
+function make_used_things()
+    return UsedThings(make_number_map(), Int[], Vector{String}[])
+end
+
+function add_user_name!(used::UsedThings, index::Int, user::String)
+    place = find_value(used.places, index)
+    if place == 0
+        push!(used.things, index)
+        push!(used.users, String[])
+        place = length(used.things)
+        set_value!(used.places, index, place)
+    end
+    if !has_text(used.users[place], user)
+        push!(used.users[place], user)
+    end
+end
+
+# The things that a definition of a program uses: those that its text names, the struct of each field, and the methods that its calls select. A function is
+# in the list only when the definition calls no method of it by its name, such as a function that is an argument.
+function list_used_things(bound::BoundProgram, index::Int)
+    thing = load_thing!(bound, index)
+    methods = Int[]
+    if thing.kind == NODE_FUNCTION
+        methods = list_called_methods(bound, thing.slot)
+    end
+    found = make_distinct_numbers()
+    for used in thing.uses
+        other = load_thing!(bound, used)
+        if is_field(other)
+            add_number!(found, other.owner)
+        end
+        if other.kind != NODE_FUNCTION_NAME || !has_method_of(bound, methods, used)
+            add_number!(found, used)
+        end
+    end
+    for method in methods
+        add_number!(found, method)
+    end
+    used_things = Int[]
+    for used in found.numbers
+        # A definition is no use of itself, of its function or of its own fields.
+        if used != index && used != thing.owner && (!is_field(load_thing!(bound, used)) || load_thing!(bound, used).owner != index)
+            push!(used_things, used)
+        end
+    end
+    return used_things
+end
+
+function has_method_of(bound::BoundProgram, methods::Vector{Int}, owner::Int)
+    for method in methods
+        if load_thing!(bound, method).owner == owner
+            return true
+        end
+    end
+    return false
+end
+
+# The methods that the definition in a slot calls. A call that leaves out an argument or that names a keyword goes to a slot that is made from the definition
+# of the called method. A call that selects its method when the program runs goes to a slot that calls each method that it can select. A call such as `a != b`
+# goes to a slot of the language that calls the method of `==`. A function of the language as a value, as in `apply(length, x)`, can call each of its methods.
+function list_called_methods(bound::BoundProgram, slot::Int)
+    program = bound.program
+    methods = make_distinct_numbers()
+    slots = make_distinct_numbers()
+    add_number!(slots, slot)
+    place = 1
+    while place <= length(slots.numbers)
+        for called in list_reached_slots(bound, slots.numbers[place])
+            method = find_made_method(program, called)
+            function_name = get_language_value(program.names, called)
+            if function_name != 0
+                for index in load_members!(bound, get_thing!(bound, function_name))
+                    add_number!(methods, index)
+                end
+            elseif method == slot || has_made_code(program.names, called) || has_slot_start(program.names, called, LANGUAGE_SLOT_START)
+                add_number!(slots, called)
+            else
+                if method == 0
+                    method = called
+                end
+                index = find_slot_thing(bound, method)
+                if index != 0 && load_thing!(bound, index).kind == NODE_FUNCTION
+                    add_number!(methods, index)
+                end
+            end
+        end
+        place = place + 1
+    end
+    return methods.numbers
+end
+
+# The slots that the function in a slot calls, those that its closures call, and the slot of each function that it has as a value.
+function list_reached_slots(bound::BoundProgram, slot::Int)
+    if has_made_code(bound.program.names, slot)
+        return list_called_slots(bound, slot)
+    end
+    answer = ask_function_answer(bound, slot)
+    slots = Int[]
+    for list in [answer.called_slots, answer.value_slots]
+        for called in list
+            push!(slots, called)
+        end
+    end
+    return slots
+end
+
+# The function of the language whose value has a slot such as `type Typeof{length}`, or 0. The text of a definition names each other function.
+function get_language_value(names::TextTable, slot::Int)
+    if !is_type_slot(names, slot)
+        return 0
+    end
+    type = get_slot_type(names, slot)
+    if !is_function_type(names, type) || is_closure_type(names, type) || !takes_methods(get_named_function(names, type))
+        return 0
+    end
+    return get_named_function(names, type)
+end
+
+# Whether both programs have a definition with the same text and the same side parts.
+function has_same_definition(source_bound::BoundProgram, source::Int, bound::BoundProgram, target::Int)
+    from = list_versions(source_bound, source, false)
+    into = list_versions(bound, target, false)
+    for part in [PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES]
+        if from[part] != into[part]
+            return false
+        end
+    end
+    return true
+end
+
+# The things that a definition of a program uses, by their numbers in the store. A thing that the text of the request defined has no number yet. Only the target
+# has it, so it is not in the list.
+function list_used_numbers(bound::BoundProgram, index::Int)
+    numbers = Int[]
+    for used in list_used_things(bound, index)
+        number = get_stored_number!(bound, used)
+        if number != 0
+            push!(numbers, number)
+        end
+    end
+    return numbers
+end
+
+# Add what a merged definition of the target uses and the target does not have, and what both programs have in two versions. The definition can be one of the
+# source, one of the target, or a mix of both. Only for the one of the source does the source know which methods it calls.
+function add_needs!(missing_things::UsedThings, other_things::UsedThings, bound::BoundProgram, source_bound::BoundProgram, number::Int)
+    source = find_stored_thing!(source_bound, number)
+    target = find_stored_thing!(bound, number)
+    user_bound = bound
+    user = target
+    if has_same_definition(source_bound, source, bound, target)
+        user_bound = source_bound
+        user = source
+    end
+    name = show_slot(bound, target)
+    add_missing_things!(missing_things, bound, source_bound, user_bound, user, name)
+    for used in list_used_numbers(user_bound, user)
+        from = find_stored_thing!(source_bound, used)
+        into = find_stored_thing!(bound, used)
+        if is_definition(source_bound, from) && is_live(load_thing!(bound, into)) && !has_same_definition(source_bound, from, bound, into)
+            add_user_name!(other_things, from, name)
+        end
+    end
+end
+
+# Add what a definition of a program uses, when the source has it and the target does not.
+function add_missing_things!(missing_things::UsedThings, bound::BoundProgram, source_bound::BoundProgram, user_bound::BoundProgram, user::Int, name::String)
+    for used in list_used_numbers(user_bound, user)
+        from = find_stored_thing!(source_bound, used)
+        into = find_stored_thing!(bound, used)
+        if is_live(load_thing!(source_bound, from)) && is_missing(source_bound, from, bound, into)
+            add_user_name!(missing_things, from, name)
+        end
+    end
+end
+
+# Whether the target does not have a thing of the source. A field is missing by itself only when the target has its struct.
+function is_missing(source_bound::BoundProgram, source::Int, bound::BoundProgram, target::Int)
+    if is_live(load_thing!(bound, target))
+        return false
+    elseif is_field(load_thing!(source_bound, source))
+        return has_stored_thing(bound, get_stored_number!(source_bound, load_thing!(source_bound, source).owner))
+    end
+    return true
+end
+
+# The definitions of the source that must come so that some things of it are not missing: these things, what they use and the target does not have, and so
+# on. A function that is a value needs each of its methods. A field does not come, because its struct is in both programs.
+function list_needed_things(bound::BoundProgram, source_bound::BoundProgram, missing_things::Vector{Int})
+    found = make_distinct_numbers()
+    for index in missing_things
+        add_needed_thing!(found, source_bound, index)
+    end
+    place = 1
+    while place <= length(found.numbers)
+        index = found.numbers[place]
+        for used in list_used_things(source_bound, index)
+            if is_live(load_thing!(source_bound, used)) && !has_stored_thing(bound, get_stored_number!(source_bound, used))
+                add_needed_thing!(found, source_bound, used)
+            end
+        end
+        place = place + 1
+    end
+    return found.numbers
+end
+
+function add_needed_thing!(found::DistinctNumbers, source_bound::BoundProgram, index::Int)
+    thing = load_thing!(source_bound, index)
+    if is_field(thing)
+        return
+    end
+    add_number!(found, index)
+    if thing.kind == NODE_FUNCTION_NAME
+        for method in load_members!(source_bound, index)
+            add_number!(found, method)
+        end
+    end
+end
+
+# How many of some things of a program are definitions with a text of their own.
+function count_definitions(bound::BoundProgram, things::Vector{Int})
+    count = 0
+    for index in things
+        if is_definition(bound, index)
+            count = count + 1
+        end
+    end
+    return count
+end
+
+# ------------------------------------------------------------------------------------------------------------------ what did not come
+
+# What a full merge would still bring, by the things that can differ in the two programs.
+struct OpenEdits
+    count::Int                               # the definitions that a full merge would change or ask about
+    tests::Vector{Int}                       # the new tests of the source, by their places in it
+    new_methods::Vector{Int}                 # the new methods of functions that both programs have, by their places in the source
+    deleted::Vector{Int}                     # the definitions that the source deleted, by their places in the target
+end
+
+# Find what the merge left out. The merge looked at `merge.things`, so a full merge has nothing to say about them.
+function find_open_edits(merge::SmallMerge, bound::BoundProgram)
+    source_bound = merge.source_bound
+    count = 0
+    tests = Int[]
+    new_methods = Int[]
+    deleted = Int[]
+    for number in merge.changed
+        if find_value(merge.things.is_listed, number) == 0
+            source = find_stored_thing!(source_bound, number)
+            target = find_stored_thing!(bound, number)
+            thing = load_thing!(source_bound, source)
+            is_in_source = is_live(thing)
+            is_in_target = is_live(load_thing!(bound, target))
+            if is_open_edit(merge, bound, number)
+                count = count + 1
+                if is_in_source && !is_in_target && thing.kind == NODE_FUNCTION && has_stored_thing(bound, get_stored_number!(source_bound, thing.owner))
+                    push!(new_methods, source)
+                elseif is_in_target && !is_in_source
+                    push!(deleted, target)
+                end
+            end
+            if is_in_source && !is_in_target && thing.kind == NODE_FUNCTION && is_test_slot(source_bound.program, thing.slot)
+                push!(tests, source)
+            end
+        end
+    end
+    return OpenEdits(count, tests, new_methods, deleted)
+end
+
+# Whether a full merge would change a thing or ask about it. For a thing that only one program has, only a definition with a text of its own counts.
+function is_open_edit(merge::SmallMerge, bound::BoundProgram, number::Int)
+    source = find_stored_thing!(merge.source_bound, number)
+    target = find_stored_thing!(bound, number)
+    is_in_source = is_live(load_thing!(merge.source_bound, source))
+    is_in_target = is_live(load_thing!(bound, target))
+    parts = [PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES]
+    if is_in_source && is_in_target
+        push!(parts, PART_NAME)
+        if is_definition(merge.source_bound, source)
+            push!(parts, PART_PLACE)         # the line of a function without a text moves with its methods
+        end
+    elseif is_in_source && !is_definition(merge.source_bound, source) || is_in_target && !is_definition(bound, target) || !is_in_source && !is_in_target
+        return false
+    end
+    content = load_thing!(merge.source_bound, source).content
+    if content != load_thing!(bound, target).content && has_new_part(merge.bases, number, PART_CONTENT, content)
+        return true                          # most of the open edits end here, before the other parts have a text
+    end
+    from = list_versions(merge.source_bound, source, false)
+    into = list_versions(bound, target, false)
+    for part in parts
+        if from[part] != into[part] && has_new_part(merge.bases, number, part, from[part])
+            return true
+        end
+    end
+    return false
+end
+
+# Whether the source changed a part since one of the programs from which the merge starts.
+function has_new_part(bases::MergeBases, number::Int, part::Int, version::String)
+    for base in get_bases(bases, number)
+        if read_base_part(bases, base, number, part) != version
+            return true
+        end
+    end
+    return false
+end
+
+# The tests of a list that reach one of the merged definitions, by a call or through the definitions between them. The search goes from the merged definitions
+# to their users, and it ends when it found each test.
+function find_reaching_tests(source_bound::BoundProgram, tests::Vector{Int}, merged::Vector{Int})
+    is_test = make_number_map()
+    for test in tests
+        set_value!(is_test, test, 1)
+    end
+    reached = make_distinct_numbers()
+    for index in merged
+        add_number!(reached, index)
+    end
+    found = Int[]
+    place = 1
+    while place <= length(reached.numbers) && length(found) < length(tests)
+        index = reached.numbers[place]
+        if find_value(is_test, index) != 0
+            push!(found, index)
+        end
+        add_users!(reached, source_bound, index)
+        place = place + 1
+    end
+    return found
+end
+
+# Add the definitions that use a definition. The text of a user has the name of the thing or of its function, and what the user calls says if it uses this
+# method. The user of a field also names the struct, or it uses a definition that does.
+function add_users!(reached::DistinctNumbers, bound::BoundProgram, index::Int)
+    thing = load_thing!(bound, index)
+    users = copy(load_users!(bound, index))
+    if thing.kind == NODE_FUNCTION && is_language_thing(load_thing!(bound, thing.owner))
+        users = list_possible_callers(bound, thing.slot)
+    elseif thing.kind == NODE_FUNCTION
+        for user in load_users!(bound, thing.owner)
+            push!(users, user)
+        end
+    end
+    for user in users
+        if find_value(reached.is_listed, user) == 0 && has_number(list_used_things(bound, user), index)
+            add_number!(reached, user)
+        end
+    end
+end
+
+# The definitions that can call a method of a function of the language. A content does not name such a function, as in `a + b`, so the questions that the
+# compiler answered about the callers find them. A definition can also call the method through a slot that the compiler makes, as `a != b` calls `==`.
+function list_possible_callers(bound::BoundProgram, slot::Int)
+    program = bound.program
+    callers = make_distinct_numbers()
+    slots = make_distinct_numbers()
+    add_number!(slots, slot)
+    place = 1
+    while place <= length(slots.numbers)
+        for read in list_call_questions!(program, slots.numbers[place])
+            for reader in load_readers!(program, read)
+                question = program.questions[reader]
+                if question.kind != ASK_BODY || is_closure_slot(program.names, question.name)
+                    # The method that has the closure reads the question too.
+                elseif is_made_slot(program.names, question.name)
+                    add_number!(slots, question.name)
+                else
+                    caller = find_slot_thing(bound, question.name)
+                    if caller != 0 && load_thing!(bound, caller).kind == NODE_FUNCTION
+                        add_number!(callers, caller)
+                    end
+                end
+            end
+        end
+        place = place + 1
+    end
+    return callers.numbers
+end
+
+# ----------------------------------------------------------------------------------------------------------------------- the report
+
+# Say what the merge did and what it left out. `bound` is the program after the merge, and it still knows its parts from before. The store does not need to
+# have it yet. `given` has the numbers of the things whose text came with the request. The whole answer has at most `room` characters of entries.
+function make_merge_report(merge::SmallMerge, bound::BoundProgram, given::Vector{String}, room::Int)
+    lists = AnswerList[]
+    source_bound = merge.source_bound
+    if !merge.is_known
+        push!(lists, list_named_results(merge, bound, given, room))
+    end
+    merged = list_merged_definitions(merge, bound)
+    missing_things = make_used_things()
+    other_things = make_used_things()
+    merged_sources = Int[]
+    for number in merged
+        add_needs!(missing_things, other_things, bound, source_bound, number)
+        push!(merged_sources, find_stored_thing!(source_bound, number))
+    end
+    open_edits = find_open_edits(merge, bound)
+    push!(lists, list_shown_uses("missing", source_bound, missing_things, room))
+    push!(lists, list_shown_uses("differ", source_bound, other_things, room))
+    push!(lists, list_shown_names("source_tests", source_bound, find_reaching_tests(source_bound, open_edits.tests, merged_sources), room))
+    if merge.is_known
+        push!(lists, list_shown_names("new_methods", source_bound, open_edits.new_methods, room))
+        push!(lists, list_shown_names("deleted", bound, open_edits.deleted, room))
+    end
+    numbers = make_json_writer()
+    write_number_field!(numbers, "with_used", count_definitions(source_bound, list_needed_things(bound, source_bound, missing_things.things)))
+    write_number_field!(numbers, "still_open", open_edits.count)
+    return ChangeReport(lists, numbers)
+end
+
+# The definitions at which the merge looked and that the program has now, by their numbers in the store.
+function list_merged_definitions(merge::SmallMerge, bound::BoundProgram)
+    merged = Int[]
+    for number in merge.things.numbers
+        if is_definition(bound, find_stored_thing!(bound, number))
+            push!(merged, number)
+        end
+    end
+    return merged
+end
+
+# Say what occurred to each named definition.
+function list_named_results(merge::SmallMerge, bound::BoundProgram, given::Vector{String}, room::Int)
+    given_names = make_text_table()
+    for name in given
+        get_number!(given_names, name)
+    end
+    names = String[]
+    results = String[]
+    for place in 1:merge.named_count
+        number = merge.things.numbers[place]
+        source = find_stored_thing!(merge.source_bound, number)
+        target = find_stored_thing!(bound, number)
+        load_thing!(bound, target)
+        before = get_stored_thing!(bound, target)
+        name = ""
+        if is_live(load_thing!(bound, target))
+            if is_definition(bound, target)
+                name = show_slot(bound, target)
+            end
+        elseif is_live(load_thing!(merge.source_bound, source))
+            if is_definition(merge.source_bound, source)
+                name = show_slot(merge.source_bound, source)
+            end
+        elseif before.content != "" && before.kind != NODE_FUNCTION_NAME && before.kind != KIND_GROUP
+            name = show_changed_names(bound, list_edited_things(bound, PartChange[], String[]), get_thing_slot(bound, target))
+        end
+        if name != ""
+            is_given = find_number(given_names, get_text(bound.program.names, bound.things[target].number)) != 0
+            push!(names, name)
+            push!(results, describe_named_result(merge, bound, number, is_given))
+        end
+    end
+    list = make_answer_list("only", length(names))
+    for place in compute_text_order(names)
+        if list.size <= room
+            entry = make_json_writer()
+            open_object!(entry)
+            write_text_field!(entry, "definition", names[place])
+            write_text_field!(entry, "result", results[place])
+            close_object!(entry)
+            add_long_entry!(list, entry)
+        end
+    end
+    return list
+end
+
+function describe_named_result(merge::SmallMerge, bound::BoundProgram, number::Int, is_given::Bool)
+    source = find_stored_thing!(merge.source_bound, number)
+    target = find_stored_thing!(bound, number)
+    is_in_source = is_live(load_thing!(merge.source_bound, source))
+    was_in_target = get_stored_thing!(bound, target).content != ""
+    if !is_live(load_thing!(bound, target))
+        if !is_in_source && was_in_target
+            return combine_texts([merge.source, " deleted it"])
+        elseif was_in_target
+            return "removed"
+        end
+        return combine_texts([merge.target, " deleted it"])
+    elseif is_given
+        return "from the text"
+    end
+    names = list_name_things(merge.source_bound, source)
+    now = list_result_parts(bound, target, names, false)
+    from = list_result_parts(merge.source_bound, source, names, false)
+    before = list_result_parts(bound, target, names, true)
+    is_from_source = has_same_texts(now, from)
+    if is_from_source && has_same_texts(now, before)
+        return "the same in both"
+    elseif is_from_source
+        return combine_texts(["from ", merge.source])
+    elseif has_same_texts(now, before)
+        return combine_texts([merge.target, " has a newer version"])
+    end
+    return "from both"
+end
+
+# The things whose names belong to a definition: the thing itself, the function of a method, and the fields of a struct. They have their numbers in the store.
+function list_name_things(bound::BoundProgram, index::Int)
+    thing = load_thing!(bound, index)
+    numbers = [get_stored_number!(bound, index)]
+    if thing.kind == NODE_FUNCTION
+        push!(numbers, get_stored_number!(bound, thing.owner))
+    elseif is_struct_thing(thing)
+        for field in list_struct_fields(bound, index)
+            push!(numbers, get_stored_number!(bound, field))
+        end
+    end
+    return numbers
+end
+
+# The parts of a definition that a result compares: all but its short number, and the names that belong to it.
+function list_result_parts(bound::BoundProgram, index::Int, names::Vector{Int}, is_before::Bool)
+    parts = list_versions(bound, index, is_before)
+    parts[PART_SHORT_NUMBER] = ""
+    for number in names
+        push!(parts, list_versions(bound, find_stored_thing!(bound, number), is_before)[PART_NAME])
+    end
+    return parts
+end
+
+# The things that merged definitions use, each one with these definitions.
+function list_shown_uses(field::String, source_bound::BoundProgram, used::UsedThings, room::Int)
+    names = String[]
+    for index in used.things
+        push!(names, show_slot(source_bound, index))
+    end
+    list = make_answer_list(field, length(names))
+    for place in compute_text_order(names)
+        if list.size <= room
+            entry = make_json_writer()
+            open_object!(entry)
+            write_text_field!(entry, "definition", names[place])
+            write_texts_field!(entry, "used_by", sort_shown_texts(used.users[place]))
+            close_object!(entry)
+            add_long_entry!(list, entry)
+        end
+    end
+    return list
+end
+
+function list_shown_names(field::String, bound::BoundProgram, things::Vector{Int}, room::Int)
+    names = String[]
+    for index in things
+        push!(names, show_slot(bound, index))
+    end
+    list = make_answer_list(field, length(names))
+    for name in sort_shown_texts(names)
+        if list.size <= room
+            entry = make_json_writer()
+            write_text_value!(entry, name)
+            add_long_entry!(list, entry)
+        end
+    end
+    return list
+end

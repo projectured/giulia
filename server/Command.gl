@@ -3,6 +3,9 @@
 
 const SAFETY_OPTION = "--safety"
 const ONLY_OPTION = "--only"                 # the names of the definitions of a small merge come after it
+const KNOWN_OPTION = "--known"               # a merge brings the definitions that both branches have
+const USED_OPTION = "--with-used"            # a small merge also brings what its definitions use
+const REPLACE_OPTION = "--replace"           # a small merge takes the version of the source in each case
 const PROCESS_LEVEL = -1                     # a request without `--safety` runs at the safety level of its process
 const WRONG_LEVEL = -2
 const AGAIN_OPTION = "--again"               # `test` also runs the tests that have a kept result
@@ -74,6 +77,8 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         return answer_evaluate(store, holder, parameters[1], code, time_limit)
     elseif command == "copy-instance" && count == 2
         return answer_copy(store, holder, parameters[1], parameters[2])
+    elseif command == "exchange-instances" && (count == 2 || has_exchange_options(parameters))
+        return answer_exchange(store, holder, parameters[1], parameters[2], get_option(parameters, "--before"), get_option(parameters, "--then"))
     elseif command == "update" && count == 1
         return answer_update(store, holder, parameters[1], "")
     elseif command == "update" && count == 3 && parameters[2] == "--branch"
@@ -105,14 +110,21 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         text = ""
         if has_text(words, "-")
             text = input
-            words = remove_text(words, "-")
+        end
+        is_known = has_text(words, KNOWN_OPTION)
+        has_used = has_text(words, USED_OPTION)
+        is_replaced = has_text(words, REPLACE_OPTION)
+        for option in ["-", KNOWN_OPTION, USED_OPTION, REPLACE_OPTION]
+            words = remove_text(words, option)
         end
         place = find_text_place(words, ONLY_OPTION)
-        if place == 0
+        if place == 0 && !is_known && !has_used && !is_replaced
             return answer_merge(store, holder, parameters[1], parameters[2], text, words, limit)
-        elseif place < length(words)
-            only = get_texts_behind(words, place)
-            return answer_small_merge(store, holder, parameters[1], parameters[2], text, get_texts_before(words, place), only, limit)
+        elseif place == 0 && is_known && !is_replaced
+            return answer_small_merge(store, holder, parameters[1], parameters[2], text, words, MergeOptions(String[], has_used, false, limit))
+        elseif place != 0 && place < length(words) && !is_known
+            options = MergeOptions(get_texts_behind(words, place), has_used, is_replaced, limit)
+            return answer_small_merge(store, holder, parameters[1], parameters[2], text, get_texts_before(words, place), options)
         end
     elseif count >= 3 && parameters[2] == "--from"
         words = get_texts_behind(parameters, 3)
@@ -173,6 +185,26 @@ function remove_text(texts::Vector{String}, removed::String)
         end
     end
     return others
+end
+
+# Whether the parameters behind the two names of `exchange-instances` are its options, each at most one time. An option is the third parameter, or the fifth one.
+function has_exchange_options(parameters::Vector{String})
+    for index in 2:div(length(parameters), 2)
+        if parameters[2 * index - 1] != "--before" && parameters[2 * index - 1] != "--then"
+            return false
+        end
+    end
+    return length(parameters) == 4 || length(parameters) == 6 && parameters[3] != parameters[5]
+end
+
+# The parameter behind an option of `exchange-instances`, or "".
+function get_option(parameters::Vector{String}, option::String)
+    for index in 2:div(length(parameters), 2)
+        if parameters[2 * index - 1] == option
+            return parameters[2 * index]
+        end
+    end
+    return ""
 end
 
 # The texts of a list before a place.

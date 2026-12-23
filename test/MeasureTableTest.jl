@@ -17,7 +17,18 @@ make_test_row(; kind = :exact, limit = nothing, step = MeasureStep(0.5, 0), reco
     end
     @testset "a value worse than its record by more than its step" begin
         problems = find_problems(make_test_row(), 1006; mode = "exact")
-        @test length(problems) == 1 && startswith(only(problems), "worse than its record 1_000")
+        @test length(problems) == 1 && startswith(only(problems), "worse than its record 1_000") && endswith(only(problems), "`record --reason`")
+        @test endswith(only(find_problems(make_test_row(), 1021; mode = "exact")), "`record --reason --owner`")
+        # The branch already has a record that is 1.5 % worse than the one on `main`.
+        @test endswith(only(find_problems(make_test_row(; record = 1015.0), 1025; mode = "exact", main_record = 1000.0)), "`record --reason --owner`")
+    end
+    @testset "a loss that needs the word of the owner" begin
+        @test !needs_owner_word(make_test_row(), 1000, 900) && !needs_owner_word(make_test_row(), 1000, 1020) && needs_owner_word(make_test_row(), 1000, 1021)
+        # A step can be larger than the share of a land.
+        @test !needs_owner_word(make_test_row(; step = MeasureStep(3, 0)), 1000, 1030) && needs_owner_word(make_test_row(; step = MeasureStep(3, 0)), 1000, 1031)
+        # A limit that holds on `main` stays, and one that does not hold there changes nothing.
+        @test needs_owner_word(make_test_row(; limit = 1005.0), 1000, 1010) && !needs_owner_word(make_test_row(; limit = 900.0), 1000, 1010)
+        @test needs_owner_word(make_test_row(; step = MeasureStep(0, 0)), 0, 1) && !needs_owner_word(make_test_row(; step = MeasureStep(0, 0)), 1128, 1129)
     end
     @testset "a step with a least number of units" begin
         row = make_test_row(; step = MeasureStep(2, 512), record = 1400.0)
@@ -51,11 +62,24 @@ make_test_row(; kind = :exact, limit = nothing, step = MeasureStep(0.5, 0), reco
         @test make_recorded_row(make_test_row(), 990, nothing).record == 990
         @test make_recorded_row(make_test_row(), 1003, nothing).record == 1003
         @test_throws ErrorException make_recorded_row(make_test_row(), 1100, nothing)
-        worse = make_recorded_row(make_test_row(), 1100, "the owner agreed on 2026-12-20: the checks of the conditions")
-        @test worse.record == 1100 && startswith(worse.reason, "the owner agreed")
+        @test_throws ErrorException make_recorded_row(make_test_row(), 1010, nothing)
+        @test make_recorded_row(make_test_row(), 1010, "one check more").record == 1010
+        @test_throws ErrorException make_recorded_row(make_test_row(), 1100, "the checks of the conditions")
+        worse = make_recorded_row(make_test_row(), 1100, "the checks of the conditions"; has_owner_word = true)
+        @test worse.record == 1100 && worse.reason == "the checks of the conditions"
+        @test_throws ErrorException make_recorded_row(make_test_row(; record = 1015.0), 1025, "one check more"; main_record = 1000.0)
+        # A gain against the record of the branch needs no word.
+        @test make_recorded_row(make_test_row(; record = 1100.0), 1050, nothing; main_record = 1000.0).record == 1050
         @test make_recorded_row(make_test_row(; record = nothing), 1100, nothing).record == 1100
         @test_throws ErrorException make_recorded_row(make_test_row(; kind = :time, record = nothing), 10, nothing)
         @test make_recorded_row(make_test_row(; kind = :time, record = nothing), 10, "open").reason == "open"
+    end
+    @testset "the records that a branch makes worse" begin
+        make_table(record) = MeasureTable("", [make_test_row(; record)], String[])
+        @test isempty(describe_worse_records(make_table(990.0), make_table(1000.0))) && isempty(describe_worse_records(make_table(1000.0), make_table(nothing)))
+        @test describe_worse_records(make_table(1015.0), make_table(1000.0)) == ["instructions of a run: 1_000 -> 1_015 instructions, 1.5 % worse"]
+        @test describe_worse_records(make_table(1100.0), make_table(1000.0)) ==
+              ["instructions of a run: 1_000 -> 1_100 instructions, 10.0 % worse, with the word of the owner"]
     end
     @testset "the steps as text" begin
         @test read_step("0.5 %") == MeasureStep(0.5, 0) && read_step("2 % 512") == MeasureStep(2, 512) && read_step("0") == MeasureStep(0, 0)

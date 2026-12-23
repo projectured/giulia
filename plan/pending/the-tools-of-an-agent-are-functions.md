@@ -1636,6 +1636,10 @@ edit of the probe that breaks 550 tests now gives an answer of 5.2 KB in place o
 - **The lists share the room,** and a list that is not complete has the number of the used functions or of the callers in place of their names. With the names, the room of an edit had space for a
   few problems only, and for none when a test uses hundreds of functions.
 - **`move` and `bind` have the limit too,** because they give the same answer as the other edits, and so do the edits of the code of an instance.
+- **The report of a small merge has no limit of its own,** a proposal of the assistant from the merge with `main` on 2026-12-23. On `main`, its lists, such as `missing`, had 10,000 characters
+  for themselves and `left_out` was one number, so an answer could have two fields with this name. Now these lists share the first half with the changes and the faults, `left_out` names each
+  list, and `--all` gives all entries. The numbers `with_used` and `still_open` come after the lists.
+- **A short problem of a test has `call_count`** in place of the calls that waited, which `main` added to the answer, also a proposal of the assistant.
 
 **Step 2, the generator,** is done on 2026-12-22: [LargeProgram.jl](../../test/LargeProgram.jl), with the table [areas.txt](../../test/agent-tasks/areas.txt) and the text of the
 functions in [area-parts.txt](../../test/agent-tasks/area-parts.txt). All 2,914 tests pass in stock Julia and in Giulia, and Giulia finds no error. The sizes are near those of decision 1:

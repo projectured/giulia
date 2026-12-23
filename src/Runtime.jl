@@ -12,12 +12,12 @@ then renames it, so a process that runs keeps the old file.
 function build_runtime(path::String)
     version = compute_runtime_version()
     isfile(path) && readchomp(ignorestatus(`$path runtime-version`)) == version && return path
-    run(`sh $(joinpath(RUNTIME_FOLDER, "compile.sh")) $path -DRUNTIME_VERSION="\"$version\""`)
+    run(`sh $(joinpath(RUNTIME_FOLDER, "compile.sh")) $path`)
     return path
 end
 
 """
-The hash of what makes the run process: each file of `runtime/`, with the script and its options. The result of a test depends on it, as on
-the size of the stack.
+The hash of what makes the run process: each file of `runtime/`, with the script and its options. `compile.sh` computes the same one. The result
+of a test depends on it, as on the size of the stack.
 """
-compute_runtime_version() = bytes2hex(sha256(string((read(path, String) for path in readdir(RUNTIME_FOLDER; join = true))...)))
+compute_runtime_version() = bytes2hex(sha256(string((read(path, String) for path in readdir(RUNTIME_FOLDER; join = true) if !startswith(basename(path), '.'))...)))

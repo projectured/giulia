@@ -6,8 +6,10 @@ load_helpers("LanguageComparison", "LanguageText")
     definitions = read_compiler_definitions()
     @test length(definitions) > 400
     @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
-    closures = String.(split(CLOSURE_PROGRAM, "\n\n"))
-    @test compare_readers(closures) == (; accepted = length(closures), rejected = 0, stricter = 0, different = 0)
+    for program in (CLOSURE_PROGRAM, TUPLE_PROGRAM)
+        parts = String.(split(program, "\n\n"))
+        @test compare_readers(parts) == (; accepted = length(parts), rejected = 0, stricter = 0, different = 0)
+    end
     @test compare_readers(["function wrap end", "function wrap # a comment\nend", "function wrap\n\nend"]) == (; accepted = 3, rejected = 0, stricter = 0, different = 0)
     @test compare_readers(["function wrap; end", "function end", "function wrap return 1 end"]).different == 0
     # Julia takes `return 1 else` in one line, and no `break else`.
@@ -16,12 +18,18 @@ load_helpers("LanguageComparison", "LanguageText")
     # An assignment such as `*=` has no `=` after it, so `a *==(b)` is `a * ==(b)`. The language refuses the call of `==` with one value.
     signs = ("+", "-", "*", "/", "\\", "^", "%", "&", "|", "//", "<<", ">>", ">>>", "||", "&&", ":", "\$", "<", ">")
     @test compare_readers(["function f(a::Int, b::Int)\n return a $sign==(b)\nend" for sign in signs]).different == 0
+    # The last comma makes a tuple with one part, or one argument that is taken apart, also when a new line or a comment follows it.
+    lists = ["x = (a|)", "x = (a,|)", "x = (a, b,|)", "x = ((a, b),|)", "(a,|) = x", "x = f((a, b),|)", "x = -(a,|) ^ 2", "x = -(a|) ^ 2", "x = ((a, b)|) -> a", "x = ((a, b),|) -> a",
+             "x = ((a, b), c|) -> a", "x = (a,|) -> a", "x = function ((a, b),|)\n return a\nend", "x = function ((a, b)|)\n return a\nend", "for (a, b,|) in x\n f(a)\nend", "for (a,|) in x\n f(a)\nend"]
+    texts = ["function f(x, a, b)\n $(replace(list, "|" => gap))\n return x\nend" for list in lists for gap in ("", " ", "\n", "\n\n", " # c\n", "\n # c\n # d\n ", " #= c =# ")]
+    @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
     result = compare_readers(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 400
     @test result.rejected > 3000
-    result = compare_random_texts(MersenneTwister(11), 500)
+    # A small round. The comparison `reader` of `run-comparisons.jl` does the large rounds, with new seeds.
+    result = compare_random_texts(MersenneTwister(11), 200)
     @test result.different == 0
-    @test result.accepted > 250
-    @test result.rejected > 1000
+    @test result.accepted > 100
+    @test result.rejected > 400
 end

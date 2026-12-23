@@ -1,4 +1,4 @@
-load_helpers("NewServerUse")
+load_helpers("NewServerUse", "SmallMergeUse")
 
 # The definitions of the tests: one of each kind that a small merge can bring.
 const KINDS = """
@@ -35,6 +35,18 @@ function old(x::Int)
     return x
 end
 
+struct Color
+    red::Int
+end
+
+function Base.:(==)(a::Color, b::Color)
+    return a.red == b.red
+end
+
+function Base.length(a::Color)
+    return a.red
+end
+
 # group shape.gl
 
 function side(x::Int)
@@ -55,6 +67,8 @@ const EDITS = [
     ("State", value -> "struct State\n    position::Int\n    speed$value::Int\nend", "State"),
     ("LIMIT", value -> "const LIMIT = $value", "LIMIT"),
     ("share", value -> make_function("share", "x"; first_line = "    requires(x > $value)\n"), "share(Int)"),
+    ("==(Color, Color)", value -> "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red + $value\nend", "==(Color, Color)"),
+    ("length", value -> "function Base.length(a::Color)\n    return a.red + $value\nend", "length(Color)"),
     ("shape.gl", value -> make_function("side", "x + $value") * "\n" * make_function("corner$value", "x"), "side(Int)"),
 ]
 
@@ -106,6 +120,13 @@ function merge_each_kind()
             @test is_good(ask("merge", "alice", "one $name", "--only", name))
             @test show("one $name") == show("same $name") != show("main")
         end
+
+        # `--known` brings each edit of what both have: all but two new functions and one that went away, which the answer names.
+        ask("branch", "known", "main"), ask("branch", "moved", "alice"), ask("move", "moved", "edge", "main.gl"), ask("rename", "moved", "State.position", "place")
+        answer = ask("merge", "moved", "known", "--known")
+        @test is_good(answer) && read_report(answer) == make_report(; deleted = ["old(Int)"], still_open = 3)
+        list_definitions(branch, removed...) = filter(text -> !any(name -> startswith(text, "function $name("), removed), split(strip(show(branch)), "\n\n"))
+        @test list_definitions("known", "old") == list_definitions("moved", "corner2", "alone") != list_definitions("alice", "corner2", "alone")
 
         # Only Bob changed the definitions, or nobody did. The source has another program with an edit that does not come.
         names = [[name for (name, _, _) in EDITS]; "area"; "old"]
@@ -162,7 +183,7 @@ end
                 # A definition that came already does not come again, and the program stays.
                 @test is_good(ask("merge", "alice", "library", "--only", "own"))
                 number = find_program("library")
-                @test contains(ask("merge", "alice", "library", "--only", "own"), "{\"program\": $number, \"changes\": []")
+                @test contains(ask("merge", "alice", "library", "--only", "own"), "\"changes\": []") && find_program("library") == number
 
                 # The library does not have the program from which Dan takes `wrap`, so the merge must search behind it.
                 ask("branch", "dan", "main"), ask("branch", "base", "main"), ask("set", "base"; input = make_wrap(4)), ask("branch", "eve", "base")
@@ -178,6 +199,11 @@ end
                 ask("set", "fay"; input = make_wrap(6)), ask("merge", "fay", "gil", "--only", "wrap"), ask("merge", "gil", "hal", "--only", "wrap")
                 ask("delete-branch", "gil"), ask("set", "fay"; input = make_wrap(7))
                 @test is_good(ask("merge", "fay", "hal")) && contains(show("hal"), "x + 7")
+
+                # Kim and Lea take a version of Fay, and Kim goes back to the old text. This is an edit that Lea does not have.
+                foreach(name -> ask("branch", name, "main"), ("kim", "lea")), foreach(name -> ask("merge", "fay", name, "--only", "wrap"), ("kim", "lea"))
+                ask("set", "kim"; input = make_wrap(1)), ask("merge", "kim", "lea", "--known")
+                @test contains(show("lea"), "x + 1")
 
                 # Each of more than 64 definitions has a start of its own.
                 make_sizes(value) = join(("const SIZE_$index = $(value + index)" for index in 1:70), "\n")
@@ -207,6 +233,15 @@ end
             foreach(name -> ask("branch", name, "main"), ("dan", "eve", "finn"))
             @test is_good(ask("merge", "alice", "dan", "--only", "Row(Bool)")) && is_good(ask("merge", "alice", "eve", "--only", "Row"))
             @test show("dan") == show("eve") && contains(show("eve"), "width::Int") && contains(show("eve"), "function Row(x::Bool)")
+            # A method of a function of the language brings its group, and not the function, which each program has.
+            ask("set", "alice", "color.gl"; input = "struct Color\n    red::Int\nend\nfunction Base.length(color::Color)\n    return color.red\nend\n" *
+                                                    "function Base.length(row::Row)\n    return row.width\nend")
+            ask("branch", "hugo", "main")
+            @test ask("merge", "alice", "hugo", "--only", "length") ==
+                  "{\"error\": \"more than one thing has the name length: length(Color), length(Row); write its types too\"}"
+            @test contains(ask("merge", "alice", "hugo", "--only", "length(Color)"), "Color") && contains(show("hugo"), "# group color.gl\n\nfunction Base.length(")
+            @test is_good(ask("merge", "alice", "hugo", "--only", "Color")) && contains(show("hugo"), "function Base.length(color::Color)")
+            @test !contains(show("hugo"), "row::Row")
             # A group has only the methods that stand in it.
             @test is_good(ask("merge", "alice", "finn", "--only", "shape.gl"))
             @test contains(show("finn"), "function wrap(x::Int)") && !contains(show("finn"), "row::Row")
@@ -220,6 +255,195 @@ end
             ask("delete", "alice", "LIMIT")
             @test contains(ask("merge", "alice", "bob", "--only", "LIMIT"), r"\"changes\": \[\{\"slot\": \"LIMIT[₀-₉]+\", \"change\": \"removed\"\}\]")
             @test ask("merge", "alice", "bob", "--only") == ask("merge", "alice", "bob", "--only", "-") == chomp(Giulia.USAGE)
+        end
+    end
+end
+
+make_test(name, value) = "function test_$name()\n    return $value\nend"
+
+@testset "the answer of a small merge" begin
+    @testset "what comes and what is missing" begin
+        with_commands() do ask, show, _
+            # The library has `wrap` and `size`. Alice's program uses them, and Bob takes two functions of her program without the rest of it.
+            ask("set", "main", "library.gl"; input = make_function("wrap", "x + 1") * "\n" * make_function("size", "x"))
+            foreach(name -> ask("branch", name, "main"), ("library", "alice", "bob"))
+            ask("set", "alice", "row.gl"; input = "struct Row\n    width::Int\nend\nconst LIMIT = 7\n" * make_function("clamp_low", "x + LIMIT") * "\n" *
+                                                  "function clamp_low(x::Bool)\n    return 0\nend\n" * make_function("draw", "clamp_low(x) + size(x) + wrap(x)") * "\n" *
+                                                  "function make_row(x::Int)\n    return Row(draw(x))\nend\n" * make_function("rest", "x") * "\n" *
+                                                  make_test("draw", "make_row(1).width > 0") * "\n" * make_test("rest", "rest(1) == 1"))
+            ask("set", "alice"; input = make_function("size", "x + 0")), ask("set", "alice"; input = make_function("wrap", "x + 2"))
+            answer = ask("merge", "alice", "bob", "--only", "make_row", "draw")
+            @test read_report(answer) == make_report(; only = ["draw(Int)" => "from alice", "make_row(Int)" => "from alice"],
+                                                     missing_things = ["Row" => ["make_row(Int)"], "clamp_low(Int)" => ["draw(Int)"]], with_used = 3,
+                                                     differ = ["size(Int)" => ["draw(Int)"], "wrap(Int)" => ["draw(Int)"]], source_tests = ["test_draw()"], still_open = 9)
+            # A definition that uses only a field needs its struct too.
+            ask("branch", "gwen", "main")
+            @test read_report(ask("merge", "alice", "gwen", "--only", "test_draw")) ==
+                  make_report(; only = ["test_draw()" => "from alice"], missing_things = ["Row" => ["test_draw()"], "make_row(Int)" => ["test_draw()"]], with_used = 5, still_open = 10)
+            # The option brings what is missing, as many definitions as the answer said, and nothing else.
+            answer = ask("merge", "alice", "bob", "--only", "make_row", "draw", "--with-used")
+            @test is_good(answer) && read_report(answer) ==
+                  make_report(; only = ["draw(Int)" => "the same in both", "make_row(Int)" => "the same in both"],
+                              differ = ["size(Int)" => ["draw(Int)"], "wrap(Int)" => ["draw(Int)"]], source_tests = ["test_draw()"], still_open = 6)
+            @test [match[1] for match in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"change\": \"added\"", answer)] == ["LIMIT", "Row", "clamp_low(Int)"]
+            # The fix of the function of the library goes from the program into the library without another thing, and comes back without a question.
+            answer = ask("merge", "alice", "library", "--only", "wrap")
+            @test is_good(answer) && read_report(answer) == make_report(; only = ["wrap(Int)" => "from alice"], source_tests = ["test_draw()"], still_open = 10)
+            @test show("library") == replace(show("main"), "x + 1" => "x + 2")
+            @test is_good(ask("merge", "library", "alice"))
+            # With `--known`, no new definition comes, and the answer names the new methods of the known functions.
+            answer = ask("merge", "alice", "bob", "--known")
+            @test is_good(answer) && read_report(answer) == make_report(; source_tests = ["test_draw()"], new_methods = ["clamp_low(Bool)"], still_open = 4)
+            @test contains(show("bob"), "x + 2") && contains(show("bob"), "x + 0") && !contains(show("bob"), "rest")
+            # A new name, another place and another condition of what did not come are open edits, and a used function differs by its condition alone.
+            ask("branch", "carol", "main"), ask("branch", "dan", "main"), ask("set", "carol"; input = make_function("wrap", "size(x)")), ask("rename", "carol", "library.gl", "shelf.gl")
+            ask("set", "carol"; input = make_function("size", "x"; first_line = "    requires(x > 0)\n"))
+            ask("branch", "eve", "main"), ask("branch", "finn", "main"), ask("set", "eve", "row.gl"; input = make_function("other", "x")), ask("move", "eve", "size", "row.gl")
+            @test read_report(ask("merge", "eve", "finn", "--only", "other")) == make_report(; only = ["other(Int)" => "from eve"], still_open = 1)
+            @test read_report(ask("merge", "carol", "dan", "--only", "wrap")) == make_report(; only = ["wrap(Int)" => "from carol"], differ = ["size(Int)" => ["wrap(Int)"]], still_open = 2)
+            ask("delete", "alice", "size"), ask("set", "alice"; input = make_function("draw", "rest(x)"))
+            @test read_report(ask("merge", "alice", "bob", "--known")) ==
+                  make_report(; missing_things = ["rest(Int)" => ["draw(Int)"]], source_tests = ["test_draw()"], new_methods = ["clamp_low(Bool)"], deleted = ["size(Int)"], still_open = 5)
+            ask("set", "alice"; input = make_function("draw", "rest(x) + 1"))
+            answer = ask("merge", "alice", "bob", "--known", "--with-used")
+            @test is_good(answer) && read_report(answer) ==
+                  make_report(; source_tests = ["test_draw()", "test_rest()"], new_methods = ["clamp_low(Bool)"], deleted = ["size(Int)"], still_open = 4)
+            # The tests come as each other definition. Then the full merge has only the rest.
+            @test is_good(ask("merge", "alice", "bob", "--only", "test_draw", "test_rest")) && contains(show("bob"), "function size(")
+            @test is_good(ask("merge", "alice", "bob")) && show("bob") == show("alice")
+        end
+    end
+
+    @testset "the methods and the fields that a definition uses" begin
+        with_commands() do ask, show, _
+            ask("set", "main"; input = "struct State\n    position::Int\nend\n" * make_function("size", "x")), ask("branch", "alice", "main")
+            # Each definition with what is missing without it, and how many definitions `--with-used` brings.
+            cases = [("pick", "function pick(x::Any)\n    return size(x)\nend", ["size(Bool)", "size(String)"], 2),
+                     ("choose", "function choose(x::Bool)\n    return size(x)\nend", ["size(Bool)"], 1),
+                     ("wrap", make_function("wrap", "add(x)"), ["add(Int, Int)"], 2),
+                     ("add", "function add(x::Int, y::Int = double(x))\n    return x + y\nend", ["double(Int)"], 1),
+                     ("frame", make_function("frame", "label(x) + label(x; width = 2)"), ["label(Int)"], 3),
+                     ("label", "function label(x::Int; width::Int = double(3))\n    return size(true) + width\nend", ["double(Int)", "size(Bool)"], 2),
+                     ("use", make_function("use", "double(true)"), ["double"], 1),
+                     ("move", "function move(state::State)\n    return state.position + state.speed\nend", ["State.speed"], 0)]
+            others = "function size(x::Bool)\n    return 1\nend\nfunction size(x::String)\n    return 2\nend\n" * make_function("double", "x + x") *
+                     "\nstruct State\n    position::Int\n    speed::Int\nend\n"
+            ask("set", "alice"; input = others * join((text for (_, text, _, _) in cases), "\n"))
+            for (name, _, names, with_used) in cases
+                ask("branch", name, "main")
+                slot = match(r"\"definition\": \"([^\"]*)", ask("merge", "alice", name, "--only", name))[1]
+                answer = ask("merge", "alice", name, "--only", name)
+                differ = name == "move" ? ["State" => [slot]] : []
+                @test read_report(answer) == make_report(; only = [slot => "the same in both"], missing_things = [thing => [slot] for thing in names], with_used, differ, still_open = 11)
+                answer = ask("merge", "alice", name, "--only", name, "--with-used")
+                @test name == "move" ? contains(answer, "\"missing\": [{") : contains(answer, "\"missing\": [], ")
+                @test length(findall("\"change\": \"added\"", answer)) == with_used
+            end
+            # The struct comes only by its name.
+            @test is_good(ask("merge", "alice", "move", "--only", "State")) && contains(ask("merge", "alice", "move", "--only", "move"), "\"missing\": [], ")
+        end
+    end
+
+    @testset "the methods of the language that a definition uses" begin
+        with_commands() do ask, show, _
+            ask("set", "main"; input = "struct Color\n    red::Int\nend\nabstract type Shape end\nstruct Disk <: Shape\n    size::Int\nend")
+            foreach(name -> ask("branch", name, "main"), ("alice", "bob", "carol"))
+            ask("set", "alice"; input = "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red\nend\nfunction Base.length(a::Color)\n    return a.red\nend\n" *
+                                        "function Base.length(a::Shape)\n    return 5\nend\nfunction is_other(a::Color, b::Color)\n    return a != b\nend\n" *
+                                        "function measure(x::Disk)\n    return length(x)\nend\n" * make_function("total", "length(Color(x))") * "\n" *
+                                        make_test("other", "is_other(Color(1), Color(2))") * "\n" * make_test("total", "total(3) == 3") * "\n" *
+                                        make_test("measure", "measure(Disk(2)) == 5"))
+            # A definition that calls such a method needs it, also through `!=`, and the tests of such a method are found although no text names it.
+            @test read_report(ask("merge", "alice", "bob", "--only", "is_other", "measure")) ==
+                  make_report(; only = ["is_other(Color, Color)" => "from alice", "measure(Disk)" => "from alice"],
+                              missing_things = ["==(Color, Color)" => ["is_other(Color, Color)"], "length(Shape)" => ["measure(Disk)"]],
+                              source_tests = ["test_measure()", "test_other()"], still_open = 7)
+            @test read_report(ask("merge", "alice", "carol", "--only", "length(Shape)", "==(Color, Color)")) ==
+                  make_report(; only = ["==(Color, Color)" => "from alice", "length(Shape)" => "from alice"], source_tests = ["test_measure()", "test_other()"], still_open = 7)
+            @test contains(ask("merge", "alice", "carol", "--only", "length(Color)"), "\"source_tests\": [\"test_total()\"], ")
+            answer = ask("merge", "alice", "bob", "--only", "is_other", "measure", "--with-used")
+            @test is_good(answer) && contains(answer, "\"missing\": [], ") && contains(show("bob"), "function Base.length(a::Shape)")
+            # A closure is a part of its method, and a function as a value can need each of its methods.
+            ask("set", "alice"; input = "function apply(action::Function, x::Any)\n    return action(x)::Int\nend\n" *
+                                        "function hide(x::Int)\n    add = y::Int -> length(Color(y)) + total(y)\n    return add(x)\nend\n" *
+                                        "function pass(x::Disk)\n    return apply(length, x) + apply(total, 1)\nend\n" * make_test("hide", "hide(1) == 2") * "\n" *
+                                        make_test("pass", "pass(Disk(1)) == 6")), foreach(name -> ask("branch", name, "main"), ("dan", "eve", "finn"))
+            @test read_report(ask("merge", "alice", "dan", "--only", "hide", "pass")) ==
+                  make_report(; only = ["hide(Int)" => "from alice", "pass(Disk)" => "from alice"],
+                              missing_things = ["apply(Function, Any)" => ["pass(Disk)"], "length(Color)" => ["hide(Int)", "pass(Disk)"], "length(Shape)" => ["pass(Disk)"],
+                                                "total" => ["pass(Disk)"], "total(Int)" => ["hide(Int)"]],
+                              source_tests = ["test_hide()", "test_pass()"], with_used = 4, still_open = 12)
+            @test contains(ask("merge", "alice", "eve", "--only", "length(Shape)"), "\"source_tests\": [\"test_measure()\", \"test_pass()\"], ")
+            @test contains(ask("merge", "alice", "finn", "--only", "length(Color)"), "\"source_tests\": [\"test_hide()\", \"test_pass()\", \"test_total()\"], ")
+            answer = ask("merge", "alice", "dan", "--only", "hide", "pass", "test_hide", "test_pass", "--with-used")
+            @test is_good(answer) && contains(answer, "\"missing\": [], ") && contains(answer, "\"passed\": 2, \"problems\": []")
+        end
+    end
+
+    @testset "what occurred to each named definition" begin
+        with_commands() do ask, show, _
+            names = ["both", "mine", "kept", "parts", "text", "gone", "ended", "lost", "away", "title"]
+            ask("set", "main"; input = join((name == "parts" ? make_function("parts", "x"; first_line = "    requires(x > 0)\n") : make_function(name, "x") for name in names), "\n"))
+            foreach(name -> ask("branch", name, "main"), ("alice", "bob"))
+            edit(branch, edits...) = ask("set", branch; input = join((make_function(name, value) for (name, value) in edits), "\n"))
+            edit("alice", "both" => "x + 1", "mine" => "x + 1", "text" => "x + 1", "lost" => "x + 1", "away" => "x + 1", "fresh" => "x")
+            edit("bob", "both" => "x + 1", "kept" => "x + 2", "text" => "x + 2", "gone" => "x + 2", "away" => "x + 2", "own" => "x")
+            ask("set", "alice"; input = make_function("parts", "x"; first_line = "    requires(x > 1)\n"))
+            ask("set", "bob"; input = make_function("parts", "x + 2"; first_line = "    requires(x > 0)\n"))
+            ask("rename", "alice", "title", "caption"), ask("delete", "alice", "ended"), ask("delete", "alice", "gone"), ask("delete", "bob", "lost")
+            ask("branch", "carol", "bob")
+            words = ["--only", "both", "mine", "kept", "parts", "text", "ended", "gone", "lost", "away", "caption", "fresh"]
+            @test find_conflicts(ask("merge", "alice", "bob", words...)) == ["away(Int)", "gone(Int)", "lost(Int)", "text(Int)"]
+            answer = ask("merge", "alice", "bob", "away", "gone", words..., "-"; input = make_function("text", "x + 3") * "\n" * make_function("lost", "x + 3"))
+            @test is_good(answer) && read_report(answer) == make_report(; only = [
+                "away(Int)" => "removed", "both(Int)" => "the same in both", "caption(Int)" => "from alice", "ended(Int)" => "alice deleted it", "fresh(Int)" => "from alice",
+                "gone(Int)" => "alice deleted it", "kept(Int)" => "bob has a newer version", "lost(Int)" => "from the text", "mine(Int)" => "from alice",
+                "parts(Int)" => "from both", "text(Int)" => "from the text"])
+
+            # With `--replace`, the version of the source holds in each case, and only a definition that the source never had stays.
+            answer = ask("merge", "alice", "carol", words..., "--replace")
+            @test is_good(answer) && read_report(answer) == make_report(; only = [
+                "away(Int)" => "from alice", "both(Int)" => "the same in both", "caption(Int)" => "from alice", "ended(Int)" => "alice deleted it", "fresh(Int)" => "from alice",
+                "gone(Int)" => "alice deleted it", "kept(Int)" => "from alice", "lost(Int)" => "from alice", "mine(Int)" => "from alice",
+                "parts(Int)" => "from alice", "text(Int)" => "from alice"])
+            @test sort(split(show("carol"), "\n\n")) == sort([split(show("alice"), "\n\n"); make_function("own", "x")])
+            # The programs are the same in these definitions, so `--replace` has nothing to do until the target has a newer version.
+            @test is_good(ask("merge", "alice", "carol")) && contains(ask("merge", "alice", "carol", "--only", "kept", "--replace"), "\"changes\": []")
+            edit("carol", "kept" => "x + 9")
+            @test contains(ask("merge", "alice", "carol", "--only", "kept"), "\"result\": \"carol has a newer version\"") && contains(show("carol"), "x + 9")
+            @test contains(ask("merge", "alice", "carol", "--only", "kept", "--replace"), "\"result\": \"from alice\"") && !contains(show("carol"), "x + 9")
+        end
+    end
+
+    @testset "the options" begin
+        with_commands() do ask, show, _
+            ask("set", "main"; input = make_function("wrap", "x")), foreach(name -> ask("branch", name, "main"), ("alice", "bob"))
+            ask("set", "alice"; input = make_function("wrap", "x + 1")), ask("set", "bob"; input = make_function("wrap", "x + 2"))
+            # Without `--replace`, an edit of both asks, also with `--known`.
+            @test find_conflicts(ask("merge", "alice", "bob", "--known")) == find_conflicts(ask("merge", "alice", "bob", "--only", "wrap")) == ["wrap(Int)"]
+            # The text can also have a new definition, which the source does not know.
+            answer = ask("merge", "alice", "bob", "--known", "-"; input = make_function("wrap", "own(x) + 3") * "\n" * make_function("own", "x"))
+            @test is_good(answer) && read_report(answer) == make_report() && contains(show("bob"), "own(x) + 3")
+            # When the version of the target holds, `--with-used` brings what this version uses. Bob deleted both functions, and his `total` uses only one.
+            ask("set", "alice"; input = join((make_function("low", "x"), make_function("high", "x"), make_function("total", "low(x)")), "\n")), ask("branch", "carol", "alice")
+            ask("set", "carol"; input = make_function("total", "high(x)")), ask("delete", "carol", "low"), ask("delete", "carol", "high")
+            answer = ask("merge", "alice", "carol", "--only", "total", "--with-used")
+            @test is_good(answer) && read_report(answer) == make_report(; only = ["total(Int)" => "carol has a newer version"], still_open = 0)
+            @test contains(show("carol"), "function high(") && !contains(show("carol"), "function low(")
+            # A method that comes over a deletion brings its struct with the fields.
+            ask("set", "alice"; input = "struct Row\n    width::Int\nend\nfunction Row(x::Bool)\n    return Row(1)\nend"), ask("branch", "dan", "alice"), ask("delete", "dan", "Row")
+            @test !contains(show("dan"), "Row") && is_good(ask("merge", "alice", "dan", "--only", "Row(Bool)", "--replace")) && show("dan") == show("alice")
+            for words in (["--with-used"], ["--replace"], ["--known", "--replace"], ["--known", "--only", "wrap"], ["--only", "--replace"])
+                @test ask("merge", "alice", "bob", words...) == chomp(Giulia.USAGE)
+            end
+            # A long answer says how many entries it left out.
+            names = ["name_" * "x"^150 * "_$index" for index in 1:60]
+            ask("set", "alice"; input = join((make_function(name, "x") for name in names), "\n") * "\n" * make_function("wrap", join(("$name(x)" for name in names), " + ")))
+            answer = ask("merge", "alice", "bob", "--only", "wrap", "--replace")
+            found = match(r"\"with_used\": 60, \"still_open\": \d+, \"changes\".*\"left_out\": \{\"missing\": (\d+)", answer)
+            @test found !== nothing && 0 < parse(Int, found[1]) < 60 && length(findall("\"used_by\"", answer)) + parse(Int, found[1]) == 60
+            answer = ask("merge", "alice", "bob", "--only", "wrap", "--all")
+            @test length(findall("\"used_by\"", answer)) == 60 && !contains(answer, "left_out")
         end
     end
 end

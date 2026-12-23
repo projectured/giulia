@@ -1,0 +1,191 @@
+# The methods of the functions of the language. `a + b`, `object[index]` and `length(x)` are calls of functions. A program writes methods of
+# them for its structs, as `Base.length(stack::Stack)`, and a call with a value of such a type selects its method as each other call does.
+#
+# The language has methods too. For its own types, most of them are instructions in the code of the caller. The others have a tree in the language,
+# as in Julia: `a != b` is `!(a == b)` for all types, and `==` of two arrays or two tuples compares their elements. Each one is a made slot with the types of the
+# values, such as `language ==(Color, Color)`. The code of its caller holds a copy of a small one.
+const LANGUAGE_SLOT_START = "language "
+
+# What the language has for a function and for the types of the values.
+const LANGUAGE_NONE = 0                      # nothing: only a method of the program can take these values
+const LANGUAGE_IN_PLACE = 1                  # instructions in the code of the caller
+const LANGUAGE_TREE = 2                      # a tree, in the made slot of the types
+
+# What the language has for a call whose values have exact types. An array takes a value of an open type too.
+function find_language_method(names::TextTable, name::Int, types::Vector{Int})
+    count = length(types)
+    if count == 0
+        return LANGUAGE_NONE
+    end
+    first = types[1]
+    if name == NAME_PUSH && count == 2 || name == NAME_SETINDEX && count == 3 && types[3] == NAME_INT
+        if is_vector_type(names, first)
+            return LANGUAGE_IN_PLACE
+        end
+        return LANGUAGE_NONE
+    elseif count != 2
+        return LANGUAGE_NONE
+    end
+    second = types[2]
+    if name == NAME_EQUAL || name == NAME_NOT_EQUAL
+        if first == second && is_basic_type(first) || is_address_type(names, first) && is_address_type(names, second)
+            return LANGUAGE_IN_PLACE
+        elseif has_equal_numbers(names, first, second)
+            return LANGUAGE_NONE
+        end
+        return LANGUAGE_TREE
+    elseif name == NAME_ISLESS
+        if first == second && (is_number_type(first) || first == NAME_CHAR || first == NAME_BOOL)
+            return LANGUAGE_TREE
+        end
+        return LANGUAGE_NONE
+    elseif name >= NAME_LESS && name <= NAME_GREATER_EQUAL && (is_own_type(names, first) || is_own_type(names, second))
+        return LANGUAGE_TREE
+    end
+    return LANGUAGE_NONE
+end
+
+# Whether `==` of two different types can find two numbers equal, so that `===` is not enough: two types of numbers, where a `Bool` counts as
+# one, or two arrays of such types.
+function has_equal_numbers(names::TextTable, type::Int, other::Int)::Bool
+    if type == other
+        return false
+    elseif is_vector_type(names, type) && is_vector_type(names, other)
+        return true
+    end
+    return (is_number_type(type) || type == NAME_BOOL) && (is_number_type(other) || other == NAME_BOOL)
+end
+
+# Whether a value of a call has a type of the program, so that a method of the program can win.
+function has_own_type(names::TextTable, types::Vector{Int})
+    for type in types
+        if type != 0 && is_own_type(names, type)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether the instructions of the language take a call that also fits the method of the program in a slot, and the method accepts no fewer types. The
+# language takes each value for an element of an array.
+function meets_language_method(program::Program, method::Int, types::Vector{Int})
+    names = program.names
+    language_types = copy(types)
+    language_types[2] = NAME_ANY
+    method_types = get_slot_types(names, method)
+    return !fits_types(program, method_types, language_types) || fits_types(program, language_types, method_types)
+end
+
+# The text of the method that the language has as a tree, where `a` and `b` are its arguments. The fallbacks are those of Julia. `zip` of Julia ends at
+# the end of the shorter array, also when a method of `==` changes one of the two arrays.
+const EQUAL_VALUES_BODY = "return a === b"
+const EQUAL_ARRAYS_BODY = "if length(a) != length(b)\nreturn false\nend\nindex = 1\nwhile index <= length(a) && index <= length(b)\nif !(a[index] == b[index])\nreturn false\nend\nindex = index + 1\nend\nreturn true"
+const DIFFERENT_BODY = "return !(a == b)"
+const LESS_BODY = "return isless(a, b)"
+const GREATER_BODY = "return b < a"
+const LESS_EQUAL_BODY = "return (a < b) | (a == b)"
+const GREATER_EQUAL_BODY = "return b <= a"
+const LESS_NUMBERS_BODY = "return a < b"
+const LESS_BOOL_BODY = "return !a && b"
+# `isless` orders all floats: `-0.0` stands before `0.0`, and `NaN` behind each other one.
+const LESS_FLOATS_BODY = "if a != a || b != b\nreturn a == a\nelseif a == b\nreturn 1.0 / Float64(a) < 1.0 / Float64(b)\nend\nreturn a < b"
+
+# Two tuples are equal when they have the same count of parts, and the two parts at each place are equal.
+function make_equal_tuples_body(names::TextTable, type::Int, other::Int)
+    count = length(get_part_types(names, type))
+    if count != length(get_part_types(names, other))
+        return "return false"
+    elseif count == 0
+        return "return true"
+    end
+    tests = String[]
+    for index in 1:count
+        part = make_number_text(index)
+        push!(tests, combine_texts(["a[", part, "] == b[", part, "]"]))
+    end
+    return combine_texts(["return ", join_texts(tests, " && ")])
+end
+
+function get_language_body(names::TextTable, name::Int, type::Int, other::Int)
+    if name == NAME_EQUAL && is_vector_type(names, type) && is_vector_type(names, other)
+        return EQUAL_ARRAYS_BODY
+    elseif name == NAME_EQUAL && is_tuple_type(names, type) && is_tuple_type(names, other)
+        return make_equal_tuples_body(names, type, other)
+    elseif name == NAME_EQUAL
+        return EQUAL_VALUES_BODY
+    elseif name == NAME_NOT_EQUAL
+        return DIFFERENT_BODY
+    elseif name == NAME_LESS
+        return LESS_BODY
+    elseif name == NAME_GREATER
+        return GREATER_BODY
+    elseif name == NAME_LESS_EQUAL
+        return LESS_EQUAL_BODY
+    elseif name == NAME_GREATER_EQUAL
+        return GREATER_EQUAL_BODY
+    elseif type == NAME_BOOL
+        return LESS_BOOL_BODY
+    elseif is_float_type(type)
+        return LESS_FLOATS_BODY
+    end
+    return LESS_NUMBERS_BODY
+end
+
+# The tree of a slot such as `language !=(Color, Color)`.
+function make_language_tree(program::Program, slot::Int)
+    names = program.names
+    call = get_inner_slot(names, slot)
+    name = find_function_name(program, call)
+    types = get_slot_types(names, call)
+    tree = read_source(program, combine_texts(["function compare(a::Int, b::Int)\n", get_language_body(names, name, types[1], types[2]), "\nend"]))
+    arguments = tree.children[1].children
+    for index in 1:length(arguments)
+        arguments[index].children[1].name = types[index]
+    end
+    tree.name = name
+    return tree
+end
+
+# The result type of a slot such as `language !=(Color, Color)`. An error in its body is an error of each call, such as the missing `isless` behind `a < b`.
+function compute_language_result_type(program::Program, slot::Int)
+    text = ask(program, ASK_BODY, slot)
+    if program.needed != 0 || text == ""
+        return ""
+    end
+    answer = read_function_answer(program, text)
+    if length(answer.error_messages) > 0
+        return make_call_error([answer.error_messages[1]])
+    elseif answer.obstacle != 0
+        return ""
+    end
+    return get_text(program.names, answer.result_type)
+end
+
+# The definition that blocks a slot which is not valid: for `language !=(Color, Color)` the one that its body needs, and for each other slot that the compiler
+# makes the one of `find_made_definition`. It is 0 for a slot with a definition of its own.
+function find_blocking_method(program::Program, slot::Int)
+    names = program.names
+    definition = find_made_definition(program, slot)
+    if has_slot_start(names, slot, NEW_SLOT_START)
+        # The struct can be valid when only one type of a union in a field is not. Then the body of the constructor needs that type.
+        is_valid = definition != 0 && is_layout_valid(ask_layout(program, definition))
+        if program.needed != 0 || !is_valid
+            return definition
+        end
+    elseif !has_slot_start(names, slot, LANGUAGE_SLOT_START)
+        return definition
+    end
+    text = ask(program, ASK_BODY, slot)
+    if program.needed != 0 || text == ""
+        return definition
+    end
+    obstacle = read_function_answer(program, text).obstacle
+    if obstacle == 0
+        return definition
+    end
+    definition = find_made_definition(program, obstacle)
+    if definition == 0
+        return obstacle
+    end
+    return definition
+end
