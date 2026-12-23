@@ -2313,6 +2313,9 @@ function find_method_type!(checker::FunctionChecker, node::Node, name::Int, type
         return 0
     elseif has_slot_start(names, method, LANGUAGE_SLOT_START)
         return NO_METHOD
+    elseif is_ambiguous_for_array(program, slot, method)
+        add_ambiguous_method!(checker, node, slot, method)
+        return 0
     end
     return find_method_result_type!(checker, node, method)
 end
@@ -2366,15 +2369,18 @@ end
 
 # Refuse a call that Julia finds ambiguous for an array, because it has its own method for each one. Return whether there is no such method of the program.
 function check_ambiguous_method!(checker::FunctionChecker, node::Node, slot::Int)
-    program = checker.program
-    names = program.names
-    ambiguous = find_ambiguous_method(program, slot)
+    ambiguous = find_ambiguous_method(checker.program, slot)
     if ambiguous != 0
-        add_check_error!(checker, node, combine_texts(["Julia has a method of `", get_text(names, find_function_name(program, slot)), "` for each array, and it finds the call ",
-            get_text(names, get_shown_call(names, slot)), " ambiguous for an array, because ", get_text(names, ambiguous),
-            " takes other values too; write a method for arrays only, or give the first argument a type that holds no array"]))
+        add_ambiguous_method!(checker, node, slot, ambiguous)
     end
     return ambiguous == 0
+end
+
+function add_ambiguous_method!(checker::FunctionChecker, node::Node, slot::Int, method::Int)
+    names = checker.program.names
+    add_check_error!(checker, node, combine_texts(["Julia has a method of `", get_text(names, find_function_name(checker.program, slot)), "` for each array, and it finds the call ",
+        get_text(names, get_shown_call(names, slot)), " ambiguous for an array, because ", get_text(names, method),
+        " takes other values too; write a method for arrays only, or give the first argument a type that holds no array"]))
 end
 
 # Whether the array or the index of a call that is an instruction has an open type. The new value of an element is the second value of `push!` and `setindex!`.
@@ -2482,7 +2488,11 @@ function find_operator_type!(checker::FunctionChecker, node::Node)
     if type == NO_METHOD
         return find_language_operation_type!(checker, node, types)
     elseif node.name == NAME_POWER && node.children[2].target == 1 && node.children[2].name < 0
-        add_check_error!(checker, node, "Julia calls `inv` for a written exponent below 0, and `inv` is not in the language")
+        message = "Julia calls `inv` for a written exponent below 0, and `inv` is not in the language"
+        if is_open_type(checker.program, types[1])
+            message = combine_texts([message, "; write the type of the value, such as `(x::Float64) ^ -1`"])
+        end
+        add_check_error!(checker, node, message)
         return 0
     end
     return type

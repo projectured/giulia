@@ -134,12 +134,16 @@ function has_own_type(names::TextTable, types::Vector{Int})
 end
 
 # Whether the instructions of the language take a call that also fits the method of the program in a slot, and the method accepts no fewer types. The
-# language takes each value for an element of an array.
+# language takes each array, and each value for an element, so a method that names a type of an array accepts fewer types, but for an index that can be another
+# value than a whole number.
 function meets_language_method(program::Program, method::Int, types::Vector{Int})
     names = program.names
+    method_types = get_slot_types(names, method)
+    if is_vector_type(names, types[1])
+        return !has_array_member(names, method_types[1]) || length(types) == 3 && !is_subtype(program, method_types[3], types[3])
+    end
     language_types = copy(types)
     language_types[2] = NAME_ANY
-    method_types = get_slot_types(names, method)
     return !fits_types(program, method_types, language_types) || fits_types(program, language_types, method_types)
 end
 

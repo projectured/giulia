@@ -221,7 +221,9 @@ function check_exact_types(program, slot)
     summary.values[Compiler.FACT_EXACT_TYPES] == Compiler.FACT_YES && return :exact, isempty(list_open_steps(program, slot))
     cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_EXACT_TYPES])
     cause.kind in (Compiler.STEP_SELECT, Compiler.STEP_BOX, Compiler.STEP_OPEN_USE) || return nothing, true
-    return :open, !isempty(list_open_steps(program, slot))
+    # The code can know a value that the facts do not know, such as `UInt64(127)`, and its box is then a constant.
+    is_constant = cause.kind == Compiler.STEP_BOX && contains(Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot)).text, r"^@b\$0_"m)
+    return :open, is_constant || !isempty(list_open_steps(program, slot))
 end
 
 const COPY_LIMITS = ("", "0", "8", "60")

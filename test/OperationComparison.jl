@@ -18,11 +18,15 @@ const PLACE_ACTIONS = ["choose(a)", "count_while(a)", "take_and(a, a)", "take_an
     ("call_one($name, a)" for name in ("length", "copy", "sqrt", "round", "ncodeunits", "pop!", "-", "!", "+", "*", "xor", "==", "codeunit", "isless"))...,
     ("call_two($name, a, b)" for name in ("+", "==", "<", "isless", "length"))..., "call_two_only(push!, a, b)", "call_three(+, a, a, a)", "call_three(-, a, a, a)"]
 
+"The operations with one value whose type the compiler knows."
+const KNOWN_ACTIONS = ["a < Color(2)", "Color(2) >= a", "a <= Color(2)", "Color(2) > a", "a == Color(2)", "Color(2) != a", "isless(Color(2), a)", "a + Color(2)", "Color(2) + a",
+    "a + 1", "1.5 * a", "2 < a", "a >= 1.5", "a == [1, 2]", "a[1]", "[1, 2][a]"]
+
 "The operations on `a`, `b` and `c`. After one that changes `a`, the result is `a`."
 const OPEN_ACTIONS = ["a + b", "a - b", "a * b", "a / b", "a ^ b", "a & b", "a | b", "xor(a, b)", "a << b", "a >>> b", "div(a, b)", "rem(a, b)", "a == b", "a != b", "a < b",
     "a <= b", "a > b", "a >= b", "isless(a, b)", "a[b]", "codeunit(a, b)", "round(a, b)", "push!(a, b)",
     "-a", "!a", "a ^ 2", "a ^ 3", "sqrt(a)", "round(a)", "length(a)", "copy(a)", "ncodeunits(a)", "pop!(a)", "popfirst!(a)", "Int(a)", "UInt8(a)", "Int32(a)", "UInt32(a)", "UInt64(a)", "Int8(a)",
-    "Int16(a)", "UInt16(a)", "Float64(a)", "Float32(a)", "Char(a)", "Symbol(a)", "a[c] = b", PLACE_ACTIONS...]
+    "Int16(a)", "UInt16(a)", "Float64(a)", "Float32(a)", "Char(a)", "Symbol(a)", "a[c] = b", KNOWN_ACTIONS..., PLACE_ACTIONS...]
 count_action_values(action) = occursin("c]", action) ? 3 : occursin(r"\bb\b", action) ? 2 : 1
 changes_value(action) = occursin(r"push!|c\]", action)
 
@@ -356,7 +360,12 @@ function has_julia_method(action, values)
     called = match(r"^call_\w+\((\S+), ", action)
     called === nothing || return hasmethod(getglobal(Base, Symbol(called[1])), typeof(startswith(action, "call_three") ? ntuple(_ -> values[1], 3) : values[1:count_action_values(action)]))
     haskey(CHANGED_PLACES, action) && return hasmethod(convert, Tuple{Type{CHANGED_PLACES[action]},typeof(values[1])})
-    action in PLACE_ACTIONS && return false
+    (action in PLACE_ACTIONS || contains(action, "Color(2)")) && return false
+    if action in KNOWN_ACTIONS
+        expression = Meta.parse(action)
+        called, arguments = expression.head == :ref ? (:getindex, expression.args) : (expression.args[1], expression.args[2:end])
+        return hasmethod(getglobal(Base, called), Tuple{(argument === :a ? typeof(values[1]) : typeof(eval(argument)) for argument in arguments)...})
+    end
     name = something(match(r"^a (\S+) b$", action), match(r"^([\w!]+)\(", action), match(r"^(-|!|a \^)", action), [action])[1]
     called = get(() -> getglobal(Base, Symbol(name == "a ^" ? "^" : name)), ACTION_FUNCTIONS, name)
     arguments = name == "a ^" ? (values[1], 2) : values[1:count_action_values(action)]
@@ -364,7 +373,7 @@ function has_julia_method(action, values)
 end
 
 "Whether Julia throws a `MethodError` in place of another exception, because it can not print a struct below `AbstractChar` or `AbstractString` for the message."
-is_print_fault(action, values, result) = action == "a[b]" && result.exception == "ArgumentError" && values[2] isa Union{AbstractChar,AbstractString}
+is_print_fault(action, values, result) = action in ("a[b]", "[1, 2][a]") && result.exception == "ArgumentError" && values[action == "a[b]" ? 2 : 1] isa Union{AbstractChar,AbstractString}
 
 """
 The actions that differ from stock Julia, as texts, and the number of the limits. A limit is right where Julia goes on, where another exception stops it, or where

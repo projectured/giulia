@@ -132,9 +132,12 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     append!(parts, (make_open_helper(type) for type in unique(filter(!is_exact, types))))
     append!(parts, (make_named_helpers(type) for type in unique(filter(has_open_part, types))))
     any(is_named_tuple, types) && push!(parts, "function take_part(options::NamedTuple, name::Symbol)\n    return getfield(options, name)\nend\n")
+    # The own methods of the operations are not known yet, so the methods of a family have no operation with an open type.
+    open_share, generator.open_share = generator.open_share, 0.0
     for index in 1:choose(generator, 0:2)
         push!(parts, make_family!(generator, "h$index"))
     end
+    generator.open_share = open_share
     operation_count = isempty(generator.structs) ? 0 : choose(generator, 0:8)
     heads = shuffle(random, [fill(nothing, function_count); [make_operation(generator) for _ in 1:operation_count]])
     # A call with a value of an open type selects no method by the types in a tuple, and each method must give a value.
@@ -172,6 +175,9 @@ stands after it can call the function around the call, and then no function of t
 """
 is_open_name(generator, name) = isempty(intersect(get(FALLBACK_NAMES, name, [name]), generator.closed_names))
 
+"The text of a call without the test of its result, because a statement can be a call and not a value."
+remove_type_test(text) = replace(text, r"^\((.*)\)::[^()]*$"s => s"\1")
+
 has_open_chance(generator, share = generator.open_share) = share > 0 && rand(generator.open_random) < share
 
 "A value whose type only the run knows, or the value itself."
@@ -184,6 +190,8 @@ run tests this. Sometimes the program calls the function as a value.
 function write_open(write, generator, name, type, values...)
     is_known = type == "Any" || is_exact(type) && !is_tuple(type)
     is_known && generator.open_share > 0 && is_open_name(generator, name) && !any(contains(r"\bend\b"), values) || return write(values...)
+    # The compiler refuses a written exponent below 0 for a value of an open type.
+    name == "^" && startswith(last(values), '-') && return write(values...)
     if has_open_chance(generator, generator.open_share / 3) && (is_operator_name(name) || name in ("length", "copy", "div", "rem", "xor", "isless", "sqrt", "ncodeunits"))
         text = "as_Any0($name)($(join(values, ", ")))"
     else
@@ -772,7 +780,7 @@ function make_statements(generator, variables, result_type, depth, must_return, 
         elseif kind == 13 && generator.call_count > 0 && !isempty(generator.functions)
             # An operator and brackets give a value, so they are no statement of their own. `make_change` has the other ones.
             callee = choose(generator, generator.functions)
-            is_operator_name(callee.name) || callee.name in ("getindex", "setindex!") || push!(lines, "$indent$(make_call(generator, variables, callee, 2))\n")
+            is_operator_name(callee.name) || callee.name in ("getindex", "setindex!") || push!(lines, "$indent$(remove_type_test(make_call(generator, variables, callee, 2)))\n")
         elseif kind == 14 && has_chance(generator, 0.1)
             push!(lines, "$(indent)error($(make_value(generator, variables, "String", 1)))\n")
             return join(lines), false

@@ -877,7 +877,8 @@ function add_box!(facts::LocalFacts, checker::FunctionChecker, type::Int, place_
 end
 
 # Whether a value that gets a box is a number, a `Bool` or a character of the text that keeps its type in the place. Its box is a constant of the code, as in
-# `write_literal_box!`. The node is that of the value, or the assignment that gives it to a variable.
+# `write_literal_box!`. The code can know other values too, such as `UInt64(127)`, and the facts count their boxes. The node is that of the value, or the
+# assignment that gives it to a variable.
 function is_literal_box(checker::FunctionChecker, type::Int, place_type::Int, node::Node)
     value = node
     if value.kind == NODE_ASSIGNMENT && value.children[1].kind == NODE_NAME

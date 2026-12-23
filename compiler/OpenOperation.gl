@@ -329,34 +329,47 @@ function join_results(program::Program, type::Int, other::Int)
     return joined
 end
 
-# A method of the program that can take an array of a call `getindex`, `setindex!` or `push!`, and that Julia finds ambiguous with its own method for each array,
-# or 0. It accepts other values than arrays there too, or other indexes than the whole numbers of the language.
+# A method of the program that can take an array of a call `getindex`, `setindex!` or `push!` with values of open types, and that Julia finds ambiguous with its
+# own method for each array, or 0.
 function find_ambiguous_method(program::Program, call::Int)
-    names = program.names
-    name = find_function_name(program, call)
-    if name != NAME_GETINDEX && name != NAME_SETINDEX && name != NAME_PUSH || has_keyword_part(names, call) || !can_be_array(names, get_slot_types(names, call)[1])
+    if has_keyword_part(program.names, call)
         return 0
     end
     for method in find_possible_methods(program, call)
-        types = get_slot_types(names, method)
-        index = 0
-        if name != NAME_PUSH
-            index = types[length(types)]
-        end
-        if can_be_array(names, types[1]) && (!has_only_arrays(names, types[1]) || index != 0 && !is_own_type(names, index) && !has_only_whole_types(names, index))
+        if is_ambiguous_for_array(program, call, method)
             return method
         end
     end
     return 0
 end
 
-function has_only_arrays(names::TextTable, type::Int)
+# Whether Julia finds a method ambiguous with its own method for each array, in a call that can give it an array: the method takes an array because it takes each
+# value there, or the index can be a whole number and the method takes other indexes too. A union with an array type is narrower than the method of Julia.
+function is_ambiguous_for_array(program::Program, call::Int, method::Int)
+    names = program.names
+    name = find_function_name(program, call)
+    given = get_slot_types(names, call)
+    if name != NAME_GETINDEX && name != NAME_SETINDEX && name != NAME_PUSH || !can_be_array(names, given[1])
+        return false
+    end
+    types = get_slot_types(names, method)
+    if !can_be_array(names, types[1])
+        return false
+    elseif name == NAME_PUSH || !has_array_member(names, types[1])
+        return !has_array_member(names, types[1])
+    end
+    place = length(types)
+    can_be_whole = is_whole_type(given[place]) || is_open_type(program, given[place])
+    return can_be_whole && !is_own_type(names, types[place]) && !has_only_whole_types(names, types[place])
+end
+
+function has_array_member(names::TextTable, type::Int)
     for member in get_member_types(names, type)
-        if !is_vector_type(names, member)
-            return false
+        if is_vector_type(names, member)
+            return true
         end
     end
-    return true
+    return false
 end
 
 function has_only_whole_types(names::TextTable, type::Int)
@@ -386,6 +399,35 @@ function find_open_tree(program::Program, call::Int)
         return 0
     end
     return make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, find_function_name(program, call), [NAME_ANY, NAME_ANY]))
+end
+
+# Whether the language can give a value for a call with values of open types: it computes the operation itself for some of the values, or its tree of an order, such as
+# `isless(a, b)` for `a < b`, can call a method of the program.
+function can_compute_open_call(program::Program, call::Int)
+    if find_open_result(program, call) != 0
+        return true
+    elseif find_open_tree(program, call) == 0
+        return false
+    end
+    names = program.names
+    name = find_function_name(program, call)
+    types = get_selecting_types(names, call)
+    if name == NAME_GREATER || name == NAME_GREATER_EQUAL
+        types = [types[2], types[1]]
+    end
+    called_names = [NAME_ISLESS]
+    if name != NAME_LESS
+        push!(called_names, NAME_LESS)
+    end
+    if name == NAME_GREATER_EQUAL
+        push!(called_names, NAME_LESS_EQUAL)
+    end
+    for called_name in called_names
+        if length(find_possible_methods(program, get_slot!(names, called_name, types))) > 0
+            return true
+        end
+    end
+    return false
 end
 
 function can_be_collection(names::TextTable, type::Int)

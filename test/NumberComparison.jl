@@ -161,7 +161,8 @@ NumberCase(types, body::String; result_type = "", needs = "") = NumberCase(types
 
 """
 All cases: each operation of two numbers with each pair of types, and each place that changes a number into its type. Each one is there with exact types, and
-again with arguments whose types only the run knows. An array or a tuple of such arguments has other types, so it has no second case.
+again with arguments whose types only the run knows. An array or a tuple of such arguments has other types, so it has no second case, and the compiler
+refuses a written exponent below 0 there.
 """
 function list_number_cases()
     cases = NumberCase[]
@@ -196,7 +197,7 @@ function list_number_cases()
         append!(cases, (NumberCase([type], "return $expression") for expression in ("[10, 20, 30][a]", "\"aé€\"[a]", "codeunit(\"abc\", a)", "(true, false)[a]")))
         push!(cases, NumberCase([type, "Float64"], "items = [10, 20, 30]\nitems[a] = b\nreturn items[a] + items[1]"))
     end
-    return [cases; [NumberCase(case.types, case.result_type, case.body, case.needs, true) for case in cases if !startswith(case.body, r"return [\[(]a\b")]]
+    return [cases; [NumberCase(case.types, case.result_type, case.body, case.needs, true) for case in cases if !occursin(r"^return [\[(]a\b|\^ -", case.body)]]
 end
 
 const PLACE_TYPES = join("""

@@ -545,7 +545,7 @@ end
 # Whether a method of the program can fit a call with values of open types, or the language computes it for some of them. The result type of `select f(T)` says
 # it too, but a method that calls itself can not read a result type after its error. So this walk gives the same answer in each order of the questions.
 function has_possible_method(program::Program, call::Int)::Bool
-    return length(find_possible_methods(program, call)) > 0 || find_open_result(program, call) != 0
+    return length(find_possible_methods(program, call)) > 0 || can_compute_open_call(program, call)
 end
 
 # In the slot of an `invoke` whose method the run process selects, a type after `::` selects itself, as the `Any` of `f(Shape, ::Any)`. At each other
@@ -690,12 +690,12 @@ function compute_select_result_type(program::Program, slot::Int)
     call = get_inner_slot(names, slot)
     methods = find_possible_methods(program, call)
     joined = find_open_result(program, call)
-    if length(methods) == 0 && joined == 0
+    tree = find_open_tree(program, call)
+    is_language = can_compute_open_call(program, call)
+    if length(methods) == 0 && !is_language
         return NO_FUNCTION
     end
     gives_value = joined != NAME_NOTHING
-    is_language = joined != 0
-    tree = find_open_tree(program, call)
     if tree != 0
         tree_result = find_tree_result(program, tree)
         if tree_result == 0
