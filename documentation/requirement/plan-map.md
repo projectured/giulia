@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-23, 16:59. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-23, 17:14. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 27 open plans in [plan/pending/](../../plan/pending/) have 156 steps: 66 are done and on `main`, and 90 are open. The port of the editor is a
+The 27 open plans in [plan/pending/](../../plan/pending/) have 156 steps: 67 are done and on `main`, and 89 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 11 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -139,7 +139,7 @@ those of `main`.
 | `tasks` | E2 | Part 1 is on `main`: the compiler places the checks where a thread can change its task. Part 2 is done on the branch: `@async`, the locks, the channels, the timers and the stop of a task. It lands after `struct-functions`. |
 | on `main` | B3, part 5 of 5 | Parts 1 to 4 are done: the text and the code of closures, the variables that they share with local functions, and closures in an instance, in a request and in a report. Part 5, the proof, comes after the JSON editor. |
 | on `main` | A2, part 6.2 | Parts 6.1 and 6.3 are done: tuples with a known number of parts, such as `(a, b)` and `a, b = get_pair()`, and the named tuples such as `(name = "a", count = 1)`. The design of part 6.2, the tuples of each length, is approved in two halves. The first half, such as `(steps..., step)`, starts when part 2 of the type parameters is on `main`. The second half, a tuple type that selects a method, waits for part 3. |
-| `struct-functions` | Struct as a function 2 | Step 1, `popfirst!`, is on `main`: it takes the first item out of a list, and the other items stay at their places. Step 2, a call of a value of a struct as a function, is done on the branch. It lands after `c-memory`. |
+| on `main` | Struct as a function 3 | Steps 1 and 2 are on `main`: `popfirst!`, and a call of a value of a struct as a function. Step 3, the short forms such as `==(x)` and `f ∘ g`, is in work. Its larger part waits for the type parameters. |
 | on `main`, in the folder `probe/` | A5, part 2 of 3 | The first half is done: 40 functions for arrays, for functions that take a function, and for the order. They give the same results as those of Julia, in Julia itself. The second half, the same comparison in Giulia, waits for the closures, the type parameters and the ranges. |
 | on `main` | A4, part 2 of 5 | Part 1 is done: the small forms, such as `Item[a, b]`, `items[end]` and a loop with a step, and the types above the types of the language, such as `Integer` and `AbstractString`. |
 | in the repository of the editor | Port 1, part 3 of 3 | Built: a workflow of GitHub runs the converter each night, runs the tests that can run in both languages, and compares its report with that of the run before. The part is done after seven good days in a row, on 2026-12-29 at the earliest. Parts 1 and 2 are on `main` there: Giulia accepts 3,657 of the 15,812 methods of the editor, which is 23.1 %. |

@@ -15,7 +15,7 @@ digraph plan_map_progress {
   E [label="E · tasks and files\n1 of 7 done", group=E];
   W [label="Window, C libraries\n3 of 4 done", group=W];
   PR [label="Print of plain values\n2 of 4 done", group=PR];
-  H [label="Struct as a function,\nfirst item of a list\n1 of 3 done", group=H];
+  H [label="Struct as a function,\nfirst item of a list\n2 of 3 done", group=H];
   P [label="Port of the editor\n0 of 6 done", group=P];
   M [label="Macros\n1 of 6 done", group=M];
   X [label="Executables\n4 of 5 done", group=X];
@@ -39,6 +39,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  H2 [label="2 · a struct\nas a function", group=H];
   W3 [label="3 · memory of C", group=W];
   F7 [label="7 · allocation", group=F];
   F8 [label="8 · fresh result", group=F];
@@ -109,11 +110,11 @@ digraph plan_map_progress {
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   E2 [label="2 · tasks on\none thread\n(done on a branch)", group=E];
-  H2 [label="2 · a struct\nas a function\n(done on a branch)", group=H];
   R2 [label="2 · set on\na function\n(done on a branch)", group=R];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  H3 [label="3 · short forms\n(in work)", group=H];
   U3 [label="3 · what the tests\nmust show\n(in work)", group=U];
   Q5 [label="5 · proof\n(in work)", group=Q];
   J5 [label="5 · operations with\nopen types\n(in work)", group=J];
@@ -147,7 +148,6 @@ digraph plan_map_progress {
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  H3 [label="3 · short forms", group=H];
   B5 [label="5 · exact codes", group=B];
   B6 [label="6 · proof", group=B];
   C5 [label="5 · check before\nan update", group=C];
