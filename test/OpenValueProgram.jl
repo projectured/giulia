@@ -85,6 +85,26 @@ const SHAPE_PROGRAM = """
     function test_corners()
         return count_corners(make_shapes()) == 1
     end
+    function grow(shape::Shape; by::Int = 1)
+        return by
+    end
+    function grow(ring::Ring; by::Int = 1, more::Int = 2)
+        return ring.size + by + more
+    end
+    function test_grow()
+        shapes = make_shapes()
+        return grow(shapes[1]; by = 4) + grow(shapes[2]; by = 5) == 12
+    end
+    function add_area(shape::Shape, item::Any)
+        return area(shape)
+    end
+    function add_area(ring::Ring, item::Int)
+        return item + invoke(add_area, Tuple{Shape, Any}, ring, item)
+    end
+    function test_next()
+        shape = make_shapes()[2]
+        return add_area(shape, 1) + invoke(add_area, Tuple{typeof(shape), Any}, shape, 1) == 7
+    end
     function make_items()
         items = Any[]
         push!(items, 1)
@@ -123,7 +143,70 @@ const ADDRESS_PROGRAM = """
     end
     """
 
+# A call with keywords whose method the server knows. The default value of a keyword calls a function.
+const KEYWORD_PROGRAM = """
+    function halve(size::Int)
+        return div(size, 2)
+    end
+    function grow(size::Int; by::Int = 1, more::Int = halve(size))
+        sizes = [size, by]
+        return sizes[2] + size + halve(by) + more
+    end
+    function test_grow()
+        return grow(1; by = 5) == 8
+    end
+    """
+
+# Tuples whose types the code knows, and the same tuples in places of open types.
+const TUPLE_TEST_PROGRAM = """
+    mutable struct Counter
+        total::Int
+    end
+    function split_number(number::Int)
+        return (div(number, 10), rem(number, 10))
+    end
+    function test_split()
+        high, low = split_number(47)
+        return high == 4 && low == 7
+    end
+    function make_items(text::String)
+        items = Any[]
+        push!(items, (UInt8(1), text, (2, 3.5)))
+        push!(items, ())
+        return items
+    end
+    function test_items()
+        return make_items("a")[1] === (UInt8(1), "a", (2, 3.5))
+    end
+    function add_first!(pairs::Vector{Tuple{Counter,Int}})
+        for (counter, number) in pairs
+            counter.total = counter.total + number
+        end
+        return length(pairs)
+    end
+    function test_first()
+        counter = Counter(1)
+        add_first!([(counter, 2)])
+        return counter.total == 3
+    end
+    function add_open!(items::Vector{Any}, number::Int)
+        pair = items[1]
+        if pair isa Tuple{Int,Counter}
+            pair[2].total = number
+        end
+        return nothing
+    end
+    function test_open()
+        counter = Counter(1)
+        items = Any[]
+        push!(items, (5, counter))
+        add_open!(items, 4)
+        return counter.total == 4
+    end
+    """
+
 change_shapes(edit) = (SHAPE_PROGRAM, replace(SHAPE_PROGRAM, edit))
+change_tuples(edit) = (TUPLE_TEST_PROGRAM, replace(TUPLE_TEST_PROGRAM, edit))
 
 """
 For each test: the test, its programs, and the first difference that the report gives: the call, the place, and the value before and now, as they
@@ -148,6 +231,16 @@ const OPEN_VALUE_CASES = [
     # A place in an argument of a call that selects, which a new method that wins writes.
     ("test_mark()", (SHAPE_PROGRAM, SHAPE_PROGRAM * "function mark!(holder::Holder, ring::Ring)\n    holder.item = Box(1)\n    return 0\nend\n"),
      ("mark!(Holder(Box(0)), Ring(1))", "argument 1.item", "Ring(1)", "Box(1)")),
+    # A call with a keyword selects a changed method, and a new method.
+    ("test_grow()", change_shapes("ring.size + by + more" => "ring.size + by - more"), ("grow(Ring(1), 5, 2)", "result", "8", "4")),
+    ("test_grow()", (SHAPE_PROGRAM, SHAPE_PROGRAM * "function grow(box::Box; by::Int = 1)\n    return 2 * by\nend\n"), ("grow(Box(2), 4)", "result", "4", "8")),
+    # A changed function that a default value calls, and a run that ends in the body of a function with keywords.
+    ("test_grow()", (KEYWORD_PROGRAM, replace(KEYWORD_PROGRAM, "div(size, 2)" => "div(size + 4, 2)")), ("halve(1)", "result", "0", "2")),
+    ("test_grow()", (KEYWORD_PROGRAM, replace(KEYWORD_PROGRAM, "sizes[2]" => "sizes[3]")),
+     ("grow(1, 5, 0)", nothing, "8", "the index 3 is outside, the number of elements is 2")),
+    # A method that an `invoke` names, and a new method that an `invoke` with `typeof` of a value of an open type selects.
+    ("test_next()", change_shapes("return area(shape)" => "return 2 * area(shape)"), ("add_area(Ring(1), 1)", "result", "3", "6")),
+    ("test_next()", (SHAPE_PROGRAM, SHAPE_PROGRAM * "function add_area(ring::Ring, item::Any)\n    return 9\nend\n"), ("add_area(Ring(1), 1)", "result", "3", "9")),
     # A new method that changes the answer of `hasmethod` in the run.
     ("test_corners()", (SHAPE_PROGRAM, SHAPE_PROGRAM * "function corner(box::Box)\n    return 4\nend\n"),
      ("count_corners([Box(2), Ring(1)])", "result", "1", "2")),
@@ -155,6 +248,14 @@ const OPEN_VALUE_CASES = [
     # An address as an argument, and in a field of a result.
     ("test_place()", (ADDRESS_PROGRAM, replace(ADDRESS_PROGRAM, "8 * count" => "4 * count")),
      ("find_place(Ptr{Nothing}(0x0000000000000000), 2)", "result.next", "Ptr{Pair}(0x0000000000000010)", "Ptr{Pair}(0x0000000000000008)")),
+    # A part of a tuple in a result, and a tuple as an argument.
+    ("test_split()", change_tuples("rem(number, 10)" => "rem(number, 9)"), ("split_number(47)", "result[2]", "7", "2")),
+    ("test_first()", change_tuples("counter.total + number" => "number"), ("add_first!([(Counter(1), 2)])", "pairs[1][1].total", "3", "2")),
+    # A part of a tuple in a place of an open type, a tuple with another count of parts, and an object that such a tuple holds.
+    ("test_items()", change_tuples("(2, 3.5)))\n" => "(2, 4.5)))\n"), ("make_items(\\\"a\\\")", "result[1][3][2]", "3.5", "4.5")),
+    ("test_items()", change_tuples("text, (2, 3.5)))\n" => "text))\n"),
+     ("make_items(\\\"a\\\")", "result[1]", "(UInt8(1), \\\"a\\\", (2, 3.5))", "(UInt8(1), \\\"a\\\")")),
+    ("test_open()", change_tuples("total = number" => "total = number + 1"), ("add_open!([(5, Counter(1))], 4)", "items[1][2].total", "4", "5")),
     # A new method changes the call that selects, and the method that it selects calls a changed function.
     ("test_total()", (TRIPLE_PROGRAM, replace(TRIPLE_PROGRAM, "3 * number" => "4 * number") * "function area(dot::Dot)\n    return 0\nend\n"),
      ("triple(1)", "result", "3", "4")),

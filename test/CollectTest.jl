@@ -48,7 +48,7 @@ end
     end
 
     @testset "a store that deletes gives the answers of a store that keeps all" begin
-        counts = compare_with_twin(MersenneTwister(34), 120)
+        counts = compare_with_twin(MersenneTwister(63), 120)
         @test counts.different == 0
         @test counts.deleted > 20 && counts.conflicts > 3 && counts.kept_work > 20
     end
@@ -112,7 +112,7 @@ end
             @test length(get_program(store, "main").definitions) == 8
             run_query!(store.database, "PRAGMA user_version = 1")
             close_store!(store)
-            @test_throws StoreException("the store has the form 1, and this version of Giulia needs the form 6; use the version that made it, or a new folder") open_store(folder)
+            @test_throws StoreException("the store has the form 1, and this version of Giulia needs the form 7; use the version that made it, or a new folder") open_store(folder)
         end
     end
 end

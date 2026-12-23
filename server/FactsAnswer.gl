@@ -1,10 +1,9 @@
 # The command `explain <branch> <method> --facts`: the facts of each method that a reference names. A fact is yes, no or unknown. A no and an
 # unknown have their cause: the steps from the method to the method whose own step is the cause, each with its line. A value that comes from
-# a declaration of the method says so, and its cause says why the compiler can not find the value.
+# a declaration of the method says so, and its cause says why the compiler can not find the value. A yes that rests on a promise, which is a
+# declaration of a method that the method reaches, says so too, and its cause is the way to this method.
 
 const FACTS_OPTION = "--facts"
-const CAUSE_LIMIT = 100                      # the most steps of a cause that an answer shows
-const RUN_MEMORY = "the memory of the run"   # what a method changes beside its arguments
 
 function answer_facts(store::Store, holder::Holder, branch::String, reference::String)
     number = get_branch_program(store, branch)
@@ -51,10 +50,14 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
     open_object!(writer)
     for fact in 1:FACT_COUNT
         value = summary.values[fact]
-        write_key!(writer, get_fact_name(fact))
+        write_key!(writer, get_restriction_word(fact))
         open_object!(writer)
         write_text_field!(writer, "value", get_fact_value_name(value))
-        if is_declared_value(value)
+        if is_declared_value(value) && fact == FACT_ENDS && find_cause_step(program, slot, summary.causes[fact]).kind == STEP_WHILE
+            write_text_field!(writer, "from", "the measure of a loop")
+        elseif is_declared_value(value) && fact == FACT_ENDS
+            write_text_field!(writer, "from", "the measures of the cycle of calls")
+        elseif is_declared_value(value)
             write_text_field!(writer, "from", "the declaration")
         end
         if fact == FACT_READS_ONLY && (value == FACT_NO || value == FACT_DECLARED_NO)
@@ -67,21 +70,19 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
                 write_texts_field!(writer, "fields", summary.fields)
             end
         end
-        if value != FACT_YES
-            write_cause!(writer, bound, slot, fact, value)
+        if fact == FACT_THROWS_NOTHING && length(summary.thrown) > 0
+            write_texts_field!(writer, "types", summary.thrown)
+        end
+        if value == FACT_YES && summary.promises[fact] != 0
+            write_text_field!(writer, "from", "a promise in what the method calls")
+        end
+        if value != FACT_YES || summary.promises[fact] != 0
+            write_cause!(writer, bound, slot, fact)
         end
         close_object!(writer)
     end
     close_object!(writer)
     close_object!(writer)
-end
-
-function get_fact_name(fact::Int)
-    requires(fact >= 1 && fact <= FACT_COUNT)
-    if fact == FACT_READS_ONLY
-        return "reads_only"
-    end
-    return "no_outside_effect"
 end
 
 function get_fact_value_name(value::Int)
@@ -123,61 +124,40 @@ function list_changed_arguments(program::Program, slot::Int, objects::Int)
     return texts
 end
 
-# Write the cause of a value of a fact of a method: its own step, and then the step of each method that the step before calls, down to the
-# method whose own step is the cause. The solution of a cycle of calls writes down a step only one time, so the steps end. The cause of a
-# declared value is that of the unknown of the compiler. The cause of a no ends at a method that declares the no.
-function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::Int, value::Int)
-    program = bound.program
-    names = program.names
+# Write the way from a method to the cause of a value of a fact, each part with its method, its line and what its step does.
+function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::Int)
+    names = bound.program.names
     write_key!(writer, "cause")
     open_list!(writer)
-    followed = value
-    if is_declared_value(value)
-        followed = FACT_UNKNOWN
-    end
-    seen = Int[]
-    current = slot
-    while current != 0 && length(seen) < CAUSE_LIMIT && !has_number(seen, current)
-        push!(seen, current)
-        summary = find_summary!(program, current)
-        found = summary.values[fact]
-        next = 0
+    for part in find_cause_parts!(bound.program, slot, fact)
         start_value!(writer)
         open_object!(writer)
-        write_text_field!(writer, "method", get_text(names, current))
-        if current != slot && is_declared_value(found)
-            write_text_field!(writer, "step", describe_declared_value(fact, found))
-        elseif (found == followed || current == slot) && summary.causes[fact] != 0
-            cause = find_cause_step(program, current, summary.causes[fact])
-            line = find_cause_line(bound, cause)
-            if line != 0
-                write_number_field!(writer, "line", line)
-            end
-            write_text_field!(writer, "step", describe_cause_step(program, cause))
-            if cause.kind == STEP_CALL
-                next = cause.name
-            end
+        write_text_field!(writer, "method", get_text(names, part.method))
+        line = find_cause_line(bound, part.step)
+        if line != 0
+            write_number_field!(writer, "line", line)
+        end
+        if part.text == ""
+            write_text_field!(writer, "step", describe_own_cause(bound, part.method))
         else
-            write_text_field!(writer, "step", describe_own_cause(bound, current))
+            write_text_field!(writer, "step", part.text)
         end
         close_object!(writer)
-        current = next
     end
     close_list!(writer)
 end
 
-# What a method declares about a fact, for a person.
-function describe_declared_value(fact::Int, value::Int)
-    requires(is_declared_value(value))
-    word = NO_OUTSIDE_EFFECT_WORD
-    if fact == FACT_READS_ONLY && value == FACT_DECLARED_NO
-        word = WRITES_WORD
-    elseif fact == FACT_READS_ONLY
-        word = READS_ONLY_WORD
-    elseif value == FACT_DECLARED_NO
-        word = OUTSIDE_EFFECT_WORD
+# The way to the cause, with the answer to each question that it needs.
+function find_cause_parts!(program::Program, slot::Int, fact::Int)
+    while true
+        parts = list_cause_parts(program, slot, fact)
+        if program.needed == 0
+            return parts
+        end
+        needed = program.needed
+        program.needed = 0
+        find_answer!(program, needed)
     end
-    return combine_texts(["declares `", word, "`"])
 end
 
 # The line of a step in the text of its definition that an agent reads, or 0 when the compiler makes the code of the method.
@@ -190,23 +170,6 @@ function find_cause_line(bound::BoundProgram, cause::CauseStep)
         return 0
     end
     return find_shown_lines(bound, thing, [cause.node])[1]
-end
-
-# What a step that is a cause does, for a person.
-function describe_cause_step(program::Program, cause::CauseStep)
-    names = program.names
-    if cause.kind == STEP_CALL
-        return combine_texts(["calls ", get_text(names, cause.name)])
-    elseif cause.kind == STEP_EFFECT && (cause.name == NAME_CCALL || is_c_slot(names, cause.name))
-        return combine_texts(["`", get_text(names, cause.name), "` has an effect outside of the program"])
-    elseif cause.kind == STEP_EFFECT
-        return combine_texts(["`", get_text(names, cause.name), "` changes ", RUN_MEMORY])
-    elseif cause.kind == STEP_STORE && cause.name != 0
-        return combine_texts(["`", get_text(names, cause.name), "` changes a value"])
-    elseif cause.kind == STEP_STORE
-        return "an assignment changes a value"
-    end
-    return "a step of its code"
 end
 
 # Why nothing is known about a method that has no step as the cause.

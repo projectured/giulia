@@ -1,5 +1,7 @@
 # The edits without a text: another name, the end of a thing, another thing for some uses, and another place. A request names a thing as
-# `wrap`, `wrap(Int)`, `State.speed`, `motion.gl`, or with its number, as in `wrap₄₁₂` and `motion₅₀.gl`. The server writes `~k3f9a2m7qd`.
+# `wrap`, `wrap(Int)`, `State.speed`, `motion.gl`, or with its number, as in `wrap₄₁₂` and `motion₅₀.gl`. The server writes `~k3f9a2m7qd`. A method of a
+# function of the language is `length(Stack)` or `==(Color, Color)`, also with the name that its definition has, as in `Base.length(Stack)`. The
+# program has only the methods of such a function, so `length` means these.
 
 # The place of the first byte with a value in a text, or 0.
 function find_byte(text::String, byte::Int)
@@ -18,16 +20,15 @@ end
 function find_things(bound::BoundProgram, reference::String)::Vector{Int}
     names = bound.program.names
     found = Int[]
+    reference = remove_module_name(names, reference)
     parenthesis = find_byte(reference, 40)
     dot = find_byte(reference, 46)
-    if parenthesis != 0
-        for owner in find_things(bound, get_text_part(reference, 1, parenthesis - 1))
-            if load_thing!(bound, owner).kind == NODE_FUNCTION_NAME || is_struct_thing(load_thing!(bound, owner))
-                for index in list_thing_methods(bound, owner)
-                    if is_slot_meant(bound, get_text(names, load_thing!(bound, index).slot), get_text_part(reference, parenthesis, ncodeunits(reference)))
-                        push!(found, index)
-                    end
-                end
+    if takes_methods(find_number(names, reference))
+        found = copy(load_members!(bound, get_thing!(bound, find_number(names, reference))))
+    elseif parenthesis != 0
+        for index in find_methods(bound, get_text_part(reference, 1, parenthesis - 1))
+            if is_slot_meant(bound, get_text(names, load_thing!(bound, index).slot), get_text_part(reference, parenthesis, ncodeunits(reference)))
+                push!(found, index)
             end
         end
     elseif is_thing_number(reference) || has_short_number(reference)
@@ -59,6 +60,45 @@ function find_things(bound::BoundProgram, reference::String)::Vector{Int}
         found = copy(entry.things)
     end
     return found
+end
+
+# The methods of the functions and of the structs that a name can mean.
+function find_methods(bound::BoundProgram, name::String)
+    methods = Int[]
+    for index in find_things(bound, name)
+        kind = load_thing!(bound, index).kind
+        if kind == NODE_FUNCTION
+            push!(methods, index)
+        elseif kind == NODE_FUNCTION_NAME || is_struct_thing(load_thing!(bound, index))
+            for method in list_thing_methods(bound, index)
+                push!(methods, method)
+            end
+        end
+    end
+    return methods
+end
+
+# The reference to a method of a function of the language without `Base`: `length(Stack)` for `Base.length(Stack)`, and `==(Color, Color)` for
+# `Base.:(==)(Color, Color)`. Each other reference stays.
+function remove_module_name(names::TextTable, reference::String)
+    if !starts_with(reference, "Base.")
+        return reference
+    end
+    name = get_text_part(reference, 6, ncodeunits(reference))
+    if starts_with(name, ":(") && find_byte(name, 41) != 0
+        last = find_byte(name, 41)
+        name = combine_texts([get_text_part(name, 3, last - 1), get_text_part(name, last + 1, ncodeunits(name))])
+    elseif starts_with(name, ":")
+        name = get_text_part(name, 2, ncodeunits(name))
+    end
+    last = find_byte(name, 40) - 1
+    if last < 0
+        last = ncodeunits(name)
+    end
+    if takes_methods(find_number(names, get_text_part(name, 1, last)))
+        return name
+    end
+    return reference
 end
 
 # Whether the last name in a reference has a number, as in `wrap₄₁₂`, `State.speed₁₄` and `motion₅₀.gl`.
@@ -145,15 +185,32 @@ function split_types(text::String, start::Int)
     return types
 end
 
+# Whether a type in a slot is the one of a request. What stands before a `<:` is the same: nothing in `<:Item`, or the number in `#1<:Item`.
 function is_type_meant(bound::BoundProgram, type::String, reference::String)::Bool
     if type == reference
         return true
-    elseif starts_with(type, "Vector{") && starts_with(reference, "Vector{")
-        return is_type_meant(bound, get_text_part(type, 8, ncodeunits(type) - 1), get_text_part(reference, 8, ncodeunits(reference) - 1))
-    elseif starts_with(type, "Ptr{") && starts_with(reference, "Ptr{")
-        return is_type_meant(bound, get_text_part(type, 5, ncodeunits(type) - 1), get_text_part(reference, 5, ncodeunits(reference) - 1))
+    end
+    limit = find_limit(type)
+    if limit != 0
+        return limit == find_limit(reference) && starts_with(reference, get_text_part(type, 1, limit)) &&
+               is_type_meant(bound, get_text_part(type, limit + 2, ncodeunits(type)), get_text_part(reference, limit + 2, ncodeunits(reference)))
     elseif starts_with(type, "Union{") && starts_with(reference, "Union{")
         return are_members_meant(bound, split_types(type, 7), split_types(reference, 7))
+    end
+    brace = find_byte(type, 123)
+    other_brace = find_byte(reference, 123)
+    if brace != 0 && other_brace != 0
+        types = split_types(type, brace + 1)
+        others = split_types(reference, other_brace + 1)
+        if length(types) != length(others) || !is_type_meant(bound, get_text_part(type, 1, brace - 1), get_text_part(reference, 1, other_brace - 1))
+            return false
+        end
+        for index in 1:length(types)
+            if !is_type_meant(bound, types[index], others[index])
+                return false
+            end
+        end
+        return true
     elseif is_thing_number(type)
         index = get_thing!(bound, get_number!(bound.program.names, type))
         if has_short_number(reference)
@@ -174,9 +231,32 @@ function find_meant_thing!(bound::BoundProgram, reference::String)
     elseif length(found) == 0
         refuse!(bound, combine_texts(["the program has no ", reference]))
     else
-        refuse!(bound, combine_texts(["more than one thing has the name ", reference, ": ", list_things(bound, found), "; write its number too"]))
+        refuse!(bound, describe_same_names(bound, reference, found))
     end
     return 0
+end
+
+# The place of the `<:` of a limit outside of braces, or 0.
+function find_limit(type::String)
+    for index in 1:ncodeunits(type)
+        byte = get_byte(type, index)
+        if byte == 123
+            return 0
+        elseif byte == 60
+            return index
+        end
+    end
+    return 0
+end
+
+# The message about more than one thing for a name. The methods of a function of the language have no number that an agent could write, but their types
+# differ.
+function describe_same_names(bound::BoundProgram, reference::String, found::Vector{Int})
+    needed = "; write its number too"
+    if takes_methods(find_number(bound.program.names, remove_module_name(bound.program.names, reference)))
+        needed = "; write its types too"
+    end
+    return combine_texts(["more than one thing has the name ", reference, ": ", list_things(bound, found), needed])
 end
 
 # Whether each type of a union is in a request, in any order.
@@ -295,6 +375,8 @@ function check_new_name!(bound::BoundProgram, thing::Thing, name::String)
     text = combine_texts(["function ", name, " end"])
     if is_field(thing)
         text = combine_texts(["struct StructOfTheField\n    ", name, "::Int\nend"])
+    elseif thing.kind == NODE_CONSTANT && is_restriction_set(ask_tree(bound.program, thing.number))
+        text = combine_texts(["const ", name, " = restrictions(", READS_ONLY_WORD, ")"])
     elseif thing.kind == NODE_CONSTANT
         text = combine_texts(["const ", name, " = 1"])
     elseif thing.kind != NODE_FUNCTION_NAME

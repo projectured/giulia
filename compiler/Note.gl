@@ -1,10 +1,12 @@
-# The comments of a text, and the spelling of its numbers. The compiler needs neither of them, so they are no part of the tree: they
+# The comments of a text, and the spelling of its numbers and texts. The compiler needs neither of them, so they are no part of the tree: they
 # stand beside it, each one with the number of its node.
 
 const NOTE_ABOVE = 1                         # the comment in the lines before a definition, a field or a statement
 const NOTE_BEHIND = 2                        # the comment in its line, which is the line of the head when it has a block; or behind `else`
 const NOTE_LAST = 3                          # the comment in the last lines of a block or of a struct
 const NOTE_DIGITS = 4                        # an integer that is not written in the usual way, such as `1_000`
+const NOTE_TEXT = 5                          # a text in `"""…"""`, or a text or a character with a letter by its number, such as `"\x41"`, with its
+                                             # quotes (`get_written_text`)
 
 struct Note
     node::Int
@@ -23,7 +25,7 @@ end
 # Read the notes of a definition, whose nodes have their numbers. `stop` is the place after its last comment.
 function read_definition_notes!(reader::NoteReader, tree::Node, stop::Int)
     reader.notes = Note[]
-    read_digits!(reader, tree)
+    read_spellings!(reader, tree)
     if reader.next <= length(reader.comments) && reader.comments[reader.next].first < stop
         read_statement_notes!(reader, tree, stop)
     end
@@ -42,16 +44,36 @@ function take_text_comment!(reader::NoteReader, definition::Node)
     return ""
 end
 
-function read_digits!(reader::NoteReader, node::Node)
+# The notes of the numbers, the texts and the characters that are not written in the usual way.
+function read_spellings!(reader::NoteReader, node::Node)
     if node.kind == NODE_INTEGER
         digits = get_text_part(reader.text, node.first, node.last)
         if digits != make_number_text(node.name)
             push!(reader.notes, Note(node.number, NOTE_DIGITS, digits))
         end
+    elseif node.kind == NODE_TEXT || node.kind == NODE_CHARACTER
+        if is_long_text(reader.text, node.first, node.last) || has_numbered_letter(reader.text, node.first, node.last)
+            push!(reader.notes, Note(node.number, NOTE_TEXT, get_written_text(reader.text, node.first, node.last)))
+        end
     end
     for child in node.children
-        read_digits!(reader, child)
+        read_spellings!(reader, child)
     end
+end
+
+# Whether a letter by its number, such as `\x41`, is in the quotes from `first` to `last`.
+function has_numbered_letter(text::String, first::Int, last::Int)
+    place = first
+    while place < last
+        if get_byte(text, place) == 92
+            place = place + 1
+            if is_byte_in(get_byte(text, place), "xuU")
+                return true
+            end
+        end
+        place = place + 1
+    end
+    return false
 end
 
 # The notes of a definition, a field or a statement. `limit` is the place of the next one, or of the end of the block.
@@ -104,7 +126,9 @@ end
 
 # The place where the signature of a function ends.
 function get_signature_last(node::Node)
-    if node.children[2].kind != NODE_NONE
+    if has_type_parameters(node)
+        return node.children[find_type_parameters(node)].last
+    elseif node.children[2].kind != NODE_NONE
         return node.children[2].last
     end
     return node.children[1].last

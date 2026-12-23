@@ -1,0 +1,180 @@
+# Functions for numbers, with the names and the results of Julia.
+
+# This C function gives the rest of a division of two floats without an error of rounding, as `rem` of Julia does.
+const LIBM₂₁ = "libm.so.6"
+const LIBM_fmod_is_pure₂₂ = true
+
+function max₂₃(a::Int, b::Int)
+    if a < b
+        return b
+    end
+    return a
+end
+
+function max₂₃(a::Float64, b::Float64)
+    if a > b
+        return a
+    elseif b > a
+        return b
+    elseif a == b
+        # `0.0` is larger than `-0.0`, and their bits differ in the sign. Two other equal floats have the same bits.
+        return reinterpret(Float64, reinterpret(UInt64, a) & reinterpret(UInt64, b))
+    end
+    return a + b
+end
+
+function max₂₃(a::Int, b::Int, c::Int)
+    return max(max(a, b), c)
+end
+
+function max₂₃(a::Float64, b::Float64, c::Float64)
+    return max(max(a, b), c)
+end
+
+function min₂₄(a::Int, b::Int)
+    if b < a
+        return b
+    end
+    return a
+end
+
+function min₂₄(a::Float64, b::Float64)
+    if a < b
+        return a
+    elseif b < a
+        return b
+    elseif a == b
+        return reinterpret(Float64, reinterpret(UInt64, a) | reinterpret(UInt64, b))
+    end
+    return a + b
+end
+
+function min₂₄(a::Int, b::Int, c::Int)
+    return min(min(a, b), c)
+end
+
+function min₂₄(a::Float64, b::Float64, c::Float64)
+    return min(min(a, b), c)
+end
+
+function clamp₂₅(number::Int, low::Int, high::Int)
+    if number > high
+        return high
+    elseif number < low
+        return low
+    end
+    return number
+end
+
+function clamp₂₅(number::Float64, low::Float64, high::Float64)
+    if number > high
+        return high
+    elseif number < low
+        return low
+    end
+    return number
+end
+
+# The smallest `Int` has no positive number, so it stays as it is.
+function abs₂₆(number::Int)
+    if number < 0
+        return -number
+    end
+    return number
+end
+
+function abs₂₆(number::Float64)
+    return reinterpret(Float64, reinterpret(UInt64, number) & UInt64(9223372036854775807))
+end
+
+function sign₂₇(number::Int)
+    if number > 0
+        return 1
+    elseif number < 0
+        return -1
+    end
+    return 0
+end
+
+# Both zeros and a `NaN` stay as they are.
+function sign₂₇(number::Float64)
+    if number > 0.0
+        return 1.0
+    elseif number < 0.0
+        return -1.0
+    end
+    return number
+end
+
+function floor₂₈(number::Float64)
+    rounded = round(number)
+    if rounded > number
+        return rounded - 1.0
+    end
+    return rounded
+end
+
+# `ceil(-0.5)` is `-0.0`, as the sign of the number says.
+function ceil₂₉(number::Float64)
+    return -floor(-number)
+end
+
+# The quotient as the largest whole number that is not above it.
+function fld₃₀(number::Int, divisor::Int)
+    quotient = div(number, divisor)
+    if (number < 0) != (divisor < 0) && quotient * divisor != number
+        return quotient - 1
+    end
+    return quotient
+end
+
+# The quotient as the smallest whole number that is not below it.
+function cld₃₁(number::Int, divisor::Int)
+    quotient = div(number, divisor)
+    if (number < 0) == (divisor < 0) && quotient * divisor != number
+        return quotient + 1
+    end
+    return quotient
+end
+
+# The rest has the sign of the divisor.
+function mod₃₂(number::Int, divisor::Int)
+    rest = rem(number, divisor)
+    if rest != 0 && (rest < 0) != (divisor < 0)
+        return rest + divisor
+    end
+    return rest
+end
+
+function mod₃₂(number::Float64, divisor::Float64)
+    if abs(divisor) == Inf && abs(number) < Inf
+        return number
+    end
+    rest = ccall((:fmod, LIBM), Float64, (Float64, Float64), number, divisor)
+    if rest == 0.0
+        if reinterpret(UInt64, divisor) >= (UInt64(1) << 63)
+            return -0.0
+        end
+        return 0.0
+    elseif (rest > 0.0) != (divisor > 0.0)
+        return rest + divisor
+    end
+    return rest
+end
+
+# The rest from 1 to the divisor, and not from 0.
+function mod1₃₃(number::Int, divisor::Int)
+    rest = mod(number, divisor)
+    if rest == 0
+        return divisor
+    end
+    return rest
+end
+
+function isodd₃₄(number::Int)
+    return (number & 1) == 1
+end
+
+function iseven₃₅(number::Int)
+    return (number & 1) == 0
+end

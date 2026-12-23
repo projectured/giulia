@@ -56,6 +56,14 @@ store/giulia show agent-a                        # the whole program as one text
 store/giulia merge agent-a main                  # brings the edits of `agent-a` into `main`
 ```
 
+The folder `library/` of the clone has functions of Julia that the language itself does not have, such as `startswith` and `clamp`. Two commands bring them into
+the program of a branch ([library.md](../package/library/library.md#a-program-takes-the-library)):
+
+```
+store/giulia load library library                # into the branch `library`
+store/giulia merge library main
+```
+
 [command-reference.md](command-reference.md) lists each command. [agent-tools.md](../design/agent-tools.md) says how an agent works with them.
 
 ## Stop a server

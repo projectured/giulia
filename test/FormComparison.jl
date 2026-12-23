@@ -6,7 +6,7 @@ using Giulia: run_query!
 load_helpers("NewServerUse")
 
 # The part of a thing that a number in the table `changes` stands for.
-const PART_PLACE, PART_CONTENT, SIDE_PARTS = 2, 3, (5, 6, 7)
+const PART_PLACE, PART_CONTENT, SIDE_PARTS = 2, 3, (5, 6, 7, 8)
 # The numbers of the lists that must be there before the first request.
 const LIST_GROUPS, LIST_OPEN_FIELDS = 1, 2
 
@@ -18,9 +18,9 @@ function read_ready_tables(folder)
     texts = Dict(number => text for (number, text) in run_store_query(folder, "SELECT number, text FROM texts"))
     get_text(number) = number == 0 ? "" : texts[number]
     get_texts(digits) = [get_text(Int(number)) for number in reinterpret(Int32, hex2bytes(digits))]
-    contents = Dict(Tuple(get_text.(row[1:4])) => (; kind = row[5], slot = get_text(row[6]), owner = get_text(row[7]), uses = get_texts(row[8]), members = get_texts(row[9]),
-                                                   open_names = get_texts(row[10]), has_open_field = row[11] != 0)
-                    for row in run_store_query(folder, """SELECT content, requires, provides, declares, kind, slot, owner, HEX(uses), HEX(members), HEX(open_names),
+    contents = Dict(Tuple(get_text.(row[1:5])) => (; kind = row[6], slot = get_text(row[7]), owner = get_text(row[8]), uses = get_texts(row[9]), members = get_texts(row[10]),
+                                                   open_names = get_texts(row[11]), has_open_field = row[12] != 0)
+                    for row in run_store_query(folder, """SELECT content, requires, provides, declares, keeps, kind, slot, owner, HEX(uses), HEX(members), HEX(open_names),
                         has_open_field FROM contents"""))
     users = Set((get_text(used), get_text(user)) for (used, user) in run_store_query(folder, "SELECT used, user FROM users"))
     places = Set((get_text(container), key, get_text(thing)) for (container, key, thing) in run_store_query(folder, "SELECT container, key, thing FROM places"))
@@ -38,7 +38,7 @@ function compute_ready_tables(folder, contents)
             JOIN texts AS things ON things.number = thing LEFT JOIN texts AS versions ON versions.number = version AND part != 4""")
         push!(get!(changes, program, []), (thing, part, something(version, "")))
     end
-    programs, definitions, places = Dict(0 => Dict{Tuple{String,Int},String}()), Set{Tuple{String,NTuple{4,String}}}(), Set{NTuple{3,String}}()
+    programs, definitions, places = Dict(0 => Dict{Tuple{String,Int},String}()), Set{Tuple{String,NTuple{5,String}}}(), Set{NTuple{3,String}}()
     for (program, parent) in run_store_query(folder, "SELECT number, parent FROM programs ORDER BY number")
         parts = programs[program] = copy(programs[parent])
         for (thing, part, version) in get(changes, program, [])

@@ -7,13 +7,13 @@
 # `return`, gives the request no value.
 
 const REQUEST_NAME = "request"
+const REQUEST_METHOD_LIMIT = 200000          # the most bytes of the name of the method that the closures of a request belong to
 
 # The code of a request, read as the body of a function whose arguments are variables of the instance. The reading holds no definition.
 mutable struct RequestReading
     reading::Reading
     tree::Node                               # a `NODE_FUNCTION` when the reading has no error
     arguments::Vector{Int}                   # the place of each argument in the list of the variables of the instance
-    reaches_end::Bool                        # whether a path reaches the end of the code
 end
 
 # The answer about a request. It has errors, or all other fields.
@@ -44,8 +44,11 @@ function make_request_text(names::Vector{String}, types::Vector{String}, code::S
     return make_text(bytes)
 end
 
-function compute_request(program::Program, name::Int)
-    reader = TextReader(get_text(program.names, name), 1)
+# Read the text of a request that `make_request_text` gave. The tree of a request with a closure has the name of a method, which holds the variables that the
+# request uses and not the other ones of the instance.
+function read_request_text(program::Program, text::String)
+    names = program.names
+    reader = TextReader(text, 1)
     variables = Int[]
     types = Int[]
     count = read_number_field!(reader)
@@ -53,9 +56,56 @@ function compute_request(program::Program, name::Int)
         push!(variables, read_name_field!(reader, program))
         push!(types, read_name_field!(reader, program))
     end
-    request = read_request(read_field!(reader), program.names, variables, types)
+    code = read_field!(reader)
+    request = read_request(code, names, variables, types)
+    if length(request.reading.error_lines) == 0 && length(scan_closures(names, request.tree).uses) > 0
+        used_names = String[]
+        used_types = String[]
+        for index in request.arguments
+            push!(used_names, get_text(names, variables[index]))
+            push!(used_types, get_text(names, types[index]))
+        end
+        request.tree.name = make_request_method(names, make_request_text(used_names, used_types, code))
+    end
+    return request
+end
+
+# The tree of the method that the closures of a request belong to, or a `NODE_NONE`.
+function make_request_tree(program::Program, method::Int)
+    request = read_request_text(program, get_request_text(program.names, method))
+    if length(request.reading.error_lines) > 0
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    return request.tree
+end
+
+# The answer about the body of this method: its errors, its obstacle and its closures, without code. `ASK_REQUEST` gives the code of the request itself.
+function write_checked_request(program::Program, method::Int)
+    request = read_request_text(program, get_request_text(program.names, method))
+    if length(request.reading.error_lines) > 0
+        return ""
+    end
+    checker = check_request(program, request)
+    if program.needed != 0
+        return ""
+    end
+    answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(), Int[], Int[], Int[], String[],
+                            String[], checker.value_slots)
+    if length(checker.error_nodes) == 0 && checker.obstacle == 0
+        answer.result_type = checker.result_type
+        answer.closures = list_closure_answers(checker)
+    end
+    return write_function_answer(program, answer)
+end
+
+function compute_request(program::Program, name::Int)
+    request = read_request_text(program, get_text(program.names, name))
     answer = make_request_answer()
     reading = request.reading
+    if length(reading.error_lines) == 0 && ncodeunits(get_text(program.names, request.tree.name)) > REQUEST_METHOD_LIMIT
+        # The type of a variable that is a closure of an older request holds the text of that request, so a chain of such closures grows with each request.
+        add_error!(reading, 1, "the text of the request and of the older requests whose closures it uses is too long for a closure; write a function in the program")
+    end
     if length(reading.error_lines) == 0
         checker = check_request(program, request)
         if program.needed != 0
@@ -77,7 +127,7 @@ function compute_request(program::Program, name::Int)
             end
             writer = ModuleWriter(program, [request.tree.name], [""], Int[], UInt8[], UInt8[])
             function_answer = FunctionAnswer(0, Int[], String[], 0, checker.called_slots, write_request_code(checker, answer.layout), Int[], Int[],
-                                             Int[], String[])
+                                             Int[], String[], String[], Int[])
             add_function!(writer, function_answer, 1, "define ", " #0 ")
             answer.code = write_code(program, writer.slots, finish_module!(writer))
             if program.needed != 0
@@ -165,8 +215,8 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------- the reader
 
 function read_request(code::String, names::TextTable, variables::Vector{Int}, types::Vector{Int})
-    reading = Reading(code, names, "", Definition[], Int[], String[], Int[])
-    request = RequestReading(reading, make_node(NODE_NONE, 0, Node[]), Int[], false)
+    reading = Reading(code, names, "", Definition[], Int[], String[], Int[], Int[])
+    request = RequestReading(reading, make_node(NODE_NONE, 0, Node[]), Int[])
     lexer = read_tokens(code, names)
     parser = make_parser(code, names, lexer.tokens)
     block = parse_block!(parser)
@@ -187,7 +237,7 @@ function read_request(code::String, names::TextTable, variables::Vector{Int}, ty
         push!(arguments, make_node(NODE_TYPED_NAME, variables[index], [make_node(NODE_NAME, types[index], Node[])]))
     end
     request.tree = make_node(NODE_FUNCTION, get_number!(names, REQUEST_NAME), [make_node(NODE_LIST, 0, arguments), make_node(NODE_NONE, 0, Node[]), block])
-    request.reaches_end = check_request_paths!(reading, request.tree)
+    check_request_paths!(reading, request.tree)
     number_nodes!(request.tree, 1)
     return request
 end
@@ -196,12 +246,27 @@ end
 function find_request_arguments(block::Node, variables::Vector{Int})
     states = make_zeros(length(variables))  # 1 when the request gets the variable, 2 when it assigns it first
     for statement in block.children
-        if statement.kind == NODE_ASSIGNMENT && statement.children[1].kind == NODE_NAME
+        if statement.kind == NODE_ASSIGNMENT
             mark_used_variables!(states, statement.children[2], variables)
-            place = find_number_place(variables, statement.children[1].name)
+            # The places get their values in the order that `check_taken_apart!` describes.
+            has_values = statement.children[2].kind == NODE_TUPLE
+            for place in list_given_places(statement)
+                if place.kind == NODE_NAME
+                    mark_assigned_variable!(states, place.name, variables)
+                elseif has_values
+                    mark_used_variables!(states, place, variables)
+                end
+            end
+            for place in list_given_places(statement)
+                mark_used_places!(states, place, variables)
+            end
+        elseif statement.kind == NODE_CLOSURE && statement.name != 0
+            # In the block of a local function, its name is the function itself.
+            place = find_number_place(variables, statement.name)
             if place != 0 && states[place] == 0
                 states[place] = 2
             end
+            mark_used_variables!(states, statement, variables)
         else
             mark_used_variables!(states, statement, variables)
         end
@@ -215,9 +280,36 @@ function find_request_arguments(block::Node, variables::Vector{Int})
     return arguments
 end
 
-# Mark each variable of the instance that a part of the code uses before the request assigns it. A type and the name of a library are no use.
+# Mark a variable of the instance that the request assigns before each use of it.
+function mark_assigned_variable!(states::Vector{Int}, name::Int, variables::Vector{Int})
+    place = find_number_place(variables, name)
+    if place != 0 && states[place] == 0
+        states[place] = 2
+    end
+end
+
+# Mark the variables in a place that is a field or an element.
+function mark_used_places!(states::Vector{Int}, place::Node, variables::Vector{Int})
+    if place.kind != NODE_NAME
+        mark_used_variables!(states, place, variables)
+    end
+end
+
+# Mark each variable of the instance that a part of the code uses before the request assigns it. A type and the name of a library are no use. A call
+# with the name of a variable calls its value. The arguments of a closure hide the variables with their names.
 function mark_used_variables!(states::Vector{Int}, node::Node, variables::Vector{Int})
-    if node.kind == NODE_NAME || node.kind == NODE_FOR || node.kind == NODE_TRY
+    if node.kind == NODE_CLOSURE
+        before = copy(states)
+        mark_used_variables!(states, node.children[3], variables)
+        for argument in node.children[1].children
+            place = find_number_place(variables, argument.name)
+            if place != 0
+                states[place] = before[place]
+            end
+        end
+        return
+    end
+    if node.kind == NODE_NAME || node.kind == NODE_FOR || node.kind == NODE_TRY || node.kind == NODE_CALL
         place = find_number_place(variables, node.name)
         if place != 0 && states[place] == 0
             states[place] = 1
@@ -245,7 +337,7 @@ function find_number_place(numbers::Vector{Int}, number::Int)
     return 0
 end
 
-# Check the paths through a request, as for a function. The last statement can be a value. Return whether a path reaches the end.
+# Check the paths through a request, as for a function. The last statement can be a value.
 function check_request_paths!(reading::Reading, tree::Node)
     reader = make_path_reader(reading, has_result(tree.children[3]))
     assigned = Bool[]
@@ -263,69 +355,68 @@ function check_request_paths!(reading::Reading, tree::Node)
             if index < count
                 add_code_error!(reading, block.children[index + 1], "this can never run, because no path before it continues")
             end
-            return false
+            return
         end
     end
-    return true
 end
 
 # Whether a statement is a value, which only the last statement of a request can be.
 function is_request_value(node::Node)
     return node.kind == NODE_NAME || node.kind == NODE_INTEGER || node.kind == NODE_FLOAT || node.kind == NODE_CHARACTER || node.kind == NODE_SYMBOL ||
-           node.kind == NODE_BOOL || node.kind == NODE_TEXT || node.kind == NODE_FIELD ||
-           node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TYPED_VALUE ||
+           node.kind == NODE_BOOL || node.kind == NODE_TEXT || node.kind == NODE_JOINED_TEXT || node.kind == NODE_FIELD ||
+           node.kind == NODE_INDEX || node.kind == NODE_TUPLE || node.kind == NODE_ARRAY || node.kind == NODE_TYPED_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TYPED_VALUE ||
+           node.kind == NODE_INVOKE ||
            (node.kind == NODE_TYPED_NAME && node.name != 0) || node.kind == NODE_CLOSURE && node.name == 0 ||
            node.kind == NODE_CALL && node.name >= FIRST_SIGN && node.name <= LAST_SIGN
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the checker
 
-# Check the types of a request. The result type of the checker is the type of its value, or `nothing`. As a function, a request is checked again
-# while the whole type of a variable grew after a read of it.
+# Check the types of a request. The result type of the checker is the type of its value, or `nothing`.
 function check_request(program::Program, request::RequestReading)
-    checker = check_request_once(program, request, Int[])
-    count = 1
-    while count < CHECK_LIMIT && has_grown_type(checker)
-        checker = check_request_once(program, request, checker.variable_types)
-        count = count + 1
-    end
-    return checker
+    return check_tree(program, request.tree.name, request.tree, true)
 end
 
-function check_request_once(program::Program, request::RequestReading, known_types::Vector{Int})
-    tree = request.tree
-    checker = make_checker(program, tree.name, tree, true, known_types)
+function check_request_once!(checker::FunctionChecker)
+    tree = checker.tree
     for argument in tree.children[1].children
         add_argument!(checker, argument.name, find_type!(checker, argument.children[1].name, argument))
     end
     block = tree.children[3]
     count = length(block.children)
+    reaches_last = true
     for index in 1:(count - 1)
-        check_statement_types!(checker, block.children[index])
+        if reaches_last
+            reaches_last = check_statement_types!(checker, block.children[index])
+        else
+            skip_code!(checker, block.children[index])
+        end
     end
     last = block.children[count]
-    if is_request_value(last)
+    if !reaches_last
+        skip_code!(checker, last)
+    elseif is_request_value(last)
         add_last_value!(checker, last, find_value_type!(checker, last))
-    elseif last.kind == NODE_CALL && !leaves_statement(last)
+    elseif last.kind == NODE_CALL && !ends_path(last)
         last.type = find_call_type!(checker, last)
         add_last_value!(checker, last, last.type)
     elseif last.kind == NODE_C_CALL
         last.type = find_c_call_type!(checker, last)
         add_last_value!(checker, last, last.type)
+    elseif last.kind == NODE_VALUE_CALL
+        # When only the run finds the function and it gives no value, the address of the value is 0.
+        last.type = find_value_call_type!(checker, last)
+        add_last_value!(checker, last, last.type)
     elseif last.kind == NODE_ASSIGNMENT
         check_assignment!(checker, last)
         add_last_value!(checker, last, last.children[2].type)
-    else
-        check_statement_types!(checker, last)
-        if request.reaches_end
-            add_request_value!(checker, last, NAME_NOTHING)
-        end
+    elseif check_statement_types!(checker, last)
+        add_request_value!(checker, last, NAME_NOTHING)
     end
     # Each path can end with `error`.
     if checker.result_type == 0 && length(checker.error_nodes) == 0
         checker.result_type = NAME_NOTHING
     end
-    return checker
 end
 
 # The value of the last statement is the value of the request. A variable without a name keeps it until the end.
@@ -351,22 +442,26 @@ function add_request_value!(checker::FunctionChecker, node::Node, type::Int)
     end
 end
 
-# The variables that a request gives back, in their order.
+# The variables that a request gives back, in their order. A closure can assign each variable that it shares with the request.
 function find_request_results(checker::FunctionChecker)
     assigned = make_zeros(length(checker.variables))
     mark_assigned_variables!(assigned, checker.tree.children[3])
     results = Int[]
     for index in 1:length(checker.variables)
-        if assigned[index] == 1 && checker.variables[index] != 0
+        if (assigned[index] == 1 || is_shared(checker, index)) && checker.variables[index] != 0
             push!(results, index)
         end
     end
     return results
 end
 
+# A local function is an assignment of its name. The variables in a closure are its own.
 function mark_assigned_variables!(assigned::Vector{Int}, node::Node)
-    if (node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_NAME || node.kind == NODE_TRY) && node.target != 0
-        assigned[node.target] = 1
+    for variable in list_given_variables(node)
+        assigned[variable] = 1
+    end
+    if node.kind == NODE_CLOSURE
+        return
     end
     for child in node.children
         mark_assigned_variables!(assigned, child)

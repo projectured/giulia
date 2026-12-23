@@ -144,13 +144,14 @@ function write_operation!(writer::LlvmWriter, node::Node, instruction::String)
     return add_value!(writer, [instruction, get_value_type(writer, node.children[1]), " ", left, ", ", right])
 end
 
-# `x isa T`. The compiler knows the answer when `x` has an exact type. Otherwise the code reads the number of the type before the value.
+# `x isa T`. The compiler knows the answer when `x` has an exact type. Otherwise the code reads the number of the type before the value, or before a
+# part of a tuple.
 function write_isa!(writer::LlvmWriter, node::Node)
     program = writer.checker.program
     value_node = node.children[1]
     value = write_value!(writer, value_node)
     if !is_open_type(program, value_node.type)
-        return get_flag_text(is_subtype(program, value_node.type, node.children[2].name))
+        return write_known_type_test!(writer, value, value_node.type, node.children[2].name)
     end
     return write_type_test!(writer, value, node.children[2].name)
 end
@@ -168,7 +169,18 @@ function write_type_test!(writer::LlvmWriter, value::String, test::Int)::String
         return result
     end
     number = write_value_type_number!(writer, value)
-    if is_abstract_type(program, test)
+    if is_tuple_type(program.names, test)
+        return write_open_tuple_test!(writer, number, value, test)
+    end
+    return write_number_test!(writer, number, test)
+end
+
+# Whether the number of a type is that of a type which is no union and no tuple, or of a type below it.
+function write_number_test!(writer::LlvmWriter, number::String, test::Int)
+    program = writer.checker.program
+    if test == NAME_ANY
+        return "true"
+    elseif is_abstract_type(program, test)
         return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_HAS_SUPERTYPE), "(ptr %table, i64 ", number, ", i64 ", get_type_number!(writer, test), ")"])
     end
     return add_value!(writer, ["icmp eq i64 ", number, ", ", get_type_number!(writer, test)])
@@ -185,12 +197,16 @@ end
 # a struct that can change by its address, and a struct that can not change by its fields. A value of an open type is the same as a value of
 # the type `T` when it is a `T` with the same contents. The run process compares two values of open types by the descriptions of their types.
 function write_identity!(writer::LlvmWriter, node::Node)::String
-    program = writer.checker.program
     left = write_value!(writer, node.children[1])
     right = write_value!(writer, node.children[2])
-    left_type = node.children[1].type
-    right_type = node.children[2].type
-    if is_open_type(program, left_type) && is_open_type(program, right_type)
+    return write_pair_identity!(writer, left, right, node.children[1].type, node.children[2].type)
+end
+
+function write_pair_identity!(writer::LlvmWriter, left::String, right::String, left_type::Int, right_type::Int)::String
+    program = writer.checker.program
+    if is_tuple_type(program.names, left_type) && is_tuple_type(program.names, right_type)
+        return write_identical_tuples!(writer, left, right, left_type, right_type)
+    elseif is_open_type(program, left_type) && is_open_type(program, right_type)
         return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_IS_SAME_VALUE), "(ptr %table, ptr ", left, ", ptr ", right, ")"])
     elseif is_open_type(program, right_type)
         return write_open_identity!(writer, right, left, left_type)
@@ -214,7 +230,7 @@ function write_open_identity!(writer::LlvmWriter, open_value::String, value::Str
     test_label = writer.label
     add_line!(writer, ["br i1 ", test, ", label %same_type", number, ", label %identity_end", number])
     add_label!(writer, "same_type", number)
-    is_same = write_exact_identity!(writer, write_unbox!(writer, open_value, type), value, type)
+    is_same = write_pair_identity!(writer, write_unbox!(writer, open_value, type), value, type, type)
     same_label = writer.label
     add_line!(writer, ["br label %identity_end", number])
     add_label!(writer, "identity_end", number)
@@ -318,7 +334,7 @@ function write_conversion!(writer::LlvmWriter, node::Node)
     return write_number_conversion!(writer, value, from, node.name)
 end
 
-# Change a number into another type. A character is its code point as a `UInt32` here, as in Julia. A number that does not fit ends the run.
+# Change a number or a `Bool` into another type. A character is its code point as a `UInt32` here, as in Julia. A number that does not fit ends the run.
 function write_number_conversion!(writer::LlvmWriter, value::String, from::Int, to::Int)::String
     if to == NAME_CHAR && from == NAME_CHAR
         return value
@@ -334,7 +350,9 @@ function write_number_conversion!(writer::LlvmWriter, value::String, from::Int, 
         return write_whole_conversion!(writer, value, from, to)
     end
     wide = write_wide!(writer, from, value, is_signed(from))
-    if from == NAME_BOOL || holds_each_number(to, from)
+    if to == NAME_BOOL && from != NAME_BOOL
+        write_check!(writer, ["icmp ult i64 ", wide, ", 2"], FAULT_NUMBER, wide, "2")
+    elseif from == NAME_BOOL || holds_each_number(to, from)
         return write_narrow!(writer, to, wide)
     elseif is_signed(from) && is_signed(to)
         # The numbers from -2^(n-1) to 2^(n-1) - 1 are those from 0 to 2^n - 1 after this addition.
@@ -448,6 +466,11 @@ end
 function write_error!(writer::LlvmWriter, node::Node)
     text = write_value!(writer, node.children[1])
     note_node!(writer, node)
+    write_error_throw!(writer, text)
+end
+
+# Throw an `ErrorException` with a text of the language.
+function write_error_throw!(writer::LlvmWriter, text::String)
     fields = add_value!(writer, ["insertvalue { ptr } undef, ptr ", text, ", 0"])
     write_throw!(writer, write_box!(writer, fields, NAME_ERROR_EXCEPTION))
 end
@@ -459,11 +482,17 @@ function write_language_call!(writer::LlvmWriter, node::Node)
     elseif node.name == NAME_DIV || node.name == NAME_REM
         return write_division!(writer, node)
     elseif node.name == NAME_LENGTH
-        return write_length!(writer, write_value!(writer, node.children[1]))
+        value = write_value!(writer, node.children[1])
+        if is_tuple_type(writer.checker.program.names, node.children[1].type)
+            return make_number_text(length(get_part_types(writer.checker.program.names, node.children[1].type)))
+        end
+        return write_length!(writer, value)
     elseif node.name == NAME_PUSH
         return write_push!(writer, node)
     elseif node.name == NAME_POP
         return write_pop!(writer, node)
+    elseif node.name == NAME_POPFIRST
+        return write_popfirst!(writer, node)
     elseif node.name == NAME_COPY
         return write_copy!(writer, node)
     elseif node.name == NAME_CODEUNIT
@@ -485,10 +514,20 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_typeof!(writer, node)
     elseif node.name == NAME_HASMETHOD
         return write_question!(writer, node)
+    elseif node.name == NAME_CATCH_BACKTRACE
+        return write_backtrace!(writer, node)
+    elseif node.name == NAME_WITH
+        value = write_with!(writer, node)
+        if can_miss_value(node)
+            write_value_check!(writer, node, value)
+        end
+        return value
     elseif node.name == NAME_SQRT
         return write_sqrt!(writer, node)
     elseif node.name == NAME_ROUND
         return write_round!(writer, node)
+    elseif node.name == NAME_STRING_CALL
+        return write_joined_text!(writer, node)
     elseif node.name == NAME_REINTERPRET
         value = write_value!(writer, node.children[2])
         return add_value!(writer, ["bitcast ", get_value_type(writer, node.children[2]), " ", value, " to ", get_value_type(writer, node)])
@@ -525,21 +564,33 @@ function write_question!(writer::LlvmWriter, node::Node)::String
         make_number_text(length(types)), ")"])
 end
 
-# The type of a value is the address of its description. A value of an open type has the number of its type before it.
+# The type of a value is the address of its description. A value of an open type has the number of its type before it. A tuple of an open type has a type
+# that no description names, so it stops the run.
 function write_typeof!(writer::LlvmWriter, node::Node)::String
     value_node = node.children[1]
     value = write_value!(writer, value_node)
     if !is_open_type(writer.checker.program, value_node.type)
         return write_type_value!(writer, value_node.type)
     end
-    entry = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", write_value_type_number!(writer, value)])
+    type = write_value_type_number!(writer, value)
+    if can_be_open_tuple(writer.checker.program, value_node.type)
+        number = make_label_number!(writer)
+        is_tuple = add_value!(writer, ["icmp eq i64 ", type, ", ", get_type_number!(writer, NAME_TUPLE)])
+        add_line!(writer, ["br i1 ", is_tuple, ", label %is_tuple", number, ", label %no_tuple", number])
+        add_label!(writer, "is_tuple", number)
+        note_node!(writer, node)
+        write_error_throw!(writer, write_constant_text!(writer, TUPLE_TYPE_ERROR))
+        add_label!(writer, "no_tuple", number)
+    end
+    entry = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", type])
     return add_value!(writer, ["load ptr, ptr ", entry])
 end
 
 # `objectid` as in Julia. A text gets its number from its bytes, an array and a struct that can change get the next number of the run at
 # the first ask, a symbol from the bytes of its text and its type, and each other value from its bits and its type: `nothing` has no bits, and
 # a type is the address of its description. A struct that can not change mixes the numbers of its fields into the type number of its type, so
-# two such structs with the same shown fields have the same number. The run process gives the number of a value of an open type from the description
+# two such structs with the same shown fields have the same number. Each tuple starts from the number of `type Tuple`, because `Tuple{Int,Any}` and
+# `Tuple{Int,Int}` can be the type of one value. The run process gives the number of a value of an open type from the description
 # of the type of the value, as this code does.
 function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
     checker = writer.checker
@@ -576,7 +627,7 @@ function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", bits, ", i64 ", make_number_text(type), ")"])
     end
     layout = get_layout!(checker, type)
-    id = get_type_number!(writer, type)
+    id = get_part_number!(writer, type)
     for index in 1:count_shown_fields(type, length(layout.field_types))
         field = add_value!(writer, ["extractvalue ", layout.fields_type, " ", value, ", ", make_number_text(index - 1)])
         field_id = write_object_id!(writer, field, layout.field_types[index])
@@ -740,15 +791,48 @@ function write_push!(writer::LlvmWriter, node::Node)
     return "zeroinitializer"
 end
 
+# Julia reads the element before it takes it out of the array, so an element without a value stays in it. The code clears the place of an address, because the
+# search for free memory reads the whole room of an array. Else the value could not become free.
 function write_pop!(writer::LlvmWriter, node::Node)
     array = write_value!(writer, node.children[1])
     type = get_value_type(writer, node)
     note_node!(writer, node)
-    place = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_REMOVE_ELEMENT), "(ptr %table, ptr ", array, ")"])
-    note_write!(writer, node.children[1].type, array, "0")
+    place = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_GET_LAST_PLACE), "(ptr %table, ptr ", array, ")"])
     elements = add_value!(writer, ["load ptr, ptr ", array])
     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", place])
-    return add_value!(writer, ["load ", type, ", ptr ", address])
+    element = add_value!(writer, ["load ", type, ", ptr ", address])
+    write_defined_check!(writer, element, node.type)
+    write_count!(writer, array, place)
+    note_write!(writer, node.children[1].type, array, "0")
+    if has_pointer(writer.checker.program, node.type)
+        add_line!(writer, ["store ", type, " zeroinitializer, ptr ", address])
+    end
+    return element
+end
+
+# Give an array the new count of its elements.
+function write_count!(writer::LlvmWriter, array::String, count::String)
+    address = add_value!(writer, ["getelementptr i64, ptr ", array, ", i64 1"])
+    add_line!(writer, ["store i64 ", count, ", ptr ", address])
+end
+
+# The other elements stay, and the array starts at the element after the first one. The place of the first element gets 0 when
+# the element has a pointer, because a dropped element must not keep another value alive. As for `pop!`, an element without a value stays in the array.
+function write_popfirst!(writer::LlvmWriter, node::Node)
+    array = write_value!(writer, node.children[1])
+    type = get_value_type(writer, node)
+    note_node!(writer, node)
+    place = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_GET_LAST_PLACE), "(ptr %table, ptr ", array, ")"])
+    first = add_value!(writer, ["load ptr, ptr ", array])
+    value = add_value!(writer, ["load ", type, ", ptr ", first])
+    write_defined_check!(writer, value, node.type)
+    write_count!(writer, array, place)
+    if has_pointer(writer.checker.program, node.type)
+        add_line!(writer, ["store ", type, " zeroinitializer, ptr ", first])
+    end
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_DROP_FIRST), "(ptr %table, ptr ", array, ", i64 ", get_size(type), ")"])
+    note_write!(writer, node.children[1].type, array, "-1")
+    return value
 end
 
 # The machine keeps a fixed value at its place, so C can keep its address. `free_address!` of a value that is not fixed ends the run.
@@ -771,6 +855,78 @@ function write_new_text!(writer::LlvmWriter, node::Node)
     array = write_value!(writer, bytes.children[1])
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_TEXT), "(ptr %table, ptr ", array, ", i64 ",
         get_type_number!(writer, NAME_STRING), ")"])
+end
+
+# The kinds of the parts of a text that the run process joins. `runtime/Runtime.h` has the same numbers.
+const PART_TEXT = 0                          # the address of a text, or of the text of a symbol
+const PART_SIGNED = 1
+const PART_UNSIGNED = 2
+const PART_FLOAT64 = 3                       # its bits
+const PART_FLOAT32 = 4                       # the bits of the `Float64` with the same value
+const PART_CHARACTER = 5
+const PART_BOOL = 6
+
+# `"$a: $b"` and `string(a, b)`. The run process joins the texts of the parts, which lie in `%parts`: for each one its kind and 8 bytes. All values
+# have their places before the first part is there, because a value can be such a text too. The text of one text is this text.
+function write_joined_text!(writer::LlvmWriter, node::Node)::String
+    parts = Node[]
+    for child in node.children
+        if child.kind != NODE_TEXT || get_text(writer.checker.program.names, child.name) != ""
+            push!(parts, child)
+        end
+    end
+    if length(parts) == 0
+        return write_constant_text!(writer, "")
+    elseif length(parts) == 1 && parts[1].type == NAME_STRING
+        return write_value!(writer, parts[1])
+    end
+    words = String[]
+    for part in parts
+        push!(words, write_part_word!(writer, part.type, write_value!(writer, part)))
+    end
+    for index in 1:length(parts)
+        place = add_value!(writer, ["getelementptr { i64, i64 }, ptr %parts, i64 ", make_number_text(index - 1)])
+        add_line!(writer, ["store i64 ", make_number_text(get_part_kind(parts[index].type)), ", ptr ", place])
+        word_place = add_value!(writer, ["getelementptr i64, ptr ", place, ", i64 1"])
+        add_line!(writer, ["store i64 ", words[index], ", ptr ", word_place])
+    end
+    note_node!(writer, node)
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_JOIN_PARTS), "(ptr %table, ptr %parts, i64 ", make_number_text(length(parts)), ", i64 ",
+        get_type_number!(writer, NAME_STRING), ")"])
+end
+
+function get_part_kind(type::Int)
+    if is_signed(type)
+        return PART_SIGNED
+    elseif is_whole_type(type)
+        return PART_UNSIGNED
+    elseif type == NAME_FLOAT64
+        return PART_FLOAT64
+    elseif type == NAME_FLOAT32
+        return PART_FLOAT32
+    elseif type == NAME_CHAR
+        return PART_CHARACTER
+    elseif type == NAME_BOOL
+        return PART_BOOL
+    end
+    return PART_TEXT
+end
+
+# The 8 bytes of a part. The value `nothing` has no bytes, so its text is a constant.
+function write_part_word!(writer::LlvmWriter, type::Int, value::String)
+    if type == NAME_FLOAT64
+        return add_value!(writer, ["bitcast double ", value, " to i64"])
+    elseif type == NAME_FLOAT32
+        wide = add_value!(writer, ["fpext float ", value, " to double"])
+        return add_value!(writer, ["bitcast double ", wide, " to i64"])
+    elseif type == NAME_SYMBOL
+        return value
+    elseif type == NAME_STRING
+        return add_value!(writer, ["ptrtoint ptr ", value, " to i64"])
+    elseif type == NAME_NOTHING_TYPE
+        return add_value!(writer, ["ptrtoint ptr ", write_constant_text!(writer, "nothing"), " to i64"])
+    end
+    return write_wide!(writer, type, value, is_signed(type))
 end
 
 # A text is the address of its length, and its bytes are after it.

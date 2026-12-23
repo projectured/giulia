@@ -19,6 +19,9 @@
 #include <time.h>
 #include <unistd.h>
 
+// A function that runs seldom. It has small code, and its callers do not hold it.
+#define RARE __attribute__((noinline, cold))
+
 // After a run, the process keeps this much memory for the next one.
 static const size_t KEPT_SIZE = 16 << 20;
 
@@ -57,6 +60,7 @@ static int64_t read_bits(float number) {
     return bits;
 }
 
+_Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second);
 static size_t get_memory_size(const Machine *run);
 static char *allocate_in_region(char **table, int64_t size);
 static char *allocate_in_pages(char **table, int64_t size);
@@ -85,41 +89,182 @@ static struct {
 static bool is_exception(int64_t kind) {
     switch ((enum FaultKind)kind) {
     case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED:
-    case FAULT_FLOAT_EXPONENT: return false;
+    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: return false;
     default: return true;
     }
 }
 
-// Continues the run at the handler of the last `try` that waits, as `llvm.eh.sjlj.longjmp` does: with the frame pointer of its first word, the
-// stack pointer of its third word, and at the place of its second word.
+// Whether the frame of a call is below the stack pointer of a handler, so that an exception which the handler takes leaves the call. Without a
+// handler, an exception leaves each call.
+static bool is_left(const void *record, const Handler *handler) { return !handler || (uintptr_t)record < (uintptr_t)handler->registers[2]; }
+
+// Takes away the records of the measures of the calls that an exception leaves. A record lies in the frame of its call, and each frame that the
+// exception leaves is below the stack pointer of the handler.
+static void leave_measures(Machine *machine, const Handler *handler) {
+    for (int64_t group = 0; group < MEASURE_GROUP_COUNT; group++)
+        while (machine->active_measures[group] && is_left(machine->active_measures[group], handler))
+            machine->active_measures[group] = machine->active_measures[group]->outer;
+}
+
+// The scoped values.
+//
+// A `with` writes the address of a value into the list of the run, and the address before goes into the list of the changes. The list has a place for each
+// slot that a program can have. Only the pages of the few slots of scoped values use memory.
+enum { SCOPED_ROOM = SLOT_LIMIT + 1, SCOPED_CHANGE_ROOM = 1 << 20 };
+
+static ScopedValues main_scoped_values;
+
+// The change is in its list before the address changes, so that a run which the time limit stops between the two leaves nothing behind.
+static void set_scoped_value(char **table, int64_t slot, char *value) {
+    ScopedValues *scoped = get_machine(table)->scoped_values;
+    if (!scoped->values) {
+        scoped->values = map_memory(SCOPED_ROOM * sizeof *scoped->values + SCOPED_CHANGE_ROOM * sizeof *scoped->changes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+        scoped->changes = (ScopedChange *)(scoped->values + SCOPED_ROOM);
+    }
+    if (scoped->change_count == SCOPED_CHANGE_ROOM) stop(table, FAULT_STACK, 0, 0);
+    scoped->changes[scoped->change_count] = (ScopedChange){value, scoped->values[slot], slot, __builtin_frame_address(0)};
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    scoped->change_count++;
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    scoped->values[slot] = value;
+}
+
+static __attribute__((noinline)) void take_scoped_value_back(ScopedValues *scoped) {
+    const ScopedChange *change = &scoped->changes[scoped->change_count - 1];
+    scoped->values[change->slot] = change->before;
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    scoped->change_count--;
+}
+
+static void leave_scoped_values(char **table, int64_t count) {
+    while (count-- > 0) take_scoped_value_back(get_machine(table)->scoped_values);
+}
+
+// Takes back the changes of each `with` that an exception leaves, or all changes without a handler.
+void leave_scopes(ScopedValues *scoped, const Handler *handler) {
+    while (scoped->change_count > 0 && is_left(scoped->changes[scoped->change_count - 1].frame, handler)) take_scoped_value_back(scoped);
+}
+
+// Continues the run at the handler of the last `try` that waits, as `llvm.eh.sjlj.longjmp` does: with the stack pointer of its third word, and at
+// the place of its second word. The code there reads no other register.
 _Noreturn static void jump_to_handler(Machine *machine) {
     Handler *handler = machine->handler;
     machine->handler = handler->before;
-    __asm__ volatile("movq 8(%0), %%rcx\n\tmovq (%0), %%rbp\n\tmovq 16(%0), %%rsp\n\tjmpq *%%rcx" : : "a"(handler) : "rcx", "memory");
+    leave_measures(machine, handler);
+    leave_scopes(machine->scoped_values, handler);
+    __asm__ volatile("movq 8(%0), %%rcx\n\tmovq 16(%0), %%rsp\n\tjmpq *%%rcx" : : "a"(handler) : "rcx", "memory");
     __builtin_unreachable();
 }
 
-// Makes a full stack the fault that ended the run.
-void note_full_stack(void) {
-    clear_fault();
-    fault.kind = FAULT_STACK;
-    set_fault(sprintf(fault_text, "the stack is full"));
+// The calls that waited at the last throw: from the call that threw to the function with the handler, or to the start of the run without a handler.
+static WaitingCalls thrown_calls;
+
+// The code of the program that reads the tables of the calls, or NULL. Without tables, each list is empty.
+static AddWaitingCalls *read_waiting_calls;
+
+static void add_calls(WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end) {
+    if (read_waiting_calls) read_waiting_calls(list, instruction, is_waiting, stack, end);
 }
 
-// Throws the exception of a fault. Without a handler, and for a fault that is no exception, the run ends. The fault then keeps the numbers that
-// its reason needs: none for `error`, whose text is the reason, and the slot of the method with the place of
-// the condition for a broken condition, whose text is the value of the method or "". A broken declaration keeps the slot of the method with
-// the number of the fact, and its text is the name of the function that the run called, or "" when the run changed an argument.
-_Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
-    Machine *machine = get_machine(table);
-    if (machine->handler && is_exception(kind)) {
-        thrown.kind = kind;
-        thrown.first = first;
-        thrown.second = second;
-        machine->exception = NULL;
-        jump_to_handler(machine);
+// The name of the type of the exception of a fault, as `get_exception_type` of `compiler/Condition.gl` gives it.
+static const char *get_exception_name(int64_t kind) {
+    switch ((enum FaultKind)kind) {
+    case FAULT_ERROR: case FAULT_C_FUNCTION: return "ErrorException";
+    case FAULT_INDEX: case FAULT_TEXT_BOUNDS: return "BoundsError";
+    case FAULT_TEXT_INDEX: return "StringIndexError";
+    case FAULT_DIVISION: return "DivideError";
+    case FAULT_NUMBER: case FAULT_FLOAT: return "InexactError";
+    case FAULT_SQRT: case FAULT_EXPONENT: return "DomainError";
+    case FAULT_EMPTY_ARRAY: case FAULT_SYMBOL: case FAULT_ARGUMENT: return "ArgumentError";
+    case FAULT_CODE_POINT: return "Base.CodePointError{UInt32}";
+    case FAULT_CHARACTER: return "Base.InvalidCharError{Char}";
+    case FAULT_METHOD: return "MethodError";
+    case FAULT_TYPE: return "TypeError";
+    case FAULT_STACK: return "StackOverflowError";
+    case FAULT_UNDEFINED: return "UndefRefError";
+    case FAULT_REQUIRES: case FAULT_PROVIDES: return "ConditionError";
+    default: return "";
     }
+}
+
+_Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t second);
+static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int64_t count);
+
+// Takes away the records of the calls that an exception leaves and that declare which exceptions can leave them. The run ends at the first one whose
+// declaration does not name the type of the exception. `exception` is the value of a `throw`, or NULL for the exception of a fault.
+static void leave_throws(char **table, int64_t kind, const char *exception) {
+    Machine *machine = get_machine(table);
+    while (machine->active_throws && is_left(machine->active_throws, machine->handler)) {
+        const ThrowsDeclaration *declaration = machine->active_throws->declaration;
+        machine->active_throws = machine->active_throws->outer;
+        if (!exception && declaration->kinds >> kind & 1) continue;
+        const char *name = get_exception_name(kind);
+        if (exception) {
+            int64_t type = *(const int32_t *)(exception - HEADER_SIZE);
+            if (is_accepted(table, type, declaration->types, declaration->count)) continue;
+            name = machine->names[type] ? machine->names[type]->bytes : "";
+        }
+        end_run(table, FAULT_DECLARES, declaration->slot + FACT_THROWS_NOTHING * CONDITION_PLACE_UNIT, (int64_t)name);
+    }
+}
+
+_Noreturn static void stop_selection(char **table, int64_t methods_slot, int64_t first, int64_t second);
+
+// The name of the type of a value of an open type, as the program shows it, in a text that lives until the next call.
+static const char *get_type_name(char **table, int64_t value) {
+    static char *name;
+    free(name);
+    name = make_type_name(table, (const char *)value);
+    return name ? name : "of an unknown type";
+}
+
+// Writes the reason of the call of a value that takes no such values.
+static void write_call_reason(char **table, int64_t called, int64_t count) {
+    int64_t type = *(const int32_t *)((const char *)called - HEADER_SIZE);
+    int64_t kind = find_julia_part((const TypeDescription *)table[type])->kind;
+    const char *name = get_type_name(table, called);
+    if (kind == VALUE_DATA_TYPE)
+        snprintf(fault_text, sizeof fault_text, "no method fits the call of a value that is a type; the language does not call a type as a value yet");
+    else if (kind != VALUE_FUNCTION)
+        snprintf(fault_text, sizeof fault_text, "no method fits the call of a value of the type %s, which is no function", name);
+    else if (count < 0)
+        snprintf(fault_text, sizeof fault_text, "no method fits the call of %s with the types of its values", name);
+    else
+        snprintf(fault_text, sizeof fault_text, "no method fits the call of %s with %" PRId64 " %s", name, count, count == 1 ? "value" : "values");
+}
+
+// Whether an address is that of a tuple in the place of an open type. In the machine code of the compiler, each value has the type number 0.
+static bool is_tuple(char **table, const char *value) {
+    int32_t type = *(const int32_t *)(value - HEADER_SIZE);
+    return type != 0 && ((const TypeDescription *)table[type])->kind == DESCRIPTION_TUPLE;
+}
+
+// Each function of the machine that the code calls keeps the stack pointer of its start here, where the return address lies.
+__attribute__((used)) static const char *const *entry_stack;
+
+// The end of the calls that a throw leaves: the stack pointer of the function with the handler, or NULL for the start of the run.
+static const char *get_throw_end(const Handler *handler) { return handler ? handler->registers[2] : NULL; }
+
+// Lists the calls of a throw. The code that throws called the machine last.
+static void list_thrown_calls(const Handler *handler) {
+    thrown_calls.count = 0;
+    add_calls(&thrown_calls, *entry_stack - 1, true, entry_stack + 1, get_throw_end(handler));
+}
+
+// The calls of a list that a `catch` or a `finally` kept, and then the calls that wait for its function. The kept list ends with the call in this function, so
+// the function itself is not in the list a second time.
+static RARE void continue_calls(WaitingCalls *list, const WaitingCalls *kept, const char *end) {
+    *list = *kept;
+    add_calls(list, *entry_stack - 1, false, entry_stack + 1, end);
+}
+
+// Writes the fault of a run, which keeps the numbers that its reason needs: none for `error`, whose text is the reason, and the slot of the method with the
+// place of the condition for a broken condition, whose text is the value of the method or "". A broken declaration keeps the slot of the method with
+// the number of the fact, and its text is the name of the function that the run called or of the type of the exception that left the method, or ""
+// when the run changed an argument.
+static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t second) {
     fault = (Fault){.kind = kind, .first = first, .second = second, .text = fault_text, .size = 0};
+    if (is_exception(kind)) fault.calls = thrown_calls;
     switch ((enum FaultKind)kind) {
     case FAULT_ERROR: {
         const Text *text = (const Text *)first;
@@ -130,7 +275,8 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
     }
     case FAULT_INDEX:
     case FAULT_TEXT_BOUNDS:
-        fault.second = kind == FAULT_INDEX ? ((const Array *)second)->count : ((const Text *)second)->count;
+        if (kind == FAULT_TEXT_BOUNDS) fault.second = ((const Text *)second)->count;
+        else fault.second = is_tuple(table, (const char *)second) ? ((const Tuple *)second)->count : ((const Array *)second)->count;
         set_fault(sprintf(fault_text, "the index %" PRId64 " is outside, the number of elements is %" PRId64, first, fault.second));
         break;
     case FAULT_DIVISION: set_fault(sprintf(fault_text, "a division by zero, or the smallest number divided by -1")); break;
@@ -165,23 +311,39 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         set_fault(sprintf(fault_text, "the byte %" PRId64 " of the text is in the middle of a character", first));
         break;
     case FAULT_SYMBOL: set_fault(sprintf(fault_text, "the text of a symbol has a byte 0")); break;
-    case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` of an array without elements")); break;
+    case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` or `popfirst!` of an array without elements")); break;
+    case FAULT_ARGUMENT:
+        set_fault(sprintf(fault_text, first == ARGUMENT_STEP ? "the step of the loop is 0" : "the count of a new array is negative or too large"));
+        break;
+    case FAULT_UNDEFINED: set_fault(sprintf(fault_text, "the program reads an element of an array before its first write")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:
         print_result(table, second);
         fault.second = 0;
         break;
-    case FAULT_MEMORY: set_fault(sprintf(fault_text, "the run used %zu bytes of memory", get_memory_size(machine))); break;
+    case FAULT_MEMORY: set_fault(sprintf(fault_text, "the run used %zu bytes of memory", get_memory_size(get_machine(table)))); break;
     case FAULT_C_FUNCTION: set_fault(strlen(fault_text)); break;
     case FAULT_METHOD:
         if (first) snprintf(fault_text, sizeof fault_text, "%.*s", (int)((const Text *)first)->count, ((const Text *)first)->bytes);
         set_fault(strlen(fault_text));
         fault.first = 0;
         break;
-    case FAULT_STACK: note_full_stack(); break;
+    case FAULT_STACK: set_fault(sprintf(fault_text, "the stack is full")); break;
+    case FAULT_CALL: break;             // it is a `FAULT_METHOD` now
+    case FAULT_TYPE: {
+        Text *const *names = get_machine(table)->names;
+        const Text *type = names ? names[second] : NULL;
+        snprintf(fault_text, sizeof fault_text, "the value has the type %s, and its place needs a value of the type %s", get_type_name(table, first),
+                 type ? type->bytes : "of an unknown type");
+        set_fault(strlen(fault_text));
+        fault.first = fault.second = 0;
+        break;
+    }
+    case FAULT_NO_VALUE: set_fault(sprintf(fault_text, "the called function gives no value, and the place of its call needs one")); break;
     case FAULT_UNKNOWN_FUNCTION: set_fault(sprintf(fault_text, "the run called a function that the test did not call before")); break;
     case FAULT_NOT_FIXED: set_fault(sprintf(fault_text, "`free_address!` of a value that is not fixed")); break;
     case FAULT_DECLARES:
+        if (!second && first / CONDITION_PLACE_UNIT == FACT_SAME_RESULT) second = (int64_t)"getproperty(WeakRef, :value)";      // as Julia names a read
         set_fault(second ? snprintf(fault_text, sizeof fault_text, "%s", (const char *)second) : 0);
         if (fault.size >= (int64_t)sizeof fault_text) fault.size = sizeof fault_text - 1;
         fault.second = 0;
@@ -195,8 +357,36 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         break;
     }
     }
-    machine->leave();
+}
+
+// Ends the run with a fault.
+_Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t second) {
+    write_fault(table, kind, first, second);
+    get_machine(table)->leave();
     fail("cannot leave a run");
+}
+
+// Throws the exception of a fault. Without a handler, and for a fault that is no exception, the run ends.
+_Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
+    Machine *machine = get_machine(table);
+    if (kind == FAULT_METHOD && second) stop_selection(table, second, -1, -1);
+    if (kind == FAULT_CALL) {
+        write_call_reason(table, first, second);
+        kind = FAULT_METHOD;
+        first = second = 0;
+    }
+    if (is_exception(kind)) {
+        leave_throws(table, kind, NULL);
+        list_thrown_calls(machine->handler);
+    }
+    if (machine->handler && is_exception(kind)) {
+        thrown.kind = kind;
+        thrown.first = first;
+        thrown.second = second;
+        machine->exception = NULL;
+        jump_to_handler(machine);
+    }
+    end_run(table, kind, first, second);
 }
 
 _Noreturn void stop_unknown_function(char **table) { stop(table, FAULT_UNKNOWN_FUNCTION, 0, 0); }
@@ -204,7 +394,7 @@ _Noreturn void stop_unknown_function(char **table) { stop(table, FAULT_UNKNOWN_F
 static bool has_text(const Text *text, const char *other) { return text->count == (int64_t)strlen(other) && memcmp(text->bytes, other, text->count) == 0; }
 
 // Whether a value has the type with this name. A program can not define a type with the name of an exception of the language, so the name says it.
-static bool has_type_name(char **table, const char *value, const char *type_name) {
+bool has_type_name(char **table, const char *value, const char *type_name) {
     const Text *name = get_machine(table)->names[*(const int32_t *)(value - HEADER_SIZE)];
     return name && has_text(name, type_name);
 }
@@ -216,17 +406,37 @@ static bool has_type_name(char **table, const char *value, const char *type_name
 static const char FULL_STACK_TYPE[] = "StackOverflowError";
 static struct { _Alignas(8) char header[HEADER_SIZE]; char data[8]; } full_stack_exception;
 
-// Gives the last handler for a full stack and takes it from the list, or gives NULL without a `try` that waits. The caller, which handles a signal,
-// continues the run at the handler.
-const Handler *take_full_stack_handler(const Program *program) {
-    const Handler *handler = machine.handler;
-    if (!handler) return NULL;
+// Whether the instruction is the one of `read_limit_page` that reads the page.
+__attribute__((visibility("hidden"))) extern const char full_stack_access[];
+
+static bool is_full_stack_access(const char *instruction) { return instruction == full_stack_access; }
+
+// Throws the exception of a full stack at an instruction. `stack` is the stack pointer there. It gives the last handler and takes it from the list, and the
+// caller, which handles a signal, continues the run at the handler. It gives NULL when the run ends: without a `try` that waits, and in the middle of the
+// work of a C function, whose calls nobody knows.
+RARE const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack) {
+    bool is_code = is_program_code(program, instruction);
+    const Handler *handler = is_code || is_full_stack_access(instruction) ? machine.handler : NULL;
+    if (is_full_stack_access(instruction)) {
+        list_thrown_calls(handler);
+    } else {
+        thrown_calls.count = 0;
+        if (is_code) add_calls(&thrown_calls, instruction, false, stack, get_throw_end(handler));
+    }
+    if (!handler) {
+        write_fault(program->table, FAULT_STACK, 0, 0);
+        return NULL;
+    }
     int64_t slot = program->slot_count;
     while (slot > 0 && !(program->names[slot] && has_text(program->names[slot], FULL_STACK_TYPE))) slot--;
     if (slot == 0) fail("the program has no type for the exception of a full stack");
     memcpy(full_stack_exception.header, &slot, sizeof slot);
     machine.exception = full_stack_exception.data;
     machine.handler = handler->before;
+    leave_measures(&machine, handler);
+    leave_scopes(machine.scoped_values, handler);
+    // A declaration says nothing about a full stack.
+    while (machine.active_throws && is_left(machine.active_throws, handler)) machine.active_throws = machine.active_throws->outer;
     return handler;
 }
 
@@ -242,7 +452,6 @@ void set_stack_limit(const char *page, const char *limit) {
 }
 
 _Noreturn __attribute__((visibility("hidden"))) void read_limit_page(void);
-__attribute__((visibility("hidden"))) extern const char full_stack_access[];
 __asm__(".pushsection .text\n"
         ".type read_limit_page, @function\n"
         "read_limit_page:\n"
@@ -252,14 +461,11 @@ __asm__(".pushsection .text\n"
         "\tud2\n"
         ".popsection\n");
 
-// Whether the instruction is the one that reads the page.
-bool is_full_stack_access(const char *instruction) { return instruction == full_stack_access; }
-
 #define MAKE_ENTRY(function, start) \
     static __typeof__(function) function __attribute__((used)); \
     __attribute__((visibility("hidden"))) extern __typeof__(function) enter_##function; \
     __asm__(".pushsection .text\n.type enter_" #function ", @function\nenter_" #function ":\n" start \
-            "\tcmpq stack_limit(%rip), %rsp\n\tjae " #function "\n\tjmp read_limit_page\n.popsection\n")
+            "\tmovq %rsp, entry_stack(%rip)\n\tcmpq stack_limit(%rip), %rsp\n\tjae " #function "\n\tjmp read_limit_page\n.popsection\n")
 
 // A function of the machine that calls itself for the values in a value does this check before such a call.
 static void check_stack(void) {
@@ -271,6 +477,8 @@ static const char SQRT_MESSAGE[] = "sqrt was called with a negative real argumen
                                    "argument. Try sqrt(Complex(x)).";
 static const char EMPTY_ARRAY_MESSAGE[] = "array must be non-empty";
 static const char SYMBOL_MESSAGE[] = "Symbol name may not contain \\0";
+static const char STEP_MESSAGE[] = "step cannot be zero";
+static const char COUNT_MESSAGE[] = "invalid GenericMemory size: the number of elements is either negative or too large for system address width";
 enum { EXPONENT_MESSAGE_ROOM = 500 };
 
 static void write_exponent_message(char *message, int64_t n) {
@@ -285,53 +493,75 @@ static void write_exponent_message(char *message, int64_t n) {
 _Noreturn static void stop_at_exception(char **table, char *exception) {
     const int64_t *fields = (const int64_t *)exception;
     if (has_type_name(table, exception, "ErrorException")) {
-        stop(table, FAULT_ERROR, fields[0], 0);
+        end_run(table, FAULT_ERROR, fields[0], 0);
     } else if (has_type_name(table, exception, "BoundsError")) {
         const Text *type = get_machine(table)->names[*(const int32_t *)((const char *)fields[0] - HEADER_SIZE)];
-        stop(table, type && strncmp(type->bytes, "Vector{", 7) == 0 ? FAULT_INDEX : FAULT_TEXT_BOUNDS, fields[1], fields[0]);
+        end_run(table, type && strncmp(type->bytes, "Vector{", 7) == 0 ? FAULT_INDEX : FAULT_TEXT_BOUNDS, fields[1], fields[0]);
     } else if (has_type_name(table, exception, "StringIndexError")) {
-        stop(table, FAULT_TEXT_INDEX, fields[1], fields[0]);
+        end_run(table, FAULT_TEXT_INDEX, fields[1], fields[0]);
     } else if (has_type_name(table, exception, "DivideError")) {
-        stop(table, FAULT_DIVISION, 0, 0);
+        end_run(table, FAULT_DIVISION, 0, 0);
     } else if (has_type_name(table, exception, FULL_STACK_TYPE)) {
-        stop(table, FAULT_STACK, 0, 0);
+        end_run(table, FAULT_STACK, 0, 0);
     } else if (has_type_name(table, exception, "InexactError")) {
         const char *number = (const char *)fields[1];
-        if (has_type_name(table, number, "Float64")) stop(table, FAULT_FLOAT, *(const int64_t *)number, 0);
-        if (has_type_name(table, number, "Float32")) stop(table, FAULT_FLOAT, read_bits(*(const float *)number), 1);
-        stop(table, FAULT_NUMBER, *(const int64_t *)number, 0);
+        if (has_type_name(table, number, "Float64")) end_run(table, FAULT_FLOAT, *(const int64_t *)number, 0);
+        if (has_type_name(table, number, "Float32")) end_run(table, FAULT_FLOAT, read_bits(*(const float *)number), 1);
+        end_run(table, FAULT_NUMBER, *(const int64_t *)number, 0);
     } else if (has_type_name(table, exception, "DomainError")) {
         const char *value = (const char *)fields[0];
         const Text *message = (const Text *)fields[1];
-        if (has_text(message, SQRT_MESSAGE) && has_type_name(table, value, "Float64")) stop(table, FAULT_SQRT, *(const int64_t *)value, 0);
-        if (has_text(message, SQRT_MESSAGE) && has_type_name(table, value, "Float32")) stop(table, FAULT_SQRT, read_bits(*(const float *)value), 1);
+        if (has_text(message, SQRT_MESSAGE) && has_type_name(table, value, "Float64")) end_run(table, FAULT_SQRT, *(const int64_t *)value, 0);
+        if (has_text(message, SQRT_MESSAGE) && has_type_name(table, value, "Float32")) end_run(table, FAULT_SQRT, read_bits(*(const float *)value), 1);
         if (has_type_name(table, value, "Int64")) {
             char exponent_message[EXPONENT_MESSAGE_ROOM];
             write_exponent_message(exponent_message, *(const int64_t *)value);
-            if (has_text(message, exponent_message)) stop(table, FAULT_EXPONENT, *(const int64_t *)value, 0);
+            if (has_text(message, exponent_message)) end_run(table, FAULT_EXPONENT, *(const int64_t *)value, 0);
         }
     } else if (has_type_name(table, exception, "ArgumentError")) {
-        if (has_text((const Text *)fields[0], EMPTY_ARRAY_MESSAGE)) stop(table, FAULT_EMPTY_ARRAY, 0, 0);
-        if (has_text((const Text *)fields[0], SYMBOL_MESSAGE)) stop(table, FAULT_SYMBOL, 0, 0);
+        if (has_text((const Text *)fields[0], EMPTY_ARRAY_MESSAGE)) end_run(table, FAULT_EMPTY_ARRAY, 0, 0);
+        if (has_text((const Text *)fields[0], SYMBOL_MESSAGE)) end_run(table, FAULT_SYMBOL, 0, 0);
+        if (has_text((const Text *)fields[0], STEP_MESSAGE)) end_run(table, FAULT_ARGUMENT, ARGUMENT_STEP, 0);
+        if (has_text((const Text *)fields[0], COUNT_MESSAGE)) end_run(table, FAULT_ARGUMENT, ARGUMENT_COUNT, 0);
+    } else if (has_type_name(table, exception, "UndefRefError")) {
+        end_run(table, FAULT_UNDEFINED, 0, 0);
     } else if (has_type_name(table, exception, "MethodError")) {
-        stop(table, FAULT_METHOD, fields[0], 0);
+        end_run(table, FAULT_METHOD, fields[0], 0);
+    } else if (has_type_name(table, exception, "TypeError")) {
+        if (has_text((const Text *)fields[0], "typeassert") && has_text((const Text *)fields[1], ""))
+            end_run(table, FAULT_TYPE, fields[3], find_julia_part((const TypeDescription *)fields[2])->type);
     } else if (has_type_name(table, exception, "ConditionError")) {
-        if (has_text((const Text *)fields[0], "requires")) stop(table, FAULT_REQUIRES, fields[2], 0);
-        stop(table, FAULT_PROVIDES, fields[2], fields[1]);
+        if (has_text((const Text *)fields[0], "requires")) end_run(table, FAULT_REQUIRES, fields[2], 0);
+        end_run(table, FAULT_PROVIDES, fields[2], fields[1]);
     } else if (has_type_name(table, exception, "Base.CodePointError{UInt32}")) {
-        stop(table, FAULT_CODE_POINT, *(const uint32_t *)exception, 0);
+        end_run(table, FAULT_CODE_POINT, *(const uint32_t *)exception, 0);
     } else if (has_type_name(table, exception, "Base.InvalidCharError{Char}")) {
-        stop(table, FAULT_CHARACTER, *(const uint32_t *)exception, 0);
+        end_run(table, FAULT_CHARACTER, *(const uint32_t *)exception, 0);
     }
-    stop(table, FAULT_THROWN, (int64_t)exception, 0);
+    end_run(table, FAULT_THROWN, (int64_t)exception, 0);
 }
 
 // Continues the run at the handler of the last `try` that waits, or ends the run without one.
-_Noreturn static void throw_exception(char **table, char *exception) {
+_Noreturn static void continue_throw(char **table, char *exception) {
     Machine *machine = get_machine(table);
+    if (exception == full_stack_exception.data)
+        leave_throws(table, FAULT_STACK, NULL);
+    else
+        leave_throws(table, FAULT_THROWN, exception);
     machine->exception = exception;
     if (machine->handler) jump_to_handler(machine);
     stop_at_exception(table, exception);
+}
+
+_Noreturn static void throw_exception(char **table, char *exception) {
+    list_thrown_calls(get_machine(table)->handler);
+    continue_throw(table, exception);
+}
+
+// Throws an exception that a `catch` or a `finally` took. `calls` is the list that it kept.
+_Noreturn static void rethrow(char **table, char *exception, const WaitingCalls *calls) {
+    continue_calls(&thrown_calls, calls, get_throw_end(get_machine(table)->handler));
+    continue_throw(table, exception);
 }
 
 // The exponents of a float that Julia computes by the squaring.
@@ -398,6 +628,21 @@ static char *make_elements(char **table, int32_t array_type, int64_t room, int64
     return (char *)(block + 2);
 }
 
+// The number of the elements that `popfirst!` dropped before the first element of an array. The 8 bytes before this element hold it as a
+// negative number, or the room of the block when the array starts at the start of its block.
+static int64_t get_dropped(const Array *array) {
+    int64_t word = ((const int64_t *)array->elements)[-1];
+    return word < 0 ? -word : 0;
+}
+
+// The block of an array, as a value: it starts with the room of the block, and the elements follow. Almost no array drops an element, so its way
+// has no multiplication.
+static char *get_block(const Array *array, int64_t size) {
+    int64_t dropped = get_dropped(array);
+    if (__builtin_expect(dropped > 0, 0)) return array->elements - dropped * size - 8;
+    return array->elements - 8;
+}
+
 static void set_room(Array *array, int64_t room) {
     array->room = room;
     ((int64_t *)array->elements)[-1] = room;
@@ -414,8 +659,28 @@ void move_array(char **table, Array *array, int64_t size) {
     array->room = room;
 }
 
-// Does the same, but an array at the end of the used memory stays in its place when the room has space.
+// Does the same for an array that dropped elements. When it dropped as many as it has, the elements move to the start of their block, and the places of
+// the dropped ones are room again. This costs one move for each `popfirst!` at most. The search reads the whole block, so when an element has a
+// pointer, the old places of the elements get 0. Those of the dropped ones hold no pointer.
+__attribute__((noinline)) static void grow_after_drops(char **table, Array *array, int64_t size) {
+    int64_t dropped = get_dropped(array);
+    if (dropped < array->count) {
+        move_array(table, array, size);
+        return;
+    }
+    char *start = array->elements - dropped * size;
+    memcpy(start, array->elements, array->count * size);
+    if (((const TypeDescription *)table[get_type(array)])->place_count > 0) memset(array->elements, 0, array->count * size);
+    array->elements = start;
+    array->room += dropped;
+}
+
+// Gives the array more room as `move_array`, but an array at the end of the used memory stays in its place when the room has space.
 static void grow_array(char **table, Array *array, int64_t size) {
+    if (__builtin_expect(get_dropped(array) > 0, 0)) {
+        grow_after_drops(table, array, size);
+        return;
+    }
     Machine *machine = get_machine(table);
     int64_t room = get_larger_room(array), added = round_size(room * size) - round_size(array->room * size);
     if (array->room == 0 || array->elements + round_size(array->room * size) != machine->next || added > machine->end - machine->next) {
@@ -433,12 +698,116 @@ static Array *copy_array(char **table, const Array *array, int64_t size) {
     return copy;
 }
 
+// A larger array has no place in the addresses of a process, and its size does not fit into a number.
+static const int64_t MOST_ELEMENT_BYTES = (int64_t)1 << 62;
+
+static Array *make_undefined_array(char **table, int64_t type, int64_t count, int64_t size, const char *filler) {
+    if (count < 0 || (size > 0 && count > MOST_ELEMENT_BYTES / size)) stop(table, FAULT_ARGUMENT, ARGUMENT_COUNT, 0);
+    Array *array = (Array *)make_object(table, type, sizeof *array);
+    *array = (Array){0};
+    char *elements = make_elements(table, (int32_t)type, count, size);
+    // A page is clear before its first use, so only a run without pages can get memory with old bytes.
+    if (!has_pages(get_machine(table)) && count * size > 0) memset(elements, 0, count * size);
+    if (filler)
+        for (int64_t index = 0; index < count; index++) memcpy(elements + index * size, &filler, sizeof filler);
+    *array = (Array){elements, count, count};
+    return array;
+}
+
 // A zero byte is after the text, as C needs it.
 static Text *make_text(char **table, const Array *bytes, int64_t type) {
     Text *text = (Text *)make_object(table, type, sizeof *text + bytes->count + 1);
     text->count = bytes->count;
     if (bytes->count > 0) memcpy(text->bytes, bytes->elements, bytes->count);
     text->bytes[text->count] = 0;
+    return text;
+}
+
+static void write_pair(char *bytes, uint32_t pair) {
+    static const char pairs[] = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869"
+                                "707172737475767778798081828384858687888990919293949596979899";
+    memcpy(bytes, pairs + 2 * pair, 2);
+}
+
+// Writes a number with decimal digits and returns their count. Each step takes eight digits, and the processor computes the four pairs of a step side by side.
+static int64_t write_digits(char *bytes, uint64_t value) {
+    static const uint64_t powers[20] = {1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000, 10000000000, 100000000000, 1000000000000,
+        10000000000000, 100000000000000, 1000000000000000, 10000000000000000, 100000000000000000, 1000000000000000000, 10000000000000000000u};
+    // 1233 / 4096 is a little more than the logarithm of 2 for the base 10. So this is the number of digits, or one less.
+    int64_t count = ((64 - __builtin_clzll(value | 1)) * 1233) >> 12;
+    count += (value | 1) >= powers[count];
+    char *end = bytes + count;
+    while (value >= 100000000) {
+        uint32_t part = (uint32_t)(value % 100000000), high = part / 10000, low = part % 10000;
+        value /= 100000000;
+        end -= 8;
+        write_pair(end, high / 100);
+        write_pair(end + 2, high % 100);
+        write_pair(end + 4, low / 100);
+        write_pair(end + 6, low % 100);
+    }
+    uint32_t rest = (uint32_t)value;
+    for (; rest >= 100; rest /= 100) write_pair(end -= 2, rest % 100);
+    if (rest >= 10) {
+        write_pair(end - 2, rest);
+    } else {
+        end[-1] = (char)('0' + rest);
+    }
+    return count;
+}
+
+// Writes the text of a value that is no text, as `string` of Julia gives it, and returns its size. The text has at most `PART_SIZE` bytes.
+enum { PART_SIZE = 32, SMALL_PART_COUNT = 16 };
+static int64_t write_part(char *bytes, const TextPart *part) {
+    int64_t size = 0;
+    if (part->kind == PART_FLOAT64 || part->kind == PART_FLOAT32) {
+        double value;
+        memcpy(&value, &part->word, sizeof value);
+        return write_float_text(bytes, value, part->kind == PART_FLOAT32, false, 'e');
+    } else if (part->kind == PART_BOOL) {
+        size = part->word ? 4 : 5;
+        memcpy(bytes, part->word ? "true" : "false", size);
+        return size;
+    } else if (part->kind == PART_CHARACTER) {
+        // The bytes of a character start at the highest byte of its 32 bits, and the bytes 0 at its end are no part of it.
+        uint32_t bits = (uint32_t)part->word;
+        do bytes[size++] = (char)(bits >> 24); while (bits <<= 8);
+        return size;
+    }
+    uint64_t rest = (uint64_t)part->word;
+    if (part->kind == PART_SIGNED && part->word < 0) {
+        bytes[size++] = '-';
+        rest = -rest;
+    }
+    return size + write_digits(bytes + size, rest);
+}
+
+// Gives one text with the texts of the parts. The parts lie in the frame of the caller, so the search for free memory sees their texts there. A part that
+// is no text becomes the size and the address of its text.
+static Text *join_parts(char **table, TextPart *parts, int64_t count, int64_t type) {
+    char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : reallocate(NULL, count * PART_SIZE), *next = written;
+    int64_t size = 0;
+    for (TextPart *part = parts; part < parts + count; part++) {
+        if (part->kind == PART_TEXT) {
+            size += ((const Text *)part->word)->count;
+        } else {
+            part->kind = write_part(next, part);
+            part->word = (int64_t)next;
+            next += part->kind;
+            size += part->kind;
+        }
+    }
+    Text *text = (Text *)make_object(table, type, sizeof *text + size + 1);
+    text->count = size;
+    char *bytes = text->bytes;
+    for (const TextPart *part = parts; part < parts + count; part++) {
+        const Text *value = (const Text *)part->word;
+        int64_t part_size = part->kind == PART_TEXT ? value->count : part->kind;
+        memcpy(bytes, part->kind == PART_TEXT ? value->bytes : (const char *)part->word, part_size);
+        bytes += part_size;
+    }
+    *bytes = 0;
+    if (written != small) free(written);
     return text;
 }
 
@@ -520,11 +889,92 @@ static const Text *find_symbol(char **table, const Text *text) {
     return *place;
 }
 
+// ------------------------------------------------------------------------------------------------------- tuples in the place of an open type
+
+static const TypeDescription *find_description(char **table, int32_t type, const char *value);
+
+// Makes the walk go to a part of the type `type` after the part where it is.
+static void add_part(char **table, TuplePart *part, int64_t type) {
+    part->index++;
+    part->type = type;
+    part->description = find_description(table, (int32_t)type, (const char *)part->tuple);
+    part->is_address = is_address_kind(find_julia_part(part->description)->kind);
+    part->pointer_count = 0;
+    int64_t size = part->is_address ? (int64_t)sizeof(char *) : part->description->size;
+    int64_t alignment = part->is_address || part->description->place_count ? (int64_t)sizeof(char *) : 1;
+    const int64_t *identity = find_identity(part->description);
+    for (int64_t index = 0; alignment < 8 && index < identity[1]; index++)
+        if (identity[3 + 2 * index] > alignment) alignment = identity[3 + 2 * index];
+    int64_t place = (part->end + alignment - 1) & -alignment;
+    part->value = (const char *)part->tuple + place;
+    part->end = place + size;
+}
+
+static int64_t get_values_place(int64_t count) { return (int64_t)sizeof(Tuple) + count * (int64_t)sizeof(int32_t); }
+
+bool find_next_part(char **table, TuplePart *part) {
+    if (part->index == part->tuple->count) return false;
+    if (part->index == 0) part->end = get_values_place(part->tuple->count);
+    add_part(table, part, part->tuple->types[part->index]);
+    return true;
+}
+
+// The next place of a pointer in a tuple, or NULL after the last one.
+static char **find_next_pointer(char **table, TuplePart *part) {
+    while (part->index == 0 || part->pointer_count == (part->is_address ? 1 : part->description->place_count))
+        if (!find_next_part(table, part)) return NULL;
+    int64_t place = part->is_address ? 0 : part->description->places[part->pointer_count];
+    part->pointer_count++;
+    return (char **)(part->value + place);
+}
+
+// A search for free memory reads millions of values, and few are tuples. So its loops call the code for a tuple, and do not hold it.
+static RARE int64_t get_tuple_size(char **table, const char *tuple) {
+    TuplePart part = {.tuple = (const Tuple *)tuple, .end = sizeof(Tuple)};
+    while (find_next_part(table, &part)) {
+    }
+    return part.end;
+}
+
+// The caller has the addresses of the values on its stack, so a search for free memory finds them and does not move them.
+static char *make_tuple(char **table, int64_t type, int64_t count, char *const *values) {
+    TuplePart part = {.end = get_values_place(count)};
+    for (int64_t index = 0; index < count; index++) add_part(table, &part, get_type(values[index]));
+    Tuple *tuple = (Tuple *)make_object(table, type, part.end);
+    tuple->count = count;
+    for (int64_t index = 0; index < count; index++) tuple->types[index] = get_type(values[index]);
+    part = (TuplePart){.tuple = tuple};
+    while (find_next_part(table, &part)) {
+        const char *value = values[part.index - 1];
+        if (part.is_address) memcpy((char *)part.value, &value, sizeof value);
+        else memcpy((char *)part.value, value, part.description->size);
+    }
+    return (char *)tuple;
+}
+
+static TuplePart walk_to_part(char **table, const Tuple *tuple, int64_t index) {
+    TuplePart part = {.tuple = tuple};
+    while (part.index < index && find_next_part(table, &part)) {
+    }
+    return part;
+}
+
+static const char *find_part(char **table, const Tuple *tuple, int64_t index) { return walk_to_part(table, tuple, index).value; }
+
+static char *take_part(char **table, const Tuple *tuple, int64_t index) {
+    TuplePart part = walk_to_part(table, tuple, index);
+    if (part.is_address) return *(char *const *)part.value;
+    // This function still has the place of the part, so a search for free memory does not move the tuple.
+    char *box = make_object(table, part.type, part.description->size);
+    memcpy(box, part.value, part.description->size);
+    return box;
+}
+
 // The places of the types in the list of `take_exception`: the types that the compiler defines after `Exception`, in their order, and the types of
 // the values in them.
 enum ExceptionType { ERROR_EXCEPTION, BOUNDS_ERROR, STRING_INDEX_ERROR, DIVIDE_ERROR, INEXACT_ERROR, DOMAIN_ERROR, ARGUMENT_ERROR, METHOD_ERROR,
-                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, CONDITION_ERROR, TEXT_TYPE, INT_TYPE, FLOAT64_TYPE, FLOAT32_TYPE,
-                     NOTHING_TYPE };
+                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, CONDITION_ERROR, TYPE_ERROR, UNDEF_REF_ERROR, TEXT_TYPE,
+                     INT_TYPE, FLOAT64_TYPE, FLOAT32_TYPE, NOTHING_TYPE };
 
 // Gives a value with one word or with two words. The words of the caller can be the only place that names a value, and the search for free
 // memory sees them in the stack.
@@ -569,6 +1019,16 @@ static char *make_condition_error(char **table, const int64_t *types, const char
     return (char *)object;
 }
 
+static char *make_type_error(char **table, const int64_t *types, int64_t value, int64_t type) {
+    int64_t *object = (int64_t *)make_object(table, types[TYPE_ERROR], 4 * sizeof value);
+    // Each field has a value before the next allocation, which can start a search for free memory.
+    object[1] = object[2] = object[3] = value;
+    object[0] = find_named_symbol(table, "typeassert");
+    object[2] = (int64_t)table[type];
+    object[1] = copy_message(table, types, "");
+    return (char *)object;
+}
+
 static char *make_float(char **table, const int64_t *types, int64_t bits, bool is_single) {
     if (!is_single) return make_word(table, types[FLOAT64_TYPE], bits);
     float number = (float)read_float(bits);
@@ -579,7 +1039,8 @@ static char *make_float(char **table, const int64_t *types, int64_t bits, bool i
 
 // The exception of the last fault, with the type, the fields and the texts of Julia 1.14. Julia has no broken condition.
 static char *make_exception(char **table, const int64_t *types) {
-    static const char *const whole_types[] = {"Int64", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16"};     // as from `FIRST_TYPE` on
+    static const char *const types_of_floats[] = {"Int64", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", [12] = "Bool"};   // as from `FIRST_TYPE` on
+    static const char *const functions_of_numbers[] = {"trunc", "convert", "Bool"};
     int64_t first = thrown.first, second = thrown.second;
     switch ((enum FaultKind)thrown.kind) {
     case FAULT_INDEX:
@@ -587,9 +1048,9 @@ static char *make_exception(char **table, const int64_t *types) {
     case FAULT_TEXT_INDEX: return make_two_words(table, types[STRING_INDEX_ERROR], second, first);
     case FAULT_DIVISION: return make_object(table, types[DIVIDE_ERROR], 0);
     case FAULT_NUMBER:
-        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, second ? "convert" : "trunc"), (int64_t)make_word(table, types[INT_TYPE], first));
+        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, functions_of_numbers[second]), (int64_t)make_word(table, types[INT_TYPE], first));
     case FAULT_FLOAT:
-        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, whole_types[second / 2]), (int64_t)make_float(table, types, first, second % 2));
+        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, types_of_floats[second / 2]), (int64_t)make_float(table, types, first, second % 2));
     case FAULT_SQRT: {
         int64_t number = (int64_t)make_float(table, types, first, second);
         return make_two_words(table, types[DOMAIN_ERROR], number, copy_message(table, types, SQRT_MESSAGE));
@@ -602,9 +1063,12 @@ static char *make_exception(char **table, const int64_t *types) {
     }
     case FAULT_EMPTY_ARRAY: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, EMPTY_ARRAY_MESSAGE));
     case FAULT_SYMBOL: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, SYMBOL_MESSAGE));
+    case FAULT_ARGUMENT: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, first == ARGUMENT_STEP ? STEP_MESSAGE : COUNT_MESSAGE));
+    case FAULT_UNDEFINED: return make_object(table, types[UNDEF_REF_ERROR], 0);
     case FAULT_CODE_POINT: return make_half_word(table, types[CODE_POINT_ERROR], (uint32_t)first);
     case FAULT_CHARACTER: return make_half_word(table, types[INVALID_CHAR_ERROR], (uint32_t)first);
     case FAULT_METHOD: return make_word(table, types[METHOD_ERROR], copy_message(table, types, fault_text));
+    case FAULT_TYPE: return make_type_error(table, types, first, second);
     case FAULT_C_FUNCTION: return make_word(table, types[ERROR_EXCEPTION], copy_message(table, types, fault_text));
     case FAULT_REQUIRES: return make_condition_error(table, types, "requires", (int64_t)make_object(table, types[NOTHING_TYPE], 0), first);
     case FAULT_PROVIDES: return make_condition_error(table, types, "provides", second, first);
@@ -616,6 +1080,17 @@ static char *take_exception(char **table, const int64_t *types) {
     Machine *machine = get_machine(table);
     if (!machine->exception) machine->exception = make_exception(table, types);
     return machine->exception;
+}
+
+// Makes the value of `catch_backtrace()` from the list that its `catch` kept: a struct with an array of the numbers of `get_call_numbers`.
+static char *make_backtrace(char **table, const WaitingCalls *calls, int64_t type, int64_t array_type) {
+    WaitingCalls all;
+    continue_calls(&all, calls, NULL);
+    int64_t numbers[WAITING_CALL_NUMBERS], count = get_call_numbers(&all, numbers);
+    Array *array = (Array *)make_object(table, array_type, sizeof *array);
+    *array = (Array){make_elements(table, array_type, count, sizeof *numbers), count, count};
+    memcpy(array->elements, numbers, count * sizeof *numbers);
+    return make_word(table, type, (int64_t)array);
 }
 
 // The values whose address C keeps, from `fix_address!` until `free_address!`. A value that the program fixes two times needs two frees.
@@ -633,6 +1108,13 @@ static int64_t fixed_count, fixed_room;
 static void check_memory_change(char **table, const char *function_name) {
     int64_t declaration = get_machine(table)->active_writes_declaration;
     if (declaration) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
+}
+
+// A method that declares `same_result` gives no value of this run. So `objectid` of a value that can change ends the run while such a declaration is
+// active. The code of a method has the same check before a read of the value of a `WeakRef`.
+static void check_same_result(char **table, const char *function_name) {
+    int64_t declaration = get_machine(table)->active_declaration;
+    if (declaration / CONDITION_PLACE_UNIT == FACT_SAME_RESULT) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
 }
 
 static void fix_address(char **table, char *value) {
@@ -685,6 +1167,7 @@ static void free_address(char **table, char *value) {
 // compares the values too.
 static int64_t compute_object_number(char **table, char *value) {
     check_memory_change(table, "objectid");
+    check_same_result(table, "objectid");
     uint32_t *flags = get_flags(value);
     if (!(*flags & ~C_ADDRESS_BIT)) {
         Machine *run = get_machine(table);
@@ -774,24 +1257,29 @@ static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int
     return false;
 }
 
-// The line `number` of the names of a block of `methods`, which starts with the call.
-static const char *find_selection_name(const int64_t *methods, int64_t number, int *size) {
-    const char *name = (const char *)methods + methods[2];
+// The line `number` of the names of a block of `methods`, which start with the call and end with a zero byte.
+static const char *find_selection_name(const char *names, int64_t number, int *size) {
+    const char *name = names;
     for (int64_t line = 0; line < number; line++) name = strchr(name, '\n') + 1;
     const char *end = strchr(name, '\n');
     *size = end ? (int)(end - name) : (int)strlen(name);
     return name;
 }
 
-// Throws a `MethodError` when no method fits the types, or when two fit and none of them accepts fewer types than the other.
-_Noreturn static void stop_selection(char **table, const int64_t *methods, int64_t first, int64_t second) {
+// Throws a `MethodError` when no method fits the types, or when two fit and none of them accepts fewer types than the other. The names are those
+// of the block, or those that the process keeps beside its table for the slot of the block, which the program shows: the block has the long
+// numbers of the things.
+_Noreturn static void stop_selection(char **table, int64_t methods_slot, int64_t first, int64_t second) {
+    const int64_t *methods = (const int64_t *)table[methods_slot];
+    Text *const *kept = get_machine(table)->names;
+    const char *names = kept && kept[methods_slot] ? kept[methods_slot]->bytes : (const char *)methods + methods[2];
     int call_size, first_size, second_size;
-    const char *call = find_selection_name(methods, 0, &call_size);
+    const char *call = find_selection_name(names, 0, &call_size);
     if (first < 0) {
         snprintf(fault_text, sizeof fault_text, "no method fits the call %.*s with the types of its values", call_size, call);
     } else {
-        const char *first_name = find_selection_name(methods, first + 1, &first_size);
-        const char *second_name = find_selection_name(methods, second + 1, &second_size);
+        const char *first_name = find_selection_name(names, first + 1, &first_size);
+        const char *second_name = find_selection_name(names, second + 1, &second_size);
         snprintf(fault_text, sizeof fault_text, "the call %.*s fits %.*s and %.*s with the types of its values, and none of them accepts fewer types",
                  call_size, call, first_size, first_name, second_size, second_name);
     }
@@ -815,8 +1303,10 @@ static void add_to_record(char **table, int64_t select_slot, const int64_t *type
 }
 
 // The method that wins: it fits, and it accepts fewer types than each other method that fits. The block has the order of the methods. It
-// gives -1 when no method fits, and it ends the run when two fit and none of them wins.
-static int64_t find_winner(char **table, const int64_t *methods, const int64_t *types, int64_t count, int64_t *entry) {
+// gives -1 when no method fits, and it ends the run when two fit and none of them wins. The text then names the first two methods that fit
+// and that no other method that fits beats, as the compiler names them for exact types.
+static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *types, int64_t count, int64_t *entry) {
+    const int64_t *methods = (const int64_t *)table[methods_slot];
     int64_t method_count = methods[0];
     int64_t row_size = (method_count + 63) / 64;
     bool fits[method_count > 0 ? method_count : 1];
@@ -835,37 +1325,31 @@ static int64_t find_winner(char **table, const int64_t *methods, const int64_t *
     int64_t first = -1, second = -1;
     for (int64_t method = 0; method < method_count; method++) {
         if (!fits[method]) continue;
-        bool wins = true;
+        bool wins = true, loses = false;
         for (int64_t other = 0; other < method_count; other++) {
             if (other == method || !fits[other]) continue;
             if (!((uint64_t)rows[method * row_size + other / 64] >> (other % 64) & 1)) wins = false;
+            if ((uint64_t)rows[other * row_size + method / 64] >> (method % 64) & 1) loses = true;
         }
         if (wins) {
             *entry = entries[method];
             return method;
         }
+        if (loses) continue;
         if (first < 0) first = method;
         else if (second < 0) second = method;
     }
     if (first < 0) return -1;
-    stop_selection(table, methods, first, second);
+    stop_selection(table, methods_slot, first, second);
 }
 
 // Whether two values are the same, as `===` says: they have one type, and a text has the same bytes, a number, `Nothing` and a struct that can
 // not change have the same parts and the same values at their pointers, and each other value has the same address.
-static bool is_same_value(char **table, const char *value, const char *other) {
-    if (value == other) return true;
-    int32_t type = get_type(value);
-    if (type != get_type(other)) return false;
-    const TypeDescription *description = (const TypeDescription *)table[type];
-    if (description->kind == DESCRIPTION_TEXT) {
-        const Text *text = (const Text *)value, *other_text = (const Text *)other;
-        return text->count == other_text->count && memcmp(text->bytes, other_text->bytes, text->count) == 0;
-    }
-    if (description->kind != DESCRIPTION_STRUCT) return false;
-    const int64_t *supertypes = description->places + description->place_count;
-    const int64_t *identity = supertypes + 1 + supertypes[0];
-    if (identity[0] != IDENTITY_CONTENTS) return false;
+static bool is_same_value(char **table, const char *value, const char *other);
+
+// Whether two values of a type whose values are the same when their contents are.
+static bool is_same_content(char **table, const TypeDescription *description, const char *value, const char *other) {
+    const int64_t *identity = find_identity(description);
     for (int64_t part = 0; part < identity[1]; part++) {
         int64_t place = identity[2 + 2 * part], size = identity[3 + 2 * part];
         if (memcmp(value + place, other + place, size) != 0) return false;
@@ -876,6 +1360,32 @@ static bool is_same_value(char **table, const char *value, const char *other) {
         if (!is_same_value(table, *(char *const *)(value + place), *(char *const *)(other + place))) return false;
     }
     return true;
+}
+
+// Whether two tuples have the same types of their parts, and the same values.
+static bool is_same_tuple(char **table, const Tuple *tuple, const Tuple *other) {
+    if (tuple->count != other->count || memcmp(tuple->types, other->types, tuple->count * sizeof *tuple->types) != 0) return false;
+    check_stack();
+    TuplePart part = {.tuple = tuple};
+    while (find_next_part(table, &part)) {
+        const char *other_value = (const char *)other + (part.value - (const char *)tuple);
+        if (part.is_address ? !is_same_value(table, *(char *const *)part.value, *(char *const *)other_value)
+                            : !is_same_content(table, part.description, part.value, other_value)) return false;
+    }
+    return true;
+}
+
+static bool is_same_value(char **table, const char *value, const char *other) {
+    if (value == other) return true;
+    int32_t type = get_type(value);
+    if (type != get_type(other)) return false;
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    if (description->kind == DESCRIPTION_TEXT) {
+        const Text *text = (const Text *)value, *other_text = (const Text *)other;
+        return text->count == other_text->count && memcmp(text->bytes, other_text->bytes, text->count) == 0;
+    }
+    if (description->kind == DESCRIPTION_TUPLE) return is_same_tuple(table, (const Tuple *)value, (const Tuple *)other);
+    return description->kind == DESCRIPTION_STRUCT && find_identity(description)[0] == IDENTITY_CONTENTS && is_same_content(table, description, value, other);
 }
 
 // ------------------------------------------------------------------------------------------------------------- `objectid` of an open value
@@ -901,7 +1411,8 @@ static uint64_t mix_object_id(uint64_t bits, uint64_t seed) {
 static int64_t compute_open_object_id(char **table, char *value);
 
 // `objectid` of the value at `value`, which has the type with the number `type`. A text, an array and a struct that can change are an address
-// at `value`. A struct that can not change mixes the numbers of its fields into the number with which its type starts.
+// at `value`. A struct that can not change and a tuple mix the numbers of their fields into the number with which their type starts. Each tuple
+// starts with the number of the slot `type Tuple`, so a tuple has one number in each place.
 static uint64_t compute_value_id(char **table, int64_t type, char *value) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     uint64_t bits = 0;
@@ -910,7 +1421,16 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
     case VALUE_TEXT: return compute_text_hash(*(const Text **)value);
     case VALUE_ARRAY:
     case VALUE_MUTABLE_STRUCT: return compute_object_number(table, *(char **)value);
-    case VALUE_STRUCT: {
+    case VALUE_OPEN_TUPLE: {
+        check_stack();
+        TuplePart tuple_part = {.tuple = *(const Tuple *const *)value};
+        uint64_t id = part->seed;
+        while (find_next_part(table, &tuple_part)) id = mix_object_id(compute_value_id(table, tuple_part.type, (char *)tuple_part.value), id);
+        return id;
+    }
+    case VALUE_STRUCT:
+    case VALUE_TUPLE:
+    case VALUE_FUNCTION: {
         uint64_t id = part->seed;
         for (int64_t field = 0; field < part->count; field++)
             id = mix_object_id(compute_value_id(table, part->fields[2 * field + 1], value + part->fields[2 * field]), id);
@@ -951,13 +1471,13 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
     return mix_object_id(bits, part->seed);
 }
 
-// `objectid` of a value of an open type, at the address `value`. A text, an array and a struct that can change are this address, and another
-// value is in a box at it.
+// `objectid` of a value of an open type, at the address `value`. A text, an array, a struct that can change and a tuple are this address, and
+// another value is in a box at it.
 static int64_t compute_open_object_id(char **table, char *value) {
     check_stack();
     int32_t type = get_type(value);
     int64_t kind = find_julia_part((const TypeDescription *)table[type])->kind;
-    if (kind == VALUE_TEXT || kind == VALUE_ARRAY || kind == VALUE_MUTABLE_STRUCT) return compute_value_id(table, type, (char *)&value);
+    if (is_address_kind(kind)) return compute_value_id(table, type, (char *)&value);
     return compute_value_id(table, type, value);
 }
 
@@ -980,7 +1500,7 @@ static int64_t find_entry(char **table, int64_t select_slot, int64_t methods_slo
         if (row->methods) return row->entry;
     }
     int64_t entry = 0;
-    find_winner(table, methods, types, count, &entry);
+    find_winner(table, methods_slot, types, count, &entry);
     if (selection_record) add_to_record(table, select_slot, types, count);
     if (2 * (selection_count + 1) > selection_room) grow_selections();
     if (selection_types_count + count > selection_types_room) {
@@ -997,7 +1517,7 @@ static int64_t find_entry(char **table, int64_t select_slot, int64_t methods_slo
 
 static char *select_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
     int64_t entry = find_entry(table, select_slot, methods_slot, types, count);
-    if (!entry) stop_selection(table, (const int64_t *)table[methods_slot], -1, -1);
+    if (!entry) stop_selection(table, methods_slot, -1, -1);
     return table[entry];
 }
 
@@ -1015,6 +1535,9 @@ static bool has_method(char **table, int64_t select_slot, int64_t methods_slot, 
 //
 // The declaration lets the method change each object that a declared argument reaches at the start of the call. A kept argument that reaches
 // one of these objects has no check: its number is 0 at the start, and the code asks for no number at the end.
+//
+// A search can make a weak reference empty between the two numbers of a kept argument, so the number does not read the value of a `WeakRef`. The walk
+// of a declared argument follows it, because the method can change an object that it finds there.
 
 typedef struct {
     const char *value;                  // an object, or what a value of an open type holds
@@ -1044,8 +1567,6 @@ static struct {
     const int64_t *skipped;
     int64_t skipped_count;
 } content;
-
-static const TypeDescription *find_description(char **table, int32_t type, const char *value);
 
 // One multiplication for each word, because the walk mixes each word of each value that an argument reaches.
 static uint64_t mix_content(uint64_t number, uint64_t bits) {
@@ -1127,7 +1648,8 @@ static bool is_skipped_field(int64_t type, int64_t field) {
 }
 
 // Mixes the value at `value`, which has the type with the number `type`, into a number. An object gives its number in the order of the walk,
-// and what a value of an open type holds waits for its turn, so the depth of this function is that of the structs in one value.
+// and what a value of an open type holds and a tuple in a tuple wait for their turn, so the depth of this function is that of the structs in one
+// value.
 static uint64_t mix_content_value(char **table, int64_t type, const char *value, uint64_t number) {
     const JuliaPart *part = find_julia_part(find_description(table, (int32_t)type, value));
     uint64_t bits = 0;
@@ -1140,7 +1662,18 @@ static uint64_t mix_content_value(char **table, int64_t type, const char *value,
         number = mix_content(number, (uint64_t)held_type);
         if (kind == VALUE_ARRAY || kind == VALUE_MUTABLE_STRUCT) return mix_content(number, (uint64_t)find_content_number(held, held_type));
         if (kind == VALUE_TEXT) return mix_content(number, compute_text_hash((const Text *)held));
-        add_content_part(held, held_type, false);
+        // The part of a tuple is the place that holds its address, as in a tuple around it.
+        add_content_part(kind == VALUE_OPEN_TUPLE ? value : held, held_type, false);
+        return number;
+    }
+    case VALUE_OPEN_TUPLE: {
+        TuplePart tuple_part = {.tuple = *(const Tuple *const *)value};
+        number = mix_content(number, (uint64_t)tuple_part.tuple->count);
+        while (find_next_part(table, &tuple_part)) {
+            number = mix_content(number, (uint64_t)tuple_part.type);
+            if (tuple_part.type == type) add_content_part(tuple_part.value, type, false);
+            else number = mix_content_value(table, tuple_part.type, tuple_part.value, number);
+        }
         return number;
     }
     case VALUE_TEXT:
@@ -1154,6 +1687,8 @@ static uint64_t mix_content_value(char **table, int64_t type, const char *value,
         return mix_content(number, object ? (uint64_t)find_content_number(object, get_type(object)) : 0);
     }
     case VALUE_STRUCT:
+    case VALUE_TUPLE:
+    case VALUE_FUNCTION:
         for (int64_t field = 0; field < part->count; field++)
             number = mix_content_value(table, part->fields[2 * field + 1], value + part->fields[2 * field], number);
         return number;
@@ -1197,7 +1732,7 @@ static uint64_t walk_content(char **table, int64_t type, const char *value) {
             }
             for (int64_t element = 0; element < array->count; element++)
                 number = mix_content_value(table, part->count, array->elements + element * description->size, number);
-        } else {
+        } else if (description->kind != DESCRIPTION_WEAK || content.found == &content.declared) {
             for (int64_t field = 0; field < part->count; field++)
                 if (!is_skipped_field(found.type, field))
                     number = mix_content_value(table, part->fields[2 * field + 1], found.value + part->fields[2 * field], number);
@@ -1229,7 +1764,9 @@ MAKE_ENTRY(take_exception, "\tmovq (%rdi), %rax\n\tmovq 256(%rax), %rax\n\ttestq
 MAKE_ENTRY(stop, "");
 MAKE_ENTRY(grow_array, "");
 MAKE_ENTRY(copy_array, "");
+MAKE_ENTRY(make_undefined_array, "");
 MAKE_ENTRY(make_text, "");
+MAKE_ENTRY(join_parts, "");
 MAKE_ENTRY(find_c_function, "");
 MAKE_ENTRY(fix_address, "");
 MAKE_ENTRY(free_address, "");
@@ -1247,6 +1784,13 @@ MAKE_ENTRY(arrive_at_check, "");
 MAKE_ENTRY(compute_open_object_id, "");
 MAKE_ENTRY(compute_content, "");
 MAKE_ENTRY(throw_exception, "");
+MAKE_ENTRY(make_tuple, "");
+MAKE_ENTRY(find_part, "");
+MAKE_ENTRY(take_part, "");
+MAKE_ENTRY(rethrow, "");
+MAKE_ENTRY(make_backtrace, "");
+MAKE_ENTRY(set_scoped_value, "");
+MAKE_ENTRY(leave_scoped_values, "");
 MAKE_ENTRY(allocate_in_pages, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
@@ -1254,12 +1798,17 @@ Machine make_machine(size_t size, void (*leave)(void)) {
     char *region = map_memory(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     fixed_count = 0;
     return (Machine){.next = region, .end = region + size, .stop = enter_stop, .allocate = allocate_in_region, .grow = enter_grow_array, .copy = enter_copy_array,
-                     .make_text = enter_make_text, .compare = memcmp, .find_c_function = enter_find_c_function, .fix_address = enter_fix_address,
+                     .make_text = enter_make_text, .join_parts = enter_join_parts, .compare = memcmp, .find_c_function = enter_find_c_function, .fix_address = enter_fix_address,
                      .free_address = enter_free_address, .search = enter_search_on_request, .note_c_address = enter_note_c_address,
                      .compute_object_number = enter_compute_object_number, .select_method = enter_select_method, .is_same_value = enter_is_same_value, .has_method = enter_has_method,
                      .compute_float_power = enter_raise_float, .compute_single_power = enter_raise_single, .compute_whole_power = enter_raise_whole, .find_symbol = enter_find_symbol,
                      .checks_left = CHECKS_WITHOUT_STOP, .arrive_at_check = enter_arrive_at_check, .compute_open_object_id = enter_compute_open_object_id,
                      .compute_content = enter_compute_content, .throw_exception = enter_throw_exception, .take_exception = enter_take_exception,
+                     .make_tuple = enter_make_tuple, .find_part = enter_find_part, .take_part = enter_take_part,
+                     .thrown_calls = &thrown_calls, .rethrow = enter_rethrow, .make_backtrace = enter_make_backtrace,
+                     .scoped_values = &main_scoped_values, .set_scoped_value = enter_set_scoped_value, .leave_scoped_values = enter_leave_scoped_values,
+                     .move_bytes = memmove,
+                     .make_undefined_array = enter_make_undefined_array,
                      .region = region, .leave = leave};
 }
 
@@ -1277,7 +1826,8 @@ Machine make_machine(size_t size, void (*leave)(void)) {
 
 enum { PAGE_SIZE = 1 << 16, LARGE_SIZE = PAGE_SIZE / 4, FREE_PATTERN = 0xdb };
 enum { HELD_WORD_ROOM = 1 << 20 };     // the held words of `hold_words`
-enum { HELD_ROOM = (4 << 20) + 2 * HELD_WORD_ROOM };              // two for each word of a stack of 16 MB, and for each held word
+// Two for each word of a stack of 16 MB, for each held word, and for the value of each change of a scoped value.
+enum { HELD_ROOM = (4 << 20) + 2 * HELD_WORD_ROOM + 2 * SCOPED_CHANGE_ROOM };
 static const int64_t SEARCH_SIZE = (int64_t)256 << 20;
 enum PageState { PAGE_UNUSED, PAGE_SMALL, PAGE_LARGE_FIRST, PAGE_LARGE_REST };
 
@@ -1289,6 +1839,7 @@ typedef struct {
     bool is_dirty;                      // it can have bytes other than 0
     bool is_fixed;                      // in a search: a word of the stack points into it, so its values stay
     bool is_shared;                     // in a search: a copy of the process, or the process that this is a copy of, still has it
+    bool has_weak_reference;            // in a search: a marked `WeakRef` lies in it
     bool is_target;                     // in a search: it gets the moved values
     bool is_emptied;                    // in a search: its values moved, and the 8 bytes before each one hold its new address
 } Page;
@@ -1338,6 +1889,7 @@ static bool is_in_pages(const char *address) { return address >= memory.region &
 // 16 bytes before its elements. So the 8 bytes before the value decide, and not its address.
 static bool is_value_in_pages(const char *value) { return is_in_pages((const char *)((uintptr_t)value - HEADER_SIZE)); }
 
+// The description of the type of a value. The value is only for the message of a fault.
 static const TypeDescription *find_description(char **table, int32_t type, const char *value) {
     char message[200];
     if (type <= 0 || !table[type]) {
@@ -1357,6 +1909,7 @@ static int64_t get_value_size(char **table, const char *value) {
     const TypeDescription *description = find_description(table, type, value);
     if (description->kind == DESCRIPTION_ARRAY) return HEADER_SIZE + sizeof(Array);
     if (description->kind == DESCRIPTION_TEXT) return round_size(HEADER_SIZE + sizeof(Text) + ((const Text *)value)->count + 1);
+    if (description->kind == DESCRIPTION_TUPLE) return round_size(HEADER_SIZE + get_tuple_size(table, value));
     return round_size(HEADER_SIZE + description->size);
 }
 
@@ -1420,15 +1973,27 @@ static void add_held_word(char **table, const char *word) {
     add_held_value(find_value(table, (const char *)((uintptr_t)word - 1)));             // a word that points exactly to the end of a value
 }
 
-// Reads each word of the stack from the frame of this function to the start of the run, each held word of `hold_words`, and the exception of
-// the last throw. It runs before the marks of the last search go.
+// Adds words that lie `step` words from each other.
+static __attribute__((noinline)) void add_held_words(char **table, const void *start, int64_t count, int64_t step) {
+    for (const char *const *word = start; count > 0; count--, word += step) add_held_word(table, *word);
+}
+
+// Reads each word of the stack from the frame of this function to the start of the run, each held word of `hold_words`, the exception of the last
+// throw, and the value of each `with` that waits. It runs before the marks of the last search go.
 static __attribute__((noinline)) void find_held_values(char **table) {
     volatile int64_t here = 0;
+    const char *stack = (const char *)((uintptr_t)&here & -(uintptr_t)8);
+    const Machine *machine = get_machine(table);
     memory.held_count = 0;
-    for (const char *const *word = (const char *const *)((uintptr_t)&here & -(uintptr_t)8); (const char *)word < memory.stack_end; word++)
-        add_held_word(table, *word);
-    for (int64_t index = 0; index < memory.held_word_count; index++) add_held_word(table, memory.held_words[index]);
-    add_held_word(table, get_machine(table)->exception);
+    add_held_words(table, stack, (memory.stack_end - stack + 7) / 8, 1);
+    add_held_words(table, memory.held_words, memory.held_word_count, 1);
+    add_held_words(table, &machine->exception, 1, 1);
+    add_held_words(table, machine->scoped_values->changes, machine->scoped_values->change_count, sizeof(ScopedChange) / sizeof(char *));
+}
+
+// The block of an array when it lies in the pages, or NULL. The 8 bytes before the first element are always in the block.
+static char *find_block(const Array *array, const TypeDescription *description) {
+    return is_value_in_pages(array->elements - 8) ? get_block(array, description->size) : NULL;
 }
 
 static void add_work(char *value) {
@@ -1440,8 +2005,8 @@ static void add_work(char *value) {
 static void fix_pages(char *value, const TypeDescription *description) {
     memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
     if (description->kind == DESCRIPTION_ARRAY) {
-        char *block = ((Array *)value)->elements - 8;
-        if (is_value_in_pages(block)) memory.pages[find_page(block - HEADER_SIZE)].is_fixed = true;
+        char *block = find_block((const Array *)value, description);
+        if (block) memory.pages[find_page(block - HEADER_SIZE)].is_fixed = true;
     }
 }
 
@@ -1520,9 +2085,25 @@ static void add_fixed_values(char **table) {
     }
 }
 
-static void add_followed_value(char *value, bool is_fixed) {
+static bool has_fields(const TypeDescription *description) { return description->kind == DESCRIPTION_STRUCT || description->kind == DESCRIPTION_WEAK; }
+
+// A weak reference does not mark its value. Its page gets a sign, so that `empty_references` finds the reference without a list. The correction of
+// a reference in a shared page would write into the page, so its value does not move.
+static void note_weak_reference(const char *reference, const TypeDescription *description, bool is_shared) {
+    memory.pages[find_page(reference - HEADER_SIZE)].has_weak_reference = true;
+    const char *value = *(const char *const *)(reference + description->places[0]);
+    if (is_shared && is_value_in_pages(value)) memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
+}
+
+static inline void add_followed_value(char *value, bool is_fixed) {
     if (is_fixed) memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
     add_work(value);
+}
+
+static RARE void follow_tuple(char **table, const char *tuple, bool is_shared) {
+    TuplePart part = {.tuple = (const Tuple *)tuple};
+    for (char **place; (place = find_next_pointer(table, &part));)
+        if (is_value_in_pages(*place)) add_followed_value(*place, is_shared);
 }
 
 // Follows each pointer of each value in the work, and marks each value that it reaches.
@@ -1544,15 +2125,48 @@ static void follow_values(char **table) {
             step = description->size;
         } else if (description->kind == DESCRIPTION_STRUCT) {
             count = 1;
+        } else if (description->kind == DESCRIPTION_WEAK) {
+            note_weak_reference(value, description, is_shared);
         } else if (description->kind == DESCRIPTION_ARRAY) {
-            char *elements = ((const Array *)value)->elements;
-            if (is_value_in_pages(elements - 8)) add_followed_value(elements - 8, is_shared);
+            char *block = find_block((const Array *)value, description);
+            if (block) add_followed_value(block, is_shared);
+        } else if (description->kind == DESCRIPTION_TUPLE) {
+            follow_tuple(table, value, is_shared);
         }
         for (int64_t element = 0; element < count; element++)
             for (int64_t index = 0; index < description->place_count; index++) {
                 char *pointer = *(char *const *)(data + element * step + description->places[index]);
                 if (is_value_in_pages(pointer)) add_followed_value(pointer, is_shared);
             }
+    }
+}
+
+// The value `nothing` for a weak reference that a search makes empty. It lies outside of the pages, as the constant of the code does, and the search
+// writes the number of its type, which stands in the description of `WeakRef`.
+static struct { _Alignas(8) int64_t type; char data[8]; } empty_value;
+static bool has_emptied_reference;      // a search of the last run made a weak reference empty
+
+bool was_reference_emptied(void) { return has_emptied_reference; }
+
+static void empty_reference(char *reference, const TypeDescription *description) {
+    char **place = (char **)(reference + description->places[0]);
+    if (!is_value_in_pages(*place) || has_bit(memory.marks, get_mark_bit(*place))) return;
+    const JuliaPart *part = find_julia_part(description);
+    empty_value.type = part->fields[2 * part->count];
+    *place = empty_value.data;
+    has_emptied_reference = true;
+}
+
+// Puts `nothing` into each marked weak reference whose value has no mark, because this value goes. It runs before `free_pages`, which clears marks.
+static void empty_references(char **table) {
+    for (int64_t page = 0; page < memory.page_count; page++) {
+        if (!memory.pages[page].has_weak_reference) continue;
+        for (int64_t last = (page + 1) * (PAGE_SIZE / 8), bit = find_mark(page * (PAGE_SIZE / 8), last); bit < last; bit = find_mark(bit + 1, last)) {
+            char *value = memory.region + bit * 8 + HEADER_SIZE;
+            int32_t type = get_type(value);
+            const TypeDescription *description = type < 0 ? NULL : find_description(table, type, value);
+            if (description && description->kind == DESCRIPTION_WEAK) empty_reference(value, description);
+        }
     }
 }
 
@@ -1642,13 +2256,23 @@ static bool empty_pages(char **table) {
 }
 
 // The new address of a value that moved, or the same address.
-static char *get_moved(char *pointer) {
+static inline char *get_moved(char *pointer) {
     if (!is_value_in_pages(pointer) || !memory.pages[find_page(pointer - HEADER_SIZE)].is_emptied) return pointer;
     return *(char **)(pointer - HEADER_SIZE);
 }
 
-// Corrects each pointer of a marked value to a value that moved. A write only where a pointer changes keeps a page that a copy of the
-// process shares equal.
+// A write only where a pointer changes keeps a page that a copy of the process shares equal.
+static inline void correct_pointer(char **place) {
+    char *moved = get_moved(*place);
+    if (moved != *place) *place = moved;
+}
+
+static RARE void correct_tuple(char **table, const char *tuple) {
+    TuplePart part = {.tuple = (const Tuple *)tuple};
+    for (char **place; (place = find_next_pointer(table, &part));) correct_pointer(place);
+}
+
+// Corrects each pointer of a marked value to a value that moved.
 static void correct_value(char **table, char *value) {
     int32_t type = get_type(value);
     const TypeDescription *description = find_description(table, type < 0 ? -type : type, value);
@@ -1658,19 +2282,18 @@ static void correct_value(char **table, char *value) {
         count = *(const int64_t *)value;
         data = value + 8;
         step = description->size;
-    } else if (description->kind == DESCRIPTION_STRUCT) {
+    } else if (has_fields(description)) {
         count = 1;
     } else if (description->kind == DESCRIPTION_ARRAY) {
+        // The old block keeps its contents until its page is free, so the number of the dropped elements is still there.
         Array *array = (Array *)value;
-        char *block = get_moved(array->elements - 8);
-        if (block != array->elements - 8) array->elements = block + 8;
+        char *block = find_block(array, description), *moved = block ? get_moved(block) : NULL;
+        if (moved != block) array->elements = moved + (array->elements - block);
+    } else if (description->kind == DESCRIPTION_TUPLE) {
+        correct_tuple(table, value);
     }
     for (int64_t element = 0; element < count; element++)
-        for (int64_t index = 0; index < description->place_count; index++) {
-            char **place = (char **)(data + element * step + description->places[index]);
-            char *moved = get_moved(*place);
-            if (moved != *place) *place = moved;
-        }
+        for (int64_t index = 0; index < description->place_count; index++) correct_pointer((char **)(data + element * step + description->places[index]));
 }
 
 static void correct_pointers(char **table) {
@@ -1711,19 +2334,23 @@ static void clear_marks(void) {
         if (memory.pages[page].state != PAGE_UNUSED) memset(&memory.marks[page * (PAGE_SIZE / 512)], 0, PAGE_SIZE / 64);
 }
 
-// Marks each value that the run can reach, frees each page without one, moves the values of the nearly empty pages, and frees these
-// pages too. The registers that a caller keeps lie on the stack then, where `find_held_values` reads them.
+// Marks each value that the run can reach, empties the weak references to the others, frees each page without a marked value, moves the values of
+// the nearly empty pages, and frees these pages too. The registers that a caller keeps lie on the stack then, where `find_held_values` reads them.
 static __attribute__((noinline)) void search_pages(char **table) {
     __builtin_unwind_init();
     close_room(get_machine(table));
     find_held_values(table);
     clear_marks();
-    for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].live = 0;
+    for (int64_t page = 0; page < memory.page_count; page++) {
+        memory.pages[page].live = 0;
+        memory.pages[page].has_weak_reference = false;
+    }
     memory.live_values = memory.work_count = 0;
     for (int64_t index = 0; index < memory.held_count; index++) add_work(memory.held[index]);
     find_shared_pages();
     add_fixed_values(table);
     follow_values(table);
+    empty_references(table);
     free_pages();
     if (empty_pages(table)) {
         correct_pointers(table);
@@ -1887,6 +2514,14 @@ static void add_start(char **table, char *value, uint64_t *starts) {
     starts[bit / 64] |= (uint64_t)1 << (bit % 64);
 }
 
+static void check_pointer(const char *value, const char *pointer, const uint64_t *starts) {
+    char message[200];
+    if (is_value_in_pages(pointer) && ((pointer - memory.region) % 8 != 0 || !has_bit(starts, (pointer - memory.region) / 8))) {
+        snprintf(message, sizeof message, "the value at %p points to %p, where no value lives", (void *)value, (void *)pointer);
+        fail(message);
+    }
+}
+
 // Checks that a value has a description that fits it, and that each pointer of it into the pages points to a value that can live.
 static void check_value(char **table, char *value, uint64_t *starts) {
     char message[200];
@@ -1898,25 +2533,23 @@ static void check_value(char **table, char *value, uint64_t *starts) {
         count = *(const int64_t *)value;
         data = value + 8;
         step = description->size;
-    } else if (description->kind == DESCRIPTION_STRUCT) {
+    } else if (has_fields(description)) {
         count = 1;
     } else if (description->kind == DESCRIPTION_ARRAY) {
         const Array *array = (const Array *)value;
-        const char *elements = array->elements;
-        if (!is_value_in_pages(elements - 8) || !has_bit(starts, (elements - 8 - memory.region) / 8) || get_type(elements - 8) != -type || array->count > array->room ||
-            ((const int64_t *)elements)[-1] != array->room) {
-            snprintf(message, sizeof message, "the array at %p does not fit its elements at %p", (void *)value, (void *)elements);
+        const char *block = find_block(array, description);
+        if (!block || !is_value_in_pages(block) || !has_bit(starts, (block - memory.region) / 8) || get_type(block) != -type || array->count > array->room ||
+            *(const int64_t *)block != get_dropped(array) + array->room) {
+            snprintf(message, sizeof message, "the array at %p does not fit its elements at %p", (void *)value, (void *)array->elements);
             fail(message);
         }
+    } else if (description->kind == DESCRIPTION_TUPLE) {
+        TuplePart part = {.tuple = (const Tuple *)value};
+        for (char **place; (place = find_next_pointer(table, &part));) check_pointer(value, *place, starts);
     }
     for (int64_t element = 0; element < count; element++)
-        for (int64_t index = 0; index < description->place_count; index++) {
-            const char *pointer = *(char *const *)(data + element * step + description->places[index]);
-            if (is_value_in_pages(pointer) && ((pointer - memory.region) % 8 != 0 || !has_bit(starts, (pointer - memory.region) / 8))) {
-                snprintf(message, sizeof message, "the value at %p points to %p, where no value lives", (void *)value, (void *)pointer);
-                fail(message);
-            }
-        }
+        for (int64_t index = 0; index < description->place_count; index++)
+            check_pointer(value, *(char *const *)(data + element * step + description->places[index]), starts);
 }
 
 // With the setting `GIULIA_CHECK_MEMORY`, it checks each value that can live after a call. It is for the tests of the search for free memory.
@@ -1966,10 +2599,15 @@ void keep_region(void) { is_region_kept = true; }
 void start_run(Program *program, const char *stack_end) {
     program->table[0] = (char *)&machine;
     machine.names = program->names;
+    read_waiting_calls = program->add_waiting_calls;
     machine.active_declaration = 0;     // a run that a fault ended did not write the old value back
     machine.active_writes_declaration = 0;
     machine.handler = NULL;
     machine.exception = NULL;
+    has_emptied_reference = false;
+    memset(machine.active_measures, 0, sizeof machine.active_measures);
+    machine.active_throws = NULL;
+    leave_scopes(machine.scoped_values, NULL);
     clear_fault();
     if (is_region_kept && has_kept_run) {
         memory.stack_end = stack_end;
@@ -2057,6 +2695,9 @@ const char *get_fault_reason(int64_t *size) {
     else if (fault.kind == FAULT_DECLARES && place >= DECLARATION_ARGUMENT_UNIT)
         count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " declares the fact %" PRId64 ", and its run changed its argument %" PRId64,
                          slot, place % DECLARATION_ARGUMENT_UNIT, place / DECLARATION_ARGUMENT_UNIT);
+    else if (fault.kind == FAULT_DECLARES && place == FACT_THROWS_NOTHING)
+        count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " declares the fact %" PRId64 ", and its run threw `%.*s`",
+                         slot, place, (int)fault.size, fault.text);
     else if (fault.kind == FAULT_DECLARES)
         count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " declares the fact %" PRId64 ", and its run called the function `%.*s`",
                          slot, place, (int)fault.size, fault.text);

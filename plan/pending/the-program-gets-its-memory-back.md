@@ -11,10 +11,12 @@
 > **Step 2 is done on 2026-12-19,** without weak references and `@noinline`, which come after part 2 of step 2 of the plan of the calls. The proof holds for
 > 1,000 random programs. Measures 1, 9 and 10 hold, and measure 4 takes 22 % more in place of 5 %, as part 5 of section 16 says.
 >
-> **Step 3, the exceptions, starts on 2026-12-20,** as the owner said. [Section 17](#17-the-design-of-step-3) has its design, its parts and three open questions.
-> Part 1, `try`, `catch`, `finally`, `throw` and `rethrow()`, is done on 2026-12-20. Measures 5 and 6 hold.
+> **Step 3, the exceptions, starts on 2026-12-20,** as the owner said. [Section 17](#17-the-design-of-step-3) has its design, its parts and the four questions that the owner answered.
+> Part 1, `try`, `catch`, `finally`, `throw` and `rethrow()`, is done on 2026-12-20. Parts 2 to 4, the exceptions of the faults, the full stack and the list of the calls that waited, are
+> done on 2026-12-22. Measures 5 and 6 hold.
 >
 > **The design of step 4, the scoped values and the dictionaries, is written and approved by the owner on 2026-12-22,** in [section 18](#18-the-design-of-step-4), with the weak references as its part 1.
+> Part 1, `WeakRef` and `@noinline`, is done on 2026-12-22.
 
 ## 1. The goal
 
@@ -318,14 +320,14 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   2026-12-18. They are part 1 of step 4. [Section 16](#16-the-design-of-step-2) has its parts and the numbers of the proof.
   *Done when* the proof of section 12 holds for 1,000 random programs, and a program that makes 100 GB of short-lived values ends with the right result.
   *Needs* the description of each type, which this step makes itself (section 16).
-- [ ] **Step 3: exceptions.** Section 7, with the report of a fault. **Started on 2026-12-20; part 1 of 6 is done.** [Section 17](#17-the-design-of-step-3) has its parts.
+- [ ] **Step 3: exceptions.** Section 7, with the report of a fault. **Started on 2026-12-20; parts 1 to 4 of 6 are done.** Parts 5 and 6 come after the JSON editor. [Section 17](#17-the-design-of-step-3) has its parts.
   *Done when* each fault that ends a run today has a test that compares the exception with stock Julia, and a random fault that throws in one of two runs gives
   a report that names the changed function or one that calls it, 100 of 100 times.
   *Needs* step 2 of the plan of the calls.
-- [ ] **Step 4: weak references, scoped values and dictionaries.** Sections 6, 8 and 9. [Section 18](#18-the-design-of-step-4) has its design and its parts.
+- [ ] **Step 4: weak references, scoped values and dictionaries.** Sections 6, 8 and 9. **Started on 2026-12-22; part 1 of 5 is done.** [Section 18](#18-the-design-of-step-4) has its design and its parts.
   *Done when* 10,000 random series of edits of a dictionary give the result of Julia with the same order, and an edit of the first value of a scoped value repeats only
   the tests that read it.
-  *Needs* steps 3 and 4 of the plan of the calls for its parts 2 to 4. Part 1, the weak references, needs nothing that is open.
+  *Needs* steps 3 and 4 of the plan of the calls for its parts 2 to 4.
 - [ ] **Step 5: the check before an update.** Section 10.
   *Done when* an old value is found in each place where a value can be: a variable, a field, an array, a dictionary, a closure, a scoped value and the stack; and
   an old value that only a `WeakRef` names does not stop the update.
@@ -739,12 +741,12 @@ shows. Without a setting, a search starts as section 5 says.
 
 **Weak references and `@noinline` come later, after part 2 of step 2 of the plan of the calls.** `reference.value` has the type `Any`, and the language gets `Any` there.
 `@noinline` serves only the tests that check that a value is gone, and these tests need weak references. **The owner agreed on 2026-12-18.**
-They are part 1 of step 4 ([section 18](#18-the-design-of-step-4)).
+They are part 1 of step 4 ([section 18](#18-the-design-of-step-4)), which is done.
 
 ## 17. The design of step 3
 
 These points are proposals of the assistant. The sections above do not decide them. The owner said yes to the start of step 3 on 2026-12-20. The owner answered
-the three questions at the end of this section.
+the four questions at the end of this section.
 
 **The map of the faults now.** A check of the code calls `@stop` of [LlvmHelper.gl](../../compiler/LlvmHelper.gl) with the kind of the fault and two numbers. `stop` of
 [Machine.c](../../runtime/Machine.c) writes the reason, and the run goes back to its caller with `setcontext` and the outcome `stopped`. Some C functions of the machine call
@@ -875,7 +877,7 @@ call that it leaves. An exception that only one of the two runs has is a differe
         crashed the run. The code gave the parameter the type of all values of the variable, and the caller gives the type of the signature. Now
         the checker keeps the two types apart, and the code converts the argument at the start of the method.
       - A request of an instance now gives back the variable of a `catch`, and keeps what it assigned before a throw.
-      - `ExplanationTest` lost its 5 random faults here, as cut b of [the short tests](the-tests-stay-short-and-github-does-the-heavy-work.md) says,
+      - `ExplanationTest` lost its 5 random faults here, as cut b of [the short tests](../done/the-tests-stay-short-and-github-does-the-heavy-work.md) says,
         which the owner chose on 2026-12-21. The file went over its 3,500 MB on this branch. The memory of one check did not grow: each question
         about the same program takes as much as on main. The questions start again when their region is over `2 * first size + 256 MB`. On
         main this came just before the last part of the file (2,573 MB, the limit was 2,458 MB), and here one part earlier, so the last part
@@ -964,8 +966,108 @@ call that it leaves. An exception that only one of the two runs has is a differe
       2.1 %. After them, `TextWork` has 0.9 % more, and the compiler less than 0.5 %. The two instructions for each call of the machine stay: they are the price of the rule that such a
       function never stops in the middle.
     - **A limit until part 5:** a full stack ends a traced run also when a `try` waits. [fault-report.md](../../documentation/package/runtime/fault-report.md) names it.
-- [ ] **Part 4: the list of the calls that waited.** The table beside each block, `catch_backtrace()`, and the list in the answer of a run that ended with an exception.
+- [x] **Part 4: the list of the calls that waited, on 2026-12-22.** The table beside each block, `catch_backtrace()`, and the list in the answer of a run that ended with an exception.
   *Done when* the list names the function and the expression of each call, in both servers.
+  - **The merge with the closures, the operations of a struct, the tuples and the weak references, on 2026-12-23** (0f1e215d and 09f4f803):
+    - The three entries of the machine for the lists come after the words of the measures, of the declared exceptions and of the tuples: 103 to 105. A throw first takes away the records of the calls that it leaves,
+      and then writes its list. A `rethrow()` and the end of a `finally` take the records away too, and a test shows it.
+    - The list names the call in a closure, in an operator of the program and in a function as a value, in both servers. A call that gives or takes a tuple has its place in the list too.
+    - A request that ends with a function without a value gives the address 0, and the search for a `Base.Backtrace` in the value checks this.
+    - **The exact measures after the merge:** 29 rows are worse, each inside the bounds of the owner (14 % for the code file of a store, 6 % for the compiler and `giulia`, 3 % for the
+      others). The code file of a store has 12.5 % more bytes, the rows of the compiler and of `giulia` are at most 4.1 % worse, and all others at most 2.9 %.
+    - **The files of two programs were 5.7 % larger first,** because the code of the small run process went over the end of a page by 209 bytes. One function writes each fault now, and
+      one continues a kept list, and both are cold code for the C compiler. So the small run process has 138,680 bytes, 840 more than before this part, in place of 142,456.
+    - **A fault of `main`, corrected here:** a `return`, `break` or `continue` out of a `try` made no boxes for the shared variables of its `finally` block, so the run crashed. `ClosureTest` has a test.
+  - **What the probe found on 2026-12-22,** with [frame-table.jl](../../probe/frame-table.jl): 1,328 functions of the compiler, 193 of the language test and 20 of the
+    measures.
+    - **The stack pointer is enough.** LLVM writes the distance from the stack pointer to the return address for each instruction, with the attribute `uwtable`. All 18,123
+      calls of the compiler have a fixed distance, and so has each other place, also at the start of a function. So the list needs no frame pointer.
+    - **A `try` needs no frame pointer either.** LLVM keeps no value in a register across the `setjmp`, so the handler does not need the address of the frame. Without it,
+      the code of the 19 functions with a `try` of the language test is 56 bytes smaller together, and the distance is fixed there too.
+    - **The numbers of the calls do not change the machine code.** Each of the 1,541 blocks has the same bytes with them and without them. LLVM 20, 21 and 23 give the same
+      result for the 193 functions.
+    - **LLVM joins two calls that end in the same way,** such as the stops of two checks. Then 835 of 17,085 calls of the compiler, 4.9 %, have no expression. With the
+      attribute `nomerge`, 3 calls have none, and the code is 2.1 % larger. The new code runs only at a fault.
+    - **The cost of a compile is 4.0 % more instructions in LLVM,** 0.3 % for the distances and 3.7 % for the numbers. This needs an option of LLVM that turns a pass for
+      debuggers off. With this pass it is 7.5 %.
+    - **The table has 109 bytes for 1,000 bytes of code.**
+    - **A call at the end of a function does not wait.** LLVM makes a jump of it, so the list has no line for its function. This is so for at least 762 places in the
+      compiler.
+  - **The design of part 4, proposals of the assistant (2026-12-22):**
+    - **The table lies behind the code of its block in the code file.** It has a row for each call: its place, the distance, and its number. For each number it has the
+      chain of the calls: the function, and the place of the call among the calls of the text of this function. The 8 bytes before a block give the size of its code, so the
+      run process finds the table. The compile writes the table, because only LLVM knows both facts.
+    - **The list does not depend on the copies of small functions.** LLVM keeps the chain of the calls of each instruction that it copies. The server reads the chains
+      between the optimizer and the code generator, and gives each chain one number. So a call in a copied function has a line of its own, as it has with the copy limit 0.
+    - **The expression comes late.** The table names a call only by its place among the calls of the function. When somebody reads a list, the server writes the text for
+      LLVM of the function again and notes the node of each call. So the texts in the store do not change, and no test runs again because of this part.
+    - **A throw always writes the list,** from its place to the frame of the handler. It keeps return addresses only, in memory of the machine and not in the region, so a
+      throw still needs no memory of the program. A small table in the run process keeps the distance of each return address that a walk met, so that a deep recursion stays
+      cheap. The goal is 3 ns for each call. The limit of measure 5 stays: at most 1 µs for 10 calls.
+    - **The start of the list.** The entries of the functions of the machine that can throw keep the stack pointer of their caller, one more instruction for such a call. A
+      full stack has it in the signal.
+    - **A `finally` and a `catch` with `rethrow()` or `catch_backtrace()` keep their list** while their block runs, also when the block throws and catches something else.
+      `rethrow()` and the end of a `finally` make this list longer. The lists lie on each other in the memory of the machine, and a `try` keeps the height at its start, two
+      more instructions.
+    - **The answers `test`, `explain` and `evaluate` give the list of a run that ended with an exception,** in a new field `calls`, the inner call first, each as the method
+      and the expression. A list of more than 20 calls shows the first 15 and the last 5, and how many are between them.
+    - **An executable has the tables only when its program contains `catch_backtrace()`.** An uncaught exception in it writes the reason alone, as now.
+    - **Rejected: numbers only when somebody reads a list,** with a second compile of the function. It saves the 3.7 %, but it needs two ways to compile, and a program
+      could never write its own list later.
+    - **Rejected: no jump at the end of a function.** The list then has each function, but each such call costs more, and a chain of such calls fills the stack.
+    - **The order of the work,** one commit for each step: the table beside each block in both servers; the walk and the list in the answers; `catch_backtrace()`, and the
+      lists that a `finally` and a `rethrow()` keep.
+  - [x] **Step 1: the table beside each block, in both servers, on 2026-12-22.** [machine-code.md](../../documentation/package/compiler/machine-code.md#the-table-of-the-calls)
+    describes the result. What the work decided and found, all by the assistant:
+    - **The numbers go to LLVM through its C interface, and not in the text.** The compiler marks each function that has expressions with the attribute `expressions`. The
+      server gives each call a line before the optimizer, and after it the place of its chain. So a text has one form for both servers, and its key stays the text.
+    - **The table has 95.7 bytes for 1,000 bytes of code,** and not 109. It names a chain at its call and has no row for an instruction that pops a register at the end of a
+      function. The 18,418 call rows of the compiler have no call without a number.
+    - **One implementation.** The Julia package includes `server/CodeBlock.gl` and `server/CallTable.gl`, so `src/CodeBlock.jl` is gone.
+    - **A function must not have an `alloca` after its first call.** At the safety level 2, the check of a declared `writes` made its memory in the middle of the function, and
+      LLVM took a frame pointer. The memory now stands in the start block, and a block with a frame pointer is an error of the server.
+    - **The question `ASK_CALL_NODES` gives the expression of each call.** Its numbers are right for all 13,843 calls of the compiler. 1,109 of them have no
+      expression: the first call of a function, which looks whether its test must stop.
+    - **The form of the store** does not change in the server in the language, because an old block has another key. The store of the server in Julia has the version 7.
+  - [x] **Step 2: the walk, and the list in the answers of both servers, on 2026-12-22.** [runtime.md](../../documentation/package/runtime/runtime.md#the-calls-that-waited)
+    describes the result. What the work decided and found, all by the assistant:
+    - **The form of the answer:** `"calls": [{"method": "check(Int)", "expression": "throw(Oops(x))"}, …]` after the reason, and `"more_calls": n` for the calls that the answer leaves out. A
+      method has the same name as in `used`. A call in the code of a tree that the compiler made has no expression.
+    - **A full stack has the list too.** A limit of the language, a broken declaration and the time limit have none, because they are no exceptions.
+    - **The start of the walk costs one instruction for each call of a function of the machine,** because the entry keeps the stack pointer.
+    - **A copy that calls itself stays a function of its own.** LLVM can not copy a recursion into its caller to the end, so the block has this function behind the main one. The first form of
+      the table left it out, and then the list missed these calls. The table now has the rows of each function of the block.
+    - **A chain has the inner copy first.** The first form had the outer one first, and the walk turned it around in an array for 8 copies. A chain of 9 small functions ended the process. Now the walk
+      reads the chain in its order, and there is no limit. The test has 11 functions in one another.
+    - **The list depends on the copies at one point.** The call at the end of a function is a jump, so the function is not in the list. When the function is a copy, it is there.
+    - **A frame of more than 32 KB** changes the stack pointer page by page at its start, and the table says there that the distance is not known. A full stack at this place has no list.
+    - **The check of the table against the machine code:** at each of the 18,149 calls of the compiler, the distance is an odd number of words, as the alignment of the stack needs, and the call has an
+      expression or belongs to a helper.
+    - **A fault of `explain`, also on main:** the expression of a call in a function with keywords ended the request with `the index 0 is outside`, because its slot has no definition. The branch
+      `keyword-calls` found it too. Both branches have the same function `find_code_thing` for it.
+  - [x] **Step 3: `catch_backtrace()`, and the lists that a `finally` and a `rethrow()` keep, on 2026-12-22.**
+    [machine-code.md](../../documentation/package/compiler/machine-code.md#exceptions) and [language.md](../../documentation/package/compiler/language.md#the-exceptions-of-the-faults)
+    describe the result. What the work decided and found, all by the assistant:
+    - **A list has a fixed size, and not the size of its calls.** The design above has complete lists that lie on each other in the memory of the machine. But no reader sees more than the first 15
+      calls and the last 5. So a list is a count and these 20 calls, 168 bytes, and the last 5 go around in their part. A `finally`, and a `catch` with `rethrow()` or `catch_backtrace()`, keep a
+      copy in the frame of their function. So a `try` costs nothing for the list, no memory can become full, and no way out of a block must clean up. The reader sees the same.
+    - **A list ends with the function that has the handler.** `rethrow()`, the end of a `finally` and `catch_backtrace()` add the calls that wait for this function, and not the function again.
+    - **The entry `take_exception` did not change,** because the seed is code of the compiler before it. The machine has three new entries: the list of the last throw, `rethrow` and
+      `make_backtrace`. The code copies the list without a call, so it needs no stack, also near the end of the stack.
+    - **The type of the value is `Base.Backtrace`,** a struct that can change, with one hidden field: an array of the numbers of the calls. No program can name the type, the compiler refuses to read
+      the field, and the print is `Base.Backtrace()`. Each call of `catch_backtrace()` gives a new object, as in Julia.
+    - **The answer of `evaluate` has the field `calls` for such a value.** The design does not have this point. Without it, nobody can see what the value holds before `showerror` exists, and no test
+      can check it.
+    - **An executable has no tables yet.** The design gives them to a program with `catch_backtrace()`. But no function of the language reads the value now, so the tables would only make the file
+      larger. **Open for the step of the library that brings `showerror`.** Until then, the value in an executable has no calls.
+    - **Measure 5 did not measure 10 calls before.** Its function added 1 to its own result, and LLVM made a loop of it. The function now subtracts its result, so 10 frames wait. With the list, a
+      throw that a `catch` 10 calls up takes needs 51 and 109 ns in two runs, and the limit is 1 µs. A `try` needs 2.3 ns, and its limit is 5 ns.
+    - **The first run of the exact measures on 9ca69e3 had 38 rows that were worse than their record. Two corrections took away 17 of them.** The code for a traced run had a table that nobody reads, because
+      the list in a report comes from the normal run: without it, a report of a failed test needs 0.1 to 0.3 % more instructions, and not 5.5 to 5.9 %. And each executable had the code that reads
+      the tables, one page of 4,096 bytes: `open_program` of the code file of a store now names this code, so the linker leaves it out of an executable.
+    - **The 21 other rows have two reasons.** LLVM works 4 % more in each compile, as measured in step 1: an edit needs 1.0 to 2.5 % more instructions, `evaluate` with a new expression 1.2 to 1.5 %, and
+      the code file of a store with 10,000 small functions is 12.5 % larger. And the compiler has more source: `giulia` and the seed are 2.7 % larger, and the compiler compiles its own
+      source with 4.5 % more instructions. For the fixed source of 2bb1785 it needs 0.3 % fewer than the record.
 - [ ] **Part 5: the report of a fault compares exceptions.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). *Done when* a random fault that throws in one of two runs gives a report that names the changed function or
   one that calls it, 100 of 100 times.
 - [ ] **Part 6: the proof and the measures.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). Random programs with `try`, `catch`, `finally` and `throw` in the comparisons with stock Julia, and measures 4, 5, 6 and 10.
@@ -988,7 +1090,14 @@ call that it leaves. An exception that only one of the two runs has is a differe
    comes later with `showerror(io, exception)`, when the language has its own print
    ([plan A](the-language-gets-the-values-of-julia.md)). **Rejected:** an `ErrorException` with the text. The run process then needs a table with the names, and a rename must
    run each test again that can read such a text.
-   **Open, and no plan has it:** a text with names makes a kept result of a test depend on names, also the print of a struct in the program. One solution must serve both.
+   **The record of the names:** a text with names makes a kept result of a test depend on names, also the print of a struct in the program. One solution serves both: the record of a test holds each name that a print gave,
+   in [the design of the print](the-language-gets-the-values-of-julia.md#print), part 4.4 of plan A.
+4. **The value of `catch_backtrace()`** (part 4). In Julia, it is a vector of machine addresses, which differ from run to run. The editor calls it at 32 places. Each one
+   passes the value on, and 31 of them stand in the text of a `catch` block. Only `showerror`, `CapturedException` and the log make a text from it, and Giulia does not have
+   them yet. Proposal of the assistant: the value is closed. A program can keep it, pass it on and print it, and nothing else. It holds the function and the call of each
+   entry, and no address, so each run gives the same value. The call is only allowed in the text of a `catch`, as `rethrow()`. The text comes with `showerror`, in the
+   library.
+   **The owner, 2026-12-22: "yes, the closed value, build part 4".**
 
 ## 18. The design of step 4
 
@@ -1052,12 +1161,27 @@ end
 - **The record of a test** holds the slot of each scoped value that it read. The content of this slot is the type and the first value.
 - **The facts of a method:** a read of a scoped value makes the fact "the same result each time" a no, because the result depends on more than the arguments. A `with` changes nothing outside of its call, so it changes no other fact.
 
+**How it is built.** Written on 2026-12-23, before the code. These points are proposals of the assistant, inside of the approved design. They become decision 159.
+
+- **The first value is a method that the compiler makes:** the slot `first DEPTH()`, with the first value as its result. So the record of a test, the edit of a first value in a running program and the traced
+  run need nothing new. No code holds a copy of it, so an edit of the first value compiles only this method, and a test whose `with` always sets the value does not run again. The read of a first value takes 0.9 ns
+  in this form, and nothing that can be measured with a copy.
+- **The errors of the definition** are in the layout of the scoped value, as those of a struct are: a type that the program does not have, and a first value of another type. The stock language changes the first value
+  into the written type, as in `ScopedValue{Float64}(1)`. Here this is an error.
+- **`=>` stays a sign of the text.** The reader takes it only in a `with`. Part 3 makes it a value.
+- **A `with` has one pair or more,** and names each scoped value one time.
+- **The run process** has a list with one address for each slot, and a scoped value has the place of its slot `first DEPTH()`. So it needs no numbers of its own. The list is mapped without memory behind it, and only the
+  pages of the slots of scoped values use memory. A second list has the changes: the slot, the address from before, and the place of the `with` in the stack.
+- **A change of the approved design: the end of a `with` is no `finally`.** A `with` writes the old pointers back at its end. A throw takes back each change whose place in the stack is below the stack pointer of the
+  handler, as for the records of the measures, so a handler notes nothing. A `finally` needs a handler of its own for each `with`, it makes each variable around it volatile, and its function has no copies. The result for a program is the same.
+- **`with` and `ScopedValue` are names of the language,** as `hasmethod` is. A variable can have the name `with`, and a function of the program can not.
+
 ### Loops, pairs and `hash`
 
 These functions are ordinary code. The branch `library` of section 7 of [plan A](the-language-gets-the-values-of-julia.md#7-the-library) starts with them.
 
 - **`for item in items`** calls `iterate(items)` and `iterate(items, state)`, as in Julia, when `items` is no array, no range, no text and no tuple. Plan A had this in its step 4. It comes here, because no program can walk over a
-  dictionary without it. `enumerate`, `zip` and `pairs` stay in step 4 of plan A.
+  dictionary without it. `enumerate`, `zip` and `pairs` stay in plan A, in part 4.3 of [its step 4](the-language-gets-the-values-of-julia.md#the-parts-of-steps-4-and-5).
 - **`Pair{A,B}`** is a struct with the fields `first` and `second`, and `a => b` is a call of a function. No plan named it before.
 - **`hash(x, h::UInt)`** has a method for each kind of value of the language, and a program adds methods for its structs. `hash(x)` calls it with a fixed number.
 
@@ -1121,22 +1245,62 @@ place of the loop would need a correction at each move.
 
 The number of the parts is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
 
-- [ ] **Part 1: weak references and `@noinline`.** *Done when* a program that drops its values and calls `GC.gc()` gives the result of stock Julia, also when each page moves at each search; the store keeps no result of a test
+- [x] **Part 1: weak references and `@noinline`.** *Done when* a program that drops its values and calls `GC.gc()` gives the result of stock Julia, also when each page moves at each search; the store keeps no result of a test
   whose search made a `WeakRef` empty; and a method with `@noinline` is in no caller. *Needs* nothing that is open.
-- [ ] **Part 2: scoped values.** *Done when* random programs with nested `with`s, exceptions and closures give the result of stock Julia, an edit of a first value repeats only the tests that read it, both servers give the same answers,
+  - **Built on 2026-12-22.** What the work decided and found, all proposals of the assistant:
+    - **`WeakRef` has a description of its own,** with a kind of its own, the place of its field and the type number of `Nothing`. The search marks a `WeakRef` as each value, does not follow
+      its field, and notes its page. After the marks it reads only the pages with such a note, and writes `nothing` where the value has no mark.
+    - **`@noinline` is a node of its own,** with a kind of its own, as the last part of the node of the method. So it is a part of the content of the method, and the edit that adds it compiles the callers again and not the method.
+      It stands only before `function name(…) … end`, at the top level or in a struct. The short form, a call and a closure get a message, also where Julia accepts them.
+    - **`pop!` kept the value alive.** The search reads the whole room of an array and not only the elements up to its length, so a value that `pop!` took stayed in its old place. Stock Julia clears this place, and
+      now the machine code clears it too, when the element holds an address. An array of numbers has no new instruction.
+    - **A value goes after the last use of its variable, and not at the end of its function,** in Julia and in Giulia. So a program that keeps a value must use it after the search. The tests do this. The searches
+      of the tests also start earlier than those of Julia, so a program can compare an empty reference only after `GC.gc()`.
+    - **The value behind a `WeakRef` in a shared page does not move,** because the correction would write into the page. The rule of section 16 for the other addresses is the same.
+    - **The store keeps no result** when a search of the test made a `WeakRef` empty. The sign goes with the answer of `run-tests`, and both servers read it.
+    - **The report of a broken condition skips the value of a `WeakRef`.** The number that says whether a value changed follows it only for an argument that a `declares` names. So a search in a method that declares
+      `reads_only` gives no false report.
+    - **A read of the value makes the fact "the same result each time" a no,** because the place of a search in the run decides what the read gives. The facts of a method came to `main` during this
+      part. The step has a kind of its own, `STEP_RUN_READ`, and the read of a scoped value can use it too. At the safety level 2, the run ends at such a read in a method that declares `same_result`, and the
+      reason names the read as Julia does: `getproperty(WeakRef, :value)`. Stock Julia has the same check from `read_value` of `ConditionChecks.jl`. A method that reads no `WeakRef` has no new instruction.
+    - **Refused, with a message:** `WeakRef()` without a value, and `==` of two `WeakRef`. `===`, `objectid`, `typeof`, `isa` and the print give what stock Julia gives.
+    - **The tests.** Lists, rings, kinds of values, changes of the field and random graphs of 400 values, against stock Julia, with a search at each place. Four rules were broken by hand in the C code, one at a time:
+      the number of the content, the search that empties, the sign for the store, and the correction. The tests found each of them. A fifth rule, the one for a shared page, breaks no result. It costs memory,
+      976 kB with it and 4,268 kB without it, and a test has a limit of 2,048 kB.
+    - **A limit that the random graphs found:** the start of the memory of a value is also the end of the value before it, and the end of a value counts. So a variable can keep the dead value right before its own.
+      With a search at each new value, this occurred in 2 of 428 graphs, and with the settings of the tests in none of 400. [memory.md](../../documentation/package/runtime/memory.md) names it.
+- [x] **Part 2: scoped values.** *Done when* random programs with nested `with`s, exceptions and closures give the result of stock Julia, an edit of a first value repeats only the tests that read it, both servers give the same answers,
   and measure 7 holds. *Needs* part 2 of [the closures](a-call-selects-its-method-when-the-program-runs.md#the-parts).
+  - **Built on 2026-12-23,** as "How it is built" of section 18 says, with [decision 159](../../documentation/design/architecture-decisions.md#159-a-scoped-value-has-its-first-value-in-a-method-and-the-run-takes-back-what-a-with-set).
+    What the work found:
+    - **A copy of the first value in the code of a reader was the first form, and it broke "repeats only the tests that read it".** A test whose `with` always sets the value ran again, because the code of its
+      reader changed. Now no code holds a copy. This costs about 0.6 ns for each read of a first value.
+    - **Measure 7 holds:** a read in a `with` takes 0.24 to 0.66 ns, a read of the first value 0.85 to 1.19 ns, and a `with` with one value about 6 ns. Stock Julia needs about 18 to 22 ns, 7 ns and 16 to 22 ns
+      ([scoped-value-measures.jl](../../probe/scoped-value-measures.jl)).
+    - **What it costs the compiler:** 23 functions and 1.1 % of the seed. The same source needs 0.3 % more instructions, the source of the compiler 1.9 %, and three small executables are one page larger.
+    - **The comparison `scopes`** has random programs with nested `with`s, exceptions and closures, at two safety levels, with a frequent and a rare search.
+      134 rounds with 2,680 programs and 8,040 calls gave no difference from stock Julia. The random edits of the comparison `questions` have scoped values too.
+    - **Five lines of the run process were broken by hand,** one at a time: the list goes back at a handler, at the end of a run in an instance, before the next run of an instance without a backup, and by each
+      pair of a `with`, and the search marks the value of each `with` that waits. The two test files find each one. The first memory test did not find the last one, because the closure of the `with` still held the
+      value, so the test makes the value in a function of its own.
+    - **The list has room for the 2^24 slots that a program can have,** so it never moves, and a program in a file has now the limit that an instance had before. A list that grows needs more code
+      in the small run process, and then more executables pass the end of a page of 4,096 bytes. With the fixed room, 7 of the 10 programs of the measures keep their size, and 3 are one page larger.
+    - **The report of a fault** compares the values that a `with` gave, so it names the method whose `with` changed. An edit of a first value is named as the call `first DEPTH()`.
+    - **A program that runs, an instance and an executable** need no rule of their own. A program takes an edit of a first value and of its type between two steps.
+    - **A fact of a method:** the array or the struct of a scoped value can also be an argument of the method, and the compiler does not know whether it is. So the fact "reads only" of a method that changes such a
+      value is unknown, and a method can still declare it.
 - [ ] **Part 3: `iterate`, `Pair`, `hash` and `isequal`.** *Done when* each rule of "Loops, pairs and `hash`" has a test, and equal values have equal hashes for 10,000 random pairs of values. *Needs* part 3 of
   [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), the plain tuples, which are part 6.1 of step 2 of [plan A](the-language-gets-the-values-of-julia.md), and the own methods of
   `==`, which are step 2 of [the operations](an-operation-is-a-call-of-a-function.md).
 - [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** *Done when* 10,000 random series of edits, also in loops, give the result of a dictionary with the same order in stock Julia, and measure 8 holds. *Needs* part 3.
 - [ ] **Part 5: the rest and the proof.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). `WeakKeyDict`, which the editor uses for one field;
-  the report of a fault that compares the values of a `with`; and all parts of this step in the random programs of the comparisons.
+  and all parts of this step in the random programs of the comparisons.
 
 **What waits for which part:**
 
 | Part on `main` | What can start |
 |---|---|
-| 1, 2 and 4 | the cells, step 3 of the port, when the other steps that they need are ready too |
+| 2 and 4, with part 1, which is done | the cells, step 3 of the port, when the other steps that they need are ready too |
 | 2 | part 2 of step 2 of [the tasks](a-program-has-tasks-files-and-processes.md), with the closures and the exceptions |
-| 3 | `enumerate`, `zip` and `pairs` in step 4 of plan A |
-| 4 | step 5 of plan A, the library |
+| 3 | part 4.3 of plan A: lists from a rule, `enumerate`, `zip` and `pairs` |
+| 4 | the functions of the library that take a dictionary, in part 5.3 of plan A |

@@ -1,6 +1,8 @@
 # Runs jobs in many processes at the same time. Each job has its own limits, and a job that ends in a bad way does not stop the others.
 # The processes of the jobs also load this file.
 
+include("Depot.jl")
+
 const PROCESS_LIMIT = 8
 # A process needs about this much memory, so a machine with less free memory gets fewer processes.
 const MEMORY_OF_A_PROCESS = 2^30
@@ -121,6 +123,18 @@ end
 make_stopped_command(command::Cmd) = Cmd(`sh -c "kill -STOP \$\$ && exec \"\$@\"" sh $(command.exec)`; env = command.env, dir = command.dir)
 
 """
+Switch off the report that the system writes of a crash, for a process and for each one that it starts. The end of a process waits for this report, which can take
+many seconds when the system gives it to a program (`core_pattern`). Then only the limit 1 of the size of the report switches it off, and 0 does not.
+"""
+function switch_off_crash_report(process_id)
+    core, limits = Cint(4), Ref((UInt64(0), UInt64(0)))             # `RLIMIT_CORE` of Linux, and the limit of now and the highest one
+    @ccall(prlimit(process_id::Cint, core::Cint, C_NULL::Ptr{Cvoid}, limits::Ptr{Cvoid})::Cint) == 0 || return
+    limits[] = (min(1, limits[][2]), limits[][2])
+    @ccall prlimit(process_id::Cint, core::Cint, limits::Ptr{Cvoid}, C_NULL::Ptr{Cvoid})::Cint
+    return
+end
+
+"""
 Prepare the first process of a job, which stopped itself, and let it go on. When the memory is full, the system ends this process before the
 command that has the results. A counter counts the instructions of the process and of each thread and process that it starts. Return the
 counter, or `nothing` when the process ended before its stop or this machine can not count.
@@ -128,6 +142,7 @@ counter, or `nothing` when the process ended before its stop or this machine can
 function prepare_job_process(process_id)
     timedwait(() -> read_process_state(process_id) in ('T', 'Z', 'X', nothing), WAIT_FOR_ROOM; pollint = INTERVAL / 4)
     read_process_state(process_id) == 'T' || return nothing
+    switch_off_crash_report(process_id)
     try
         write("/proc/$process_id/oom_score_adj", "1000")
     catch exception
@@ -261,21 +276,32 @@ function get_memory_of_groups()
     time() - MEMORY_OF_GROUPS[].time < 0.5 && return MEMORY_OF_GROUPS[].sizes
     sizes = Dict{Int,Int}()
     for name in filter(name -> all(isdigit, name), readdir("/proc"))
-        group = @something read_process_group(name) continue
-        group in GROUPS_OF_JOBS || continue
+        (; parent, group) = @something read_process_relations(name) continue
+        group in GROUPS_OF_JOBS && !is_same_memory(parent, parse(Int, name)) || continue
         sizes[group] = get(sizes, group, 0) + something(read_memory(name), 0)
     end
     MEMORY_OF_GROUPS[] = (; time = time(), sizes)
     return sizes
 end
 
-"The group of a process, or `nothing` when the process has ended."
-function read_process_group(process)
+# `kcmp` and `KCMP_VM` of Linux.
+const SYSCALL_COMPARE_PROCESSES, COMPARE_MEMORY = 312, 1
+
+"The parent and the group of a process, or `nothing` when the process has ended."
+function read_process_relations(process)
     status = read_process_file(process, "stat")
     isempty(status) && return nothing
     # The name of the program is in parentheses, and it can hold spaces.
-    return parse(Int, split(status[findlast(')', status)+1:end])[3])
+    _, parent, group = split(status[findlast(')', status)+1:end])
+    return (; parent = parse(Int, parent), group = parse(Int, group))
 end
+
+"""
+Whether two processes use one memory. Julia starts a program with `vfork`, so the new process uses the memory of its parent until it has its own program, and
+`/proc` shows the whole memory for both. The system call `kcmp` compares them. When the system can not compare, the answer is `false`.
+"""
+is_same_memory(process, other_process) =
+    @ccall(syscall(SYSCALL_COMPARE_PROCESSES::Clong; process::Cint, other_process::Cint, COMPARE_MEMORY::Cint, 0::Culong, 0::Culong)::Clong) == 0
 
 """
 The memory of a process that holds no file, in bytes, or `nothing` when the process has ended. A page that processes share, as a fork shares the pages

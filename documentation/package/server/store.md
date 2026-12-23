@@ -32,7 +32,8 @@ database. The server in the language keeps all that somebody made in a store of 
   new version of the part ([program.md](../compiler/program.md)). So a program can come from each other one: the store reads only the parts that
   changed between the two.
 - **A branch** is a name and the program that it points to.
-- **A block of machine code** has a key, and a place, a size and a hash in the code file. When a server opens the store, it removes each block
+- **A block of machine code** has a key, and a place, a size and a hash in the code file. Before its code lies the size of the code, and behind it the table of its
+  calls ([machine-code.md](../compiler/machine-code.md#the-table-of-the-calls)). The size in the store counts the code and the table, and the hash all three. When a server opens the store, it removes each block
   whose bytes do not have their hash. The compiler makes such a block again.
 - **A result of a test** holds for one set of slots that ran, with the keys of the code in these slots. The set also has a name `selected f(M)` for
   each method that a call with values of open types selected, with the answer of `ASK_SELECTION` for `f(M)` as its key
@@ -96,7 +97,7 @@ or removes one.
 | Table | What a row is |
 | --- | --- |
 | `slots` | the number in the program table for a slot |
-| `contents` | what a content says, with a row for each set of side parts (`requires`, `provides`, `declares`) that it has: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that no thing had, and whether it has a use of a field without a number |
+| `contents` | what a content says, with a row for each set of side parts (`requires`, `provides`, `declares`, `keeps`) that it has: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that no thing had, and whether it has a use of a field without a number |
 | `users` | which thing used another one, or a name, in any program |
 | `places` | the key that a thing had in a group in any program |
 | `checks` | what a compiler knows about a program; `parent` is the check that it was made from |
@@ -105,14 +106,14 @@ or removes one.
 | `readers` | which question read another one, in any program: a stored question, or a setting ([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)) |
 | `lists` | what a request must find without a name, in any program: the groups, the things with an open use of a field, the questions with an error, the questions with a warning, the slots that can be tests, the files of libraries, and one item for each `collect` |
 | `compilers` | the hash of all functions and settings of a compiler |
-| `code` | the answer `ASK_CODE` or `ASK_CALLER` and the machine of a block, and its place, its size and its hash in the code file |
+| `code` | the answer `ASK_CODE` or `ASK_CALLER` of a block, the text of its machine, which has the processor, and its place, its size and its hash in the code file |
 | `code_file` | the number of the code file |
 | `runs` | a test, and one set of slots that ran for it, with its selections |
-| `results` | one such set, the codes in these slots, and the outcome |
+| `results` | one such set, the codes, and the outcome. The first code is the text of the maker, which has no processor, or that of the machine when C got or gave a float ([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)). The others are the codes in the slots. |
 | `libraries` | the path of a C library, the size and the time of its file, and its version, which is the hash of the file. So a request reads the file of a library again only when its size or its time changed. |
 
 **The computed tables have a number,** which the store keeps in `user_version` of SQLite. It is 31 bits of the hash of their text in `Store.gl` and of
-each constant whose value is in a row, such as the kind of a question. When a server starts and finds another number, it does this in one transaction
+each constant whose value is in a row or in the code file, such as the kind of a question. When a server starts and finds another number, it does this in one transaction
 ([ComputedTables.gl](../../../server/ComputedTables.gl)):
 
 1. It drops each computed table and each index, and makes its own.

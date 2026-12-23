@@ -13,6 +13,15 @@ const RELOCATION_PIC = 2
 const CODE_MODEL_SMALL = 3
 const OBJECT_FILE = 1
 
+const WHOLE_FUNCTION = 4294967295            # the place of the attributes of a function or of a call itself, as a number of 32 bits
+const EXPRESSION_WORD = "expressions"        # the attribute of a function whose calls have expressions, as `CodeText.gl` of the compiler writes it
+const TRACED_WORD = "traced"                 # the attribute of a function whose code needs no table of its calls
+const LANGUAGE_C = 1                         # numbers of LLVM for the description of a function for a debugger: a language that LLVM knows
+const ONLY_LINES = 3                         # the object file gets the lines of the calls, and no names or types
+const NEEDED_FLAG = 1
+const DEBUG_VERSION = 3
+const FRAMES_AT_EACH_PLACE = 2               # the value of `uwtable`
+
 # Open the library of LLVM that the variable `GIULIA_LLVM` names, or the newest one of the system. Return its version, such as "22.1.3".
 function open_llvm()
     chosen = get_environment("GIULIA_LLVM")
@@ -20,17 +29,26 @@ function open_llvm()
         if !open_library(chosen)
             error(combine_texts(["GIULIA_LLVM names no library of LLVM: ", read_c_text(ccall((:dlerror, LIBC), Int, ()))]))
         end
-        return check_llvm_version(0)
+        return prepare_llvm(0)
     end
     version = LAST_LLVM_VERSION
     while version >= FIRST_LLVM_VERSION
         number = make_number_text(version)
         if open_library(combine_texts(["libLLVM-", number, ".so"])) || open_library(combine_texts(["libLLVM.so.", number, ".1"]))
-            return check_llvm_version(version)
+            return prepare_llvm(version)
         end
         version = version - 1
     end
     error("the system has no library of LLVM with a version from 20 to 23; install one, which Ubuntu has in the packages libllvm20 to libllvm23, or put the path of the library into the variable GIULIA_LLVM")
+end
+
+# Check the version of the library that this process opened, and set its options. Return the version.
+function prepare_llvm(expected::Int)
+    version = check_llvm_version(expected)
+    # LLVM follows the values of the variables for a debugger. Its older way ends at once in a function without variables, and the newer one does not.
+    options = [get_text_address("giulia"), get_text_address("-experimental-debug-variable-locations=false")]
+    ccall((:LLVMParseCommandLineOptions, LLVM), Cvoid, (Int32, Ptr{UInt8}, Int), Int32(length(options)), options, 0)
+    return version
 end
 
 function open_library(path::String)
@@ -94,15 +112,17 @@ function make_code_machine(processor::Processor)
     return CodeMachine(machine, ccall((:LLVMCreateTargetDataLayout, LLVM), Int, (Int,), machine))
 end
 
-# Compile a text for LLVM to an object file, and return the bytes of the file.
-function compile_llvm_text(text::String, code_machine::CodeMachine)
+# Compile a text for LLVM. Return the block of its function as the code file has it, with the table of its calls.
+function compile_block(text::String, code_machine::CodeMachine)
     context = ccall((:LLVMContextCreate, LLVM), Int, ())
     options = ccall((:LLVMCreatePassBuilderOptions, LLVM), Int, ())
     llvm_module = parse_llvm_text(context, text, code_machine)
+    main_function = number_calls!(context, llvm_module)
     failure = ccall((:LLVMRunPasses, LLVM), Int, (Int, Ptr{UInt8}, Int, Int), llvm_module, "verify,default<O2>", code_machine.machine, options)
     if failure != 0
         error(combine_texts(["LLVM: ", take_llvm_message!(ccall((:LLVMGetErrorMessage, LLVM), Int, (Int,), failure))]))
     end
+    chains = number_chains!(context, main_function)
     buffer = [0]
     message = [0]
     if ccall((:LLVMTargetMachineEmitToMemoryBuffer, LLVM), Int32, (Int, Int, Int32, Ptr{UInt8}, Ptr{UInt8}), code_machine.machine, llvm_module, Int32(OBJECT_FILE), message,
@@ -116,7 +136,7 @@ function compile_llvm_text(text::String, code_machine::CodeMachine)
     ccall((:LLVMDisposePassBuilderOptions, LLVM), Cvoid, (Int,), options)
     # This also frees the module.
     ccall((:LLVMContextDispose, LLVM), Cvoid, (Int,), context)
-    return object
+    return make_stored_block(object, chains)
 end
 
 function parse_llvm_text(context::Int, text::String, code_machine::CodeMachine)
@@ -131,4 +151,151 @@ function parse_llvm_text(context::Int, text::String, code_machine::CodeMachine)
     ccall((:LLVMSetTarget, LLVM), Cvoid, (Int, Ptr{UInt8}), llvm_module[1], TARGET_TRIPLE)
     ccall((:LLVMSetModuleDataLayout, LLVM), Cvoid, (Int, Int), llvm_module[1], code_machine.data_layout)
     return llvm_module[1]
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the calls of a function
+
+# Give each call its place among the calls of its function, before the optimizer copies the small functions and moves the calls. LLVM keeps the place as the
+# line of the call. The scope of the line is the function, and the line of the scope is the number of its slot, or 0 for a function whose calls have no
+# expressions. No two calls become one, because each call must keep its line. Return the function of the module that the others belong to, or 0
+# when the module has only data or needs no table of its calls.
+function number_calls!(context::Int, llvm_module::Int)
+    main_function = ccall((:LLVMGetFirstFunction, LLVM), Int, (Int,), llvm_module)
+    if main_function == 0 || has_word(main_function, TRACED_WORD)
+        return 0
+    end
+    builder = ccall((:LLVMCreateDIBuilder, LLVM), Int, (Int,), llvm_module)
+    file = ccall((:LLVMDIBuilderCreateFile, LLVM), Int, (Int, Ptr{UInt8}, Int, Ptr{UInt8}, Int), builder, "f", 1, "", 0)
+    ccall((:LLVMDIBuilderCreateCompileUnit, LLVM), Int,
+          (Int, Int32, Int, Ptr{UInt8}, Int, Int32, Ptr{UInt8}, Int, UInt32, Ptr{UInt8}, Int, Int32, UInt32, Int32, Int32, Ptr{UInt8}, Int, Ptr{UInt8}, Int),
+          builder, Int32(LANGUAGE_C), file, "", 0, Int32(1), "", 0, UInt32(0), "", 0, Int32(ONLY_LINES), UInt32(0), Int32(0), Int32(0), "", 0, "", 0)
+    version = ccall((:LLVMConstInt, LLVM), Int, (Int, Int, Int32), ccall((:LLVMInt32TypeInContext, LLVM), Int, (Int,), context), DEBUG_VERSION, Int32(0))
+    ccall((:LLVMAddModuleFlag, LLVM), Cvoid, (Int, Int32, Ptr{UInt8}, Int, Int), llvm_module, Int32(NEEDED_FLAG), "Debug Info Version", 18,
+          ccall((:LLVMValueAsMetadata, LLVM), Int, (Int,), version))
+    apart = make_llvm_attribute(context, "nomerge", 0)
+    frames = make_llvm_attribute(context, "uwtable", FRAMES_AT_EACH_PLACE)
+    current = main_function
+    while current != 0
+        if ccall((:LLVMGetFirstBasicBlock, LLVM), Int, (Int,), current) != 0
+            ccall((:LLVMAddAttributeAtIndex, LLVM), Cvoid, (Int, UInt32, Int), current, UInt32(WHOLE_FUNCTION), frames)
+            scope = 0
+            slot = find_expression_slot(current)
+            if slot != 0 || current == main_function
+                scope = ccall((:LLVMDIBuilderCreateFunction, LLVM), Int,
+                              (Int, Int, Ptr{UInt8}, Int, Ptr{UInt8}, Int, Int, UInt32, Int, Int32, Int32, UInt32, Int32, Int32),
+                              builder, file, "f", 1, "", 0, file, UInt32(slot),
+                              ccall((:LLVMDIBuilderCreateSubroutineType, LLVM), Int, (Int, Int, Int, UInt32, Int32), builder, file, 0, UInt32(0), Int32(0)),
+                              Int32(0), Int32(1), UInt32(0), Int32(0), Int32(1))
+                ccall((:LLVMSetSubprogram, LLVM), Cvoid, (Int, Int), current, scope)
+            end
+            number_function_calls!(context, current, scope, apart)
+        end
+        current = ccall((:LLVMGetNextFunction, LLVM), Int, (Int,), current)
+    end
+    ccall((:LLVMDIBuilderFinalize, LLVM), Cvoid, (Int,), builder)
+    ccall((:LLVMDisposeDIBuilder, LLVM), Cvoid, (Int,), builder)
+    return main_function
+end
+
+function make_llvm_attribute(context::Int, name::String, value::Int)
+    kind = ccall((:LLVMGetEnumAttributeKindForName, LLVM), UInt32, (Ptr{UInt8}, Int), name, ncodeunits(name))
+    return ccall((:LLVMCreateEnumAttribute, LLVM), Int, (Int, UInt32, Int), context, kind, value)
+end
+
+# Whether a function has a word among its attributes.
+function has_word(llvm_function::Int, word::String)
+    return ccall((:LLVMGetStringAttributeAtIndex, LLVM), Int, (Int, UInt32, Ptr{UInt8}, UInt32), llvm_function, UInt32(WHOLE_FUNCTION), word, UInt32(ncodeunits(word))) != 0
+end
+
+# The number of the slot of a function whose calls have expressions, or 0. Its name is `f` and the number.
+function find_expression_slot(llvm_function::Int)
+    if !has_word(llvm_function, EXPRESSION_WORD)
+        return 0
+    end
+    size = [0]
+    name = read_c_text(ccall((:LLVMGetValueName2, LLVM), Int, (Int, Ptr{UInt8}), llvm_function, size))
+    return read_number_text(get_text_part(name, 2, ncodeunits(name)))
+end
+
+# Give the calls of a function their places as lines of a scope, or no lines when there is no scope.
+function number_function_calls!(context::Int, llvm_function::Int, scope::Int, apart::Int)
+    count = 0
+    block = ccall((:LLVMGetFirstBasicBlock, LLVM), Int, (Int,), llvm_function)
+    while block != 0
+        instruction = ccall((:LLVMGetFirstInstruction, LLVM), Int, (Int,), block)
+        while instruction != 0
+            if ccall((:LLVMIsACallInst, LLVM), Int, (Int,), instruction) != 0
+                count = count + 1
+                ccall((:LLVMAddCallSiteAttribute, LLVM), Cvoid, (Int, UInt32, Int), instruction, UInt32(WHOLE_FUNCTION), apart)
+                if scope != 0
+                    set_line!(context, instruction, count, scope)
+                end
+            end
+            instruction = ccall((:LLVMGetNextInstruction, LLVM), Int, (Int,), instruction)
+        end
+        block = ccall((:LLVMGetNextBasicBlock, LLVM), Int, (Int,), block)
+    end
+end
+
+function set_line!(context::Int, instruction::Int, line::Int, scope::Int)
+    place = ccall((:LLVMDIBuilderCreateDebugLocation, LLVM), Int, (Int, UInt32, UInt32, Int, Int), context, UInt32(line), UInt32(0), scope, 0)
+    ccall((:LLVMInstructionSetDebugLoc, LLVM), Cvoid, (Int, Int), instruction, place)
+end
+
+# Give each call of the optimized functions a chain, as `CallTable.gl` describes it. The place of its first number in the list becomes the line of the call.
+# Return the list.
+function number_chains!(context::Int, main_function::Int)
+    chains = Int[]
+    current = main_function
+    while current != 0
+        if ccall((:LLVMGetFirstBasicBlock, LLVM), Int, (Int,), current) != 0
+            number_function_chains!(chains, context, current, current == main_function)
+        end
+        current = ccall((:LLVMGetNextFunction, LLVM), Int, (Int,), current)
+    end
+    return chains
+end
+
+function number_function_chains!(chains::Vector{Int}, context::Int, llvm_function::Int, is_main::Bool)
+    scope = ccall((:LLVMGetSubprogram, LLVM), Int, (Int,), llvm_function)
+    block = ccall((:LLVMGetFirstBasicBlock, LLVM), Int, (Int,), llvm_function)
+    while block != 0
+        instruction = ccall((:LLVMGetFirstInstruction, LLVM), Int, (Int,), block)
+        while instruction != 0
+            place = ccall((:LLVMInstructionGetDebugLoc, LLVM), Int, (Int,), instruction)
+            if place != 0
+                if ccall((:LLVMIsACallInst, LLVM), Int, (Int,), instruction) == 0
+                    ccall((:LLVMInstructionSetDebugLoc, LLVM), Cvoid, (Int, Int), instruction, 0)
+                else
+                    set_line!(context, instruction, add_chain!(chains, place, is_main), scope)
+                end
+            end
+            instruction = ccall((:LLVMGetNextInstruction, LLVM), Int, (Int,), instruction)
+        end
+        block = ccall((:LLVMGetNextBasicBlock, LLVM), Int, (Int,), block)
+    end
+end
+
+# Add the chain of a call to the list. Return the place of its first number. LLVM gives the innermost call first. A copy that calls itself has code of its own
+# behind the main function, and then it is the last copy of the chain.
+function add_chain!(chains::Vector{Int}, call_place::Int, is_main::Bool)
+    first = length(chains) + 1
+    push!(chains, 0)
+    own_call = 0
+    place = call_place
+    while place != 0
+        scope = ccall((:LLVMDILocationGetScope, LLVM), Int, (Int,), place)
+        slot = Int(ccall((:LLVMDISubprogramGetLine, LLVM), UInt32, (Int,), scope))
+        call = Int(ccall((:LLVMDILocationGetLine, LLVM), UInt32, (Int,), place))
+        place = ccall((:LLVMDILocationGetInlinedAt, LLVM), Int, (Int,), place)
+        if place != 0 || !is_main
+            push!(chains, slot)
+            push!(chains, call)
+            chains[first] = chains[first] + 1
+        elseif slot != 0
+            own_call = call
+        end
+    end
+    push!(chains, own_call)
+    return first
 end

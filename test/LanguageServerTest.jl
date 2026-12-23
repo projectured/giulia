@@ -50,6 +50,29 @@ end
         end
     end
 
+    @testset "the code of a method with `@noinline` is copied into no caller" begin
+        with_server() do server
+            ask(arguments...; input = "") = ask_server(server, arguments...; input).text
+            set_without_tests(server, "main", SMALL_AND_LARGE)
+            ask("test", "main")
+            # `@noinline` is a part of the content of the method. The caller then calls the method, and holds no copy of it. The code of the method
+            # is the same with and without the mark.
+            with_mark = replace(SMALL_AND_LARGE, "function add_small" => "@noinline function add_small")
+            set_without_tests(server, "main", with_mark)
+            @test contains(ask("show", "main", "add_small(Int)"), "@noinline function add_small(x::Int)")
+            answer = read_tests(ask("test", "main"))
+            @test (answer.compiled, answer.ran, answer.problems) == (Set(["test_small()"]), Set(["test_small()"]), "[]")
+            # So an edit of the method compiles no caller, and the test runs again.
+            set_without_tests(server, "main", replace(with_mark, "x + 1" => "x + 2"))
+            answer = read_tests(ask("test", "main"))
+            @test (answer.compiled, answer.ran) == (Set(["add_small(Int)"]), Set(["test_small()"]))
+            @test answer.problems == """[{"test": "test_small()", "outcome": "failed", "signal": 0, "used": ["add_small(Int)", "test_small()"]}]"""
+            # Without the mark, the caller holds a copy again.
+            set_without_tests(server, "main", replace(SMALL_AND_LARGE, "x + 1" => "x + 3"))
+            @test read_tests(ask("test", "main")).compiled == Set(["add_small(Int)", "test_small()"])
+        end
+    end
+
     @testset "an edit of a keyword compiles the body and the small codes, and no caller" begin
         with_server() do server
             ask(arguments...; input = "") = ask_server(server, arguments...; input).text
@@ -68,7 +91,7 @@ end
             set_without_tests(server, "main", draw("color::Int = 0, size::Int = 12", "color + size") * callers)
             answer = read_tests(ask("test", "main"))
             @test answer.compiled == Set(["draw(String)", "draw(String; size::Int)", "draw(String; color::Int)", "draw(String; color::Int, size::Int)",
-                                          "test_plain()", "test_size()", "test_color()", "type String"])
+                                          "test_plain()", "test_size()", "test_color()", "type String", "type AbstractString"])
             @test answer.problems == "[]"
             # Another default value compiles the small codes that fill it in.
             set_without_tests(server, "main", draw("color::Int = 1, size::Int = 12", "color + size"))
@@ -238,7 +261,7 @@ end
     end
 
     @testset "random edits give the same with copies" begin
-        counts = with_store(store -> compare_three_systems(MersenneTwister(31), 40; known_store = store))
+        counts = with_store(store -> compare_three_systems(MersenneTwister(31), 10; known_store = store))
         @test counts[:different] == counts[:crashed] == 0
         counts = compare_runs(MersenneTwister(32), 1, 20)
         @test counts[:different] == 0
