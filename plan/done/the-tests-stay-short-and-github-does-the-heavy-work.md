@@ -294,7 +294,7 @@ of the owner.
   - The small round of `QuestionTest` keeps its 100 edits (4.6 s alone). It also checks that the edits reach the declared facts, with limits
     that fit the 100 edits. The small round of `MergeTest` makes 37 requests now, so its limit for them is 25.
   - `QuestionTest` peaks at 3,023 to 3,096 MB, in its form of `main` too, over the limit of 3,000 MB. The limit of each test file is 3,500 MB
-    now, as the owner decided on 2026-12-20 for [the plan of the tools](../pending/the-tools-of-an-agent-are-functions.md) ("yes, raise the limit to
+    now, as the owner decided on 2026-12-20 for [the plan of the tools](the-tools-of-an-agent-are-functions.md) ("yes, raise the limit to
     3,500 MB"). The branch of that plan has the same change.
   *Part 6, room in the budget again (done 2026-12-22):*
   - At 91 % of the budget, the median of the quiet runs was 58.9 s, so 95 to 96 % would need about 62 s, over the limit of measure 1.

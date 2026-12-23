@@ -14,7 +14,7 @@ const KIND_OPEN_TUPLE = 24                   # `Tuple`, the type of each tuple i
 const ELLIPSIS = 8230                        # the character at the end of a text that is too long
 
 # One of the two programs, with the functions that ran in the test, as texts in their order, and the data that their code reads: the slots `type X`,
-# `methods f(T)` and `has f(T)` that it reaches. Data marks no slot.
+# `methods f(T)` and `has f(T)` that it reaches. Data is no function, so it is not in `slots`, also when the run marked a type.
 struct TracedProgram
     bound::BoundProgram
     slots::Vector{String}

@@ -1,9 +1,10 @@
 # The tools of an agent are functions
 
-> **Status (2026-12-17):** approved by the owner, who decided the main points in a discussion. Steps 1, 2 and 3 are done (sections 10.1, 10.2 and 10.3).
-> The owner accepted the change of the four queries that step 1 proposed. Steps 2 and 3 do not wait for the server in Giulia
-> ([section 10](#10-the-steps)). Steps 4 to 7 start after step 6 of
-> [the compiler that compiles itself](the-compiler-compiles-itself.md), so the server is written one time.
+> **Status (2026-12-23):** done. The owner approved the plan on 2026-12-17 and decided the main points in a discussion. All 7 steps are done, and sections 10.1 to 10.15 say what
+> each one gave. The proof has no difference in 10,000 requests. The limits of the measures 1 and 5 do not hold. The owner kept both, and
+> [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#10-what-step-4-gave) measured them again. In a large program, agents with the tools need 42 % of the time
+> and read 21 % more text than agents with text files ([section 10.15](#1015-the-design-of-the-comparison-in-a-large-program)). Its last part has three proposals of the assistant, which are not
+> a part of this plan.
 
 ## 1. The goal
 
@@ -41,7 +42,7 @@ way to edit, and this plan adds no command that changes a part of a definition.
 | 2 | Text is always a fallback, also for the whole program: print, edit, parse. | the owner, 2026-12-17 |
 | 3 | An instance is like a REPL. The agent manages its state. | the owner, 2026-12-17 |
 | 4 | A request takes effect completely, or not at all. | the owner, 2026-12-17 |
-| 5 | An instance takes new versions when the agent asks. The system only checks that no old value of a changed struct exists and that no changed function runs. It converts nothing, and it makes no value again without a request. Changed on 2026-12-22: [an update converts the values of a changed struct](a-live-program-takes-a-changed-struct.md), when the agent asks. | the owner, 2026-12-17, in the discussion about the port of the editor; the owner, 2026-12-22 |
+| 5 | An instance takes new versions when the agent asks. The system only checks that no old value of a changed struct exists and that no changed function runs. It converts nothing, and it makes no value again without a request. Changed on 2026-12-22: [an update converts the values of a changed struct](../pending/a-live-program-takes-a-changed-struct.md), when the agent asks. | the owner, 2026-12-17, in the discussion about the port of the editor; the owner, 2026-12-22 |
 | 6 | Giulia is for programs of any kind, and has no knowledge of projectured. | the owner, 2026-12-17 |
 | 7 | `list` with a text prints the lines that contain it, a group limits a query, `uses` takes more than one name, and `compare` prints only the changed lines. | the owner, 2026-12-17, who accepted this proposal after step 1 |
 | 8 | The backup of an instance is there by default. `giulia start --no-backup` makes an instance without it, for many short requests in a large instance, or for a C library with threads of its own. The rule for the branch has no such option. | the owner, 2026-12-18, who accepted this proposal |
@@ -113,7 +114,7 @@ Section 10.2 has the rules that step 2 added. [The command reference](../../docu
 | `giulia set <branch> --whole` | exists | `set_whole_text!` |
 | `giulia delete <branch> <thing>`, `bind` | exist; their answers also have the results of the tests | `delete_thing!`, `bind_thing!` |
 | `giulia rename`, `move` | exist | `rename_thing!`, `move_thing!` |
-| `giulia branch`, `merge`, `take`, `delete-branch` | exist, and the answer of `merge` also has the results of the tests; `take` comes with [the macros](the-macros-are-a-program-of-their-own.md) | none, because they are about more than one program |
+| `giulia branch`, `merge`, `take`, `delete-branch` | exist, and the answer of `merge` also has the results of the tests; `take` comes with [the macros](../pending/the-macros-are-a-program-of-their-own.md) | none, because they are about more than one program |
 
 - **`set`, `delete`, `bind` and `merge` give the results of the tests.** Each one stores the program first, so nothing is lost when the agent ends the command.
   The answer counts the tests that passed, and names each other one. `giulia test` stays.
@@ -221,7 +222,7 @@ The state was correct at the end of each run. The program is [instance-copy.c](.
 The server applies the rule of decision 5. Between two requests no function runs, so only the structs matter. The type of
 each variable is known. An update is refused when the type of a variable is or holds a struct that changed. The answer
 names the variable and the way to the struct, such as `table.rows[...]`. When a field can hold a value of any type,
-[the program gets its memory back](the-program-gets-its-memory-back.md) replaces this check with a look at the real values. The agent then does this:
+[the program gets its memory back](../pending/the-program-gets-its-memory-back.md) replaces this check with a look at the real values. The agent then does this:
 
 ```
 giulia evaluate work 'saved = get_cells(table)'       arrays of numbers and texts
@@ -324,13 +325,15 @@ agreed that the table leaves this plan, because it needs functions as values (10
   *Done when* the second example of section 3 makes one program, an error at caller 25 makes none, and two agents on one
   branch never lose an edit.
   *Done 2026-12-19* on the branch `program-by-code`, see 10.6. The three conditions hold, and each read gives in code what its command gives.
-- [ ] **Step 7: the proof, the measures and the comparison.** Section 11, with a report in this plan.
+- [x] **Step 7: the proof, the measures and the comparison.** Section 11, with a report in this plan.
   *Parts 1 to 3 done 2026-12-19* on the branch `proof-of-the-tools`, see 10.8. The proof found a fault of the rule of a variable of a loop. The
   owner chose the rule of Julia, and the fix is done, see 10.9. The answer of `evaluate` shows at most 10,000 bytes of a value, as the owner
   agreed, and the proof of 200 rounds then has no difference, see 10.10. Parts 1 to 3 landed on 2026-12-22. The limits of
   `list` in measure 1 and of measure 5 do not hold. The owner kept both on 2026-12-22, and step 4 of
-  [the plan of the holder](../done/a-holder-keeps-the-program-of-a-branch.md#10-what-step-4-gave) measured them again. Part 4, the comparison with agents, waits for
-  the word of the owner.
+  [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#10-what-step-4-gave) measured them again. The ten tasks of part 4 are written, see
+  10.11, and so are the command that runs the agents and the texts for them, see 10.12. A trial with four runs of a model worked, see 10.13. The 60 runs are done, see 10.14: each one
+  is solved, and in this small program the tools cost a little more than text files. The design of the comparison in a large program is in
+  10.15. The owner approved it on 2026-12-22, and its six steps are done: in 100 runs, all solved, the tools need 42 % of the time and 21 % more text to read.
 
 ### 10.1 What step 1 gave
 
@@ -481,7 +484,7 @@ agent ── giulia evaluate work 'code' ──> server ── a copy of the hol
 
 - **An instance is a run process** with a new way to work, `giulia run-instance`. It maps the code file, as a test and a program that runs, and it keeps
   its region between two requests. Today `start_run` empties the region before each call.
-- **The server knows each instance in the table of the holders** of [the plan of the holder](../done/a-holder-keeps-the-program-of-a-branch.md): the same way to
+- **The server knows each instance in the table of the holders** of [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md): the same way to
   read the command before a process exists, to give a connection to a process, and to end a process after a pause. An instance ends one hour after its
   last request, and it does not count in the N of the holders.
 - **A request goes to a copy of the holder of the branch of the instance.** The copy checks and compiles the code, and sends the machine code and the
@@ -515,7 +518,7 @@ state. A different key refuses the update, and the answer names the variable and
 4. The backup tells the server through its socket that it took the place of the instance.
 
 **What the language does not have yet.** The block of the result is no value of the language: the code of the agent never sees it. So it needs no tuple.
-But the print of mechanism 3 is a part of [plan A](the-language-gets-the-values-of-julia.md), in its step 4, and that step needs the closures and the type
+But the print of mechanism 3 is a part of [plan A](../pending/the-language-gets-the-values-of-julia.md), in its step 4, and that step needs the closures and the type
 parameters of plan B. Mechanism 3 is a print in C for the language of today, and plan A then prints a struct with its own method of `show`.
 The comparison with Julia checks each printed value against the text of Julia. The language has no floats yet. When plan A adds them, the print must give
 the digits of Julia: the shortest text that reads back as the same float, which `printf` of C does not give directly.
@@ -740,7 +743,7 @@ type, so the instance refuses the update while it has such a value, and the answ
 **`--time`.** Section 6 says that the agent can give the seconds of a request with `--time`. Step 4 did not build it, so step 5 adds it to `evaluate`.
 
 **Limits that stay.** After `collect` wrote a new code file, `update` is refused, as `evaluate` is, and the agent starts a new instance. No field can hold
-a value of any type yet; when one can, [the program gets its memory back](the-program-gets-its-memory-back.md) replaces the check with a look at the real
+a value of any type yet; when one can, [the program gets its memory back](../pending/the-program-gets-its-memory-back.md) replaces the check with a look at the real
 values, as section 6 says.
 
 **New mechanisms** that step 5 adds:
@@ -791,9 +794,9 @@ values, as section 6 says.
 4. **Another agent changed the branch.** An edit by code is merged as `set` merges it, and fails only on a conflict. This changes section 5 and the
    cost of decision 88: a command and code then give the same result for the same edit.
 5. **The one table of section 7.** The owner: "we need to make only one place but the language needs functions as values". The table needs
-   functions as values in the form of section 8 of [plan B](a-call-selects-its-method-when-the-program-runs.md#8-closures-and-functions-as-values),
+   functions as values in the form of section 8 of [plan B](../pending/a-call-selects-its-method-when-the-program-runs.md#8-closures-and-functions-as-values),
    on the open types of its step 2, and the keyword arguments and a variable number of arguments of
-   [plan A](the-language-gets-the-values-of-julia.md). So step 6 is built without the table, and the table and its help leave this plan (section 12).
+   [plan A](../pending/the-language-gets-the-values-of-julia.md). So step 6 is built without the table, and the table and its help leave this plan (section 12).
    Until then, the commands stay where they are now.
 6. **A question is the words of a command.** `find_uses(program, ["sum_column"])` sends `uses <branch> sum_column --all`, and the tools read the JSON of
    the answer into a value. So a command and code go through the same path in the server, and give the same answer.
@@ -934,7 +937,7 @@ An edit changes only the bodies of functions, with the same arguments and result
    of the answer of `set`.
 
 **The measures are the part `--tools` of `test/run-measures.jl`**, with the server in the language. Since 2026-12-22 they are the groups `queries` and `instances` of
-[the table of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md). *Changed during the work:* the design had a new
+[the table of the measures](../pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md). *Changed during the work:* the design had a new
 script, but `run-measures.jl` has the helpers, and its measure 10 is measure 1 here. Each one is the median of 100, after 5 that are not counted. A
 time is the wall time of the command `giulia`, from its start to its end, as an agent waits for it.
 
@@ -1011,7 +1014,7 @@ difference, and its cause is known: a fault of the rule of a variable of a loop,
 
 **Part 2: the measures 1 to 5.** `run-measures.jl --tools` ran three times. The jobs of other sessions gave the machine a load of 7.3, 9.5 and 5.1 of
 32 hardware threads. Each number is the median of 100. The limits of `list` in measure 1 and of measure 5 do not hold in any run.
-The owner kept both limits on 2026-12-22. Step 4 of [the plan of the holder](../done/a-holder-keeps-the-program-of-a-branch.md#10-what-step-4-gave) measured
+The owner kept both limits on 2026-12-22. Step 4 of [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#10-what-step-4-gave) measured
 them again, with each read in the holder itself and with a search for free memory in the holder. The table has the numbers before it.
 
 | | Measure | Run 1 | Run 2 | Run 3 | Limit |
@@ -1349,7 +1352,447 @@ files (d8cb361). The merge of `origin/main` at 95e583e had conflicts in 10 files
   the seeds 2000 to 2005: no difference, 300 requests.
 - [x] The land of parts 1 to 3 on `main` and the push. The owner said yes on 2026-12-22.
 - [x] The limits of the measures 1 and 5. The owner said on 2026-12-22: "yes, keep both limits and move them". They are the measures 1 and 7 of
-  [the plan of the holder](../done/a-holder-keeps-the-program-of-a-branch.md#5-the-proof-and-the-measures), after its step 4. Only part 4 is open here.
+  [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#5-the-proof-and-the-measures), after its step 4. Only part 4 is open here.
+
+### 10.11 The ten tasks of the comparison
+
+On 2026-12-22 the owner asked for the ten tasks, with their program and with the check that decides whether a task is solved, and without a run of the
+agents. They are on the branch `agent-tasks`, in [test/agent-tasks/](../../test/agent-tasks/). Everything below is a proposal of the assistant.
+
+**The program** is a small shop: items, customers, stock, orders, prices, invoices and reports. It has 13 files with about 1,190 lines, 45 of its functions are
+tests, and it knows nothing of Giulia. It runs in Giulia and in stock Julia with the same results.
+
+| | Task | What it asks of the agent |
+|---|---|---|
+| 1 | [find-callers](../../test/agent-tasks/1-find-callers/task.md) | a question: the 17 functions that reach `compute_part` directly or through others |
+| 2 | [find-change](../../test/agent-tasks/2-find-change/task.md) | a question: which of 10 changed functions between two branches moves the total of an order by 0.26 EUR |
+| 3 | [find-cause](../../test/agent-tasks/3-find-cause/task.md) | two tests fail, and the cause is a function far from them, whose own test passes |
+| 4 | [free-shipping](../../test/agent-tasks/4-free-shipping/task.md) | a report of a customer, which no test shows; the correction needs a new test |
+| 5 | [currency](../../test/agent-tasks/5-currency/task.md) | a new argument of a function, and of all functions on the way to it |
+| 6 | [customer-number](../../test/agent-tasks/6-customer-number/task.md) | another name for a field and a function; three other structs have a field with the same name |
+| 7 | [coupons](../../test/agent-tasks/7-coupons/task.md) | a new feature in the orders, the price, the invoice and the shop |
+| 8 | [error-names](../../test/agent-tasks/8-error-names/task.md) | the same small change at 20 places in 9 files |
+| 9 | [large-report](../../test/agent-tasks/9-large-report/task.md) | a fault that only much data shows: 200,000 orders, which take 2 to 3 s to make |
+| 10 | [merge-taxes](../../test/agent-tasks/10-merge-taxes/task.md) | a merge with a conflict in the text, and with a new function that calls another one in its old form |
+
+**The check** runs in stock Julia for both ways of work, so no way has a check of its own. It reads the text of `main` and the answer, defines the
+program in a new module, and runs its tests, the tests of a solution, and some calls that the agent does not know. For a question, it computes the answer
+from the program. In tasks 4 and 9, it puts the old functions back, and a new test must then fail.
+
+**What is checked without an agent.** `test/check-agent-tasks.jl` found all ten tasks good. The check refuses the start of each task and 30 wrong
+solutions, and accepts each solution, also in the text that Giulia prints. The merge of task 10 has a conflict in Giulia and in git.
+In task 3, `explain` names the wrong call at once.
+
+**What a reader of the result must know:**
+
+- **The program is small.** An agent with text files can read all of it in one step. A larger program would show more of the queries, so the result is a lower limit for them.
+- **Some tasks help one way.** Tasks 3 and 6 fit `explain` and `rename`. Tasks 7 and 8 have much new text, which costs the same in both ways.
+- **The agent with text files has a normal project of Julia:** git, a search in files, and a command that runs the tests.
+
+On 2026-12-22 the owner accepted the ten tasks.
+
+### 10.12 The command that runs the agents, and the two texts
+
+On 2026-12-22 the owner asked for the two texts and the command, without a run of an agent. They are on the branch `agent-tasks`. The choices below are proposals
+of the assistant.
+
+**The texts** are in [test/agent-tasks/ways/](../../test/agent-tasks/ways/). `tools.md` has about 4,300 characters, because an agent does not know Giulia. `files.md` has
+about 700, because it knows Julia and git. `both.md` has the rules for both ways. Each command of the two texts ran once in the sandbox, and each limit of the language in
+`tools.md` was tested with the server.
+
+**The command** is [test/run-agent-tasks.jl](../../test/run-agent-tasks.jl). For each run, it makes a new folder with the program of the start, as a store with its server or
+as a project of Julia in a git repository. It starts Claude Code there, counts, and checks the result in a process of its own.
+
+- **Both ways have the same model, the same effort and the same tools of Claude Code.** Only the text and the form of the program differ.
+- **An agent gets nothing of the person who starts it:** no instruction, no setting, no hook, no memory. A test with a mark in the file `CLAUDE.md` of a person showed that
+  the request does not have it.
+- **The sandbox.** The file tools reach only the folder of the run. Each shell command, the server of the store and the check run in a sandbox, where only the folder of the
+  run can change, without a network and without the home folder. So an agent can not see the solutions.
+- **The numbers.** A request is one use of a tool. *Sent* is the text of the agent and of its requests. *Read* is the first text and each result of a tool. The time is from the
+  start of the agent to its end. A run that stops for a reason outside of the task, such as a limit of the account, has no result and does not count.
+- **A check without a model.** With `--agent solution`, Claude Code runs, but a script answers in place of the model. All 20 runs, one for each task and way, are solved in less than a
+  minute, together with the build. This run found that the shell of the agent did not find `julia`.
+- **A model starts only with `--agent claude`.** Without `--agent`, the command starts nothing.
+
+**Facts of the comparison that a reader must know,** besides those of 10.11:
+
+- The text of the tools is longer, so each run with the tools starts with about 3,500 characters more to read.
+- The versions of the program have no message in the store, so the commits of the git repository say only "A change of the shop".
+- Claude Code shows only the start of an output of more than 30 KB and puts the rest into a file outside of the folder of the run. The whole program has 38 KB, so
+  `tools.md` says to write it into a file first. `files.md` does not name this limit.
+
+**The proposal for the run:** 3 runs for each task and way, so 60 runs, with `claude-opus-5-6` and the effort `high`, 4 at the same time, and at most 20 minutes for each one. The
+runs then take at most about 5 hours.
+
+### 10.13 The trial with four runs
+
+On 2026-12-22 the owner agreed to a trial with a model: tasks 3 and 7, one time in each way, with `claude-opus-5-6` and the effort `high`, all four at the same time. Its
+purpose was to check the command, the counts and the texts. One run for each way does not compare the two ways.
+
+| Task | Way | Solved | Requests | Characters sent | Characters read | Seconds |
+|---|---|---|---|---|---|---|
+| 3, find-cause | tools | yes | 4 | 1,262 | 21,847 | 12 |
+| 3, find-cause | files | yes | 3 | 1,204 | 15,427 | 9 |
+| 7, coupons | tools | yes | 4 | 8,608 | 69,362 | 34 |
+| 7, coupons | files | yes | 4 | 6,245 | 50,185 | 26 |
+
+- **The command works with a model.** The four agents came to their end, no request had an error, and nothing was denied. A separate script counted the same
+  numbers.
+- **The agents understood the texts.** The agent with the tools used `explain`, `uses`, `set` with `--from`, and an instance for the errors that a test can not
+  catch.
+- **A run is short:** 9 to 34 s, and not minutes. At this pace, 60 runs with 4 at the same time take about 5 to 10 minutes.
+- **The program is small enough to read as a whole.** In task 7, both agents read nearly all of it before their one edit. So the queries had nothing to save, and
+  the agent with the tools read 38 % more in task 7 and 42 % more in task 3.
+- **What cost characters with the tools:** the first text, 3,530 characters more; the answer of `test`, which names each function that a failed test
+  used, 2 to 3 KB for two tests; the help of `giulia` and a search in `commands.md` and `language.md`; and whole definitions in an edit in place of the changed lines.
+
+**The proposal of the assistant:** first the 60 runs with this program, because they are short and show how much the runs of one task differ. Then the same tasks in a
+program that is too large to read as a whole, because only this shows what the queries save.
+
+### 10.14 The 60 runs
+
+On 2026-12-22 the owner agreed to the 60 runs: all ten tasks, three times in each way, with `claude-opus-5-6` and the effort `high`, 4 at the same time. They took about 6
+minutes.
+
+**The result: all 60 runs are solved, so only the cost differs. In this small program, the tools take the same time as text files, and need more requests and more
+characters.** The table has the medians of three runs, as tools / files.
+
+| Task | Requests | Characters sent | Characters read | Seconds |
+|---|---|---|---|---|
+| 1, find-callers | 5 / 4 | 1,775 / 1,434 | 42,988 / 42,360 | 14 / 12 |
+| 2, find-change | 3 / 2 | 1,123 / 528 | 20,836 / 6,963 | 10 / 8 |
+| 3, find-cause | 3 / 3 | 1,237 / 1,457 | 22,677 / 13,227 | 10 / 12 |
+| 4, free-shipping | 4 / 3 | 2,716 / 1,909 | 35,768 / 32,001 | 16 / 14 |
+| 5, currency | 5 / 4 | 7,468 / 3,811 | 64,602 / 54,156 | 29 / 21 |
+| 6, customer-number | 5 / 3 | 1,888 / 2,019 | 28,390 / 28,011 | 13 / 16 |
+| 7, coupons | 6 / 4 | 7,417 / 6,704 | 68,223 / 46,832 | 37 / 30 |
+| 8, error-names | 3 / 4 | 1,112 / 1,782 | 21,828 / 49,378 | 10 / 15 |
+| 9, large-report | 5 / 5 | 2,543 / 2,776 | 51,081 / 37,787 | 18 / 29 |
+| 10, merge-taxes | 3 / 4 | 3,697 / 2,180 | 29,330 / 29,508 | 16 / 17 |
+| the sum | 42 / 36 | 30,976 / 24,600 | 385,723 / 340,223 | 171 / 173 |
+| tools against files | +17 % | +26 % | +13 % | −1 % |
+
+**Three runs decide only a large difference.** The runs of one task differ much: with the tools, task 1 read 14,025, 42,988 and 56,461 characters.
+
+**What an agent read, as the mean of a run:**
+
+| | Tools | Files |
+|---|---|---|
+| the first text | 5,288 | 1,758 |
+| `commands.md`, `language.md` | 2,641 | |
+| the answers in JSON | 9,772 | |
+| the program and all other output | 20,508 | 31,782 |
+
+So the agents with the tools read a third less of the program and of other output. The first text, the documents and the JSON cost more than this saves.
+
+**The commands of Giulia answer about four times faster.** The time of a run without the time of the model is 8.7 s with the tools and 37.9 s with files, as the sum of
+the medians. The largest difference is task 9, with 2.4 s against 13.4 s. With files, each check of an agent starts Julia again. But the model needs most of the time of a run:
+95 % with the tools and 78 % with files. So the tools save 29 s in the commands, and the model needs 27 s more.
+
+**Where the tools cost less in total:** task 8, where one edit of the whole program replaces the edits of many files; the time of task 9; and the time of task 6, where all three
+agents used `rename`.
+
+**Where the tools cost more, and why:**
+
+- **Task 2:** `compare` shows the changes as JSON, and git shows them in 2 requests. The agents then started an instance for each of the two branches.
+- **Task 5:** the agents changed many definitions at once with a Python script over a text of the program, and sent about two times what `sed` in the files needs.
+- **Task 7:** the agents read the language and the commands before they wrote new code, and they tried errors in an instance.
+- **The answer of `test` and of `set`** names each function that a failed test used, 2 to 3 KB for two tests.
+- **The agents did not trust the answer of an edit.** In 23 runs they ran `test` after an edit, although the answer has the results of each test that the edit
+  reaches.
+
+**How the agents used the tools.** `show` in 29 of the 30 runs, `set` in 25, `test` in 24, `list` in 23, `evaluate` with an instance in 18, `uses` in 13, `compare` in 6, and
+`explain`, `rename` and `merge` in 3 each. 21 of 30 agents wrote the whole program into a file and worked with `grep` and Python on it. So this comparison shows mostly the
+text of the program, and not the queries.
+
+**Two faults of the command and the texts:**
+
+- **`/tmp` was empty for each shell command,** so a file there was gone for the next one. It cost four runs with the tools an error or work done again. Some other runs, one of
+  them with files, only wrote the file again. Without these four runs, the tools need 10 % more requests, send 23 % more, read 9 % more, and take 4 % less time. So the
+  result does not change. `/tmp` is now the temporary folder of the run, and the script without a model checks it.
+- **An output of more than 30 KB was lost** in four runs with files and in two with the tools. No agent opened the file with the rest. Both texts must name this limit
+  before the next comparison.
+
+**What the comparison does not show.** The program has 38 KB, and an agent reads it as a whole in two requests. The queries exist for a program where this is not possible. So the
+question of this plan, if the tools make the cycle faster, is open for a large program.
+
+**The proposal of the assistant:** the same ten tasks in a program of about 50 times this size, see 10.15.
+
+### 10.15 The design of the comparison in a large program
+
+On 2026-12-22 the owner asked for this design, and approved it.
+
+**The question.** Does an agent need less time and less text with the tools than with text files, in a program that it can not read as a whole? The shop has 38 KB, so 10.14 could not
+answer this.
+
+#### What both ways can hold
+
+A probe made a program from 50 copies of the shop with other names, and ran the commands of an agent in it, without a model. It has 1.7 MB, 49,280 lines, 6,777
+definitions and 2,250 tests. An agent needs at least 57 commands to read it, because the shell shows at most 30 KB of an output.
+
+| Giulia | Time | Stock Julia | Time |
+|---|---|---|---|
+| `uses` of `compute_part` | 0.02 s | `grep` | 0.0 s |
+| `list` with a text | 0.3 s | load the program | 0.9 s |
+| `set` of a function and its test | 0.4 s | one test | 1.1 s |
+| `set` of `compute_part` | 0.6 s | print an invoice | 1.3 s |
+| start an instance | 0.9 s | all tests | 36.6 s |
+| `set --whole`, with a change of each error text | 5.7 s | | |
+
+- **Both ways work at this size,** so 50 times is the size of the comparison. A program of 10 times the size has 340 KB, and an agent can still read it with 12 commands.
+- **A run can start from a prepared store.** To store the whole program takes 17 s. A copy of the store and the start of its server take 0.1 s.
+- **Two answers of Giulia have no limit.** After an edit that breaks 550 tests, the answers of `set` and `test` have 853 KB, because each problem names the functions that the
+  test used. An agent then sees only the first 2 KB. `list`, `uses` and `compare` have a limit of 10,000 characters already.
+
+#### Decision 1: a generator writes the program around the shop
+
+The shop stays as it is, with its 13 groups. A generator adds about 60 other areas of the same company, such as vehicles, suppliers, repairs, contracts and staff. Each area has three
+groups: its data, its rules and its reports. Together they have about 1.7 MB, 6,700 definitions and 2,000 tests.
+
+- **A table has a row for each area:** the name of its thing, the fields with their kinds, and the areas that it uses. A kind is a text, an amount, a count, a day, a state, or
+  a thing of another area. Each kind gives functions and tests, and most of them have two or three forms, as the code of a person has.
+- **The areas use the shop and each other.** All of them use `text.gl`, some use `date.gl`, `money.gl` and `customer.gl`, and calls go through up to four areas.
+- **The names follow the rule of the shop,** a verb and a thing, such as `find_vehicle_place`. So a search with `grep` for the name of a function is as exact as in the shop.
+  Fields such as `code` and `day` are in many structs, as in the shop.
+- **No random number.** The same table always gives the same text. The repository has the table and the generator, and not the 1.7 MB.
+
+| The other way | Why not |
+|---|---|
+| copies of the shop with other names | each search finds 50 equal places, and no real program has that |
+| a model writes the areas | 1.7 MB of text to check and to keep, and a new size needs a new text |
+| a real program of Julia | Giulia does not have all of the language yet, and the model can know the program |
+
+**What this can not show:** code of a generator is more regular than code of people. The ten tasks have their places in the shop, which a person can read, so the regular part is
+mostly what an agent must search through.
+
+#### Decision 2: the ten tasks stay, and five of them grow
+
+The text, the solution and the check of a task stay. Five tasks get more places, because a large program has more of them:
+
+| Task | What grows |
+|---|---|
+| 1, find-callers | 8 areas use `compute_part`, so the answer has about 70 names in place of 17 |
+| 2, find-change | 40 definitions of other areas changed too, and none of them reaches an invoice |
+| 5, currency | 6 areas show amounts, so about 40 functions more get the argument |
+| 6, customer-number | 3 areas use a customer, and about 50 other structs have a field `code` |
+| 8, error-names | each error of the program, about 900 places |
+
+Tasks 3 and 10 get 40 changes in other areas in their history, so a search in it has more to read. Tasks 4, 7 and 9 only get the larger program around them. The generator knows tasks 5, 6 and
+8: it can write the areas also in the form of the solution.
+
+The check runs only the tests that reach a changed definition, because all tests take 37 s in stock Julia.
+
+#### Decision 3: the answers of an edit and of `test` get the limit that `list` has
+
+An answer shows at most 10,000 characters of its changes, problems and blocked definitions. `left_out` is the number of those that did not fit, and `--all` gives each one. It is the rule of
+`list`, `uses` and `compare`, now also for `set`, `rename`, `delete`, `merge` and `test`. Without it, the comparison measures a fault that we know already.
+
+**Nothing else in Giulia changes before the runs.** 10.14 names other costs, such as the long JSON and the functions that a failed test used. The runs show which of them count in a large
+program, and the same command then measures each improvement.
+
+#### Decision 4: the texts for the agents say only what the size needs
+
+- `both.md` says that the program has about 1.7 MB and 60 areas, that it is too large to read as a whole, and that the rest of an output of more than 30 KB is lost.
+- `tools.md` names the whole program in a file only for an edit of many definitions, and not as a way to read. It names `--all`.
+- `files.md` stays. An agent knows `grep` and git.
+
+#### Decision 5: 100 runs, and the rule for the result is fixed before them
+
+- **All ten tasks, both ways, 5 runs each,** with the model, the effort and the tools of 10.14. A trial with 4 runs comes first: tasks 3 and 5, one time in each way.
+- **The numbers:** solved or not, the requests, the characters sent and read, the time of the model, and the time of the commands.
+- **The comparison of a number** is the mean of the ratio tools / files over the ten tasks, with each task of the same weight. It is a geometric mean, so 2 times and half give
+  1. An interval comes from new samples of the runs. The 60 runs of 10.14 show what 5 runs can give: an interval of about 10 % to each side.
+
+| The interval of a ratio | What the report says |
+|---|---|
+| all of it below 1 | the tools need less |
+| 1 is inside | no difference is shown |
+| all of it above 1 | the text files need less |
+
+- **A way is less safe** when Fisher's exact test of the solved runs gives less than 5 %. If one way solves all 50 runs, this is 44 or fewer in the other one.
+- **Two parts of the report have no rule:** which commands the agents used, and why a task cost more in one way.
+
+#### What the comparison does not show
+
+- **Stock Julia is what an agent finds,** a command that starts Julia each time. A session that stays open with Revise is faster. An agent has no such session here.
+- **The model knows Julia, git and `grep` from its training,** and Giulia only from the text. So the result is about agents of today.
+
+#### The steps
+
+| | Step | Done when | Model |
+|---|---|---|---|
+| 1, done | the limit of the answers | the tests of these commands pass, and the edit of the probe gives an answer that the shell shows as a whole | no |
+| 2, done | the generator and its table | all tests pass in stock Julia and in Giulia, and the sizes are those of decision 1 | no |
+| 3, done | the ten tasks in the large program | `check-agent-tasks.jl` accepts each solution and refuses each wrong one | no |
+| 4, done | the command with `--program large`, the texts and the numbers | the script without a model solves 20 of 20 runs, each one with a start of less than 2 s | no |
+| 5, done | the trial with 4 runs | the four runs come to their end, and the counts are right | yes |
+| 6, done | the 100 runs and the report | the table and the rule of decision 5 are in this plan | yes |
+
+Steps 5 and 6 each wait for the word of the owner. The trial says how long the 100 runs take.
+
+**Step 1, the limit of the answers,** is done on 2026-12-22, see [decision 133](../../documentation/design/architecture-decisions.md#133-the-lists-of-an-answer-share-its-room). The
+edit of the probe that breaks 550 tests now gives an answer of 5.2 KB in place of 853 KB, and `test` gives 10 KB with 112 of the 550 problems. The work changed three things of decision 3:
+
+- **`left_out` has a number for each list** of an edit and of `test`, and not one number. Otherwise an agent can not see if an error or only a change is missing.
+- **The lists share the room,** and a list that is not complete has the number of the used functions or of the callers in place of their names. With the names, the room of an edit had space for a
+  few problems only, and for none when a test uses hundreds of functions.
+- **`move` and `bind` have the limit too,** because they give the same answer as the other edits, and so do the edits of the code of an instance.
+- **The report of a small merge has no limit of its own,** a proposal of the assistant from the merge with `main` on 2026-12-23. On `main`, its lists, such as `missing`, had 10,000 characters
+  for themselves and `left_out` was one number, so an answer could have two fields with this name. Now these lists share the first half with the changes and the faults, `left_out` names each
+  list, and `--all` gives all entries. The numbers `with_used` and `still_open` come after the lists.
+- **A short problem of a test has `call_count`** in place of the calls that waited, which `main` added to the answer, also a proposal of the assistant.
+- **A fault that another session found after the land,** on 2026-12-23: the client read an input only when `-` was the last word, so `merge … - --all` lost its text and gave the conflict
+  again without an error. The branch `input-before-all` corrects it, with a test that sends the text through the client in each order of the words.
+
+**Step 2, the generator,** is done on 2026-12-22: [LargeProgram.jl](../../test/LargeProgram.jl), with the table [areas.txt](../../test/agent-tasks/areas.txt) and the text of the
+functions in [area-parts.txt](../../test/agent-tasks/area-parts.txt). All 2,914 tests pass in stock Julia and in Giulia, and Giulia finds no error. The sizes are near those of decision 1:
+
+| | Decision 1 | The program |
+|---|---|---|
+| Size | 1.7 MB | 1.65 MB |
+| Definitions | 6,700 | 7,255 |
+| Tests | 2,000 | 2,914 |
+| Areas, groups | 60, 193 | 66, 211 |
+| `list main --all` | under 30 KB | 20 KB |
+| Functions that reach `compute_part` | 70 | 73 |
+| Functions that get the currency | 40 | 36 |
+| Places with an error | 900 | 756, and 20 in the shop |
+
+- **The expected values of the tests are computed apart.** The generator has the sample values, and computes a sum or a count from them with its own code. So a wrong text of a function
+  makes a test fail.
+- **Each error has a call that ends with it,** in the text of the functions. The check of task 8 needs it.
+- **A change in the history** gives a function another one of its forms, so the program does the same.
+
+**Step 3, the ten tasks in the large program,** is done on 2026-12-22. `check-agent-tasks.jl --program large` accepts the ten solutions, and refuses the ten starts and all 35 wrong solutions. In each task, the
+same tests fail at the start in Giulia and in stock Julia. The part `large` of a `Task.jl` says what is different in the large program, so the text of a task has one form for both programs.
+
+- **In task 3, 136 tests fail at the start,** and 134 of them are tests of the areas. The function with the fault, `is_before`, is one that the areas use too. This stays, because it is what an
+  agent finds in a large program: many tests that fail for one cause. The answer of `test` shows the first ones and the number of the others.
+- **Each task and each wrong solution is checked in a process of its own.** Julia keeps the code of each program that it loads, so one process for all of them filled 6 GB.
+- **The check needs 13 minutes** with one process, and 3 minutes for the shop.
+
+**Step 4, the command with `--program large`,** is done on 2026-12-22. The script without a model solves 20 of 20 runs in the large program, and 40 of 40 in the shop with two
+runs of each task. Each run starts in 0.2 s or less. In one run at a time, all 20 need 17 minutes, and 4 of them are for the stores.
+
+- **A run gets a copy of a store that the command prepared.** The first store of the program takes half a minute, and a store for each task takes some seconds more. Task 2 gets a store of
+  its own from the start, because in a copy the numbers of the versions would show which edits came later.
+- **The comparison follows decision 5:** the geometric mean of the ratios, an interval of 95 % from 10,000 new samples of the runs, and Fisher's exact test. `check-agent-tasks.jl` checks them
+  with numbers that have a known result.
+- **The seconds of the model come from Claude Code,** which counts them apart. The other seconds of a run are those of the commands.
+
+**The memory of the server in the large program.** The server keeps a process for each version that it holds, with 0.4 to 1 GB each. The process that compiles and tests a changed version needs
+up to 2 GB more. With one run at a time, the script needed at most 4.3 GB. The memory is not one of the numbers of decision 5, so the report of the
+runs can name it, but no rule uses it.
+
+**Step 5, the trial with 4 runs,** is done on 2026-12-22, on the word of the owner. All four runs are solved, and no request had an error:
+
+| Task | Way | Requests | Characters sent | Characters read | Seconds | Seconds of the model | Seconds of the commands |
+|---|---|---|---|---|---|---|---|
+| 3, find-cause | tools | 4 | 1,565 | 28,879 | 20 | 18 | 1 |
+| 3, find-cause | files | 4 | 1,625 | 44,970 | 59 | 10 | 49 |
+| 5, currency | tools | 8 | 7,893 | 86,077 | 44 | 40 | 4 |
+| 5, currency | files | 9 | 6,158 | 87,366 | 91 | 33 | 58 |
+
+- **The counts are right.** A second count, with other code, gives the same numbers for all four runs.
+- **One run in each way shows no difference between the ways.** Only the seconds of the commands are far apart: with text files, both agents ran all tests two times, and
+  the server runs only the tests that an edit reaches.
+- **In task 5, both agents wrote a script** that finds and changes the functions. The one with the tools printed the whole program into a file for it. The rule of `tools.md` permits this for an
+  edit of many definitions.
+- **The time of step 6:** the four runs needed 70 s each with their checks, so 100 runs need about two hours one after the other, and about one hour with two at the same time.
+
+**Step 6, the 100 runs,** is done on 2026-12-22, on the word of the owner: one run at a time, 92 minutes, at most 4.6 GB. No run stopped without a result. A second count, with other
+code, gives the same requests, errors and characters for all 100 runs.
+
+#### The result
+
+**In the large program, both ways solve all 50 runs. With the tools, the commands need 8 % of the time, and the model needs the same time. The agents read 21 % more text and send
+7 % more.** So the tools make a run faster, and they do not save text.
+
+| Number | Tools / files | Interval of 95 % | What the rule of decision 5 says |
+|---|---|---|---|
+| requests | 1.00 | 0.93 to 1.07 | no difference is shown |
+| characters sent | 1.07 | 1.01 to 1.14 | the text files need less |
+| characters read | 1.21 | 1.11 to 1.32 | the text files need less |
+| seconds of the model | 1.00 | 0.95 to 1.06 | no difference is shown |
+| seconds of the commands | 0.08 | 0.07 to 0.09 | the tools need less |
+
+Solved: 50 of 50 in both ways, so no way is shown to be less safe. The time of a whole run is not a number of decision 5. Its ratio is 0.42, with an interval of 0.40 to 0.43: 23 s against 54 s as the
+mean of a run.
+
+The table has the medians of five runs, as tools / files:
+
+| Task | Requests | Characters sent | Characters read | Seconds | Seconds of the commands |
+|---|---|---|---|---|---|
+| 1, find-callers | 3 / 4 | 1,730 / 2,900 | 32,554 / 32,610 | 12 / 23 | 1 / 2 |
+| 2, find-change | 4 / 4 | 1,821 / 1,073 | 39,644 / 17,780 | 13 / 10 | 2 / 2 |
+| 3, find-cause | 4 / 4 | 1,347 / 1,245 | 29,753 / 43,819 | 11 / 52 | 1 / 40 |
+| 4, free-shipping | 5 / 4 | 2,740 / 2,010 | 27,275 / 26,046 | 17 / 51 | 1 / 37 |
+| 5, currency | 9 / 8 | 5,953 / 5,377 | 88,962 / 84,021 | 36 / 74 | 4 / 43 |
+| 6, customer-number | 2 / 6 | 1,188 / 3,291 | 37,131 / 72,532 | 8 / 71 | 1 / 49 |
+| 7, coupons | 8 / 6 | 9,303 / 7,089 | 72,777 / 44,463 | 48 / 68 | 1 / 38 |
+| 8, error-names | 6 / 4 | 4,044 / 3,318 | 44,559 / 19,475 | 32 / 64 | 6 / 45 |
+| 9, large-report | 6 / 5 | 3,938 / 2,931 | 40,347 / 34,658 | 24 / 64 | 4 / 47 |
+| 10, merge-taxes | 7 / 5 | 5,545 / 3,128 | 62,753 / 55,695 | 28 / 59 | 2 / 44 |
+
+What follows has no rule that was fixed before the runs. It explains the numbers, and it proves nothing alone.
+
+#### Where the time goes
+
+**The time that the tools save is the time of the tests.** With text files, 40 of the 50 runs ran all tests, 71 times together. The requests of a mean run need 38.8 s when their times are added, and
+those with all tests need 34.5 s of it. The others need 4.3 s, and all requests with the tools need 2.8 s. In tasks 1 and 2 no agent ran all tests, and there the ways differ by about a second.
+
+- **The server keeps the results of the tests** and runs only those that an edit reaches. Stock Julia loads the program and compiles the tests again each time.
+- **An agent can run chosen tests with text files,** and `files.md` says how. Ten runs did it, each one time, and they ran all tests too.
+- **A session of Julia that stays open would save a part of this time.** The comparison has none, as "What the comparison does not show" says.
+
+#### Where the text goes
+
+What an agent read, as the mean of a run:
+
+| | Tools | Files |
+|---|---|---|
+| the first text | 5,744 | 2,186 |
+| the requests that opened `commands.md` or `language.md`, without JSON | 7,288 | |
+| the answers in JSON | 16,848 | |
+| the program and all other output | 18,779 | 40,574 |
+| together | 48,659 | 42,760 |
+
+These are means of the characters, so a task with much text counts more here than in the ratio 1.21, where each task has the same weight.
+
+**The text about Giulia itself costs more than the difference.** Without the first text and the two documents, the ratio of the characters read is 0.93, with an interval of 0.84 to 1.03, so no difference is shown there.
+32 of the 50 agents opened a document. Most of them searched it for one command, such as `uses`, `merge` or `rename`.
+
+**Where the tools read less:** task 6 has the largest difference. `rename` needs 2 requests and 8 s in place of 6 requests and 71 s. In task 3, all five agents used `explain`, and those with text files
+read the history with git.
+
+**Where the tools read more, and why:**
+
+- **Task 2:** `compare` gives the lines of each changed definition, 22 KB for the whole answer. With git, all five agents asked for the list of the changed files, and then read the changes
+  of 5 to 9 files. `compare` has no such short form.
+- **Task 8:** one change at 776 places is a script over the text of the program in both ways, so the tools give nothing here. More than a quarter of the text
+  that these agents read came from requests that opened a document.
+- **Task 7:** new code needs the language. The requests that opened a document gave 17 KB in a mean run.
+
+#### How the agents used the tools
+
+`show` in all 50 runs, `list` and `test` in 39, `uses` in 37, `set` in 36, `start` and `evaluate` in 26, `compare` in 10, `merge`, `rename` and `explain` in 5 each. 22 of 50 agents wrote the whole program into a file. In
+the small program, 21 of 30 did this, and 13 of 30 used `uses`.
+
+**Four things that made work for the agents without a use:**
+
+1. **`tools.md` was out of date.** It says that the language has no exceptions, and `language.md` in the same folder describes `try` and `catch`. Two agents of task 7 searched `language.md` for `catch`.
+2. **The number of the program skips.** After an instance ran code, one edit moved `main` from 5 to 9. Three of the five agents in task 10 asked if something else had changed `main`, and
+   used a request to look for it. They tried `compare 5 main`, but `compare` takes only branches.
+3. **The agents do not trust the answer of an edit,** as in 10.14. 35 of the 41 agents that made an edit ran `test` after it, although the answer has the results.
+4. **An output of more than 30 KB is lost,** in 7 runs with the tools and in 5 with text files, although `both.md` names the limit.
+
+#### What the assistant proposes
+
+These are proposals, and none of them is started. A new comparison needs the word of the owner.
+
+- **Correct `tools.md`,** and give each command of the first text its full form, so that an agent needs no search in `commands.md`.
+- **A short form of `compare`** that gives only the names of the changed definitions, and a way to ask for those that a function reaches.
+- **Numbers of a branch that only its edits move,** or an answer that says what took the numbers between.
 
 ## 11. The proof and the measures
 
@@ -1387,7 +1830,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **An instance that starts from a program of `giulia run`,** to look at its state without a stop of the program. The copy of
   section 5 makes it possible.
 - **Code that controls instances,** or that runs the tests of a program that it changed and did not store.
-- **Tasks and background work.** The plan [a program has tasks, files and processes](a-program-has-tasks-files-and-processes.md) says what they do during a request, and it changes the risk with the outside world below.
+- **Tasks and background work.** The plan [a program has tasks, files and processes](../pending/a-program-has-tasks-files-and-processes.md) says what they do during a request, and it changes the risk with the outside world below.
 - **Documents.** The database holds only the program. An agent reads documents as files.
 - **The one table of section 7, with its help.** It needs functions as values of plan B (step 3) and the keyword arguments and a variable number of
   arguments of plan A, so it comes after them (the owner, 2026-12-19). Each row then holds its function, as the table of the commands of the package

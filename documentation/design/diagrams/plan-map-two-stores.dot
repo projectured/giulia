@@ -18,12 +18,12 @@ digraph plan_map_two_stores {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  M4 [label="Small merge 4 · git\n(done on a branch)", group=M];
   T2 [label="Team 2 · the git branch\nthat follows\n(done on a branch)", group=T];
   I1 [label="New version 1 · the two\nkinds of tables\n(done on a branch)", group=I];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  M4 [label="Small merge 4 · git\n(in work)", group=M];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];

@@ -165,8 +165,8 @@ So a program takes a function of a library with `--only`, and later the newer ve
 ```
 $ giulia merge alice main --only wrap scale
 {"program": 9, "only": [{"definition": "scale(Int)", "result": "main has a newer version"}, {"definition": "wrap(Int)", "result": "from alice"}],
- "missing": [{"definition": "clamp_low(Int)", "used_by": ["wrap(Int)"]}], "with_used": 2, "differ": [{"definition": "LIMIT", "used_by": ["wrap(Int)"]}],
- "source_tests": ["test_wrap_at_zero()"], "still_open": 14, "changes": …}
+ "missing": [{"definition": "clamp_low(Int)", "used_by": ["wrap(Int)"]}], "differ": [{"definition": "LIMIT", "used_by": ["wrap(Int)"]}],
+ "source_tests": ["test_wrap_at_zero()"], "with_used": 2, "still_open": 14, "changes": …}
 ```
 
 | Field | What it says |
@@ -178,7 +178,7 @@ $ giulia merge alice main --only wrap scale
 | `source_tests` | the tests of the source that call a merged definition, also through others, and that the target does not have |
 | `new_methods`, `deleted` | only with `--known`: the new methods of functions that both programs have, and the definitions of the target that the source deleted. They did not come, and `--only` brings them. |
 | `still_open` | the number of definitions that a full merge would still change or ask about. A group or a field with a new name counts too. |
-| `left_out` | the number of entries that did not fit, when these lists have more than 10,000 characters |
+| `left_out` | how many entries of each list did not fit into the answer ([the limit of an answer](../../guide/command-reference.md#the-limit-of-an-answer)). `--all` gives all of them. |
 
 A field such as `State.speed` can be in `missing`, when the struct of the target does not have it. `--with-used` does not bring it, because both programs have
 the struct. `--only State` does. An answer with conflicts has none of these fields, because nothing changed.
