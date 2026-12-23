@@ -5,6 +5,7 @@
 > of floats has one order on each processor. [Section 3](#what-the-probe-of-step-1-showed) has both. Step 2 started on 2026-12-20, and [section 13](#13-the-design-of-step-2) has its design. It is the first of five language plans for the port of the projectured editor. Symbols, tuples and keyword
 > arguments come after steps 2 to 4 of plan B and step 3 of plan C, because the cells of the editor need them in this order: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 > The plain tuples ([part 6.1](#part-6-tuples-and-named-tuples)) are done on 2026-12-22, with [how they are built](#how-part-61-is-built).
+> The named tuples (part 6.3) are done on 2026-12-23, with [how they are built](#how-part-63-is-built).
 > Steps 4 and 5 have a design since the same day, which the owner approved, in [section 15](#15-the-design-of-steps-4-and-5). Part 4.1 needs nothing that is open.
 > Part 5.1, the library with the functions for texts and numbers, is done, with [what it found](#what-part-51-found).
 > The first half of part 5.2 is done too: 40 functions for arrays, for functions that take a function, and for the order, compared in stock Julia ([what it found](#what-the-first-half-of-part-52-found)).
@@ -699,7 +700,8 @@ that runs for days collects them without an end. **Rejected:** a box for each pa
 - [ ] **Part 6.2: tuples of each length.** `Tuple`, `Tuple{Vararg{Item}}`, `NTuple{N,Int} where {N}`, `(steps..., step)`, a tuple type that selects a method, `typeof` of a tuple whose types only the run knows, and the
   fields of `BoundsError`, `InexactError` and `MethodError` that hold a tuple. *Done when* each rule has a test that compares with stock Julia. *Needs* part 6.1, and part 3 of the type parameters, which
   selects a method by the form of a type.
-- [ ] **Part 6.3: named tuples.** *Done when* each rule above has a test that compares with stock Julia. *Needs* part 6.1.
+- [ ] **Part 6.3: named tuples.** Built on 2026-12-23 ([how it is built](#how-part-63-is-built)). The merge with `open-fields`, the seed and the exact measures are open. *Done when* each rule above has a test that compares with
+  stock Julia. *Needs* part 6.1.
 
 #### How part 6.1 is built
 
