@@ -998,6 +998,7 @@ The checks of the whole part, on 2026-12-23, with the code of all branches befor
 | a build without an edit | 974 million instructions | 997 million instructions | 2.3 % |
 | the memory that a new instance has alone | 184 kB | 188 kB | 2.2 % |
 
+- **`giulia` does not export the names of the functions of the tasks,** because the server calls none of them. This makes the file one page smaller, and a `ccall` of a program does not find such a function.
 - **The start needs 5,301 more instructions,** because the run process uses 8 more functions of the C library, for a sleep, the timer and Ctrl-C, and the system finds each one at the start.
 
 **Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the fixed order with turns and the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,

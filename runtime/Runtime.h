@@ -573,9 +573,11 @@ bool has_type_name(char **table, const char *value, const char *type_name);
 const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack);
 bool was_reference_emptied(void);
 
-// The tasks (`Task.c`). `is_switching` is true while the words of the machine belong to no task, so a signal must not read the stack then.
+// The tasks (`Task.c`). `is_switching` is true while the words of the machine belong to no task, so a signal must not read the stack then. The server calls
+// none of the functions of the tasks, so `giulia` does not export their names.
+#pragma GCC visibility push(hidden)
 extern TaskLine main_tasks;
-__attribute__((visibility("hidden"))) extern const CallStack *call_stack;     // that of the task that runs; the entries of the machine read it
+extern const CallStack *call_stack;     // that of the task that runs; the entries of the machine read it
 // `is_stop_asked` is true from Ctrl-C on until the first task gets the exception.
 extern volatile bool is_switching, is_stop_asked;
 void start_tasks(Machine *machine, const CallStack *stack);
@@ -622,6 +624,7 @@ int64_t get_named_symbol(char **table, const char *name);
 void hold_task_words(char **table, const char *const *words, int64_t count, const ScopedChange *changes, int64_t change_count);
 int64_t get_held_count(void);
 bool is_marked(const char *value);
+#pragma GCC visibility pop
 
 // The stack pointer at the start of the last function of the machine that the code called, where the return address lies.
 extern const char *const *entry_stack;
