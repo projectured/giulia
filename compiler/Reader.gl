@@ -1635,6 +1635,9 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
     elseif node.name == NAME_INVOKE
         check_invoke!(reader, node, assigned)
         return
+    elseif is_random_name(node.name)
+        check_random_call!(reader, node, assigned)
+        return
     elseif node.name == NAME_RETHROW || node.name == NAME_CATCH_BACKTRACE
         name = get_text(reader.reading.names, node.name)
         if length(node.children) > 0 && node.name == NAME_RETHROW

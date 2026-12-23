@@ -95,6 +95,12 @@ depends_only_on_arguments(checked::CheckedProgram, slot::String) = !is_c_slot(sl
     Compiler.is_c_function_pure(program, Compiler.get_number!(program.names, slot))
 end
 
+"Whether a method declares `outside_effect`. A test that does has the clocks of the system, and it runs each time."
+declares_outside_effect(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
+    (; program) = use_questions!(checked)
+    Compiler.declares_outside_effect(program, Compiler.get_number!(program.names, slot))
+end
+
 "Whether a library of C has another version than at the check of the program. An agent can build a library and change no definition."
 function has_new_library(checked::CheckedProgram)
     slots = filter(is_c_slot, get_made_slots(checked.checks, checked.made_callers))

@@ -88,6 +88,28 @@ function read_waiting_calls(slots, numbers::Vector{Int}, first::Int)
     return WaitingCalls(count, [(slots[numbers[index]], numbers[index+1]) for index in first+1:2:last]), last + 1
 end
 
+"""
+The calls of the tasks of a run that ended because each task waits for another one: first the task that the run started with, and then the others, the oldest
+one first. `calls` has at most `WAITING_TASK_LIMIT` tasks, and `count` is the count of all tasks. It is 0 for a run with another end.
+"""
+struct WaitingTasks
+    count::Int
+    calls::Vector{WaitingCalls}
+end
+
+const NO_TASKS = WaitingTasks(0, [])
+const WAITING_TASK_LIMIT = 20                # as in `runtime/Runtime.h`
+
+"Read the tasks from the numbers of an answer of a run process, from a place on. Return also the place after them."
+function read_waiting_tasks(slots, numbers::Vector{Int}, first::Int)
+    tasks, position = WaitingTasks(numbers[first], []), first + 1
+    for _ in 1:min(tasks.count, WAITING_TASK_LIMIT)
+        calls, position = read_waiting_calls(slots, numbers, position)
+        push!(tasks.calls, calls)
+    end
+    return tasks, position
+end
+
 "The text of the expression that a call is, or `nothing` for a call in the code of a tree that the compiler made, such as that of a method of default values."
 function show_waiting_call(checked::CheckedProgram, slot::String, place::Int)
     node = @lock COMPILER_LOCK begin
@@ -109,13 +131,21 @@ function describe_waiting_calls(checked::CheckedProgram, waiting::WaitingCalls)
     return more_calls == 0 ? (; calls) : (; calls, more_calls)
 end
 
+"What an answer says about the tasks that wait for each other: the calls of each one, and how many tasks it leaves out."
+function describe_waiting_tasks(checked::CheckedProgram, waiting::WaitingTasks)
+    waiting.count == 0 && return (;)
+    tasks = [describe_waiting_calls(checked, calls) for calls in waiting.calls]
+    more_tasks = waiting.count - length(tasks)
+    return more_tasks == 0 ? (; tasks) : (; tasks, more_tasks)
+end
+
 """
 The result of a test. `signal` is the signal of a crash, or 0. `used_slots` holds the function in each
 slot that ran for the test, also when the test did not end. `selections` names each method that a call with values of open types
 selected, as `selected f(M)`, each field that the run found by its name, as `found size(Item)`, and each type whose description the run read, as `type Box`. `fault` says why a test stopped.
 `depends_on_memory` says that the test called too deep, also when a `catch`
 took the exception and the test passed, or that a search for free memory made a `WeakRef` empty. `calls` has the
-calls that waited when a fault or a full stack ended the test.
+calls that waited when a fault or a full stack ended the test, and `tasks` those of each task when each one waits for another one.
 """
 struct TestResult
     test::String
@@ -126,6 +156,7 @@ struct TestResult
     selections::Set{String}
     fault::RunFault
     calls::WaitingCalls
+    tasks::WaitingTasks
 end
 
 "The signature of a test: no argument, and a `Bool` as its result."
@@ -147,7 +178,7 @@ function run_tests(runtime_path::String, store::Store, checked::CheckedProgram, 
     request = IOBuffer()
     write(request, header, entries)
     write_slot_names(request, find_run_names(checked, slot_numbers))
-    write(request, [slot_numbers[test] for test in tests])
+    write(request, [number for test in tests for number in (slot_numbers[test], Int(declares_outside_effect(checked, test)))])
     answer = run_process(`$runtime_path run-tests $(store.code_path)`, take!(request))
     numbers = collect(reinterpret(Int, answer))
     results = Dict{String,TestResult}()
@@ -159,8 +190,9 @@ function run_tests(runtime_path::String, store::Store, checked::CheckedProgram, 
         position += 10 + count
         selections = union!(filter(is_type_slot, marked_slots), read_selections(slots, numbers[position:position+selection_size-1]))
         calls, position = read_waiting_calls(slots, numbers, position + selection_size)
+        tasks, position = read_waiting_tasks(slots, numbers, position)
         fault = read_run_fault(slots, kind, first_number, String(reinterpret(UInt8, numbers[position:position+cld(size, 8)-1])[1:size]))
-        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, depends_on_memory == 1, used_slots, selections, fault, calls)
+        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, depends_on_memory == 1, used_slots, selections, fault, calls, tasks)
         position += cld(size, 8)
     end
     return [results[test] for test in tests]
