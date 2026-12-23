@@ -7,6 +7,7 @@ digraph plan_map_language {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  D2 [label="D2 · open uses", group=D];
   J4 [label="Operations 4 · two\nkinds of numbers"];
   A4F [label="A4 · small forms,\ntypes above others"];
   PR2 [label="Print 2 · texts\nwith values", group=PR];
@@ -28,14 +29,13 @@ digraph plan_map_language {
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   H2 [label="Struct as a function 2 ·\nthe call of a struct\n(done on a branch)"];
-  D2 [label="D2 · open uses\n(done on a branch)", group=D];
   W3 [label="Window 3 · the\nmemory of C\n(done on a branch)", group=W];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  J5 [label="Operations 5 · open types\n(comes next)", group=J];
-  PR3 [label="Print 3 · println\n(comes next)", group=PR];
-  B4 [label="B4 · type parameters\npart 1 of 6 is done\n(part 2 in work)", group=B];
+  J5 [label="Operations 5 · open types\n(in work)", group=J];
+  PR3 [label="Print 3 · println\n(in work)", group=PR];
+  B4 [label="B4 · type parameters\npart 1 of 6 is done\n(part 2 on a branch)", group=B];
   A2M [label="A2 · named tuples\n(in work)", group=A];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
   P1 [label="Port 1 · the converter\nparts 1 and 2 of 3 are done,\npart 3 is in work", group=P];
@@ -46,6 +46,7 @@ digraph plan_map_language {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  D3 [label="D3 · names as values\n(can start now)", group=D];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
@@ -59,7 +60,6 @@ digraph plan_map_language {
   A3 [label="A3 · arguments\nwith tuples", group=A];
   A4R [label="A4 · ranges, lists\nfrom a rule", group=A];
   A4P [label="A4 · print"];
-  D3 [label="D3 · names as values", group=D];
   D4 [label="D4 · own getproperty", group=D];
   D5 [label="D5 · lists for rename\nand merge", group=D];
   W4 [label="Window 4 · Ref", group=W];
