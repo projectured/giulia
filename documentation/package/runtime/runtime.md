@@ -175,6 +175,7 @@ its text, and it doubles its room when it is half full.
 [Print.c](../../../runtime/Print.c) prints a symbol as `repr` of Julia does: `:size` for a name, `:(==)` and `:+` for an operator, and
 `Symbol("a b")` for each other text. The rules of a name and the list of the operators are the tables of
 [SymbolText.h](../../../runtime/SymbolText.h), which [make-symbol-text.jl](../../../test/make-symbol-text.jl) makes from the parser of Julia.
+The print of a program has the same rules in the language ([machine-code.md](../compiler/machine-code.md#the-print-of-a-value)), so an executable has no `Print.c`.
 
 ## The run of a test
 
@@ -325,7 +326,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [NumberText.c](../../../runtime/NumberText.c) | reads the number in a text, for `parse` and `tryparse`, and makes the messages of the exceptions of Julia |
 | [FloatArithmetic.c](../../../runtime/FloatArithmetic.c) | `^` of floats and of whole numbers as Julia computes it, and an exact `fma` and remainder, so that the run process needs no `libm` |
 | [ShownValue.h](../../../runtime/ShownValue.h) | a part of `Machine.c`: what the print in the language asks about a value of an open type, and the names in a text ([The print of a value](../compiler/machine-code.md#the-print-of-a-value)) |
-| [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) | prints the value of a request, and the value of a broken `provides`, as `repr` of Julia does, from the descriptions in the program table and the names of the types beside it, with the characters that `isprint` of Julia accepts; `write_character_text` writes a character as `show` of Julia does, and `make_symbol_text` a symbol; `is_space` says what `isspace` of Julia says |
+| [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) | prints the value of a request, and the value that ends a run in `giulia`, as `repr` of Julia does, from the descriptions in the program table and the names of the types beside it, with the characters that `isprint` of Julia accepts; `write_character_text` writes a character as `show` of Julia does, and `make_symbol_text` a symbol; `is_space` says what `isspace` of Julia says |
 | [SymbolText.h](../../../runtime/SymbolText.h) | the characters that start a name and that continue it, the characters that end an operator, and the operators of the parser of Julia, for the print of a symbol |
 | [Server.c](../../../runtime/Server.c) | `giulia start`: loads the code of the server in the language from the store or from a seed, and runs it |
 | [Executable.c](../../../runtime/Executable.c) | finds a program behind the end of its own file, and runs it with the arguments of the command line |

@@ -1474,17 +1474,60 @@ All points are decisions of the assistant. [The document of the language](../../
 
 #### How step 4 is built
 
-All points are decisions of the assistant, made before the code on 2026-12-23. The work corrects them here when a fact is against one.
+All points are decisions of the assistant. The first form stood here before the code, and the work corrected it on 2026-12-23.
 
-- **At the end of a run, the machine calls a function of the program for the text of a value.** This is `language %describe_end(Any)`, code of the language, which calls `showerror` into a buffer. The machine calls it before the run leaves its stack, so the
-  value is still in memory. When `showerror` throws itself, a `catch` in this function gives the name of the type, and says that the print failed.
-- **`giulia` keeps the print in C at this place,** for a test, an `evaluate` and an `explain`. So the machine gets the print from the process that uses it, as it gets the function for the output, and the linker leaves `Print.c` and `SymbolText.h` out of an executable.
-- **Only the code that can need the text names it.** A `throw` of a value that is no `ErrorException`, a `provides` with a value, an index of an open type and an `errormonitor` add one slot to the list of the slots that their code needs. For a test, the code of this
-  slot is empty. For an executable (`ASK_DIRECT_CODE`), it is the function above. So a test compiles nothing more, and no run does more work.
+- **At the end of a run, the machine calls a function of the program for the text of a value.** This is `language %end_text(NoLabel)`, code of the language for each type `T`, which calls `showerror` into a buffer. The machine calls it before the run leaves its
+  stack, so the value is still in memory. When `showerror` throws itself, a `catch` in this function gives the name of the type and that of the second exception. The first idea was one function for each value, `%describe_end(Any)`. Then
+  each executable with a `throw` would hold the print of every value.
+- **`giulia` keeps the print in C at this place,** for a test, an `evaluate` and an `explain`. So the machine gets the print from the process that uses it, as it gets the function for the output, and the linker leaves the print of `Print.c` and `SymbolText.h` out
+  of an executable.
+- **Only the code that can need the text names it.** A `throw` of a value that is no `ErrorException`, a `provides` with a value, an index of an open type and an `errormonitor` add the slot `ended NoLabel` to the list of the slots that their code needs. The code of
+  this slot is always empty. The build takes these slots and adds the functions. So a test compiles nothing more, and no run does more work.
 - **The text of a fault that the machine finds stays:** `count-words: the index 5 is outside, the number of elements is 1`. An executable that can end only in this way holds no print of a value. A value that the program throws has the text of `showerror`, so
   `throw(ArgumentError("x"))` gives `ArgumentError: x`.
 - **Rejected: a `try` around the start function.** It would take each fault too, and an executable without a `throw` would then hold the print of every value.
 - **The comparison of the two prints** is a part of `prints`. Each second program has no own methods. A function gives `repr` of a value with `:limit`, and another one throws the value, so that the print in C is the reason of the end of the run.
+
+#### What step 4 found
+
+- **An executable with a print into an own `IO` did not build.** `write_slot_callers` made the code of the choice between methods of the language as for a comparison, whose values are all addresses, and `write(IO, UInt8)` has a byte. The gap was there since step 1, and
+  no test built such a file. `BuildTest` has one now.
+- **`collect` must know the functions for the texts too,** because only a build adds them. Without this, a build after a `collect` compiled them again.
+- **The table of the characters is smaller:** 3,331 bytes in place of 9,520. Most borders have one byte, the distance from the border before. The result is the same for all 1,114,112 characters. A wide character in a symbol needs 270 ns in place of 191 ns, measured in stock
+  Julia, and no other print reads the table.
+- **The tests set `GIULIA_SEARCH_EACH=100`,** and with it a print of a text needed 50 times its time. So a measure of a time needs an environment without these variables.
+
+- **The random programs have own `show` methods** and functions that read the text of a value, for the comparisons of the whole system. `proof`, `programs`, `collect` and `agents` with two to six rounds showed no difference, also after a new name of a struct. The
+  comparison `executables` expects the text of `showerror` of stock Julia now: 600 calls with no difference.
+- **The comparison `builds` proves little:** a random edit breaks the start function early, and then each later build is refused. In two rounds, it built 1 file of 100. It was so before this step. So `BuildTest` itself compares the bytes of a build after a `collect`.
+
+**The table of the design with the real functions,** on 2026-12-23. The times are the shortest of five rounds with 100,000 values in one list, on a machine with other work:
+
+| An executable that | Bytes today | Bytes now | Functions now |
+|---|---|---|---|
+| prints nothing | 225,371 | 197,089 | 4 |
+| prints a text | 225,691 | 197,153 | 4 |
+| prints a struct with a number | about 226,000 | 202,785 | 32 |
+| prints a struct with a number and a text | about 226,000 | 207,009 | 42 |
+| prints any value | about 226,000 | 226,913 | 83 |
+| throws any value | about 226,000 | **254,808** | 140 |
+
+| Time for one value in a list | In C | Now |
+|---|---|---|
+| a number | 74 ns | 32 ns |
+| a text with 24 characters | 193 ns | 71 ns |
+| a symbol | 93 ns | 46 ns |
+| a struct with a number and a text | 143 ns | 111 ns |
+| a struct with two open fields | 110 ns | 131 ns |
+
+**Two rows are not better than today.** The owner decides about them before the land:
+
+- **A file that throws a value whose type only the run knows has about 28 kB more.** It holds the texts of all exceptions of the language, also of those that the program can not make. A build that finds out which types a program makes could leave the
+  others out, for each call with a value of an open type. This is no part of this step.
+- **A struct with two open fields needs about a fifth more time.**
+
+**For the merge with the type parameters** ([the plan](a-call-selects-its-method-when-the-program-runs.md)): a method that a slot of its own calls, as `f(M)`, gets its code with `find_run_code(program, method)`. A type that only the run makes has a number above
+`SLOT_LIMIT` and its name in `names[type]`, so `record_slot_name` of `Machine.c`, which writes the number of a type as a slot, needs a form for such a type. The one that merges second does this.
 
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
 test programs had a helper with the name `show`, which is now `tell`.

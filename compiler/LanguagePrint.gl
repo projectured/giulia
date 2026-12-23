@@ -8,7 +8,7 @@
 # its elements, which they do not write again. An `IOContext` holds them. A function makes one only where the print of a part can depend on it.
 
 # The text of the functions, one definition after the other, in the form of `LanguageText.gl`. A call of a name such as `enter` or `ask` means the function or the
-# instruction `%enter` or `%ask`, whose name no program can write. `make_context` makes an `IOContext`, and the texts `"%CHARACTER_CLASSES"`, … are the tables of
+# instruction `%enter` or `%ask`, whose name no program can write. `make_context` makes an `IOContext`, and the texts `"%CLASS_STEPS"`, … are the tables of
 # `CharacterClass.gl`.
 const PRINT_FUNCTIONS = """
     function show(io::IO, value::Any)
@@ -738,37 +738,56 @@ const PRINT_FUNCTIONS = """
     end
 
     function find_classes(code::Int)::Int
-        borders = "%CHARACTER_CLASSES"
+        starts = "%CLASS_STARTS"
+        steps = "%CLASS_STEPS"
         masks = "%CLASS_MASKS"
-        low = 0
-        high = div(ncodeunits(borders), 4)
+        count = ncodeunits(masks)
+        low = 1
+        high = div(ncodeunits(starts), 6)
         while low < high
             middle = div(low + high + 1, 2)
-            if div(read_border(borders, middle), ncodeunits(masks)) <= code
+            if div(read_digits(starts, 6 * middle - 5, 4), count) <= code
                 low = middle
             else
                 high = middle - 1
             end
         end
-        if low == 0
-            return 0
+        start = read_digits(starts, 6 * low - 5, 4)
+        border = div(start, count)
+        class = rem(start, count)
+        place = read_digits(starts, 6 * low - 1, 2)
+        while place <= ncodeunits(steps)
+            step = 0
+            digit = read_digits(steps, place, 1)
+            while digit >= 74
+                step = 16 * step + digit - 74
+                place = place + 1
+                digit = read_digits(steps, place, 1)
+            end
+            step = 74 * step + digit
+            border = border + div(step, count) + 1
+            if border > code
+                return Int(codeunit(masks, class + 1)) - 48
+            end
+            class = rem(step, count)
+            place = place + 1
         end
-        return Int(codeunit(masks, rem(read_border(borders, low), ncodeunits(masks)) + 1)) - 48
+        return Int(codeunit(masks, class + 1)) - 48
     end
 
-    function read_border(borders::String, number::Int)::Int
-        border = 0
-        for index in (4 * number - 3):(4 * number)
-            byte = Int(codeunit(borders, index))
+    function read_digits(text::String, place::Int, count::Int)::Int
+        number = 0
+        for index in place:(place + count - 1)
+            byte = Int(codeunit(text, index))
             digit = byte - 35
             if byte > 92
                 digit = digit - 2
             elseif byte > 36
                 digit = digit - 1
             end
-            border = 90 * border + digit
+            number = 90 * number + digit
         end
-        return border
+        return number
     end
 
     function is_operator(name::String)::Bool
@@ -1264,7 +1283,8 @@ function add_member_lines!(body::PrintBody, names::TextTable, type::Int, name::S
 end
 
 # The tree of a print that the compiler makes from the types: `show` and `print` of one value of an exact type, each print of one value of a union, `print` of more values
-# or with a first value that can be an `IO`, `showerror` with the calls that waited, and `%text` and `repr`, which give the text of a value.
+# or with a first value that can be an `IO`, `showerror` with the calls that waited, `%text` and `repr`, which give the text of a value, and
+# `%end_text`, which gives the text of an exception and catches each exception of its own.
 function make_print_tree(program::Program, name::Int, types::Vector{Int})
     names = program.names
     body = PrintBody(String[], String[], copy(types))
@@ -1283,6 +1303,10 @@ function make_print_tree(program::Program, name::Int, types::Vector{Int})
             add_print_line!(body, combine_texts([printed, "(io, value)"]))
         end
         add_print_line!(body, "return String(Base.take!(io))")
+    elseif name == NAME_END_TEXT
+        head = "(value::Type1)::String"
+        add_print_line!(body, "io = IOBuffer()\ntry\nshowerror(io, value)\ncatch failure")
+        add_print_line!(body, "return string(type_name(value), \", and its text failed with \", type_name(failure))\nend\nreturn String(Base.take!(io))")
     elseif name == NAME_SHOWERROR && length(types) > 2
         head = "(io::IO, exception::Type2, backtrace::Any)"
         add_print_line!(body, "showerror(io, exception)\nshow_backtrace(io, backtrace)")

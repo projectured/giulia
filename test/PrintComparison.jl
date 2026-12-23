@@ -1,5 +1,5 @@
 # Random types with own methods of `show` and `print`, and random values of them: `show`, `print`, `repr` and `string` give the texts of stock Julia, for an exact
-# type and for `Any`.
+# type and for `Any`. For types without own methods, the print of an answer to an agent, which is code in C, gives the text of `repr` with `:limit`.
 
 load_helpers("LanguageRun")
 
@@ -7,6 +7,7 @@ mutable struct PrintGenerator
     const random::MersenneTwister
     const structs::Vector{Tuple{String,Vector{Pair{String,String}}}}         # each struct so far with its fields and their types
     const shapes::Vector{String}                                             # the structs below the abstract type `Shape`
+    const has_methods::Bool                                                  # some structs have own methods of `show` and `print`
     const has_circles::Bool                                                  # an own method then gives its `io` to each print, so that the print of a circle ends
     const lines::Vector{String}
 end
@@ -113,14 +114,15 @@ function add_struct!(generator::PrintGenerator, number::Int)
     push!(generator.structs, (name, fields))
     is_shape && push!(generator.shapes, name)
     for printer in ("show", "print")
-        has_chance(generator, printer == "show" ? 0.35 : 0.1) || continue
+        generator.has_methods && has_chance(generator, printer == "show" ? 0.35 : 0.1) || continue
         push!(generator.lines, string("    function Base.$printer(io::IO, value::$name)\n", draw_print_body(generator, fields), "    end\n"))
     end
 end
 
-"A program with random types, and with functions that print random values."
-function make_print_program(random, count::Int)
-    generator = PrintGenerator(random, [], String[], rand(random) < 0.5, String[])
+"A program with random types, and with functions that print random values: `run_1` with each function of the language. Without own methods, `limit_1` gives `repr` with
+`:limit`, and `throw_1` throws the value, so that its print in C is the reason of the end of the run."
+function make_print_program(random, count::Int; has_methods::Bool)
+    generator = PrintGenerator(random, [], String[], has_methods, rand(random) < 0.5, String[])
     push!(generator.lines, """
         abstract type Shape end
         struct Corner <: Shape
@@ -143,7 +145,7 @@ function make_print_program(random, count::Int)
             return string(String(Base.take!(io)), repr(value), "|", value)
         end
     """)
-    has_chance(generator, 0.2) && push!(generator.lines, "    function Base.show(io::IO, value::Shape)\n        print(io, \"a shape\")\n    end\n")
+    has_methods && has_chance(generator, 0.2) && push!(generator.lines, "    function Base.show(io::IO, value::Shape)\n        print(io, \"a shape\")\n    end\n")
     foreach(number -> add_struct!(generator, number), 1:choose(generator, 2:6))
     for index in 1:count
         type = draw_type(generator, 2)
@@ -153,28 +155,40 @@ function make_print_program(random, count::Int)
             lines = ["ring = Ring(\"r\", $value, Any[])", "ring.next = $(choose(generator, ["ring", "Any[ring, 1]", "(ring, true)", "Ring(\"s\", ring, Any[ring])"]))", "push!(ring.others, ring.next)",
                      "push!(ring.others, $value)", "value = ring"]
         end
-        push!(generator.lines, string("    function run_$index(text::String)\n", ("        $line\n" for line in lines)...,
-            "        io = IOBuffer()\n        show(io, value)\n        println(io)\n        print(io, value)\n        println(io, \"|\", value, true, value)\n",
-            "        return string(String(Base.take!(io)), repr(value), \"|\", value, \"\\n\", show_each(hide(value), 1.5f0))\n    end\n"))
+        make_function(name, last_lines) = string("    function $(name)_$index(text::String)\n", ("        $line\n" for line in lines)..., last_lines, "    end\n")
+        push!(generator.lines, make_function("run", string("        io = IOBuffer()\n        show(io, value)\n        println(io)\n        print(io, value)\n        println(io, \"|\", value, true, value)\n",
+            "        return string(String(Base.take!(io)), repr(value), \"|\", value, \"\\n\", show_each(hide(value), 1.5f0))\n")))
+        has_methods || push!(generator.lines, make_function("limit", "        return repr(value; context = IOContext(IOBuffer(), :limit => true))\n"),
+                             make_function("throw", "        throw(hide(value))\n"))
     end
     return join(generator.lines)
 end
 
-"Print random values of some random programs in the language and in stock Julia."
+"The calls of a program without own methods whose value has another print in C than in the language."
+function find_other_prints(text::String, value_count::Int)
+    results = run_calls(compile_program(text), ["$(name)_$index" => "" for name in ("limit", "throw") for index in 1:value_count])
+    return [("throw_$index", (Giulia.passed, results[index].text), results[value_count + index]) for index in 1:value_count
+            if results[index].outcome != Giulia.passed || results[index].text != results[value_count + index].text]
+end
+
+"Print random values of some random programs in the language and in stock Julia. Each second program has no own methods, and then the print in C gives the same."
 function compare_prints(random, program_count::Int, value_count::Int)
-    different, values = 0, 0
-    for _ in 1:program_count
-        text = make_print_program(random, value_count)
+    different, values, in_both = 0, 0, 0
+    for number in 1:program_count
+        has_methods = isodd(number)
+        text = make_print_program(random, value_count; has_methods)
         differences = find_differences(text, ["run_$index" => "" for index in 1:value_count]; is_interpreted = true)
+        has_methods || append!(differences, find_other_prints(text, value_count))
         values += value_count
+        in_both += has_methods ? 0 : value_count
         different += length(differences)
         isempty(differences) && continue
         path = tempname(; cleanup = false)
         write(path, text)
         println("the program is in $path")
-        for ((name, _), expected, result) in first(differences, 3)
-            println(name, "\n", expected[2], "\n---- the language gives ", result.outcome, " ", result.exception, "\n", result.text)
+        for (call, expected, result) in first(differences, 3)
+            println(call isa Pair ? first(call) : call, "\n", expected[2], "\n---- the language gives ", result.outcome, " ", result.exception, "\n", result.text)
         end
     end
-    return (; different, values)
+    return (; different, values, in_both)
 end

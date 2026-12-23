@@ -528,6 +528,10 @@ The print of a struct, an array, a tuple or a value of an open type is code of t
   second number of the fault has the kind of the change and both types. For a float the code writes the end itself, from the value.
 - **The names of all methods are many,** so a run gets them only when its code can write one. The code with a `%call_name` marks its function with the slot `names of calls`, and the server sends the names when a run reaches this function. An instance gets them
   also when it reaches the type of the value of `catch_backtrace()` or a `MethodError`, because a later request can write what an earlier one kept.
+- **`%end_text(value)` is the text of a value that ends an executable.** It calls `showerror` with a buffer in a `try`. No code calls it: a function whose value can end the run has the slot `ended Label` in its list, whose code is always empty, and the build adds the
+  function from it ([executable.md](../runtime/executable.md#the-text-of-a-value-that-ends-the-run)). It gets its value as one of an open type, so the run process calls each one in the same way.
+- **The classes of the characters are one text** of 3,331 bytes, in [CharacterClass.gl](../../../compiler/CharacterClass.gl). Most borders between two classes have one byte, the distance from the border before. A second text has a start for each 64 borders, so the
+  search for a character reads about 32 of them.
 
 ## A number from a text
 

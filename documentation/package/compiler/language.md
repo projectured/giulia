@@ -453,6 +453,8 @@ Stacktrace:
 - **The list is that of [the calls that waited](../runtime/runtime.md#the-calls-that-waited).** So a call at the end of a function, or a recursion that is a loop in the machine code, can be missing. An executable and a run for `explain` have no
   names of calls, so the list is empty there and the text of the exception stands alone. An empty `Vector{Any}` gives no list, as in Julia. Each other third value throws a `MethodError`.
 - **The exception of a task** has the text and the list of the task after its own, in lines that start with four spaces more, as in Julia.
+- **An executable that ends with an exception writes the text of its `showerror`,** also of an own method ([executable.md](../runtime/executable.md#the-text-of-a-value-that-ends-the-run)). The answer of a test, of `evaluate` and of `explain` shows the fields of
+  the exception, and calls no `showerror`.
 - **The names in a text are the names of now,** as in [the print of a value](#the-print-of-a-value). A test repeats when the name of a method or of a type in its text changes. A test that takes a `MethodError` and does not write its text
   does not depend on the names.
 
@@ -837,7 +839,7 @@ end
   Without a value, the wait gives `nothing`. `wait(condition)` in a loop with a test is the way to wait for a state, because another task can change the state before the task runs again.
 - **An exception** that no `catch` in the task takes ends this task, and the others go on. `task.state` is then `:failed`, and `task.exception` has the exception. Each `wait` and `fetch` of the task throws a
   `TaskFailedException`. When this exception ends the run, the reason of the run names the exception inside of the task and the calls that waited there. A failed task for which nobody waits says nothing, as in Julia.
-- **`errormonitor(task)`** gives the task, and writes one line to the standard error when an exception ends it: `UNHANDLED TASK ERROR: ` and the exception. It is an effect outside of the program.
+- **`errormonitor(task)`** gives the task, and writes one line to the standard error when an exception ends it: `UNHANDLED TASK ERROR: ` and the exception, in an executable with the text of its `showerror`. It is an effect outside of the program.
 - **`Base.isempty(condition)`** says whether no task waits for the condition. **`Base._wait2(task, waiter)`** puts the task `waiter`, which did not start, into the line when `task` ends. The library uses both, and Julia
   has them with these names. **`Base._wait2(seconds, waiter)`** puts such a task into the line after a number of seconds, as if it slept from now on. Julia does not have this form. The timers of the library use it.
 - **Locks, conditions with a lock, events, timers and channels** are functions of [the library](../library/library.md#the-tasks), such as `lock(owned) do` … `end` and `take!(channel)`.

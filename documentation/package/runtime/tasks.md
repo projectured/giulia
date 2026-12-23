@@ -61,7 +61,7 @@ The first frame of a task holds the address of `begin_task`, so the first switch
 
 The last handler of a task is at the base of its stack. An exception that no `try` of the task takes continues at `begin_failure`. The task then keeps the exception with the calls that waited at its throw, and its
 state is `:failed`. The field `is_monitored` of the object says whether somebody called `errormonitor` for the task. Then `write_task_failure` of [Machine.c](../../../runtime/Machine.c) writes the exception to the
-standard error in one call of `write`, so the lines of two processes do not mix. When a `TaskFailedException` ends the run, `write_reason` goes from task to task to the first exception, and gives its text and its calls.
+standard error in one call of `write`, in an executable with [the text of its `showerror`](executable.md#the-text-of-a-value-that-ends-the-run), so the lines of two processes do not mix. When a `TaskFailedException` ends the run, `write_reason` goes from task to task to the first exception, and gives its text and its calls.
 
 At the end of a task, each task that waits for it goes to the end of the line. When the function of the first task returns, the run ends, and `start_tasks` of the next run drops the other tasks.
 

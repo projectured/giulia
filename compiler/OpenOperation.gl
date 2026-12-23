@@ -662,6 +662,10 @@ function write_language_way!(writer::LlvmWriter, call::Int, operation::Int, tree
         if count == 3 && third == "null"
             third = "%a3"
         end
+        # The `ArgumentError` of an index that is no number has the text of the index.
+        if name == NAME_GETINDEX && count == 2 || name == NAME_SETINDEX && count == 3
+            add_ended_slot!(writer, get_selecting_types(writer.checker.program.names, call)[count])
+        end
         value = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COMPUTE_OPERATION), "(ptr %table, i64 ", make_number_text(operation), ", ptr %a1, ptr ", second,
             ", ptr ", third, ", ptr ", write_language_types!(writer), ")"])
         if has_method

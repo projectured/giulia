@@ -220,7 +220,7 @@ function read_language_tree(program::Program, name::Int, source::String)
 end
 
 # Give each call of a function that is no name of the language the name that only the compiler has, such as `%append_text`, because a program can have a function with
-# the same name. The type `Backtrace` has no name that a program can write. The text `"%CHARACTER_CLASSES"` becomes the table with this name.
+# the same name. The type `Backtrace` has no name that a program can write. The text `"%CLASS_STEPS"` becomes the table with this name.
 function name_machine_calls!(names::TextTable, node::Node)
     if node.kind == NODE_CALL && node.name > LAST_SIGN
         name = get_text(names, node.name)
@@ -232,8 +232,10 @@ function name_machine_calls!(names::TextTable, node::Node)
         node.name = NAME_BACKTRACE
     elseif node.kind == NODE_TEXT
         text = get_text(names, node.name)
-        if text == "%CHARACTER_CLASSES"
-            node.name = get_number!(names, CHARACTER_CLASSES)
+        if text == "%CLASS_STEPS"
+            node.name = get_number!(names, CLASS_STEPS)
+        elseif text == "%CLASS_STARTS"
+            node.name = get_number!(names, CLASS_STARTS)
         elseif text == "%CLASS_MASKS"
             node.name = get_number!(names, CLASS_MASKS)
         elseif text == "%SIGN_OPERATORS"

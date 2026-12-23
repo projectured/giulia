@@ -1451,7 +1451,7 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
     end
     numbers = [0]
     for slot in used
-        push!(numbers, find_slot_number(use, reached, slot))
+        push!(numbers, find_slot_number(use.numbers, reached, slot))
     end
     place = use_request_code!(program, fill_slot_numbers(code.text, numbers))
     layout = request.layout
@@ -1471,7 +1471,7 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
     if request.value_type == 0
         append_word!(bytes, 0)
     else
-        append_word!(bytes, find_slot_number(use, reached, get_type_slot(program.names, request.value_type)))
+        append_word!(bytes, find_slot_number(use.numbers, reached, get_type_slot(program.names, request.value_type)))
     end
     append_word!(bytes, layout.result_size)
     append_word!(bytes, length(request.result_names))
@@ -1512,7 +1512,7 @@ function append_entries!(bytes::Vector{UInt8}, store::Store, program::Program, s
     append_slot_names!(bytes, names)
     append_word!(bytes, length(kept))
     for slot in kept
-        append_word!(bytes, find_slot_number(use, reached, slot))
+        append_word!(bytes, find_slot_number(use.numbers, reached, slot))
     end
 end
 

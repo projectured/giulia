@@ -29,6 +29,7 @@ static bool has_kept_run;               // and its first run started with a free
 static char fault_text[400];
 static Fault fault;                     // why the last run ended
 static char *printed_value;             // the text of the value of a broken `provides`, which `fault` points to
+static PrintValue *print_value;         // the print of a value in the reason of the end of a run, which the process gives
 
 static void set_fault(int64_t size) {
     fault.text = fault_text;
@@ -73,12 +74,14 @@ static int64_t count_memory(char **table);
 // Whether the values of a run lie in pages, as in each run of `call_function`, and not one after the other.
 static bool has_pages(const Machine *run) { return run->allocate != allocate_in_region; }
 
+static void write_value_text(char **table, const char *value, char **text, size_t *size);
+
 // Prints the value of a broken `provides`, whose address is `value`. The code of the compiler in Julia gives each type the number 0 and has no
 // descriptions, so its fault has no value.
 static void print_result(char **table, int64_t value) {
     if (*(const int32_t *)((const char *)value - HEADER_SIZE) <= 0) return;
     size_t size;
-    print_open_value(table, (const char *)&value, &printed_value, &size);
+    write_value_text(table, (const char *)value, &printed_value, &size);
     fault.text = printed_value;
     fault.size = (int64_t)size;
 }
@@ -492,7 +495,7 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
             break;
         }
         size_t size;
-        print_open_value(table, (const char *)&first, &printed_value, &size);
+        write_value_text(table, (const char *)first, &printed_value, &size);
         fault.text = printed_value;
         fault.size = (int64_t)size;
         fault.first = *(const int32_t *)((const char *)first - HEADER_SIZE);
@@ -1034,6 +1037,35 @@ static TextPart make_shown_part(char **table, const char *value) {
     }
 }
 
+// Whether a value is a number, a `Bool`, a character or `nothing`, whose text needs no print of the process.
+static bool is_plain_value(char **table, const char *value) {
+    int64_t kind = find_julia_part((const TypeDescription *)table[get_type(value)])->kind;
+    return kind < VALUE_TEXT || (kind > VALUE_POINTER && kind < VALUE_SYMBOL) || kind == VALUE_NOTHING;
+}
+
+// Writes the text of a value for the reason of the end of a run, for the `ArgumentError` of an index, or for the line of a task that failed. The print of the
+// process can be a function of the program. It runs as a call of its own: a `catch` of the run does not take its exceptions, and no declaration of the run
+// counts for it.
+static RARE void write_value_text(char **table, const char *value, char **text, size_t *size) {
+    if (is_plain_value(table, value)) {
+        TextPart part = make_shown_part(table, value);
+        *text = reallocate(NULL, PART_SIZE);
+        *size = part.kind == PART_TEXT ? (size_t)sprintf(*text, "%s", ((const Text *)part.word)->bytes) : (size_t)write_part(*text, &part);
+        return;
+    }
+    Machine *run = get_machine(table);
+    Handler *handler = run->handler;
+    const char *exception = run->exception;
+    int64_t declaration = run->active_declaration, writes_declaration = run->active_writes_declaration;
+    run->handler = NULL;
+    run->active_declaration = run->active_writes_declaration = 0;
+    print_value(table, value, text, size);
+    run->handler = handler;
+    run->exception = (char *)exception;
+    run->active_declaration = declaration;
+    run->active_writes_declaration = writes_declaration;
+}
+
 // The same for the text that `print` writes: a number has no sign of its type, and a character no quotes.
 static TextPart make_printed_part(char **table, const char *value) {
     TextPart part = make_shown_part(table, value);
@@ -1502,13 +1534,10 @@ _Noreturn void throw_sleep_error(char **table, double seconds, char *value) {
         memcpy(&bits, &seconds, sizeof bits);
         stop(table, FAULT_FLOAT, bits, 2 * UINT64_PLACE);
     }
-    char *whole = NULL, number[40], message[80];
-    size_t size;
-    int32_t type = get_type(value);
-    if (type == types[FLOAT64_TYPE] || type == types[FLOAT32_TYPE]) size = write_float_text(number, seconds, type == types[FLOAT32_TYPE], false, 'e');
-    else print_open_value(table, (const char *)&value, &whole, &size);
-    snprintf(message, sizeof message, "cannot sleep for %.*s seconds", (int)size, whole ? whole : number);
-    free(whole);
+    char number[PART_SIZE], message[80];
+    TextPart part = make_shown_part(table, value);
+    if (part.kind == PART_SHOWN_FLOAT32) part.kind = PART_FLOAT32;
+    snprintf(message, sizeof message, "cannot sleep for %.*s seconds", (int)write_part(number, &part), number);
     throw_exception(table, make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, message)));
 }
 
@@ -1536,7 +1565,7 @@ void write_task_failure(char **table, const Task *task) {
     while (has_type_name(table, exception, "TaskFailedException")) exception = (*(const Task *const *)exception)->exception;
     char *text = NULL, *line;
     size_t size;
-    print_open_value(table, (const char *)&exception, &text, &size);
+    write_value_text(table, exception, &text, &size);
     int line_size = asprintf(&line, "UNHANDLED TASK ERROR: %.*s\n", (int)size, text);
     if (line_size < 0) fail("cannot write the exception of a task");
     ssize_t written = write(STDERR_FILENO, line, (size_t)line_size);      // nobody can read a text that the system does not take
@@ -3448,6 +3477,8 @@ void check_memory(char **table) {
 
 // Copies of the process keep what this function does.
 void prepare_memory(size_t size, void (*leave)(void)) { machine = make_machine(size, leave); }
+
+void set_value_print(PrintValue *function) { print_value = function; }
 
 // Gives the text of each `print` of the next runs to a function of the process.
 void set_output(TakeOutput *take_output) { machine.take_output = take_output; }

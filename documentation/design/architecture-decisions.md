@@ -4214,6 +4214,17 @@ and `take!` belong to the library. The other points are proposals of the assista
 - **Cost:** `showerror`, `IOContext`, `Base.get` and three names with a `%` are names of the language. An exception of a call that finds no method has one text more in memory.
 - **Shown by:** [ShowErrorTest.jl](../../test/ShowErrorTest.jl), with 151 exceptions, 62 uses of an output and its keys and 9 lists of calls against stock Julia or against their exact texts, and with the names in both servers.
 
+**The end of an executable,** in step 4 of the same design ([Build.gl](../../server/Build.gl), [Executable.c](../../runtime/Executable.c)). **The owner** approved with the design that an executable shows the text of its own `showerror`, and that the print in C stays in
+`giulia` for now. The other points are proposals of the assistant. [executable.md](../package/runtime/executable.md#the-text-of-a-value-that-ends-the-run) has the parts.
+
+- **An executable has no print of a value in C.** Its small run process has 37,584 bytes less, and each file has only the print that its values need.
+- **The code that can end a run with a value names the type of this value,** and the build adds the function for its text. **Rejected:** a `try` around the start function. It takes each fault too, and then each file has the print of every value.
+- **A test compiles nothing more for it,** because the slot has no code of its own, and `giulia` prints the value in C. So a new `showerror` repeats no test that only throws the exception.
+- **The run process calls the function where the value was thrown,** and not after the end of the run, because the value is still in memory there. So a search for free memory in the `showerror` works as in each other call.
+- **When `showerror` throws, the reason has the name of the type,** and the name of the type of the second exception. No second text is tried.
+- **Cost:** a file that throws a value whose type only the run knows has the texts of all exceptions: 254,808 bytes, against 226,913 for a file that only prints such a value.
+- **Shown by:** [BuildTest.jl](../../test/BuildTest.jl), with ten ends of a run and the sizes of the files, and the comparison `prints`, which holds the print in C and the print in the language equal.
+
 ## Open decisions
 
 | Question | Used now |

@@ -243,7 +243,7 @@ function make_language_tree(program::Program, slot::Int)
     types = get_slot_types(names, call)
     if source != ""
         return read_language_tree(program, name, source)
-    elseif is_shown_name(name) || name == NAME_TEXT || name == NAME_REPR
+    elseif is_shown_name(name) || name == NAME_TEXT || name == NAME_REPR || name == NAME_END_TEXT
         return make_print_tree(program, name, types)
     end
     tree = read_source(program, combine_texts(["function compare(a::Int, b::Int)\n", get_language_body(names, name, types[1], types[2]), "\nend"]))

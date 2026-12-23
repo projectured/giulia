@@ -388,6 +388,7 @@ function write_task_call!(writer::LlvmWriter, node::Node)::String
         return "zeroinitializer"
     elseif node.name == NAME_ERRORMONITOR
         note_node!(writer, node)
+        add_ended_slot!(writer, NAME_ANY)
         add_line!(writer, ["call void ", use_helper!(writer, HELPER_MONITOR_TASK), "(ptr %table, ptr ", values[1], ")"])
         return values[1]
     elseif node.name == NAME_CURRENT_TASK

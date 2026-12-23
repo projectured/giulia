@@ -931,6 +931,7 @@ function write_result_check!(writer::LlvmWriter, statement::Node, is_good::Strin
         shown_type = NAME_NOTHING_TYPE
     end
     shown_value = write_converted!(writer, value, shown_type, NAME_ANY)
+    add_ended_slot!(writer, shown_type)
     write_condition_stop!(writer, FAULT_PROVIDES, place, add_value!(writer, ["ptrtoint ptr ", shown_value, " to i64"]))
     add_label!(writer, "kept", number)
 end
@@ -1307,6 +1308,7 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
     elseif node.name == NAME_THROW && node.kind == NODE_CALL
         value = write_value!(writer, node.children[1])
         note_node!(writer, node)
+        add_ended_slot!(writer, node.children[1].type)
         write_throw!(writer, write_converted!(writer, value, node.children[1].type, NAME_ANY))
         return false
     elseif node.name == NAME_RETHROW && node.kind == NODE_CALL
@@ -1832,6 +1834,14 @@ function write_exception_types!(writer::LlvmWriter, name::String, others::Vector
     end
     append_text!(writer.constants, combine_texts([name, " = private unnamed_addr constant [", make_number_text(length(numbers)), " x i64] [i64 ",
         join_texts(numbers, ", i64 "), "], align 8\n"]))
+end
+
+# Name the type of a value that can be in the reason of the end of a run.
+function add_ended_slot!(writer::LlvmWriter, type::Int)
+    slot = find_ended_slot(writer.checker.program, type)
+    if slot != 0
+        add_slot!(writer.checker, slot)
+    end
 end
 
 # Throw an exception, which is the address of a value of an open type. Without a `catch`, the type of the exception gives the reason.

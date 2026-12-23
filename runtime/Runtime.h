@@ -298,6 +298,10 @@ typedef struct {
 // Takes the text of one `print` of a program.
 typedef void TakeOutput(const char *bytes, int64_t size);
 
+// Writes the text of a value that is no plain one, for the reason of the end of a run. The text lies in memory of `reallocate`. `giulia` has a print in C for it, and an executable has
+// functions of the program, which call an own `showerror` or `show`.
+typedef void PrintValue(char **table, const char *value, char **text, size_t *size);
+
 // The stack of a task. A page without access is at its end, and the reserve follows.
 typedef struct {
     const char *page;
@@ -632,6 +636,7 @@ void leave_scopes(ScopedValues *scoped, const Handler *handler);
 void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
 void set_output(TakeOutput *take_output);
+void set_value_print(PrintValue *print_value);
 void move_array(char **table, Array *array, int64_t size);
 void check_memory(char **table);
 void report_searches(void);
@@ -740,7 +745,7 @@ void run_functions(const char *code_path);
 _Noreturn void run_instance(const char *code_path);
 // The next part of a walk over a tuple. Returns false after the last one.
 bool find_next_part(char **table, TuplePart *part);
-void print_open_value(char **table, const char *place, char **text, size_t *size);
+void print_open_value(char **table, const char *value, char **text, size_t *size);
 // The name that Julia prints of the type of a value of an open type, with a zero byte at the end, or NULL when the process does not have it. The
 // text lies in memory of `reallocate`.
 char *make_type_name(char **table, const char *value);

@@ -381,6 +381,28 @@ const CALL_NAMES_SLOT = "names of calls"
 # The slot of the function of the print that writes a list of calls. The traced code of a run for an explanation has no table of its calls, so its lists are empty.
 const SHOW_CALLS_SLOT = "language %show_calls(IO, Vector{Int})"
 
+# The slot of a type whose value can be in the reason of the end of a run, such as `ended NoLabel`. The code that throws such a value names it and never reads it. So
+# `giulia build` finds the types, and puts the functions for their texts into the executable. Each other run prints such a value in C.
+const ENDED_SLOT_START = "ended "
+
+# The slot for a value whose type is written, or 0 when the run process writes each value of the type itself: a number, a `Bool`, a character,
+# `nothing`, and an `ErrorException`, whose text is its message. A value of an open
+# type can be of each type, and a tuple does not have the type that is written.
+function find_ended_slot(program::Program, type::Int)
+    names = program.names
+    if is_real_type(type) || type == NAME_CHAR || type == NAME_NOTHING_TYPE || type == NAME_NOTHING || type == NAME_ERROR_EXCEPTION
+        return 0
+    elseif is_open_type(program, type) || is_tuple_type(names, type)
+        return make_selection_slot(names, ENDED_SLOT_START, NAME_ANY)
+    end
+    return make_selection_slot(names, ENDED_SLOT_START, type)
+end
+
+# The slot of the function that gives the text of a value whose type a slot `ended NoLabel` has. It gets the value as one of an open type.
+function get_end_text_slot(names::TextTable, slot::Int)
+    return get_number!(names, combine_texts([OPEN_SLOT_START, LANGUAGE_SLOT_START, get_text(names, NAME_END_TEXT), "(", get_text(names, get_inner_slot(names, slot)), ")"]))
+end
+
 # The number of the types in a slot that are those of a called value and not of an argument: 1 for `::(AtLeast, Int)` and for `default ::(AtLeast)`, and 0 for
 # a slot of another function.
 function count_called_values(names::TextTable, slot::Int)
@@ -399,12 +421,13 @@ function is_shown_slot(names::TextTable, slot::Int)
     return !starts_with(text, SELECT_SLOT_START) && !starts_with(text, HAS_SLOT_START) && !starts_with(text, FIELD_SLOT_START)
 end
 
-# Whether a slot stands behind a call with values of open types, behind the use of a field that the run process finds by its name, or behind the names of calls.
+# Whether a slot stands behind a call with values of open types, behind the use of a field that the run process finds by its name, behind the names of calls, or
+# behind the end of a run.
 function is_selection_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
     return starts_with(text, SELECT_SLOT_START) || starts_with(text, METHODS_SLOT_START) || starts_with(text, OPEN_SLOT_START) ||
         starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, CALLED_SLOT_START) ||
-        starts_with(text, FIELD_SLOT_START) || text == CALL_NAMES_SLOT
+        starts_with(text, FIELD_SLOT_START) || starts_with(text, ENDED_SLOT_START) || text == CALL_NAMES_SLOT
 end
 
 # Whether the entry of a slot is a block with methods, which only the run process reads.

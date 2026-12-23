@@ -733,7 +733,7 @@ _Noreturn static RARE void refuse_index(char **table, int64_t operation, const O
     char name[TYPE_NAME_ROOM], *text;
     size_t size;
     write_type_name(table, name, index);
-    print_open_value(table, (const char *)&index->value, &text, &size);
+    write_value_text(table, index->value, &text, &size);
     snprintf(fault_text, sizeof fault_text, INDEX_MESSAGE_START "%.*s of type %s", (int)size, text, name);
     free(text);
     stop(table, FAULT_ARGUMENT, ARGUMENT_INDEX, 0);
