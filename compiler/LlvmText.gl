@@ -1204,16 +1204,12 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
         return false
     elseif is_side_statement(node)
         # `write_conditions!` writes the conditions of the method, and the other side statements have no code here.
-    elseif node.kind == NODE_VALUE_CALL
-        keep_request_value!(writer, node, write_value_call!(writer, node))
-    elseif node.kind == NODE_CALL && node.name == NAME_WITH
-        keep_request_value!(writer, node, write_with!(writer, node))
     elseif node.kind == NODE_CLOSURE && node.target != 0
         value = write_closure!(writer, node)
         write_store_variable!(writer, node.target, write_converted!(writer, value, node.type, writer.checker.variable_types[node.target]))
         set_request_flag!(writer, node.target)
     else
-        keep_request_value!(writer, node, write_value!(writer, node))
+        keep_request_value!(writer, node, write_passed_value!(writer, node))
     end
     return true
 end
@@ -1223,7 +1219,18 @@ function is_missing_method(checker::FunctionChecker, node::Node)
     return node.kind == NODE_CALL && node.target != 0 && has_slot_start(checker.program.names, checker.called_slots[node.target], METHODS_SLOT_START)
 end
 
-# The function computes its value, then leaves each `try` around the `return` with its `finally`, and then gives the value.
+# Whether a `provides` of the method names the result, so that each `return` uses its value.
+function has_named_result(writer::LlvmWriter)
+    for statement in writer.result_conditions
+        if statement.name != 0
+            return true
+        end
+    end
+    return false
+end
+
+# The function computes its value, then leaves each `try` around the `return` with its `finally`, and then gives the value. When the value is that of a
+# call which gave none, the function gives none either.
 function write_return!(writer::LlvmWriter, node::Node)
     if length(node.children) == 0
         leave_handlers!(writer, 0)
@@ -1231,13 +1238,10 @@ function write_return!(writer::LlvmWriter, node::Node)
         return
     end
     value = ""
-    if node.name == NAME_NOTHING && node.children[1].kind == NODE_VALUE_CALL
-        # A short closure gives what its call gives, which can be no value.
-        value = write_value_call!(writer, node.children[1])
-    elseif node.name == NAME_NOTHING && node.children[1].name == NAME_WITH && node.children[1].kind == NODE_CALL
-        value = write_with!(writer, node.children[1])
-    else
+    if has_named_result(writer)
         value = write_value!(writer, node.children[1])
+    else
+        value = write_passed_value!(writer, node.children[1])
     end
     type = node.children[1].type
     if !writer.checker.is_request
@@ -1835,8 +1839,17 @@ function write_block_check!(writer::LlvmWriter, number::String)
     add_line!(writer, ["br label %block", number])
 end
 
-# Write the instructions of an expression. Return the name of its value, or its constant.
+# Write the instructions of an expression whose value the code uses. Return the name of its value, or its constant.
 function write_value!(writer::LlvmWriter, node::Node)::String
+    value = write_passed_value!(writer, node)
+    if can_miss_value(node)
+        write_value_check!(writer, node, value)
+    end
+    return value
+end
+
+# The same for a place that does not use the value: a statement, or a `return`, which passes it on. The value of a call that gives none is a null address.
+function write_passed_value!(writer::LlvmWriter, node::Node)::String
     outer = writer.node
     writer.node = node.number
     value = write_node_value!(writer, node)
@@ -1895,11 +1908,7 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
     elseif node.kind == NODE_TYPED_VALUE
         return write_typed_value!(writer, node)
     elseif node.kind == NODE_VALUE_CALL
-        value = write_value_call!(writer, node)
-        if node.name == 0 && node.type == NAME_ANY
-            write_value_check!(writer, node, value)
-        end
-        return value
+        return write_value_call!(writer, node)
     elseif node.kind == NODE_C_CALL
         return write_c_call!(writer, node)
     elseif node.kind == NODE_INVOKE
@@ -2183,7 +2192,7 @@ end
 function write_value_call!(writer::LlvmWriter, node::Node)
     if node.name != 0
         write_value!(writer, node.children[1])
-        return write_value!(writer, node.children[2])
+        return write_passed_value!(writer, node.children[2])
     elseif node.target != 0
         return write_call!(writer, node)
     end
@@ -2223,6 +2232,15 @@ function write_typed_value!(writer::LlvmWriter, node::Node)
         add_label!(writer, "fits", number)
     end
     return write_converted!(writer, value, type, node.type)
+end
+
+# Whether an expression is a call that can give no value. A function gives none when it has the result type `Any` and passes on the value of a call that gave
+# none. A null address then stands for the value, so only a value of an open type can be missing.
+function can_miss_value(node::Node)
+    if node.type != NAME_ANY
+        return false
+    end
+    return calls_method(node) || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_CALL && node.name == NAME_WITH
 end
 
 # Stop the run when a use needs the value of a call that gives none.

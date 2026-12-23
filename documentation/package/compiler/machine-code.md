@@ -74,7 +74,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
   start of the block that the variable belongs to, and each closure holds the address of the box. Each use of the variable reads or writes the box.
 - **The call of a value whose type only the run knows.** The code reads the number of the type of the value, and its description. The description has a list of
   calls at its end: for each number of arguments that a call can give, this number and the slot of an entry. A type that is no function has no list.
-  The entry gets the called value and each argument as a pointer to a value of an open type. It gives the result in the same form, and the address 0 when the function gives no value.
+  The entry gets the called value and each argument as a pointer to a value of an open type. It gives the result in the same form, and the address 0 when the function gives no value. A method with
+  the result type `Any` gives the address 0 too, when it passes on such a call in a `return`. So the code compares the address with 0 at each use of the value of a call with this result type, and stops the run there.
   The entry of a closure is `called Closure {1, f(Int)}(Any)`, which tests the types that the closure writes, and calls its code. The entry of a function is
   `called width(Any)`. With one method for this number of arguments it tests the types and calls the method, and else it selects as `select width(Any)` does. A new
   closure adds a description, and no list of all closures changes ([decision 142](../../design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)).

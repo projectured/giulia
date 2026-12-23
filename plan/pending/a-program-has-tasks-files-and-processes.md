@@ -806,7 +806,11 @@ A test on 2026-12-23 showed this: the run ends with "the called function gives n
 190 places of its code, and about 60 of them stand behind `=` or `return`.
 
 **The new rule:** a `return` of such a call is no use of its value. The method then gives no value either, and the check is at the place that uses the value of the method. A call as a statement uses none. So
-`value = lock(owned) do … end` still ends the run when the block gives nothing, because Julia would give the value of the last statement there. Only a method with such a `return` has the check at its calls.
+`value = lock(owned) do … end` still ends the run when the block gives nothing, because Julia would give the value of the last statement there.
+
+**As built:** each use of the value of a call with the result type `Any` has the check, and not only the calls of a method with such a `return`. The check is one comparison of an address. To know which
+methods can pass on a missing value, the compiler would need one more question, which waits for itself in a cycle of calls. A `provides` that names the result is a use of it. The report of a failed test
+shows `no value` for the result of such a call.
 
 ### Reports, instances and executables
 
@@ -818,7 +822,7 @@ A test on 2026-12-23 showed this: the run ends with "the called function gives n
 
 The number of the parts is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
 
-- [ ] **Part 2.1: a function passes on that a block gave no value.** *Done when* wrappers of a call and of a `with`, in a chain and in a cycle of calls, give what stock Julia gives, and a use of the missing value
+- [x] **Part 2.1: a function passes on that a block gave no value.** **Done on 2026-12-23.** *Done when* wrappers of a call and of a `with`, in a chain and in a cycle of calls, give what stock Julia gives, and a use of the missing value
   ends the run.
 - [ ] **Part 2.2: the tasks.** The types, `@async`, the line, the switch, the stacks, the search, `schedule`, `wait`, `notify`, `fetch`, `yield`, and the exceptions of a task. *Done when* the order of random
   programs is that of stock Julia, also with a search at each check, and a task that nobody reaches gives its stack back.

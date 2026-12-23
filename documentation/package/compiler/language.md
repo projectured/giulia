@@ -248,6 +248,17 @@ when they are one closure of the text with the same values of its variables.
 - **For each other value,** the run finds the code, and the result has the type `Any`. `value::Type` makes it exact again: `if is_match(item)::Bool`.
 - **`value::Type`** gives the value the type `Type`. The run stops with a `TypeError` when the value has another type. The checker refuses a type that the
   value can never have.
+- **A function passes on that a call gave no value.** A `return` does not use the value of its call, and neither does a call as a statement. So `return action()` in a function around a block is right for each
+  block: when `action` gives no value, the function gives none either, and only a use of its result stops the run. A `provides` that names the result is such a use.
+
+  ```julia
+  function call_logged(action::Function, lines::Vector{String})
+      push!(lines, "start")
+      return action()                                 # a value, or none
+  end
+  call_logged(() -> push!(lines, "work"), lines)      # right: nobody uses a value
+  count = call_logged(() -> length(lines), lines)     # right: the block gives one
+  ```
 
 **A call of a value stops the run** in these cases. Each one but the last throws the exception of Julia:
 

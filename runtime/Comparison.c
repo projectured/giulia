@@ -243,6 +243,10 @@ static bool compare_value(int64_t type_number, int64_t other_number, const char 
         // Two values of an open type are the same when they have one type and the same value of this type.
         case TYPE_OPEN: {
             const char *open_value, *open_other;
+            if (!*(char **)value || !*(char **)other) {
+                is_same = *(char **)value == *(char **)other;           // the result of a function that gave no value
+                break;
+            }
             int64_t value_type = read_open_value(before->input, value, &open_value);
             int64_t other_value_type = read_open_value(now->input, other, &open_other);
             return compare_value(value_type, other_value_type, open_value, open_other);
@@ -534,6 +538,10 @@ static void add_value(Description *description, const SideInput *input, int64_t 
     case TYPE_OPEN_TUPLE: add_open_tuple(description, input, *(Tuple **)value, room); break;
     case TYPE_OPEN: {
         const char *open_value;
+        if (!*(char **)value) {
+            add_format(description, "no value");                    // the result of a function that gave none
+            break;
+        }
         int64_t open_type = read_open_value(input, value, &open_value);
         add_value(description, input, open_type, open_value, room);
         break;
@@ -574,6 +582,7 @@ static bool is_holder(const SideInput *input, int64_t number) {
 static void add_visit(Visit *visits, int64_t *count, const SideInput *input, int64_t type, const char *value, int64_t parent, Step step) {
     if (!is_holder(input, type) || *count == VISIT_LIMIT) return;
     if (input->types[type].kind == TYPE_OPEN) {
+        if (!*(char **)value) return;
         type = read_open_value(input, value, &value);
         if (!is_holder(input, type)) return;
     }

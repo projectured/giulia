@@ -220,6 +220,26 @@ const LETTER_PROGRAM = """
         @test contains(answer, "\"callers\": [{\"call\": \"shrink(9)\", \"expression\": null}, ")
     end
 
+    @testset "a call that passes on that a block gave no value" begin
+        program = """
+            function call_around(action::Function, lines::Vector{String})
+                push!(lines, "before")
+                return action()
+            end
+            function test_around()
+                lines = String[]
+                call_around(() -> push!(lines, "inside"), lines)
+                return lines[length(lines)] == "inside" && length(lines) == 2
+            end
+            """
+        # Both runs come back from the call without a value, and the array differs.
+        answer = explain_edits("test_around()", program, replace(program, "push!(lines, \"before\")" => "push!(lines, \"before\")\npush!(lines, \"again\")"))
+        @test read_difference(answer)[2:4] == ("length(lines)", "2", "3; element 3 is \\\"inside\\\"")
+        # Only one of them gives a value.
+        answer = explain_edits("test_around()", program, replace(program, "return action()" => "return length(lines)"))
+        @test read_difference(answer)[2:4] == ("result", "no value", "1")
+    end
+
     @testset "an invoke is a call of the method that its types select" begin
         answer = explain_edits("test_next()", change_shapes("return area(shape)" => "return 2 * area(shape)")...)
         @test contains(answer, "\"callers\": [{\"call\": \"add_area(Ring(1), 1)\", \"expression\": \"invoke(add_area, Tuple{Shape, Any}, ring, item)\"}, " *

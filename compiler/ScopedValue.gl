@@ -212,7 +212,7 @@ function write_with!(writer::LlvmWriter, node::Node)
     end
     result = ""
     if call.name != 0
-        result = write_value!(writer, call.children[2])
+        result = write_passed_value!(writer, call.children[2])
     elseif call.target != 0
         needed = get_called_types(checker, checker.called_slots[call.target])
         result = write_call_of!(writer, call, [write_argument!(writer, called, call.children[1].type, needed[1])])
@@ -221,9 +221,4 @@ function write_with!(writer::LlvmWriter, node::Node)
     end
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_LEAVE_SCOPED_VALUES), "(ptr %table, i64 ", make_number_text(length(values)), ")"])
     return result
-end
-
-# Whether the call in a `with` can give no value, so that a use of its value needs a check.
-function can_miss_value(node::Node)
-    return node.kind == NODE_CALL && node.name == NAME_WITH && node.children[1].name == 0 && node.type == NAME_ANY
 end
