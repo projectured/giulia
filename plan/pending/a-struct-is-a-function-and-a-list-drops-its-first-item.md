@@ -2,7 +2,7 @@
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P6. The owner asked for a plan for the two gaps that
 > [part 5.2 of the library](the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found) found. Step 1 is on `main` since 2026-12-23
-> ([what it found](#what-step-1-found)). Step 2 is done on the branch `struct-functions` ([its design in the code](#the-design-of-step-2-in-the-code), [what it found](#what-step-2-found)), and its land waits for the word of the owner. Step 3 is not started.
+> ([what it found](#what-step-1-found)), and step 2 too ([its design in the code](#the-design-of-step-2-in-the-code), [what it found](#what-step-2-found)). The owner ordered step 3 on 2026-12-23. It is not started.
 
 ## 1. The goal
 
@@ -292,7 +292,7 @@ The number of the steps is fixed. Each one ends with its tests green, the docume
 - [ ] **Step 3: the short forms.** Section 5: the two additions to rule P1 of the operations, and the text of the library.
   *Done when* each short form agrees with stock Julia for 10,000 random arguments, also when the program calls the result with a wrong value; the place of the editor that reads `comparison.f` works; the last two rows of section 7
   come from the real server; and measure 5 holds. *Needs* step 2; part 3 of [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), as the whole group `library/function.gl`; and a function of
-  the language as a value, which is a part of step 5 of [the operations](an-operation-is-a-call-of-a-function.md#11-the-steps).
+  the language as a value, part 4 of step 5 of [the operations](an-operation-is-a-call-of-a-function.md#11-the-steps), which the branch `open-operations` has since 2026-12-23.
 
 **The order.** The cells need step 2, for the two structs in `kernel/cell/CellFaultScope.jl` and `kernel/cell/UntrackedCell.jl`. They also call `popfirst!`, for a list with at most 64 cells, so any form of it is fast enough for them. Step 1 gives it
 before the type parameters exist. Step 3 comes with the second half of part 5.2 of the library, because `findfirst` and `filter` wait for the same parts.
