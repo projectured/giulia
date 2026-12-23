@@ -111,6 +111,93 @@ function compare_random_types(random, count)
     return differences
 end
 
+# ----------------------------------------------------------------------------------------------------------------------- the test of the run process
+
+const PLAIN_VALUES = Dict("Int" => "3", "UInt8" => "UInt8(7)", "Bool" => "true", "String" => "\"a\"", "Nothing" => "nothing", "Any" => "2.5", "Item" => "Label(1)", "Label" => "Label(1)",
+                          "Image" => "Image(\"b\")", "Tray" => "Tray(Label(2))", "Signed" => "3", "Integer" => "UInt8(7)", "Real" => "2.5", "Number" => "3", "AbstractString" => "\"a\"",
+                          "Vector" => "String[]", "Box" => "Box{Int}(3)", "Holder" => "Tray(Label(2))", "NamedHolder" => "Slot{Int,Any}(1, 2)", "Slot" => "Slot{Any,Int}(1, 2)",
+                          "Shelf" => "Shelf{Int}([1])", "ItemBox" => "ItemBox{Item}(Label(1))", "Cell" => "Cell(1)", "Row" => "Cell[]", "Bin" => "Bin{String}(1, \"a\")", "NamedTuple" => "(b = 1,)")
+
+"The text of a value that fits a place of the type `text`. The value of `Box{<:Item}` is a `Box{Item}`."
+function make_fitting_value(text)
+    text = chopprefix(text, "<:")
+    haskey(PLAIN_VALUES, text) && return PLAIN_VALUES[text]
+    if startswith(text, "@NamedTuple{")
+        parts = [split(part, "::"; limit = 2) for part in split_parts(text[13:(end - 1)])]
+        return string("(", join((string(name, " = ", make_fitting_value(type), ",") for (name, type) in parts), " "), ")")
+    end
+    place = findfirst('{', text)
+    name, parts = text[1:(place - 1)], map(part -> String(chopprefix(part, "<:")), split_parts(text[(place + 1):(end - 1)]))
+    name == "Union" && return make_fitting_value(last(parts))
+    name == "Tuple" && return string("(", join(map(make_fitting_value, parts), ", "), ")")
+    name == "Vector" && return string(parts[1], "[]")
+    name == "Holder" && return make_fitting_value("Box{$(parts[1])}")
+    name == "NamedHolder" && return make_fitting_value(string("Slot{", length(parts) == 2 ? parts[2] : "Int", ",", parts[1], "}"))
+    name == "Slot" && length(parts) == 1 && push!(parts, "String")
+    values = name == "Shelf" ? ["$(parts[1])[]"] : map(make_fitting_value, parts)
+    return string(name, "{", join(parts, ","), "}(", join(values, ", "), ")")
+end
+
+"""
+The random values for which the run process and stock Julia differ, after an `isa` and after a call with a value of the type `Any`. A function `run_…` gives a text with two signs for each
+value.
+"""
+function compare_random_tests(random, type_count, value_count)
+    program_module = define_in_julia(TYPE_DEFINITIONS)
+    is_type(text) = read_julia_type(program_module, text) !== nothing
+    values = String[]
+    while length(values) < value_count
+        type = rand(random, 1:3) == 1 ? make_random_type(random, 3) : make_random_value_type(random, 3)
+        value = is_type(type) ? make_fitting_value(type) : ""
+        # `Box{ItemBox{<:Label}}` has the value `Box{ItemBox{<:Label}}(…)`, and a `<:` in the type of a value can leave the limit of `ItemBox`.
+        value == "" || occursin("ItemBox{Any}", value) || push!(values, value)
+    end
+    types = String[]
+    while length(types) < type_count
+        type = make_random_type(random, 3)
+        is_type(type) && push!(types, type)
+    end
+    text = string(TYPE_DEFINITIONS, "function make_values()::Vector{Any}\n return Any[", join(values, ",\n  "), "]\nend\n")
+    for (index, type) in enumerate(types)
+        text *= """
+            function accepts_$index(value::$type)
+                return "+"
+            end
+            """
+        type == "Any" || (text *= """
+            function accepts_$index(value)
+                return "-"
+            end
+            """)
+        text *= """
+            function run_$index(text::String)::String
+                for value in make_values()
+                    if value isa $type
+                        text = string(text, "+")
+                    else
+                        text = string(text, "-")
+                    end
+                    text = string(text, accepts_$index(value))
+                end
+                return text
+            end
+            """
+    end
+    differences = String[]
+    for ((name, _), expected, result) in find_differences(text, ["run_$index" => "" for index in eachindex(types)])
+        type = types[parse(Int, chopprefix(name, "run_"))]
+        if length(result.text) != 2 * length(values)
+            push!(differences, "$type: $(result.text)")
+            continue
+        end
+        for (index, value) in enumerate(values)
+            signs, expected_signs = result.text[(2 * index - 1):(2 * index)], expected[2][(2 * index - 1):(2 * index)]
+            signs == expected_signs || push!(differences, "$value for $type: $expected_signs in Julia, and $signs")
+        end
+    end
+    return differences
+end
+
 # ----------------------------------------------------------------------------------------------------------------------- the rule of the selection
 
 const LIMIT_TYPES = ["", "", "", "<:Item", "<:Item", "<:Union{Int,String}", "<:Vector", "<:Holder", "<:Integer", "<:Real"]

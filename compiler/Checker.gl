@@ -1988,10 +1988,6 @@ function check_place_value!(checker::FunctionChecker, node::Node, place::Node, t
         # The run process checks an open use.
         if struct_type != 0 && !get_layout!(checker, struct_type).is_mutable
             add_sure_error!(checker, node, combine_texts([get_text(names, struct_type), " is no `mutable struct`, so its fields can not change"]))
-        elseif struct_type == 0 && field_type != 0 && needs_field_form(checker.program, place.name, place.children[1].type)
-            add_check_error!(checker, node, combine_texts(["a new value for the field ", get_text(names, place.name), " of a value of the type ",
-                get_text(names, place.children[1].type), NOT_IN_RUN_YET]))
-            return
         elseif field_type != 0 && struct_type == NAME_TASK
             add_check_error!(checker, node, "a program can only read the fields of a Task; `schedule(task, exception; error = true)` ends its wait with an exception")
         end
@@ -2042,15 +2038,6 @@ function check_new_value!(checker::FunctionChecker, node::Node, place::String, t
     if type != 0 && found != 0 && !fits_place(checker.program, found, type)
         add_new_value_error!(checker, node, place, type, found, part)
     end
-    check_run_change!(checker, node, found, type)
-end
-
-# The run process tests a value of an open type before it goes into a place of a narrower type, and no description names each type such as `Vector{<:Item}`.
-function check_run_change!(checker::FunctionChecker, node::Node, found::Int, type::Int)
-    if needs_run_change(checker.program, found, type) && needs_type_form(checker.program, type)
-        add_check_error!(checker, node, combine_texts(["the change of a value of the type ", get_text(checker.program.names, found), " into the type ",
-            get_text(checker.program.names, type), NOT_IN_RUN_YET]))
-    end
 end
 
 function add_new_value_error!(checker::FunctionChecker, node::Node, place::String, type::Int, found::Int, part::Int)
@@ -2080,8 +2067,6 @@ function check_result!(checker::FunctionChecker, node::Node)
     elseif is_written && fits_place(program, type, checker.result_type) || !is_written && join_value_types(checker, checker.result_type, type) != 0
         if !is_written
             checker.result_type = join_value_types(checker, checker.result_type, type)
-        else
-            check_run_change!(checker, node, type, checker.result_type)
         end
     elseif !is_written && (checker.tree.kind == NODE_CLOSURE || is_closure_type(program.names, checker.tree.name) || checker.has_unknown_types || runs_exact_code(checker))
         # A test such as `T === Int` can choose the result, so a method with type parameters can have results of two types.
@@ -2159,7 +2144,6 @@ function check_placed_value!(checker::FunctionChecker, node::Node, found::Int, t
     if found != 0 && type != 0 && !fits_place(checker.program, found, type)
         check_found_fits!(checker, node, found, type, user)
     end
-    check_run_change!(checker, node, found, type)
 end
 
 # The form of the language does not take a value of an open type, such as `for` and a text with values in it.
@@ -2764,7 +2748,7 @@ function find_operation_type!(checker::FunctionChecker, node::Node)
         return find_choice_type!(checker, node)
     elseif node.name == NAME_ISA
         type = find_value_type!(checker, node.children[1])
-        check_run_test!(checker, node.children[2], type, find_type!(checker, node.children[2].name, node.children[2]))
+        find_type!(checker, node.children[2].name, node.children[2])
         return NAME_BOOL
     elseif node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL
         return find_identity_type!(checker, node)
@@ -2793,14 +2777,6 @@ function find_operator_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     return type
-end
-
-# The run process compares a type with the types in its description, and no description names each type such as `Box{<:Item}`.
-function check_run_test!(checker::FunctionChecker, node::Node, type::Int, test::Int)
-    if type != 0 && test != 0 && !is_exact_type(checker.program, type) && !is_subtype(checker.program, type, test) && needs_type_form(checker.program, test)
-        add_check_error!(checker, node, combine_texts(["the test of a value of the type ", get_text(checker.program.names, type), " for ", get_text(checker.program.names, test),
-            NOT_IN_RUN_YET]))
-    end
 end
 
 # The type of `a && b` and of `a || b`. The right value knows what the left one tested. It never runs when the types say that the left one always decides. As in
@@ -4070,7 +4046,6 @@ function find_struct_type!(checker::FunctionChecker, node::Node, name::Int, type
             add_check_error!(checker, node.children[index], combine_texts(["field ", field, " needs ", get_text(program.names, field_type), ", ",
                 describe_value(checker, node.children[index]), " gives ", get_text(program.names, types[index])]))
         end
-        check_run_change!(checker, node.children[index], types[index], field_type)
     end
     return type
 end

@@ -638,16 +638,15 @@ end
 # At most this many lists of types for each call, so that the search for a list without a winner has a bound.
 const MEET_LIST_LIMIT = 64
 
-# Why the run process can not select the method of a call with values of open types, or "". It compares a type only with the names in its description.
+# Why the run process can not select the method of a call with values of open types, or "". A method with type parameters has only exact codes.
 function describe_form_problem(program::Program, call::Int)
     names = program.names
     types = get_slot_types(names, get_positional_slot(names, call))
     for method in find_possible_methods(program, call)
         method = get_positional_slot(names, method)
-        method_types = get_method_types(program, method)
         has_parameters = length(ask_signature(program, method).parameters) > 0
         for index in 1:length(types)
-            if !is_exact_type(program, types[index]) && (has_parameters || !is_subtype(program, types[index], method_types[index]) && needs_type_form(program, method_types[index]))
+            if !is_exact_type(program, types[index]) && has_parameters
                 return combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ", get_text(names, types[index]),
                     NOT_IN_RUN_YET])
             end

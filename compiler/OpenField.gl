@@ -227,16 +227,6 @@ function find_widest_type(program::Program, types::Vector{Int})
     return widest
 end
 
-# Whether the run must compare the parts in braces to say if a field that an open use finds can hold a value, as for a field `items::Vector`.
-function needs_field_form(program::Program, field::Int, type::Int)
-    for field_type in list_open_field_types(program, field, type)
-        if needs_type_form(program, field_type)
-            return true
-        end
-    end
-    return false
-end
-
 # ------------------------------------------------------------------------------------------------------------ the names for a run process
 
 # The mark of a name in the text of `make_field_names`.
