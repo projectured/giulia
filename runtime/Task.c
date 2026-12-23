@@ -499,12 +499,17 @@ int64_t notify_tasks(char **table, TaskList *condition, char *value, bool wakes_
     return count;
 }
 
+// The waiter of a `Base._wait2` stands in no list and does not run.
+static void check_waiter(char **table, const Task *waiter) {
+    if (waiter->is_ended || waiter->wait != WAIT_NONE || waiter == get_machine(table)->tasks->current->task) throw_error(table, "schedule: Task not runnable");
+}
+
 // `Base._wait2(task, waiter)`: the second task goes on at the end of the first one, as if it waited for it.
 void add_waiter(char **table, Task *task, Task *waiter, const int64_t *types) {
     check_task_use(table, "Base._wait2", false);
     TaskLine *tasks = get_machine(table)->tasks;
     tasks->types = types;
-    if (waiter->is_ended || waiter->wait != WAIT_NONE || waiter == tasks->current->task) throw_error(table, "schedule: Task not runnable");
+    check_waiter(table, waiter);
     if (task->is_ended) {
         add_to_line(tasks, waiter);
         return;
@@ -524,16 +529,26 @@ void monitor_task(char **table, Task *task) {
 
 // ------------------------------------------------------------------------------------------------------------------------------- the clock
 
-// `sleep(seconds)`. A time after the last one of the clock never comes.
-void sleep_task(char **table, double seconds, char *value, const int64_t *types) {
-    check_outside_effect(table, "sleep");
-    check_task_use(table, "sleep", true);
+// `sleep(seconds)`, and with a waiter `Base._wait2(seconds, waiter)`: the waiter goes on after this time, as if it slept. A time after the last one of the clock
+// never comes.
+void sleep_task(char **table, Task *waiter, double seconds, char *value, const int64_t *types) {
+    const char *name = waiter ? "Base._wait2" : "sleep";
+    check_outside_effect(table, name);
+    check_task_use(table, name, !waiter);
     TaskLine *tasks = get_machine(table)->tasks;
     tasks->types = types;
     if (!(seconds >= 0) || seconds * 1000 >= 0x1p64) throw_sleep_error(table, seconds, value);
     int64_t now = read_steady_time();
     double pause = seconds * 1e9;
-    tasks->current->wake_time = pause >= (double)(INT64_MAX - now) ? INT64_MAX : now + (int64_t)pause + 1;       // 1 for the part of a nanosecond
+    int64_t wake_time = pause >= (double)(INT64_MAX - now) ? INT64_MAX : now + (int64_t)pause + 1;       // 1 for the part of a nanosecond
+    if (waiter) {
+        check_waiter(table, waiter);
+        (waiter->record ? waiter->record : add_record(table, waiter))->wake_time = wake_time;
+        waiter->wait = WAIT_TIME;
+        add_sleeper(tasks, waiter);
+        return;
+    }
+    tasks->current->wake_time = wake_time;
     wait_in_list(table, &tasks->sleeping, NULL, WAIT_TIME);
 }
 

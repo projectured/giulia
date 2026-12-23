@@ -27,7 +27,8 @@ then, the thread sleeps until the first time in the list (`sleep_in_run` of [Cal
 sleep, so `sleep_in_run` takes the time of the sleep away from it.
 
 **A task that waits before its first run.** `Base._wait2(task, waiter)` puts a task that did not start into the list of those that wait for `task`. Its `state` stays `:runnable`, and its first run is the end of this wait. When
-`task` ended already, `waiter` goes to the end of the line at once.
+`task` ended already, `waiter` goes to the end of the line at once. `Base._wait2(seconds, waiter)` puts it into the list of the tasks that sleep. So the time of a timer counts from the moment when the program makes the timer, and timers that are late
+start in the order of their times.
 
 When a task must wait, the line is empty and no task sleeps, no task can ever run again. The run ends with the fault `FAULT_WAIT`, whose reason is `each task waits for another one`.
 
