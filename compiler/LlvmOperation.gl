@@ -1183,13 +1183,14 @@ end
 
 # `print(a, b)` and `println(a, b)`: the run process gives the texts of the values to the output of the program.
 function write_print!(writer::LlvmWriter, node::Node)::String
-    write_text_parts!(writer, node.children)
+    values = list_joined_parts(writer.checker.program.names, node)
+    write_text_parts!(writer, values)
     parts = "null"
-    if length(node.children) > 0
+    if length(values) > 0
         parts = "%parts"
     end
     note_node!(writer, node)
-    add_line!(writer, ["call void ", use_helper!(writer, HELPER_PRINT_PARTS), "(ptr %table, ptr ", parts, ", i64 ", make_number_text(length(node.children)), ", i64 ",
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_PRINT_PARTS), "(ptr %table, ptr ", parts, ", i64 ", make_number_text(length(values)), ", i64 ",
         make_number_text(node.name - NAME_PRINT), ")"])
     return "zeroinitializer"
 end
@@ -1234,15 +1235,30 @@ function write_text_parts!(writer::LlvmWriter, parts::Vector{Node})
     end
 end
 
-# The parts of a joined text, without each written text that is empty.
+# The parts of a joined text or of a print, without each written text that is empty. A part that is a joined text itself gives its own parts, so the run
+# process makes no text of it.
 function list_joined_parts(names::TextTable, node::Node)
+    return list_value_parts(names, node.children)
+end
+
+# The parts of the values of a joined text or of a print.
+function list_value_parts(names::TextTable, values::Vector{Node})::Vector{Node}
     parts = Node[]
-    for child in node.children
-        if child.kind != NODE_TEXT || get_text(names, child.name) != ""
-            push!(parts, child)
+    for value in values
+        if is_joined_text(value)
+            for part in list_joined_parts(names, value)
+                push!(parts, part)
+            end
+        elseif value.kind != NODE_TEXT || get_text(names, value.name) != ""
+            push!(parts, value)
         end
     end
     return parts
+end
+
+# Whether a value is `"$a: $b"` or `string(a, b)`.
+function is_joined_text(node::Node)
+    return node.kind == NODE_JOINED_TEXT || node.kind == NODE_CALL && node.name == NAME_STRING_CALL && !calls_method(node)
 end
 
 function get_part_kind(type::Int)

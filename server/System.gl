@@ -221,6 +221,13 @@ function read_at(file::Int, place::Int, size::Int)
     return bytes
 end
 
+# The first words of 8 bytes of a file that lies in memory, so one call reads all of them.
+function read_file_words(file::Int, count::Int)
+    words = make_zeros(count)
+    check_call(ccall((:pread, LIBC), Int, (Int32, Ptr{UInt8}, Int, Int), Int32(file), words, 8 * count, 0), "read")
+    return words
+end
+
 # A file that has no name and that lies in memory. Copies of this process have it too.
 function make_memory_file()
     return check_call(Int(ccall((:memfd_create, LIBC), Int32, (Ptr{UInt8}, UInt32), "giulia", UInt32(1))), "make a file in memory")

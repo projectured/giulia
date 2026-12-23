@@ -1978,7 +1978,12 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         # It takes memory, and the `catch` around it has the step for this.
         return add_new_value!(facts, 0, node)
     end
-    for child in node.children
+    values = node.children
+    if is_print_name(name)
+        # A print makes no text of its values, and none of a joined text among them, as in `write_print!`.
+        values = list_joined_parts(program.names, node)
+    end
+    for child in values
         value = add_value_steps!(facts, checker, child)
         if value != 0 && name == NAME_FIX_ADDRESS
             add_step!(facts, STEP_KEEP, KEEPER_C, value, node)

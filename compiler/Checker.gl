@@ -3365,8 +3365,9 @@ function check_text_parts!(checker::FunctionChecker, values::Vector{Node}, types
                 describe_value(checker, value), " gives ", get_text(checker.program.names, type)]))
         end
     end
-    if length(values) > checker.text_size
-        checker.text_size = length(values)
+    count = length(list_value_parts(checker.program.names, values))
+    if count > checker.text_size
+        checker.text_size = count
     end
     return is_good
 end

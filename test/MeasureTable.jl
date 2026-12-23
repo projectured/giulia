@@ -44,9 +44,6 @@ function make_median_result(name, values)
     return MeasureResult(name, sorted[cld(length(sorted), 2)], length(sorted), first(sorted), last(sorted))
 end
 
-"A result of many runs whose value is the least of them, with their count and the largest."
-make_least_result(name, values) = MeasureResult(name, minimum(values), length(values), minimum(values), maximum(values))
-
 const TABLE_COLUMNS = ["measure", "unit", "kind", "limit", "step", "record", "reason"]
 const CONFIGURATION_MARK = "# configuration\t"
 
