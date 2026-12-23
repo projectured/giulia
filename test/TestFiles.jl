@@ -13,10 +13,9 @@ const TEST_FILES = ["CloneTest", "LanguageTest", "NewServerTest", "WorkersTest",
 const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest", "CodeTest", "CollectTest", "ManyAgentsTest", "MergeTest", "MutationTest",
                               "ProgramRunTest", "ProofTest", "ServerTest", "StoreTest", "TestRunTest"]
 
-# A run without a name and without a part leaves these files to GitHub, which runs all files at each land. They cost much, and a branch seldom breaks
-# them: a clone with the seed in git, and two comparisons after random edits, of the outcomes of the tests with those of an empty store and of Julia, and
-# of each kept answer with a new one. The testing guide says which branch runs one of them by its name before its land.
-const FILES_ONLY_ON_GITHUB = ["CloneTest", "ProofTest", "KeptAnswerTest"]
+# A run without a name and without a part leaves these files to GitHub, which runs all files at each land. They cost much, and each one tests a part that
+# few branches change. The testing guide says which branch runs one of them by its name before its land.
+const FILES_ONLY_ON_GITHUB = ["CloneTest", "ProofTest", "KeptAnswerTest", "CollectTest", "ManyAgentsTest", "InstanceComparisonTest", "ReaderComparisonTest"]
 const LOCAL_FILES = setdiff(TEST_FILES, FILES_ONLY_ON_GITHUB)
 
 issetequal(TEST_FILES, chopsuffix.(filter(endswith("Test.jl"), readdir(@__DIR__)), ".jl")) || error("the list of the test files is not the one of the folder")

@@ -14,14 +14,14 @@ This guide says which command to run after a change, how the test command works,
 | a part of the compiler, the server or the run process, before a land | the short random comparison of the part, which GitHub runs when the land names it, such as `--compare proof` ([the table](#the-random-comparisons)) |
 | a test | `test/run-faults.jl` with `random 20` for the code that the test must guard ([The faults](#the-faults)). The report of the next night has more faults |
 | a task of `test/agent-tasks/`, or its program | `julia --project test/check-agent-tasks.jl <task>`, and then `test/run-agent-tasks.jl --agent solution <task>` ([The tasks for agents](#the-tasks-for-agents)) |
-| the compiler, the server or the seed, before a land | `CloneTest` and `SeedTest`, and `KeptAnswerTest` when a kept answer changes ([the files that only GitHub runs](#the-files-that-only-github-runs)) |
+| the compiler, the server or the seed, before a land | `CloneTest` and `SeedTest`, and each other file of [the list of GitHub](#the-files-that-only-github-runs) whose part the branch changes |
 | before each other land | nothing more here: GitHub runs all test files ([the land on GitHub](#the-land-on-github)) |
 
 Run the smallest set of files that covers the change first.
 
 ## The test command
 
-`julia --project test/runtests.jl` runs them all without [three files that only GitHub runs](#the-files-that-only-github-runs), and
+`julia --project test/runtests.jl` runs them all without [the files that only GitHub runs](#the-files-that-only-github-runs), and
 `julia --project test/runtests.jl StoreTest BinderTest` runs two of the files. With `--part 1/1`, the command runs all files.
 `Pkg.test()` runs the same file. The exit code is 1 when a file did not pass, and 2 when a name is no test file. The answer has one line for each
 file that passed, and under it a line for each test that this machine can not run. For each other one, it has the tests that did not pass:
@@ -88,7 +88,7 @@ another worktree.
 
 ### The files that only GitHub runs
 
-Three files cost much, and a branch seldom breaks them. A run without a name leaves them to GitHub, says so in its last line, and does not count them in the budget.
+Seven files cost much, and each one tests a part that few branches change. A run without a name leaves them to GitHub, says so in its last line, and does not count them in the budget.
 GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` in [TestFiles.jl](../../test/TestFiles.jl) names them, and only the owner adds a file there.
 
 | File | What it checks | Run it here by its name before a land |
@@ -96,6 +96,10 @@ GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` 
 | `CloneTest` | the seed in git starts a clone of this commit | when the branch changes the compiler, the server or the seed. Run `SeedTest` too. |
 | `KeptAnswerTest` | each kept answer and each record is equal to a new one, after random edits | when the branch changes an answer that is kept |
 | `ProofTest` | the server, a server with an empty store and stock Julia give the same outcome of each test, after random edits | when the branch changes what the store keeps. The land then names the comparison `proof` too. |
+| `CollectTest` | what `collect` deletes and what stays, and that a store that deletes gives the answers of a store that keeps all | when the branch changes `server/Collect.gl`, or adds a table or a file to the store |
+| `ManyAgentsTest` | agents at the same time lose no edit, and get the answers that each one gets alone | when the branch changes the holders, the locks or the queue of the requests |
+| `InstanceComparisonTest` | random requests with edits, crashes and kills leave the values from before or from after each request | when the branch changes the start of an instance or its requests |
+| `ReaderComparisonTest` | the reader accepts and refuses the same texts as the parser of Julia | when the branch changes the reader |
 
 Without this run, a fault costs more: a red branch leaves the queue of the lands, and all branches behind it start again.
 
