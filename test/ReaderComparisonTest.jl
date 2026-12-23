@@ -29,7 +29,8 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     @test compare_readers(minus) == (; accepted = length(minus), rejected = 0, stricter = 0, different = 0)
     @test compare_readers(make_lists(["[a|b]", "[a|b, c]", "[a, [b|c]]", "a[b|c]", "[[a, b]|c]", "[f(a, b)|c, a]"])).different == 0
     # The same for a task without parentheses, whose value ends at a space before the first comma and behind it.
-    tasks = make_lists(["[@async b|c]", "[@async b|c, a]", "[a, @async b|c]", "[a, @async b|c, a]", "[a, @async(b)|c]", "[a, (@async b)|c]", "[a, @async f(b|c)]", "[a, @async [b|c]]", "[a, @async [b, b|c]]", "f(a, @async b|c)"])
+    tasks = make_lists(["[@async b|c]", "[@async b|c, a]", "[a, @async b|c]", "[a, @async b|c, a]", "[a, @async(b)|c]", "[a, (@async b)|c]", "[a, @async f(b|c)]", "[a, @async [b|c]]", "[a, @async [b, b|c]]", "f(a, @async b|c)",
+                        "[@async[b]|c]", "[a, @async[b]|c]", "[a, @async[b]|c, a]", "f(a, @async[b, b]|c)", "[@async[b|c], a]"])
     @test compare_readers(tasks).different == 0
     # The last comma makes a tuple with one part, or one argument that is taken apart, also when a new line or a comment follows it.
     lists = ["x = (a|)", "x = (a,|)", "x = (a, b,|)", "x = ((a, b),|)", "(a,|) = x", "x = f((a, b),|)", "x = -(a,|) ^ 2", "x = -(a|) ^ 2", "x = ((a, b)|) -> a", "x = ((a, b),|) -> a",

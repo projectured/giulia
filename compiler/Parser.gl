@@ -1603,7 +1603,8 @@ function has_other_value(parser::Parser, is_in_list::Bool)
 end
 
 # A call of `@async`, whose child is the closure without arguments that the task runs. As in Julia, a value after a space goes on to the end of its line, over
-# each `,`, also in parentheses. In parentheses directly behind the name, the value ends with them.
+# each `,`, also in parentheses. In parentheses directly behind the name, the value ends with them, and a list directly behind the name is the whole value: in
+# `@async[1] == 2`, the task is one side of the comparison.
 function parse_async!(parser::Parser)::Node
     start = take_token!(parser)
     name = take_token!(parser)
@@ -1621,6 +1622,10 @@ function parse_async!(parser::Parser)::Node
         end
         closure = finish_node(parser, start, NODE_CLOSURE, 0, [list, make_node(NODE_NONE, 0, Node[]), make_value_block(arguments[1])])
         closure.last = parser.tokens[place].last
+        return finish_node(parser, start, NODE_CALL, NAME_ASYNC, [closure])
+    elseif (is_sign(next, NAME_LEFT_BRACKET) || is_sign(next, NAME_LEFT_BRACE)) && next.first == name.last + 1
+        block = make_value_block(parse_sign_value!(parser))
+        closure = finish_node(parser, start, NODE_CLOSURE, 0, [list, make_node(NODE_NONE, 0, Node[]), block])
         return finish_node(parser, start, NODE_CALL, NAME_ASYNC, [closure])
     elseif is_statement_end(next) || is_sign(next, NAME_COMMA) || get_bracket_step(next) == -1
         return finish_other(parser, start, ASYNC_FORM)
