@@ -2090,11 +2090,21 @@ end
 function find_function_value_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
-    if selects_by_tuple(program, node.name)
+    method = find_tuple_method(program, node.name)
+    if method != 0
+        add_check_error!(checker, node, combine_texts([get_text(names, node.name), " is no value here: a call selects ", get_text(names, get_shown_method(names, method)),
+            " by the types in a tuple, which is not in the language yet; write a closure whose arguments have types"]))
+        return 0
+    elseif selects_by_tuple(program, node.name)
         add_check_error!(checker, node, combine_texts([get_text(names, node.name), " has methods that differ only in the types of tuples, so the call of it as ",
             "a value is not in the language yet; write a closure that calls it, such as `value::Type -> ", get_text(names, node.name), "(value)`"]))
         return 0
     elseif node.name == NAME_PUSH && !check_ambiguous_method!(checker, node, get_slot!(names, NAME_PUSH, [NAME_ANY, NAME_ANY]))
+        return 0
+    end
+    message = find_tree_error(program, get_slot!(names, node.name, [NAME_ANY, NAME_ANY]), checker.slot)
+    if message != ""
+        add_check_error!(checker, node, combine_texts([get_text(names, node.name), " is no value here: ", message]))
         return 0
     end
     type = make_named_function_type(names, node.name)
@@ -3036,6 +3046,11 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
         set_obstacle!(checker, find_select_obstacle(program, call, select), node)
         return 0
     end
+    message = find_tree_error(program, call, checker.slot)
+    if message != ""
+        add_check_error!(checker, node, message)
+        return 0
+    end
     type = get_number!(program.names, result)
     if type == NAME_NOTHING
         return NAME_NOTHING
@@ -3069,7 +3084,7 @@ function find_select_obstacle(program::Program, call::Int, select::Int)
         return select
     end
     tree = find_open_tree(program, call)
-    if tree != 0 && find_tree_result(program, tree) == 0
+    if tree != 0 && ask_tree_result(program, call, tree) == ""
         return tree
     end
     for method in find_possible_methods(program, call)

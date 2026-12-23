@@ -531,7 +531,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - *The index of an array whose element type only the run knows* came with this step, because `compute_operation` reads the type of the elements in the description of the array. So it needs no last part
       after the type parameters. The action `a[b]` of [OperationComparison.jl](../../test/OperationComparison.jl) shows it: it reads a `Vector{Any}`, a `Vector{Int}` and a `Vector{Tuple{Any,Int}}` through a
       variable of the type `Any`, and [OpenOperationTest.jl](../../test/OpenOperationTest.jl) runs a part of these reads.
-    - *The proof of all pairs* is the comparison `operations`: 53,965 actions with values of 43 types. In 16 of its forms, the compiler knows the type of one value, as in `a < Color(2)`.
+    - *The proof of all pairs* is the comparison `operations`: 56,672 actions with 44 values. In 16 of its forms, the compiler knows the type of one value, as in `a < Color(2)`.
     - *The box of a number of the text is a constant of the code.* `items[1] = 2` and `a + 1` take no memory for the `2` and the `1`. So the facts `makes_nothing` and `exact_types` do not count such a box.
       A number that changes its type in its place, as in `Union{Float64,Nothing}[1]`, counts, because it is a new value.
     - *A comparison such as `a < b` with a struct of the program at one place* uses the tree `isless(a, b)` also when the language itself computes nothing for the types. The call is an error only when no
@@ -590,6 +590,10 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - *Two more gaps of the random programs.* `(x)::S2(1)` is a test of the type `S2` in Julia and not a call, so the text has one more pair of brackets. And a call whose value nobody uses has no test of
       a type.
     - *One gap of the comparison `questions`.* It asks the machine code of each function about the steps of the fact `exact_types`, and it did not know `convert_value`. The fact was right.
+    - *A tree of the language can have an error.* With an own `==` that takes a tuple type, or that gives no value, the tree of `a != b` has an error, and so has the tree of two arrays. The compiler took
+      this result for `nothing` and stopped, and both servers said "a fault in the server". Now `select !=(Any, Any)` has the error of its tree as its result type, as a call with exact types has it, so
+      each call shows the reason. `==` and `!=` as values have the same check. The comparison `questions` found this with round 1005.
+    - *`String[] / [1, 2]`* threw a `MethodError` too, and Julia has a method for two arrays. The complete comparison of all pairs found it.
     - *`tryparse(Int, text) + 1` is no error now.* The program stops with a `MethodError` when the text has no number, as in Julia.
 - [ ] **Step 6: questions about types.** Section 9.
   *Done when* each function of section 9 has a test that compares with stock Julia, and the last two rows of section 10 come from the real server. *Needs* functions as values, step 3 of the plan of the calls, for

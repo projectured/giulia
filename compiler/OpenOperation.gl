@@ -440,6 +440,34 @@ function can_be_collection(names::TextTable, type::Int)
     return false
 end
 
+# The answer about the result type of the tree of a call: "" while a definition hides the type, or the error of each call that reaches the tree. The tree of two arrays and
+# of two tuples calls `==(Any, Any)`, so the answer about this call does not wait for the one about the tree.
+function ask_tree_result(program::Program, call::Int, tree::Int)::String
+    if is_open_equality(program, call)
+        return get_text(program.names, NAME_BOOL)
+    end
+    return ask(program, ASK_RESULT_TYPE, tree)
+end
+
+# Whether a call is `==(Any, Any)`.
+function is_open_equality(program::Program, call::Int)
+    types = get_selecting_types(program.names, call)
+    return find_function_name(program, call) == NAME_EQUAL && length(types) == 2 && types[1] == NAME_ANY && types[2] == NAME_ANY
+end
+
+# The error in the tree of a call with values of open types, or "" without one, as while the program waits for an answer. The tree itself does not ask about its own call.
+function find_tree_error(program::Program, call::Int, asking_slot::Int)::String
+    tree = find_open_tree(program, call)
+    if tree == 0 || tree == asking_slot
+        return ""
+    end
+    text = ask(program, ASK_RESULT_TYPE, tree)
+    if program.needed != 0 || !is_call_error(text)
+        return ""
+    end
+    return get_call_error(text)
+end
+
 # The type that a tree of a comparison gives, or 0 while it is not known. The answer about `==` needs no body, so a body can compare two values again.
 function find_tree_result(program::Program, tree::Int)
     if find_function_name(program, get_inner_slot(program.names, tree)) == NAME_EQUAL

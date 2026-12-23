@@ -267,13 +267,6 @@ static bool is_julia_number(char **table, const Operand *operand, const int64_t 
     return is_number_kind(operand->kind) || is_struct_below(table, operand, types[TYPE_NUMBER]);
 }
 
-// Whether a value is an array whose elements can be numbers, which Julia adds and multiplies.
-static bool is_number_array(char **table, const Operand *operand) {
-    if (operand->kind != VALUE_ARRAY) return false;
-    int64_t kind = find_julia_part((const TypeDescription *)table[operand->part->count])->kind;
-    return is_number_kind(kind) || kind == VALUE_CHAR || kind == VALUE_OPEN;
-}
-
 static bool is_text_kind(int64_t kind) { return kind == VALUE_TEXT || kind == VALUE_CHAR; }
 
 // Whether a value is a text or a character of Julia: one of the language, or a struct below `AbstractString` or `AbstractChar`.
@@ -302,8 +295,7 @@ static RARE bool takes_two_values(char **table, int64_t operation, const Operand
         return are_numbers || (is_julia_text(table, first, types) && is_julia_text(table, second, types)) || (is_array && is_julia_number(table, second, types)) ||
                (is_other_array && is_julia_number(table, first, types));
     case OPERATION_DIVIDE:
-        return are_numbers || (is_array && is_julia_number(table, second, types)) ||
-               (is_number_array(table, second) && (is_number_array(table, first) || is_julia_number(table, first, types)));
+        return are_numbers || (is_array && is_julia_number(table, second, types)) || (is_other_array && (is_array || is_julia_number(table, first, types)));
     case OPERATION_POWER: case OPERATION_WRITTEN_POWER:
         return are_numbers || (is_julia_text(table, first, types) && is_whole_kind(other));
     case OPERATION_QUOTIENT:

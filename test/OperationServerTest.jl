@@ -91,6 +91,26 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "a comparison that reaches an own method through a tree of the language has the error of this call" begin
+        start = "struct Color\n    red::Int\nend\nfunction hide(x)::Any\n    return x\nend\nfunction call_two(f, a, b)\n    return f(a, b)\nend\n"
+        test(call) = "function test_call()\n    return ($call) isa Bool\nend\n"
+        no_value = "==(Any, Any) gives no value"
+        by_tuple = "only the run knows whether ==(Any, Any) fits ==(@NamedTuple{size::Int}, Color)"
+        with_both_servers() do ask
+            find_message(answer) = (found = match(r"\"slot\": \"test_call\(\)\", \"line\": 2, \"message\": \"([^\"]*)", answer); found === nothing ? "" : String(found[1]))
+            set_test(call) = find_message(ask("set"; input = test(call)))
+            ask("set"; input = start * "function Base.:(==)(a::Color, b::Color)\n    x = 1\nend\n")
+            foreach(call -> (@test startswith(set_test(call), no_value)), ("hide(1) == hide(1)", "hide(1) != 1", "Any[1] == hide([1])", "(1, 2) == hide((1, 2))"))
+            @test startswith(set_test("call_two(!=, 1, 1)"), "!= is no value here: $no_value")
+            @test set_test("1 == hide(1)") == ""
+            ask("set"; input = "function Base.:(==)(a::Color, b::Color)\n    return true\nend\nfunction Base.:(==)(a::@NamedTuple{size::Int}, b::Color)\n    return true\nend\n")
+            foreach(call -> (@test startswith(set_test(call), by_tuple)), ("hide(1) == hide(1)", "hide(1) != 1", "[1] == hide([1])", "hide(1) <= 2"))
+            @test startswith(set_test("call_two(==, 1, 1)"), "== is no value here: a call selects ==(@NamedTuple{size::Int}, Color) by the types in a tuple")
+            @test startswith(set_test("call_two(>=, 1, 1)"), ">= is no value here: $by_tuple")
+            @test set_test("hide(1) < hide(2)") == set_test("Color(1) == hide(1)") == set_test("call_two(+, 1, 1)") == ""
+        end
+    end
+
     @testset "each command names an own operation" begin
         with_both_servers() do ask
             ask("set"; input = OPERATION_PROGRAM * """
