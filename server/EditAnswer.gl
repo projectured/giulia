@@ -471,7 +471,8 @@ function find_change(bound::BoundProgram, index::Int, before::StoredThing, is_gi
         return "removed"
     elseif before.content != thing.content || before.requires != thing.requires || before.provides != thing.provides || before.declares != thing.declares ||
            before.keeps != thing.keeps
-        if is_given
+        # A text that leaves a struct out makes its thing a function when a method of it stays.
+        if is_given || before.kind != thing.kind
             return "changed"
         end
         return "bound"

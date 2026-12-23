@@ -646,6 +646,31 @@ function measure_value!(printer::Printer, node::Node)
     return width
 end
 
+# The number of the letters from the bracket before a list to the first place for a new line. A value in one piece stays in the line of the bracket.
+function measure_list_start!(printer::Printer, nodes::Vector{Node}, first::Int, rest::Int)
+    size = 1
+    if first > length(nodes)
+        size = rest + 2
+    elseif is_one_piece(nodes[first])
+        size = 2 + measure_value!(printer, nodes[first])
+        if first == length(nodes)
+            size = size + rest
+        end
+    end
+    return size
+end
+
+# Whether no new line can start in the text of a value.
+function is_one_piece(node::Node)::Bool
+    if length(node.children) == 0 || node.kind == NODE_EMPTY_ARRAY
+        return true
+    elseif node.kind == NODE_FIELD || node.kind == NODE_TYPED_VALUE || node.kind == NODE_CALL && node.name == NAME_NOT ||
+           node.kind == NODE_CALL && node.name == NAME_MINUS && length(node.children) == 1
+        return is_one_piece(node.children[1])
+    end
+    return false
+end
+
 # The spaces before the next lines of a list or of an operation that starts here.
 function get_next_column(printer::Printer)
     column = get_width(printer)
@@ -714,14 +739,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print!(printer, ".")
         print!(printer, name)
     elseif node.kind == NODE_INDEX
-        # An index in one piece stays in the line of the bracket.
-        size = 1
-        if length(node.children) == 1
-            size = rest + 2
-        elseif length(node.children) == 2 && length(node.children[2].children) == 0
-            size = rest + 2 + measure_value!(printer, node.children[2])
-        end
-        print_value!(printer, node.children[1], !can_have_suffix(node.children[1]), size)
+        print_value!(printer, node.children[1], !can_have_suffix(node.children[1]), measure_list_start!(printer, node.children, 2, rest))
         print!(printer, "[")
         print_list!(printer, node.children, 2, rest + 1)
         print!(printer, "]")
@@ -751,7 +769,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_name!(printer, NAME_INVOKE)
         print_call_values!(printer, parts, 1, rest)
     elseif node.kind == NODE_VALUE_CALL
-        print_value!(printer, node.children[1], !can_have_suffix(node.children[1]), 1)
+        print_value!(printer, node.children[1], !can_have_suffix(node.children[1]), measure_list_start!(printer, node.children, 2, rest))
         print_call_values!(printer, node.children, 2, rest)
     elseif node.kind == NODE_CLOSURE
         print_closure!(printer, node, rest)
