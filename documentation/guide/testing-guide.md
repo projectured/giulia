@@ -417,7 +417,7 @@ the program of the server.
    language tests and the full-stack tests, so a fault of the machine code shows in their results.
 
 The answer says which of the two found the fault: `by the tests of the compiler`, or `by the server with language-tests`.
-A fault can make the compiler ask for memory without an end. So the command ends each process of these servers that uses more than 600 MB, and the tests then find the fault.
+A fault can make the compiler ask for memory without an end. So the command ends each process of these servers that uses more than 1 GB, and the tests then find the fault.
 
 First, the command runs the test files without a fault. This also gives their limits: with a fault, a file can take five times as long and 10 s more, and two times the
 memory and 200 MB more. A fault that passes a limit, or ends its process, counts as found. Some faults change nothing that a program can

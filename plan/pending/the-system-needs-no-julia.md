@@ -677,11 +677,43 @@ This part ran on 2026-12-23, before part 6. Each choice below is a proposal of t
   compiler with its tests and the program of the server. An edit of the first one runs the tests that the fault reaches, in 0.6 to 3 s. If they all pass, the fault
   goes into the second branch, `giulia write-seed` gives a server with the fault, and this server runs `language-tests` and `full-stack-tests`, in 10 to 17 s.
 - **A limit for the memory of each process of these servers.** With one fault, four tests at the same time asked for memory without an end. A test has 4 GB and 1 s, so together they filled a job
-  of 4 GB, and the system stopped the command. Now the command ends each process of a server that uses more than 600 MB, and the fault counts as found.
+  of 4 GB, and the system stopped the command. Now the command ends each process of a server that uses more than 1 GB, and the fault counts as found. The first limit was
+  600 MB. It ended a process without a fault: such a process holds up to 642 MB, and it shares a part of it with other processes until they end.
 - **What was tried and is not there:** the program `tests` in the server with the fault. It needed 32 to 40 s for a fault, and it found none of 7 faults that the two other
   ways missed.
-- **The measure has two halves.** First, the tests in Giulia get 1,000 random faults. Then the 12 Julia files get the faults that the tests in Giulia missed. So
-  the measure answers one question: which fault does only a Julia file find, and does a test set find it that goes away?
+- **The measure has two halves.** First, the tests in Giulia get 1,000 random faults. Then the Julia test sets that go away get the faults that the tests in Giulia missed, and the
+  Julia files that stay get the faults that these sets found. So the measure answers one question: which fault does only a test set find that goes away?
+- **The result: no fault.** The 1,000 seeds gave 963 different faults. The tests in Giulia found 627. The sets that go away found 6 of the 336 others, and a file that stays found each of
+  these 6.
+
+| Area of the compiler | Faults | Found in Giulia | Missed | Of these, found by a set that goes away | Julia files that stay |
+|---|---|---|---|---|---|
+| the reader | 227 | 183 | 44 | 0 | `NamesTest`, `PrinterTest`, `ReaderComparisonTest` |
+| the type parameters | 19 | 18 | 1 | 0 | `BinderTest` |
+| the printer | 66 | 41 | 25 | 0 | `SaveTest`, `PrinterTest`, `QueryTest` |
+| the things and the edits | 93 | 39 | 54 | 0 | `StoreTest`, `WholeTextTest`, `BinderTest` |
+| the merge and the load | 35 | 0 | 35 | 0 | `LoadTest`, `MergeTest` |
+| the queries and the requests | 23 | 6 | 17 | 0 | `RequestTest`, `QueryTest`, `InstanceTest` |
+| the checker | 180 | 134 | 46 | 0 | `CheckerTest`, `MutationTest`, `CheckedProgramTest`, `LanguageTest` |
+| the closures | 21 | 17 | 4 | 0 | `ClosureTest` |
+| the scoped values | 8 | 5 | 3 | 0 | `ScopedValueTest` |
+| the tuples | 24 | 9 | 15 | 2 | `TupleTest` |
+| the questions and the facts | 147 | 92 | 55 | 2 | `CheckedProgramTest`, `KeptAnswerTest`, `QuestionTest`, `MergeTest` |
+| the machine code | 120 | 83 | 37 | 2 | `CodeTest`, `TestRunTest`, `LanguageTest` |
+| all | 963 | 627 | 336 | 6 | |
+
+| Fault | What it changes | Found by a file that stays |
+|---|---|---|
+| 66 | `clear_marks!` of `NoStore.gl` keeps a mark. The server has its own function. | `QuestionTest` |
+| 294 | `compute_caller` reads each argument from the wrong place. Only the Julia package calls it. | `CodeTest` |
+| 488, 811 | `write_open_part_address!` does not see a part of an open type before the part that it reads | `TupleTest` |
+| 734 | `write_request_code` also writes the number of the statement that runs, and a request has no place for it | `RequestTest`, with the request `throw(total)` |
+| 949 | `update_program!` does not ask for the layouts, which the Julia package reads | `CheckerTest` |
+
+- **What the measure does not say:** which of the 330 other faults a Julia file finds that stays. Many of them are in areas whose tests in Julia no part of step 4 moves, such as the merge, the
+  load and the queries, and some change nothing that a test can see. The numbers of the table tell where the tests in Giulia are thin when these Julia files go in part 7.
+- **The set of the requests lost five programs at first.** The deleted sets also compiled five requests with LLVM, and `REQUEST_CODES` did not have them. The set that stays has them now, and one
+  of them finds the fault 734.
 
 **What stays in the Julia files**, because a program of Giulia can not have it:
 

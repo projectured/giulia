@@ -185,8 +185,8 @@ const GIULIA_TESTS = "TestProgramTest"
 
 # The most memory that the servers and the processes of their tests use for one fault.
 const MEMORY_OF_A_GIULIA_FAULT = 2^30
-# The most memory of one process of a server. A process without a fault needs less than 420 MB, and the compiler with a fault can ask for memory without an end.
-const MEMORY_OF_A_SERVER_PROCESS = 600 * 2^20
+# The most memory of one process of a server. A process without a fault holds up to 650 MB, and the compiler with a fault can ask for memory without an end.
+const MEMORY_OF_A_SERVER_PROCESS = 2^30
 
 "The processes of the servers that this process started, with the server at a path or with each server."
 find_server_processes(server = "") = [process.id for process in list_process_tree(getpid()) if startswith(process.command, server) && occursin("/giulia start ", process.command)]
