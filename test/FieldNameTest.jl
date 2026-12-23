@@ -616,3 +616,44 @@ end
 @testset "a function has exact types unless the run finds a field or a type, and its machine code agrees" begin
     @test [body => found for (body, use) in [OPEN_BODIES; EXACT_BODIES .=> ""] for found in [find_open_use(body)] if found != (use, true)] == []
 end
+
+const FIELD_WRITE_PROGRAM = TEXT_FUNCTIONS * """
+    mutable struct Sheet
+        pair::Tuple{Any,Int}
+    end
+    mutable struct Deep
+        pair::Tuple{Int,Tuple{Int,Any}}
+    end
+    mutable struct Card
+        pair::String
+        size::Tuple{Int,Int}
+    end
+    """
+
+# Writes of a field that only the run finds: the arguments of the method, the write, the values of a call, and what makes a value, or "" when the method makes none.
+# A part of a tuple gets a box when its place in the field has an open type.
+const FIELD_WRITES = [
+    ("x, y", "x.pair = y", "Sheet((1, 2)), (5, 6)", "this makes a value of the type `Tuple{Int,Tuple{Int,Any}}`"),
+    ("x, y::Tuple{Int,Int}", "x.pair = y", "Sheet((1, 2)), (5, 6)", "this puts a value of the type `Tuple{Int,Int}` into a box, because its place has an open type"),
+    ("x, y::String", "x.pair = y", "Card(\"a\", (1, 2)), \"b\"", ""),
+    ("x, y", "setfield!(x, :pair, y)", "Sheet((1, 2)), (5, 6)", "this makes a value of the type `Tuple{Int,Tuple{Int,Any}}`"),
+    ("x, y::String", "setfield!(x, :pair, y)", "Card(\"a\", (1, 2)), \"b\"", ""),
+    ("x, y", "setfield!(x, :size, y)", "Card(\"a\", (1, 2)), (5, 6)", ""),
+    ("x::Sheet, name::Symbol, y", "setfield!(x, name, y)", "Sheet((1, 2)), :pair, (5, 6)", "this makes a value of the type `Tuple{Any,Int}`"),
+    ("x::Card, name::Symbol, y", "setfield!(x, name, y)", "Card(\"a\", (1, 2)), :size, (5, 6)", ""),
+    ("x, name::Symbol, y", "setfield!(x, name, y)", "Sheet((1, 2)), :pair, (5, 6)", "`setfield!` takes memory"),
+    ("x, name::Symbol, y::Union{Nothing,String}", "setfield!(x, name, y)", "Card(\"a\", (1, 2)), :pair, \"b\"", "")]
+
+@testset "a write of a field that only the run finds makes a value when a part of a tuple needs a box" begin
+    for (arguments, write, values, cause) in FIELD_WRITES
+        text = "$(FIELD_WRITE_PROGRAM)function write!($arguments)\n    declares(makes_nothing)\n    $write\n    return nothing\nend\n" *
+               "function run_write(text::String)\n    write!($values)\n    return text\nend\n"
+        errors = [message for (slot, _, message) in find_errors(ask_about(text)) if startswith(slot, "write!(")]
+        expected = isempty(cause) ? [] : ["$cause, and the method declares `makes_nothing`"]
+        @test (arguments, write, errors) == (arguments, write, expected)
+        isempty(cause) || continue
+        # The run at level 2 ends when a method with the declaration made a value.
+        result = only(run_calls(compile_program(text), ["run_write" => "written"]))
+        @test (arguments, write, result.outcome, result.text) == (arguments, write, Giulia.passed, "written")
+    end
+end

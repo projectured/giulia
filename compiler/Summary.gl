@@ -1370,10 +1370,36 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         for exception in [NAME_METHOD_ERROR, NAME_INEXACT_ERROR, NAME_CODE_POINT_ERROR, NAME_INVALID_CHAR_ERROR]
             add_throw!(facts, checker, exception, node)
         end
-        for field_type in list_open_field_types(checker.program, target.name, target.children[1].type)
+        field_types = list_open_field_types(checker.program, target.name, target.children[1].type)
+        for field_type in field_types
             add_change_make!(facts, checker, type, field_type, node)
         end
+        add_part_boxes!(facts, checker, type, field_types, node)
     end
+end
+
+# The run process writes a value of a type into a field that only the run finds, which has one of some types. A part of a tuple gets a box there when its place
+# has an open type.
+function add_part_boxes!(facts::LocalFacts, checker::FunctionChecker, type::Int, field_types::Vector{Int}, node::Node)
+    program = checker.program
+    for field_type in field_types
+        if type != 0 && is_tuple_type(program.names, field_type) && holds_open_type(program, field_type) && can_meet(program, type, field_type)
+            add_make!(facts, checker, field_type, node)
+        end
+    end
+end
+
+# Whether a value of a type can be a tuple.
+function can_be_tuple(names::TextTable, type::Int)::Bool
+    if is_union_type(names, type)
+        for member in get_member_types(names, type)
+            if can_be_tuple(names, member)
+                return true
+            end
+        end
+        return false
+    end
+    return type == NAME_ANY || type == NAME_NAMED_TUPLE || is_tuple_type(names, type)
 end
 
 # The use of a field throws when the object can be of a type without the field. When the compiler does not know the struct of the object, the run finds
@@ -1543,6 +1569,13 @@ function add_setfield_steps!(facts::LocalFacts, checker::FunctionChecker, node::
         add_throw!(facts, checker, NAME_TYPE_ERROR, node)
     end
     placed = place_value!(facts, checker, value, source.type, field_type, source)
+    if has_symbol && struct_type == 0
+        add_part_boxes!(facts, checker, source.type, list_open_field_types(program, use.name, node.children[1].type), node)
+    elseif !has_symbol && struct_type != 0
+        add_part_boxes!(facts, checker, source.type, get_layout!(checker, struct_type).field_types, node)
+    elseif !has_symbol && can_be_tuple(program.names, source.type)
+        add_make!(facts, checker, node.name, node)
+    end
     if object != 0
         add_step!(facts, STEP_STORE, object, placed, node)
         if has_symbol && struct_type != 0

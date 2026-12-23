@@ -463,6 +463,9 @@ The rules follow stock Julia 1.14, from a run of 120 calls on this day.
 ### The facts of a method
 
 - `hasfield`, `fieldnames`, `fieldcount` and `fieldtype` only read a type. `getfield` reads the object, and `setfield!` changes the whole object when the compiler does not know the field.
+- **A write of a field that only the run finds can make a value,** also a plain `item.pair = value`. The field can have the type `Tuple{Any,Int}`, and then each number of the tuple `(1, 2)` gets a box in the
+  field. So such a write breaks `makes_nothing` when a field with this name has a tuple type with an open part, and the new value can be a tuple. When the compiler knows no field and no struct, each value that can be a
+  tuple breaks it.
 - A name that is a value breaks `exact_types`, as a field that the run finds by its name does. `getfield(x, name)` of a value that can be a `WeakRef` can give another result each time.
 
 ### The decision of the owner
@@ -489,4 +492,7 @@ Their number is fixed. Each part ends with its test files green and one commit. 
 - [x] **Part 4: each other run.** *(done 2026-12-23)* The report of a failed test, an instance with its updates, `giulia run` and an executable. A seed gets the names as an executable does; the seed of the merged branch shows it in part 6.
 - [x] **Part 5: the proof of the step.** *(done 2026-12-23)* Each function has a test that compares with stock Julia. The random programs use all functions, and the random edits of the comparison `proof` give fields new names. The documents are up to date.
   The random programs found that two checks did not know the new entries: the one of the memory, and the one of `exact_types`. They found no wrong result. `fieldnames(Label)` keeps `exact_types`, because the compiler knows the type.
+  The large rounds of the night then found one wrong fact: the compiler said that `setfield!(x, name, value)` makes no value, and the run made a box for a part of a tuple. The plain write
+  `x.pair = value` had the same fault since step 2. They also found two gaps in the comparisons themselves: the check of a fresh result did not know that a part of a tuple can lie in a box, and the
+  comparison `proof` did not know that stock Julia stops at a condition without a `Bool`.
 - [ ] **Part 6: the cost.** The seed and the exact measures of the merged branch.
