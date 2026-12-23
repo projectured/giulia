@@ -172,6 +172,8 @@ const NOT_CHECKED_YET = " is not in the language yet: step 4 of plan/pending/a-c
 function describe_unchecked_type(names::TextTable, type::Int)::String
     if is_plain_type(type)
         return ""
+    elseif is_named_tuple_type(names, type)
+        return describe_unchecked_type(names, get_parts_tuple(names, type))
     elseif has_braces(names, type)
         parts = get_type_arguments(names, type)
         is_known = is_vector_type(names, type) || is_address_type(names, type) || is_union_type(names, type) || is_tuple_type(names, type)

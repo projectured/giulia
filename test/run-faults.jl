@@ -107,7 +107,7 @@ const COMPILER_PARTS = [
     "the checker" => (["Type", "Subtype", "Selection", "Keyword", "LanguageMethod", "Condition", "Checker", "CFunction"], ["CheckerTest", "MutationTest", "CheckedProgramTest", "LanguageTest"]),
     "the closures" => (["Closure", "ClosureCheck"], ["ClosureTest", "CheckerTest"]),
     "the scoped values" => (["ScopedValue"], ["ScopedValueTest", "CheckerTest"]),
-    "the tuples" => (["Tuple", "NamedTuple", "TupleCheck", "LlvmTuple"], ["TupleTest", "ReaderTest", "CheckerTest"]),
+    "the tuples" => (["Tuple", "NamedTuple", "TupleCheck", "LlvmTuple"], ["TupleTest", "NamedTupleTest", "ReaderTest", "CheckerTest"]),
     "the questions and the facts" => (["Question", "Summary", "Cycle", "Description", "EmptyStore", "NoStore"], ["CheckedProgramTest", "KeptAnswerTest", "QuestionTest", "MergeTest"]),
     "the machine code" => (["Layout", "SelectionCode", "LlvmText", "LlvmHelper", "LlvmOperation", "CodeText"], ["CodeTest", "TestRunTest", "LanguageTest"])]
 

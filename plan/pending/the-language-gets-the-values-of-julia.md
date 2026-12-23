@@ -824,7 +824,8 @@ The steps of part 6.3:
 
 - [x] The rules of the types and the text: the parser, the reader, the printer, and the uses of a type, compared with the parser of Julia. Done on 2026-12-23. `NamedTuple` is a type that the compiler defines, beside `Function`,
   so the checker treats it as an abstract type. A call of the type of a named tuple is refused with a message.
-- [ ] The checker and the code for a named tuple whose types the code knows, compared with stock Julia.
+- [x] The checker and the code for a named tuple whose types the code knows, compared with stock Julia. Done on 2026-12-23. `can_take` says where a value converts into the type of its place. Two tuples can be the same for `===` only with
+  the same names, and with the same written types when a part has an open type. An index with a symbol, such as `size[:width]`, has a message that names `size.width` and `getfield`.
 - [ ] The form in a place of an open type, the type `NamedTuple`, and the print.
 - [ ] `getfield` with a name that is a value, and `FieldError`.
 - [ ] The requests of an instance, the facts of a method, the comparison of two runs, and the values of an instance after an edit of a struct, in both servers.

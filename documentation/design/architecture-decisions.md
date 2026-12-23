@@ -3401,6 +3401,29 @@ end
 - **Shown by:** [ScopedValueTest.jl](../../test/ScopedValueTest.jl) with stock Julia, [ScopedValueServerTest.jl](../../test/ScopedValueServerTest.jl) with both servers, the comparison `scopes` with random programs
   ([ScopedComparison.jl](../../test/ScopedComparison.jl)), and [scoped-value-measures.jl](../../probe/scoped-value-measures.jl).
 
+## 164. A tuple with names has the type of Julia
+
+**Built** in part 6.3 of step 2 of the plan [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples). **The owner** approved
+the design of the part on 2026-12-22. The points here are decisions of the assistant, made with the code on 2026-12-23.
+
+```julia
+struct Style
+    size::@NamedTuple{width::Int, height::Int}
+    note::@NamedTuple{value}
+end
+function make_style(width::Int, value)
+    return Style((; width, height = 4), (value = value,))
+end
+```
+
+- **A tuple with names is its parts,** as a tuple without names ([decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)). The names are only in the type
+  `NamedTuple{:width,:height,Tuple{Int,Int}}`, so a read of a part costs what a read of a field of a struct costs.
+- **A type with a part of an open type is the type of the value.** In Julia, `@NamedTuple{a::Int}` is not below `@NamedTuple{a::Any}`, and a field of the second type converts `(a = 1,)` into a value whose
+  `typeof` is the second type. So the compiler knows the type of each value of a written type, and `typeof` of it is a constant.
+- **`(a = item,)` with `item::Any` has a type that only the run knows.** The checker gives it the type `NamedTuple{:a,<:Tuple{Any}}`, which says each type with these names whose parts are below `Tuple{Any}`.
+  No program can write it. Rejected: the written type `@NamedTuple{a}` for it, because then `typeof` would give this type, and Julia gives `@NamedTuple{a::Int64}`.
+- **Two tuples with names whose types do not join** have the type `NamedTuple` in one variable, as two functions have the type `Function`.
+
 ## Open decisions
 
 | Question | Used now |

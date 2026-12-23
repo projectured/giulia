@@ -55,6 +55,170 @@ function get_parts_tuple(names::TextTable, type::Int)
     return parts
 end
 
+# ------------------------------------------------------------------------------------------------------------------- the rules of the types
+
+# Whether two types are those of named tuples with the same names in the same order.
+function has_same_names(names::TextTable, type::Int, other::Int)
+    if !is_named_tuple_type(names, type) || !is_named_tuple_type(names, other)
+        return false
+    end
+    part_names = get_part_names(names, type)
+    other_names = get_part_names(names, other)
+    if length(part_names) != length(other_names)
+        return false
+    end
+    for index in 1:length(part_names)
+        if part_names[index] != other_names[index]
+            return false
+        end
+    end
+    return true
+end
+
+# Whether the types of the parts are those of their values. They are not in a value of a written type such as `@NamedTuple{a::Any}`.
+function has_types_of_values(program::Program, type::Int)
+    return has_parts_limit(program.names, type) || is_exact_type(program, get_parts_tuple(program.names, type))
+end
+
+# The type of a named tuple whose values have some types. It has a limit when only the run knows one of them.
+function make_type_of_values(program::Program, part_names::Vector{Int}, types::Vector{Int})
+    parts = make_tuple_type(program.names, types)
+    if !is_exact_type(program, parts)
+        parts = make_limit(program.names, parts)
+    end
+    return make_named_tuple_type(program.names, part_names, parts)
+end
+
+# `is_tuple_subtype` for two types that are not both without names. A written type with an open part is below no type with a limit, because the limit does not say
+# that the part has an open type.
+function is_named_tuple_subtype(program::Program, type::Int, other::Int)::Bool
+    names = program.names
+    if !has_same_names(names, type, other)
+        return false
+    elseif !has_parts_limit(names, other)
+        return type == other
+    end
+    return has_types_of_values(program, type) && is_tuple_subtype(program, get_parts_tuple(names, type), get_parts_tuple(names, other))
+end
+
+# `can_tuples_meet` for two types that are not both without names.
+function can_named_tuples_meet(program::Program, type::Int, other::Int)::Bool
+    names = program.names
+    if !has_same_names(names, type, other)
+        return false
+    elseif has_parts_limit(names, type) && has_parts_limit(names, other)
+        return can_tuples_meet(program, get_parts_tuple(names, type), get_parts_tuple(names, other))
+    end
+    return is_named_tuple_subtype(program, type, other) || is_named_tuple_subtype(program, other, type)
+end
+
+# `narrow_tuple_type` for two types with a limit. Each other two types that meet are one below the other.
+function narrow_named_tuple_type(program::Program, type::Int, test::Int)::Int
+    names = program.names
+    narrowed = narrow_tuple_type(program, get_parts_tuple(names, type), get_parts_tuple(names, test))
+    return make_type_of_values(program, get_part_names(names, type), get_part_types(names, narrowed))
+end
+
+# The type of a variable that gets named tuples of two types. It is `NamedTuple` when the names differ, or when no type of the parts joins.
+function join_named_tuple_types(program::Program, type::Int, other::Int)::Int
+    names = program.names
+    if has_same_names(names, type, other) && has_types_of_values(program, type) && has_types_of_values(program, other)
+        joined = join_tuple_types(program, get_parts_tuple(names, type), get_parts_tuple(names, other))
+        if joined != 0
+            return make_type_of_values(program, get_part_names(names, type), get_part_types(names, joined))
+        end
+    end
+    return NAME_NAMED_TUPLE
+end
+
+# Whether two values of two tuple types can be the same for `===`, as far as their counts of parts, their names and the written types of their parts say.
+function can_tuples_be_same(program::Program, type::Int, other::Int)
+    names = program.names
+    if is_named_tuple_type(names, type) || is_named_tuple_type(names, other)
+        return has_same_names(names, type, other) && (type == other || has_types_of_values(program, type) && has_types_of_values(program, other))
+    end
+    return length(get_part_types(names, type)) == length(get_part_types(names, other))
+end
+
+# Whether a field, an element or a result of a type can get a value of the type `found`. As in Julia, such a place converts a named tuple: `(a = 1,)` in a place of the type
+# `@NamedTuple{a::Any}` is a value of this type. Each part of a tuple is such a place too.
+function can_take(program::Program, type::Int, found::Int)::Bool
+    names = program.names
+    if is_subtype(program, found, type)
+        return true
+    elseif !is_tuple_type(names, found)
+        return false
+    elseif is_union_type(names, type)
+        member = get_nothing_partner(names, type)
+        return member != 0 && can_take(program, member, found)
+    elseif !is_tuple_type(names, type) || is_named_tuple_type(names, type) != is_named_tuple_type(names, found) ||
+           is_named_tuple_type(names, type) && !has_same_names(names, type, found)
+        return false
+    end
+    parts = get_part_types(names, type)
+    found_parts = get_part_types(names, found)
+    if length(parts) != length(found_parts)
+        return false
+    end
+    for index in 1:length(parts)
+        if !can_take(program, parts[index], found_parts[index])
+            return false
+        end
+    end
+    return true
+end
+
+# The type `T` of `Union{Nothing,T}`, or 0 for each other union.
+function get_nothing_partner(names::TextTable, type::Int)
+    members = get_member_types(names, type)
+    if length(members) == 2 && members[1] == NAME_NOTHING_TYPE
+        return members[2]
+    end
+    return 0
+end
+
+# Why the language has no values of a written type yet, or "". In a place of an open type, a named tuple has the number of the type of each part, and a tuple whose types only the
+# run knows and a named tuple of any type have one number for all their values. So a part has no such written type.
+function describe_named_tuple_fault(program::Program, type::Int)::String
+    names = program.names
+    if is_vector_type(names, type)
+        return describe_named_tuple_fault(program, get_element_type(names, type))
+    elseif !is_tuple_type(names, type) && !is_union_type(names, type)
+        return ""
+    end
+    parts = get_member_types(names, type)
+    if is_tuple_type(names, type)
+        parts = get_part_types(names, type)
+    end
+    is_written = is_named_tuple_type(names, type) && !has_parts_limit(names, type)
+    for part in parts
+        if is_written && (part == NAME_NAMED_TUPLE || !is_open_type(program, part) && !is_exact_type(program, part))
+            return combine_texts(["a part with the type ", get_text(names, part), " in the type of a tuple with names is not in the language yet; write `Any`"])
+        end
+        message = describe_named_tuple_fault(program, part)
+        if message != ""
+            return message
+        end
+    end
+    return ""
+end
+
+# The name of the type of a named tuple as Julia writes it: `@NamedTuple{a::Int64, b}`, where `b` has the type `Any`.
+function get_julia_named_tuple_name(program::Program, type::Int)::String
+    names = program.names
+    part_names = get_part_names(names, type)
+    types = get_part_types(names, type)
+    texts = String[]
+    for index in 1:length(types)
+        text = get_text(names, part_names[index])
+        if types[index] != NAME_ANY
+            text = combine_texts([text, "::", get_julia_type_name(program, types[index])])
+        end
+        push!(texts, text)
+    end
+    return combine_texts(["@NamedTuple{", join_texts(texts, ", "), "}"])
+end
+
 # ------------------------------------------------------------------------------------------------------------------------------------ the text
 
 const NAMED_TUPLE_TYPES_ARE = "write the type of a tuple with names as `@NamedTuple{width::Int, height::Int}`, and the type of each such tuple as `NamedTuple`"
@@ -119,6 +283,60 @@ function get_printed_named_tuple_type(names::TextTable, type::Int)::String
         end
     end
     return combine_texts(["@NamedTuple{", join_texts(texts, ","), "}"])
+end
+
+# Add the type of a named tuple that starts at a place of a text, as a message shows it. Return the place after it, or 0 when this text is not the one of a type.
+function add_shown_named_tuple!(bytes::Vector{UInt8}, text::String, first::Int)::Int
+    part_names = String[]
+    place = first + ncodeunits(NAMED_TUPLE_TYPE_START)
+    while has_text_at(text, place, ":")
+        last = find_part_end(text, place)
+        push!(part_names, get_text_part(text, place + 1, last - 1))
+        place = last + 1
+    end
+    has_limit = has_text_at(text, place, "<:")
+    if has_limit
+        place = place + 2
+    end
+    if !has_text_at(text, place, TUPLE_TYPE_START)
+        return 0
+    end
+    place = place + ncodeunits(TUPLE_TYPE_START)
+    texts = String[]
+    for name in part_names
+        last = find_part_end(text, place)
+        type = get_text_part(text, place, last - 1)
+        if type == "Any" && !has_limit
+            push!(texts, name)
+        else
+            push!(texts, combine_texts([name, "::", show_function_types(type)]))
+        end
+        place = last + 1
+    end
+    append_text!(bytes, combine_texts(["@NamedTuple{", join_texts(texts, ","), "}"]))
+    # After the last part, `place` is behind its brace, and one more brace ends the type.
+    if length(part_names) == 0
+        place = place + 1
+    end
+    return place + 1
+end
+
+# The place of the comma or of the brace that ends a part in braces, or the place after the text.
+function find_part_end(text::String, first::Int)
+    depth = 0
+    place = first
+    while place <= ncodeunits(text)
+        byte = get_byte(text, place)
+        if depth == 0 && (byte == 44 || byte == 125)
+            return place
+        elseif byte == 123
+            depth = depth + 1
+        elseif byte == 125
+            depth = depth - 1
+        end
+        place = place + 1
+    end
+    return place
 end
 
 # Print `(width = 3, height = 4)`. When a part has the value of a variable with its name, the parts stand after a `;`, as `(; width, height = 4)`.

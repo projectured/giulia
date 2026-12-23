@@ -98,7 +98,11 @@ static inline const int64_t *find_identity(const TypeDescription *description) {
 
 // A tuple in the place of an open type. The number of its type is that of the slot `type Tuple`, so its own data says which types its parts have.
 // The value of each part follows the types, at the place that a struct of LLVM gives it. A part whose kind is `is_address_kind` is an address. The
-// type of a part is that of its value, so it is never an open type. `compiler/LlvmTuple.gl` writes the same form.
+// type of a part is that of its value, so it is no open type. `compiler/LlvmTuple.gl` writes the same form.
+//
+// A tuple whose parts have names has the number of the slot `type NamedTuple`. Its first part is a symbol with all names, such as `width,height`, and the
+// parts follow. The empty one has no first part. A part has the type that the type of the tuple gives it, which can be an open type: the part is then the
+// address of a value with the number of its own type before it.
 typedef struct {
     int64_t count;
     int32_t types[];

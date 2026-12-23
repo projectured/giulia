@@ -1030,6 +1030,11 @@ function write_converted!(writer::LlvmWriter, value::String, from::Int, to::Int)
     if is_from_open && is_to_open
         return value
     elseif is_to_open
+        if is_tuple_type(program.names, from) && !is_subtype(program, from, to)
+            # The place converts a named tuple, as `can_take` says.
+            member = get_nothing_partner(program.names, to)
+            return write_box!(writer, write_converted!(writer, value, from, member), member)
+        end
         return write_box!(writer, value, from)
     elseif is_from_open
         return write_unbox!(writer, value, to)
@@ -1873,7 +1878,7 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_scoped_read!(writer, node)
     elseif calls_method(node)
         return write_call!(writer, node)
-    elseif node.kind == NODE_TUPLE
+    elseif node.kind == NODE_TUPLE || node.kind == NODE_NAMED_TUPLE
         return write_tuple!(writer, node)
     elseif node.kind == NODE_INDEX && is_tuple_type(writer.checker.program.names, node.children[1].type)
         return write_indexed_part!(writer, node)

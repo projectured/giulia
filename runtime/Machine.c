@@ -748,7 +748,8 @@ static void add_part(char **table, TuplePart *part, int64_t type) {
     part->index++;
     part->type = type;
     part->description = find_description(table, (int32_t)type, (const char *)part->tuple);
-    part->is_address = is_address_kind(find_julia_part(part->description)->kind);
+    int64_t kind = find_julia_part(part->description)->kind;
+    part->is_address = is_address_kind(kind) || kind == VALUE_OPEN;
     part->pointer_count = 0;
     int64_t size = part->is_address ? (int64_t)sizeof(char *) : part->description->size;
     int64_t alignment = part->is_address || part->description->place_count ? (int64_t)sizeof(char *) : 1;

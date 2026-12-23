@@ -119,12 +119,13 @@ function add_field_type!(program::Program, layout::Layout, field::Node, type::In
             return ""
         end
     end
+    message = describe_named_tuple_fault(program, type)
     if is_address_type(names, type)
         message = describe_address_fault(program, type)
-        if message != ""
-            add_layout_error!(layout, field, message)
-            return ""
-        end
+    end
+    if message != ""
+        add_layout_error!(layout, field, message)
+        return ""
     end
     return add_part_type!(program, layout, type)
 end

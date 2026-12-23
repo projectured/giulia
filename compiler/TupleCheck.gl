@@ -1,16 +1,20 @@
 # The check of tuples, and of a value that is taken apart: `a, b = value`, `for (a, b) in values`, and an argument `(a, b)::Tuple{Int,Int}` of a closure.
 
-# The type of `(a, b)`: a tuple with the types of its values.
+# The type of `(a, b)` or of `(width = 3, height = 4)`: a tuple with the types of its values.
 function find_tuple_type!(checker::FunctionChecker, node::Node)
+    part_names = Int[]
     types = Int[]
     has_error = false
     for part in node.children
-        type = find_value_type!(checker, part)
+        type = find_value_type!(checker, get_argument(part))
+        push!(part_names, part.name)
         push!(types, type)
         has_error = has_error || type == 0
     end
     if has_error
         return 0
+    elseif node.kind == NODE_NAMED_TUPLE
+        return make_type_of_values(checker.program, part_names, types)
     end
     return make_tuple_type(checker.program.names, types)
 end
@@ -19,10 +23,10 @@ end
 function get_tuple_layout!(checker::FunctionChecker, type::Int)::Layout
     names = checker.program.names
     layout = make_layout(false)
+    layout.field_names = list_layout_names(names, type)
     types = String[]
     parts = get_part_types(names, type)
     for index in 1:length(parts)
-        push!(layout.field_names, get_number!(names, make_number_text(index)))
         push!(layout.field_types, parts[index])
         push!(types, get_llvm_type!(checker, parts[index]))
         layout.has_data = layout.has_data || has_data(checker, parts[index])
@@ -42,6 +46,10 @@ function find_part_type!(checker::FunctionChecker, node::Node, types::Vector{Int
         return 0
     end
     index = node.children[2]
+    if types[2] == NAME_SYMBOL && is_named_tuple_type(names, types[1])
+        add_check_error!(checker, node, "write the part with a name as `size.width`, or as `getfield(size, name)` when `name` is a value")
+        return 0
+    end
     check_found_type!(checker, index, types[2], NAME_INT, "an index")
     parts = get_part_types(names, types[1])
     if length(parts) == 0
@@ -167,7 +175,7 @@ function check_identical_tuples!(checker::FunctionChecker, node::Node, left::Int
     names = program.names
     left_parts = get_part_types(names, left)
     right_parts = get_part_types(names, right)
-    if length(left_parts) != length(right_parts)
+    if !can_tuples_be_same(program, left, right)
         return true
     end
     for index in 1:length(left_parts)
