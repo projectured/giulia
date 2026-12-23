@@ -160,6 +160,9 @@ Measured and tested on 2026-12-23, on the branch `struct-functions`.
   same answers in 24 rounds.
 - **A blocked test can name another error after a load of the same program.** A call that selects its method when the program runs asks its methods in the order of the long numbers of the store. When two of them have an error, the answer
   names one of the two. This holds for plain functions too, so it is a fault of `main` and not a part of this step. The comparison `proof` accepts each of the two errors.
+- **An error after "calls itself" depended on the order of the questions.** The compiler can not read a result type after this error, and it took the empty answer as "a method can fit". So the call of a value without a method had the
+  message `there is no function or struct ::` in one server and the correct one in the other. On `main`, `push!(shapes, shape)` with a value of an open type had a second error that is wrong. Both places now look at the methods, with
+  `has_possible_method`.
 - **The exact measures against `main`** (`98a46cec`, three runs): the compiler as a file compiles its source with 0.8 % more instructions, and its first build needs 0.6 % more, because the compiler has 11 functions more. The `set` of an
   edit of the compiler needs 0.9 % more, `list main --in main.gl` 2.0 %, and `uses main wrap` 3.8 %, which is 0.1 million instructions. An edit with its tests needs the same as before. No program without this form has another code.
 - **The compiler keeps its seed.** It uses no method of this form itself.

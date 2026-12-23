@@ -513,6 +513,12 @@ function find_possible_methods(program::Program, call::Int)::Vector{Int}
     return possible
 end
 
+# Whether a method of the program can fit a call with values of open types. The result type of `select f(T)` says it too, but a method that calls itself
+# can not read a result type after its error. So this walk gives the same answer in each order of the questions.
+function has_possible_method(program::Program, call::Int)::Bool
+    return length(find_possible_methods(program, call)) > 0
+end
+
 # In the slot of an `invoke` whose method the run process selects, a type after `::` selects itself, as the `Any` of `f(Shape, ::Any)`. At each other
 # place, the type of the value selects.
 const WRITTEN_TYPE_START = "::"

@@ -348,6 +348,13 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors(replace(down, "down(n - 1; total = total + n)" => "down(n - 1)")) ==
               Dict("down(Int)" => [(5, "down(Int) calls itself and has no written result type")])
         @test find_check_errors(replace(down, "total::Int = 0)" => "total::Int = 0)::Int")) == Dict()
+        # After this error, a call that has no fault gives no other error, whatever questions the compiler asked before.
+        again = "function f(boxes::Vector{Shape}, shape::Shape)\n again = f(boxes, shape)\n push!(boxes, shape)\n return again\nend\n"
+        first = "function a(boxes::Vector{Shape}, shape::Shape)\n push!(boxes, shape)\n return 1\nend\n"
+        for text in (again, first * again)
+            @test find_check_errors("abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\n" * text) ==
+                  Dict("f(Vector{Shape}, Shape)" => [(2, "f(Vector{Shape}, Shape) calls itself and has no written result type")])
+        end
     end
 
     @testset "a call with keywords can select its method when the program runs" begin

@@ -323,7 +323,7 @@ function find_struct_call_type!(checker::FunctionChecker, node::Node)
     is_open = has_open_type(program, types)
     has_method = false
     if is_open
-        has_method = ask(program, ASK_RESULT_TYPE, make_selection_slot(names, SELECT_SLOT_START, slot)) != NO_FUNCTION
+        has_method = has_possible_method(program, slot)
     else
         has_method = ask(program, ASK_SELECTION, slot) != ""
     end
