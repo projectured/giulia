@@ -901,6 +901,21 @@ function find_boxed_type(checker::FunctionChecker, type::Int, place_type::Int)::
     return 0
 end
 
+# Whether a type is open, or the type of a tuple with a part of such a type. A tuple type with names is exact with such a part too, as `@NamedTuple{a::Any}`,
+# but the run process finds the part.
+function holds_open_type(program::Program, type::Int)::Bool
+    if !is_exact_type(program, type)
+        return true
+    elseif is_tuple_type(program.names, type)
+        for part in get_part_types(program.names, type)
+            if holds_open_type(program, part)
+                return true
+            end
+        end
+    end
+    return false
+end
+
 # The tuple type with an open part that a value of an open type becomes in a place of a type, or 0.
 function find_opened_tuple(program::Program, type::Int, place_type::Int)::Int
     if type == place_type || !is_tuple_type(program.names, place_type)
@@ -917,7 +932,7 @@ function find_opened_tuple(program::Program, type::Int, place_type::Int)::Int
             end
         end
         return 0
-    elseif is_open_type(program, type) && !is_exact_type(program, place_type)
+    elseif is_open_type(program, type) && holds_open_type(program, place_type)
         return place_type
     end
     return 0
@@ -936,9 +951,9 @@ function compares_open_values(program::Program, type::Int, other::Int)::Bool
         end
         return false
     elseif is_open_type(program, type)
-        return is_open_type(program, other) || !is_exact_type(program, other)
+        return holds_open_type(program, other)
     end
-    return is_open_type(program, other) && !is_exact_type(program, type)
+    return is_open_type(program, other) && holds_open_type(program, type)
 end
 
 # A test whether a value of a type has another type, by the function `name`: `isa`, `::` or `invoke`. The code of `isa` also tests a value of an open type
@@ -1641,7 +1656,7 @@ end
 # The slot of the call of a value whose code the run finds, in the steps of a method. No text can have this name, so nothing is known about it.
 const OPEN_CALL_SLOT = "the call of a value"
 
-# The call of a closure gets the closure as its first value.
+# The call of a closure gets the closure as its first value, and a method of a struct gets the struct.
 function add_value_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     if node.name != 0
         return add_value_steps!(facts, checker, node.children[2])
@@ -1653,6 +1668,7 @@ function add_value_call_steps!(facts::LocalFacts, checker::FunctionChecker, node
     slot = get_number!(checker.program.names, OPEN_CALL_SLOT)
     if node.target != 0
         slot = checker.called_slots[node.target]
+        add_select_step!(facts, checker, slot, node)
         place_arguments!(facts, checker, slot, arguments, node.children)
     else
         add_open_step!(facts, STEP_SELECT, slot, node.number)

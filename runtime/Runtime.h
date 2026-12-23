@@ -64,7 +64,7 @@ enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
 typedef struct {
     int64_t kind;
     int64_t size;                       // of a struct or a box, or of one element of an array
-    int64_t calls_place;                // the place in bytes of the list of calls of the type of a function, or 0; only the code reads the list
+    int64_t calls_place;                // the place in bytes of the list of the calls of a value of the type, or 0; only the code reads the list
     int64_t place_count;
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
