@@ -167,7 +167,8 @@ const PRINT_PROGRAM = """
                 # A test that prints has a kept result, and its text goes nowhere.
                 code, answer = send("test", "main")
                 @test code == 0 && contains(answer, "\"passed\": 1") && !contains(answer, "output") && !contains(answer, "line 1")
-                @test contains(last(send("test", "main")), "\"passed\": 1")
+                answer = last(send("test", "main"))
+                @test contains(answer, "\"passed\": 1") && endswith(answer, "\"ran\": []}\n")
 
                 facts = last(send("explain", "main", "show_lines", "--facts"))
                 for fact in ("no_outside_effect", "same_result")
