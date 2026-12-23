@@ -156,6 +156,150 @@ const LETTER_PROGRAM = """
     end
     """
 
+const STEP_PROGRAM = """
+    mutable struct Log
+        steps::Vector{Int}
+    end
+    function add_step!(log::Log, step::Int)
+        push!(log.steps, step)
+        yield()
+        push!(log.steps, step + 1)
+    end
+    function get_last(steps::Vector{Int})
+        return steps[length(steps)]
+    end
+    function add_last!(log::Log)
+        last = get_last(log.steps)
+        yield()
+        push!(log.steps, last)
+    end
+    function run_steps()
+        log = Log(Int[])
+        tasks = Task[]
+        for start in 1:3
+            task = Task(() -> add_step!(log, 10 * start))
+            push!(tasks, task)
+            schedule(task)
+        end
+        for task in tasks
+            wait(task)
+        end
+        return log.steps
+    end
+    function test_steps()
+        steps = run_steps()
+        return length(steps) == 6 && steps[1] == 10 && steps[4] == 11 && steps[6] == 31
+    end
+    function test_last()
+        log = Log([4, 5])
+        schedule(Task(() -> push!(log.steps, 9)))
+        add_last!(log)
+        return log.steps[4] == 5
+    end
+    """
+
+# The box is empty at the start and at the end of `fill_box!`. Only the other task sees the value.
+const BOX_PROGRAM = """
+    mutable struct Box
+        value::Int
+    end
+    function fill_box!(box::Box, value::Int)
+        box.value = value + 1
+        yield()
+        box.value = 0
+        return nothing
+    end
+    function empty_box!(box::Box, results::Vector{Int})
+        while box.value == 0
+            yield()
+        end
+        push!(results, box.value)
+        return nothing
+    end
+    function run_box()
+        box = Box(0)
+        results = Int[]
+        consumer = Task(() -> empty_box!(box, results))
+        producer = Task(() -> fill_box!(box, 4))
+        schedule(consumer)
+        schedule(producer)
+        wait(consumer)
+        wait(producer)
+        return results[1]
+    end
+    function test_box()
+        return run_box() == 5
+    end
+    """
+
+const NOTICE_PROGRAM = """
+    function send(condition::Base.Condition, value::Int)
+        if value > 2
+            notify(condition, value * 2)
+        end
+        return nothing
+    end
+    function run_send(value::Int)
+        condition = Base.Condition()
+        schedule(Task(() -> send(condition, value)))
+        return wait(condition)::Int
+    end
+    function test_send()
+        return run_send(5) == 10
+    end
+    """
+
+const START_PROGRAM = """
+    function start_work!(results::Vector{Int}, count::Int)
+        amount = count * 2
+        task = Task(() -> push!(results, amount))
+        schedule(task)
+        return nothing
+    end
+    function wait_for_one(first::Task, second::Task)
+        wait(first)
+        return nothing
+    end
+    function add_late!(steps::Vector{Int})
+        yield()
+        push!(steps, 2)
+    end
+    function test_start()
+        results = Int[]
+        start_work!(results, 3)
+        yield()
+        return results[1] == 6 && length(results) == 1
+    end
+    function test_wait()
+        steps = Int[]
+        first = Task(() -> push!(steps, 1))
+        second = Task(() -> add_late!(steps))
+        schedule(first)
+        schedule(second)
+        wait_for_one(first, second)
+        return length(steps) == 1
+    end
+    """
+
+# An edit of a program with tasks, and the first difference that the report names.
+const TASK_CASES = [
+    ("test_steps()", STEP_PROGRAM, "step + 1" => "step + 2", ("add_step!(Log(Int[]), 10)", "log.steps[4]", "11", "12")),
+    ("test_steps()", STEP_PROGRAM, "log.steps, step)" => "log.steps, step + 5)", ("add_step!(Log(Int[]), 10)", "log.steps[1]", "10", "15")),
+    ("test_steps()", STEP_PROGRAM, "    yield()\n" => "", ("add_step!(Log(Int[]), 10)", nothing, "the call gives way to another task", "nothing")),
+    ("test_steps()", STEP_PROGRAM, "10 * start" => "11 * start", ("closure 1 of run_steps()()", "log.steps[1]", "10", "11")),
+    # Both functions change. The wrong value of the first one shows only after the wait of the second one.
+    ("test_last()", STEP_PROGRAM, ["steps[length(steps)]" => "steps[1]", "last = get_last(log.steps)" => "last = 0 + get_last(log.steps)"], ("get_last([4, 5])", "result", "5", "4")),
+    ("test_box()", BOX_PROGRAM, "value + 1" => "value + 2", ("fill_box!(Box(0), 4)", "box.value", "5", "6")),
+    # The first change has no effect, and only the second one matters.
+    ("test_box()", BOX_PROGRAM, ["box.value = value + 1" => "sum = 1 + value\n    box.value = sum", "results[1]" => "results[1] + 1"], ("run_box()", "result", "5", "6")),
+    ("test_send()", NOTICE_PROGRAM, "value * 2" => "value * 3", ("send(Base.Condition(), 5)", "the values that the tasks get[1]", "10", "15")),
+    ("test_send()", NOTICE_PROGRAM, "value > 2" => "value > 7", ("send(Base.Condition(), 5)", "the number of the tasks that can run", "1", "0")),
+    ("test_start()", START_PROGRAM, "count * 2" => "count * 3", ("start_work!(Int[], 3)", "a Task in the memory.code.amount", "6", "9")),
+    ("test_start()", START_PROGRAM, "schedule(task)" => "schedule(task)\n    schedule(Task(() -> push!(results, 1)))",
+     ("start_work!(Int[], 3)", "the number of the tasks that can run", "1", "2")),
+    ("test_wait()", START_PROGRAM, "    wait(first)" => "    wait(second)",
+     ("wait_for_one(Task(:runnable), Task(:runnable))", "what the call waits for", "Task(:runnable)", "Task(:runnable) in another object"))]
+
 @testset "the report of a test that does not pass" begin
     @testset "the first call, the place, both values, and the calls around it" begin
         @test explain_edits("test_advance()", EXAMPLE, replace(EXAMPLE, "position < 100" => "position < 7")) == string(
@@ -445,6 +589,21 @@ const LETTER_PROGRAM = """
             answer = ask("explain", "main", "test_start()")
             @test read_difference(answer) == ("make_state()", "result.position", "0", "98")
         end
+    end
+
+    @testset "a program with tasks" begin
+        change(program, edits) = replace(program, (edits isa Pair ? (edits,) : edits)...)
+        answers = [explain_edits(test, program, change(program, edits)) for (test, program, edits, _) in TASK_CASES]
+        @test [read_difference(answer) for answer in answers] == [expected for (_, _, _, expected) in TASK_CASES]
+        # The calls of a task start with the function of the task.
+        @test contains(first(answers), "\"callers\": [{\"call\": \"closure 1 of run_steps()()\", \"expression\": \"add_step!(log, 10 * start)\"}]}}")
+        # When each task waits, the report says where the test itself waits.
+        answer = explain_edits("test_send()", NOTICE_PROGRAM, replace(NOTICE_PROGRAM, "value > 2" => "value > 7"))
+        @test contains(answer, "\"ended\": {\"reason\": \"each task waits for another one\", \"call\": \"run_send(5)\", \"expression\": \"wait(condition)\", " *
+                               "\"callers\": [{\"call\": \"test_send()\", \"expression\": \"run_send(5)\"}]}")
+        # An exception ends the run in the task.
+        answer = explain_edits("test_send()", NOTICE_PROGRAM, replace(NOTICE_PROGRAM, "    if value > 2" => "    value > 4 && error(\"too large\")\n    if value > 2"))
+        @test read_difference(answer) == ("send(Base.Condition(), 5)", nothing, "nothing", "too large")
     end
 
     @testset "a C function that gives something else each time" begin

@@ -90,6 +90,35 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
 - **The types that the server sends** are those that the code that ran reaches, with each type that they hold. A value can only have a type
   whose number this code writes.
 
+## A test with tasks
+
+Each of the two runs has its own line of [tasks](tasks.md), and each task has its own list of open calls. So the callers of a call in a task end at the function of
+the task:
+
+```json
+{"call": "add_step!(Log(Int[]), 10)", "place": "log.steps[4]", "before": "11", "now": "12",
+ "callers": [{"call": "closure 1 of run_steps()()", "expression": "add_step!(log, 10 * start)"}]}
+```
+
+- **A changed call that gives way** to another task is compared there as at its end, because the other task sees what the call did until then. So the report names a value that another
+  task takes while the call waits, also when the call gives the same at its end. A difference at such a place is final: the calls around it are not compared.
+- **When a changed call gets another value from a changed call and then gives way,** the memory can still be the same there. The two runs go on, and the report names the inner call when the outer one gives
+  something else later.
+- **A call that gives way in only one of the two runs** is a difference too, because the order of the tasks changes. The report then says `the call gives way to another task` for this run, and the
+  result of the call for the other one.
+- **The tasks that can run belong to the memory** that the two runs must have in common. Four places have no way from an argument:
+
+| Place | What differs |
+| --- | --- |
+| `the number of the tasks that can run` | a call started another number of tasks, or woke another number of them |
+| `the tasks that can run[2]` | another task is the second one that goes on. The values are the names of the functions of the two tasks. |
+| `the values that the tasks get[1]` | the value or the exception that `notify` or `schedule` gives to the first task |
+| `what the call waits for` | the call waits for another task or condition, or for something else, such as `a time` in place of `a condition` |
+
+- **A task that a changed function makes** starts with normal code. The comparison of the task has its function with the variables of the closure, so a wrong variable is a difference of the call that made
+  the task: `a Task in the memory.code.amount`.
+- **When each task waits,** the field `ended` has the calls of the first task, because its wait holds the test.
+
 ## Calls of functions that have no text in the program
 
 The compiler makes some functions itself: `==` of two arrays, `!=` and `<=` of a struct, and the function that a call with fewer arguments
@@ -121,8 +150,8 @@ value of each keyword, and its expressions are those of the definition.
 
 | File | What it does |
 | --- | --- |
-| [TracedRun.c](../../../runtime/TracedRun.c), [TracedRun.h](../../../runtime/TracedRun.h) | the two runs, each with a stack, a program table and memory of its own, the switch between them at the start and at the end of a changed call, and the fault of a stopped run as data |
-| [Comparison.c](../../../runtime/Comparison.c) | compares the arguments, the result and the written places of a call in both runs, and writes the way to the first place that differs |
+| [TracedRun.c](../../../runtime/TracedRun.c), [TracedRun.h](../../../runtime/TracedRun.h) | the two runs, each with a stack, a program table and memory of its own, the switch between them at the start and at the end of a changed call and where it gives way to another task, and the fault of a stopped run as data |
+| [Comparison.c](../../../runtime/Comparison.c) | compares the arguments, the result and the written places of a call and the tasks that can run in both runs, and writes the way to the first place that differs |
 | [LlvmText.gl](../../../compiler/LlvmText.gl) | the traced code |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the traced code of `select f(T)`, `open f(M)` and `boxed f(M)` |
 | [Explanation.gl](../../../server/Explanation.gl), [Explanation.jl](../../../src/Explanation.jl) | the command `explain` in each server: the search for the last program where the test passed, the request of the comparison, and the JSON |
@@ -135,7 +164,7 @@ value of each keyword, and its expressions are those of the definition.
 - A traced run has no search for free memory, so a test that needs the search to stay below 4 GB ends as `stopped` in the report.
 - A full stack ends a traced run also when a `try` waits, because the two runs have stacks and signals of their own. So the report of a test that catches a
   `StackOverflowError` says that the run ended there. Part 5 of step 3 of the plan below changes this.
-- A throw that a `catch` takes jumps over the end of each traced call between the throw and the `catch`. So the report of a test that catches
-  an exception can name a wrong call, or the run process of the report ends with a signal and `explain` answers with an error. The machine for the changed functions has handlers of its own, so a throw in a changed function does not
+- A throw that a `catch` takes leaves each traced call between the throw and the `catch` without a comparison at its end. So the report can name the call with the `catch` in place of the one that threw. The machine for the changed functions has handlers of its own, so a throw in a changed function does not
   find the `try` of a function that did not change, and the traced run then ends with this exception. Part 5 of step 3 of [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md)
   ends each call that a throw leaves.
+- Two times of a `sleep` are no difference for the comparison. When an edit changes the time of a `sleep` and so the order of the tasks, the report can say only that the two runs differ.

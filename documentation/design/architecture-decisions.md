@@ -3518,8 +3518,11 @@ push!(log, "b")                      # with `wait(first)` after it, the log is a
   the first one, and the second one makes a task wait before it runs. **Rejected: a count of the waiting tasks in each lock,** because a stop changes the list without the lock, and then another task gets the lock than in Julia.
 - **The compiler knows the functions of the tasks,** because a wait lets other code run. So the facts of a method name the wait as their cause. **Rejected: C functions with a declaration,** because no declaration
   says that other tasks run.
+- **The report of a failed test compares a call also where it gives way to another task,** because that task sees what the call did until then. The tasks that can run, with the values that they get, are a part of
+  this comparison. **Rejected: only the end of a call counts,** because a value that another task took out in the meantime is no longer there at the end, and the report would then name no function.
 - **What differs from stock Julia:** `$` in an `@async`, `@lock`, `@sync` and `@spawn` are errors with a message, and a block without `return` gives no value.
-- **Shown by:** [TaskTest.jl](../../test/TaskTest.jl) and [TaskLibraryTest.jl](../../test/TaskLibraryTest.jl), with random programs in the order of stock Julia, also with a search at each check.
+- **Shown by:** [TaskTest.jl](../../test/TaskTest.jl) and [TaskLibraryTest.jl](../../test/TaskLibraryTest.jl), with random programs in the order of stock Julia, also with a search at each check, and the comparison
+  `tasks` ([TaskComparison.jl](../../test/TaskComparison.jl)) with random texts of programs and with the reports of random edits.
 
 ## Open decisions
 

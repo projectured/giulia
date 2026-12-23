@@ -147,6 +147,11 @@ void leave_scopes(ScopedValues *scoped, const Handler *handler) {
     while (scoped->change_count > 0 && is_left(scoped->changes[scoped->change_count - 1].frame, handler)) take_scoped_value_back(scoped);
 }
 
+// Takes the calls of a traced run that an exception leaves out of the open calls of the task.
+static void leave_calls(TaskRecord *record, const Handler *handler) {
+    while (record->call && is_left(record->call, handler)) record->call = record->call->caller;
+}
+
 // Continues the run at the handler of the last `try` that waits, as `llvm.eh.sjlj.longjmp` does: with the stack pointer of its third word, and at
 // the place of its second word. The code there reads no other register.
 _Noreturn static void jump_to_handler(Machine *machine) {
@@ -154,6 +159,7 @@ _Noreturn static void jump_to_handler(Machine *machine) {
     machine->handler = handler->before;
     leave_measures(machine, handler);
     leave_scopes(machine->scoped_values, handler);
+    leave_calls(machine->tasks->current, handler);
     __asm__ volatile("movq 8(%0), %%rcx\n\tmovq 16(%0), %%rsp\n\tjmpq *%%rcx" : : "a"(handler) : "rcx", "memory");
     __builtin_unreachable();
 }
@@ -1092,6 +1098,8 @@ _Noreturn void throw_sleep_error(char **table, double seconds, char *value) {
 
 int64_t get_named_symbol(char **table, const char *name) { return find_named_symbol(table, name); }
 
+int64_t get_task_type(const TaskLine *tasks) { return tasks->types ? tasks->types[TASK_TYPE] : 0; }
+
 Task *make_task_object(char **table, const int64_t *types) {
     char *nothing = make_object(table, types[NOTHING_TYPE], 0);
     Task *task = (Task *)make_object(table, types[TASK_TYPE], sizeof *task);
@@ -1839,7 +1847,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .wait_for_task = enter_wait_for_task, .wait_for_notice = enter_wait_for_notice, .notify_tasks = enter_notify_tasks,
                      .sleep_task = enter_sleep_task, .read_time = enter_read_time, .read_clock = enter_read_clock,
                      .add_waiter = enter_add_waiter, .monitor_task = enter_monitor_task,
-                     .tasks = &main_tasks, .region = region, .leave = leave};
+                     .tasks = &main_tasks, .switch_task = switch_task, .region = region, .leave = leave};
 }
 
 // ------------------------------------------------------------------------------------------------------- the pages and the search for free memory

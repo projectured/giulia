@@ -247,23 +247,29 @@ typedef struct Task {
     struct TaskRecord *record;          // NULL before the first run of the task and after its end
 } Task;
 
+// The words of the machine that belong to the task that runs. `Machine` describes them.
+typedef struct {
+    Handler *handler;
+    int64_t active_declaration, active_writes_declaration;
+    const ThrowsRecord *active_throws;
+    const MeasureRecord *active_measures[MEASURE_GROUP_COUNT];
+    int64_t stop_delays;
+} TaskWords;
+
 // What a task has outside of the memory of the run: its stack, and the words of the machine that belong to it. A switch between two tasks saves the words
 // of the one and takes those of the other.
 typedef struct TaskRecord {
     Task *task;                         // NULL for the first task until something asks for it
     char *place;                        // the stack pointer where a task that does not run continues
     CallStack stack;
-    char **table;
+    char **table;                       // the program table of the code that waits
     Handler base;                       // takes the exception that leaves the function of the task
-    Handler *handler;
-    int64_t active_declaration, active_writes_declaration;
-    const ThrowsRecord *active_throws;
-    const MeasureRecord *active_measures[MEASURE_GROUP_COUNT];
+    TaskWords words;
     ScopedChange *changes;
     int64_t change_count, change_room;
     const char *const *entry_stack;
-    int64_t stop_delays;
     int64_t wake_time;                  // of a task that sleeps, on the clock of `read_clock`
+    Call *call;                         // in a traced run: the innermost open call of the task
     struct TaskRecord *before, *next;
     int64_t first_held, held_count;     // in a search: the values that the words of the stack point into, in the list of the held values
 } TaskRecord;
@@ -277,6 +283,7 @@ typedef struct TaskLine {
     TaskRecord *records;                // of each other task that started and did not end
     TaskRecord *free;                   // without a task
     TaskRecord *ended;                  // of a task that ended and still runs its last function
+    char **table;                       // the program table that each task starts with, or NULL for that of the code that starts it
     const int64_t *types;               // the numbers of the types that `make_task_object` and an exception need, in the order of `enum ExceptionType`
 } TaskLine;
 
@@ -395,6 +402,7 @@ typedef struct {
     char *region;
     void (*leave)(void);
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
+    void (*switch_task)(char **table, TaskRecord *next);
 } Machine;
 
 // `compiler/LlvmHelper.gl` has the same numbers for the second to the seventh, for `FAULT_FLOAT` and `FAULT_SQRT`, for the three before
@@ -491,6 +499,9 @@ __attribute__((visibility("hidden"))) extern const CallStack *call_stack;     //
 // `is_stop_asked` is true from Ctrl-C on until the first task gets the exception.
 extern volatile bool is_switching, is_stop_asked;
 void start_tasks(Machine *machine, const CallStack *stack);
+void switch_task(char **table, TaskRecord *next);
+void save_task_words(const Machine *machine, TaskWords *words);
+void load_task_words(Machine *machine, const TaskWords *words);
 int64_t count_open_tasks(void);
 void end_tasks(char **table, bool is_complete);
 void find_task_values(char **table);
@@ -521,6 +532,7 @@ void check_outside_effect(char **table, const char *function_name);
 void write_task_failure(char **table, const Task *task);
 _Noreturn void throw_sleep_error(char **table, double seconds, char *value);
 Task *make_task_object(char **table, const int64_t *types);
+int64_t get_task_type(const TaskLine *tasks);
 void note_task_failure(char **table, Task *task);
 void stop_at_check(char **table);
 char *make_interrupt(char **table);

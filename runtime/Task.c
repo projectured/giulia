@@ -64,26 +64,23 @@ static void put_scopes_in(ScopedValues *scoped, const TaskRecord *record) {
     }
 }
 
-static void save_words(const Machine *machine, TaskRecord *record) {
-    take_scopes_out(machine->scoped_values, record);
-    record->handler = machine->handler;
-    record->active_declaration = machine->active_declaration;
-    record->active_writes_declaration = machine->active_writes_declaration;
-    record->active_throws = machine->active_throws;
-    memcpy(record->active_measures, machine->active_measures, sizeof record->active_measures);
-    record->entry_stack = get_entry_stack();
-    record->stop_delays = machine->stop_delays;
+
+void save_task_words(const Machine *machine, TaskWords *words) {
+    words->handler = machine->handler;
+    words->active_declaration = machine->active_declaration;
+    words->active_writes_declaration = machine->active_writes_declaration;
+    words->active_throws = machine->active_throws;
+    words->stop_delays = machine->stop_delays;
+    memcpy(words->active_measures, machine->active_measures, sizeof words->active_measures);
 }
 
-static void load_words(Machine *machine, const TaskRecord *record) {
-    put_scopes_in(machine->scoped_values, record);
-    machine->handler = record->handler;
-    machine->active_declaration = record->active_declaration;
-    machine->active_writes_declaration = record->active_writes_declaration;
-    machine->active_throws = record->active_throws;
-    machine->stop_delays = record->stop_delays;
-    memcpy(machine->active_measures, record->active_measures, sizeof record->active_measures);
-    set_stack(&record->stack, record->entry_stack);
+void load_task_words(Machine *machine, const TaskWords *words) {
+    machine->handler = words->handler;
+    machine->active_declaration = words->active_declaration;
+    machine->active_writes_declaration = words->active_writes_declaration;
+    machine->active_throws = words->active_throws;
+    machine->stop_delays = words->stop_delays;
+    memcpy(machine->active_measures, words->active_measures, sizeof words->active_measures);
 }
 
 // The first work of a task after each switch to it. The stack of a task that ended is free only now, because the task ran on it until the switch.
@@ -95,13 +92,19 @@ static void finish_switch(TaskLine *tasks) {
     tasks->ended = NULL;
 }
 
-static void switch_to(char **table, TaskRecord *next) {
-    Machine *machine = get_machine(table);
+// Continues another task. The task that runs goes on from here when a switch comes back to it.
+void switch_task(char **table, TaskRecord *next) {
+    const Machine *machine = get_machine(table);
     TaskLine *tasks = machine->tasks;
     TaskRecord *record = tasks->current;
     is_switching = true;
-    save_words(machine, record);
-    load_words(machine, next);
+    take_scopes_out(machine->scoped_values, record);
+    save_task_words(machine, &record->words);
+    record->table = table;
+    record->entry_stack = get_entry_stack();
+    put_scopes_in(machine->scoped_values, next);
+    load_task_words(get_machine(next->table), &next->words);
+    set_stack(&next->stack, next->entry_stack);
     tasks->current = next;
     switch_stack(&record->place, next->place);
     finish_switch(tasks);
@@ -137,7 +140,7 @@ static void prepare_start(TaskRecord *record) {
     const char **frame = (const char **)record - 1;
     *frame = NULL;
     record->base = (Handler){.registers = {NULL, (void *)begin_failure, frame}};
-    record->handler = &record->base;
+    record->words.handler = &record->base;
     record->entry_stack = frame;        // the walk of the calls finds no code of the program there
     *--frame = begin_task;
     for (int number = 0; number < 6; number++) *--frame = NULL;
@@ -152,9 +155,9 @@ static TaskRecord *add_record(char **table, Task *task) {
     else record = make_record();
     if (!record) stop_in_run(table, FAULT_MEMORY, 0, 0);
     CallStack stack = record->stack;
-    *record = (TaskRecord){.stack = stack, .task = task, .table = table, .changes = (ScopedChange *)get_memory_start(record),
-                           .change_room = CHANGES_SIZE / sizeof(ScopedChange), .active_declaration = task->active_declaration,
-                           .active_writes_declaration = task->active_writes_declaration, .next = tasks->records};
+    *record = (TaskRecord){.stack = stack, .task = task, .table = tasks->table ? tasks->table : table, .changes = (ScopedChange *)get_memory_start(record),
+                           .change_room = CHANGES_SIZE / sizeof(ScopedChange), .next = tasks->records,
+                           .words = {.active_declaration = task->active_declaration, .active_writes_declaration = task->active_writes_declaration}};
     if (tasks->records) tasks->records->before = record;
     tasks->records = record;
     task->record = record;
@@ -326,7 +329,7 @@ static void continue_line(char **table) {
     }
     Task *task = take_first((TaskList *)&tasks->first);
     TaskRecord *record = task->record ? task->record : add_record(table, task);
-    if (record != tasks->current) switch_to(table, record);
+    if (record != tasks->current) get_machine(table)->switch_task(table, record);
 }
 
 // The task that runs. The first task gets its object when something asks for it.
@@ -350,7 +353,7 @@ static bool take_stop(char **table) {
     Task *task = record->task;
     bool is_current = tasks->current == record;
     machine->checks_left = 0;           // the next check comes here again when the exception must wait
-    if ((is_current ? machine->stop_delays : record->stop_delays) > 0) return false;
+    if ((is_current ? machine->stop_delays : record->words.stop_delays) > 0) return false;
     if (is_current && (!task || task->wait == WAIT_NONE)) {
         is_stop_asked = false;
         throw_in_run(table, make_interrupt(table));

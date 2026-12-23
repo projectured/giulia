@@ -42,7 +42,8 @@ typedef struct {
     int64_t index, type;
 } Write;
 
-enum Event { EVENT_START, EVENT_END, EVENT_COMPLETE, EVENT_FAULT };
+// A changed call starts, ends, or gives way to another task, which sees what the call did until then. The last two are the end of the run.
+enum Event { EVENT_START, EVENT_END, EVENT_WAIT, EVENT_COMPLETE, EVENT_FAULT };
 
 typedef struct {
     Machine machine;                    // the first part, because the program table has its address
@@ -67,22 +68,24 @@ typedef struct {
 } Description;
 
 // One of the two runs. The calls of changed functions, and all calls in them, use the table `inner`. So they write down the places that they
-// change, and they take their memory from a region of their own.
+// change, and they take their memory from a region of their own. The record of each task has the innermost open call of the task.
 typedef struct Side {
     const SideInput *input;
     Program outer, inner;
     SideMachine outer_machine, inner_machine;
     ScopedValues scoped_values;         // of both machines
     TaskLine tasks;                     // of both machines
+    Task *next_task;                    // when a call gives way: the task that goes on, which is no longer in the line
     char **partners;                    // for each 8 bytes of the inner region: the address of the same object in the other run, or NULL
     char *young;                        // the objects in the inner region from here on are not known outside of the open call
     Write *writes;                      // since both runs had the same memory for the last time
     int64_t write_count;
     int64_t recent[RECENT_COUNT];       // the places in `writes` of some places, which need not be written down again
-    Call *call;                         // the innermost open call
     int64_t call_count;                 // how many calls of changed functions started
-    Call *awaited;                      // the run stops only at the end of this call, or at each start and end when it is NULL
-    enum Event event;                   // why the run stopped. `call` is its call.
+    Call *awaited;                      // the run stops only when this call ends or gives way, or at each event when it is NULL
+    enum Event event;                   // why the run stopped
+    Call *call;                         // the call that starts, ends or gives way
+    const char *const *entry_stack;     // of the function of the machine that the run stopped in
     jmp_buf place;
     char *stack;
     bool has_started;
@@ -97,6 +100,7 @@ void prepare_types(SideInput *input, int64_t slot_count);
 void connect_types(SideInput *input, SideInput *other, int64_t slot_count);
 bool compare_arguments(Side *before, Side *now);
 bool compare_results(Side *before, Side *now);
+bool compare_waits(Side *before, Side *now);
 void describe_difference(const Side *before, Description *place, Description *old_value, Description *new_value);
 void describe_value(Description *description, const SideInput *input, int64_t type, const char *value);
 void describe_arguments(Description *description, const SideInput *input, const Call *call, int64_t room);

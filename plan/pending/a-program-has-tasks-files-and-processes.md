@@ -838,7 +838,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [x] **Part 2.3: the stop.** **Done on 2026-12-23** ([below](#facts-of-part-23)). *Done when* a loop without calls stops at Ctrl-C with an `InterruptException` that a `catch` takes, and each rule of "The stop" has a test.
 - [x] **Part 2.4: the time.** **Done on 2026-12-23** ([below](#facts-of-part-24)). `sleep`, `time`, `time_ns`, and the limit of a run that sleeps. *Done when* each one has a test against stock Julia that does not depend on the load of the machine.
 - [x] **Part 2.5: the library.** **Done on 2026-12-23** ([below](#facts-of-part-25)). The locks, the conditions, the events, the timers and the channels. *Done when* each function gives the result, the exception and the order of stock Julia.
-- [ ] **Part 2.6: the reports, the comparison and the measures.** The report of a failed test with tasks, the rule for an instance, the comparison `tasks`, and measures 1 and 2 of section 14. *Done when* 1,000
+- [x] **Part 2.6: the reports, the comparison and the measures.** **Done on 2026-12-23** ([below](#facts-of-part-26)). The report of a failed test with tasks, the rule for an instance, the comparison `tasks`, and measures 1 and 2 of section 14. *Done when* 1,000
   random programs with tasks, locks, channels and stops have the result and the order of stock Julia, and this section has the numbers.
 
 #### Facts of part 2.2
@@ -854,7 +854,6 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   - A `wait` of the task that runs throws an `ErrorException` with the text of Julia. Julia throws a `ConcurrencyViolationError`, which the language does not have.
   - Stock Julia does not survive a full stack in a task, so this test runs without Julia.
   - `Base.@async value` is refused with the message of `@async`. The parser of Julia takes it.
-- **Open for part 2.6:** a task that an instance holds after its request keeps the state `:runnable`. The report of a failed test with tasks, and the measures.
 
 #### Facts of part 2.3
 
@@ -895,6 +894,33 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   group `library/channel.gl`, on three `Base.Condition`s and without a lock. In stock Julia, 40,000 random programs with four channels gave the log of the channel of Julia, and so did 23,000 in Giulia.
 - **Not in the library:** the keyword `first` of `wait(condition)`, `trylock(action, owned)`, `lock` of a timer or of a channel, `Channel(f)`, `for value in channel`, `isfull`, and `push!`, `popfirst!` and `empty!` of a channel.
   The editor has one loop over a channel and one read of its number of values (`Base.n_avail`), both in the web backend, and uses none of the others.
+
+#### Facts of part 2.6
+
+- **An instance:** a request fails when one of its tasks can still run or wait. The reason is `2 tasks of the request did not end`. The changes of the variables go away, as for each failed request. A task that nobody started stays a
+  value, and a task that the request before made and that ended keeps its state.
+- **The report of a failed test** has a list of open calls for each task, as designed. Three rules came with the work, as proposals of the assistant:
+  - The two runs also compare the memory where a changed call gives way to another task. Without this rule, the report could not name a call whose wrong value another task takes while the call waits.
+  - The tasks that can run, the values that they get, and the object that a call waits for are a part of this comparison.
+  - A task that a changed function makes starts with the normal code, as the test does.
+- **A limit that stays:** the comparison knows no difference between two times of a `sleep`.
+- **An exception in a traced run** that a `catch` takes now also takes the calls that it leaves out of the list. So one of the limits of the report is smaller. The rest stays part 5 of step 3 of the plan of the memory.
+- **The comparison `tasks`:** 1,000 random programs with 8,000 calls had 0 differences from stock Julia. The programs have up to 60 tasks, with locks, conditions, events, channels, scoped values, `disable_sigint`, `try` and
+  `finally`, and one task gives an exception to another one. Of 480 random edits of other programs, 253 changed the result of a test, and each of the 253 reports named the changed
+  function.
+- **One difference from stock Julia came out of it:** `task.result` and `task.exception` of a task that did not end. In stock Julia they show a value on its way to the wait of the task. Here they are `nothing` until the end.
+  [language.md](../../documentation/package/compiler/language.md) says so.
+- **The measures** on 2026-12-23, with the plain memory settings at the safety level 1, on a machine with other work. "A program that does nothing" of measure 2 comes with step 4.
+
+| Measure | One operation | Giulia | Stock Julia | Limit |
+| --- | --- | --- | --- | --- |
+| 1 | start a task and wait for it | 153 ns | 600 ns | 480 ns |
+| 2 | a value to another task and back, by a channel without room | 310 ns | 1,417 ns | 1,400 ns |
+| 2 | the same by a channel with room for one value | 110 ns | 528 ns | |
+| 2 | the same by two conditions | 91 ns | 534 ns | |
+| 2 | a free lock and its `unlock` | 4.3 ns | 11.8 ns | 12 ns |
+| 2 | `lock(owned) do … end` | 11 ns | 24 ns | |
+| 2 | `yield` to another task and back | 82 ns | 473 ns | |
 
 **Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the fixed order with turns and the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,
 whose five uses in the editor become scoped values.

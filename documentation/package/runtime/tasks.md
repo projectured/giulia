@@ -33,7 +33,7 @@ When a task must wait, the line is empty and no task sleeps, no task can ever ru
 
 ## The switch
 
-`switch_to` changes three things:
+`switch_task` changes three things:
 
 1. **The registers.** `switch_stack` puts the six registers that a function keeps for its caller on the stack, writes the stack pointer into the record, and takes the stack pointer and the registers of the next task.
 2. **The words of the machine:** the handler of the last `try`, the active declarations, the records of the measures, and the record of the declared exceptions. The record keeps them while the task waits.

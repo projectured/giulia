@@ -1,70 +1,7 @@
 # The library of the tasks: the locks, the condition with a lock, the event and the timers of the group `library/task.gl`, and the channel of the group
 # `library/channel.gl`, give the order, the values and the exceptions of those of Julia.
 
-load_helpers("Example", "LanguageRun", "LanguageText")
-
-read_library_group(name) = replace(read(joinpath(dirname(@__DIR__), "library", "library", name), String), r"[₀-₉]+" => "")
-const TASK_LIBRARY = read_library_group("task.gl") * "\n" * read_library_group("channel.gl")
-# The names of the library that Julia writes with a module, or not at all.
-const JULIA_TYPES = """
-    const LockedCondition = Threads.Condition
-    const Event = Base.Event
-    const ConcurrencyViolationError = Base.ConcurrencyViolationError
-    const reset = Base.reset
-    """
-
-const DESCRIBE_TEXT = TEXT_FUNCTIONS * """
-    struct NotFound <: Exception
-        place::Int
-    end
-
-    function describe(value)::String
-        if value isa Int
-            return make_number_text(value)
-        elseif value isa String
-            return value
-        elseif value === nothing
-            return "nothing"
-        elseif value isa Bool
-            if value
-                return "true"
-            end
-            return "false"
-        elseif value isa Symbol
-            if value === :done
-                return "done"
-            elseif value === :failed
-                return "failed"
-            elseif value === :runnable
-                return "runnable"
-            elseif value === :ok
-                return "ok"
-            elseif value === :timed_out
-                return "timed_out"
-            end
-            return "another symbol"
-        elseif value isa NotFound
-            return combine_texts(["place", make_number_text(value.place)])
-        elseif value isa ConcurrencyViolationError
-            return combine_texts(["violation:", value.msg])
-        elseif value isa InvalidStateException
-            return combine_texts(["state:", value.msg])
-        elseif value isa ErrorException
-            return combine_texts(["error:", value.msg])
-        elseif value isa EOFError
-            return "closed"
-        elseif value isa ArgumentError
-            return "argument"
-        elseif value isa InexactError
-            return "inexact"
-        elseif value isa TaskFailedException
-            return combine_texts(["task(", describe(value.task.exception), ")"])
-        elseif value isa Task
-            return "task"
-        end
-        return "another value"
-    end
-    """
+load_helpers("TaskComparison")
 
 # A program that reads a text as the start of a list of random actions. Each task takes its next action from this one list, so a task that runs too early or
 # too late changes each action after it. A task can end with a lock that it keeps, and it can give back a lock that it never took. At the end, the first task
