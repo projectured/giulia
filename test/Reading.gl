@@ -103,16 +103,6 @@ function has_error_on_line(text::String, line::Int)::Bool
     return false
 end
 
-# Whether each text has an error on a line.
-function are_faulted_on_line(texts::Vector{String}, line::Int)::Bool
-    for text in texts
-        if !has_error_on_line(text, line)
-            return false
-        end
-    end
-    return true
-end
-
 # Whether the errors of a text are on these lines, in this order.
 function has_error_lines(text::String, lines::Vector{Int})::Bool
     reading = read_definitions(text, make_names())
