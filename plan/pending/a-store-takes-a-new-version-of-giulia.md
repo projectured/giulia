@@ -1,6 +1,6 @@
 # A store takes a new version of Giulia
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 8 (section 2). Step 1 started: the look at the tables is done ([section 9](#9-the-look-at-the-tables-that-somebody-made)), and the owner approved its eight tables and its proposals 9 to 13 on 2026-12-22. The code starts when [the small merge](a-merge-brings-single-definitions.md) is on `main`, because it changed the same parts of `collect`. Steps 1 and 2 must be done before step 2 of [the copy between two stores](a-store-copies-the-versions-of-another-store.md).
+> **Status (2026-12-23):** approved by the owner on 2026-12-22, with its proposals 1 to 13 and its eight tables ([section 9](#9-the-look-at-the-tables-that-somebody-made)). Step 1 is done. Step 2 waits for the word of the owner. Steps 1 and 2 must be done before step 2 of [the copy between two stores](a-store-copies-the-versions-of-another-store.md).
 
 ## 1. The goal
 
@@ -166,7 +166,7 @@ is one more word for a new server.
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. A step that finds a fault of the design stops
 the plan and asks the owner.
 
-- [ ] **Step 1: the two kinds of tables.** Sections 3.1 and 3.2. Before the code, a last look at each table that somebody made, with the open plans beside it: the owner sees
+- [x] **Step 1: the two kinds of tables** (2026-12-23). Sections 3.1 and 3.2. Before the code, a last look at each table that somebody made, with the open plans beside it: the owner sees
   the result, because these tables stay.
   *Done when* the random comparison `forms` has no difference. It makes 300 random commands as the comparison `store` does, and throws the computed tables away in a
   copy of the store. Then it compares the four tables and each answer of the compiler with those of the store. The step stops the plan when the text of a definition
@@ -302,7 +302,7 @@ The code starts on the branch `two-kinds-of-tables` when the small merge is on `
   - **A field that a run finds by its name brought a new input of the compiler** on 2026-12-23: the structs that have a field with a name. `check_again!` gives it with the others in
     `give_all_inputs!`. A test in `StoreFormTest` fails without it. No table changed, and the number of the computed tables is another one, because two kinds of questions are new.
   - **The tests find 22 of 22 planted faults** that change a result, in the code of parts 1 and 2.
-- [ ] **Part 3: the comparison `forms`,** the documents, a new seed, and the measure of the time of part 2 with a program of 10,000 functions.
+- [x] **Part 3: the comparison `forms`,** the documents, a new seed, and the measure of the time of part 2 with a program of 10,000 functions (2026-12-23).
   - **`forms` is the comparison `store` with spoiled tables.** The server starts about 15 times in 300 commands. Each time, the test first drops a table, renames a column, writes wrong rows and
     another number. After the start, the four tables must be equal to those before and to a slow reading of all programs. The comparison goes on with this store, so the server in Julia
     checks each later answer. This is stronger than a copy of the store at the end, which section 4 names. 8 rounds with 118 starts on spoiled tables had no difference. They take 47.9 s
@@ -310,9 +310,10 @@ The code starts on the branch `two-kinds-of-tables` when the small merge is on `
   - **The comparison `small-merges` found two faults of the small merge** in 2 of 28 rounds after the merge of `main` on 2026-12-23. Both come when a merge starts from two programs, of which only one has
     a function, and plain commands show both. The name of a function that came with `--with-used` got a conflict that no text answered. And `--only far` said that the source has no `far`, although the source
     deleted it. Both are repaired, with a test for each in [SmallMergeTest.jl](../../test/SmallMergeTest.jl). Then 50 rounds had no difference.
-  - **Open: the new seed.** The server of the old seed makes a store without `kept`, which the new server refuses. A trial on 2026-12-22 made a seed of 2,066,933 bytes, 0.9 % more
-    than before: a clone was ready in the round 2, and a second clone wrote the same bytes. Each land of another branch makes a seed old. So the seed comes in the last commit before the land, and
-    `CloneTest`, `CloneErrorTest` and `SeedTest` of this branch pass only with it.
+  - **The new seed** has 3,318 functions in 3,068,951 bytes, 0.6 % more than the seed before it. A second clone writes the same bytes. This change needs a new seed, because the server of the old one makes
+    a store without `kept`, which the new server refuses.
+  - **The checks on the last commit:** 22 test files with 24,468 checks pass, and the comparisons `servers`, `store`, `forms`, `again` and `proof` with 8 rounds each and `small-merges` with 40 rounds had no
+    difference.
 
 **The number of the computed tables** is 31 bits of the hash of `COMPUTED_TABLES` and of the constants whose values are in the rows: the kinds of questions, the room for them, the kinds of
 definitions, the parts and the lists (proposal 11). A store of today has a number up to 106 and no table `kept`. The server refuses it, as it refuses each other form today.
