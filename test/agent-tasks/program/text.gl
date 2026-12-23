@@ -1,0 +1,108 @@
+# Texts. A text is built in a list of bytes.
+
+function append_text!(bytes::Vector{UInt8}, text::String)
+    for index in 1:ncodeunits(text)
+        push!(bytes, codeunit(text, index))
+    end
+end
+
+function make_text(bytes::Vector{UInt8})
+    return String(copy(bytes))
+end
+
+function join_texts(texts::Vector{String}, separator::String)
+    bytes = UInt8[]
+    for index in 1:length(texts)
+        if index > 1
+            append_text!(bytes, separator)
+        end
+        append_text!(bytes, texts[index])
+    end
+    return make_text(bytes)
+end
+
+# The parts of a text between the separators. An empty text has one part, which is empty.
+function split_text(text::String, separator::Char)
+    parts = String[]
+    bytes = UInt8[]
+    for index in 1:ncodeunits(text)
+        byte = codeunit(text, index)
+        if Int(byte) == Int(separator)
+            push!(parts, make_text(bytes))
+            bytes = UInt8[]
+        else
+            push!(bytes, byte)
+        end
+    end
+    push!(parts, make_text(bytes))
+    return parts
+end
+
+# The lines of a text that are not empty.
+function split_lines(text::String)
+    lines = String[]
+    for line in split_text(text, '\n')
+        if line != ""
+            push!(lines, line)
+        end
+    end
+    return lines
+end
+
+function count_characters(text::String)
+    count = 0
+    for character in text
+        count = count + 1
+    end
+    return count
+end
+
+function repeat_text(text::String, count::Int)
+    parts = String[]
+    for index in 1:count
+        push!(parts, text)
+    end
+    return join_texts(parts, "")
+end
+
+# The text with spaces before it, so that a column ends at the same place.
+function pad_left(text::String, width::Int)
+    return join_texts([repeat_text(" ", width - count_characters(text)), text], "")
+end
+
+# The text with spaces after it, so that the next column starts at the same place.
+function pad_right(text::String, width::Int)
+    return join_texts([text, repeat_text(" ", width - count_characters(text))], "")
+end
+
+function make_number_text(number::Int)::String
+    if number < 0
+        return join_texts(["-", make_number_text(-number)], "")
+    elseif number < 10
+        return make_text([UInt8(48 + number)])
+    end
+    return join_texts([make_number_text(div(number, 10)), make_number_text(rem(number, 10))], "")
+end
+
+# A number with at least two digits, such as `07`.
+function make_two_digits(number::Int)
+    if number < 10
+        return join_texts(["0", make_number_text(number)], "")
+    end
+    return make_number_text(number)
+end
+
+function parse_number(text::String)
+    number = 0
+    if text == ""
+        error("an empty text is no number")
+    end
+    for index in 1:ncodeunits(text)
+        digit = Int(codeunit(text, index)) - 48
+        if digit < 0 || digit > 9
+            error(join_texts(["`", text, "` is no number"], ""))
+        end
+        number = 10 * number + digit
+    end
+    return number
+end

@@ -1,0 +1,79 @@
+# The items in the store room.
+
+mutable struct StockRow
+    code::String
+    count::Int                               # the pieces in the store room
+    reserved::Int                            # those of them that belong to an order
+end
+
+mutable struct Stock
+    rows::Vector{StockRow}
+end
+
+function get_stock_row(stock::Stock, code::String)
+    for row in stock.rows
+        if row.code == code
+            return row
+        end
+    end
+    error(join_texts(["the stock has no item ", code], ""))
+end
+
+function count_free(stock::Stock, code::String)
+    row = get_stock_row(stock, code)
+    return row.count - row.reserved
+end
+
+function add_stock!(stock::Stock, code::String, count::Int)
+    for row in stock.rows
+        if row.code == code
+            row.count = row.count + count
+            return
+        end
+    end
+    push!(stock.rows, StockRow(code, count, 0))
+end
+
+function reserve_stock!(stock::Stock, code::String, count::Int)
+    if count_free(stock, code) < count
+        error(join_texts(["only ", make_number_text(count_free(stock, code)), " pieces of ", code, " are free"], ""))
+    end
+    row = get_stock_row(stock, code)
+    row.reserved = row.reserved + count
+end
+
+function release_stock!(stock::Stock, code::String, count::Int)
+    row = get_stock_row(stock, code)
+    if row.reserved < count
+        error(join_texts(["only ", make_number_text(row.reserved), " pieces of ", code, " are reserved"], ""))
+    end
+    row.reserved = row.reserved - count
+end
+
+# Take reserved pieces out of the store room.
+function take_stock!(stock::Stock, code::String, count::Int)
+    release_stock!(stock, code, count)
+    row = get_stock_row(stock, code)
+    row.count = row.count - count
+end
+
+# The codes of the items with fewer free pieces than a limit.
+function list_low_stock(stock::Stock, limit::Int)
+    codes = String[]
+    for row in stock.rows
+        if row.count - row.reserved < limit
+            push!(codes, row.code)
+        end
+    end
+    return codes
+end
+
+function make_stock_report(stock::Stock, catalog::Catalog)
+    lines = [join_texts([pad_right("Item", 30), pad_left("Count", 8), pad_left("Free", 8)], "")]
+    for row in stock.rows
+        item = get_item(catalog, row.code)
+        push!(lines, join_texts([pad_right(join_texts([row.code, " ", item.name], ""), 30), pad_left(make_number_text(row.count), 8),
+                                 pad_left(make_number_text(row.count - row.reserved), 8)], ""))
+    end
+    return join_texts(lines, "\n")
+end

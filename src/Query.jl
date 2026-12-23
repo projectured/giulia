@@ -1,8 +1,5 @@
 # The queries of an agent. `compiler/Query.gl` finds the answers. This file writes them as JSON.
 
-"The largest number of characters of the entries in an answer. The answer says how many entries it left out."
-const ANSWER_LIMIT = 10_000
-
 "What an agent wrote after the branch in a query. Without `groups`, the query is about all. `--all` takes the limit away."
 struct QueryParameters
     references::Vector{String}
@@ -12,7 +9,7 @@ end
 
 "Read the parameters of a query, or return `nothing` when no group is behind `--in`."
 function read_query_parameters(parameters::Vector{String})
-    limit = "--all" in parameters ? typemax(Int) : ANSWER_LIMIT
+    limit = read_answer_limit(parameters)
     parameters = filter(!=("--all"), parameters)
     place = something(findfirst(==("--in"), parameters), length(parameters) + 1)
     place == length(parameters) && return nothing
@@ -33,7 +30,7 @@ function take_entries!(make_entry::Function, entries::AnswerEntries, values)
     taken = NamedTuple[]
     for value in values
         entry = entries.left_out_count == 0 ? make_entry(value) : nothing
-        entry === nothing || (entries.size += length(sprint(write_json, entry)) + 2)
+        entry === nothing || (entries.size += measure_entry(entry))
         entry === nothing || entries.size > entries.limit ? (entries.left_out_count += 1) : push!(taken, entry)
     end
     return taken
