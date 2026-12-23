@@ -123,10 +123,12 @@ void switch_task(char **table, TaskRecord *next) {
     TaskRecord *record = tasks->current;
     is_switching = true;
     take_scopes_out(machine->scoped_values, record);
+    record->touched = machine->touched_values->list;
     save_task_words(machine, &record->words);
     record->table = table;
     record->entry_stack = entry_stack;
     put_scopes_in(machine->scoped_values, next);
+    machine->touched_values->list = next->touched;
     load_task_words(get_machine(next->table), &next->words);
     set_stack(&next->stack, next->entry_stack);
     tasks->current = next;
@@ -183,7 +185,7 @@ static TaskRecord *add_record(char **table, Task *task) {
     if (!record) stop_in_run(table, FAULT_MEMORY, 0, 0);
     CallStack stack = record->stack;
     *record = (TaskRecord){.stack = stack, .task = task, .table = tasks->table ? tasks->table : table, .changes = (ScopedChange *)get_memory_start(record),
-                           .change_room = CHANGES_SIZE / sizeof(ScopedChange), .next = tasks->records,
+                           .change_room = CHANGES_SIZE / sizeof(ScopedChange), .touched = make_touched_list(record->touched), .next = tasks->records,
                            .words = {.active_declaration = task->active_declaration, .active_writes_declaration = task->active_writes_declaration}};
     if (tasks->records) tasks->records->before = record;
     tasks->records = record;
@@ -215,6 +217,7 @@ static void give_back_records(TaskLine *tasks) {
     while (tasks->free) {
         TaskRecord *record = tasks->free;
         tasks->free = record->next;
+        free_touched_list(&record->touched);
         munmap(get_memory_start(record), get_memory_size());
     }
 }
@@ -222,6 +225,11 @@ static void give_back_records(TaskLine *tasks) {
 // The run of a machine starts with one task, whose stack is `stack`. The tasks of the run before go away. An instance can still have their objects.
 void start_tasks(Machine *machine, const CallStack *stack) {
     TaskLine *tasks = machine->tasks;
+    if (tasks->current && tasks->current != &tasks->first_record) {
+        tasks->current->touched = machine->touched_values->list;
+        machine->touched_values->list = tasks->first_record.touched;
+    }
+    clear_touched_values(machine->touched_values);
     if (tasks->first_record.task) tasks->first_record.task->record = NULL;
     while (tasks->records) {
         TaskRecord *record = tasks->records;
@@ -249,7 +257,9 @@ void find_task_values(char **table) {
     const TaskRecord *first = &tasks->first_record;
     const Task *held[] = {tasks->first, tasks->last, tasks->sleeping.first, tasks->sleeping.last, tasks->current->task, first->task};
     hold_task_words(table, (const char *const *)held, sizeof held / sizeof *held, NULL, 0);
-    if (tasks->current != first) hold_task_words(table, (const char *const *)first->place, ((const char *)first->stack.end - first->place) / 8, first->changes, first->change_count);
+    if (tasks->current == first) return;
+    hold_task_words(table, (const char *const *)first->place, ((const char *)first->stack.end - first->place) / 8, first->changes, first->change_count);
+    hold_touched_values(table, &first->touched);
 }
 
 // The words of the stack of a task keep values alive only when the search reaches the task. So `hold_task_words` lists the values of each stack before
@@ -258,8 +268,10 @@ void list_task_values(char **table) {
     const TaskLine *tasks = get_machine(table)->tasks;
     for (TaskRecord *record = tasks->records; record; record = record->next) {
         record->first_held = get_held_count();
-        if (record != tasks->current)
+        if (record != tasks->current) {
             hold_task_words(table, (const char *const *)record->place, ((const char *)record->stack.end - record->place) / 8, record->changes, record->change_count);
+            hold_touched_values(table, &record->touched);
+        }
         record->held_count = get_held_count() - record->first_held;
     }
 }
@@ -631,12 +643,26 @@ __attribute__((used, visibility("hidden"))) _Noreturn void start_task(TaskRecord
     end_task(table, task);
 }
 
+// Checks the values that the calls of a failed task touched, as a `catch` does, because another task can still use them. A broken one gives the task another
+// exception, and `fail_task` starts again.
+static void check_task_values(char **table, TaskRecord *record) {
+    if (record->is_checked) return;
+    record->is_checked = true;
+    get_machine(table)->handler = &record->base;
+    int64_t fault;
+    const char *value = find_broken_value(table, &fault);
+    entry_stack = get_base(record);
+    if (value) stop_in_run(table, FAULT_MAINTAINS, fault, (int64_t)value);
+    get_machine(table)->handler = NULL;
+}
+
 // Runs at the base of the stack after an exception that the function of the task did not catch.
 __attribute__((used, visibility("hidden"))) _Noreturn void fail_task(TaskRecord *record) {
     char **table = record->table;
     Task *task = record->task;
     entry_stack = get_base(record);     // the exception left the calls of the task
     note_task_failure(table, task);
+    check_task_values(table, record);
     task->state = get_named_symbol(table, "failed");
     task->has_failed = true;
     if (task->is_monitored) write_task_failure(table, task);

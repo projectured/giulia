@@ -173,8 +173,9 @@ typedef struct Call {
 } Call;
 
 // The handler of a `try` in the frame of its function. The code fills the second and the third word as `llvm.eh.sjlj.setjmp` needs them: the
-// place where the code continues, and the stack pointer. The handler before it in the list of the machine follows. Three words that only the
-// code reads and writes come after it.
+// place where the code continues, and the stack pointer. The first word has the number of the newest touched value at the start of the `try`, in a program with a
+// condition of a struct at the safety level 2. The handler before it in the list of the machine follows. Three words that only the code
+// reads and writes come after it.
 typedef struct Handler {
     void *registers[5];
     struct Handler *before;
@@ -255,6 +256,38 @@ typedef struct {
     int64_t kind, word;
 } TextPart;
 
+// The condition of a struct in the code of a method that can break it: a constant of this code. The first two words are the first number of the fault.
+typedef struct {
+    int32_t method, condition;          // the slot of the method, or 0 for a request, and that of the condition, as `maintains(List)`
+    int64_t entry;                      // the slot `open maintains(List)`, whose code gets the address of the value
+    int64_t type, size;                 // the number of the struct, and the bytes of a value of a struct that can not change, else 0
+} TouchedCondition;
+
+// A value whose condition a method can break, in the list of the run. The frames of the methods that a method called are below its mark. A mark is two words in
+// the frame: the number of the newest entry at the start of the method, and the number up to which the entries need no check before the next call.
+typedef struct TouchedValue {
+    struct TouchedValue *before;
+    const char *mark;                   // an address in the frame of the method, or NULL when the value needs no check any more
+    const TouchedCondition *condition;  // NULL when its check started
+    char *value;                        // the object, or the address of the bytes behind this entry for a struct that can not change
+    int64_t size;                       // the bytes behind this entry
+    int64_t number;                     // from 1 on, larger than that of each entry before it
+    int64_t header;                     // the number of the type, as before each value
+} TouchedValue;
+
+// The values of a task whose conditions wait for a check, at the safety level 2. The entries lie one after the other in `memory`.
+typedef struct {
+    TouchedValue *newest;               // or an entry with the number 0
+    char *memory;                       // NULL before the first entry
+    int64_t limit;                      // the bytes that the entries can use before the run looks for equal ones
+} TouchedList;
+
+// The touched values of a run. The code reads the first word, and takes entries out.
+typedef struct {
+    TouchedList list;                   // of the task that runs
+    int64_t last_number;                // that of the last new entry; no other entry gets it, also when its entry goes out of the list
+    int64_t uncounted;                  // the bytes of the exceptions that ended a check before a call, which no method threw; `count_memory` leaves them out
+} TouchedValues;
 // Takes the text of one `print` of a program.
 typedef void TakeOutput(const char *bytes, int64_t size);
 
@@ -311,6 +344,8 @@ typedef struct TaskRecord {
     TaskWords words;
     ScopedChange *changes;
     int64_t change_count, change_room;
+    TouchedList touched;                // of a task that does not run
+    bool is_checked;                    // the check of the touched values started, which follows an exception that left the function of the task
     const char *const *entry_stack;
     int64_t wake_time;                  // of a task that sleeps, on the clock of `read_clock`
     Call *call;                         // in a traced run: the innermost open call of the task
@@ -473,11 +508,16 @@ typedef struct {
     // `print` and `println` use the next one. It gives the texts of the parts, which it changes, and a line end after them to `take_output`. It ends the run
     // when `active_declaration` is above 0.
     void (*print_parts)(char **table, TextPart *parts, int64_t count, int64_t has_line_end);
-    // The entries 137 and 138 are empty.
-    void *empty_entries[2];
-    // `parse` and `tryparse` use the last one. It writes the number in the text to `word`. For a text without such a number it gives false when `can_miss` is
+    // The code of a method that can break the condition of a struct uses these two, at the safety level 2. The function puts a value into the list before the
+    // method changes it, with an address in the frame of the method. The end of the method checks the values that are newer than its start, and takes them out. A
+    // `catch` does so for the calls that the exception left: the values that are newer than its `try`, with an address in the frames of these calls.
+    TouchedValues *touched_values;
+    int64_t (*touch_value)(char **table, int64_t *mark, const TouchedCondition *condition, char *value);
+    // `parse` and `tryparse` use this one. It writes the number in the text to `word`. For a text without such a number it gives false when `can_miss` is
     // true, and it ends the run else.
     bool (*parse_number)(char **table, const Text *text, int64_t kind, int64_t bits, bool can_miss, int64_t *word);
+    // A method gives no value with a broken condition to another method. The last one says whether arguments are or hold the value of an entry.
+    int64_t (*is_given)(char **table, const TouchedValue *entry, const int64_t *values, int64_t count, int64_t uncounted);
     // Only the process uses the rest.
     TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
     Text **names;                       // those of the program that runs, which the print reads
@@ -505,7 +545,10 @@ typedef struct {
 //   FAULT_TYPE                                         the address of the value, and the number of the type that it needs, below 0 for a condition
 //   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
 //   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
-//   FAULT_LANGUAGE_LIMIT                               nothing, because the machine has the text of the reason
+//   FAULT_LANGUAGE_LIMIT                               the address of a called value whose method depends on the types in a tuple, or 0 when the
+//                                                      machine has the text of the reason
+//   FAULT_MAINTAINS                                    the slot of the method, and the slot of the condition times `CONDITION_PLACE_UNIT`, and the address of
+//                                                      the value, whose print is the text of the fault
 //   FAULT_NO_NUMBER, FAULT_OVERFLOW                    the same: the text of the exception is the reason
 // The fault that a run gives has the number of the elements, of the parts or of the bytes in place of an address.
 // `FAULT_DECLARES` is a run that broke the declaration of a method. Its first number is the word of the declaration in the machine. For a
@@ -519,7 +562,7 @@ enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAU
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
              FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
-             FAULT_FIELD, FAULT_LANGUAGE_LIMIT, FAULT_NULL_ADDRESS, FAULT_WAIT, FAULT_NO_NUMBER = 36, FAULT_OVERFLOW };
+             FAULT_FIELD, FAULT_LANGUAGE_LIMIT, FAULT_NULL_ADDRESS, FAULT_WAIT, FAULT_MAINTAINS = 35, FAULT_NO_NUMBER, FAULT_OVERFLOW };
 // The step 0 of a loop, a count of elements that is negative or too large, and an index of an array that is no whole number, whose text the machine has.
 enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX };
 
@@ -578,6 +621,11 @@ void sleep_in_run(int64_t end);
 Machine make_machine(size_t size, void (*leave)(void));
 void set_c_address_bit(char *value);
 void leave_scopes(ScopedValues *scoped, const Handler *handler);
+void clear_touched_values(TouchedValues *touched);
+TouchedList make_touched_list(TouchedList old);
+void free_touched_list(TouchedList *list);
+void hold_touched_values(char **table, const TouchedList *list);
+const char *find_broken_value(char **table, int64_t *fault);
 void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
 void set_output(TakeOutput *take_output);

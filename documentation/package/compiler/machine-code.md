@@ -155,7 +155,7 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 139 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 140 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
@@ -191,6 +191,8 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `compute_content` | gives a number of the content of an argument, for a method that declares what it changes ([The content of an argument](#the-content-of-an-argument)) |
 | `make_tuple`, `find_part`, `take_part` | make an open tuple from values of open types; give the place of a part in it; give a part as a value of an open type |
 | `count_memory` | gives the bytes that the run took for its values until now, for a method that declares `makes_nothing` ([The memory that a method takes](#the-memory-that-a-method-takes)) |
+| `touch_value` | puts a value into the list of the values whose conditions wait for a check, and gives the number of its entry ([The condition of a struct](#the-condition-of-a-struct)) |
+| `is_given` | says whether the arguments of a call are or hold a value of this list |
 | `throw` | continues the run at the handler of the last `try` that waits, or ends the run; it never returns |
 | `rethrow`, `make_backtrace` | throws an exception again with the calls that waited at its first throw; gives the value of `catch_backtrace()` |
 | `set_scoped_value`, `leave_scoped_values` | gives a scoped value a new value at the start of a `with`; takes the last changes back at its end |
@@ -406,6 +408,43 @@ The number only grows, also when a search for free memory gives pages back or mo
 the run closed, those of each large value, and those of the room from its start to `next`. In a traced run it has the bytes of both regions of the side.
 A method without this declaration, and all code at the levels 1 and 0, does not ask for the number.
 
+### The condition of a struct
+
+At the safety level 2, the run also checks each `maintains`
+([decision 175](../../design/architecture-decisions.md#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls)). [StructCheck.gl](../../../compiler/StructCheck.gl) writes the
+code. A call that makes a value calls the condition at once. Each other step puts the value into a list of the machine first, and the end of the method checks it:
+
+```text
+function drop!(list::List)                    mark = the number of the newest value in the list, in the frame
+    items = list.items                        touch_value(table, &mark, condition, list)
+    pop!(items)
+    return length(items)                      check_touched(table, each address, mark), then the checks of the `provides`
+end
+```
+
+- **A call checks the values too** (`check_given`), when a type of its arguments can hold one. `mark` has a second number: the values up to it need no check before the next call. So the code at a call compares
+  two numbers when no step ran after the last check. The next touch of a value sets the number back before the entry of the value. An array can change without a touch, so the frame has the number of the entry
+  for each read of an array, and each check starts at these entries again.
+- **The check of a call first computes the condition with a handler of its own,** because the method can break a value that it does not give. When the condition is false or throws, `is_given` walks through the
+  arguments, as `compute_content` does. It looks for the object, or for a struct that can not change with the same parts. Only then the condition runs again without the handler, and the run ends with its
+  exception or with the fault. The walk needs time only while a condition is broken. `count_memory` leaves out the bytes of an exception that the handler took.
+- **The end of a method checks each value that is newer than its start,** and takes it out of the list. The numbers of the entries say which ones are newer. So the values that an exception left stay as they are while a
+  `finally` runs, also when the `finally` calls a method that touches values.
+- **A value has the address of `mark`,** which lies in the frame of the method. So a `catch` knows the values of the calls that the exception left: they are newer than its `try`, and their addresses lie
+  below the stack pointer of its handler. The first word of the handler has the number at the start of the `try`.
+- **`condition` is a constant** (`TouchedCondition` of [Runtime.h](../../../runtime/Runtime.h)): the slots of the method and of the condition for the fault, the slot `open maintains(List)`, whose code takes the
+  address of a value, and the size of a struct that can not change. The bytes of such a value lie in the list, so the check makes no value in the memory of the program.
+- **An assignment to a field puts the value into the list at the assignment, and a change of an array at the read of the array from the value.** So nothing follows the array through the variables.
+- **An array that only goes to methods has a flag.** The code reads it from the constant `@g$0`, whose bytes are the answer of `ASK_CHANGED_READS`, and puts the value into the list only when one of the
+  methods can change the array.
+- **A loop can touch one value many times.** `touch_value` looks at the last 8 entries first. When the list reaches 1 MB, the machine takes out each entry that is equal to a newer one, and it makes the list longer only when
+  more than half of it is still there. A list of 256 MB ends the run as full memory does.
+- **An exception skips the end of a method,** so its values stay in the list. The code of a `catch` checks them after it took the exception. A `finally` checks none, because it throws the exception again.
+- **Each task has a list of its own** ([tasks.md](../runtime/tasks.md#the-switch)), and an exception that leaves the function of a task checks the list as a `catch` does.
+- **The run names a broken value one time.** When an exception ends the check of a value, the machine takes note that each other entry of this value which the exception leaves needs no check
+  (`leave_touched_values` of [Machine.c](../../../runtime/Machine.c)).
+- **The fault `FAULT_MAINTAINS` has two numbers:** the slot of the method with the slot of the condition, and the address of the value. The search for free memory keeps each value of the list alive.
+
 ## Floats
 
 Each operation with floats is an instruction of LLVM without a flag that lets LLVM join or reorder two of them. So a
@@ -499,10 +538,12 @@ of the machine, which computes the size, takes the memory and writes the bytes.
   ([memory.md](../runtime/memory.md)). A symbol has its text at the start of its record, which never moves.
 - **An empty text between two values** gets no part. `string(text)` and `"$text"` of one text are that text itself, because no program can see the
   difference.
+- **A text with values among the values of another text** gives its own parts to the row (`list_joined_parts`), because the values run in the same order. So `string("a", "$x b")` makes one text.
 - **`join_parts` writes the text of a number** into its own frame, and with more than 16 parts into memory of the C library. It uses `write_float_text` of
   [FloatText.c](../../../runtime/FloatText.c) for a float, as the print of an answer does.
 - **A `print` or a `println` writes the same row** and calls `print_parts`, with a word that says if a new line follows. The entry makes the text in memory of the C library, so a print
-  makes no value and starts no search. It gives the whole text in one call to the function that `set_output` of the process named. A process without this function drops the text.
+  makes no value and starts no search. This holds for `println("line $index")` too: the row has the parts of the text, and no `String` is made. All values run before the call, so an exception in one
+  of them leaves nothing of the line. It gives the whole text in one call to the function that `set_output` of the process named. A process without this function drops the text.
 
 ## A number from a text
 
@@ -523,7 +564,8 @@ the exception of a `catch`, and then its type is wider. So the start of the func
 ## Exceptions
 
 A `try` keeps a handler of 9 words in the frame of its function. The code fills it as `llvm.eh.sjlj.setjmp` needs it: the second word is the
-place where the code continues, and the third one is the stack pointer. The first word is for a frame pointer, and nobody fills it. The sixth word holds the handler that waited before, and the entry `handler` of the
+place where the code continues, and the third one is the stack pointer. The first word has the number of the newest touched value
+([The condition of a struct](#the-condition-of-a-struct)), and LLVM does not read it. The sixth word holds the handler that waited before, and the entry `handler` of the
 machine then points to the new one. Each way out of the `try` puts the handler before it back into the machine. The entry `throw` takes the
 last handler from the machine and continues at its place with its stack pointer, as `llvm.eh.sjlj.longjmp` does.
 
@@ -678,7 +720,8 @@ function, so the marks of a test name each function whose code ran, also as a co
 so an edit of the small function gives the caller another key. A method of default values, such as `default f(Int)`, the first value of a scoped value, such as
 `first DEPTH()`, a slot with keywords and the definition of a method with keywords are never copied, so an edit of a default value, of a first value or of a keyword gives no caller another key. A function
 with a `try` is never copied either, because its handler belongs to its own frame. At the safety level 2, a method that declares `ends`,
-`throws_nothing` or `throws` is never copied: its record is in its frame, and the run finds the calls that an exception leaves by the places of their frames.
+`throws_nothing` or `throws` is never copied: its record is in its frame, and the run finds the calls that an exception leaves by the places of their frames. The same holds for a method that can
+break the condition of a struct.
 The word `@noinline` before a method says that no caller holds a copy of it, so an edit of the method gives no caller another key.
 
 The nodes of a side statement without code do not count for the limit: a condition whose check does not run at the safety level, and a

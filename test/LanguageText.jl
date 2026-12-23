@@ -130,6 +130,23 @@ const TYPE_PARAMETER_PROGRAM = """
 "The definitions of a program that has an empty line between two of them. An empty line in a definition comes before an indented line."
 split_definitions(program) = String.(split(program, r"\n\n(?=\S)"))
 
+# What each value of a struct keeps.
+const MAINTAINED_PROGRAM = """
+    mutable struct List
+        items::Vector{Int}
+        count::Int                               # the items in use
+    end
+
+    # The place of the last item is in the array.
+    maintains(List, list -> 0 <= list.count && list.count <= length(list.items)) # each method
+
+    struct Share
+        value::Int
+    end
+
+    maintains(Share, share -> is_share(share.value))
+    """
+
 # Each form of a text with values in it.
 const JOINED_TEXT_PROGRAM = """
     # Write a line about each box.

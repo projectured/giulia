@@ -260,6 +260,8 @@ const EXPRESSIONS = ["f(+, a)", "f((-), (*))" => "f(-, *)", "(+)" => "+", "(+).a
     "(a + b)[c]", "f(a).b[c].d", "A(1).b", "(-1).a", "(5).a", "(true).a", "(\"a\").b", "-1 + -2", "a - -1", "(a & 1) == 0", "a & b & c", "a & (b & c)", "(a | b) & c", "a | (b & c)", "(a << 1) + b",
     "(!a) ^ 2", "!a ^ 2" => "!(a ^ 2)", "(!!a) ^ 2", "a ^ (!b) ^ c", "a ^ !b", "-(!a) ^ 2" => "-((!a) ^ 2)", "(-a) ^ 2", "(!a) * b" => "!a * b",
     "[a, b -c]" => "[a, b - c]", "[a, b\n -c, -a]" => "[a, b - c, -a]", "a << (b + 1)", "(a >>> 1) * 2", "xor(a, b) & 1", "[a, b][1]", "Int[][1]", "a[b[1] + 1]", "ccall((:f, L), Int, ()).a", "ccall((:f, L), Int, (Int,), a)", "ccall((:f, L), Int, (Int, Ptr{UInt8}), a, b)",
+    "==(a)", "f(==(a), b)", "==(a)(b)", "!=(a).b", "<(a)[b]", "<=(a)::Function", "!(==(a))", "!(>(a)(b))", "!(>=(a).b)", "!(!(==(a)))" => "!!(==(a))", "-(==(a))", "-(==(a)(b))", "==(a) == b", "a == ==(b)", "a == (==(b))" => "a == ==(b)", "a & ==(b)", "a:(==(b))", "(<(a)):b", "a:(<(b)(1)):c",
+    "==(==)", "==(-a)", "==(a + b)", "==((a, b))", "[==(a), <(b)]", "(==(a), 1)", "x -> ==(x)", "==(x -> x)", "==(a) || b", "\"\$(==(a))\"",
     "a.b.c", "((a))" => "a", "(a * b) + c" => "a * b + c", "+(a, b, c)" => "a + b + c", "Vector{ Int }[]" => "Vector{Int}[]",
     "x -> x", "(x)->x" => "x -> x", "(x::Int) -> x", "x::Int -> x" => "(x::Int) -> x", "() -> 1", "(::Int, y) -> y", "x -> y -> x + y", "f(x -> x, 1)", "[x -> x, y -> y]", "(x -> x)(1)", "(x -> x).a", "a + (x -> x)", "!(x -> x)", "-(x -> x)", "f(1; a = x -> x)",
     "function (x) return x end" => "x -> x", "x -> begin return x end" => "x -> x", "f(() -> push!(a, 1))", "f(() -> a.b = 1)" => "f(() -> (a.b = 1))", "f(x -> x || error(\"a\"), 1)", "f(x -> x && (a.b = 1), 1)",
@@ -339,10 +341,19 @@ end
     kept = "# the smaller language\nconst Algorithm = restrictions(no_outside_effect, ends) # of a sort\nconst Query = restrictions(Algorithm, reads_only)\n\n" *
            "function f(a::Int)\n    declares(pure)\n    # why\n    keeps(Query, ends)                       # both\n    return a\nend\n"
     @test print_text(kept) == kept
+    line = "# The size of a shape.\nkeeps(area, Algorithm, ends)                 # both\n\nfunction area(a::Int)\n    return a\nend\n"
+    @test print_text(line) == line && print_text("keeps( area,A,\n ends ) # both") == "keeps(area, A, ends)                         # both\n"
     @test print_text("const A=restrictions( ends,reads_only ); function f(a::Int) keeps( A,ends ) ; return a end") ==
           "const A = restrictions(ends, reads_only)\n\nfunction f(a::Int)\n    keeps(A, ends)\n    return a\nend\n"
     long = join(("SetOfRestrictions$index" for index in 1:9), ", ")
     @test all(line -> length(line) <= 160, split(print_text("const A = restrictions($long)\nfunction f()\n keeps($long)\n return 1\nend"), '\n'))
+
+    # The condition of a struct is a definition of its own, with its comments.
+    @test print_text(MAINTAINED_PROGRAM) == MAINTAINED_PROGRAM
+    @test print_text("maintains( List,(list,)->list.count<=length( list.items ) );struct List;count::Int;end") ==
+          "maintains(List, list -> list.count <= length(list.items))\n\nstruct List\n    count::Int\nend\n"
+    long = join(("list.count > $index" for index in 1:7), " && ")
+    @test print_text("maintains(List, list -> $long)") == "maintains(List, list -> $(replace(long, "&& list.count > 5 " => "&&\n                        list.count > 5 ")))\n"
 
     # A text keeps its form, and the lines of a long one get the spaces of their place. A letter that can not stand in quotes gets its number.
     @test print_text(WRITTEN_FORMS) == PRINTED_FORMS
@@ -395,7 +406,7 @@ end
     end
 
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String) for file in CompilerInJulia.FILES]
-    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; NAMED_TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; TASK_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 9, different = 0)
+    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; NAMED_TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; TASK_PROGRAM; MAINTAINED_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 10, different = 0)
     result = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 1000

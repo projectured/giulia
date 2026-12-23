@@ -152,7 +152,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                                      "Base.length(x::Vector{Row})" => "the method of `Base.length` needs an argument that takes only structs", "Base.length()" => "needs an argument that takes only structs",
                                      "Base.length(x)" => "needs an argument that takes only structs", "Base.:+(x::Int, y::Any)" => "the method of `Base.:(+)` needs an argument that takes only structs",
                                      "Base.length(x::Union{Row,Nothing})" => "needs an argument that takes only structs", "Base.length(x::Int; y::Row)" => "needs an argument that takes only structs",
-                                     "Base.:(==)(x::Row)" => "a method of `Base.:(==)` has two arguments", "Base.:!(x::Row, y::Row)" => "a method of `Base.:(!)` has one argument",
+                                     "Base.:(+)(x::Row)" => "a method of `Base.:(+)` has two arguments", "Base.:!(x::Row, y::Row)" => "a method of `Base.:(!)` has one argument",
+                                     "Base.:(==)(x::Row, y::Row, z::Row)" => "a method of `Base.:(==)` has one or two arguments", "Base.:(==)()" => "needs an argument that takes only structs",
+                                     "Base.:(==)(x, y)" => "needs an argument that takes only structs", "Base.:(==)(x, y = 1)" => "needs an argument that takes only structs", "Base.:-(x)" => "needs an argument that takes only structs",
+                                     "Base.:!(x)" => "needs an argument that takes only structs", "Base.isless(x)" => "needs an argument that takes only structs", "Base.:(+)(x::Union{Function,Nothing}, y)" => "takes only structs and abstract types of the program, or `Function`, so that",
                                      "Base.:-(x::Row, y::Row, z::Row)" => "a method of `Base.:(-)` has one or two arguments", "Base.setindex!(x::Row)" => "has the object, the new value and then the parts of the index")
             @test is_rejected("function $signature\n return 1\nend", 1, message)
         end
@@ -174,6 +177,11 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         for signature in ("Base.length(x::Row)", "Base.length(x::Union{Row,Shape})", "Base.push!(x::Vector{Int}, y::Row)", "Base.getindex(x::Row)", "Base.getindex(x::Row, y::Int, z)", "Base.setindex!(x::Row, y)",
                           "Base.:(==)(x::Row, y::Row)", "Base.:-(x::Row)", "Base.:-(x::Int, y::Row)", "Base.:!(x::Row)", "Base.isless(x::Row, y::Row)", "Base.Int(x::Row)", "Base.Bool(x::Row)", "Base.String(x::Row)",
                           "Base.length(x::Row; is_deep::Bool = false)")
+            @test isempty(find_read_errors("function $signature\n return 1\nend"))
+        end
+        # A function is a value of a program, and a comparison with one value has no meaning in the language.
+        for signature in ("Base.:!(x::Function)", "Base.length(x::Function)", "Base.:+(x::Function, y::Int)", "Base.push!(x::Vector{Int}, y::Union{Function,Row})", "Base.getindex(x::T, y::Int) where {T<:Function}",
+                          "Base.:(==)(x)", "Base.:(!=)(x::Int)", "Base.:<(x::Vector{Int})", "Base.:(<=)(x::T) where {T}", "Base.:>(x::Union{Row,Nothing})", "Base.:(>=)(x::Row)")
             @test isempty(find_read_errors("function $signature\n return 1\nend"))
         end
         # A method of the call of a value belongs to one struct or to one abstract type of the program.
@@ -243,6 +251,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("if b\nreturn\nend\nreturn 1"), 3, "`return` needs a value")
         @test is_rejected(in_function("for i = 1:3\nend\nreturn 1"), 2, "write a loop as")
         @test is_rejected(in_function("for i in 1:3, j in 1:2\nend\nreturn 1"), 2, "write a loop as")
+        @testset "the comparison $sign behind the `:` of a range" for sign in ("<", ">")
+            @test is_rejected(in_function("for i in 1:$sign(a)\nend\nreturn 1"), 2, "write the value after the `:` of a range in parentheses, as `1:($sign(x))`")
+            @test is_rejected(in_function("for i in 1:2:$sign(a)\nend\nreturn 1"), 2, "write the value after the `:` of a range in parentheses")
+        end
         for statement in ("global x", "local x", "let\nend", "begin\nend", "@show a", "const x = 1")
             @test any(error -> error.line == 2, find_read_errors(in_function("$statement\nreturn 1")))
         end
@@ -251,7 +263,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
     @testset "an expression is in the table of the language" begin
         for (expression, message) in (
                 "a // 2" => "the operators are", "a % 2" => "the operators are", "a in a" => "", "a'" => "the operators are",
-                "+a" => "two values", "==(a, a, a)" => "two values", "<(a)" => "two values",
+                "+a" => "two values", "==(a, a, a)" => "two values", "==()" => "two values", "*(a)" => "two values",
                 "1 < a < 3" => "two values at a time", "b ? 1 : 2" => "gives no value", "(x = 1)" => "gives no value",
                 "0x10" => "decimal digits", "0b1" => "decimal digits", "0x1p3" => "decimal digits", "-0x10" => "decimal digits",
                 "1e309" => "does not fit into a `Float64`", "-1e309" => "does not fit into a `Float64`", "1f39" => "does not fit into a `Float32`",
@@ -403,6 +415,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("requires(f(x -> x > a))\nreturn 1"), 2, "a condition and a `declares` hold no closure")
         @test is_rejected(in_function("provides((r::Int) -> r > a)\nreturn 1"), 2, "a condition and a `declares` hold no closure")
         @test isempty(find_read_errors(in_function("provides((r) -> r > a)\nreturn 1")))
+        @test is_rejected(in_function("provides((r) -> return r > a)\nreturn 1"), 2, "a condition and a `declares` hold no closure")
     end
 
     @testset "type parameters" begin
@@ -644,6 +657,14 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("while a > 0\na = a - 1\ndeclares(ends, measure = a)\nend\nreturn a"), 4, place)
         @test is_rejected(in_function("while a > 0\ndeclares(ends, measure = a)\ndeclares(ends, measure = a)\na = a - 1\nend\nreturn a"), 4, place)
         @test is_rejected(in_function("for x in 1:a\ndeclares(ends, measure = x)\na = x\nend\nreturn a"), 3, place)
+        # The line of a function with its set. Its first name is the function.
+        @test isempty(find_read_errors("function area end\nkeeps(width, Algorithm, ends)\nkeeps(height, reads_only)"))
+        for text in ("keeps(area)", "keeps()", "keeps(area, 1)", "keeps(area; ends)")
+            @test is_rejected(text, 1, "write the restrictions of a function as `keeps(area, Algorithm, ends)`")
+        end
+        @test is_rejected("function area end\nkeeps(area, ends)", 2, "the text defines area two times")
+        @test is_rejected("keeps(length, ends)", 1, "length is a function of the language")
+        @test is_rejected("keeps(area, ends) + 1", 1, "the top level holds only")
         # `declares` is no name of a variable or of a function, but a field can have it.
         @test is_rejected(in_function("x = declares(a)\nreturn a"), 2, "`declares` can not be a name here")
         @test is_rejected("function declares(a::Int)\n    return a\nend", 1, "`declares` can not be a name here")
@@ -682,6 +703,36 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected("function keeps(a::Int)\n    return a\nend", 1, "`keeps` can not be a name here")
         @test is_rejected("const restrictions = 1", 1, "`restrictions` can not be a name here")
         @test isempty(find_read_errors("struct Contract\n    keeps::Int\n    restrictions::Int\nend\nfunction f(c::Contract)\n    return c.keeps + c.restrictions\nend"))
+    end
+
+    @testset "a `maintains` gives the condition of a struct" begin
+        list = "mutable struct List\n items::Vector{Int}\n count::Int\nend\n"
+        @test get_slot.(read_definitions(list * "# the items in use\nmaintains(List, list -> list.count <= length(list.items))")) == ["List", "maintains(List)"]
+        @test get_slot.(read_definitions("maintains(List, (list,) -> list.count > 0); $list")) == ["maintains(List)", "List"]
+        form = "write what each value of a struct keeps as `maintains(List, list -> list.count <= length(list.items))`, with the struct and one condition"
+        for text in ("maintains()", "maintains(List)", "maintains(List, true)", "maintains(list -> list.count > 0)", "maintains(List, list -> list.count > 0, 2)",
+                     "maintains(List, () -> true)", "maintains(List, (list, other) -> true)", "maintains(List, list::List -> true)", "maintains(1, list -> true)",
+                     "maintains(List; list -> true)", "maintains = 1", "maintains", "maintains(List, list -> list.count > 0) && true", "maintains(List, list -> return list.count > 0)",
+                     "function maintains(list::List)\n return true\nend", "function Base.maintains(list::List)\n return true\nend")
+            @test is_rejected(text, 1, form)
+        end
+        for type in ("Int", "Vector{Int}", "Box{Int}", "Any", "String")
+            @test is_rejected("maintains($type, value -> true)", 1, "a `maintains` names a struct of the program")
+        end
+        @test is_rejected("maintains(List, list -> list.count > 0)\nmaintains(List, list -> list.count < 9)", 2,
+                          "the text defines maintains(List) two times; write one `maintains` for a struct, with `&&` between its conditions")
+        @test is_rejected("maintains(List, list -> has_all(item -> item > 0, list))", 1, "a condition and a `declares` hold no closure")
+        @test is_rejected("maintains(List, list -> begin\n list.count = 1\n true\nend)", 1, form)
+        # An error in a definition ends before the next `maintains`.
+        @test length(find_read_errors("struct List\n count::\nend\nmaintains(List, list -> )")) == 2
+        # The word is no other name, but a field can have it.
+        @test is_rejected(in_function("return maintains(a)"), 2, "`maintains` can not be a name here; a `maintains` stands only at the top level")
+        @test is_rejected(in_function("maintains(List, list -> true)\nreturn a"), 2, "`maintains` can not be a name here")
+        @test is_rejected(in_function("maintains = a\nreturn a"), 2, "`maintains` can not be a name here")
+        @test is_rejected(in_function("return hasmethod(maintains, Tuple{Int})"), 2, "`maintains` can not be a name here")
+        @test is_rejected("const maintains = 1", 1, "`maintains` can not be a name here")
+        @test is_rejected("keeps(maintains, ends)", 1, "`maintains` can not be a name here") && is_rejected("function maintains end", 1, "`maintains` can not be a name here")
+        @test isempty(find_read_errors("struct Rule\n maintains::Int\nend\nfunction f(rule::Rule)\n return rule.maintains\nend"))
     end
 
     @testset "a text with an error gives each error with its line" begin

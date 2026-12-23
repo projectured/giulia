@@ -153,7 +153,7 @@ function answer_edit(store::Store, holder::Holder, branch::String, from::String,
         return stored.refusal
     end
     finish_move!(store, stored.number, stored.programs[1])
-    return end_change_answer(stored.answer, stored.programs[1], has_tests(command), room)
+    return end_change_answer(stored.answer, stored.programs[1], stored.number, has_tests(command), room)
 end
 
 # The word of the command of an edit.
@@ -178,15 +178,17 @@ function make_refused_edit(refusal::Answer)
 end
 
 # Store an edit that a request made in the program `number` as the new program of the branch. When the branch has another program now, the edit is merged
-# into it, and takes effect only as a whole. An edit that changes nothing stores nothing. The answer is made before the transaction ends, so a fault in it
-# changes nothing. Its entries have at most `room` characters together, without the tests. The caller starts the move of the branch before, and ends it after.
+# into it, and takes effect only as a whole. The same holds when a `collect` ended after the request read its program. An edit that changes nothing stores nothing. The
+# answer is made before the transaction ends, so a fault in it changes nothing. Its entries have at most `room` characters together, without the tests. The caller starts the
+# move of the branch before, and ends it after.
 function store_edit!(store::Store, holder::Holder, branch::String, edited::BoundProgram, number::Int, chance::UInt64, last_number::Int,
                      room::Int)
     known = get_branch_program(store, branch)
     given = list_numbers(edited, edited.given_things)
+    is_merged = number != known
     while true
         bound = edited
-        if number != known
+        if is_merged
             bound = open_held_program(holder, store, known)
             refusal = merge_edit!(bound, edited, number, chance)
             if !refusal.is_good
@@ -198,7 +200,7 @@ function store_edit!(store::Store, holder::Holder, branch::String, edited::Bound
             return StoredEdit([bound], known, start_change_answer(bound, known, list_edited_things(bound, changes, given), room), Answer(true, ""))
         end
         start_writing!(store)
-        if find_branch(store, branch) == known
+        if find_branch(store, branch) == known && is_program_current(bound)
             move_short_numbers!(bound, last_number)
             describe_move!(store, bound, list_edited_things(bound, changes, given))
             new_number = write_program!(bound, branch, [known], changes)
@@ -207,9 +209,10 @@ function store_edit!(store::Store, holder::Holder, branch::String, edited::Bound
             keep_written_program!(holder, branch, bound, new_number)
             return StoredEdit([bound], new_number, answer, Answer(true, ""))
         end
-        # Another agent was faster.
+        # Another agent was faster, or a `collect` ended.
         cancel_writing!(store)
         known = get_branch_program(store, branch)
+        is_merged = number != known || !is_program_current(edited)
     end
 end
 
@@ -452,12 +455,13 @@ function start_reported_answer(bound::BoundProgram, number::Int, report::ChangeR
     return writer
 end
 
-# Bring the answer of `start_change_answer` to its end, after `finish_move!`. The tests need the program in the store, because a process of its own runs them.
-function end_change_answer(writer::JsonWriter, bound::BoundProgram, is_tested::Bool, room::Int)
+# Bring the answer of `start_change_answer` to its end, after `finish_move!`. The tests need the program in the store, where it has the number `number`, because a process
+# of its own runs them.
+function end_change_answer(writer::JsonWriter, bound::BoundProgram, number::Int, is_tested::Bool, room::Int)
     write_commit_fields!(writer, bound.program.store.store.move)
     if is_tested
         write_key!(writer, "tests")
-        write_made_value!(writer, find_test_answer(bound, make_test_request(false, PROCESS_LEVEL, room)).value)
+        write_made_value!(writer, find_test_answer(bound, make_test_request(number, false, PROCESS_LEVEL, room)).value)
     end
     close_object!(writer)
     return make_answer(true, writer)
@@ -612,11 +616,11 @@ function find_change_number(change::String)
     return 0
 end
 
-# Whether a method says the change of its function too. It does not say the comment of the function.
+# Whether a method says the change of its function too. It does not say the comment and the set of the function.
 function is_said(bound::BoundProgram, changed::ChangedThings, changes::Vector{String}, said::NumberMap, place::Int)
     change = changes[place]
     index = changed.indices[place]
-    if change == "changed" || (change == "added" || change == "removed") && has_first_comment(bound, index, changed.befores[place])
+    if change == "changed" || (change == "added" || change == "removed") && has_changed_text(bound, index, changed.befores[place])
         return false
     end
     return find_value(said, index * CHANGE_ROOM + find_change_number(change)) != 0
@@ -635,13 +639,13 @@ function get_function(bound::BoundProgram, index::Int, before::StoredThing)
     return 0
 end
 
-# Whether the content of a thing starts with a comment.
-function has_first_comment(bound::BoundProgram, index::Int, before::StoredThing)
+# Whether the line of a function has a comment or a set of restrictions. A line that went away has those of the first program.
+function has_changed_text(bound::BoundProgram, index::Int, before::StoredThing)
     thing = load_thing!(bound, index)
     if thing.content != ""
-        return peek_byte(thing.content, 1) == 35
+        return has_function_text(thing)
     end
-    return peek_byte(before.content, 1) == 35
+    return has_stored_text(before)
 end
 
 function has_text(texts::Vector{String}, text::String)
