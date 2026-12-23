@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 119 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 136 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -99,7 +99,7 @@
 #   118    copy_c_text(table, address, has_count, count, type)   gives a text with `count` bytes at an address of C, or with those before the first
 #                                                        byte 0, or ends the run for the null address
 # `print` and `println` use the last one:
-#   119    print_parts(table, parts, count, has_line_end)   gives the texts of the `count` values at `parts` to the output of the process, with a line
+#   136    print_parts(table, parts, count, has_line_end)   gives the texts of the `count` values at `parts` to the output of the process, with a line
 #                                                        end after them when `has_line_end` is 1. It ends the run when `active_declaration` is above 0
 # `runtime/Machine.c` has these functions.
 #
@@ -253,8 +253,8 @@ const HELPER_COUNT_MEMORY = 69
 const HELPER_CHECK_EFFECT = 70
 const HELPER_CHECK_READ = 71
 const HELPER_COPY_C_TEXT = 72
-const HELPER_PRINT_PARTS = 73
-const HELPER_COUNT = 73
+const HELPER_PRINT_PARTS = 88                 # the numbers 73 to 87 are empty
+const HELPER_COUNT = 88
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -267,7 +267,8 @@ function get_helper_name(helper::Int)
              "@find_entry", "@make_tuple", "@find_part", "@take_part", "@llvm.memcpy.inline.p0.p0.i64", "@keep_calls", "@rethrow", "@make_backtrace",
              "@read_scoped_value", "@set_scoped_value", "@leave_scoped_values", "@drop_first", "@join_parts", "@find_last_character",
              "@make_undefined_array", "@compute_float_rest", "@find_field", "@read_field", "@write_field", "@take_named_part",
-             "@count_memory", "@check_effect", "@check_read", "@copy_c_text", "@print_parts"]
+             "@count_memory", "@check_effect", "@check_read", "@copy_c_text",
+             "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "@print_parts"]
     return names[helper]
 end
 
@@ -470,7 +471,7 @@ function write_helper(helper::Int)::String
         return combine_texts(["define internal ptr @copy_c_text(ptr %table, ptr %address, i1 %has_count, i64 %count, i64 %type) alwaysinline #0 {\n", read_machine(118),
             "  %text = call ptr %f(ptr %table, ptr %address, i1 zeroext %has_count, i64 %count, i64 %type)\n  ret ptr %text\n}\n"])
     elseif helper == HELPER_PRINT_PARTS
-        return combine_texts(["define internal void @print_parts(ptr %table, ptr %parts, i64 %count, i64 %has_line_end) alwaysinline #0 {\n", read_machine(119),
+        return combine_texts(["define internal void @print_parts(ptr %table, ptr %parts, i64 %count, i64 %has_line_end) alwaysinline #0 {\n", read_machine(136),
             "  call void %f(ptr %table, ptr %parts, i64 %count, i64 %has_line_end)\n  ret void\n}\n"])
     end
     return write_trace_helper(helper)

@@ -64,7 +64,7 @@ enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
 typedef struct {
     int64_t kind;
     int64_t size;                       // of a struct or a box, or of one element of an array
-    int64_t calls_place;                // the place in bytes of the list of calls of the type of a function, or 0; only the code reads the list
+    int64_t calls_place;                // the place in bytes of the list of the calls of a value of the type, or 0; only the code reads the list
     int64_t place_count;
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
@@ -355,6 +355,8 @@ typedef struct {
     int64_t (*count_memory)(char **table);
     // `unsafe_string` uses the next one. It gives a text with `count` bytes at an address of C, or without a count with those before the first byte 0.
     Text *(*copy_c_text)(char **table, const char *address, bool has_count, int64_t count, int64_t type);
+    // The entries 119 to 135 are empty.
+    void *empty_entries[17];
     // `print` and `println` use the last one. It gives the texts of the parts, which it changes, and a line end after them to `take_output`. It ends the run
     // when `active_declaration` is above 0.
     void (*print_parts)(char **table, TextPart *parts, int64_t count, int64_t has_line_end);

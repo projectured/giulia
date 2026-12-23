@@ -1284,6 +1284,62 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "a struct that is a function has the methods of the program of now, also when its first method is new" begin
+        text = """
+            abstract type Test end
+            struct AtLeast <: Test
+                bound::Int
+            end
+            struct Below <: Test
+                bound::Int
+            end
+            function (below::Below)(value::Int)
+                return value < below.bound
+            end
+            function call(test, value::Int)
+                return test(value)
+            end
+            function make_pair(test::AtLeast)::Tuple{Int,Union{Nothing,AtLeast}}
+                return (1, test)
+            end
+            """
+        method = "function (limit::AtLeast)(value::Int)\n    return value >= limit.bound\nend\n"
+        with_instance_server(; program = text) do send, server, folder
+            ask_value(code) = (answer = ask_json(send, "evaluate", "a", code); get(answer, "value", answer))
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "limit = AtLeast(3)\nbelow = Below(3)\ntests = Any[]\npush!(tests, limit)\npush!(tests, below)\nown = Test[]\npush!(own, limit)\npush!(own, below)\npair = make_pair(limit)")["code"] == 0
+            calls = ["below(3)", "tests[2](3)", "own[2](3)", "call(below, 2)"]
+            @test ask_value.(calls) == ["false", "false", "false", "true"]
+            answer = ask_json(send, "evaluate", "a", "limit(3)")
+            @test answer["code"] == 1 && contains(string(answer), "a call needs a function, limit gives AtLeast")
+            # The first call after each update goes through a place of an open type. The code of this request does not name the struct.
+            limit_calls = ["tests[1](3)", "call(own[1], 3)", "call(pair[2], 3)", "limit(3)", "call(limit, 3)", "own[1](3)"]
+            is_refused(call) = ask_json(send, "evaluate", "a", call)["code"] == 1
+            @test all(is_refused, limit_calls)
+            set_program!(send, text * method)
+            answer = ask_json(send, "update", "a")
+            @test answer["code"] == 0 && "(::AtLeast)(Int)" in answer["changed"]
+            @test ask_value.(limit_calls) == fill("true", 6) && ask_value.(calls) == ["false", "false", "false", "true"]
+            for call in limit_calls
+                # Each call is the first one of a new version of the method, and then of a program without it.
+                set_program!(send, text * replace(method, ">=" => ">"))
+                @test ask_json(send, "update", "a")["code"] == 0 && ask_value(call) == "false"
+                set_program!(send, text * replace(method, "value >=" => "value + 1 >"))
+                @test ask_json(send, "update", "a")["code"] == 0 && ask_value(call) == "true"
+                @test ask_json(send, "delete", "main", "(::AtLeast)(Int)")["code"] == 0
+                @test ask_json(send, "update", "a")["code"] == 0 && is_refused(call)
+                set_program!(send, text * method)
+                @test ask_json(send, "update", "a")["code"] == 0 && ask_value(call) == "true"
+            end
+            # A method with an error stops each request that can call it, and no other one.
+            set_program!(send, text * replace(method, "limit.bound" => "other"))
+            @test ask_json(send, "update", "a")["code"] == 0
+            answer = ask_json(send, "evaluate", "a", "tests[1](3)")
+            @test (answer["code"], answer["error"]) == (1, "a variable of the request can hold AtLeast, and (::AtLeast)(Int) has an error")
+            @test ask_value("limit.bound") == "3" && ask_value("below(2)") == "true"
+        end
+    end
+
     @testset "the print of an instance names each type as the program names it now" begin
         with_instance_server(; program = OPEN_PLACES_PROGRAM) do send, server, folder
             ask_json(send, "start", "main", "a")

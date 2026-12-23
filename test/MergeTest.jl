@@ -324,6 +324,14 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             @test describe(() -> merge_branch!(store, "b", "a")) == []
             @test contains(show(store, "a"), "(a::Color, b::Color)") && contains(show(store, "a"), "(a::Order, b::Order)")
         end
+        with_program(start) do store, edit
+            # The same holds for the methods of the call of two structs, and a new name of a struct reaches the method of the other branch.
+            edit("a", "set"; input = "function (color::Color)(factor::Int)\n    return color.red * factor\nend\n")
+            edit("a", "rename", "Order", "Request")
+            edit("b", "set"; input = "function (order::Order)(factor::Int)\n    return order.count * factor\nend\n")
+            @test describe(() -> merge_branch!(store, "b", "a")) == []
+            @test contains(show(store, "a"), "function (color::Color)(factor::Int)") && contains(show(store, "a"), "function (order::Request)(factor::Int)")
+        end
         with_program(start * compare("Color", "a.red == b.red")) do store, edit
             edit("a", "set"; input = compare("Color", "b.red == a.red"))
             edit("b", "delete", "==(Color, Color)")

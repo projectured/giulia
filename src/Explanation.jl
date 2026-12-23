@@ -437,7 +437,7 @@ end
 # -------------------------------------------------------------------------------------------------------------------------- the answer
 
 "A call with the values of its arguments, as the program wrote it."
-describe_call(call::TracedCall) = Compiler.get_called_name(call.slot) * call.arguments
+describe_call(call::TracedCall) = Compiler.show_call(call.slot, call.arguments)
 
 """
 The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is `nothing` when the

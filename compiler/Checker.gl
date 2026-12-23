@@ -2319,7 +2319,7 @@ end
 function find_open_method_type!(checker::FunctionChecker, node::Node, slot::Int, types::Vector{Int})
     program = checker.program
     names = program.names
-    if is_vector_type(names, types[1]) && ask(program, ASK_RESULT_TYPE, make_selection_slot(names, SELECT_SLOT_START, slot)) == NO_FUNCTION
+    if is_vector_type(names, types[1]) && !has_possible_method(program, slot)
         return NO_METHOD
     end
     user = combine_texts(["`", get_text(names, find_function_name(program, slot)), "`"])
@@ -2887,7 +2887,7 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
     program = checker.program
     select = make_selection_slot(program.names, SELECT_SLOT_START, call)
     if checker.obstacle != 0
-        if length(find_possible_methods(program, call)) == 0
+        if !has_possible_method(program, call)
             add_missing_function!(checker, node, get_positional_slot(program.names, get_shown_call(program.names, call)))
         else
             add_call!(checker, node, select)

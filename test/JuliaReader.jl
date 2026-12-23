@@ -118,11 +118,23 @@ function describe_definition(expression)
         positional, keywords = split_keywords(signature.args[2:end])
         first_default = findfirst(argument -> Meta.isexpr(argument, :kw), positional)
         first_default === nothing || check(all(argument -> Meta.isexpr(argument, :kw), positional[first_default:end]))
-        arguments = join_parts(map(describe_argument, positional)..., map(describe_keyword_argument, keywords)...)
-        return join_parts("function", describe_function_name(signature.args[1]), arguments, result_type === nothing ? "-" : describe_type(result_type), describe_block(args[2]),
+        # The value of `(limit::AtLeast)(value)` is the first argument of the function `::`.
+        is_value_method = Meta.isexpr(signature.args[1], :(::))
+        called = is_value_method ? [describe_called_value(signature.args[1])] : []
+        name = is_value_method ? "::" : describe_function_name(signature.args[1])
+        arguments = join_parts(called..., map(describe_argument, positional)..., map(describe_keyword_argument, keywords)...)
+        return join_parts("function", name, arguments, result_type === nothing ? "-" : describe_type(result_type), describe_block(args[2]),
                           describe_type_parameters(parameters)...)
     end
     reject()
+end
+
+"The value before the arguments of a method of its call. Its type is one struct or one abstract type of the program."
+function describe_called_value(value)
+    type = value.args[end]
+    name = Meta.isexpr(type, :curly) ? type.args[1] : type
+    check(name isa Symbol && !(name in (:Any, :Union, :Function, :Vector, :Tuple, :NTuple, :Type, :Val, :Ptr, :Int, :Bool, :String, :Nothing, :Exception)))
+    return describe_argument(value)
 end
 
 "The name of a function in the definition of a method. A method of a function of the language has the name `Base.length` or `Base.:(==)`."

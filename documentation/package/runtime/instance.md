@@ -164,10 +164,15 @@ branch, and the instance belongs to this branch from then on. An update changes 
 After a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it changed.
 
 **A function that a variable holds** always has the code of the program of now. The request `cell.compute(4)` does not say which function the field
-holds, so the instance keeps a list of the types of functions that the code of its requests reached, and its state has this list. A request adds its functions to
-the list only when a variable that it uses or gives back can hold a function. When a variable of a request can hold a function, the request also brings the code of
-these functions, which costs nothing for each other request. A request is refused when one of these functions has an error: `a variable of the request can hold
-typeof(triple), and triple(Int) has an error`.
+holds, so the instance keeps a list of the types that a variable can hold in a place of an open type: the types of functions and the structs of the program that
+the code of its requests reached. Its state has this list. The server names the new ones with each request: those that a variable of the request, or a value that it
+gives back, can hold. When a variable of a request can hold a function, the request also brings the code of these functions, which costs nothing for each other
+request. A request is refused when one of these functions has an error: `a variable of the request can hold typeof(triple), and triple(Int) has an error`.
+
+**A struct with a method of its call** ([language.md](../compiler/language.md#a-struct-that-is-a-function)) is a function too. So a request that can hold the struct in such a place brings the description of the struct, with the
+calls that the program of now has. The first method of a struct that a variable holds already works after the next update, and a method that is gone throws a
+`MethodError`. The state of the instance says for each struct of its list whether the description in the process has calls. A struct that has none, there and in the
+program of now, brings nothing.
 
 ## A closure in a request
 
