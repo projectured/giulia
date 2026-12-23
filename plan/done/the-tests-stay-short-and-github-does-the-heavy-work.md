@@ -719,6 +719,9 @@ same run with one process needs 101.7 % after the change:
 | `ExplanationTest` | 2.7 % | 1.6 % | 64 | 63 | Both this file and `NewServerTest` ran 24 cases in the server in Julia. |
 | `NewServerTest` | 6.6 % | 5.9 % | 555 | 575 | It checks the expected difference of the 24 cases too. |
 
+**All files need 95.3 % now.** This is the second complete run of the branch, with two processes, which is the run that the daily check takes. The first run after the build used
+120.0 %, because it also filled the cache of machine code of Julia. The shares after the change in the table are those of the run with one process.
+
 The shares before are those of the run with 108.3 %. `InstanceTest` and `NewServerTest` send kills at random times, so their numbers of checks and their shares change from run to run.
 
 - **`SelfCompileTest` finds the same faults.** With the same 14 random faults in `LlvmText`, `LlvmOperation`, `CodeText` and `Checker`, the old and the new test find the same 6 and miss the same 8.
