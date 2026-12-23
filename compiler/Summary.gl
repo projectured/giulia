@@ -292,6 +292,11 @@ function is_test_method(program::Program, slot::Int, tree::Node)
            ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST && !has_keywords(ask_tree(program, slot))
 end
 
+# Whether the method in a slot declares `outside_effect`. A test that does has the clocks of the system, and it runs each time.
+function declares_outside_effect(program::Program, slot::Int)
+    return find_declared_value(program.names, ask_tree(program, slot).children[3], FACT_NO_OUTSIDE_EFFECT) == FACT_NO
+end
+
 # Whether a value of a fact comes from a declaration of the method.
 function is_declared_value(value::Int)
     return value == FACT_DECLARED_YES || value == FACT_DECLARED_NO
@@ -3124,10 +3129,10 @@ function apply_effect!(solution::FactSolution, step::Int, name::Int)::Bool
     return is_changed
 end
 
-# Whether a function of the language with an effect changes the memory of the run. A C function, the clock and a print do not. `sleep` and `errormonitor` change
-# the tasks, and have an effect outside of the program too.
+# Whether a function of the language with an effect changes the memory of the run. A C function and a print do not. A read of the clock does, because it moves
+# the clock of a test. `errormonitor` changes the tasks, and has an effect outside of the program too.
 function changes_run_memory(name::Int)
-    return name != NAME_CCALL && name != NAME_TIME && name != NAME_TIME_NS && !is_print_name(name)
+    return name != NAME_CCALL && !is_print_name(name)
 end
 
 # A read of a value that can differ between two equal calls. When the value can be an object, it is one that no argument reaches, and the solution knows no

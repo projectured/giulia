@@ -134,6 +134,10 @@ const REPORT_PROGRAM = """
     function test_report()
         return count_words(make_line()) == 0
     end
+    function test_sleep()
+        sleep(3600)
+        return count_words(make_line()) == 0
+    end
     struct Report
         count::Int
         name::String
@@ -253,6 +257,10 @@ const REPORT_PROGRAM = """
                                            "{\"method\": \"add_counts(Vector{Int})\", \"expression\": \"count_words(make_line())\"}, " *
                                            "{\"method\": \"closure $number of run_tasks()()\", \"expression\": \"add_counts(counts)\"}]}")
                 end
+            end
+            @testset "a test has the clock of a test, so it does not wait for its sleep" begin
+                answer = profile("test_sleep", "--time", "1")
+                @test only(read_numbers(answer, "runs")) > 1 && !contains(answer, "\"end\"")
             end
             @testset "a wrong request" begin
                 @test profile("find_word") == "{\"error\": \"the branch main has no function find_word() without arguments\"}\n"

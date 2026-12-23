@@ -1166,13 +1166,26 @@ some systems do not give.
 
 Each part ends with green tests, the documents up to date and one commit. Each part can come to `main` alone.
 
-- [ ] **Part 1: the clock of a test.** The clock, the jump, the facts of `time`, `time_ns` and `sleep`, the rule that a test with `declares(outside_effect)` runs each time, and the list of the tasks that wait.
+- [x] **Part 1: the clock of a test.** The clock, the jump, the facts of `time`, `time_ns` and `sleep`, the rule that a test with `declares(outside_effect)` runs each time, and the list of the tasks that wait.
   *Done when* 1,000 tests that each call `sleep(10)` need at most 1 s in all.
 - [ ] **Part 2: files.** The functions of the language and the library. *Done when* each function above has a test that compares with stock Julia, also for the errors. A test with a file needs `declares(outside_effect)` until part 4.
 - [ ] **Part 3: the temporary folder.** *Done when* a test that writes and reads there needs no statement, and a test that writes to another place ends with the reason above.
 - [ ] **Part 4: files as inputs.** The copy, the record, the folder of the agent, and the look at the files before a kept result counts. *Done when* the rows of [section 12](#12-the-cost-of-an-edit) come from the real server.
 - [ ] **Part 5: the random numbers.** *Done when* 1,000 random calls give the numbers of stock Julia, also in tasks.
 - [ ] **Part 6: the proof.** 1,000 random programs with tasks, locks, channels, timers and files run 10 times each, half of them while other work takes all processors. Then measures 7 and 8 of [section 14](#14-the-proof-and-the-measures).
+
+**What part 1 built (2026-12-23), with the decisions of the assistant:**
+
+- **The clock is one number in the line of the tasks** ([Task.c](../../runtime/Task.c)), so `time()`, `time_ns()`, `sleep` and a timer of the library read one clock. A time that the clock can not reach stays a sleep, and the test
+  ends at its limit, as before.
+- **The request of `run-tests` has a second number for each test:** whether it declares `outside_effect`. The traced run of a report has this number for each of its two programs, and the profile has the word too, so a profile of a
+  test shows what the test does. No new entry of the run process, no helper and no kind of question.
+- **`tasks` and `more_tasks`** are in the answers of `test` and `explain`. The first entry is the task of the test. `giulia run`, an instance and an executable give only the reason.
+- **A test that called C without the pure declaration had to declare the effect before,** and its result could stay when the C function was declared pure later. Such a test now runs each time.
+- **Two older faults of `giulia explain` are repaired with it,** because the test of the clock found them. When a changed test reached a task for the first time, the server in the language ended with `the index 1 is outside`: it did not
+  follow the description of the type of a closure to its code. When a changed test reached a call such as `+(Any, Int)` for the first time, both servers said `the run called a function that the test did not call before`: a call that
+  selects its method had code only when both programs have it.
+- **Measured:** 1,000 tests that each call `sleep(10)` need 0.83 s in all with the compile of their 1,042 functions, and 0.13 s when they run again, while 7 other jobs ran on the machine.
 
 **Not in step 3:** processes, sockets, watched files, `ENV`, `stdin` and `stderr` (step 4), turns, `@spawn` and `--threads` (step 5).
 

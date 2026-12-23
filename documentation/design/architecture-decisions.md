@@ -976,7 +976,8 @@ this. The system gives each test a fixed order of its tasks, a clock of its own 
 - **Limit:** a fault that needs two threads at the same moment needs `giulia test --threads`, which keeps no result.
 - **The form of the declaration, built:** the statement `declares(outside_effect)` at the start of the test, with the reason in a comment
   ([decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)). It is built for
-  the C functions. The fixed order of the tasks, the clock and the random numbers are planned.
+  the C functions, the fixed order of the tasks ([decision 169](#169-the-tasks-of-a-program-share-one-thread-and-have-the-order-of-julia)) and the clock ([decision 180](#180-a-test-has-a-clock-of-its-own)). The random numbers are
+  planned.
 - **Shown by:** [count-outside.jl](../../probe/count-outside.jl) for the need. [task-system.c](../../probe/task-system.c) for the order: 1,000 random programs with tasks, locks,
   channels and timers ran 10 times each, half of the runs while other work took the processors, and no run differed from the first one.
 
@@ -2485,11 +2486,10 @@ that reaches C: the owner, 2026-12-19 and [decision 61](#61-each-test-is-determi
 test, and the word of the machine: a proposal.** The fact "no effect outside of the program" is a no when the method reaches a C function
 without the pure declaration of [decision 9](#9-a-library-is-a-definition). Files, processes, sockets and output all go through C.
 
-**What the system records or replaces is no effect outside (the owner, 2026-12-22). Planned,** with step 3 of
-[plan E](../../plan/pending/a-program-has-tasks-files-and-processes.md): a file that the library reads, the clock of the test, and its random numbers. They
+**What the system records or replaces is no effect outside (the owner, 2026-12-22):** a file that the library reads, the clock of the test, and its random numbers. They
 are inputs of the result ([decision 62](#62-a-file-that-a-test-reads-is-an-input-of-its-result)). A process, the network, an environment variable, a write outside
-of the temporary folder, and each other C function without the pure declaration stay outside. Today the language has no function for a file or a clock, so the rule
-below is exact. When these functions come, each of them says that it is an input, and the form of this word is a part of the same step.
+of the temporary folder, and each other C function without the pure declaration stay outside. **Built** for the clock ([decision 180](#180-a-test-has-a-clock-of-its-own)),
+**planned** for the files and the random numbers, with step 3 of [plan E](../../plan/pending/a-program-has-tasks-files-and-processes.md).
 
 ```julia
 function show_shape(shape::Shape)                    # unknown by the compiler: the call selects its method when the program runs
@@ -3997,6 +3997,8 @@ push!(log, "b")                      # with `wait(first)` after it, the log is a
   the value away is known.
 - **The report of a failed test compares a call also where it gives way to another task,** because that task sees what the call did until then. The tasks that can run, with the values that they get, are a part of
   this comparison. **Rejected: only the end of a call counts,** because a value that another task took out in the meantime is no longer there at the end, and the report would then name no function.
+- **When each task waits, the answer of a test has the calls of each task,** at most of 20 tasks. The reason alone does not say who waits for whom. **Rejected: the same list for `giulia run`, an instance and an
+  executable,** because an agent finds such a fault with a test.
 - **What differs from stock Julia:** `$` in an `@async`, `@lock`, `@sync` and `@spawn` are errors with a message, and a block without `return` gives no value.
 - **Shown by:** [TaskTest.jl](../../test/TaskTest.jl) and [TaskLibraryTest.jl](../../test/TaskLibraryTest.jl), with random programs in the order of stock Julia, also with a search at each check, and the comparison
   `tasks` ([TaskComparison.jl](../../test/TaskComparison.jl)) with random texts of programs and with the reports of random edits.
@@ -4139,6 +4141,30 @@ assistant in the work on the step. [language.md](../package/compiler/language.md
   A program with an own function `parse` or `tryparse` gets an error with this version of Giulia, and a `rename` of the function repairs it.
 - **Shown by:** [NumberTextTest.jl](../../test/NumberTextTest.jl). It also builds [the towers of Hanoi](../../example/hanoi.gl) and compares the output for 1 to 10 disks with that of stock Julia.
   The random programs of the comparisons call `parse` and `tryparse`, and the comparison `conditions` has a method that throws an `OverflowError`.
+
+## 180. A test has a clock of its own
+
+> **Status:** built; the owner approved the design on 2026-12-23 · **Read more:** [language.md](../package/compiler/language.md#the-clock), [tasks.md](../package/runtime/tasks.md#the-line)
+
+```julia
+function test_retry()
+    start = time()                   # 1.7672256e9, which is 2026-01-01 00:00:00 UTC
+    sleep(3600)                      # takes no time
+    return time() - start >= 3600    # true, in each run and on each machine
+end
+```
+
+- **The clock jumps.** It starts at a fixed time, each read moves it by 1 µs, and it jumps to the time of the next task that sleeps when no task can run. So the result of a test with a `sleep` holds as each other one, and
+  1,000 tests with a `sleep(10)` need less than 1 s in all.
+- **Why each read moves it:** a loop that waits with `while time() < limit` must end. **Rejected: a clock that stands still between two sleeps.** Such a loop then ends only at the time limit of the test.
+- **One clock for `time`, `time_ns`, `sleep` and `Timer`.** On a machine, two clocks show these times, and one of them can go back. A test does not see this.
+- **`time`, `time_ns` and `sleep` are no effect outside of the program,** also in a program that has the clock of the machine. They have the facts of `objectid` of a value that can change: a method with one of them
+  can keep neither `reads_only` nor `same_result`. **Rejected: a word of its own for an input.** Each rule about facts then needs a case for it.
+- **A test that declares `outside_effect` has the clocks of the system, and it runs each time.** Its result can depend on what the store does not see, also when it calls no C function. The answer has the number of these
+  tests in `outside_count`, so an agent sees when it grows.
+- **`giulia run`, an instance and an executable** have the clocks of the system. The report and the profile of a test have the clock of the test.
+- **Shown by:** "a test has a clock of its own, which jumps when no task can run" in [TestRunTest.jl](../../test/TestRunTest.jl), and "a test has a clock of its own and keeps its result, and one that declares the
+  effect has the clocks of the system and runs each time" in [NewServerTest.jl](../../test/NewServerTest.jl), for both servers.
 
 ## Open decisions
 

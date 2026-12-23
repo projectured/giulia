@@ -195,6 +195,14 @@ enum { WAITING_CALL_NUMBERS = 1 + 2 * WAITING_CALL_LIMIT };
 int64_t get_call_numbers(const WaitingCalls *list, int64_t *numbers);
 void read_call_numbers(WaitingCalls *list, const int64_t *numbers);
 
+// The calls of the tasks of a run that ended because each task waits for another one: first the task that the run started with, and then the others, the
+// oldest one first. Only the first tasks are here.
+enum { WAITING_TASK_LIMIT = 20 };
+typedef struct {
+    int64_t count;                      // of all tasks
+    WaitingCalls calls[WAITING_TASK_LIMIT];
+} WaitingTasks;
+
 // How many words the machine has for the records of the measures. `compiler/LlvmHelper.gl` has the same number, which is a power of 2.
 #define MEASURE_GROUP_COUNT 64
 
@@ -314,6 +322,7 @@ typedef struct TaskRecord {
 typedef struct TaskLine {
     Task *first, *last;
     TaskList sleeping;                  // the tasks that wait for a time, in the order of their times
+    int64_t test_time;                  // what the clock of a test shows, in nanoseconds since 1970, or 0 for a run with the clocks of the system
     TaskRecord *current;
     TaskRecord first_record;            // of the task that the run starts with
     TaskRecord *records;                // of each other task that started and did not end
@@ -522,13 +531,14 @@ enum { DECLARATION_ARGUMENT_UNIT = 256 };
 // The numbers of the facts that a method gives the same result each time, that no exception leaves it and that it makes no value, as in `compiler/Summary.gl`.
 enum { FACT_SAME_RESULT = 4, FACT_THROWS_NOTHING = 5, FACT_MAKES_NOTHING = 7 };
 
-// Why the last run ended, as data: the kind of the fault, two numbers, a text, and the calls that waited. The text is that of `error`, the value of a broken
-// `provides`, or what a fault of the language says. Whoever shows the fault writes its reason from this data, with the names of the program that it has.
+// Why the last run ended, as data: the kind of the fault, two numbers, a text, the calls that waited, and the tasks when each one waits for another one.
+// The text is that of `error`, the value of a broken `provides`, or what a fault of the language says. Whoever shows the fault writes its reason from this data, with the names of the program that it has.
 typedef struct {
     int64_t kind, first, second;
     const char *text;
     int64_t size;
     WaitingCalls calls;
+    WaitingTasks tasks;
 } Fault;
 
 // Calls a function of one signature from outside of the language.
@@ -586,6 +596,7 @@ extern TaskLine main_tasks;
 extern const CallStack *call_stack;     // that of the task that runs; the entries of the machine read it
 // `is_stop_asked` is true from Ctrl-C on until the first task gets the exception.
 extern volatile bool is_switching, is_stop_asked;
+void use_test_clock(bool is_test);
 void start_tasks(Machine *machine, const CallStack *stack);
 void switch_task(char **table, TaskRecord *next);
 void save_task_words(const Machine *machine, TaskWords *words);

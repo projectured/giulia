@@ -639,7 +639,8 @@ end
 - **What a new task gets:** the scoped values and the declarations that are active where the program makes it. It gets no `try`, no measure and no `throws` of its maker.
 - **The end.** The run ends when its first task ends, which is the one that called the function of the run. The other tasks then go away without their `finally`, as at the end of a program in Julia. A request of an
   instance fails then ([instance.md](../runtime/instance.md#the-tasks-of-a-request)).
-- **When each task waits,** the run ends with the reason `each task waits for another one`. No `catch` takes it. Stock Julia hangs there.
+- **When each task waits,** the run ends with the reason `each task waits for another one`. No `catch` takes it. Stock Julia hangs there. The answer of a test lists the calls of each task
+  ([runtime.md](../runtime/runtime.md#the-calls-that-waited)).
 - **A task that nobody can wake** goes away at the next search for free memory, without its `finally`, as in Julia.
 - **Own methods:** a program writes `Base.wait(event::Event)`, and the same for `fetch` and `notify`, for its own structs.
 - **The facts of a method.** A start, a wait and a `notify` change the memory of the run, so the method can not keep `reads_only`, and the result can differ, so it can not keep `same_result`. While a task waits,
@@ -655,8 +656,11 @@ with the text of Julia, where Julia throws a type that it does not export. Julia
   throw an `ArgumentError`, and a number whose milliseconds do not fit into a `UInt64` throws an `InexactError`, as in Julia.
 - **Tasks that sleep** go on in the order of their times. Two with the same time go on in the order of their calls.
 - **`time()`** gives the seconds since 1970 as a `Float64`, and **`time_ns()`** the nanoseconds of a clock that nobody sets, as a `UInt64`.
-- **The facts of a method.** What the three functions do depends on the machine, so each one is an effect outside of the program. A test that uses them needs `declares(outside_effect)`. `sleep` is also a wait for other
-  tasks, as `yield()`.
+- **The facts of a method.** Each read of the clock gives another time, so a method with one of the three functions can keep neither `reads_only` nor `same_result`. It is no effect outside of the program, because a test
+  has a clock of its own. `sleep` is also a wait for other tasks, as `yield()`.
+- **In a test,** the clock starts at 2026-01-01 00:00:00 UTC, and each read moves it by 1 µs. When no task can run, it jumps to the time of the next task that sleeps. So `sleep(3600)` takes no time, and the test gives
+  the same result each time. A test with `declares(outside_effect)` has the clock of the machine
+  ([decision 180](../../design/architecture-decisions.md#180-a-test-has-a-clock-of-its-own)).
 - **The time limit** of a test and of a request counts the time in which all tasks sleep.
 
 **Difference from Julia.** Julia sleeps for whole milliseconds and 1 ms more, and this language for the time that the program gives.

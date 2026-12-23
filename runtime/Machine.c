@@ -304,6 +304,18 @@ static RARE void continue_calls(WaitingCalls *list, const WaitingCalls *kept, co
     add_calls(list, *entry_stack - 1, false, entry_stack + 1, end);
 }
 
+// Lists the calls of each task that waits. The task that runs called the machine last, and each other one called it before the switch to the next task.
+static RARE void list_waiting_tasks(const TaskLine *tasks, WaitingTasks *list) {
+    if (!read_waiting_calls) return;
+    const TaskRecord *oldest = tasks->records, *first = &tasks->first_record;
+    while (oldest && oldest->next) oldest = oldest->next;
+    for (const TaskRecord *record = first; record; record = record == first ? oldest : record->before) {
+        const char *const *entry = record == tasks->current ? entry_stack : record->entry_stack;
+        if (list->count < WAITING_TASK_LIMIT) add_calls(&list->calls[list->count], *entry - 1, true, entry + 1, record->stack.end);
+        list->count++;
+    }
+}
+
 // The exceptions that need no memory of the run: a full stack, and the stop by a person. Each one is one value for the process, outside of the region.
 static const char FULL_STACK_TYPE[] = "StackOverflowError", INTERRUPT_TYPE[] = "InterruptException";
 typedef struct { _Alignas(8) char header[HEADER_SIZE]; char data[8]; } EmptyException;
@@ -316,6 +328,7 @@ static EmptyException full_stack_exception, interrupt_exception;
 static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t second) {
     fault = (Fault){.kind = kind, .first = first, .second = second, .text = fault_text, .size = 0};
     if (is_exception(kind)) fault.calls = thrown_calls;
+    if (kind == FAULT_WAIT) list_waiting_tasks(get_machine(table)->tasks, &fault.tasks);
     switch ((enum FaultKind)kind) {
     case FAULT_ERROR:
     case FAULT_NO_NUMBER:
@@ -1334,7 +1347,7 @@ void check_task_use(char **table, const char *function_name, bool is_wait) {
     if (is_wait) check_same_result(table, function_name);
 }
 
-// What a clock gives depends on the machine, so a function of the clock is an effect outside of the program, as a C function, and as `errormonitor`.
+// `errormonitor` can write to the standard error, which is an effect outside of the program, as a C function.
 void check_outside_effect(char **table, const char *function_name) {
     int64_t declaration = get_machine(table)->active_declaration;
     if (declaration) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);

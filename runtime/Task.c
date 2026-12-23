@@ -22,6 +22,30 @@ volatile bool is_switching, is_stop_asked;
 
 static Machine *get_machine(char **table) { return (Machine *)table[0]; }
 
+// ----------------------------------------------------------------------------------------------------------------------- the clock of a run
+
+// A test has a clock of its own, so nothing that it reads there depends on the machine. The clock starts at 2026-01-01 00:00:00 UTC, each read moves it by
+// 1 µs, and it jumps to the time of the next task that sleeps when no task can run. Each other run has the clocks of the system.
+static const int64_t TEST_START = 1767225600 * INT64_C(1000000000), TEST_STEP = 1000;
+static bool has_test_clock;
+
+// Says which clock the next runs have.
+void use_test_clock(bool is_test) { has_test_clock = is_test; }
+
+// The nanoseconds of the clock that the waits use: since 1970 in a test, and of a clock that nobody sets in each other run.
+static int64_t read_run_clock(TaskLine *tasks) {
+    if (!tasks->test_time) return read_steady_time();
+    int64_t now = tasks->test_time;
+    if (now < INT64_MAX - TEST_STEP) tasks->test_time = now + TEST_STEP;
+    return now;
+}
+
+// Lets the run wait until a time of this clock. The last time never comes, so a test waits for it until its limit.
+static void wait_for_time(TaskLine *tasks, int64_t time) {
+    if (!tasks->test_time || time == INT64_MAX) sleep_in_run(time);
+    else if (time > tasks->test_time) tasks->test_time = time;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------- the switch
 
 // Saves the registers that a function keeps for its caller on the stack, writes the stack pointer to `place`, and continues at the stack pointer `next`,
@@ -210,6 +234,7 @@ void start_tasks(Machine *machine, const CallStack *stack) {
     give_back_records(tasks);
     tasks->first = tasks->last = NULL;
     tasks->sleeping = (TaskList){0};
+    tasks->test_time = has_test_clock ? TEST_START : 0;
     tasks->first_record = (TaskRecord){.stack = *stack};
     tasks->current = &tasks->first_record;
     machine->scoped_values->changes = machine->scoped_values->first_changes;
@@ -314,7 +339,7 @@ static void add_sleeper(TaskLine *tasks, Task *task) {
 // Each task whose time came goes to the end of the line.
 static void wake_sleepers(TaskLine *tasks) {
     if (!tasks->sleeping.first) return;
-    int64_t now = read_steady_time();
+    int64_t now = read_run_clock(tasks);
     while (tasks->sleeping.first && tasks->sleeping.first->record->wake_time <= now) add_to_line(tasks, take_first(&tasks->sleeping));
 }
 
@@ -326,7 +351,7 @@ static void continue_line(char **table) {
     wake_sleepers(tasks);
     while (!tasks->first) {
         if (!tasks->sleeping.first) stop_in_run(table, FAULT_WAIT, 0, 0);
-        sleep_in_run(tasks->sleeping.first->record->wake_time);
+        wait_for_time(tasks, tasks->sleeping.first->record->wake_time);
         if (is_stop_asked) take_stop(table);
         wake_sleepers(tasks);
     }
@@ -527,18 +552,17 @@ void monitor_task(char **table, Task *task) {
     task->is_monitored = true;
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------- the clock
+// -------------------------------------------------------------------------------------------------------------------- the functions of the clock
 
 // `sleep(seconds)`, and with a waiter `Base._wait2(seconds, waiter)`: the waiter goes on after this time, as if it slept. A time after the last one of the clock
 // never comes.
 void sleep_task(char **table, Task *waiter, double seconds, char *value, const int64_t *types) {
     const char *name = waiter ? "Base._wait2" : "sleep";
-    check_outside_effect(table, name);
     check_task_use(table, name, !waiter);
     TaskLine *tasks = get_machine(table)->tasks;
     tasks->types = types;
     if (!(seconds >= 0) || seconds * 1000 >= 0x1p64) throw_sleep_error(table, seconds, value);
-    int64_t now = read_steady_time();
+    int64_t now = read_run_clock(tasks);
     double pause = seconds * 1e9;
     int64_t wake_time = pause >= (double)(INT64_MAX - now) ? INT64_MAX : now + (int64_t)pause + 1;       // 1 for the part of a nanosecond
     if (waiter) {
@@ -554,16 +578,22 @@ void sleep_task(char **table, Task *waiter, double seconds, char *value, const i
 
 // `time()`, with the microseconds that Julia gives.
 double read_time(char **table) {
-    check_outside_effect(table, "time");
+    check_task_use(table, "time", true);
+    TaskLine *tasks = get_machine(table)->tasks;
     struct timeval now;
-    gettimeofday(&now, NULL);
+    if (tasks->test_time) {
+        int64_t time = read_run_clock(tasks) / 1000;
+        now = (struct timeval){time / 1000000, time % 1000000};
+    } else {
+        gettimeofday(&now, NULL);
+    }
     return (double)now.tv_sec + (double)now.tv_usec * 1e-6;
 }
 
 // `time_ns()`.
 int64_t read_clock(char **table) {
-    check_outside_effect(table, "time_ns");
-    return read_steady_time();
+    check_task_use(table, "time_ns", true);
+    return read_run_clock(get_machine(table)->tasks);
 }
 
 // ------------------------------------------------------------------------------------------------------------------- the start and the end
