@@ -1114,12 +1114,31 @@ const WAITING_TEXT = TEXT_FUNCTIONS * """
         end
         return length(lists)
     end
+    # Only the list of the touched values holds the lists of the steps before. They fill many pages, and a search gives a page back as a whole.
+    function forget_lists(count::Int, last::Int)
+        for index in 1:count
+            list = List([index], 1)
+            list.count = 2
+            yield()
+            if index != last
+                push!(list.items, index)
+            end
+        end
+        return count
+    end
     function make_lists(count::Int)
         lists = List[]
         for index in 1:count
             push!(lists, List([index], 1))
         end
         return lists
+    end
+    # It makes its values while the other task has almost all of its touched values, so no page holds values of both.
+    function make_later(count::Int)
+        for index in 1:count
+            yield()
+        end
+        return length(make_lists(20000))
     end
     function make_list()
         return List([1, 2], 2)
@@ -1129,7 +1148,7 @@ const WAITING_TEXT = TEXT_FUNCTIONS * """
         list = make_list()
         other = make_list()
         last = 1
-        if name == "two" || name == "many"
+        if name == "two" || name == "many" || name == "forget" || name == "forget_first"
             last = 0
         end
         if name == "two" || name == "two_wrong"
@@ -1143,7 +1162,14 @@ const WAITING_TEXT = TEXT_FUNCTIONS * """
         elseif name == "stack" || name == "stack_wrong"
             first = @async drop_stack(2, true)
             second = @async drop_stack(2, name == "stack")
+            return make_number_text(drop_stack(2, true) + fetch(first)::Int + fetch(second)::Int)
+        elseif name == "forget" || name == "forget_wrong"
+            first = @async forget_lists(3000, 1000 * last)
+            second = @async forget_lists(3000, 0)
             return make_number_text(fetch(first)::Int + fetch(second)::Int)
+        elseif name == "forget_first" || name == "forget_first_wrong"
+            first = @async make_later(2900)
+            return make_number_text(forget_lists(3000, 1000 * last) + fetch(first)::Int)
         elseif name == "failed" || name == "failed_repaired"
             first = @async add_series!(other, 5, 0)
             second = @async fail_slowly!(list, name == "failed_repaired")
@@ -1174,7 +1200,9 @@ const WAITING_TEXT = TEXT_FUNCTIONS * """
 # The run makes the text of a fault at its end, so the list of `shared` has the item of the second task there.
 const WAITING_STEPS = [
     "two" => "164", "two_wrong" => broken_list("add_slowly!(List, Int, Bool)", "[1, 2], 3"), "shared" => broken_list("add_slowly!(List, Int, Bool)", "[1, 2, 3, 4], 4"),
-    "stack" => "4", "stack_wrong" => broken_stack("drop_stack(Int, Bool)", "[1], 2"),
+    "stack" => "6", "stack_wrong" => broken_stack("drop_stack(Int, Bool)", "[1], 2"),
+    "forget" => "6000", "forget_wrong" => broken_list("forget_lists(Int, Int)", "[1000], 2"),
+    "forget_first" => "23000", "forget_first_wrong" => broken_list("forget_lists(Int, Int)", "[1000], 2"),
     "failed" => broken_list("fail_slowly!(List, Bool)", "[1, 2], 100"), "failed_repaired" => "inside",
     "given" => broken_list("give_slowly!(List)", "[1, 2], 3"), "caught" => "23", "early" => "3", "forever" => "12",
     "many" => "50000", "many_wrong" => broken_list("touch_many!(Vector{List}, Int)", "[12345], 2")]

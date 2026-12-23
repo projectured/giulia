@@ -2080,4 +2080,8 @@ programs against the model.
 - **A wait with a broken value has no check, and the start of a task neither.** This is a limit of the check, and [decision 175](../../documentation/design/architecture-decisions.md#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls)
   has the reasons. A task that nobody can wake never ends its method, so its values have no check either.
 - **The message can show the value after another task changed it,** because the run makes the text of a fault at its end.
-- **The tests:** 13 steps in `StructCheckTest`, in which two tasks touch lists and stacks and wait between two steps, with and without copies, and with a search for free memory at each value and at each check of the code.
+- **The tests:** 17 steps in `StructCheckTest`, in which two tasks touch lists and stacks and wait between two steps, with and without copies, and with a search for free memory at each value and at each check of the code.
+- **Fault trials:** 15 faults, one after another in the check, the switch and the search, each make `StructCheckTest` fail: 11 in the check before a call, and 4 with tasks (a switch that keeps the list, a search that leaves
+  out the list of a waiting task or of the first task, and a task that fails without a check).
+- **The test of the kept answers needed more memory than its limit** (3,600 MB against 3,500 MB). It holds the compiler as a program, which is 1.5 GB, and each edit adds 20 to 100 MB to the kept questions of a round.
+  So it has four rounds of 25 edits in place of two rounds of 50, and it frees the memory of a round at its end. It needs 3,150 MB now.
