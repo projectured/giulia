@@ -645,3 +645,48 @@ transaction, so `end_change_answer` writes the commit into the answer, before th
 **The cost, in the exact measures of 2026-12-23.** The seed in git is 2.9 % larger, because it has 97 more functions. The `set` in the code of the compiler needs 2.8 % more instructions, because an edit asks whether
 a git branch follows its branch. Four small requests need 4 to 7 % more, about 100,000 instructions each, because SQLite reads the text of three more tables at the start of each request. The owner accepted
 these costs on 2026-12-23. One query in place of two can make the `set` cheaper; it is not built. An edit of an older program needs 14 % fewer instructions.
+
+## 11. How step 3 is built
+
+Step 3 started on 2026-12-23, with the word of the owner, on the branch `branch-tests`. All that this section adds to section 3.2 is a choice of the assistant.
+
+### 11.1 The data
+
+- **The setting** is a row of `branch_settings` with the name `tests` and the value `no-worse` or `all-pass`.
+- **A candidate has a row in the table `kept`,** with the reason `candidate <number of the branch>`. Section 3.1 has a new table `candidates` for it. The row in `kept` is needed in each case, because `collect` reads it, and it
+  says all that the table would say. So no new table comes, and no request pays for the text of one more table.
+- **One query reads a branch with its two settings.** A move without a setting then prepares one query less than after step 2.
+
+### 11.2 A move of a branch with the setting
+
+1. Take the lock of the branch. Delete each candidate that a crash left.
+2. Make the edit or the merge in the newest version. Write the new version and its row in `kept`, in one transaction. The branch does not move.
+3. A copy of the process runs the tests of the candidate, and compares with the version before when `no-worse` needs it.
+4. Move the branch, delete the row in `kept`, and add the commit to the list, in one transaction. When the setting does not hold, only the row goes away.
+5. Make the commits of the list, give the lock free, and answer.
+
+- **A request that began before the setting came** finds it in the transaction that would move the branch. It then cancels, takes the lock, and begins again.
+- **Each command that moves the branch runs the tests,** also `rename` and `move`. A rename can make a function a test, and a new test must pass.
+- **An instance waits for the tests** before it gets the word that the edit of its code holds.
+- **When `delete-branch` takes the branch away during the tests,** the request is refused.
+- **When the process of the tests has a fault,** the move is refused, because nobody knows if the setting holds.
+
+### 11.3 What the setting compares
+
+- **A test** is the same test when its function is the same thing, so also after a rename. **A definition with an error** is the same one when it is the same thing. When it had another error before, it does not count as a new error.
+- **A test that can not run, because it reaches a definition with an error,** does not pass.
+
+### 11.4 The answer
+
+| Field | When | What it has |
+|---|---|---|
+| `refused` | the setting does not hold | the setting, the tests, and the definitions with an error that broke it. `program` is then the version that the branch keeps, and the exit code is 1. |
+| `failed_before` | some tests pass neither before nor after the move | their names; the text of the commit has them too |
+| `errors_before` | some definitions had an error before and have one now | their names |
+| `removed_tests` | the version before has tests that the new one does not have | their names; the text of the commit has them too |
+
+### 11.5 The parts of the step
+
+- [ ] **Part 1:** the setting, the candidate, the move after the tests, `no-worse`, `all-pass`, and `collect`.
+- [ ] **Part 2:** the tests: each command with both values, each row of the table of section 3.2, a refused edit that changes nothing, and the crashes.
+- [ ] **Part 3:** the documents, the seed and the exact measures.
