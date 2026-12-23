@@ -1899,7 +1899,7 @@ end
         "y = @async" => "`@async`: $async_form", "y = @async()" => "`@async()`: $async_form", "y = @async(g(), 1)" => "`@async(g(), 1)`: $async_form",
         "y = @async x -1" => "`@async x -1`: $async_form",
         "if @async h(x) g()\n end" => "`@async h(x) g()`: $async_form", "while x == @async h(x)  !true\n end" => "`@async h(x)  !true`: $async_form",
-        "if @async x, x h(x)\n end" => "`@async x, x h(x)`: $async_form", "if @async h(x) if true\n end\n end" => "`@async h(x) if true\n end`: $async_form",
+        "if @async x, x h(x)\n end" => "`@async x, x h(x)`: $async_form", "if @async h(x) if true\n end\n end" => "`@async h(x) if true`: $async_form",
         "y = Base.@async g()" => "`Base.@async g()`: $async_form", "y = @spawn g()" => "`@spawn g()`: $(Compiler.SPAWN_FORM)",
         "y = Threads.@spawn g()" => "`@spawn g()`: $(Compiler.SPAWN_FORM)", "y = @async h(\$x)" => "`\$x`: $(Compiler.DOLLAR_FORM)",
         "y = @lock x g()" => "`@lock x g()`: `@lock` is not in the language yet; write `lock(name) do`, with the statements of the `@lock` in its block",
