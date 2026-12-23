@@ -296,6 +296,8 @@ texts. `println()` writes only the new line. A call gives no value, so it is a s
 | each other method | its facts `no_outside_effect` and `same_result` are a `no` | the same |
 
 - A print changes no memory of the run, throws nothing and ends.
+- **A print gives no other [task](#tasks) a turn.** This is the order of stock Julia with its output in a file. With a terminal or a pipe, a print of stock Julia lets the tasks
+  that can run go on, so a program that needs one order says it with `wait` or `yield`. The text of one call stays whole in both.
 - `println(stderr, …)` and `print(io, …)` are not in the language yet.
 
 ## The own methods of an operation
@@ -526,7 +528,7 @@ end
 ```
 
 - **The order is that of stock Julia with one thread.** The tasks that can run stand in one line. `@async`, `schedule`, `yield`, a `notify` and the end of a task put tasks at the end of the line, and
-  a wait takes the first one.
+  a wait takes the first one. A print is not a wait ([A print](#a-print)).
 - **`@async value`** makes a task and puts it into the line. It gives the task. The value is the body of a closure, so it shares the variables around it. A block has the form `@async begin` … `end`, and it
   gives a value only with `return`. `fetch` of a task that gave no value, with a use of the result, ends the run.
 - **`Task(f)`** makes a task that does not run yet, for a function without arguments. `schedule(task)` puts it into the line and gives the task.

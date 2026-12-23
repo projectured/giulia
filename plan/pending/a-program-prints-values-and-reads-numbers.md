@@ -293,6 +293,8 @@ also need a new seed.
     a declared fact, and none of the seeds 25 to 35 has enough of each kind. The work before this step on `main` changes the same random programs, so the seed comes after the last merge.
   - The word of a test is below 0 at level 2, so each check for a C function and for a write of the memory of C must ask whether the word is "not 0". A branch that asks for "at least 1"
     merges without a conflict, and then no such call stops a test. `PrintTest` has a test for this.
+  - A print of stock Julia lets another task run when the output is a terminal or a pipe, and not when it is a file. Three runs of each kind on 2026-12-23 showed this. A print of Giulia never
+    does it, so its order is one that stock Julia gives. The tests compare the output of tasks only with a file.
 - [ ] **Step 4: `parse` and `tryparse`, and the proof.** Section 5.4.
   *Done when* 10,000 random texts for each type, half of them wrong, give the number, the exception with the same `msg`, or the `nothing` of stock Julia; and the program of section 1 comes into
   the repository as `test/HanoiProgram.gl`. Its executable gives the output of stock Julia for 1 to 10 disks. The report of the step has the measures of section 7.
