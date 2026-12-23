@@ -42,7 +42,7 @@ end
 
 @testset "a check after an edit" begin
     @testset "random edits give the checks and the keys of a new check" begin
-        # `QuestionTest.jl` has random edits that also change the compiler, so there are fewer edits here.
+        # `ProofTest.jl` has random edits that also change the compiler, so there are fewer edits here.
         edit_count = 1000
         kept_count, difference_count, _ = compare_edits(MersenneTwister(8), edit_count)
         @test difference_count == 0
@@ -107,6 +107,9 @@ end
             "function f(a::Int; j::Int = 1, k::Int = nothing_here())\n return a\nend\nfunction g()\n return f(1; j = 1)\nend\n" => "f(Int)",
             "function f(a::Int; j::Int = nothing_here(), k::Int = 2)::Int\n return a\nend\nfunction g()\n return f(1; j = 1)\nend\n" => "f(Int)",
             "function f(a::Int, b::Int = nothing_here())::Int\n return a\nend\nfunction g()\n return f(1)\nend\n" => "f(Int, Int)",
+            # A call that selects its method when the program runs reaches the slot with keywords of each method that can fit.
+            bad * "function f(a::Any; j::Int = 1)::Int\n return j\nend\nfunction f(a::Int; j::Int = 1, k::Int = 2)::Int\n return a + j + k + bad()\nend\n" *
+                "function g()\n items = Any[]\n return f(items[1]; j = 3)\nend\n" => "bad()",
             # A default constructor has no definition of its own, so its struct has the error, also when the call selects it when the program runs.
             box * "function g()\n return Box(1)\nend\n" => "Box",
             box * "function keep(x)::Any\n return x\nend\nfunction g()\n return Box(keep(1))\nend\n" => "Box"]

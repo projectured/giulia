@@ -287,6 +287,7 @@ function compare_questions(random, edit_count)
     declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends = 0, 0, 0, 0, 0, 0, 0, 0, 0
     other_results, declared_same, unordered, throw_nothing, declared_nothing, declared_throws = 0, 0, 0, 0, 0, 0
     programs = make_programs(random)
+    set_copy_limit!(questions, limit)        # new questions take the settings of the environment, and a test file can have one
     try
         for _ in 1:edit_count
             choice = rand(random)
@@ -370,5 +371,7 @@ function compare_answers(questions, limit)
     for key in union(keys(kept), keys(new))
         get(kept, key, nothing) == get(new, key, nothing) || println("The answer to $key differs.\nkept: $(get(kept, key, nothing))\nnew:  $(get(new, key, nothing))")
     end
+    # The garbage collector does not see how large the memory of the new questions is.
+    Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(expected.program))
     return (; answers = length(new), different = Int(kept != new))
 end

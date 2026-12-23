@@ -2,7 +2,8 @@
 # union. Each other type is exact. A value of an open type is the address of a value with the number of its type before it.
 
 function is_abstract_type(program::Program, type::Int)
-    if is_plain_or_address(program.names, type) || is_vector_type(program.names, type) || is_union_type(program.names, type)
+    if is_plain_or_address(program.names, type) || is_vector_type(program.names, type) || is_union_type(program.names, type) ||
+       is_function_type(program.names, type) || is_tuple_type(program.names, type)
         return false
     end
     return ask_tree(program, type).kind == NODE_ABSTRACT_TYPE
@@ -22,7 +23,11 @@ end
 # type, and before a type that it already holds.
 function find_supertypes(program::Program, type::Int)
     found = Int[]
-    if type == NAME_ANY || is_plain_or_address(program.names, type) || is_vector_type(program.names, type) || is_union_type(program.names, type)
+    if type == NAME_ANY || is_plain_or_address(program.names, type) || is_vector_type(program.names, type) || is_union_type(program.names, type) ||
+       is_tuple_type(program.names, type)
+        return found
+    elseif is_function_type(program.names, type)
+        push!(found, NAME_FUNCTION_TYPE)
         return found
     end
     supertype = get_supertype(ask_tree(program, type))
@@ -33,7 +38,8 @@ function find_supertypes(program::Program, type::Int)
     return found
 end
 
-# Whether each value of the type `type` is also a value of the type `other`. An array of one type is no array of another one, as in Julia.
+# Whether each value of the type `type` is also a value of the type `other`. An array of one type is no array of another one, as in Julia. A tuple
+# is below another tuple when each part of it is.
 function is_subtype(program::Program, type::Int, other::Int)::Bool
     names = program.names
     if other == NAME_ANY || type == other
@@ -52,26 +58,47 @@ function is_subtype(program::Program, type::Int, other::Int)::Bool
             end
         end
         return false
+    elseif is_tuple_type(names, type)
+        return is_tuple_type(names, other) && is_tuple_subtype(program, type, other)
     end
     return has_number(find_supertypes(program, type), other)
 end
 
-# The type of a variable that gets values of two types, or 0 when it can have no type: the wider of two types, or a type with `Nothing`.
-# Two other types give 0, because the language takes no union that a variable makes.
-function join_types(program::Program, type::Int, other::Int)
+# The type of a variable that gets values of two types, or 0 when it can have no type: the wider of two types, or a type with `Nothing`. Two functions
+# have the type `Function`, because no program can write the type of a closure. Two tuples join part by part. Two other types give 0, because the language takes no
+# union that a variable makes.
+function join_types(program::Program, type::Int, other::Int)::Int
     if type == 0 || is_subtype(program, type, other)
         return other
     elseif other == 0 || is_subtype(program, other, type)
         return type
     elseif type == NAME_NOTHING_TYPE || other == NAME_NOTHING_TYPE
         return make_union_type(program.names, [type, other])
+    elseif holds_functions(program, type) && holds_functions(program, other)
+        joined = [NAME_FUNCTION_TYPE]
+        if can_meet(program, type, NAME_NOTHING_TYPE) || can_meet(program, other, NAME_NOTHING_TYPE)
+            push!(joined, NAME_NOTHING_TYPE)
+        end
+        return make_union_type(program.names, joined)
+    elseif is_tuple_type(program.names, type) && is_tuple_type(program.names, other)
+        return join_tuple_types(program, type, other)
     end
     return 0
 end
 
+# Whether each value of a type is a function or `nothing`.
+function holds_functions(program::Program, type::Int)
+    for member in get_member_types(program.names, type)
+        if member != NAME_NOTHING_TYPE && !is_subtype(program, member, NAME_FUNCTION_TYPE)
+            return false
+        end
+    end
+    return true
+end
+
 # The type of a value of the type `type` where `isa test` holds, for two types that can meet. Two types that are no unions meet only when one is
-# below the other, and the lower one has the values of both.
-function narrow_type(program::Program, type::Int, test::Int)
+# below the other, and the lower one has the values of both, or when they are tuples whose parts meet.
+function narrow_type(program::Program, type::Int, test::Int)::Int
     if is_subtype(program, type, test)
         return type
     end
@@ -82,6 +109,8 @@ function narrow_type(program::Program, type::Int, test::Int)
                 push!(members, member)
             elseif is_subtype(program, other, member)
                 push!(members, other)
+            elseif can_meet(program, member, other)
+                push!(members, narrow_tuple_type(program, member, other))
             end
         end
     end

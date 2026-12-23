@@ -56,7 +56,8 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "RandomProg
     end
 
     # Both tests call `area` through `measure` with a value of the open type `Shape`. The new method changes the selection only for a `Box`.
-    @testset "a new method runs again only the tests whose selection it changes" begin
+    # The call selects in the same way with a keyword.
+    @testset "a new method runs again only the tests whose selection it changes$given" for (keyword, given) in (("", ""), ("; scale::Int = 1", "; scale = 2"))
         program = """
             abstract type Shape end
             struct Box <: Shape
@@ -65,13 +66,13 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "RandomProg
             struct Circle <: Shape
                 size::Int
             end
-            function area(shape::Shape)
+            function area(shape::Shape$keyword)
                 return 0
             end
             function measure(shapes::Vector{Shape})
                 total = 0
                 for shape in shapes
-                    total = total + area(shape)
+                    total = total + area(shape$given)
                 end
                 return total
             end
@@ -91,7 +92,7 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "RandomProg
                 @test set_without_tests(server, "main", program)
                 exit_code, answer = send("test", "main")
                 @test exit_code == 0 && read_list(answer, "ran") == Set(["test_boxes()", "test_circles()"])
-                @test set_without_tests(server, "main", "function area(box::Box)\n    return 4\nend\n")
+                @test set_without_tests(server, "main", "function area(box::Box$keyword)\n    return 4\nend\n")
                 exit_code, answer = send("test", "main")
                 @test exit_code == 1 && read_list(answer, "ran") == Set(["test_boxes()"])
                 @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
@@ -143,6 +144,62 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "RandomProg
                 exit_code, answer = send("test", "main")
                 @test exit_code == 0 && read_list(answer, "ran") == Set(["test_boxes()", "test_circles()"])
                 @test set_without_tests(server, "main", "function corner(box::Box)\n    return 4\nend\n")
+                exit_code, answer = send("test", "main")
+                @test exit_code == 1 && read_list(answer, "ran") == Set(["test_boxes()"])
+                @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
+            end
+            with_server_process(folder) do send
+                exit_code, answer = send("test", "main")
+                @test exit_code == 1 && read_list(answer, "ran") == Set()
+            end
+        end
+    end
+
+    # The run process selects the method of the `invoke` of both tests for the type of the shape and for `Any`. A new method for a `Box` and an `Int`
+    # changes nothing, and one for a `Box` and `Any` changes one test.
+    @testset "a new method runs again only the tests whose invoke it changes" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function corner(circle::Shape, scale::Any)
+                return 0
+            end
+            function corner(circle::Circle, scale::Any)
+                return 1
+            end
+            function count_corners(shapes::Vector{Shape})
+                count = 0
+                for shape in shapes
+                    count = count + invoke(corner, Tuple{typeof(shape), Any}, shape, 2)
+                end
+                return count
+            end
+            function test_boxes()
+                shapes = Shape[]
+                push!(shapes, Box(2))
+                return count_corners(shapes) == 0
+            end
+            function test_circles()
+                shapes = Shape[]
+                push!(shapes, Circle(3))
+                return count_corners(shapes) == 1
+            end
+            """
+        mktempdir() do folder
+            with_open_server(folder) do server, send
+                @test set_without_tests(server, "main", program)
+                exit_code, answer = send("test", "main")
+                @test exit_code == 0 && read_list(answer, "ran") == Set(["test_boxes()", "test_circles()"])
+                # The call selects for `Any` at the second place, so a method for an `Int` there does not take part.
+                @test set_without_tests(server, "main", "function corner(box::Box, scale::Int)\n    return 4\nend\n")
+                exit_code, answer = send("test", "main")
+                @test exit_code == 0 && isempty(read_list(answer, "ran"))
+                @test set_without_tests(server, "main", "function corner(box::Box, scale::Any)\n    return 4\nend\n")
                 exit_code, answer = send("test", "main")
                 @test exit_code == 1 && read_list(answer, "ran") == Set(["test_boxes()"])
                 @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
@@ -269,9 +326,11 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "RandomProg
         with_server() do server
             test(text) = (set_without_tests(server, "main", text); ask_server(server, "test", "main"))
             text = "function f(x::Int)::Int\n return 0 - f(x + 1)\nend\nfunction test_stack()\n return f(1) == 1\nend\n"
+            # The answer without the list of the calls that waited.
+            test_alone(text) = replace(test(text).text, r"\"calls\": \[.*?\], \"more_calls\": \d+, " => "")
             expected = """{"passed": 0, "problems": [{"test": "test_stack()", "outcome": "stack_full", "signal": 0, "used": ["f(Int)", "test_stack()"]}], "blocked": [], """
-            @test test(text).text == expected * """"compiled": ["f(Int)", "test_stack()"], "ran": ["test_stack()"]}\n"""
-            @test test(text).text == expected * """"compiled": [], "ran": ["test_stack()"]}\n"""
+            @test test_alone(text) == expected * """"compiled": ["f(Int)", "test_stack()"], "ran": ["test_stack()"]}\n"""
+            @test test_alone(text) == expected * """"compiled": [], "ran": ["test_stack()"]}\n"""
             failing = "function test_stack()\n return false\nend"
             @test occursin("\"ran\": [\"test_stack()\"]", test(failing).text) && occursin("\"ran\": []", test(failing).text)
             # A test whose stack was full runs each time, also when it caught the exception and passed.
@@ -279,6 +338,14 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "RandomProg
                 answer = test(FULL_STACK_TESTS).text
                 @test startswith(answer, """{"passed": 1, "problems": [{"test": "test_parser()", "outcome": "stack_full", "signal": 0, """)
                 @test endswith(answer, "\"ran\": [\"test_caught()\", \"test_parser()\"]}\n")
+            end
+        end
+        with_server() do server
+            set_without_tests(server, "main", WEAK_REFERENCE_TESTS)
+            tests = ["[\"test_empty()\", \"test_held()\"]", "[\"test_empty()\"]", "[\"test_empty()\"]"]
+            for ran in tests
+                answer = ask_server(server, "test", "main").text
+                @test startswith(answer, "{\"passed\": 2, \"problems\": []") && endswith(answer, "\"ran\": $ran}\n")
             end
         end
     end
@@ -317,7 +384,7 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "RandomProg
                     empty!(server.branches)
                     for (; checked) in [get_branch_state!(server, name) for name in ("newer", branch)]
                         slot = only(slot for (slot, check) in checked.checks if !isempty(check.errors))
-                        checked.checks[slot] = Giulia.FunctionCheck(nothing, [], [], "no slot", [])
+                        checked.checks[slot] = Giulia.FunctionCheck(nothing, [], [], "no slot", [], [])
                     end
                     answer = @test_logs (:error, r"^a request gave a fault in the server: ") ask(arguments...; input)
                     @test !answer.is_good && startswith(answer.text, """{"error": "a fault in the server: """)

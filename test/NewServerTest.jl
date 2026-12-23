@@ -25,8 +25,8 @@ function find_block_faults(folder)
     end
     bytes = read(get_code_path(folder))
     hash(block) = Int(Giulia.CompilerInJulia.compute_text_hash(String(block)) >>> 1)
-    faults = ["$answer has other bytes" for (answer, place, size, stored) in rows if hash(bytes[place+1:place+size]) != stored]
-    return append!(faults, ["$(rows[index][1]) has a place of another block" for index in 2:length(rows) if rows[index][2] < rows[index-1][2] + rows[index-1][3]])
+    faults = ["$answer has other bytes" for (answer, place, size, stored) in rows if hash(bytes[place-7:place+size]) != stored]
+    return append!(faults, ["$(rows[index][1]) has a place of another block" for index in 2:length(rows) if rows[index][2] - 8 < rows[index-1][2] + rows[index-1][3]])
 end
 
 "The number of the rows of some tables in a store of the server in the language."
@@ -241,6 +241,19 @@ end
         end
     end
 
+    @testset "a test runs each time when a search made one of its weak references empty" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = WEAK_REFERENCE_TESTS)
+                @test code == 0 && contains(answer, "\"passed\": 2, ") && endswith(answer, "\"ran_count\": 2}}\n")
+                for _ in 1:2
+                    code, answer = send("test", "main")
+                    @test code == 0 && startswith(answer, "{\"passed\": 2, \"problems\": []") && endswith(answer, "\"ran\": [\"test_empty()\"]}\n")
+                end
+            end
+        end
+    end
+
     # The declaration of `access` is wrong: whether a file exists is no argument. So the test gives three outcomes with one code, and other functions run.
     @testset "a test runs again with --again, and the answer names each kept outcome that is not the new one" begin
         mktempdir() do folder
@@ -355,7 +368,8 @@ end
     end
 
     # Both tests call `area` through `measure` with a value of the open type `Shape`. The new method changes the selection only for a `Box`.
-    @testset "a new method runs again only the tests whose selection it changes" begin
+    # The call selects in the same way with a keyword.
+    @testset "a new method runs again only the tests whose selection it changes$given" for (keyword, given) in (("", ""), ("; scale::Int = 1", "; scale = 2"))
         program = """
             abstract type Shape end
             struct Box <: Shape
@@ -364,13 +378,13 @@ end
             struct Circle <: Shape
                 size::Int
             end
-            function area(shape::Shape)
+            function area(shape::Shape$keyword)
                 return 0
             end
             function measure(shapes::Vector{Shape})
                 total = 0
                 for shape in shapes
-                    total = total + area(shape)
+                    total = total + area(shape$given)
                 end
                 return total
             end
@@ -388,10 +402,10 @@ end
         mktempdir() do folder
             with_new_server(folder) do send
                 @test first(send("set", "main"; input = program)) == 0
-                code, answer = send("set", "main"; input = "function area(box::Box)\n    return 4\nend\n")
+                code, answer = send("set", "main"; input = "function area(box::Box$keyword)\n    return 4\nend\n")
                 @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
                 @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
-                code, answer = send("set", "main"; input = "function area(box::Box)\n    return 0\nend\n")
+                code, answer = send("set", "main"; input = "function area(box::Box$keyword)\n    return 0\nend\n")
                 @test code == 0 && contains(answer, "\"passed\": 2, ") && endswith(answer, "\"ran_count\": 1}}\n")
             end
             # A new server finds the selections of the kept results in the store.
@@ -456,6 +470,59 @@ end
                 code, answer = send("set", "main"; input = program)
                 @test code == 0 && contains(answer, "\"passed\": 2, ")
                 code, answer = send("set", "main"; input = "function corner(box::Box)\n    return 4\nend\n")
+                @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
+                @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
+            end
+            with_new_server(folder) do send
+                code, answer = send("test", "main")
+                @test contains(answer, "\"passed\": 1, ") && endswith(answer, "\"ran\": []}\n")
+            end
+        end
+    end
+
+    # The run process selects the method of the `invoke` of both tests for the type of the shape and for `Any`. A new method for a `Box` and an `Int`
+    # changes nothing, and one for a `Box` and `Any` changes one test.
+    @testset "a new method runs again only the tests whose invoke it changes" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function corner(circle::Shape, scale::Any)
+                return 0
+            end
+            function corner(circle::Circle, scale::Any)
+                return 1
+            end
+            function count_corners(shapes::Vector{Shape})
+                count = 0
+                for shape in shapes
+                    count = count + invoke(corner, Tuple{typeof(shape), Any}, shape, 2)
+                end
+                return count
+            end
+            function test_boxes()
+                shapes = Shape[]
+                push!(shapes, Box(2))
+                return count_corners(shapes) == 0
+            end
+            function test_circles()
+                shapes = Shape[]
+                push!(shapes, Circle(3))
+                return count_corners(shapes) == 1
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && contains(answer, "\"passed\": 2, ")
+                # The call selects for `Any` at the second place, so a method for an `Int` there does not take part.
+                code, answer = send("set", "main"; input = "function corner(box::Box, scale::Int)\n    return 4\nend\n")
+                @test code == 0 && endswith(answer, "\"ran_count\": 0}}\n")
+                code, answer = send("set", "main"; input = "function corner(box::Box, scale::Any)\n    return 4\nend\n")
                 @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
                 @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
             end
@@ -791,6 +858,44 @@ end
         end
     end
 
+    @testset "a step of a program uses closures, takes an edit of one, and its state holds no function" begin
+        program = """
+            struct State
+                position::Int
+            end
+            function apply(f::Function, value::Int)::Int
+                return f(value)::Int
+            end
+            function make_state()
+                return State(0)
+            end
+            function advance(state::State)
+                next = state.position
+                apply(2) do step::Int
+                    next = next + step
+                    return next
+                end
+                return State(next)
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                process = open(ignorestatus(`$(joinpath(folder, "giulia")) run main 10`))
+                @test contains(readline(process), "\"called closure 1 of advance(State)(Int)\", \"closure 1 of advance(State)(Int)\"")
+                @test [readline(process) for _ in 0:5] == ["{\"step\": $step, \"state\": {\"position\": $(2step)}}" for step in 0:5]
+                send("set", "main"; input = replace(program, "next + step" => "next - step"))
+                @test read_edit_line(process) == """{"program": 3, "changed": ["called closure 1 of advance(State)(Int)", "closure 1 of advance(State)(Int)"]}"""
+                positions = [parse(Int, match(r"-?\d+}", readline(process)).match[1:end-1]) for _ in 1:3]
+                @test diff(positions) == [-2, -2]
+                kill(process)
+                wait(process)
+                send("set", "main"; input = replace(program, "position::Int" => "position::Int\n    act::Function", r"State\((0|next)\)" => s"State(\1, (x::Int) -> x)"))
+                @test contains(last(send("run", "main")), "so it can not hold Function")
+            end
+        end
+    end
+
     @testset "a symbol and an address of C in the state are texts of JSON with their repr" begin
         mktempdir() do folder
             with_new_server(folder) do send
@@ -968,6 +1073,31 @@ end
                 first.total = describe(shape)
                 return first.total
             end
+            function apply(action::Function, size::Int)
+                return action(size)
+            end
+            function use_closure(size::Int)
+                change = (values::Vector{Int}) -> push!(values, size)
+                values = Int[]
+                change(values)
+                return apply(value -> value, size)
+            end
+            struct Action
+                run::Function
+            end
+            function run_action(action::Action)
+                return action.run()
+            end
+            function ask_inside(values::Vector{Int})
+                ask = () -> begin
+                    push!(values, 1)
+                    while length(values) > 100
+                        pop!(values)
+                    end
+                    return ccall((:getppid, LIBC), Int32, ())
+                end
+                return ask()
+            end
             function count_down(count::Int)
                 total = 0
                 while count > 0
@@ -1144,6 +1274,22 @@ end
                 @test explain("print_shape") ==
                       write_answer(write_facts("print_shape(Shape)", unknown(selects("print_shape(Shape)")...), declared("no", selects("print_shape(Shape)")...),
                                                unknown(selects("print_shape(Shape)")...)))
+                # Only the run knows the method behind the call of a value, so this call is the last step of the cause.
+                calls_value = ("apply(Function, Int)", 2, "calls a value, whose code the run finds")
+                through_apply = ("use_closure(Int)", 5, "calls apply(Function, Int)")
+                @test explain("apply") == write_answer(write_facts("apply(Function, Int)", unknown(calls_value), unknown(calls_value), unknown(calls_value)))
+                @test explain("use_closure") ==
+                      write_answer(write_facts("use_closure(Int)", unknown(through_apply, calls_value), unknown(through_apply, calls_value),
+                                               unknown(through_apply, calls_value)))
+                calls_field = unknown(("run_action(Action)", 2, "calls a value, whose code the run finds"))
+                @test explain("run_action") == write_answer(write_facts("run_action(Action)", calls_field, calls_field, calls_field))
+                # Each fact of a method that calls its closure is that of the code of the closure, and the cause goes to the line in the text of the method.
+                inside = "closure 1 of ask_inside(Vector{Int})()"
+                call_inside = ("ask_inside(Vector{Int})", 9, "calls $inside")
+                @test explain("ask_inside") ==
+                      write_answer(write_facts("ask_inside(Vector{Int})", changes(("values", "the parts of values"), call_inside, (inside, 3, "`push!` changes a value")),
+                                               has_effect(call_inside, (inside, 7, "`ccall((:getppid, LIBC))` has an effect outside of the program")),
+                                               unknown(call_inside, (inside, 4, "a `while` has no known last pass"))))
                 # A declared yes is a yes for a caller. The cause of a no ends at the method that declares it.
                 through_show = unknown(("use_shapes(Box)", 2, "calls show_shape(Shape)"), selects("show_shape(Shape)")...)
                 @test explain("use_shapes") ==
@@ -1217,6 +1363,9 @@ end
                       throws("unknown", ("NotFound",), ("use_show(Box)", 2, "calls show_part(Shape)"), ("show_part(Shape)", 0, "declares `throws`"))
                 @test explain_throws("find_again") ==
                       throws("unknown", ("BoundsError", "ConditionError", "NotFound"), ("find_again(Vector{Int})", 5, "`rethrow()` throws an exception of its `try` again"))
+                @test explain_throws("apply") == throws("unknown", ("Any",), calls_value)
+                @test explain_throws("run_action") == throws("unknown", ("Any",), ("run_action(Action)", 2, "calls a value, whose code the run finds"))
+                @test explain_throws("ask_inside") == throws("unknown", ("ArgumentError", "ErrorException"), call_inside, (inside, 5, "can throw `ArgumentError`"))
                 @test explain_throws("broken") == throws("unknown", ("Any",), ("broken(Vector{Int})", 0, "has an error"))
                 @test contains(set_answer, "\"tests\": {\"passed\": 1, \"problems\": []")
                 @test explain("nothing_here") == (1, "{\"error\": \"the branch main has no method nothing_here\"}\n")
@@ -1233,7 +1382,8 @@ end
             end
         end
         with_server() do server
-            for (option, command) in (("--facts", ("explain", "main", "add", "--facts")), ("--only", ("merge", "main", "main", "--only", "add")))
+            for (option, command) in (("--facts", ("explain", "main", "add", "--facts")), ("--only", ("merge", "main", "main", "--only", "add")),
+                                      (option => ("merge", "main", "main", option) for option in ("--known", "--with-used", "--replace"))...)
                 @test chomp(ask_server(server, command...).text) == "{\"error\": \"only the server in the language takes $option\"}"
             end
         end
@@ -1262,6 +1412,14 @@ end
             function test_default()
                 return d(1) == 1
             end
+            function f(a::Any; k::Int = 1)
+                return k
+            end
+            function test_selected()
+                items = Any[]
+                push!(items, "a")
+                return f(items[1]; k = 3) == 3
+            end
             """
         row = """
             struct Row
@@ -1277,7 +1435,8 @@ end
         mktempdir() do folder
             with_new_server(folder) do send
                 explain(test) = last(send("explain", "main", test))
-                @test contains(last(send("set", "main"; input = program)), "\"blocked_count\": 4, ")
+                @test contains(last(send("set", "main"; input = program)), "\"blocked_count\": 5, ")
+                @test explain("test_selected()") == "{\"error\": \"test_selected() can not run, because bad() has an error\"}\n"
                 @test explain("test_keyword()") == "{\"error\": \"test_keyword() can not run, because bad() has an error\"}\n"
                 @test explain("test_written()") == "{\"error\": \"test_written() can not run, because h(Int) has an error\"}\n"
                 @test explain("test_default()") == "{\"error\": \"test_default() can not run, because d(Int, Int) has an error\"}\n"
@@ -1287,7 +1446,7 @@ end
                     struct_error = "{\"slot\": \"Row\", \"line\": 2, \"message\": \"there is no type Missing\"}"
                     for text in (row, "function other()\n    return 1\nend\n")
                         code, answer = send("set", "main"; input = text)
-                        @test code == 0 && contains(answer, struct_error) && contains(answer, "\"blocked_count\": 5, ")
+                        @test code == 0 && contains(answer, struct_error) && contains(answer, "\"blocked_count\": 6, ")
                     end
                     @test endswith(last(send("show", "main", "use")), "\"errors\": [], \"blocked_by\": \"Row\"}\n")
                     # `Holder` has no error, because its field can hold a `Good`. So the type with the error blocks its constructor.
@@ -1295,7 +1454,7 @@ end
                              "function hold(part)\n    return Holder(part)\nend\n"
                     for text in (holder, "function third()\n    return 1\nend\n")
                         code, answer = send("set", "main"; input = text)
-                        @test code == 0 && contains(answer, "{\"slot\": \"Loop\", \"line\": 1, \"message\": \"Loop holds itself\"}") && contains(answer, "\"blocked_count\": 6, ")
+                        @test code == 0 && contains(answer, "{\"slot\": \"Loop\", \"line\": 1, \"message\": \"Loop holds itself\"}") && contains(answer, "\"blocked_count\": 7, ")
                     end
                     @test endswith(last(send("show", "main", "hold")), "\"errors\": [], \"blocked_by\": \"Loop\"}\n")
                 end
@@ -1873,6 +2032,65 @@ end
             end
         end
     end
+
+    @testset "a run at level 2 ends in a closure, and the reason names the method whose text declares" begin
+        program = """
+            function count_passes(start::Int; step::Int = 1)
+                down = (limit::Int) -> begin
+                    passes = 0
+                    while start > limit
+                        declares(ends, measure = start)
+                        start = start - step
+                        passes = passes + 1
+                    end
+                    return passes
+                end
+                return down(0)
+            end
+            function call_quietly(action::Function, value::Int)
+                declares(throws_nothing)
+                return action(value)
+            end
+            function test_passes()
+                return count_passes(3) == 3
+            end
+            function test_quietly()
+                return call_quietly((value::Int) -> div(6, value), 2) === 3
+            end
+            """
+        edit = "function test_passes()\n    return count_passes(3; step = 0) == 3\nend\n" *
+               "function test_quietly()\n    return call_quietly((value::Int) -> div(6, value), 0) === 3\nend"
+        list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
+        reasons = Dict("test_passes()" => "`count_passes(Int)` declares `ends` for a `while`, and its measure `start` is not smaller than at the pass before",
+                       "test_quietly()" => "`call_quietly(Function, Int)` declares `throws_nothing`, and its run threw `DivideError`")
+        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = edit), ask("test", "main"),
+                               ask("explain", "main", "test_passes()"), ask("explain", "main", "test_quietly()")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 2, \"problems\": []")
+        @test list_reasons(julia_answers[4]) == reasons
+        for (answer, test, expression) in ((julia_answers[5], "test_passes()", "declares(ends, measure = start)"), (julia_answers[6], "test_quietly()", "div(6, value)"))
+            @test contains(answer, "\"ended\": {\"reason\": \"$(reasons[test])\"") && contains(answer, "\"expression\": \"$expression\"")
+        end
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                # The server in Julia shows a call of the body of a method with keywords without its arguments.
+                @test answers[2:6] == replace.(julia_answers[2:6], "\"count_passes()\"" => "\"count_passes(3, 0)\"")
+                # A run of a request has the reason too, and a new name of the method is in it without a new compilation.
+                send("start", "main", "first")
+                @test contains(last(send("evaluate", "first", "count_passes(3; step = 0)")), "\"outcome\": \"stopped\", \"reason\": \"$(reasons["test_passes()"])\"")
+                # A loop in a closure of the request has no check, as each loop of the request.
+                @test contains(last(send("evaluate", "first", "down = (count::Int) -> begin\n    while count > 0\n        declares(ends, measure = 5)\n        count = count - 1\n    end\n" *
+                                                              "    return count\nend\ndown(3)")), "\"value\": \"0\"")
+                send("stop", "first")
+                send("rename", "main", "count_passes", "count_steps")
+                answer = last(send("test", "main"))
+                @test list_reasons(answer)["test_passes()"] == replace(reasons["test_passes()"], "count_passes" => "count_steps")
+                @test contains(answer, "\"compiled\": []")
+            end
+        end
+    end
+
     @testset "a report with values of open types and calls that select their method is the same as that of the server in Julia" begin
         # Each case has a server of its own, because the cases differ in their programs.
         function explain_case(ask, test, programs)
@@ -1887,6 +2105,264 @@ end
             answer = mktempdir(folder -> with_new_server(send -> explain_case((arguments...; input = "") -> last(send(arguments...; input)), test, programs), folder))
             @test answer == julia_answer
         end
+    end
+
+    @testset "the answers about a program with closures are those of the server in Julia" begin
+        program = """
+            struct Cell
+                name::String
+                compute::Function
+            end
+            function double(value::Int)::Int
+                return 2 * value
+            end
+            function make_adder(limit::Int)
+                return (value::Int) -> value + limit
+            end
+            function each(f::Function, numbers::Vector{Int})
+                for number in numbers
+                    f(number)
+                end
+            end
+            function sum_all(numbers::Vector{Int}, limit::Int)
+                found = Int[]
+                each(numbers) do number::Int
+                    if number > limit
+                        push!(found, double(number))
+                    end
+                end
+                total = 0
+                for number in found
+                    total = total + number
+                end
+                return total
+            end
+            function apply(cell::Cell, value::Int)
+                return cell.compute(value)::Int
+            end
+            function count_large(numbers::Vector{Int})
+                count = 0
+                each(numbers) do number::Int
+                    if number > 4
+                        count = count + 1
+                    end
+                end
+                return count
+            end
+            function find_depth(value::Int)
+                calls = 0
+                function walk(rest::Int)::Int
+                    calls = calls + 1
+                    if rest < 1
+                        return calls
+                    end
+                    return walk(rest - 2)
+                end
+                return walk(value)
+            end
+            function test_large()
+                return count_large([1, 5, 9]) == 2
+            end
+            function test_depth()
+                return find_depth(5) == 4
+            end
+            function apply_twice(cell::Cell, value::Int)
+                return apply(cell, apply(cell, value))
+            end
+            function put_value(numbers::Vector{Int}, value::Int)
+                numbers[1] = value
+            end
+            function fill_one(cell::Cell, numbers::Vector{Int})
+                cell.compute(numbers, 1)
+            end
+            function test_twice()
+                return apply_twice(Cell("a", make_adder(1)), 2) == 4
+            end
+            function test_put()
+                numbers = [0]
+                fill_one(Cell("a", put_value), numbers)
+                return numbers[1] == 1
+            end
+            function test_wrong()
+                cell = Cell("a", make_adder(1))
+                return cell.compute(2)::Int == 4
+            end
+            function test_sum()
+                return sum_all([1, 2, 3], 1) == 10
+            end
+            function test_adder()
+                return make_adder(3)(4) == 7
+            end
+            function test_cell()
+                return apply(Cell("a", make_adder(1)), 2) == 3 && apply(Cell("b", double), 4) == 8
+            end
+            function test_count()
+                return apply(Cell("a", () -> 1), 2) == 3
+            end
+            function test_type()
+                return apply(Cell("a", (value::Int) -> "a"), 2) == 3
+            end
+            function test_nothing()
+                return apply(Cell("a", (value::Int) -> each(double, [value])), 2) == 3
+            end
+            function test_index()
+                return apply(Cell("a", (value::Int) -> [1, 2][value]), 3) == 3
+            end
+            """
+        function drive(send)
+            answers = String[]
+            ask(arguments...; input = "") = push!(answers, send(arguments...; input))
+            ask("set", "main"; input = program)
+            foreach(slot -> ask("show", "main", slot), ("double", "sum_all", "find_depth"))
+            ask("uses", "main", "double")
+            # The number of the values is wrong, the result has another type, there is no result, and the run ends in the code of a closure.
+            foreach(test -> ask("explain", "main", test), ("test_count", "test_type", "test_nothing", "test_index", "test_wrong"))
+            for (edit, tests) in (("number > limit" => "number > 2") => ("test_sum",), ("value + limit" => "value - limit") => ("test_adder", "test_cell", "test_twice"), ("(numbers, 1)" => "(numbers, 2)") => ("test_put",),
+                                  ("2 * value" => "3 * value") => ("test_sum", "test_cell"),
+                                  # A closure changes a variable that its method reads, and a local function calls itself.
+                                  ("count + 1" => "count + 2") => ("test_large",), ("rest - 2" => "rest - 1") => ("test_depth",),
+                                  # A method can not run when it can reach `double`: by the call in its closure, or because it has `double` as a value, also in a closure.
+                                  ("2 * value" => "2 * other") => (),
+                                  # The closure that was the first one of its method is the second one now.
+                                  ("make_adder(limit::Int)\n" => "make_adder(limit::Int)\n    show = () -> limit\n") => ())
+                ask("set", "main"; input = replace(program, edit))
+                ask("test", "main")
+                foreach(test -> ask("explain", "main", test), tests)
+            end
+            # The closure of `sum_all` holds a variable with the new name, so the call in it has a number. The shown text gives the same program.
+            ask("rename", "main", "double", "limit"), ask("show", "main", "sum_all")
+            ask("set", "main", "--whole"; input = String(send("show", "main"; input = ""))), ask("test", "main")
+            # One branch changes a closure, and the other one gives a function that the closure calls another name.
+            ask("branch", "other", "main"), ask("rename", "other", "limit", "twice")
+            ask("set", "main", "--whole"; input = replace(send("show", "main"; input = ""), "number > limit" => "number > 2")), ask("merge", "other", "main")
+            ask("show", "main", "sum_all"), ask("test", "main")
+            return answers
+        end
+        julia_answers = with_server(server -> drive((arguments...; input) -> chomp(ask_server(server, arguments...; input).text)))
+        answers = mktempdir(folder -> with_new_server(send -> drive((arguments...; input) -> chomp(last(send(arguments...; input)))), folder))
+        @test answers == julia_answers
+        has_answer(part) = any(answer -> contains(answer, part), answers)
+        # The method that has the closure is the caller.
+        @test has_answer(""""slot": "double(Int)", "group": "main.gl", "text": "function double(value::Int)::Int\\n    return 2 * value\\nend", "result": "Int", "callers": ["sum_all(Vector{Int}, Int)"]""")
+        @test has_answer(""""reason": "no method fits the call of closure 1 of test_count() with 1 value\"""")
+        @test has_answer(""""reason": "the value has the type String, and its place needs a value of the type Int64\"""")
+        @test has_answer(""""reason": "the called function gives no value, and the place of its call needs one\"""")
+        @test has_answer(""""reason": "the index 3 is outside, the number of elements is 2", "call": "closure 1 of test_index()(3)", "expression": "[1, 2][value]\"""")
+        @test has_answer(""""first_difference": {"call": "closure 1 of make_adder(Int)(4)", "place": "result", "before": "7", "now": "1", "callers": [{"call": "test_adder()", "expression": "make_adder(3)(4)"}]}""")
+        # The value of a shared variable in its box, and the call of a local function that calls itself.
+        @test has_answer(""""call": "closure 1 of count_large(Vector{Int})(5)", "place": "count", "before": "1", "now": "2\"""")
+        @test has_answer(""""call": "closure 1 of find_depth(Int)(5)", "place": "result", "before": "4", "now": "6\"""")
+        # A function that calls a value is a caller of its code, a write in this code is a difference of the changed function, and the test calls it too.
+        @test has_answer(""""callers": [{"call": "apply(Cell(\\"a\\", closure 1 of make_adder(Int)), 2)", "expression": "cell.compute(value)"}, {"call": "apply_twice(""")
+        @test has_answer(""""first_difference": {"call": "fill_one(Cell(\\"a\\", typeof(put_value)), [0])", "place": "numbers[1]", "before": "1", "now": "2\"""")
+        @test has_answer(""""last_calls": [{"call": "make_adder(1)", "result": "closure 1 of make_adder(Int)"}, {"call": "closure 1 of make_adder(Int)(2)", "result": "3"}]""")
+        @test has_answer(""""blocked": [{"test": "test_cell()", "error_in": "double(Int)"}, {"test": "test_nothing()", "error_in": "double(Int)"}, {"test": "test_sum()", "error_in": "double(Int)"}]""")
+        @test has_answer(r"if number > limit\\n +push!\(found, limit[₀-₉]+\(number\)\)") && has_answer(r"if number > 2\\n +push!\(found, twice\(number\)\)")
+    end
+
+    @testset "the answers about a program with tuples are those of the server in Julia" begin
+        program = """
+            abstract type Source end
+            mutable struct Counter <: Source
+                total::Int
+            end
+            struct Problem <: Exception
+                value::Any
+            end
+            function read_total(counter::Counter)
+                counter.total = counter.total + 1
+                return counter.total
+            end
+            function add_total(pair::Tuple{Counter,Int}, limit::Int)::Int
+                requires(pair[2] < limit)
+                counter, number = pair
+                return counter.total + number
+            end
+            function read_pair(pair::Tuple{Source,Int})
+                declares(reads_only)
+                return read_total(pair[1]) + pair[2]
+            end
+            function read_items(items::Vector{Any}, pair::Tuple{Source,Int})
+                declares(writes, pair)
+                item = items[1]
+                if item isa Tuple{Source,Int}
+                    return read_total(item[1]) + read_total(pair[1])
+                end
+                return 0
+            end
+            function make_items(total::Int)
+                items = Any[]
+                push!(items, (Counter(total), 2))
+                return items
+            end
+            function test_add()
+                return add_total((Counter(1), 2), 5) == 3
+            end
+            function test_limit()
+                return add_total((Counter(1), 7), 5) == 8
+            end
+            function test_pair()
+                return read_pair((Counter(1), 2)) == 4
+            end
+            function test_items()
+                return read_items(make_items(1), (Counter(3), 1)) == 6
+            end
+            function test_shared()
+                counter = Counter(1)
+                items = Any[]
+                push!(items, (counter, 2))
+                return read_items(items, (counter, 1)) == 5
+            end
+            function test_throw()
+                items = make_items(1)
+                if length(items) == 1
+                    throw(Problem((1, items[1], ())))
+                end
+                return true
+            end
+            """
+        function drive(send, folder, with_other)
+            answers = String[]
+            ask(arguments...; input = "") = push!(answers, send(arguments...; input))
+            ask("set", "main"; input = program)
+            ask("test", "main")
+            foreach(thing -> ask("uses", "main", thing), ("Counter", "Counter.total"))
+            foreach(test -> ask("explain", "main", test), ("test_limit", "test_pair", "test_items", "test_throw"))
+            # One branch gives the struct another name, and the other one uses it in a new tuple type.
+            ask("branch", "agent", "main")
+            ask("rename", "main", "Counter", "Tally")
+            ask("test", "main")
+            ask("set", "agent"; input = "function swap(pair::Tuple{Counter,Int})::Tuple{Int,Counter}\n    return (pair[2], pair[1])\nend\nfunction test_swap()\n    return swap((Counter(1), 3))[1] == 3\nend")
+            ask("merge", "agent", "main")
+            ask("show", "main", "swap")
+            # A struct in a tuple of an open place gets a field.
+            ask("set", "main"; input = "mutable struct Tally <: Source\n    total::Int\n    uses::Int\nend")
+            foreach(slot -> ask("show", "main", slot), ("make_items", "test_swap"))
+            repository = joinpath(folder, "work")
+            git(folder, "init", "-q", "-b", "main", repository)
+            send("save", "main", repository)
+            append!(answers, [readline(joinpath(repository, "main.gl")), join(filter(contains('('), [replace(line, r" \S+$" => "") for line in eachline(joinpath(repository, "numbers"))]), ' ')])
+            commit_folder(repository)
+            with_other() do other
+                other("load", repository, "main")
+                push!(answers, replace(other("show", "main", "--numbers"), r"^# program \d+" => "# program"), other("test", "main"))
+            end
+            return answers
+        end
+        ask_julia(server) = (arguments...; input = "") -> chomp(ask_server(server, arguments...; input).text)
+        ask_new(send) = (arguments...; input = "") -> chomp(last(send(arguments...; input)))
+        julia_answers = mktempdir(folder -> with_server(server -> drive(ask_julia(server), folder, action -> with_server(other -> action(ask_julia(other))))))
+        answers = mktempdir(folder -> with_new_server(send -> drive(ask_new(send), folder, action -> mktempdir(second -> with_new_server(other -> action(ask_new(other)), second))), folder))
+        @test answers == julia_answers
+        has_answer(part) = any(answer -> contains(answer, part), answers)
+        @test has_answer(""""reason": "the caller broke `pair[2] < limit` of `add_total(Tuple{Counter,Int}, Int)`", "call": "add_total((Counter(1), 7), 5)", "expression": "requires(pair[2] < limit)\"""")
+        # The check of a declaration reads the objects that a tuple holds, also in a place of an open type. An object in two arguments, of which the declaration names one, has no check.
+        @test has_answer(""""reason": "`read_pair(Tuple{Source,Int})` declares `reads_only`, and its run changed the argument `pair`", "call": "read_pair((Counter(2), 2))\"""")
+        @test has_answer("its run changed the argument `items` at a place that the declaration does not name\", \"call\": \"read_items([(Counter(2), 2)], (Counter(4), 1))\"")
+        @test has_answer("{\"passed\": 2, ") && has_answer(""""reason": "Problem((1, (Counter(1), 2), ()))\"""") && has_answer(""""reason": "Problem((1, (Tally(1), 2), ()))\"""")
+        # A new name compiles nothing, and the merge gives it to the types in the tuple types.
+        @test has_answer("function swap(pair::Tuple{Tally,Int})::Tuple{Int,Tally}")
+        @test has_answer(""""message": "Tally has 2 fields, it gets 1 values\"""")
     end
 
     @testset "a request runs at its safety level" begin

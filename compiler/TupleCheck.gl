@@ -1,0 +1,328 @@
+# The check of tuples, and of a value that is taken apart: `a, b = value`, `for (a, b) in values`, and an argument `(a, b)::Tuple{Int,Int}` of a closure.
+
+# The type of `(a, b)`: a tuple with the types of its values.
+function find_tuple_type!(checker::FunctionChecker, node::Node)
+    types = Int[]
+    has_error = false
+    for part in node.children
+        type = find_value_type!(checker, part)
+        push!(types, type)
+        has_error = has_error || type == 0
+    end
+    if has_error
+        return 0
+    end
+    return make_tuple_type(checker.program.names, types)
+end
+
+# The layout of a tuple type from those of its parts. The checker has the layouts of the closures of its method, and no question gives them yet.
+function get_tuple_layout!(checker::FunctionChecker, type::Int)::Layout
+    names = checker.program.names
+    layout = make_layout(false)
+    types = String[]
+    parts = get_part_types(names, type)
+    for index in 1:length(parts)
+        push!(layout.field_names, get_number!(names, make_number_text(index)))
+        push!(layout.field_types, parts[index])
+        push!(types, get_llvm_type!(checker, parts[index]))
+        layout.has_data = layout.has_data || has_data(checker, parts[index])
+    end
+    layout.fields_type = combine_texts(["{ ", join_texts(types, ", "), " }"])
+    return layout
+end
+
+# ------------------------------------------------------------------------------------------------------------------- the parts of a tuple
+
+# The type of `pair[index]`, where `types` are those of the tuple and of the index. A number in the text names the part, and Julia would stop each run with a number
+# outside of the tuple. Each other index gives the type that all parts have, or `Any`.
+function find_part_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
+    names = checker.program.names
+    if length(types) != 2
+        add_check_error!(checker, node, "a tuple has one index")
+        return 0
+    end
+    index = node.children[2]
+    check_found_type!(checker, index, types[2], NAME_INT, "an index")
+    parts = get_part_types(names, types[1])
+    if length(parts) == 0
+        add_check_error!(checker, node, "`()` has no part")
+        return 0
+    elseif index.kind != NODE_INTEGER
+        return find_common_type(parts)
+    elseif index.name < 1 || index.name > length(parts)
+        add_check_error!(checker, node, combine_texts([describe_value(checker, node.children[1]), " gives ", get_text(names, types[1]), ", which has no part ",
+            make_number_text(index.name)]))
+        return 0
+    end
+    return parts[index.name]
+end
+
+# The type that all parts of a tuple have, or `Any`.
+function find_common_type(parts::Vector{Int})
+    requires(length(parts) > 0)
+    for part in parts
+        if part != parts[1]
+            return NAME_ANY
+        end
+    end
+    return parts[1]
+end
+
+# The type of the variable of a `for` over the values of a node.
+function find_loop_type!(checker::FunctionChecker, values::Node)
+    names = checker.program.names
+    type = find_value_type!(checker, values)
+    if type == 0 || !is_tuple_type(names, type)
+        return find_element_of_type!(checker, values, type, "`for`", true)
+    end
+    parts = get_part_types(names, type)
+    if length(parts) == 0
+        add_check_error!(checker, values, "`()` has no part, so this loop never runs")
+        return 0
+    end
+    return find_common_type(parts)
+end
+
+# ---------------------------------------------------------------------------------------------------------------- a value that is taken apart
+
+# The types of the first `count` parts of a value of a type, or a 0 for each part after an error. A tuple needs so many parts. The run stops for an array with
+# too few elements. `user` names the value in the errors.
+function find_taken_types!(checker::FunctionChecker, node::Node, user::String, type::Int, count::Int)
+    program = checker.program
+    names = program.names
+    types = Int[]
+    if type != 0 && is_tuple_type(names, type)
+        types = get_part_types(names, type)
+        if length(types) < count
+            add_check_error!(checker, node, combine_texts([user, " gives ", get_text(names, type), ", which has fewer than ", make_number_text(count),
+                " parts"]))
+        end
+    elseif type != 0 && is_vector_type(names, type)
+        for index in 1:count
+            push!(types, get_element_type(names, type))
+        end
+    elseif type != 0 && is_open_type(program, type)
+        add_check_error!(checker, node, combine_texts(["only a tuple or an array gives its parts, ", user, " gives ", get_text(names, type),
+            "; test it with `isa` first"]))
+    elseif type != 0
+        add_check_error!(checker, node, combine_texts(["only a tuple or an array gives its parts, ", user, " gives ", get_text(names, type)]))
+    end
+    while length(types) < count
+        push!(types, 0)
+    end
+    return types
+end
+
+# `a, b = value`. With the values in the text, as in `x[i], i = 2, 9`, each place gets its value from left to right. Else each variable gets its part when the
+# code reads it, and the fields and the elements get theirs after the last part, as in Julia.
+function check_taken_apart!(checker::FunctionChecker, node::Node)
+    places = node.children[1].children
+    source = node.children[2]
+    type = find_value_type!(checker, source)
+    types = find_taken_types!(checker, node, describe_value(checker, source), type, length(places))
+    has_values = source.kind == NODE_TUPLE
+    for index in 1:length(places)
+        place = places[index]
+        if place.kind != NODE_NAME && has_values
+            check_place_value!(checker, node, place, types[index], index)
+        elseif place.kind == NODE_NAME && !is_unused_name(checker.program.names, place.name)
+            place.target = assign_variable!(checker, node, place.name, types[index], index)
+        end
+    end
+    if !has_values
+        for index in 1:length(places)
+            if places[index].kind != NODE_NAME
+                check_place_value!(checker, node, places[index], types[index], index)
+            end
+        end
+    end
+end
+
+# What gives a value to a place, in an error: the value of an assignment, or its part `part` when this is not 0.
+function describe_part(checker::FunctionChecker, node::Node, part::Int)
+    if part == 0
+        return describe_value(checker, node)
+    elseif node.kind == NODE_TUPLE
+        return describe_value(checker, node.children[part])
+    end
+    return combine_texts(["part ", make_number_text(part), " of ", describe_value(checker, node)])
+end
+
+# Add the variables of `for (a, b) in values`, where `type` is that of an element. Each pass has new ones, and the last one of two equal names counts.
+function add_loop_parts!(checker::FunctionChecker, loop::Node, type::Int)
+    places = list_given_places(loop)
+    types = find_taken_types!(checker, loop, "each pass of the loop", type, length(places))
+    for index in 1:length(places)
+        if !is_unused_name(checker.program.names, places[index].name)
+            places[index].target = add_given_variable!(checker, places[index].name, types[index], loop.number)
+        end
+    end
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- comparison
+
+# `===` compares two tuples part by part. Two parts of different exact types are never the same. Return whether there is no error.
+function check_identical_tuples!(checker::FunctionChecker, node::Node, left::Int, right::Int)::Bool
+    program = checker.program
+    names = program.names
+    left_parts = get_part_types(names, left)
+    right_parts = get_part_types(names, right)
+    if length(left_parts) != length(right_parts)
+        return true
+    end
+    for index in 1:length(left_parts)
+        type = left_parts[index]
+        other = right_parts[index]
+        if is_tuple_type(names, type) && is_tuple_type(names, other)
+            if !check_identical_tuples!(checker, node, type, other)
+                return false
+            end
+        elseif (type == other || is_open_type(program, type) || is_open_type(program, other)) && !check_comparable!(checker, node, [type, other])
+            return false
+        end
+    end
+    return true
+end
+
+# Whether `===` can compare values of some types. Else it adds an error.
+function check_comparable!(checker::FunctionChecker, node::Node, types::Vector{Int})
+    for type in types
+        wrong = find_incomparable_type!(checker, type)
+        if wrong != 0
+            add_check_error!(checker, node, combine_texts([describe_operator(checker, node), " compares no struct with a field of an open type, and ",
+                get_text(checker.program.names, wrong), " has one"]))
+            return false
+        end
+    end
+    return true
+end
+
+# The first struct in a type and in the parts of a tuple whose values the code can not compare, or 0.
+function find_incomparable_type!(checker::FunctionChecker, type::Int)::Int
+    if is_tuple_type(checker.program.names, type)
+        for part in get_part_types(checker.program.names, type)
+            wrong = find_incomparable_type!(checker, part)
+            if wrong != 0
+                return wrong
+            end
+        end
+        return 0
+    elseif is_open_type(checker.program, type) || can_compare_identity(checker, type)
+        return 0
+    end
+    return type
+end
+
+# The parts of an argument of a closure, such as `((a, b)::Tuple{Int,Int}, c) -> a + b`, are variables that an assignment gives their values at the start of the
+# code: `a, b = argument 1`. The tree of the code of the closure has the same statement.
+function make_part_statement(names::TextTable, argument::Node, place::Int)
+    value = make_node(NODE_NAME, get_argument_name(names, argument, place), Node[])
+    return make_node(NODE_ASSIGNMENT, 0, [argument.children[3], value])
+end
+
+# The type of an argument of a closure. One whose parts get names has a type with parts.
+function find_argument_type!(checker::FunctionChecker, argument::Node)
+    type = find_type!(checker, argument.children[1].name, argument)
+    if has_part_names(argument) && type != 0 && is_open_type(checker.program, type)
+        add_check_error!(checker, argument, "an argument in parentheses needs the type of a tuple or of an array, as in `((a, b)::Tuple{Int,Int}, c) -> a + b`")
+        return 0
+    end
+    return type
+end
+
+# -------------------------------------------------------------------------------------------------------- the types that only the run knows
+
+# Whether one of the types can have a value that is a tuple whose types only the run knows. An abstract type of a program has no tuple below it.
+function has_run_tuple(program::Program, types::Vector{Int})
+    for type in types
+        if type == NAME_ANY || type != 0 && names_tuple(program.names, type) && !is_exact_type(program, type)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a type is a tuple type, or a union with one.
+function names_tuple(names::TextTable, type::Int)
+    if !is_union_type(names, type)
+        return is_tuple_type(names, type)
+    end
+    for member in get_member_types(names, type)
+        if is_tuple_type(names, member)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a value of a type can be a tuple whose type only the run knows. `typeof` gives no type for it.
+function can_be_open_tuple(program::Program, type::Int)
+    return is_open_type(program, type) && (type == NAME_ANY || names_tuple(program.names, type))
+end
+
+# Whether only the run knows if a value of a type fits a method because of the types of the parts of a tuple. The run selects a method by the type number of a
+# value, and all tuples in the place of an open type have one number.
+function needs_tuple_test(program::Program, type::Int, method_type::Int)
+    names = program.names
+    if !names_tuple(names, method_type)
+        return false
+    end
+    return !is_subtype(program, type, method_type) && (type == NAME_ANY || names_tuple(names, type)) && can_meet(program, type, method_type)
+end
+
+# Refuse the slot of a call that selects its method by the types of the parts of a tuple, which only the run knows. A written type of an `invoke` selects
+# itself. Return whether the call is not one.
+function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
+    program = checker.program
+    names = program.names
+    types = get_selecting_types(names, call)
+    if !has_run_tuple(program, types)
+        return true
+    end
+    written = list_written_places(names, call)
+    for method in find_possible_methods(program, call)
+        method_types = get_selecting_types(names, method)
+        for place in 1:length(types)
+            if !has_number(written, place) && needs_tuple_test(program, types[place], method_types[place])
+                add_check_error!(checker, node, combine_texts(["only the run knows whether ", get_text(names, get_positional_slot(names, get_shown_call(names, call))),
+                    " fits ", get_text(names, get_shown_method(names, get_positional_slot(names, method))),
+                    ", and a call selects no method by the types in a tuple yet; test value ", make_number_text(place), " with `isa ",
+                    get_text(names, method_types[place]), "` first"]))
+                return false
+            end
+        end
+    end
+    return true
+end
+
+# Whether the call of a function as a value would select a method by the types in a tuple: two methods take the same count of values, and one of them takes a tuple.
+function selects_by_tuple(program::Program, name::Int)
+    counts = Int[]
+    tuple_counts = Int[]
+    for method in list_methods(program, name)
+        types = get_slot_types(program.names, method)
+        has_tuple = false
+        for type in types
+            has_tuple = has_tuple || names_tuple(program.names, type)
+        end
+        if has_number(tuple_counts, length(types)) || has_tuple && has_number(counts, length(types))
+            return true
+        elseif has_tuple
+            push!(tuple_counts, length(types))
+        end
+        push!(counts, length(types))
+    end
+    return false
+end
+
+# `typeof` of a tuple gives a type that the program names. A tuple with a part of an open type has a type that only the run knows.
+function check_known_type!(checker::FunctionChecker, node::Node, user::String)
+    type = find_value_type!(checker, node)
+    names = checker.program.names
+    if type != 0 && is_tuple_type(names, type) && !is_exact_type(checker.program, type)
+        add_check_error!(checker, node, combine_texts([user, " needs a tuple whose parts have exact types, ", describe_value(checker, node), " gives ",
+            get_text(names, type), "; the type of such a tuple is not in the language yet"]))
+        return 0
+    end
+    return type
+end

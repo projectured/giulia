@@ -3,6 +3,23 @@
 
 load_helpers("RandomOperation")
 
+"The parts of a list of types, split at each comma outside of braces."
+function split_top_level(text)
+    parts, depth, start = String[], 0, 1
+    for (index, character) in pairs(text)
+        depth += (character == '{') - (character == '}')
+        if character == ',' && depth == 0
+            push!(parts, text[start:prevind(text, index)])
+            start = nextind(text, index)
+        end
+    end
+    isempty(strip(text)) || push!(parts, text[start:end])
+    return parts
+end
+
+"The members of a union."
+get_members(type) = String.(strip.(split_top_level(type[7:end-1])))
+
 struct RandomFunction
     name::String
     argument_types::Vector{String}
@@ -351,7 +368,7 @@ function find_smallest_members(generator, members)
 end
 
 "Whether a struct has a field of an open type, also in a struct in it. The language compares no two values of such a struct with `===`."
-function has_open_field(generator, type)
+function has_open_field(generator::ProgramGenerator, type)
     position = findfirst(==(type) ∘ first, generator.structs)
     position === nothing && return false
     return any(((_, field_type),) -> is_open_type(generator, field_type) || has_open_field(generator, field_type), last(generator.structs[position]))

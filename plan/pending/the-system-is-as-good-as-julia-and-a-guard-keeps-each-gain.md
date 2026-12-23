@@ -1041,7 +1041,8 @@ adds a method makes this code again. The probe did not measure this cost for an 
 
 ## 21. Round 2: direct calls
 
-Built on 2026-12-22 and 2026-12-23, after the word of the owner: "yes, build the direct calls, then the memory limit". The land needs a new word.
+Built on 2026-12-22 and 2026-12-23, after the word of the owner: "yes, build the direct calls, then the memory limit". The owner approved the land and the push of this round and of
+round 3 on 2026-12-23, with the exception to decision 67 and with the two rows of section 22.2 that are above 2 %.
 
 ### 21.1 The design
 
@@ -1053,6 +1054,7 @@ alternatives and the cost. The facts that decided it:
 - **The tests keep the old form.** A test records which method won for which types, and a new method runs again only the tests whose selection it changes. Direct code has no record.
 - **A new kind of question, `ASK_DIRECT_CODE`,** gives the second form. `giulia build` and the seed ask it. Tests, `giulia run`, instances and `explain` do not.
 - **`collect` keeps the direct code of a program after a build,** as it keeps the other code of an executable. Without this, the next build made it again.
+- **A keyword and a written type of an `invoke` get no test.** `main` got both for calls with values of open types after this round was built, so the merge has this rule and its tests.
 - **`giulia run` keeps the old form.** It takes a new program while it runs, and it names the changed slots with the answers of the tests. A program that runs there does not get the gain.
 
 ### 21.2 The numbers
@@ -1089,7 +1091,8 @@ The time in turns with stock Julia: `Shapes` 5.42 to 1.77 µs, and Julia needs 1
 ### 21.3 The checks
 
 - **Tests:** two new test sets in [LanguageTest.jl](../../test/LanguageTest.jl) with a program for each form of the call: 85 calls, with and without copies of small functions, in both forms, and each
-  gives the result of stock Julia. "the language" compares the whole program of the language in both forms too.
+  gives the result of stock Julia. "the language" compares the whole program of the language in both forms too. After the merge with `main` the program also has a call with a keyword and
+  an `invoke` with a written type, so it has 115 calls.
 - **Random comparisons:** `language` 40 rounds, `memory` 24, `questions` 8, `store` 8, `executables` 8 and `builds` 8, with no difference. `language` and `memory` take one of the two forms by chance for each
   program, and `questions` compares the kept answers of both.
 - **Test files:** LanguageTest, QuestionTest, BuildTest, NewServerTest, InstanceTest, ProgramRunTest, ExplanationTest, TestRunTest, SeedTest, OperationServerTest, MeasureProgramTest, NamesTest and

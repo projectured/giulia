@@ -200,6 +200,11 @@ const MOTION = """
         @test isempty(get_errors(checked)) && show_thing(checked, "Box") == inner && show_thing(checked, "Box(Bool)") == outer
         @test Giulia.write_program(checked) == "# group main.gl\n\n" * inner * "\n\n" * outer * "\n"
         @test show_thing(checked, "Box(String)") == "function Box(text::String)\n    return new(ncodeunits(text))\nend"
+        # `@noinline` stays before the method, and a new name of the struct is also the name of the method.
+        checked = start_program(replace(inner, "function Box" => "@noinline function Box"))
+        @test isempty(get_errors(checked)) && show_thing(checked, "Box") == replace(inner, "function Box" => "@noinline function Box")
+        renamed = first(change(checked, "rename", "Box", "Crate"))
+        @test show_thing(renamed, "Crate(String)") == "@noinline function Crate(text::String)\n    return new(ncodeunits(text))\nend"
         # A whole text keeps the method, and the next one without it deletes it.
         checked = start_program(MOTION * "\n" * method)
         @test show_thing(set(checked, MOTION * "\n" * method), "Car(Bool)") == show_thing(checked, "Car(Bool)")
@@ -427,7 +432,7 @@ end
     end
     @test [count_answers(name, "new_$(replace(name, "Car." => ""))") for name in ("LIMIT", "Car.speed", "Car", "Box", "slow", "empty", "call_constant", "read_field")] == zeros(Int, 8)
     @test get_errors(checked) == ["goneₙ was deleted", "new_LIMIT is no function", "new_LIMIT is no type", "new_LIMIT is no type", "new_empty has no method",
-                                  "new_slow is no constant", "there is no new_slow(Bool); new_slow exists as new_slow(Int)"]
+                                  "there is no new_slow(Bool); new_slow exists as new_slow(Int)"]
     # A test has rules of its own. The check of the body of a method without an argument reads whether its name is that of a test, and so does
     # the answer about the method, because a test declares that it has no effect outside of the program.
     @test count_answers("call_type", "test_type") == 2

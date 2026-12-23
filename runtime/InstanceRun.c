@@ -51,11 +51,14 @@
 //   evaluate:  the outcome, or -1 when the request does not fit the instance; the process; the microseconds of the code; the count of the
 //              changed variables and their names; the kind of the fault and its two numbers, which are 0 when the run did not stop; a text:
 //              the start of the print of the value, the text of the fault, or why the request does not fit. After a run that ended: the bytes
-//              of the whole print, its end, the count of the names of types that the print wrote, and each name with how often it wrote it
+//              of the whole print, its end, the count of the names of types that the print wrote, and each name with how often it wrote it. After
+//              both, the calls that waited, at the end of the run or in a value of `catch_backtrace()`: the count of them, and the slot and the place
+//              of each one that `WaitingCalls` holds
 //   forget:    the process, the count of the variables that it forgot, and their names
 //   state:     the process; the bytes of the region that the instance uses; the number of the program and of its code file; the seconds
 //              since the start; 1 when the instance makes a copy; the safety level; the name and the branch; the name of the instance that
-//              this one is a copy of, or nothing; the count of the variables, and the name and the type of each
+//              this one is a copy of, or nothing; the count of the variables, and the name and the type of each; the count of the types of
+//              functions that the code of its requests reached, and the slot of each
 //   stop:      the process
 //   update:    0, or -1 when the instance refuses the update; the process; a text: why the instance refuses, or nothing
 //   copy:      0 and the process of the copy, which the copy sends when it takes requests, or -1 and the process of the instance; a text: why the instance
@@ -397,9 +400,31 @@ static Names take_names(Reader *reader) {
     return names;
 }
 
-// Give each slot its name. The slots are in the table.
-static void set_names(Names *names) {
+// The slots of the types of functions that the code of a request reached when a variable could keep one after the request. A place of an open type in a
+// variable can hold only a function whose type is here, because the code that makes a value of an open type reaches the type of the value.
+static int64_t *function_types;
+static int64_t function_type_count;
+
+static bool is_function_type_name(const Text *name) {
+    static const char *const starts[] = {"typeof(", "closure "};
+    for (int index = 0; index < 2; index++) {
+        int64_t size = (int64_t)strlen(starts[index]);
+        if (name->count > size && memcmp(name->bytes, starts[index], size) == 0) return true;
+    }
+    return false;
+}
+
+static void add_function_type(int64_t slot) {
+    for (int64_t index = 0; index < function_type_count; index++)
+        if (function_types[index] == slot) return;
+    function_types = reallocate(function_types, (function_type_count + 1) * sizeof *function_types);
+    function_types[function_type_count++] = slot;
+}
+
+// Give each slot its name. The slots are in the table. `can_keep` says whether a variable can keep a function after the request.
+static void set_names(Names *names, bool can_keep) {
     for (int64_t index = 0; index < names->count; index++) {
+        if (can_keep && is_function_type_name(names->texts[index])) add_function_type(names->slots[index]);
         set_name(&program, names->slots[index], names->texts[index]);
         names->texts[index] = NULL;
     }
@@ -430,6 +455,7 @@ static const char *take_entries(Reader *reader) {
     const char *entries = reader->bytes + reader->place;
     reader->place += entry_count * 2 * 8;
     Names names = take_names(reader);
+    bool can_keep = take_number(reader) != 0;
     const char *refusal = NULL;
     if (!reader->is_short && slot_count > SLOT_LIMIT) refusal = "the request has too many slots";
     if (slot_count < program.slot_count) slot_count = program.slot_count;
@@ -441,7 +467,7 @@ static const char *take_entries(Reader *reader) {
             memcpy(entry, entries + index * sizeof entry, sizeof entry);
             program.table[entry[0]] = (char *)get_code(&program, entry[1]);
         }
-        set_names(&names);
+        set_names(&names, can_keep);
     }
     free_names(&names);
     return refusal;
@@ -489,19 +515,28 @@ static int64_t measure_microseconds(const struct timespec *start) {
     return (now.tv_sec - start->tv_sec) * 1000000 + (now.tv_nsec - start->tv_nsec) / 1000;
 }
 
-static const int64_t no_fault[3] = {0, 0, 0};
+static const Fault no_fault = {.text = ""};
 
-// `fault` has the kind of the fault and its two numbers.
-static void send_failure(int connection, int64_t outcome, int64_t microseconds, const int64_t *fault, const char *text, int64_t size) {
+static void send_failure(int connection, int64_t outcome, int64_t microseconds, const Fault *fault) {
     Writer answer = make_answer();
     add_number(&answer, outcome);
     add_number(&answer, getpid());
     add_number(&answer, microseconds);
     add_number(&answer, 0);
-    for (int index = 0; index < 3; index++) add_number(&answer, fault[index]);
-    add_text(&answer, text, size);
+    add_number(&answer, fault->kind);
+    add_number(&answer, fault->first);
+    add_number(&answer, fault->second);
+    add_text(&answer, fault->text, fault->size);
+    int64_t calls[WAITING_CALL_NUMBERS];
+    for (int64_t index = 0, count = get_call_numbers(&fault->calls, calls); index < count; index++) add_number(&answer, calls[index]);
     send_answer(connection, &answer, 0);
 }
+
+// What a request that failed tells the copy. The text of the fault follows.
+typedef struct {
+    int64_t outcome, microseconds;
+    Fault fault;
+} Failure;
 
 // The copy waits until the instance says how the request ended, or until the connection closes. Return only when the copy is the instance now:
 // true when it answered, and false when the connection closed. The copy writes the answer of a request that failed, so a death of the instance at
@@ -534,15 +569,17 @@ static bool wait_as_backup(int done, int connection, pid_t instance) {
     }
     if (is_told && byte == 'd') _exit(0);
     if (!is_told && is_edited) _exit(0);
-    int64_t failure[6];                 // the outcome, the microseconds, the kind and the two numbers of the fault, the size of its text
-    char *fault = NULL;
-    bool has_failure = is_told && read_bytes(done, failure, sizeof failure) && failure[5] >= 0 && (fault = malloc(failure[5] + 1)) &&
-                       read_bytes(done, fault, failure[5]);
+    Failure failure;
+    char *text = NULL;
+    bool has_failure = is_told && read_bytes(done, &failure, sizeof failure) && failure.fault.size >= 0 && (text = malloc(failure.fault.size + 1)) &&
+                       read_bytes(done, text, failure.fault.size);
     close(done);
     stop_at_test_point(13);
-    if (has_failure) send_failure(connection, failure[0], failure[1], failure + 2, fault, failure[5]);
-    else send_failure(connection, CRASHED, 0, no_fault, "", 0);
-    free(fault);
+    if (has_failure) {
+        failure.fault.text = text;
+        send_failure(connection, failure.outcome, failure.microseconds, &failure.fault);
+    } else send_failure(connection, CRASHED, 0, &no_fault);
+    free(text);
     return true;
 }
 
@@ -550,8 +587,8 @@ static bool wait_as_backup(int done, int connection, pid_t instance) {
 // with no answer, because its variables can hold a part of the request.
 static _Noreturn void give_failure_to_backup(int done, enum Outcome outcome, int64_t microseconds, const Fault *fault) {
     stop_at_test_point(9);
-    int64_t failure[6] = {outcome, microseconds, fault->kind, fault->first, fault->second, fault->size};
-    if (try_to_write(done, "f", 1) && try_to_write(done, failure, sizeof failure)) {
+    Failure failure = {outcome, microseconds, *fault};
+    if (try_to_write(done, "f", 1) && try_to_write(done, &failure, sizeof failure)) {
         stop_at_test_point(10);
         try_to_write(done, fault->text, fault->size);
     }
@@ -608,6 +645,13 @@ static void add_print_parts(Writer *answer, const AnswerPrint *print) {
         add_text(answer, program.names[slot]->bytes, program.names[slot]->count);
         add_number(answer, print->name_counts[slot]);
     }
+}
+
+// The calls in the value of a request, or a list without a call.
+static void add_value_calls(Writer *answer, int64_t type, const char *value) {
+    const Array *calls = type > 0 ? find_backtrace_calls(program.table, type, value) : NULL;
+    if (!calls) add_number(answer, 0);
+    for (int64_t index = 0; calls && index < calls->count; index++) add_number(answer, ((const int64_t *)calls->elements)[index]);
 }
 
 // Run the code of a request with its own copy of the arguments. Return false when the connection closed.
@@ -667,8 +711,7 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
     if (outcome != COMPLETE) {
         const Fault *fault = get_fault();
         if (has_backup) give_failure_to_backup(done[1], outcome, microseconds, fault);
-        int64_t numbers[3] = {fault->kind, fault->first, fault->second};
-        send_failure(connection, outcome, microseconds, numbers, fault->text, fault->size);
+        send_failure(connection, outcome, microseconds, fault);
     } else {
         // The copy ends before the first byte of the answer: after it, a death of the instance loses the instance, and no answer says that
         // the request took effect when it did not. With an edit, the copy waits for the word of the copy of the holder.
@@ -702,6 +745,7 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
         add_text(&answer, print.start ? print.start : "", print.start_size);
         add_print_parts(&answer, &print);
         free_answer_print(&print);
+        add_value_calls(&answer, evaluation->value_type, result);
         send_answer(connection, &answer, 7);
         stop_at_test_point(8);
         if (is_edited) end_edited_request(connection, done[1], microseconds);
@@ -716,7 +760,10 @@ static bool evaluate(int connection, Reader *reader) {
     Evaluation evaluation = {0};
     const char *refusal = take_evaluation(reader, &evaluation);
     bool is_connected = !reader->is_short;
-    if (is_connected && refusal) send_failure(connection, REFUSED, 0, no_fault, refusal, strlen(refusal));
+    if (is_connected && refusal) {
+        Fault fault = {.text = refusal, .size = strlen(refusal)};
+        send_failure(connection, REFUSED, 0, &fault);
+    }
     else if (is_connected) is_connected = run_evaluation(connection, &evaluation);
     free_evaluation(&evaluation);
     return is_connected;
@@ -804,6 +851,8 @@ static void answer_state(int connection) {
         add_text(&answer, variables[index].name->bytes, variables[index].name->count);
         add_text(&answer, variables[index].type->bytes, variables[index].type->count);
     }
+    add_number(&answer, function_type_count);
+    for (int64_t index = 0; index < function_type_count; index++) add_number(&answer, function_types[index]);
     send_answer(connection, &answer, 0);
 }
 
