@@ -3,7 +3,7 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-23, 08:39. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-23, 09:05. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
 The 28 open plans in [plan/pending/](../../plan/pending/) have 163 steps: 59 are done and on `main`, and 104 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 10 plans in [plan/done/](../../plan/done/) are not in the pictures.
@@ -22,11 +22,11 @@ Nobody works on these steps, and they wait for no other step:
 | Step | Plan |
 | --- | --- |
 | the probe that gives one program to stores with other random numbers, and finds each answer that differs | [the compiler names all](../../plan/pending/the-compiler-names-all-and-never-picks-one.md), step 1 |
-| the named tuples, such as `(name = "a", count = 1)` | [the values](../../plan/pending/the-language-gets-the-values-of-julia.md), step 2, part 6.3 |
+| the tasks on one thread, part 2 | [the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md), step 2 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
 
-Most other steps wait for the type parameters, which are step 4 of plan B. The tasks, which are step 2 of plan E, wait only for the scoped values.
+Most other steps wait for the type parameters, which are step 4 of plan B.
 
 ## How to read the pictures
 
@@ -133,15 +133,14 @@ those of `main`.
 | Branch | Step | State |
 | --- | --- | --- |
 | on `main` | B2, part 6.4 | Part 6.3 is done: the edits of a program with selections in the real server. Part 6.4 found that the compiler read too much of a type at each question. The repair is on `main`, and the compiler compiles itself with 37 % fewer instructions. The measures of time need a quiet machine and come next. |
-| `type-parameters` | B4, part 1 of 6 | Part 1 is done: the text of the type parameters, such as `struct Box{T}`, `where` and `Box{Int}(3)`. Its code and its seed are complete, and it lands next. Part 2, the exact types and their code, is next. |
+| on `main` | B4, part 2 of 6 | Part 1 is done: the text of the type parameters, such as `struct Box{T}`, `where` and `Box{Int}(3)`. The compiler reads and writes each form, and it answers a use with a message. Part 2, the exact types and their code, starts with the word of the owner. |
 | on `main` | B3, part 5 of 5 | Parts 1 to 4 are done: the text and the code of closures, the variables that they share with local functions, and closures in an instance, in a request and in a report. Part 5, the proof, comes after the JSON editor. |
-| on `main` | A2, part 6.3 | Part 6.1 is done: tuples with a known number of parts, such as `(a, b)` and `a, b = get_pair()`. Part 6.3, the named tuples, can start. Part 6.2, the tuples of each length, waits for part 3 of the type parameters. |
+| `named-tuples` | A2, part 6.3 | Part 6.1 is done: tuples with a known number of parts, such as `(a, b)` and `a, b = get_pair()`. Part 6.3, the named tuples such as `(name = "a", count = 1)`, is in work. Part 6.2, the tuples of each length, waits for part 3 of the type parameters. |
 | `first-item` | First item 1 | In work: `popfirst!` takes the first item out of a list, in the same time for each length. |
 | on `main`, in the folder `probe/` | A5, part 2 of 3 | The first half is done: 40 functions for arrays, for functions that take a function, and for the order. They give the same results as those of Julia, in Julia itself. The second half, the same comparison in Giulia, waits for the closures, the type parameters and the ranges. |
 | `open-fields` | D2 | Done: `x.a` where only the run knows the type of `x`. It lands after `small-forms`. |
 | `small-forms` | A4, part 1 of 5 | Done: the small forms, such as `Item[a, b]`, `items[end]` and a loop with a step, and the types above the types of the language, such as `Integer` and `AbstractString`. It lands after the type parameters. |
 | in the repository of the editor | Port 1, part 3 of 3 | Built: a workflow of GitHub runs the converter each night, runs the tests that can run in both languages, and compares its report with that of the run before. The part is done after seven good days in a row, on 2026-12-29 at the earliest. Parts 1 and 2 are on `main` there: Giulia accepts 3,657 of the 15,812 methods of the editor, which is 23.1 %. |
-| `scoped-values` | C4 | Part 2 of 5 is done: a value that holds inside one call and in all calls below it. It lands after `type-parameters`. Part 1, `WeakRef(x)` and `@noinline`, is on `main`. |
 | on `main` | C3, parts 5 and 6 of 6 | Parts 1 to 4 are done: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, a `StackOverflowError` for a full stack, and the list of the calls that waited. Parts 5 and 6, the report of a fault with exceptions and the proof, come after the JSON editor. |
 | `two-kinds-of-numbers` | Operations 4 | Step 3 is done: calls with keywords that select their method when the program runs, and `invoke`. Step 4, two kinds of numbers in one operation, is in work. |
 | `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. Two gains of speed that this work found land after `open-fields`. |
