@@ -765,7 +765,7 @@ the rules from `merges`.
 - `exchange` stays with the server in Julia, and `git-merges` tests small merges between two stores.
 
 **It found seven faults.** The repair of each one has a test that fails without it. The faults 1, 4 and 6 can lose a change of an agent without a question, and fault 5 stores a
-wrong text. The repairs of the faults 1 to 5 are on `main` since 2026-12-23 (01edaa21). Those of the faults 6 and 7 are not on `main` yet.
+wrong text. The repairs of the faults 1 to 5 are on `main` since 2026-12-23 (01edaa21), and those of the faults 6 and 7 since the evening of the same day.
 
 **1. A small merge could lose a method.** Alice deletes `f(Int)` and writes it again, so her method has a new number. `main` still has the old one.
 
