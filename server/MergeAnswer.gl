@@ -35,7 +35,7 @@ function answer_merge(store::Store, holder::Holder, source::String, target::Stri
             source_bound = open_program(store, source_number)
             merged = compare_things(bound, source_bound, bases, list_changed_numbers(bound, source_bound), make_number_map())
             last_number = find_last_short_number(store)
-            merge_programs(bound, merged, draw_edit_seed(store), last_number, text, removed)
+            check_merge(bound, merge_programs(bound, merged, draw_edit_seed(store), last_number, text, removed))
             report = ChangeReport(AnswerList[], make_json_writer())
             answer = store_merge!(holder, target, bound, merged, last_number, report, source_number, [0], room)
             if answer.text != ""
@@ -58,10 +58,11 @@ end
 function answer_small_merge(store::Store, holder::Holder, source::String, target::String, text::String, removed::Vector{String}, options::MergeOptions)
     room = get_change_room(options.limit, true)
     start_move!(store, target, combine_texts(["merge ", source]))
+    doubles = Int[]                          # the numbers of pairs of methods that got the same types only in the merge
     while true
         known = get_branch_program(store, target)
         bound = open_held_program(holder, store, known)
-        merge = start_small_merge(store, bound, source, target, options)
+        merge = start_small_merge(store, bound, source, target, options, doubles)
         if !has_news(merge)
             # The target has each edit of these definitions.
             writer = start_reported_answer(bound, known, make_merge_report(merge, bound, String[], room), list_edited_things(bound, PartChange[], String[]), room)
@@ -72,7 +73,16 @@ function answer_small_merge(store::Store, holder::Holder, source::String, target
         add_used_names!(merged, bound, merge.source_bound, merge.things)
         noted = list_noted_things(merge, bound)
         last_number = find_last_short_number(store)
-        merge_programs(bound, merged, draw_edit_seed(store), last_number, text, removed)
+        conflicts = merge_programs(bound, merged, draw_edit_seed(store), last_number, text, removed)
+        found = list_unknown_doubles(merge, bound)
+        if length(found) > 0
+            # The merge did not look at the other method. The next round starts again from the program in the store, and compares both.
+            for number in found
+                push!(doubles, number)
+            end
+            continue
+        end
+        check_merge(bound, conflicts)
         noted = list_sure_entries(merge, bound, noted)
         # The report can need much more time than the store, so it comes before the transaction, which lets no other agent write.
         report = make_merge_report(merge, bound, list_numbers(bound, bound.given_things), room)
@@ -83,8 +93,9 @@ function answer_small_merge(store::Store, holder::Holder, source::String, target
     end
 end
 
-# Find the things of a merge of single definitions, and the programs from which the merge of each one starts.
-function start_small_merge(store::Store, bound::BoundProgram, source::String, target::String, options::MergeOptions)
+# Find the things of a merge of single definitions, and the programs from which the merge of each one starts. `doubles` has the pairs of methods that an earlier
+# round of the merge found.
+function start_small_merge(store::Store, bound::BoundProgram, source::String, target::String, options::MergeOptions, doubles::Vector{Int})
     known = bound.program.store.program
     source_number = get_branch_program(store, source)
     source_bound = open_program(store, source_number)
@@ -100,12 +111,12 @@ function start_small_merge(store::Store, bound::BoundProgram, source::String, ta
     merge = SmallMerge(source, target, source_number, source_bound, bases, is_known, changed, things, length(things.numbers), make_number_map())
     if options.is_replaced
         take_named_things!(merge, bound)
-        add_double_methods!(merge, bound, true)
+        add_double_methods!(merge, bound, doubles, true)
     end
     if options.has_used
         take_used_things!(merge, bound)
     end
-    add_double_methods!(merge, bound, false)
+    add_double_methods!(merge, bound, doubles, false)
     add_owners!(merge, bound)
     return merge
 end
@@ -252,10 +263,9 @@ function hide_left_name!(sides::Vector{String}, versions::Vector{String}, is_sou
     end
 end
 
-# Make in the bound program of the target the edits that the source has and the programs before it do not have. The request ends with the conflicts about
-# which `text` and `removed` say nothing.
+# Make in the bound program of the target the edits that the source has and the programs before it do not have. Return the conflicts about which `text` and
+# `removed` say nothing.
 function merge_programs(bound::BoundProgram, merged::MergedThings, chance::UInt64, last_number::Int, text::String, removed::Vector{String})
-    link = bound.program.store
     side_count = 2
     for sides in merged.sides
         if length(sides) > side_count * PART_COUNT
@@ -283,8 +293,14 @@ function merge_programs(bound::BoundProgram, merged::MergedThings, chance::UInt6
     if length(conflicts) == 0
         finish_edit!(bound)
     end
+    return conflicts
+end
+
+# End the request when the merged program is refused, or when the merge has conflicts.
+function check_merge(bound::BoundProgram, conflicts::Vector{MergeConflict})
     check_edit(bound)
     if length(conflicts) > 0
+        link = bound.program.store
         end_request(link.store, make_conflict_answer(link.program, conflicts))
     end
 end
@@ -353,30 +369,50 @@ end
 
 # Add the method of each side that has the types of a method of the merge and another number, because a side deleted the method and wrote it again. A function can
 # not have both, so the merge compares both. Without the second one, the new program would have an entry for the new method and keep the old one, and a later merge
-# would delete this one too. With `is_replaced`, the version of the source holds for both when the merge takes the first one.
-function add_double_methods!(merge::SmallMerge, bound::BoundProgram, is_replaced::Bool)
+# would delete this one too. `doubles` has the pairs that got the same types only in the merge. With `is_replaced`, the version of the source holds for both when
+# the merge takes the first one.
+function add_double_methods!(merge::SmallMerge, bound::BoundProgram, doubles::Vector{Int}, is_replaced::Bool)
     source_bound = merge.source_bound
     things = merge.things
     place = 1
     while place <= length(things.numbers)
         number = things.numbers[place]
-        doubles = Int[]
+        others = Int[]
         in_target = find_double_method(source_bound, bound, number)
         if in_target != 0
-            push!(doubles, get_stored_number!(bound, in_target))
+            push!(others, get_stored_number!(bound, in_target))
         end
         in_source = find_double_method(bound, source_bound, number)
         if in_source != 0
-            push!(doubles, get_stored_number!(source_bound, in_source))
+            push!(others, get_stored_number!(source_bound, in_source))
         end
-        for double in doubles
-            add_number!(things, double)
+        for pair in 1:div(length(doubles), 2)
+            if doubles[2 * pair - 1] == number
+                push!(others, doubles[2 * pair])
+            end
+        end
+        for other in others
+            add_number!(things, other)
             if is_replaced && find_value(merge.taken, number) != 0
-                set_value!(merge.taken, double, 1)
+                set_value!(merge.taken, other, 1)
             end
         end
         place = place + 1
     end
+end
+
+# The pairs of methods that got the same types only in the merge, when the merge did not look at the second one: an open name of one side got its thing. The first
+# one of each pair is the one that the compiler dropped. The list has their numbers in the store.
+function list_unknown_doubles(merge::SmallMerge, bound::BoundProgram)
+    found = Int[]
+    for pair in 1:div(length(bound.double_methods), 2)
+        other = get_stored_number!(bound, bound.double_methods[2 * pair])
+        if find_value(merge.things.is_listed, other) == 0
+            push!(found, get_stored_number!(bound, bound.double_methods[2 * pair - 1]))
+            push!(found, other)
+        end
+    end
+    return found
 end
 
 # Whether the text, a side part or the name of a thing is another one in the source than in the target.
@@ -482,28 +518,16 @@ function list_noted_things(merge::SmallMerge, bound::BoundProgram)
     return noted.numbers
 end
 
-# The things of `noted` whose edits of the source really came or got a decision. The other ones get no entry, so a later merge compares them again:
-#
-# - An open name can get its thing in the merge, and only then two methods have the same types. The one of the source goes away. When the text of the request gave the method,
-#   the agent decided about both, so both get an entry. A new method of the text has no number in the store, and no other program has it.
-# - A function, a struct or a group that the source deleted can stay for something in it that the merge did not look at.
+# The things of `noted` whose edits of the source really came or got a decision. A function, a struct or a group that the source deleted can stay for something in it
+# that the merge did not look at. It gets no entry, so a later merge compares it again.
 function list_sure_entries(merge::SmallMerge, bound::BoundProgram, noted::Vector{Int})
-    compared = make_distinct_numbers()
+    compared = Int[]
     for number in noted
-        double = find_double_method(merge.source_bound, bound, number)
-        known = 0
-        if double != 0
-            known = get_stored_number!(bound, double)
-        end
-        is_given = has_number(bound.given_things, double) || has_number(bound.given_things, find_stored_thing!(bound, number))
-        if is_given || !stays_for_others(merge, bound, number) && (known == 0 || find_value(merge.things.is_listed, known) != 0)
-            add_number!(compared, number)
-        end
-        if is_given && known != 0
-            add_number!(compared, known)
+        if has_number(bound.given_things, find_stored_thing!(bound, number)) || !stays_for_others(merge, bound, number)
+            push!(compared, number)
         end
     end
-    return compared.numbers
+    return compared
 end
 
 # Whether the source does not have a thing, and the merged program has it with something in it that is not in the merge.

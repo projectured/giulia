@@ -33,7 +33,7 @@ function find_instance_program!(store::Store, number::Int, tools::Int)::Int
     last_number = find_last_short_number(store)
     source_bound = open_program(store, tools)
     merged = compare_things(bound, source_bound, make_merge_bases(store, [[0]]), list_changed_numbers(bound, source_bound), make_number_map())
-    merge_programs(bound, merged, draw_edit_seed(store), last_number, "", String[])
+    check_merge(bound, merge_programs(bound, merged, draw_edit_seed(store), last_number, "", String[]))
     changes = list_changes(bound)
     start_writing!(store)
     found = find_instance_merge(store, number, tools)

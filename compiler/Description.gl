@@ -243,9 +243,18 @@ function add_calls!(names::TextTable, calls::Vector{Int}, slots::Vector{Int}, wo
     end
 end
 
-# The counts of the values that a call of a function without keywords can give, when its first values have the types `first`.
+# The counts of the values that a call of a function without keywords can give, when its first values have the types `first`. The language has its own
+# counts for a function such as `length` and `-`.
 function list_call_counts(program::Program, name::Int, first::Vector{Int})
     counts = Int[]
+    if is_value_function(name)
+        for count in 1:2
+            operation = find_open_operation(name, count)
+            if operation != 0
+                push!(counts, count)
+            end
+        end
+    end
     for method in read_lines(program, ask(program, ASK_METHODS, name))
         types = get_slot_types(program.names, method)
         if length(types) >= length(first) && fits_types(program, first, copy_first_types(types, length(first)))

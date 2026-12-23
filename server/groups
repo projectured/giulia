@@ -29,6 +29,7 @@ compiler/LlvmHelper.gl
 compiler/LlvmText.gl
 compiler/LlvmOperation.gl
 compiler/LlvmTuple.gl
+compiler/OpenOperation.gl
 compiler/CFunction.gl
 compiler/CMemory.gl
 compiler/ScopedValue.gl

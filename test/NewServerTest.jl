@@ -821,10 +821,14 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    # Without the method for a `Symbol`, `make_box` changes the value in its own code, so the first method of the program changes that code.
     @testset "a method of a struct runs again only the tests whose selection it changes" begin
         program = """
             struct Box
                 size::Int
+            end
+            function Box(name::Symbol)
+                return Box(0)
             end
             function make_box(value)
                 return Box(value)
@@ -1781,9 +1785,10 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                         @test code == 0 && contains(answer, struct_error) && contains(answer, "\"blocked_count\": 6, ")
                     end
                     @test endswith(last(send("show", "main", "use")), "\"errors\": [], \"blocked_by\": \"Row\"}\n")
-                    # `Holder` has no error, because its field can hold a `Good`. So the type with the error blocks its constructor.
+                    # `Holder` has no error, because its field can hold a `Good`. So the type with the error blocks its constructor. `Holder` has a method, so
+                    # `hold` selects between the two. Without the method, `hold` changes the value in its own code, and nothing blocks it.
                     holder = "struct Loop\n    loop::Loop\nend\nstruct Good\n    size::Int\nend\nstruct Holder\n    part::Union{Good,Loop}\nend\n" *
-                             "function hold(part)\n    return Holder(part)\nend\n"
+                             "function Holder(size::Int)\n    return Holder(Good(size))\nend\nfunction hold(part)\n    return Holder(part)\nend\n"
                     for text in (holder, "function third()\n    return 1\nend\n")
                         code, answer = send("set", "main"; input = text)
                         @test code == 0 && contains(answer, "{\"slot\": \"Loop\", \"line\": 1, \"message\": \"Loop holds itself\"}") && contains(answer, "\"blocked_count\": 7, ")
@@ -2527,17 +2532,27 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
     end
 
     @testset "a report with values of open types and calls that select their method is the same as that of the server in Julia" begin
-        # Each case has a server of its own, because the cases differ in their programs.
-        function explain_case(ask, test, programs)
-            for program in programs
-                program isa Pair ? ask(first(program), "main", vcat(last(program))...) : ask("set", "main"; input = program)
-                ask("test", "main")
+        # Each case has a branch of its own with its edits. It comes from a branch with the first program of the case, which many cases share.
+        first_programs = unique(first(programs) for (_, programs, _) in OPEN_VALUE_CASES)
+        function explain_cases(ask)
+            for (index, program) in enumerate(first_programs)
+                ask("branch", "program-$index", "main")
+                ask("set", "program-$index"; input = program)
+                ask("test", "program-$index")
             end
-            return ask("explain", "main", test)
+            return map(enumerate(OPEN_VALUE_CASES)) do (index, (test, (program, edits...), _))
+                branch = "case-$index"
+                ask("branch", branch, "program-$(findfirst(==(program), first_programs))")
+                for edit in edits
+                    edit isa Pair ? ask(first(edit), branch, vcat(last(edit))...) : ask("set", branch; input = edit)
+                    ask("test", branch)
+                end
+                return ask("explain", branch, test)
+            end
         end
-        for (test, programs, expected) in OPEN_VALUE_CASES
-            julia_answer = with_server(server -> explain_case((arguments...; input = "") -> ask_server(server, arguments...; input).text, test, programs))
-            answer = mktempdir(folder -> with_new_server(send -> explain_case((arguments...; input = "") -> last(send(arguments...; input)), test, programs), folder))
+        julia_answers = with_server(server -> explain_cases((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        answers = mktempdir(folder -> with_new_server(send -> explain_cases((arguments...; input = "") -> last(send(arguments...; input))), folder))
+        for (answer, julia_answer, (_, _, expected)) in zip(answers, julia_answers, OPEN_VALUE_CASES)
             @test answer == julia_answer
             @test read_difference(answer) == expected
         end

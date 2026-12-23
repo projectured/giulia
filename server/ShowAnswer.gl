@@ -235,7 +235,12 @@ function list_reaching_callers(bound::BoundProgram, made::MadeCallers, slot::Int
         end
     end
     value_slot = get_type_slot(program.names, make_named_function_type(program.names, find_function_name(program, slot)))
-    for read in list_call_questions!(program, slot)
+    called_slot = slot
+    if has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
+        # A call that can select the tree of a comparison read the methods of the comparison, as each other call of it.
+        called_slot = get_inner_slot(program.names, slot)
+    end
+    for read in list_call_questions!(program, called_slot)
         for reader in load_readers!(program, read)
             question = program.questions[reader]
             if question.kind == ASK_BODY && get_question_state(program, reader) == STATE_VALID && !has_number(callers, question.name) &&
@@ -256,11 +261,26 @@ function is_selecting(program::Program, answer::Int, slot::Int, value_slot::Int)
     end
     names = program.names
     for called in read_reached_slots(program, text)
-        if called == value_slot || has_slot_start(names, called, SELECT_SLOT_START) && has_number(find_possible_methods(program, get_inner_slot(names, called)), slot)
+        if called == value_slot || has_slot_start(names, called, SELECT_SLOT_START) && can_select(program, get_inner_slot(names, called), slot)
             return true
         end
     end
     return false
+end
+
+# Whether a call with values of open types can call the function in a slot: a method that can fit it, or the tree of the language for a comparison. The tree of `==`
+# compares the elements of two arrays or of two tuples, so it can call each method of `==`. No question asks for the body of this tree, so its calls are named here.
+function can_select(program::Program, call::Int, slot::Int)
+    if has_number(find_possible_methods(program, call), slot)
+        return true
+    end
+    tree = find_open_tree(program, call)
+    if tree == 0 || tree == slot
+        return tree != 0
+    elseif find_function_name(program, call) != NAME_EQUAL
+        return false
+    end
+    return has_number(find_possible_methods(program, get_inner_slot(program.names, tree)), slot)
 end
 
 # A definition with an error, or one that needs such a definition.

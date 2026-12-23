@@ -3,7 +3,7 @@
 # The files start in this order: the one that takes the longest with 8 processes comes first, so that no long file starts near the end of a
 # run. A new file takes the place of its time.
 const TEST_FILES = ["CloneTest", "LanguageTest", "NewServerTest", "WorkersTest", "InstanceCommandTest", "BinderTest",
-                    "SelfCompileTest", "TaskTest", "TaskLibraryTest", "ClosureTest", "TupleTest", "NamedTupleTest", "InstanceTest", "QuestionTest", "ProofTest", "KeptAnswerTest", "LanguageServerTest", "FaultsTest", "OpenFieldTest", "ProgramRunTest", "CodeTest",
+                    "SelfCompileTest", "TaskTest", "TaskLibraryTest", "ClosureTest", "TupleTest", "NamedTupleTest", "InstanceTest", "QuestionTest", "ProofTest", "KeptAnswerTest", "LanguageServerTest", "FaultsTest", "OpenFieldTest", "OpenOperationTest", "ProgramRunTest", "CodeTest",
                     "MergeTest", "BuildTest", "PrintTest", "SmallFormTest", "ManyAgentsTest", "CollectTest", "ExplanationTest", "ProfileTest",
                     "MeasureProgramTest", "InstanceComparisonTest", "ReaderComparisonTest", "PrinterTest", "CheckedProgramTest", "LoadTest", "GitBranchTest",
                     "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "SmallMergeTest", "SavedOriginsTest", "StoreFormTest", "ScopedValueTest", "StoreTest", "CheckerTest", "MutationTest", "SeedTest",
@@ -13,9 +13,14 @@ const TEST_FILES = ["CloneTest", "LanguageTest", "NewServerTest", "WorkersTest",
 const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest", "CodeTest", "CollectTest", "ManyAgentsTest", "MergeTest", "MutationTest",
                               "ProgramRunTest", "ProofTest", "ServerTest", "StoreTest", "TestRunTest"]
 
+# A run without a name and without a part leaves these files to GitHub, which runs all files at each land. They cost much, and each one tests a part that
+# few branches change. The testing guide says which branch runs one of them by its name before its land.
+const FILES_ONLY_ON_GITHUB = ["CloneTest", "ProofTest", "KeptAnswerTest", "CollectTest", "ManyAgentsTest", "InstanceComparisonTest", "ReaderComparisonTest"]
+const LOCAL_FILES = setdiff(TEST_FILES, FILES_ONLY_ON_GITHUB)
+
 issetequal(TEST_FILES, chopsuffix.(filter(endswith("Test.jl"), readdir(@__DIR__)), ".jl")) || error("the list of the test files is not the one of the folder")
 
-# The instructions in user mode that all test files can use: 60 s with 8 free cores, as decision 2 of the plan of the short tests says. Only
+# The instructions in user mode that all `LOCAL_FILES` can use: 60 s with 8 free cores, as decision 2 of the plan of the short tests says. Only
 # the owner changes it. The count holds for the processor and the versions of Julia and of LLVM of the machine that measured it, an AMD Ryzen
 # AI Max+ 395, and a change of one of them measures the budget again.
 const BUDGET = 3_300 * 10^9
@@ -27,18 +32,22 @@ const LARGEST_COUNT = 5
 format_share(instructions) = "$(round(100 * instructions / BUDGET; digits = 1)) %"
 
 """
-What a run of all test files says about the budget: the share of the budget that the files used, or `nothing` when this machine can not count,
-the lines to print, and whether the files are over the budget. A budget that is nearly full or over names the files with the largest cost.
+What a run says about the budget: the share of the budget that the `LOCAL_FILES` used, or `nothing` when this machine can not count, the lines to
+print, and whether these files are over the budget. A budget that is nearly full or over names the files with the largest cost. A run that also has the
+files of GitHub has a line with the share of all files.
 """
 function describe_budget(results)
     any(result -> result.instructions === nothing, results) &&
         return (; share = nothing, lines = ["this machine can not count instructions, so the command checks no budget"], is_over = false)
-    total = sum(result -> result.instructions, results)
-    largest = first(sort(results; by = result -> result.instructions, rev = true), LARGEST_COUNT)
+    local_results = filter(result -> !(result.job.name in FILES_ONLY_ON_GITHUB), results)
+    count_all(results) = sum(result -> result.instructions, results)
+    total = count_all(local_results)
+    largest = first(sort(local_results; by = result -> result.instructions, rev = true), LARGEST_COUNT)
     names = join(("$(basename(result.job.name)) $(format_share(result.instructions))" for result in largest), ", ")
     is_over = total > BUDGET
     lines = is_over ? ["the test files are over the budget. The files with the largest cost: $names"] :
             total > FULL_SHARE * BUDGET ? ["the budget is nearly full. The files with the largest cost: $names"] : String[]
+    length(local_results) < length(results) && push!(lines, "with the files that only GitHub runs: $(format_share(count_all(results))) of the budget")
     return (; share = format_share(total), lines, is_over)
 end
 
@@ -58,6 +67,15 @@ function select_part(files, text)
     number, count = found === nothing ? (0, 1) : parse.(Int, (found[1], found[2]))
     1 <= number <= min(count, length(files)) || (println(stderr, "there is no part $text of $(length(files)) files. A part is a text such as 2/3"); exit(2))
     return files[number:count:end]
+end
+
+"""
+The files that the test command runs: the named files, or all of them, and of these the ones of the part. Without a name and a part, it is `LOCAL_FILES`,
+because an agent waits for this run.
+"""
+function choose_files(names, part)
+    isempty(part) && return isempty(names) ? LOCAL_FILES : names
+    return select_part(isempty(names) ? TEST_FILES : names, part)
 end
 
 "The path of a test file, or of a file that is not a part of the tests."

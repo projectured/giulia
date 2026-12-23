@@ -731,6 +731,38 @@ The shares before are those of the run with 108.3 %. `InstanceTest` and `NewServ
 - **A shorter time limit of the random programs won nothing,** because their tests seldom reach it.
 - **The random rounds that also exist as a comparison** need about 19 % of the budget together. They are the next way to 60 s, and a loss for a run on this machine.
 
+**Room, fourth part (2026-12-23).** With the branch of the tasks, all files need 136 % of the budget: the log of its last run has 139.8 %, and `PrintTest` needs 3.8 points less since then.
+**The owner** decided two changes, and that the check of each day has a limit of 145 % until they are on `main`, and 110 % after that:
+
+- **`CloneTest`, `KeptAnswerTest` and `ProofTest` run only on GitHub.** They need 21.4 % of the budget together. A run without a name leaves them out and says so, and the budget
+  does not count them. GitHub runs all files at each land. The guide names the branches that run one of them by its name before the land.
+- **Four files do the same checks with less work:**
+
+| File | Share before | Share after | What changed |
+|---|---|---|---|
+| `NewServerTest` | 8.0 % | 6.4 % | 36 cases with values of open types share one pair of servers in place of 36 pairs, and a branch for each of their 8 first programs. Each answer is equal to that of a server of its own. |
+| `ProfileTest` | 6.9 % | 5.2 % | One profile of 1 s checks a method that calls itself and the list of a task, in place of two longer ones. |
+| `SelfCompileTest` | 4.0 % | 3.7 % | Both tests of the whole compiler use one compiled program. |
+| `TaskTest` | 3.5 % | 3.0 % | The second run with deep stacks has 2 tasks in place of 20. It still uses the stacks of the first run again. |
+
+| All files, in the second run with one process | Before | After |
+|---|---|---|
+| a run without a name, which has the limit | 136 % | 109.5 % |
+| with the files that only GitHub runs | 136 % | 130.9 % |
+
+- **So 21.4 points moved to GitHub, and the four files need 4.1 points less.** The rest of the difference is between two runs.
+- **The first run after another build** needed 124.5 and 147.6 %, for the reason that the third part gives.
+- **The merged profile finds the same faults.** With a count for each call of a method that calls itself, and with such a method two times in a list, `ProfileTest` fails.
+- **After the merge of the tasks and of the operations with values of open types** (2083d1b0 and 805b3988), the second run needs 116.5 %, and 137.9 % with the files
+  of GitHub. `OpenOperationTest` needs 2.5 %, `NumberTextTest` 1.7 %, `OperationServerTest` 1.4 %, `TaskTest` 3.1 % and `TaskLibraryTest` 1.2 %.
+- **The owner** then decided that `CollectTest`, `ManyAgentsTest`, `InstanceComparisonTest` and `ReaderComparisonTest` run only on GitHub too, and later `TestProgramTest`,
+  `CheckedProgramTest` and `FaultsTest`, when the branches that make them necessary land. With seven files on GitHub, a run here needs 107.0 %, and 137.3 % with all files. This is a first run
+  after a build, so a second one needs less.
+- **Rejected: a prepared store for the servers of the tests.** A start of a server with its program costs 0.01 %, and a start from a copy of a store 0.008 %.
+- **Rejected: test processes with less optimization.** Seven files need 23.9 % with `-O0` and 24.2 % without it, because Julia uses the time for the types and not for LLVM. With
+  `--compile=min`, `BuildTest` needs 30 % in place of 4.7 %, and `QuestionTest` 11.7 % in place of 2.1 %.
+- **The start of a server was not the large cost of the cases.** One pair of servers alone won 0.35 points. The compilation of the first programs was the cost, so the shared branches won 1.1 more.
+
 **What is open:**
 
 - **The way to 60 s,** or another number. The owner decides.

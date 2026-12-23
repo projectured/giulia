@@ -43,12 +43,16 @@ Julia. An operation without an own method has the fallback of Julia, and two arr
 **Two kinds of numbers.** `1.5 + 1` gives 2.5 and `1 == 1.0` is `true`. A field, an element of an array and a written result change a number into their type, with the bits of
 Julia ([an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 4).
 
+**Operations with open types.** `a + b`, `a < b`, `length(x)` and `items[1]` take values of the type `Any`, and the run selects the own method or the operation of
+the language. A place with a type changes such a number too, and a function of the language is a value, as in `reduce(+, items)`. For a pair that Julia has and Giulia does not
+have, the run stops and names the pair ([an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 5).
+
 **A print, and a number from a text.** `"$name: $(count + 1)"` and `string` give a text from plain values, `print` and `println` write it, and `parse` and `tryparse` read a number,
 all as in Julia. A print of a test does not break the answer of the server, and the answers of `evaluate`, `explain` and `run` show it
 ([a-program-prints-values-and-reads-numbers.md](../../plan/done/a-program-prints-values-and-reads-numbers.md)).
 
-**The report of a fault.** `giulia explain` names the first call that gives another value than in the last program where a test passed (step 5
-of the same plan).
+**The report of a fault.** `giulia explain` names the first call that gives another value than in the last program where a test passed
+([the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md), step 5).
 
 **The tools of an agent.** The queries `uses`, `list`, `compare` and `show`, the edits by text, the results of the tests in the answer of an
 edit, the instances with their update, and code of an agent that reads and changes the program through the variable `program`
@@ -85,7 +89,7 @@ waited, with its method and its expression
 ([the-tests-run-in-many-processes.md](../../plan/done/the-tests-run-in-many-processes.md),
 [the-store-keeps-the-version-of-each-library.md](../../plan/done/the-store-keeps-the-version-of-each-library.md)).
 
-**Short tests before a land.** All test files have a budget of 60 s with 8 free cores, and each random comparison has a short count for a land. GitHub runs all
+**Short tests before a land.** The test files that an agent runs have a budget of 60 s with 8 free cores, and each random comparison has a short count for a land. GitHub runs all
 test files for each land, and `main` takes only a commit that passed there. A job of each day checks the budget. Each night, GitHub runs the random comparisons with many
 rounds and the runs with faults, and a difference opens an issue. The way from 69 s to 60 s and the first three nights are open
 ([the-tests-stay-short-and-github-does-the-heavy-work.md](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md)).
@@ -101,7 +105,7 @@ Each line names the plan that carries it, and how far the plan is.
 | Exceptions, scoped values, dictionaries, the check before an update | [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md) | 2 steps of 6; parts 1 to 4 of the 6 parts of step 3: `try`, `catch`, `finally`, `throw` and `rethrow()`, an exception for each fault of Julia, one for a full stack, and the list of the calls that waited; parts 1 and 2 of the 5 parts of step 4: `WeakRef`, `@noinline` and scoped values |
 | A call that selects its method in the run, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) | step 1 of 6, the probe, and parts 1 to 5 of the six parts of step 2: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, the calls that select when the program runs, the methods of a type, also inside their struct, `hasmethod`, the warning for two methods without a winner, an instance with open values, and the report of a fault with open values. Part 6, the random programs and the comparisons with stock Julia, is next. Parts 1 to 4 of the five parts of step 3: closures, functions as values, the call of a value, `value::Type`, the variables that a closure changes, and local functions. Part 5, the proof and the measures, is next. Part 1 of the six parts of step 4 gives the text of type parameters, of types in braces and of names for types; the checker refuses them until part 2. |
 | Floats, characters, symbols, tuples, keywords, and a library in our own code | [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md) | step 1 of 6, the probe; parts 1 to 5 of the 7 parts of step 2: whole numbers of 8 and 16 bits, floats, characters and symbols; parts 1 to 4 of step 3: default values and keywords. Tuples with a known number of parts and named tuples, which are the parts 6.1 and 6.3 of step 2, are done. Tuples of each length, with the two rows of step 3 that need them, have a design. They wait for the type parameters, which are step 4 of the plan of the calls. Steps 4 and 5, texts, lists from a rule, print and the library, have a design. Part 1 of the 5 parts of step 4 is done: `T[a, b]`, `end` in an index, a loop with a step, `Vector{T}(undef, count)`, `"""…"""`, and the abstract types above the numbers, the texts and the characters. Part 1 of the 3 parts of step 5 is done: the library as a program of its own, with 29 functions for texts and numbers ([library.md](../package/library/library.md)). 40 functions of part 2, for arrays and for the order, are written and compared in stock Julia, and wait for the language. |
-| An operation is a call of a function: brackets and operations of a struct, operations with values of open types, the conversion of numbers, calls with keywords that select their method when the program runs, `invoke`, and questions about types | [an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md) | 4 steps of 7: the probe; the brackets and operations of a struct with values of exact types, such as `grid[1, 2]` and an own `==`; the calls with keywords that select their method when the program runs, with `invoke`; and two kinds of numbers in one operation or place. Step 5 can start now. |
+| An operation is a call of a function: brackets and operations of a struct, operations with values of open types, the conversion of numbers, calls with keywords that select their method when the program runs, `invoke`, and questions about types | [an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md) | 5 steps of 7: the probe; the brackets and operations of a struct with values of exact types, such as `grid[1, 2]` and an own `==`; the calls with keywords that select their method when the program runs, with `invoke`; two kinds of numbers in one operation or place; and the operations with values of open types, also a function of the language as a value, such as `reduce(+, items)`. Open are the questions about types, and the last proof with the measures. |
 | Tasks, files, processes and threads, with deterministic tests | [a-program-has-tasks-files-and-processes.md](../../plan/pending/a-program-has-tasks-files-and-processes.md) | steps 1 and 2 of 7: the probe, and the tasks on one thread with `@async`, locks, conditions, events, timers and channels for each value. Ctrl-C stops a program at a check. |
 | The editor as an executable | [a-program-becomes-an-executable.md](../../plan/pending/a-program-becomes-an-executable.md) | 4 steps of 5. The last one waits for the plans of the language. |
 
@@ -136,7 +140,8 @@ The five plans of the language serve one goal: the port of the projectured edito
 its steps need. The plan of the compiler and the plan of the system without Julia serve the second goal: the system is developed in itself.
 
 [The roadmap](../../plan/pending/the-roadmap.md) puts the work into nine stages, which stand in three lines. The owner approved them on 2026-12-19
-and 2026-12-20, and took stage 3 out on 2026-12-22: the run process stays in C.
+and 2026-12-20, and took stage 3 out on 2026-12-22: the run process stays in C. A plain part of it, such as the print, moves into Giulia when a step of a plan changes this part
+([the rule](../../plan/pending/the-roadmap.md#54-the-run-process)).
 
 | Stages | At their end |
 | --- | --- |
@@ -154,4 +159,4 @@ Git stays the text form of a program, and a second way between two stores.
 - The exchange of programs with the public: a place where a person finds a library, a proof of who made a version, and protection.
 - The disk space of a store, which nobody measured.
 - The simulation IDE, which stage 6 of the roadmap names after the editor.
-- The run process as a program of Giulia ([the reasons](../../plan/pending/the-roadmap.md#54-the-run-process)).
+- The parts of the run process that stay in C: the memory with its search, the tasks, the exceptions and the start ([the reasons](../../plan/pending/the-roadmap.md#54-the-run-process)).
