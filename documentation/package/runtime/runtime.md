@@ -70,7 +70,7 @@ machine ([decision 14](../../design/architecture-decisions.md#14-a-test-result-d
 
 - The stack always has 8 MB for the program. A reserve of 128 KB follows, for a function of the machine that starts near the end, and then one
   page without access ([A full stack](#a-full-stack)).
-- The time limit counts the processor time of the call, and the request gives it.
+- The time limit counts the processor time of the call and the time in which all its tasks sleep. The request gives it.
 - The memory is one region with the size of the limit ([memory.md](memory.md)).
 - A function that breaks a limit stops, and the process continues after the call.
 
@@ -101,6 +101,7 @@ ends as `stack_full`, with the reason `the stack is full`.
   fields. A `catch` and a `finally` get it also when the stack has no room for one more call.
 - **A `catch` of a call near the end** can have too little stack for its own work. It then throws the next `StackOverflowError`, and a call before it gets
   that. So the last one or two `finally` of a recursion without end can miss a part of their work, as in stock Julia.
+- **A task** has a stack of its own with 4 MB for the program, and the same reserve and page ([tasks.md](tasks.md#the-stack)).
 
 How deep a program can call depends on the size of the frames in its machine code. So a run keeps the mark that its stack was full, also when a `catch` took
 the exception and the test passed, and both servers keep no result of such a test
@@ -118,6 +119,7 @@ names the call and the methods. Without a winner, these are the first two method
 the compiler names them for exact types. The code of an executable asks for a selection only when its own tests of the types find no method
 ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)). A run process that prints for the person itself keeps these names beside its table, as the program shows them
 ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)). A new code file empties the table, because it can put another block at the address of an old one.
+A row holds up to four types itself, so most calls read only the row. The types of a call with more values lie in a second array.
 
 `===` with two values of open types asks the process too: `is_same_value` compares the two values by the description of their type. All tuples have one type number in such a place, so
 the process reads the types of the parts in the tuple itself (`Tuple` and `find_next_part` in [Runtime.h](../../../runtime/Runtime.h)). `===`, `objectid`, the print and the search use this one walk over the parts.
@@ -128,6 +130,19 @@ gives `false`, and the row gets the entry 0, so a call with these types stops as
 
 `invoke` with `typeof` of such a value asks `select_method` as a call does. At the place of a written type, it gives this type in place of the type of the value
 ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)).
+
+## The operations with open types
+
+`a + b` with a value whose type only the run knows asks `compute_operation` in [OpenOperation.h](../../../runtime/OpenOperation.h), and a comparison asks `test_operation`. Both read
+the kind of each value in the description of its type, and compute what stock Julia computes for these kinds. They give no value when a method of the program can take the values, so the code
+then asks the table of selections. When also no method takes them, the code calls the function again with a mark, and the process ends the run:
+
+- with a `MethodError`, or the other exception of Julia, when Julia has no method for these types,
+- with the reason "Giulia has no `*` of `Int64` and `Vector{Int64}` yet, and Julia has one", when only Julia has a method. No `catch` takes this end.
+
+`convert_value` changes a value of an open type for a field, an element, a variable or a result with a type, as `convert` in Julia. The code asks it only when the value has another type than the
+place. A result can have a type that the code of the caller does not name, so the code gives these functions a list with the numbers of the types of numbers and characters
+([decision 172](../../design/architecture-decisions.md#172-the-run-process-computes-an-operation-with-open-types)).
 
 ## The fields that a run finds
 
@@ -170,7 +185,7 @@ outcomes:
 | --- | --- |
 | `passed`, `failed` | The test gave `true` or `false`. |
 | `stack_full` | The program calls too deep, and no `catch` takes the `StackOverflowError`. Each test has a stack of 8 MB. |
-| `time_over` | The test used more processor time than the request gives. Both servers give each test 1 s. |
+| `time_over` | The test used more processor time than the request gives, or it slept longer. Both servers give each test 1 s. |
 | `stopped` | The program ended its run, such as with a throw that no `catch` takes, with an index outside of an array, with a call for which no method fits, with a broken condition, or when a search left no free page in its 4 GB of memory. The answer has the fault: its kind, two numbers and a text. The reason of a throw is the text of an `ErrorException`, as for `error(text)`, the reason of the fault for an exception of a fault, and the print of another value. The answer of a server has the type of the exception in the field `exception`, such as `BoundsError`; a limit of the language and a broken condition have none. The server writes the reason from the fault, with the names of now ([decision 104](../../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). |
 | `crashed` | The test ended with a signal. The fault is in the compiler, in the machine or in a C function, or the program used a wrong address in the memory of C. |
 
@@ -257,7 +272,8 @@ To give it only good code, let it follow a branch of its own, and merge into thi
 
 A program refuses an edit when `advance` has an error, when it is missing or gives another type, or when a struct in
 the state changed. It takes a new name of a struct or of a field, and prints the state with the names of its start. It stops when the command ends, when the server stops, or with exit code 1 when `make_state`
-breaks a limit.
+breaks a limit. Ctrl-C ends it: at once between two steps, and in a step with an `InterruptException` in the function that runs. It then prints the line of this step and ends with the signal `SIGINT`,
+also when the step ended before the exception arrived. A program whose step takes the exception in a `catch` goes on.
 
 The process maps a range of 64 GB of addresses for the code file, so it sees code that comes later. One program has
 0.12 MB of memory of its own, and 0.20 MB when the program has 10,000 functions.
@@ -291,10 +307,12 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Process.c](../../../runtime/Process.c) | the helpers of each run process: reads, writes, the file number of the answers, the memory of C, and `fail`, which prints a line and ends the process with the exit code 100 |
 | [Client.c](../../../runtime/Client.c) | sends a command and prints the answer |
 | [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types, of the fields and of the blocks of methods beside it |
-| [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |
+| [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit; takes the signal of Ctrl-C ([tasks.md](tasks.md#the-stop-by-a-person)) |
 | [WaitingCalls.c](../../../runtime/WaitingCalls.c) | the list of the calls that waited when a run ended, and that of the calls that wait at a sample |
 | [Samples.c](../../../runtime/Samples.c), [Samples.h](../../../runtime/Samples.h), [ProfileRun.c](../../../runtime/ProfileRun.c) | `giulia run-profile`: the samples of a run, and the runs of a function for its profile |
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
+| [OpenOperation.h](../../../runtime/OpenOperation.h) | the operations of the language for values of open types, and `convert` for a place with a type |
+| [Task.c](../../../runtime/Task.c) | the tasks of a run: the line, the switch, the stacks, and the functions of the language for them ([tasks.md](tasks.md)) |
 | [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers, a text and the calls that waited, and the rows that each test added to the table of selections |
 | [Output.c](../../../runtime/Output.c) | keeps the first 5,050 and the last 4,950 bytes of what a program prints, for the answers of `evaluate` and `explain` |
 | [FunctionRun.c](../../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |

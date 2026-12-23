@@ -25,15 +25,16 @@ typedef struct {
     int64_t number;
 } Step;
 
-enum { STEP_LIMIT = 100, VISIT_LIMIT = 1 << 20, ELEMENT_LIMIT = 8 };
+enum { STEP_LIMIT = 100, VISIT_LIMIT = 1 << 20, ELEMENT_LIMIT = 8, TEXT_ROOM = 24 };
 
 static const Side *before, *now;        // the runs that are compared
 static int64_t type_limit;              // the largest number of a type
 static Pair *pairs;
 static int64_t pair_count, pair_room;
 
-// The first place that differs. `object` holds it, or it is a part of the result when `object` is NULL.
+// The first place that differs. `object` holds it, or it is a part of the value with the name `root` when `object` is NULL.
 static struct {
+    const char *root;
     char *object, *other_object;
     int64_t object_type;
     Step steps[STEP_LIMIT];
@@ -41,6 +42,7 @@ static struct {
     int64_t type, other_type;
     const char *value, *other;
     bool is_length;                     // two arrays with other numbers of elements
+    char text[TEXT_ROOM], other_text[TEXT_ROOM];        // of something that is no value of the program, or ""
 } difference;
 
 // ---------------------------------------------------------------------------------------------------------------------------- types
@@ -111,9 +113,11 @@ void connect_types(SideInput *input, SideInput *other, int64_t slot_count) {
 // The type of the value in a place of an open type, and the place of the value as one of its type, as `runtime/Print.c` reads them: the place
 // holds the address of the value, and the 8 bytes before the value start with the number of its type. A text, an array, a struct that can change and a
 // tuple are this address, and the value of another type is in a box at it.
+static int64_t get_open_type(const char *address) { return *(const int32_t *)(address - HEADER_SIZE); }
+
 static int64_t read_open_value(const SideInput *input, const char *place, const char **value) {
     const char *address = *(char *const *)place;
-    int64_t type = *(const int32_t *)(address - HEADER_SIZE);
+    int64_t type = get_open_type(address);
     if (type < 1 || type > type_limit || !input->types[type].kind) fail("a value has a type that the request does not name");
     enum TypeKind kind = input->types[type].kind;
     *value = kind == TYPE_TEXT || kind == TYPE_ARRAY || kind == TYPE_MUTABLE_STRUCT || is_open_tuple(kind) ? place : address;
@@ -121,6 +125,7 @@ static int64_t read_open_value(const SideInput *input, const char *place, const 
 }
 
 // Whether the program did not write an element of an array yet: the address in it is 0. In an element that is a struct or a tuple, each address is 0 then.
+// The result of a function that gave no value is the address 0 too.
 static bool is_undefined(const SideInput *input, int64_t type, const char *value) {
     switch (input->types[type].kind) {
     case TYPE_TEXT: case TYPE_ARRAY: case TYPE_MUTABLE_STRUCT: case TYPE_SYMBOL: case TYPE_DATA_TYPE: case TYPE_OPEN: case TYPE_OPEN_TUPLE: case TYPE_OPEN_NAMED_TUPLE: return !*(char *const *)value;
@@ -184,6 +189,13 @@ static bool set_difference(int64_t type, int64_t other_type, const char *value, 
     difference.value = value;
     difference.other = other;
     difference.is_length = false;
+    return false;
+}
+
+// A difference of something that is no value of the program, such as a number of tasks.
+static bool set_text_difference(const char *text, const char *other) {
+    snprintf(difference.text, sizeof difference.text, "%s", text);
+    snprintf(difference.other_text, sizeof difference.other_text, "%s", other);
     return false;
 }
 
@@ -316,18 +328,46 @@ static bool compare_elements(int64_t type_number, Array *array, Array *other) {
     return compare_lengths(type_number, array, other);
 }
 
+// Two values of an open type, or NULL for no value.
+static bool compare_open_values(char *const *value, char *const *other) {
+    if (!*value || !*other) return *value == *other || set_text_difference(*value ? "a value" : "no value", *other ? "a value" : "no value");
+    const char *open_value, *open_other;
+    int64_t type = read_open_value(before->input, (const char *)value, &open_value);
+    int64_t other_type = read_open_value(now->input, (const char *)other, &open_other);
+    return compare_value(type, other_type, open_value, open_other);
+}
+
 static void start_object(char *object, char *other, int64_t type) {
+    difference.text[0] = difference.other_text[0] = 0;
     difference.object = object;
     difference.other_object = other;
     difference.object_type = type;
     difference.step_count = 0;
 }
 
+static void start_root(const char *name) {
+    start_object(NULL, NULL, 0);
+    difference.root = name;
+}
+
+static bool compare_task_field(const char *name, char *const *value, char *const *other) {
+    add_step((Step){name, strlen(name)});
+    if (!compare_open_values(value, other)) return false;
+    difference.step_count--;
+    return true;
+}
+
+// The function of a task and what it gave. A program sees them when the task runs, and by `fetch`.
+static bool compare_tasks(const Task *task, const Task *other) {
+    return compare_task_field("code", &task->code, &other->code) && compare_task_field("result", &task->result, &other->result);
+}
+
 static bool compare_pair(Pair pair) {
     const Type *type = &before->input->types[pair.type], *other_type = &now->input->types[pair.type];
     start_object(pair.object, pair.other, pair.type);
     if (type->kind == TYPE_ARRAY) return compare_elements(pair.type, (Array *)pair.object, (Array *)pair.other);
-    return compare_fields(type, other_type, pair.object, pair.other);
+    if (!compare_fields(type, other_type, pair.object, pair.other)) return false;
+    return pair.type != get_task_type(&before->tasks) || compare_tasks((const Task *)pair.object, (const Task *)pair.other);
 }
 
 // Compares a place that the run of one side wrote.
@@ -355,10 +395,67 @@ static bool compare_effects(const Side *side) {
     return true;
 }
 
-// Compares two values, all that they hold, and the places that the two runs wrote. When nothing differs, the runs have the same memory. When
-// something differs, the partners that this comparison found are no partners.
+// ---------------------------------------------------------------------------------------------------------------------------- tasks
+//
+// The process holds the tasks that can run, and no program writes them. But they are a part of what a call did: which tasks go on after it, and the value
+// that each of them gets as the end of its wait.
+
+// The places that hold the tasks: that of the next task, and then those of the line.
+static Task *const *get_first_place(const Side *side) { return side->next_task ? &side->next_task : &side->tasks.first; }
+static Task *const *get_next_place(const Side *side, Task *const *place) { return place == &side->next_task ? &side->tasks.first : &(*place)->next; }
+
+static int64_t count_tasks(const Side *side) {
+    int64_t count = 0;
+    for (Task *const *place = get_first_place(side); *place; place = get_next_place(side, place)) count++;
+    return count;
+}
+
+// Two different tasks have the names of their functions in the report. The first task has none.
+static bool set_task_difference(const Task *task, const Task *other) {
+    if (!task->code || !other->code) return set_text_difference(task->code ? "another task" : "the test", other->code ? "another task" : "the test");
+    const char *code, *other_code;
+    int64_t type = read_open_value(before->input, (const char *)&task->code, &code), other_type = read_open_value(now->input, (const char *)&other->code, &other_code);
+    return set_difference(type, other_type, code, other_code);
+}
+
+static bool compare_lines(void) {
+    start_root("the number of the tasks that can run");
+    int64_t count = count_tasks(before), other_count = count_tasks(now);
+    if (count != other_count) {
+        char text[TEXT_ROOM], other_text[TEXT_ROOM];
+        snprintf(text, sizeof text, "%" PRId64, count);
+        snprintf(other_text, sizeof other_text, "%" PRId64, other_count);
+        return set_text_difference(text, other_text);
+    }
+    Task *const *place = get_first_place(before), *const *other_place = get_first_place(now);
+    for (int64_t index = 1; index <= count; index++, place = get_next_place(before, place), other_place = get_next_place(now, other_place)) {
+        Task *task = *place, *other = *other_place;
+        start_root("the tasks that can run");
+        add_step((Step){NULL, index});
+        if (!match_objects(get_task_type(&before->tasks), (char *)task, (char *)other)) return set_task_difference(task, other);
+        start_root("the values that the tasks get");
+        add_step((Step){NULL, index});
+        if (!compare_open_values(&task->given, &other->given)) return false;
+        if (task->is_exception != other->is_exception)
+            return set_text_difference(task->is_exception ? "an exception" : "a value", other->is_exception ? "an exception" : "a value");
+    }
+    return true;
+}
+
+// Whether the tasks that give way wait for the same.
+static bool compare_wait_places(const Task *task, const Task *other) {
+    static const char *const NAMES[] = {[WAIT_NONE] = "nothing", [WAIT_LINE] = "its next turn", [WAIT_CONDITION] = "a condition", [WAIT_TASK] = "the end of a task",
+                                        [WAIT_TIME] = "a time"};
+    start_root("what the call waits for");
+    if (task->wait != other->wait) return set_text_difference(NAMES[task->wait], NAMES[other->wait]);
+    int64_t type = task->holder ? get_open_type(task->holder) : 0;
+    return !task->holder || match_objects(type, task->holder, other->holder) || set_difference(type, type, (const char *)&task->holder, (const char *)&other->holder);
+}
+
+// Compares two values, all that they hold, the places that the two runs wrote, and the tasks that can run. When nothing differs, the runs have the same
+// memory. When something differs, the partners that this comparison found are no partners.
 static bool compare_runs(Side *side, Side *other_side, bool is_same_value) {
-    bool is_same = is_same_value && compare_effects(side) && compare_effects(other_side);
+    bool is_same = is_same_value && compare_effects(side) && compare_effects(other_side) && compare_lines();
     for (int64_t index = 0; is_same && index < pair_count; index++) is_same = compare_pair(pairs[index]);
     if (is_same) {
         side->write_count = other_side->write_count = 0;
@@ -374,21 +471,16 @@ static void start_comparison(const Side *side, const Side *other_side) {
     before = side;
     now = other_side;
     pair_count = 0;
-    start_object(NULL, NULL, 0);
+    start_root("result");
 }
 
-static const char *get_scoped_value(const Side *side, int64_t slot) { return side->scoped_values.values ? side->scoped_values.values[slot] : NULL; }
+static char *get_scoped_value(const Side *side, int64_t slot) { return side->scoped_values.values ? side->scoped_values.values[slot] : NULL; }
 
 // Whether each scoped value that a `with` of one side gives a value is the same in both runs. A value of a `with` and the first value count as two values.
 static bool compare_scoped_values(const Side *side) {
     for (int64_t index = 0; index < side->scoped_values.change_count; index++) {
-        const char *value = get_scoped_value(before, side->scoped_values.changes[index].slot);
-        const char *other = get_scoped_value(now, side->scoped_values.changes[index].slot);
-        if (!value || !other) return false;
-        const char *open_value, *open_other;
-        int64_t type = read_open_value(before->input, (const char *)&value, &open_value);
-        int64_t other_type = read_open_value(now->input, (const char *)&other, &open_other);
-        if (!compare_value(type, other_type, open_value, open_other)) return false;
+        char *value = get_scoped_value(before, side->scoped_values.changes[index].slot), *other = get_scoped_value(now, side->scoped_values.changes[index].slot);
+        if (!compare_open_values(&value, &other)) return false;
     }
     return true;
 }
@@ -408,6 +500,12 @@ bool compare_results(Side *side, Side *other_side) {
     const Call *call = side->call, *other = other_side->call;
     return compare_runs(side, other_side, compare_value(side->input->signatures[call->slot].result, other_side->input->signatures[other->slot].result,
                                                         call->result, other->result));
+}
+
+// Whether the innermost changed calls of both runs, which give way to another task, did the same until now.
+bool compare_waits(Side *side, Side *other_side) {
+    start_comparison(side, other_side);
+    return compare_runs(side, other_side, compare_wait_places(side->tasks.current->task, other_side->tasks.current->task));
 }
 
 // --------------------------------------------------------------------------------------------------------------------- descriptions
@@ -599,9 +697,15 @@ static void add_value(Description *description, const SideInput *input, int64_t 
     }
 }
 
+// The value of a call. Its address is 0 when the function gave none, and an address 0 inside of a value is an element that the program did not write.
+static void add_result(Description *description, const SideInput *input, int64_t type, const char *value) {
+    if (input->types[type].kind == TYPE_OPEN && !*(char **)value) add_format(description, "no value");
+    else add_value(description, input, type, value, VALUE_ROOM);
+}
+
 void describe_value(Description *description, const SideInput *input, int64_t type, const char *value) {
     *description = (Description){0};
-    add_value(description, input, type, value, VALUE_ROOM);
+    add_result(description, input, type, value);
 }
 
 void describe_arguments(Description *description, const SideInput *input, const Call *call, int64_t room) {
@@ -648,7 +752,8 @@ static void add_steps(Description *description, const Visit *visits, int64_t vis
     add_way_step(description, visits[visit].step);
 }
 
-// Writes the shortest way from the arguments or the result of a call to an object, when the search finds one in time.
+// Writes the shortest way from the arguments or the result of a call to an object, when the search finds one in time. A call that gives way has no
+// result yet.
 static bool add_path(Description *description, const Side *side, const Call *call, const char *object) {
     const SideInput *input = side->input;
     const Signature *signature = &input->signatures[call->slot];
@@ -661,7 +766,7 @@ static bool add_path(Description *description, const Side *side, const Call *cal
         const Field *field = &signature->arguments.fields[index];
         add_visit(visits, &count, input, field->type, call->arguments + field->offset, -1, make_name_step(field->name));
     }
-    add_visit(visits, &count, input, signature->result, call->result, -1, (Step){"result", strlen("result")});
+    if (side->event == EVENT_END) add_visit(visits, &count, input, signature->result, call->result, -1, (Step){"result", strlen("result")});
     bool is_found = false;
     for (; visit < count; visit++) {
         const Type *type = &input->types[visits[visit].type];
@@ -721,7 +826,7 @@ static bool is_same_description(const Description *description, const Descriptio
     return description->count == other->count && memcmp(description->bytes, other->bytes, other->count) == 0;
 }
 
-// Describes the place that the last comparison found, in the calls that end now.
+// Describes the place that the last comparison found, in the calls that end or give way now.
 void describe_difference(const Side *side, Description *place, Description *old_value, Description *new_value) {
     *place = *old_value = *new_value = (Description){0};
     const Type *object_type = &side->input->types[difference.object_type];
@@ -730,7 +835,7 @@ void describe_difference(const Side *side, Description *place, Description *old_
     bool is_length = difference.is_length && !is_bytes;
     if (is_length) add_format(place, "length(");
     if (!difference.object) {
-        add_format(place, "result");
+        add_format(place, "%s", difference.root);
     } else if (!add_path(place, side, side->call, difference.object)) {
         add_format(place, "a ");
         add_name(place, object_type->name);
@@ -741,6 +846,11 @@ void describe_difference(const Side *side, Description *place, Description *old_
         return;
     }
     for (int64_t index = 0; index < difference.step_count; index++) add_way_step(place, difference.steps[index]);
+    if (difference.text[0]) {
+        add_format(old_value, "%s", difference.text);
+        add_format(new_value, "%s", difference.other_text);
+        return;
+    }
     if (is_length) {
         add_format(place, ")");
         describe_length(old_value, before->input, array, other);
@@ -754,8 +864,14 @@ void describe_difference(const Side *side, Description *place, Description *old_
         describe_bytes(text->bytes, text->count, other_text->bytes, other_text->count, true, place, old_value, new_value);
         return;
     }
-    add_value(old_value, before->input, difference.type, difference.value, VALUE_ROOM);
-    add_value(new_value, now->input, difference.other_type, difference.other, VALUE_ROOM);
+    bool is_whole = !difference.object && difference.step_count == 0;
+    if (is_whole) {
+        add_result(old_value, before->input, difference.type, difference.value);
+        add_result(new_value, now->input, difference.other_type, difference.other);
+    } else {
+        add_value(old_value, before->input, difference.type, difference.value, VALUE_ROOM);
+        add_value(new_value, now->input, difference.other_type, difference.other, VALUE_ROOM);
+    }
     // A change through one name shows through each other name of the same object. Two arrays or two parts of tuples can show the same and have two types.
     if (is_same_description(old_value, new_value)) add_format(new_value, difference.type == difference.other_type ? " in another object" : " of another type");
 }

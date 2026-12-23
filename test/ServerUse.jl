@@ -56,9 +56,23 @@ function send_command(folder, arguments...; input = "", limit = 30)
     end
 end
 
+"""
+Send the arguments and the input of a command, and return the exit code and the answer. An input that is not empty is a file: a command that does not read its
+input can end before a write into a pipe, and the write then fails.
+"""
 function send_request(folder, arguments, input = "", limit = 30)
+    isempty(input) && return run_client(folder, arguments, devnull, limit)
+    return mktemp() do path, file
+        write(file, input)
+        close(file)
+        return run_client(folder, arguments, path, limit)
+    end
+end
+
+"Run the client of the server in a folder with a file or a stream as its input. Return the exit code and the answer."
+function run_client(folder, arguments, input, limit = 30)
     answer = IOBuffer()
-    client = run(pipeline(`$(joinpath(folder, "giulia")) $arguments`; stdin = IOBuffer(input), stdout = answer); wait = false)
+    client = run(pipeline(`$(joinpath(folder, "giulia")) $arguments`; stdin = input, stdout = answer); wait = false)
     with_time_limit(() -> wait(client), client, limit)
     client.termsignal == 0 || error("the command $(join(arguments, ' ')) got no answer in time")
     return client.exitcode, String(take!(answer))

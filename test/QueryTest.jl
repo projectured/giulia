@@ -281,8 +281,8 @@ end
             @test compare("main", "agent-c") == string(
                 """{"changes": [{"slot": "compute_price", "change": "changed", "lines": [{"line": 1, "old": [], "new": ["# The money."]}]}, """,
                 """{"slot": "compute_price(Int)", "change": "changed", "lines": [{"line": 2, "old": ["    return count * PRICE"], "new": ["    return count"]}]}]}""")
-            ask("set", "agent-c"; input = "# Says nothing.\nfunction wait end\nfunction wait(count::Int)\n return count\nend")
-            @test contains(compare("main", "agent-c"), """{"slot": "wait", "change": "added", "text": "# Says nothing.\\nfunction wait end"}, {"slot": "wait(Int)", "change": "added",""")
+            ask("set", "agent-c"; input = "# Says nothing.\nfunction pause end\nfunction pause(count::Int)\n return count\nend")
+            @test contains(compare("main", "agent-c"), """{"slot": "pause", "change": "added", "text": "# Says nothing.\\nfunction pause end"}, {"slot": "pause(Int)", "change": "added",""")
             # A thing that went away has its name in the first program, where another thing can have the same one.
             ask("set", "main", "other.gl"; input = "const OTHER = 1"), ask("rename", "main", "OTHER", "PRICE"), ask("branch", "agent-d", "main"), ask("delete", "agent-d", match(r"PRICE[₀-₉]+", ask("list", "agent-d", "--in", "other.gl")).match)
             @test hide_numbers(compare("main", "agent-d")) == """{"changes": [{"slot": "PRICEₙ", "change": "removed", "text": "const PRICEₙ = 1"}]}"""

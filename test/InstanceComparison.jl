@@ -67,24 +67,10 @@ function make_instance_model(text, applied, value_kinds)
     Core.eval(program, :(crash() = throw($(CrashException()))))
     foreach(applied -> Core.eval(program, Meta.parse(applied)), applied)
     names = Base.invokelatest(list_global_names, program, Symbol[])
-    define_struct_prints(program, names)
+    define_struct_prints(program)
     model = InstanceModel(program, names, Dict{Symbol,Any}(), String[], copy(applied), value_kinds, Dict{Vector{UInt8},Any}())
     model.state[:program] = Core.eval(program, :(BranchProgram("main")))
     return model
-end
-
-"""
-Give each struct below `Signed`, `AbstractString` or `AbstractChar` the print of a struct, such as `Money(3)`, which the instance shows. The print of
-Julia for these three types stops for a struct, because it reads the digits or the characters of the value. The print of a struct asks for `sizeof`,
-which counts the characters of a value below `AbstractString`.
-"""
-function define_struct_prints(program, names)
-    for name in names
-        type = Base.invokelatest(getglobal, program, name)
-        type isa DataType && isstructtype(type) && type <: Union{Signed,AbstractString,AbstractChar} && parentmodule(type) === program || continue
-        Core.eval(program, :(Base.show(io::IO, value::$type) = Base.show_default(io, value)))
-        type <: AbstractString && Core.eval(program, :(Base.sizeof(value::$type) = Core.sizeof(value)))
-    end
 end
 
 "The names of the globals of a module, without those of `known`. The caller reads them in the newest world, which has the names that it made."
@@ -418,7 +404,7 @@ function compare_instances(random, count)
     julia_text = program_text * tests
     counts = Dict(name => 0 for name in ("requests", "passed", "stopped", "crashed", "edits", "agent_edits", "updates", "kills", "killed_instances",
                                           "killed_backups", "killed_others", "gone", "forgotten", "nothing_values", "unchecked_values", "scope_differences",
-                                          "long_prints", "printing", "no_winner", "different"))
+                                          "long_prints", "printing", "no_winner", "limited", "different"))
     mktempdir() do folder
         server = start_new_server(folder; seed = rand(random, 1:2^30))
         try
@@ -536,6 +522,9 @@ function compare_instances(random, count)
                     elseif outcome == "stopped" && is_no_winner(model.program, get(answer, "reason", ""))
                         # Only Julia finds a winner for the call, so its request can go on.
                         counts["no_winner"] += 1
+                        is_before || push!(problems, "the request stopped, and the variables or the program are not those from before it")
+                    elseif outcome == "stopped" && is_missing_operation(model.program, get(answer, "reason", ""))
+                        counts["limited"] += 1
                         is_before || push!(problems, "the request stopped, and the variables or the program are not those from before it")
                     elseif outcome != expected.outcome
                         push!(problems, "the outcome is $outcome, and Julia gives $(expected.outcome)")

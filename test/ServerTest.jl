@@ -317,10 +317,14 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
         end
     end
 
+    # Without the method for a `Symbol`, `make_box` changes the value in its own code, so the first method of the program changes that code.
     @testset "a method of a struct runs again only the tests whose selection it changes" begin
         program = """
             struct Box
                 size::Int
+            end
+            function Box(name::Symbol)
+                return Box(0)
             end
             function make_box(value)
                 return Box(value)

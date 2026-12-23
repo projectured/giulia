@@ -101,7 +101,8 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 
 - Write `function` … `end` with `return`. There is no `f(x) = …`, and the last value is no result without `return`. An `if` gives no value, and there is no `a ? b : c`.
 - Write `x = x + 1` and not `x += 1`, `rem(x, y)` and not `x % y`, and `div(x, y)` and not `x ÷ y`. Compare two values at a time.
-- Give each argument its type, also in a closure: `(x::Int) -> x + 1`. An argument without a type has the type `Any`, and `x + 1` is then an error.
+- Give each argument its type, also in a closure: `(x::Int) -> x + 1`. An argument without a type has the type `Any`. `x + 1` then works as in
+  Julia, but the compiler can not find a wrong type, so the error comes only when a test runs.
 - A function that calls itself needs a written result type: `function count(x::Int)::Int`.
 - The top level holds only structs, abstract types, functions and constants. A constant is a number, a `Bool`, a character, a symbol or a text, and no computed value.
 - These work as in Julia: tuples and `a, b = pair`, tuples with names, keywords and default values, abstract types, methods, closures, `try` … `catch` … `finally`, `throw` and
@@ -117,6 +118,9 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - The library has `isempty`, `startswith`, `endswith`, `occursin`, `join`, `repeat`, `lowercase`, `uppercase`, `lpad` and `rpad` for texts, and `max`, `min`, `clamp`, `abs`, `sign`,
   `mod`, `floor` and `ceil` for numbers. When `store/giulia list agent-a` shows no group `library/text.gl`, two commands bring it. Here `<giulia>` is the clone of Giulia, which has this guide:
   `store/giulia load <giulia>/library library`, and then `store/giulia merge library agent-a`.
+- Tasks work as in Julia, on one thread: `task = @async load(path)`, `wait(task)`, `fetch(task)::Shop`, `yield()` and `sleep(0.5)`. The library has `ReentrantLock`, `Event`, `Timer` and
+  `Channel(8)`. A `fetch` and a `take!` give the type `Any`, so write the type that you need. There is no `Channel{Int}(8)`, `@lock`, `@sync` and `@spawn`: write `lock(owned) do` … `end`, and
+  a `wait` for each task.
 - A method can start with what it needs and gives, which a run checks: `requires(count >= 0)` and `provides(result -> result > 0)`. `declares(makes_nothing)` says a fact about the method
   that the compiler or a run checks ([the list of the facts](../package/compiler/language.md)). No method needs one of them.
 - A program calls a C library with `ccall((:strlen, LIBC), Csize_t, (Ptr{UInt8},), text)`, where `const LIBC = "libc.so.6"` names the library. `unsafe_load`, `unsafe_store!` and
