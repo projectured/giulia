@@ -329,7 +329,7 @@ function list_libraries(program::Program, slots::Vector{Int})
     names = program.names
     libraries = String[]
     for slot in slots
-        if is_c_slot(names, slot)
+        if is_c_slot(names, slot) && !is_memory_slot(slot)
             library = ask_tree(program, get_number!(names, get_c_library(names, slot)))
             if is_library_constant(library)
                 name = get_text(names, library.children[1].name)

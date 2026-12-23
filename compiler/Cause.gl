@@ -229,6 +229,8 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return "the body of a `for` can keep the array of the loop only by a promise"
     elseif kind == STEP_FOR
         return "the body of a `for` can change the array of the loop"
+    elseif kind == STEP_EFFECT && cause.name == NAME_UNSAFE_STORE
+        return describe_no_step(names, cause.name, FACT_NO_OUTSIDE_EFFECT)
     elseif kind == STEP_EFFECT && fact == FACT_ENDS
         return combine_texts(["`", name, "` can wait for the outside"])
     elseif is_make_step(kind)

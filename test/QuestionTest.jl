@@ -297,6 +297,36 @@ end
           [(no, 0, true, yes), (no, 0, true, no), (no, 0, true, yes)]
 end
 
+# A read of the memory of C changes nothing, but it can give another value each time. A write changes it, and C can have the address of a value of the
+# program there.
+@testset "the facts of a method that uses the memory of C" begin
+    program = ask_about("""
+        function read_number(place::Ptr{Int})
+            return unsafe_load(place, 2)
+        end
+        function read_text(place::Ptr{UInt8})
+            return unsafe_string(place)
+        end
+        function write_number(place::Ptr{Int})
+            unsafe_store!(place, 1)
+            return 1
+        end
+        function uses_write(place::Ptr{Int})
+            return write_number(place) + read_number(place)
+        end
+        """)
+    yes, no = Compiler.FACT_YES, Compiler.FACT_NO
+    function read_facts(slot)
+        reads_only, others... = (get_answer(program, kind, slot) for kind in (Compiler.ASK_READS_ONLY, Compiler.ASK_NO_OUTSIDE_EFFECT, Compiler.ASK_SAME_RESULT))
+        return (Compiler.read_fact_value(reads_only), Compiler.read_fact_run_change(reads_only), Compiler.read_fact_value.(others)...)
+    end
+    slots = ["read_number(Ptr{Int})", "read_text(Ptr{UInt8})", "write_number(Ptr{Int})", "uses_write(Ptr{Int})"]
+    @test read_facts.(slots) == [(yes, false, yes, no), (yes, false, yes, no), (no, true, no, no), (no, true, no, no)]
+    # Only a text of the memory of C is a value in the memory of the program. The text is new, and nothing else has it.
+    read_memory_facts(slot) = Tuple(Compiler.read_fact_value(get_answer(program, kind, slot)) for kind in (Compiler.ASK_MAKES_NOTHING, Compiler.ASK_KEEPS_NOTHING, Compiler.ASK_FRESH_RESULT))
+    @test read_memory_facts.(slots) == [(yes, yes, yes), (no, yes, yes), (yes, yes, yes), (yes, yes, yes)]
+end
+
 @testset "a shared variable lies in a box, which is no object of an argument, and which can hold one" begin
     source = """
         function count_items(values::Vector{Int})

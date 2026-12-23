@@ -137,7 +137,7 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 117 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 118 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
@@ -174,6 +174,7 @@ and the 106th is the list of the scoped values ([Scoped values](#scoped-values))
 | `rethrow`, `make_backtrace` | throws an exception again with the calls that waited at its first throw; gives the value of `catch_backtrace()` |
 | `set_scoped_value`, `leave_scoped_values` | gives a scoped value a new value at the start of a `with`; takes the last changes back at its end |
 | `take_named_part` | gives the part of an open tuple with a name as a value of an open type, or ends the run: for `options.width` with `options::NamedTuple`, and for `getfield` with a name that is a value |
+| `copy_c_text` | for `unsafe_string`: gives a text with the bytes at an address of C, or ends the run for the null address |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
@@ -267,7 +268,9 @@ The word `active_declaration` of the machine holds the slot of the method whose 
 | --- | --- |
 | a method that declares `no_outside_effect` or `same_result`, and a test that does not declare `outside_effect` | `write_declaration_start!` keeps the old value at the start and writes the slot of the method with the number of its fact. The word of an active `same_result` stays when the method declares only `no_outside_effect`, because `same_result` is the stronger one. `write_end!` writes the old value back at each end, after the checks of the `provides`. |
 | a C function without the pure declaration | `write_declaration_check` reads the word before the code asks for the address of the function. When the word is not 0, the run ends with the fault `FAULT_DECLARES`: the word, and the address of the name of the C function. |
-| `objectid` of a value that can change | `check_same_result` of the machine ends the run with the same fault when the word has the number of `same_result` |
+| `unsafe_store!` | `@check_effect` reads this word and the word `active_writes_declaration` ([The memory of C](#the-memory-of-c)) |
+| `unsafe_load` | `@check_read` looks in this word for the number of `same_result` |
+| `objectid` of a value that can change, `unsafe_string` | `check_same_result` of the machine ends the run with the same fault when the word has the number of `same_result` |
 | a `try` | keeps the word at its start, and writes it back at the start of its `catch` and of its `finally` ([Exceptions](#exceptions)) |
 | each other code, and all code at the levels 1 and 0 | nothing |
 
@@ -419,6 +422,31 @@ content of an argument know the address 0 too.
 
 `for i in first:step:last` counts its passes from 0 to the count of the last pass, which is `(last - first) ÷ step` as a number without a sign. The value of a pass is `first + pass * step`. So no
 addition goes over the largest `Int`, and the loop has the same head as one with the step 1.
+
+## The memory of C
+
+`unsafe_load` is one `load` and `unsafe_store!` one `store` of LLVM, with the type of the address and with the alignment of one byte. A place moves the address with
+`getelementptr` first. A plain struct is a struct of LLVM, so its fields have the places that C gives them on x86-64. A value without data needs no instruction.
+
+LLVM takes a read or a write of the null address for code that never runs, and can then remove the test before it. So a function that uses the memory of C has the
+attribute `null_pointer_is_valid`, and a caller gets it with a copy of the function. The run then ends at the read or the write, with the outcome `crashed`.
+
+Each of `unsafe_load`, `unsafe_store!` and `unsafe_string` has a slot with its own name, such as `unsafe_load`, which counts as the slot of a C function without the pure
+declaration ([decision 147](../../design/architecture-decisions.md#147-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
+The code of a function that uses one of them marks its slot at the start of the function, before the first loop. So a loop of reads holds no
+mark, and LLVM makes vector instructions from it:
+
+```text
+define i64 @f$0(ptr %table, ptr %numbers, i64 %count) {
+  call void @f$3(ptr %table)                 the mark of the slot `unsafe_load`, as an inline function
+  …
+  %5 = getelementptr i32, ptr %4, i64 %3     unsafe_load(numbers, index)
+  %6 = load i32, ptr %5, align 1
+```
+
+At the safety level 2, the helper `@check_effect` reads the two words of [the active declaration](#the-declaration-that-is-active) before each write. When one
+of them is not 0, it calls the code of the slot `unsafe_store!`, which ends the run with the reason. The helper `@check_read` does this before each `unsafe_load`
+when the declaration `same_result` is active, and `copy_c_text` has this check for `unsafe_string`. A run calls the code of a slot of the memory only there.
 
 ## Symbols
 
@@ -600,6 +628,7 @@ A test that needs the exact calls of a program sets the limit to 0. [testing-gui
 | [LlvmOperation.gl](../../../compiler/LlvmOperation.gl) | the code of the operators and of the functions of the language |
 | [LlvmTuple.gl](../../../compiler/LlvmTuple.gl) | the code of tuples: their parts, the open tuple, `isa` and `===`, a loop over the parts, and a value that is taken apart |
 | [CFunction.gl](../../../compiler/CFunction.gl) | the slot and the block of a C function, and the code of a `ccall` |
+| [CMemory.gl](../../../compiler/CMemory.gl) | the check and the code of `unsafe_load`, `unsafe_store!` and `unsafe_string`, and their slots |
 | [Description.gl](../../../compiler/Description.gl) | the description of a type as a constant for LLVM |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types, and the block of their methods |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function with its copies, and the text of each slot without a definition |

@@ -349,6 +349,8 @@ typedef struct {
     // The code of a method that declares `makes_nothing` uses this one, at the safety level 2, at its start and at each end. It gives the bytes that the run
     // took for its values until now. A search for free memory does not change the number.
     int64_t (*count_memory)(char **table);
+    // `unsafe_string` uses the last one. It gives a text with `count` bytes at an address of C, or without a count with those before the first byte 0.
+    Text *(*copy_c_text)(char **table, const char *address, bool has_count, int64_t count, int64_t type);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     Text **field_names;
@@ -386,7 +388,7 @@ enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAU
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
              FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
-             FAULT_FIELD, FAULT_FIELD_LIMIT };
+             FAULT_FIELD, FAULT_FIELD_LIMIT, FAULT_NULL_ADDRESS };
 enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT };      // the step 0 of a loop, and a count of elements that is negative or too large
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first

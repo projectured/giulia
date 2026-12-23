@@ -56,13 +56,13 @@ level, the second argument, as the language does at level 2.
 
 The declaration `no_outside_effect` has the check of level 2 too: it is active while a method that declares it runs, and while a test runs that
 does not declare `outside_effect`. A `ccall` of a function without the pure declaration is then a `DeclarationError` with the reason of the
-language. The declaration `same_result` has this check too, and `objectid` of a value that can change is then such an exception. So is a read of the
-value of a `WeakRef` or of a scoped value.
+language, and so is `unsafe_store!`. The declaration `same_result` has this check too, and `objectid` of a value that can change, `unsafe_load` and
+`unsafe_string` are then such an exception. So is a read of the value of a `WeakRef` or of a scoped value.
 
 The declarations `reads_only` and `writes` have the check of level 2 too. The content of each argument that the declaration keeps gets a number
 before the first `requires` and after the last `provides`, and two different numbers are a `DeclarationError` with the reason of the language.
-While the method runs, a call of `GC.gc`, of `fix_address!`, of `free_address!`, and of `objectid` with a value that can change is such an
-exception too.
+While the method runs, a call of `GC.gc`, of `fix_address!`, of `free_address!`, of `unsafe_store!`, and of `objectid` with a value that can change
+is such an exception too.
 
 The declaration `ends` has the check of level 2 too. The measure of the method is computed before its first `requires`. A measure that is not
 smaller than the measure of the nearest call of the same method that did not end yet is a `DeclarationError` with the reason of the language, and
@@ -436,22 +436,23 @@ function compute_content(value, skipped::Tuple, declared::IdDict{Any,Int})
     return walk.number == 0 ? UInt(1) : walk.number
 end
 
-"The name of a function of the language that changes the memory of the run, as a reason shows it, or `nothing`."
+"The name of a function of the language that changes the memory of the run or uses the memory of C, as a reason shows it, or `nothing`."
 function find_memory_function(name)
-    name in (:fix_address!, :free_address!, :objectid) && return string(name)
+    name in (:fix_address!, :free_address!, :objectid, :unsafe_load, :unsafe_store!, :unsafe_string) && return string(name)
     name == :(GC.gc) && return "GC.gc"
     return nothing
 end
 
-"Whether an expression is a call of a function that changes the memory of the run, with plain arguments."
+"Whether an expression is a call of a function that changes the memory of the run or uses the memory of C, with plain arguments."
 function is_memory_call(expression)
     Meta.isexpr(expression, :call) && find_memory_function(expression.args[1]) !== nothing || return false
     return !any(argument -> argument isa Expr && argument.head in (:kw, :parameters, :...), expression.args[2:end])
 end
 
 """
-A call of a function that changes the memory of the run behind its check: the call breaks the declaration `reads_only` or `writes` that is
-active. `objectid` changes this memory only for a value that can change, and it then breaks an active `same_result` too.
+A call of a function that changes the memory of the run or uses the memory of C behind its check: the call breaks the declaration `reads_only` or `writes` that is
+active. `objectid` changes this memory only for a value that can change, and it then breaks an active `same_result` too. `unsafe_store!` changes the
+memory of C, so it breaks the declaration `no_outside_effect` too. `unsafe_load` and `unsafe_string` change nothing, and they break only `same_result`.
 """
 function add_memory_check(call::Expr)
     name = find_memory_function(call.args[1])
@@ -459,6 +460,10 @@ function add_memory_check(call::Expr)
     check = :($(GlobalRef(@__MODULE__, :check_memory_change))($name))
     if name == "objectid" && length(values) == 1
         check = :($(GlobalRef(@__MODULE__, :has_content_object))($(only(values))) && $check)
+    elseif name in ("unsafe_load", "unsafe_string")
+        check = :($(GlobalRef(@__MODULE__, :check_same_result))($name))
+    elseif name == "unsafe_store!"
+        check = Expr(:block, :($(GlobalRef(@__MODULE__, :check_active_declaration))($name)), check)
     end
     assignments = [:($value = $argument) for (value, argument) in zip(values, call.args[2:end])]
     return Expr(:let, Expr(:block, assignments...), Expr(:block, check, Expr(:call, call.args[1], values...)))
@@ -471,7 +476,14 @@ the language. `function_name` is the function that the run calls.
 function check_memory_change(function_name::String)
     start = ACTIVE_WRITES_DECLARATION[]
     isempty(start) || throw(DeclarationError("$start `$function_name`"))
-    function_name == "objectid" && is_same_result(ACTIVE_DECLARATION[]) && throw(DeclarationError("$(ACTIVE_DECLARATION[]) `$function_name`"))
+    function_name == "objectid" && check_same_result(function_name)
+    return nothing
+end
+
+"End the run when a declaration `same_result` is active, with the reason of the language. `function_name` is the function that the run calls."
+function check_same_result(function_name::String)
+    start = ACTIVE_DECLARATION[]
+    is_same_result(start) && throw(DeclarationError("$start `$function_name`"))
     return nothing
 end
 

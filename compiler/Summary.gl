@@ -22,8 +22,9 @@ const STEP_THROW = 13                        # an operation that can throw an ex
 const STEP_TRY = 14                          # a `try` with a `catch`; the target is the last step of its block
 const STEP_RETHROW = 15                      # `rethrow()`; the source is the step of the `try` of its `catch`
 const STEP_RUN_READ = 16                     # a read of a value that can differ between two equal calls without a write of the program; the slot is that
-                                             # of a scoped value, or 0 with `WeakRef`, the type that holds the value, as the source; the target, which
-                                             # can be 0, is an object from outside of the method that is no argument
+                                             # of a scoped value, or 0 with `WeakRef`, the type that holds the value, or a function that reads the
+                                             # memory of C as the source; the target, which can be 0, is an object from outside of the method that is
+                                             # no argument
 const STEP_OPEN_READ = 17                    # a read of a field of an object that can be a `WeakRef`, which only the run knows; the source is as for `STEP_RUN_READ`
 # The next three kinds are the steps whose cost depends on a type that only the run knows. A method has one such step at most, the first one.
 const STEP_SELECT = 18                       # a call that selects its method when the program runs; the slot is that of the call
@@ -1107,6 +1108,8 @@ function add_operation_throws!(facts::LocalFacts, checker::FunctionChecker, node
         add_throw!(facts, checker, NAME_ERROR_EXCEPTION, node)
     elseif name == NAME_THROW
         add_throw!(facts, checker, node.children[1].type, node)
+    elseif name == NAME_UNSAFE_STRING
+        add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
     elseif name == NAME_RETHROW
         add_step!(facts, STEP_RETHROW, 0, facts.open_catch, node)
     end
@@ -1837,7 +1840,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
             add_step!(facts, STEP_KEEP, 0, value, node)
         end
     end
-    is_effect = name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC || name == NAME_CCALL
+    is_effect = name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC || name == NAME_CCALL || name == NAME_UNSAFE_STORE
     # The number of an object that can change comes from the run at the first ask, so the ask changes the memory of the run.
     if name == NAME_OBJECTID && can_change(program, node.children[1].type)
         is_effect = true
@@ -1847,12 +1850,19 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         if name == NAME_FIX_ADDRESS || name == NAME_OBJECTID
             add_make!(facts, checker, name, node)
         end
+    elseif is_memory_read(name)
+        # Each C function can write its memory between two reads.
+        add_step!(facts, STEP_RUN_READ, 0, name, node)
     end
     if name == NAME_OBJECTID && !can_compare_identity(checker, node.children[1].type) || name == NAME_HASMETHOD && node.target != 0
         add_open_step!(facts, STEP_OPEN_USE, name, node.number)
     end
     add_operation_throws!(facts, checker, node)
-    if can_hold_object(program, node.type)
+    if name == NAME_UNSAFE_STRING
+        # The text has a copy of the bytes. A value of `unsafe_load` is a plain value, which is no object.
+        add_make!(facts, checker, name, node)
+        return add_new_value!(facts, 0, node)
+    elseif can_hold_object(program, node.type)
         return get_constant_value!(facts, node)
     end
     return 0
@@ -2951,13 +2961,18 @@ end
 
 # A function of the language with an effect. A C function without the pure declaration is an effect outside of the program, and it can give another
 # result each time. `GC.gc`, `fix_address!`, `free_address!` and `objectid` of a value that can change are writes of the memory of the run, and no
-# effect outside. Only `objectid` gives a value of this memory, a number that the run gave at the first ask.
+# effect outside. Only `objectid` gives a value of this memory, a number that the run gave at the first ask. `unsafe_store!` is both: it writes the
+# memory of C, and C can have the address of a value of the program.
 function apply_effect!(solution::FactSolution, step::Int, name::Int)::Bool
-    if name == NAME_CCALL
+    is_changed = false
+    if name == NAME_CCALL || name == NAME_UNSAFE_STORE
         is_changed = keep_no_cause!(solution, FACT_NO_OUTSIDE_EFFECT, step)
-        return keep_no_cause!(solution, FACT_SAME_RESULT, step) || is_changed
+        is_changed = keep_no_cause!(solution, FACT_SAME_RESULT, step) || is_changed
     end
-    is_changed = !solution.changes_run
+    if name == NAME_CCALL
+        return is_changed
+    end
+    is_changed = is_changed || !solution.changes_run
     solution.changes_run = true
     keep_change_cause!(solution, step)
     if name == NAME_OBJECTID
@@ -3368,8 +3383,9 @@ function check_condition_reads!(checker::FunctionChecker, statement::Node, expre
             insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", describe_write(checker, node), " changes ", names]))
         elseif kind == STEP_CALL
             check_called_summary!(checker, statement, user, variables, facts, step, solution, found[facts.places[step]])
-        elseif kind == STEP_EFFECT && facts.sources[step] == NAME_CCALL
-            insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, `ccall` has an effect outside of the program"]))
+        elseif kind == STEP_EFFECT && (facts.sources[step] == NAME_CCALL || facts.sources[step] == NAME_UNSAFE_STORE)
+            insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, `", get_text(program.names, facts.sources[step]),
+                "` has an effect outside of the program"]))
         elseif kind == STEP_EFFECT
             insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, `", get_text(program.names, facts.sources[step]),
                 "` changes the memory of the run"]))
@@ -3736,6 +3752,8 @@ function check_declared_step!(checker::FunctionChecker, facts::LocalFacts, solut
         elseif summary.changes_run
             insert_check_error!(checker, find_node(tree, facts.nodes[step]), combine_texts([method, " can change the memory of the run", run_ending]))
         end
+    elseif kind == STEP_EFFECT && facts.sources[step] == NAME_UNSAFE_STORE
+        insert_check_error!(checker, find_node(tree, facts.nodes[step]), combine_texts(["`unsafe_store!` changes the memory of C", run_ending]))
     elseif kind == STEP_EFFECT && facts.sources[step] != NAME_CCALL
         insert_check_error!(checker, find_node(tree, facts.nodes[step]),
                             combine_texts(["`", get_text(names, facts.sources[step]), "` changes the memory of the run", run_ending]))
@@ -3773,7 +3791,9 @@ end
 # What a function of the language, a C function or a read does against a fact, for a person.
 function describe_no_step(names::TextTable, name::Int, fact::Int)
     subject = combine_texts(["`", get_text(names, name), "`"])
-    if has_slot_start(names, name, FIRST_SLOT_START)
+    if name == NAME_UNSAFE_STORE
+        return combine_texts([subject, " changes the memory of C"])
+    elseif has_slot_start(names, name, FIRST_SLOT_START)
         subject = combine_texts(["`", get_text(names, get_shown_method(names, name)), "`"])
     elseif name == NAME_OBJECTID
         subject = combine_texts([subject, " of a value that can change"])

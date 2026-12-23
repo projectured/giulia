@@ -337,6 +337,7 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         set_fault(sprintf(fault_text, first == ARGUMENT_STEP ? "the step of the loop is 0" : "the count of a new array is negative or too large"));
         break;
     case FAULT_UNDEFINED: set_fault(sprintf(fault_text, "the program reads an element of an array before its first write")); break;
+    case FAULT_NULL_ADDRESS: set_fault(sprintf(fault_text, "`unsafe_string` of the null address")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:
         print_result(table, second);
@@ -503,6 +504,7 @@ static const char EMPTY_ARRAY_MESSAGE[] = "array must be non-empty";
 static const char SYMBOL_MESSAGE[] = "Symbol name may not contain \\0";
 static const char STEP_MESSAGE[] = "step cannot be zero";
 static const char COUNT_MESSAGE[] = "invalid GenericMemory size: the number of elements is either negative or too large for system address width";
+static const char NULL_MESSAGE[] = "cannot convert NULL to string";
 enum { EXPONENT_MESSAGE_ROOM = 500 };
 
 static void write_exponent_message(char *message, int64_t n) {
@@ -548,6 +550,7 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
         if (has_text((const Text *)fields[0], SYMBOL_MESSAGE)) end_run(table, FAULT_SYMBOL, 0, 0);
         if (has_text((const Text *)fields[0], STEP_MESSAGE)) end_run(table, FAULT_ARGUMENT, ARGUMENT_STEP, 0);
         if (has_text((const Text *)fields[0], COUNT_MESSAGE)) end_run(table, FAULT_ARGUMENT, ARGUMENT_COUNT, 0);
+        if (has_text((const Text *)fields[0], NULL_MESSAGE)) end_run(table, FAULT_NULL_ADDRESS, 0, 0);
     } else if (has_type_name(table, exception, "UndefRefError")) {
         end_run(table, FAULT_UNDEFINED, 0, 0);
     } else if (has_type_name(table, exception, "MethodError")) {
@@ -844,6 +847,23 @@ static Text *join_parts(char **table, TextPart *parts, int64_t count, int64_t ty
     return text;
 }
 
+// A method that declares `same_result` gives no value of this run, and none of the memory of C. So `objectid` of a value that can change and `unsafe_string`
+// end the run while such a declaration is active. The code of a method has the same check before `unsafe_load` and before a read of the value of a `WeakRef`,
+// and `read_field` makes it for a use by a name.
+static void check_same_result(char **table, const char *function_name) {
+    int64_t declaration = get_machine(table)->active_declaration;
+    if (declaration / CONDITION_PLACE_UNIT == FACT_SAME_RESULT) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
+}
+
+// A text with bytes of the memory of C. A count that no run has room for, also a negative one, ends the run as a full memory does.
+static Text *copy_c_text(char **table, const char *address, bool has_count, int64_t count, int64_t type) {
+    check_same_result(table, "unsafe_string");
+    if (!address) stop(table, FAULT_NULL_ADDRESS, 0, 0);
+    if (has_count && (count < 0 || (size_t)count > MEMORY_LIMIT)) stop(table, FAULT_MEMORY, 0, 0);
+    const Array bytes = {.elements = (char *)address, .count = has_count ? count : (int64_t)strlen(address)};
+    return make_text(table, &bytes, type);
+}
+
 // The address of the C function of a slot, when it is known. `library` is the text with the name of the library in the code of the
 // slot. Another code of the slot, which an edit gave to a program that runs, has its text at another place.
 typedef struct {
@@ -1127,6 +1147,7 @@ static char *make_exception(char **table, const int64_t *types) {
     case FAULT_SYMBOL: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, SYMBOL_MESSAGE));
     case FAULT_ARGUMENT: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, first == ARGUMENT_STEP ? STEP_MESSAGE : COUNT_MESSAGE));
     case FAULT_UNDEFINED: return make_object(table, types[UNDEF_REF_ERROR], 0);
+    case FAULT_NULL_ADDRESS: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, NULL_MESSAGE));
     case FAULT_CODE_POINT: return make_half_word(table, types[CODE_POINT_ERROR], (uint32_t)first);
     case FAULT_CHARACTER: return make_half_word(table, types[INVALID_CHAR_ERROR], (uint32_t)first);
     case FAULT_METHOD: return make_word(table, types[METHOD_ERROR], copy_message(table, types, fault_text));
@@ -1171,13 +1192,6 @@ static int64_t fixed_count, fixed_room;
 static void check_memory_change(char **table, const char *function_name) {
     int64_t declaration = get_machine(table)->active_writes_declaration;
     if (declaration) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
-}
-
-// A method that declares `same_result` gives no value of this run. So `objectid` of a value that can change ends the run while such a declaration is
-// active. The code of a method has the same check before a read of the value of a `WeakRef`, and `read_field` makes it for a use by a name.
-static void check_same_result(char **table, const char *function_name) {
-    int64_t declaration = get_machine(table)->active_declaration;
-    if (declaration / CONDITION_PLACE_UNIT == FACT_SAME_RESULT) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
 }
 
 static void fix_address(char **table, char *value) {
@@ -2063,6 +2077,7 @@ static uint64_t compute_content(char **table, int64_t type, const char *value, c
 // entry of `take_exception` gives an exception that is there itself: 256 is the place of `exception` in the machine.
 _Static_assert(offsetof(Machine, exception) == 256, "the entry of `take_exception` reads the wrong place");
 _Static_assert(offsetof(Machine, find_field) == 112 * sizeof(void *), "the code calls `find_field` at the wrong place");
+_Static_assert(offsetof(Machine, copy_c_text) == 117 * sizeof(void *), "the code of `unsafe_string` reads the wrong place");
 MAKE_ENTRY(take_exception, "\tmovq (%rdi), %rax\n\tmovq 256(%rax), %rax\n\ttestq %rax, %rax\n\tje 1f\n\tret\n1:\n");
 MAKE_ENTRY(stop, "");
 MAKE_ENTRY(grow_array, "");
@@ -2070,6 +2085,7 @@ MAKE_ENTRY(copy_array, "");
 MAKE_ENTRY(make_undefined_array, "");
 MAKE_ENTRY(make_text, "");
 MAKE_ENTRY(join_parts, "");
+MAKE_ENTRY(copy_c_text, "");
 MAKE_OPEN_ENTRY(find_c_function, "");
 MAKE_ENTRY(fix_address, "");
 MAKE_ENTRY(free_address, "");
@@ -2133,6 +2149,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_float_rest = enter_compute_float_rest,
                      .take_named_part = enter_take_named_part,
                      .count_memory = enter_count_memory,
+                     .copy_c_text = enter_copy_c_text,
                      .region = region, .leave = leave};
 }
 

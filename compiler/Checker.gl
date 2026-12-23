@@ -3057,6 +3057,8 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
     user = get_text(checker.program.names, node.name)
     if node.name == NAME_NEW
         return find_new_type!(checker, node)
+    elseif is_memory_slot(node.name)
+        return find_memory_type!(checker, node)
     elseif node.name == NAME_GC
         if length(node.children) == 1
             check_type_of!(checker, node.children[1], NAME_BOOL, user)

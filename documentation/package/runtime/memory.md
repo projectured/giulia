@@ -188,6 +188,10 @@ the rows "longest search for free memory".
 | `objectid(value)` | gives a number: from the contents of a value that can not change, and from the run at the first ask for a value that can change. The number stays when the value moves ([decision 98](../../design/architecture-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)). A value of an open type has the number that it has with its exact type ([decision 114](../../design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)). |
 | `fix_address!(value)`, `free_address!(value)` | keeps a value alive and at its place while C holds its address in a way that the compiler does not see ([machine-code.md](../compiler/machine-code.md#what-belongs-to-the-code)) |
 
+The memory of C is no part of the region. A search follows no address of C, so an address in the memory of C or in a variable keeps no value alive. A
+program that writes the address of its own array there needs `fix_address!`. A value that `unsafe_load` or `unsafe_string` gives is a copy in the region
+([language.md](../compiler/language.md#the-expressions)).
+
 A run that takes more memory than its region has ends with the outcome `stopped`, and the reason gives the bytes.
 
 ## Limits of today

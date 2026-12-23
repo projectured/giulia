@@ -262,7 +262,7 @@ end
 function gives_no_value(node::Node)
     name = node.name
     return node.kind == NODE_CALL && (name == NAME_PUSH || name == NAME_ERROR || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC ||
-                                      name == NAME_THROW || name == NAME_RETHROW)
+                                      name == NAME_THROW || name == NAME_RETHROW || name == NAME_UNSAFE_STORE)
 end
 
 # Whether a statement throws an exception and does nothing else.

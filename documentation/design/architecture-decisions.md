@@ -2783,7 +2783,8 @@ the plan, which the owner approved on 2026-12-22. The other points are proposals
   the type. `Int(address)` gives its bits without a check. `===` of addresses of two types is always `false`, and the checker refuses it with the way around it.
 - **Why only from C:** the store keeps the result of a test that reached no C function without the pure declaration. An own array has another address in each
   run. So `pointer(values)` could give such a test another result each time, and the store would keep the first one. With this rule, the record of a test
-  needs no new part.
+  needs no new part. A test can still make an address from `C_NULL` and a number, so a read of the memory has a mark of its own
+  ([decision 147](#147-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
 - **Why the names of C are only names:** Julia has one type with two names too. Each part of the compiler that compares two types then knows one of them.
 - **Rejected:** `pointer(values)` and `Ptr{T}(n)`, for the reason above. Also rejected: a type `Ptr` without a target, because `unsafe_load` needs the type of the
   value. Also rejected: a mark at a struct that C knows, because the layout of a plain struct is that of C already. Also rejected: a struct by value in a call
@@ -3331,6 +3332,38 @@ of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [
   land needs about 5 minutes, and a land behind a red one needs two runs. A fault that only this machine shows is found after the land.
 - **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, [LandTest.jl](../../test/LandTest.jl) for the queue and the check of each day, and sections 14 to 16 of
   the first plan and 11 to 13 of the second one for the measures.
+
+## 147. A read of the memory of C is one instruction, and its function counts as a C function
+
+**Built** in step 3 of [the plan of the window](../../plan/pending/a-program-opens-a-window.md) ([CMemory.gl](../../compiler/CMemory.gl),
+[LlvmText.gl](../../compiler/LlvmText.gl), [Summary.gl](../../compiler/Summary.gl), [Machine.c](../../runtime/Machine.c)). **Proposal** 5 of the plan, which the owner
+approved on 2026-12-22, and proposals of the assistant in the work on the step.
+
+- **The functions** are those of Julia: `unsafe_load`, `unsafe_store!` and `unsafe_string`, with the place and the count as the last argument.
+- **No check.** A read or a write is one instruction. A wrong address ends the run as `crashed`. Only `unsafe_string` looks at its address: the null address
+  throws the `ArgumentError` of Julia.
+- **The null address** is an address as each other one for LLVM, by the attribute `null_pointer_is_valid` of each function that uses the memory of C. Without it, LLVM takes a
+  read or a write there for code that never runs: it can remove the test before it, and the run then goes on with a wrong result.
+- **The slot.** Each function has a slot with its name, such as `unsafe_load`. It counts as the slot of a C function without the pure declaration, so the server keeps no result of a test
+  that reached it.
+- **Why a slot:** the store does not see what lies in the memory of C. [Decision 128](#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is) says that an
+  address comes from C, but `C_NULL + 8` is an address that no C function gave, and a pure C function can give one too. A test could read memory with it, and
+  the store would keep its result. The mark is an exact rule for each such case, and the record of a test needs no new part.
+- **Where the mark is:** at the start of the function that uses the memory. A mark at each read is a write in a loop, and LLVM then makes no vector instructions. So a test that
+  reached the function and not the read runs each time too, which costs only time.
+- **The facts:** a read changes nothing and is no effect outside. A write is both an effect outside and a change of the memory of the run, because C can have the address of a value
+  of the program. A read can give another value each time, so it is a no of `same_result`, and a write is one too, as each effect outside
+  ([decision 140](#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one)). At the safety level 2, each write
+  reads the words of the active declarations, and each read looks for an active `same_result`. `unsafe_string` makes a new text, so it is a no of `makes_nothing`, and its result
+  is fresh. `unsafe_load` and `unsafe_store!` copy plain values, so they make no value and keep no object
+  ([decision 160](#160-a-summary-says-whether-a-call-makes-a-value-and-what-keeps-an-object-of-an-argument)).
+- **Rejected:** a check of the address before each read. Only the kernel knows which memory is there, so each read would need a call of the system, and a wrong address inside
+  of this memory would still pass. Also rejected: the slot of each C function that gave the address as the reason, because the numbers of an address have no such mark.
+- **Cost:** a test that reads the memory of C runs with each `test`, also when it gives the same each time.
+- **Shown by:** "a program and C exchange random plain structs" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a C library, the program and stock Julia
+  agree about 1,000 structs of 25 types; "a run that reads or writes the memory of C marks it, and a wrong address ends it" and "a run at level 2 ends when a method that declares reaches a
+  write of the memory of C" there; "a run at level 2 ends when a method that declares `same_result` reads the memory of C" there; and "a test that uses the memory of C runs each time" of [ServerTest.jl](../../test/ServerTest.jl) and
+  [NewServerTest.jl](../../test/NewServerTest.jl).
 
 ## 148. The form of the data that somebody made only grows
 

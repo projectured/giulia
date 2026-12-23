@@ -1010,7 +1010,9 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                   ": leaf$types makes a value of the type `Vector{Int}`"),
                  ("makes_nothing", " others = copy(items)\n return 1", 3, "this makes a value of the type `Vector{Int}`", "this call can make a value",
                   ": leaf$types makes a value of the type `Vector{Int}`"),
-                 ("makes_nothing", " objectid(items)\n return 1", 3, "`objectid` takes memory", "this call can make a value", ": in leaf$types, `objectid` takes memory")]
+                 ("makes_nothing", " objectid(items)\n return 1", 3, "`objectid` takes memory", "this call can make a value", ": in leaf$types, `objectid` takes memory"),
+                 ("makes_nothing", " unsafe_string(Ptr{UInt8}(C_NULL))\n return 1", 3, "`unsafe_string` takes memory", "this call can make a value",
+                  ": in leaf$types, `unsafe_string` takes memory")]
         for (word, body, line, problem, call_problem, way) in steps
             # The word stands in the `keeps` of `f`, and in the set that `g` keeps. The error hides no type, so a caller has none.
             start = head(word)
@@ -1051,7 +1053,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         method(name, word, body) = "function $name(group::Group, items::Vector{Int})\n$(isempty(word) ? "" : " keeps($word)\n")$body\nend\n"
         types = "(Group, Vector{Int})"
         break_word(word, problem; line = 3, name = "f") = Dict("$name$types" => [(line, "`$name$types` keeps `$word`, and $problem")])
-        for body in (" group.items = copy(items)\n return length(items)", " others = copy(items)\n return others", " others = [items]\n return nothing")
+        for body in (" group.items = copy(items)\n return length(items)", " others = copy(items)\n return others", " others = [items]\n return nothing",
+                     " return unsafe_string(Ptr{UInt8}(C_NULL))", " unsafe_store!(Ptr{Int}(C_NULL), length(items))\n return unsafe_load(Ptr{Int}(C_NULL))")
             @test find_check_errors(group * method("f", "keeps_nothing, fresh_result", body)) == Dict()
         end
         put = " group.items = items\n return 1"
@@ -1235,6 +1238,13 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_messages(report * "function test_report()\n declares(outside_effect)\n return report() > Int32(0)\nend", "test_report()") == none
         # A function with an argument and a function with another name are no tests.
         @test find_check_errors(report * "function test_report(a::Int)\n return report() > Int32(a)\nend\nfunction check_report()\n return report() > Int32(0)\nend") == Dict()
+        # `unsafe_store!` counts as a C function without the pure declaration, and it changes the memory. A read of the memory of C is no effect.
+        @test find_messages("function f(p::Ptr{Int})\n declares(no_outside_effect)\n unsafe_store!(p, 1)\n return 1\nend", "f(Ptr{Int})") ==
+              (; errors = [(3, "`unsafe_store!` changes the memory of C, and the method declares `no_outside_effect`")], warnings = [])
+        @test find_messages("function f(p::Ptr{Int})\n declares(reads_only)\n unsafe_store!(p, 1)\n return 1\nend", "f(Ptr{Int})") ==
+              (; errors = [(3, "`unsafe_store!` changes the memory of C, and the method declares `reads_only`")], warnings = [])
+        @test find_messages("function f(p::Ptr{Int})\n declares(no_outside_effect)\n declares(reads_only)\n return unsafe_load(p) + ncodeunits(unsafe_string(Ptr{UInt8}(p)))\nend",
+                            "f(Ptr{Int})").errors == []
         # A test can change the memory of the run, and a test without an effect has no message.
         @test find_messages("function test_clean()\n GC.gc()\n return objectid([1]) != UInt64(0)\nend", "test_clean()") == none
         @test find_messages(shapes * "function test_shape()\n shapes = Shape[]\n push!(shapes, Box(1))\n return describe(shapes[1]) == 1\nend", "test_shape()") == none
@@ -1867,6 +1877,31 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 end
                 """
             @test find_check_errors(text) == Dict("f(Ptr{Int32}, Ptr{Row}, Int, Vector{Int}, Any)" => [(2, message)])
+        end
+        for (statement, message) in (
+                "y = unsafe_load(x)" => "unsafe_load needs an address of C, x gives Int",
+                "y = unsafe_load(v, 1)" => "unsafe_load needs an address of C, v gives Vector{Int}",
+                "y = unsafe_load(a)" => "unsafe_load needs a value of an exact type, a gives Any; test it with `isa` first",
+                "y = unsafe_load(n)" => "unsafe_load needs an address with the type of a value, n gives Ptr{Nothing}; write `Ptr{Int32}(address)` first",
+                "unsafe_store!(n, 1)" => "unsafe_store! needs an address with the type of a value, n gives Ptr{Nothing}; write `Ptr{Int32}(address)` first",
+                "y = unsafe_load(p, p)" => "unsafe_load needs Int, p gives Ptr{Int32}", "y = unsafe_load(p, Int32(1))" => "unsafe_load needs Int, Int32 gives Int32",
+                "unsafe_store!(p, x)" => "this address needs Int32, x gives Int", "unsafe_store!(q, Int32(1))" => "this address needs Row, Int32 gives Int32",
+                "unsafe_store!(p, a)" => "this address needs Int32, a gives Any", "unsafe_store!(p, Int32(1), true)" => "unsafe_store! needs Int, the value gives Bool",
+                "y = unsafe_string(p)" => "unsafe_string needs an address of bytes, p gives Ptr{Int32}; write `Ptr{UInt8}(address)` first",
+                "y = unsafe_string(n)" => "unsafe_string needs an address of bytes, n gives Ptr{Nothing}; write `Ptr{UInt8}(address)` first",
+                "y = unsafe_string(Ptr{UInt8}(p), 1.5)" => "unsafe_string needs Int, the value gives Float64",
+                "y = unsafe_string(\"a\")" => "unsafe_string needs an address of C, the value gives String",
+                "y = unsafe_load(q).size" => "Row has no field size")
+            text = """
+                struct Row
+                    count::Cint
+                    next::Ptr{Row}
+                end
+                function f(p::Ptr{Cint}, q::Ptr{Row}, n::Ptr{Cvoid}, x::Int, v::Vector{Int}, a::Any)
+                    $statement
+                end
+                """
+            @test find_check_errors(text) == Dict("f(Ptr{Int32}, Ptr{Row}, Ptr{Nothing}, Int, Vector{Int}, Any)" => [(2, message)])
         end
         @test find_check_errors("struct A\n b::Ptr{B}\nend") == Dict("A" => [(2, "there is no type B")])
         @test find_check_errors("mutable struct B\n x::Int\nend\nstruct A\n b::Ptr{B}\nend") == Dict("A" => [(2, "B is no type of a value of C; $address_rule")])
