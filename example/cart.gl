@@ -27,14 +27,7 @@ function test_get_total_of_empty_cart()
     return get_total(Item[]) == 0
 end
 
-const LIBC = "libc.so.6"
-
-# Prints a line with the function `puts` of C.
-function print_line(text::String)
-    ccall((:puts, LIBC), Int32, (Ptr{UInt8},), text)
-end
-
 # `giulia build` makes a file that runs this function.
 function print_sample_total()
-    print_line("The cart costs $(get_total(make_sample_cart())).")
+    println("The cart costs $(get_total(make_sample_cart())).")
 end
