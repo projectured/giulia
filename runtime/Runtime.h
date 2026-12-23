@@ -497,8 +497,8 @@ enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT };      // the step 0 of a 
 // `DECLARATION_ARGUMENT_UNIT` times the place of the argument that the run changed, or 0.
 #define CONDITION_PLACE_UNIT ((int64_t)1 << 32)
 enum { DECLARATION_ARGUMENT_UNIT = 256 };
-// The numbers of the facts that a method gives the same result each time and that no exception leaves it, as in `compiler/Summary.gl`.
-enum { FACT_SAME_RESULT = 4, FACT_THROWS_NOTHING = 5, FACT_MAKES_NOTHING = 6 };
+// The numbers of the facts that a method gives the same result each time, that no exception leaves it and that it makes no value, as in `compiler/Summary.gl`.
+enum { FACT_SAME_RESULT = 4, FACT_THROWS_NOTHING = 5, FACT_MAKES_NOTHING = 7 };
 
 // Why the last run ended, as data: the kind of the fault, two numbers, a text, and the calls that waited. The text is that of `error`, the value of a broken
 // `provides`, or what a fault of the language says. Whoever shows the fault writes its reason from this data, with the names of the program that it has.
