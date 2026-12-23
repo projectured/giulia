@@ -80,13 +80,14 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | A program is a database of definitions. Each name is stored one time, so a new name compiles nothing | [the bound database](plan/done/the-program-is-a-bound-database.md) |
 | ✅ | An edit of an older program merges into the newest one, and each name keeps the meaning that the agent read | [the bound database](plan/done/the-program-is-a-bound-database.md) |
 | ✅ | `save` and `load`: a program goes into git as text, and comes back as the same definitions | [the bound database](plan/done/the-program-is-a-bound-database.md) |
-| ⬜ | A person reads the newest program and its history in git: the store commits each move of a branch to the git branch that it declares, with the reason. `giulia branches` lists the branches | [the common program](plan/pending/a-team-has-a-common-program.md), step 2 |
+| ✅ | A person reads the newest program and its history in git: the store commits each move of a branch to the git branch that it declares, with the reason. `giulia branches` lists the branches | [the common program](plan/pending/a-team-has-a-common-program.md), step 2 |
 | ⬜ | A branch declares what the tests must show before an edit or a merge moves it: nothing gets worse, or all tests pass | [the common program](plan/pending/a-team-has-a-common-program.md), step 3 |
 | ✅ | The queries `show`, `uses`, `list` and `compare`, and edits by text with the results of the tests in the answer | [the tools of an agent](plan/done/the-tools-of-an-agent-are-functions.md), steps 2 and 3 |
 | ✅ | `giulia run` and instances: a program stays open, an agent evaluates code in it, and it takes the edits of its branch. A changed struct with old values in memory still needs a new start | [the tools of an agent](plan/done/the-tools-of-an-agent-are-functions.md), steps 4 and 5 |
 | ✅ | Code of an agent reads and changes the program, with the same functions as the commands | [the tools of an agent](plan/done/the-tools-of-an-agent-are-functions.md), step 6 |
 | ✅ | The proof, the measures and the comparison of the tools with text files. In a large program, agents need 42 % of the time and read 21 % more | [the tools of an agent](plan/done/the-tools-of-an-agent-are-functions.md), step 7 |
 | ✅ | `giulia explain` names the first call that gives another result than in the last program where the test passed | [the compiler](plan/pending/the-compiler-compiles-itself.md), step 5 |
+| 🔶 | `giulia profile` says which methods need the time of a function, and through which calls. Open: the memory, an executable, the server, and the expression inside of a method | [the profile](plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md), step 2 |
 | ✅ | The store keeps the version of each C library that a program uses | [the libraries](plan/done/the-store-keeps-the-version-of-each-library.md) |
 
 ### The language
@@ -126,7 +127,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | Scoped values: `const DEPTH = ScopedValue(0)`, `DEPTH[]` and `with(DEPTH => 1) do` … `end` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 2 |
 | ⬜ | Dictionaries and sets | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, parts 3 to 5 |
 | ⬜ | Macros, as a program of their own. An edit of a macro repeats only the work that used it | [the macros](plan/pending/the-macros-are-a-program-of-their-own.md) |
-| 🔶 | A program opens a window with the C library SDL2 and draws, and a test shows it without a screen. It uses the forms of Julia for an address, which are `Ptr{T}` and `C_NULL`, and the names of the types of C, such as `Cint`. Open: `unsafe_load`, `unsafe_store!`, `unsafe_string` and `Ref` | [the window](plan/pending/a-program-opens-a-window.md) |
+| 🔶 | A program opens a window with the C library SDL2 and draws, and a test shows it without a screen. It uses the forms of Julia for an address, which are `Ptr{T}` and `C_NULL`, and the names of the types of C, such as `Cint`. `unsafe_load`, `unsafe_store!` and `unsafe_string` use the memory of C. Open: `Ref` | [the window](plan/pending/a-program-opens-a-window.md) |
 
 ### Conditions and facts of a method
 
@@ -165,7 +166,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | A holder keeps the newest program of a branch in memory. It answers the reads itself, and each edit is a copy of it | [the holder](plan/done/a-holder-keeps-the-program-of-a-branch.md) |
 | ✅ | A process of a holder can end at each place: the agent gets one answer, and the store has the whole edit or nothing of it | [the holder](plan/done/a-holder-keeps-the-program-of-a-branch.md), step 5 |
 | ⬜ | The tests of the compiler and of the server are programs of Giulia, and the Julia package goes away | [no Julia](plan/pending/the-system-needs-no-julia.md), steps 4 to 6 |
-| ⬜ | A store takes a new version of Giulia with one option at the start of its server, keeps all its programs and branches, and can go back. An older version can use the same store | [a new version](plan/pending/a-store-takes-a-new-version-of-giulia.md) |
+| 🔶 | A store takes a new version of Giulia with one option at the start of its server, keeps all its programs and branches, and can go back. An older version can use the same store | [a new version](plan/pending/a-store-takes-a-new-version-of-giulia.md) |
 | ⬜ | An agent changes the compiler with `giulia set`, and the server takes the new compiler between two requests | [the compiler](plan/pending/the-compiler-compiles-itself.md), steps 7 and 8 |
 | ✅ | `giulia build` writes one file that runs a function of a program on Linux without Giulia, LLVM and SQLite, with only the code of a run | [the executable](plan/pending/a-program-becomes-an-executable.md), steps 1 to 4 |
 | ⬜ | Executables with the features of the language plans | [the executable](plan/pending/a-program-becomes-an-executable.md), step 5 |
@@ -191,7 +192,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | --- | --- | --- |
 | ⬜ | Two stores copy the versions of a program directly. A version has a name that is equal in each store, and a copy changes nothing that it copies | [a store copies the versions of another store](plan/pending/a-store-copies-the-versions-of-another-store.md) |
 | ⬜ | A team has a common program: a member asks its store for a move, and the store makes the merge, runs the tests and moves the branch. A branch is hidden until it is shared | [the common program](plan/pending/a-team-has-a-common-program.md), steps 4 and 5 |
-| 🔶 | A small merge brings one function or one library from another program, without the rest of that program. The program notes where each definition came from. Built: `giulia merge alice main --only wrap`, an answer that names what is missing, and the way back into a library with `--known`. Open: git, and another store | [the small merge](plan/pending/a-merge-brings-single-definitions.md) |
+| 🔶 | A small merge brings one function or one library from another program, without the rest of that program. The program notes where each definition came from. Built: `giulia merge alice main --only wrap`, an answer that names what is missing, the way back into a library with `--known`, and git, so that a merge in another clone knows the origins too. Open: another store | [the small merge](plan/pending/a-merge-brings-single-definitions.md) |
 | ⬜ | The results of tests go with a version, from a store that the person names, so nobody waits for a test that already ran | [the test results](plan/pending/the-test-results-go-with-a-version.md), steps 4 and 5 |
 
 No plan covers these yet:

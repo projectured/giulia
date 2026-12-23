@@ -112,7 +112,7 @@ function find_passed_program(store::Store, number::Int, bound::BoundProgram, tes
     first_number = take_number!(statement)
     statement = prepare_query!(store, QUERY_ANCESTORS, "WITH RECURSIVE ancestors(number) AS (
         SELECT ? UNION SELECT origins.origin FROM ancestors JOIN origins ON origins.program = ancestors.number WHERE origins.definition = 0)
-        SELECT number FROM ancestors WHERE number >= ? AND number < ? ORDER BY number DESC")
+        SELECT number FROM ancestors WHERE number >= ? AND number != ? ORDER BY number DESC")
     bind_number!(statement, 1, number)
     bind_number!(statement, 2, first_number)
     bind_number!(statement, 3, number)
@@ -142,7 +142,7 @@ function make_traced_program(bound::BoundProgram, used::Vector{Int})
     end
     # The descriptions and the blocks of methods that the code of the functions that ran can read.
     data = String[]
-    for slot in find_reached_slots(bound.program, used)
+    for slot in find_reached_slots(bound.program, ASK_CODE, used)
         if is_data_slot(bound.program.names, slot)
             push!(data, get_text(bound.program.names, slot))
         end

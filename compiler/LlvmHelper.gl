@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 116 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 118 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -90,9 +90,14 @@
 #   113    find_field(table, slot, value)                gives the address of the field in a value of an open type, or throws a `FieldError`
 #   114    read_field(table, slot, value)                gives the value of the field, in a box when its type needs one
 #   115    write_field(table, slot, value, new_value, types)   writes a value of an open type into the field, as a value of the type of the field
-# The read of a part by its name uses the last one, where only the run knows the names or the name:
+# The read of a part by its name uses the next one, where only the run knows the names or the name:
 #   116    take_named_part(table, tuple, name)           gives the part of an open tuple with the symbol `name`, as a value of an open type, or ends the run
-# An operation of the language on values of open types uses the next three. `operation` is a number of `OpenOperation.gl`, and `types` has the numbers of the
+# The code of a method that declares that it makes no value uses the next one:
+#   117    count_memory(table)                           gives the bytes that the run took for its values until now
+# `unsafe_string` uses the next one:
+#   118    copy_c_text(table, address, has_count, count, type)   gives a text with `count` bytes at an address of C, or with those before the first
+#                                                        byte 0, or ends the run for the null address
+# An operation of the language on values of open types uses the last three. `operation` is a number of `OpenOperation.gl`, and `types` has the numbers of the
 # types that `write_language_types!` lists. The first two answer that a method of the program can take the values, or that a tree compares them:
 #   133    compute_operation(table, operation, first, second, third, types)   gives the result as a value of an open type, or null
 #   134    test_operation(table, operation, first, second, types)             gives 0 or 1, or a number below 0
@@ -143,7 +148,8 @@ const FAULT_ARGUMENT = 28                    # an argument that Julia refuses: `
 const FAULT_UNDEFINED = 29                   # an element of an array that the program reads before its first write
 const FAULT_FIELD = 30                       # a value whose type has no field with the name of a use: the number of the type, and the address of the symbol
 const FAULT_LANGUAGE_LIMIT = 31              # what Julia allows and Giulia does not, when only the run finds it: 0 and 0, because the machine has the text
-const FAULT_KIND_COUNT = 31
+const FAULT_NULL_ADDRESS = 32                # `unsafe_string` of the null address
+const FAULT_KIND_COUNT = 32
 
 const OPERATION_PLACE = 133                  # the first of the three functions for operations on values of open types
 
@@ -247,10 +253,15 @@ const HELPER_FIND_FIELD = 65
 const HELPER_READ_FIELD = 66
 const HELPER_WRITE_FIELD = 67
 const HELPER_TAKE_NAMED_PART = 68
-const HELPER_COMPUTE_OPERATION = 69
-const HELPER_TEST_OPERATION = 70
-const HELPER_CONVERT_VALUE = 71
-const HELPER_COUNT = 71
+const HELPER_COUNT_MEMORY = 69
+const HELPER_CHECK_EFFECT = 70
+const HELPER_CHECK_READ = 71
+const HELPER_COPY_C_TEXT = 72
+# The numbers 73 to 84 are free.
+const HELPER_COMPUTE_OPERATION = 85
+const HELPER_TEST_OPERATION = 86
+const HELPER_CONVERT_VALUE = 87
+const HELPER_COUNT = 87
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -263,7 +274,11 @@ function get_helper_name(helper::Int)
              "@find_entry", "@make_tuple", "@find_part", "@take_part", "@llvm.memcpy.inline.p0.p0.i64", "@keep_calls", "@rethrow", "@make_backtrace",
              "@read_scoped_value", "@set_scoped_value", "@leave_scoped_values", "@drop_first", "@join_parts", "@find_last_character",
              "@make_undefined_array", "@compute_float_rest", "@find_field", "@read_field", "@write_field", "@take_named_part",
-             "@compute_operation", "@test_operation", "@convert_value"]
+             "@count_memory", "@check_effect", "@check_read", "@copy_c_text"]
+    if helper >= HELPER_COMPUTE_OPERATION
+        names = ["@compute_operation", "@test_operation", "@convert_value"]
+        return names[helper - HELPER_COMPUTE_OPERATION + 1]
+    end
     return names[helper]
 end
 
@@ -464,6 +479,16 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_CONVERT_VALUE
         return combine_texts(["define internal ptr @convert_value(ptr %table, i64 %type, ptr %value, ptr %types) alwaysinline #0 {\n",
             read_machine(OPERATION_PLACE + 2), "  %converted = call ptr %f(ptr %table, i64 %type, ptr %value, ptr %types)\n  ret ptr %converted\n}\n"])
+    elseif helper == HELPER_COUNT_MEMORY
+        return combine_texts(["define internal i64 @count_memory(ptr %table) alwaysinline #0 {\n", read_machine(117),
+            "  %count = call i64 %f(ptr %table)\n  ret i64 %count\n}\n"])
+    elseif helper == HELPER_CHECK_EFFECT
+        return write_effect_helper()
+    elseif helper == HELPER_CHECK_READ
+        return write_read_helper()
+    elseif helper == HELPER_COPY_C_TEXT
+        return combine_texts(["define internal ptr @copy_c_text(ptr %table, ptr %address, i1 %has_count, i64 %count, i64 %type) alwaysinline #0 {\n", read_machine(118),
+            "  %text = call ptr %f(ptr %table, ptr %address, i1 zeroext %has_count, i64 %count, i64 %type)\n  ret ptr %text\n}\n"])
     end
     return write_trace_helper(helper)
 end

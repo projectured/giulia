@@ -386,6 +386,7 @@ function end_edited_request!(store::Store, holder::Holder, connection::Int, bran
     is_there = false
     try
         if edit.fault == ""
+            start_move!(store, branch, "evaluate")
             stored = store_edit!(store, holder, branch, edited, edit.base, edit.chance, edit.last_number, room)
         end
         if stored.refusal.is_good
@@ -397,8 +398,10 @@ function end_edited_request!(store::Store, holder::Holder, connection::Int, bran
         is_there = send_instance_request(connection, message) && length(read_instance_answer(connection)) > 0
     end
     if !stored.refusal.is_good
+        end_move_lock!(store)
         return RequestEnd(false, is_there, stored.refusal)
     end
+    finish_move!(store, stored.number, stored.programs[1])
     return RequestEnd(true, is_there, end_change_answer(stored.answer, stored.programs[1], true, room))
 end
 
@@ -1303,9 +1306,9 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
     end
     starts = copy(used)
     add_held_functions!(starts, store, bound, state, request)
-    reached = find_reached_slots(program, starts)
+    reached = find_reached_slots(program, ASK_CODE, starts)
     if has_field_slot(program.names, reached)
-        reached = find_reached_slots(program, list_struct_slots!(program, starts))
+        reached = find_reached_slots(program, ASK_CODE, list_struct_slots!(program, starts))
     end
     use = use_code!(program, reached, String[])
     if use.fault != ""

@@ -28,7 +28,13 @@ static struct {
     volatile enum Outcome outcome;
 } call;
 
+static void (*follow_run)(const Program *program, bool is_start);
+
+void follow_runs(void (*follow)(const Program *program, bool is_start)) { follow_run = follow; }
+
+// Each run sets its limit at its start, and takes it away at its end, whichever way it ends.
 static void set_time_limit(int64_t microseconds) {
+    if (follow_run) follow_run(call.program, microseconds > 0);
     struct itimerval limit = {.it_value = {microseconds / 1000000, microseconds % 1000000}};
     if (setitimer(ITIMER_PROF, &limit, NULL) < 0) fail("cannot set the time limit");
 }

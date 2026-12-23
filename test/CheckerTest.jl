@@ -268,6 +268,11 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             errors = definition_errors(methods * "function g(b::Box)\n return $call\nend")
             @test errors["length(Box)"] == errors["==(Box, Vector)"] == [(1, "a method with type parameters")] && get(errors, "g(Box)", "") == slot
         end
+        # A condition can call a refused method. The type `Vector` of its slot has no layout.
+        for (type, slot) in ("Vector{T}" => "f(Vector)", "T" => "f(Any)"), condition in ("requires(f(x) == 1)", "provides(r -> r == f(5))")
+            errors = definition_errors("function f(x::$type) where {T}\n return 1\nend\nfunction g(x::Int)\n $condition\n return 1\nend")
+            @test errors == Dict(slot => [(1, "a method with type parameters")], "g(Int)" => slot)
+        end
         # A closure in a refused method has no error of its own, and a closure that calls a refused method blocks the method around it.
         @test definition_errors("function f(x::T) where {T}\n g = (y::T) -> y + z\n return g(x)\nend") == Dict("f(Any)" => [(1, "a method with type parameters")])
         @test definition_errors("function f(x::T) where {T}\n return x\nend\nfunction g()\n h = x -> f(x)\n return h(1)\nend")["g()"] == "f(Any)"
@@ -1008,7 +1013,14 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                  ("exact_types", " shapes = Shape[]\n return describe(shapes[1])", 4, "the call describe(Shape) selects its method when the program runs",
                   "this call has a step whose cost depends on a type that only the run knows", ": in leaf$types, the call describe(Shape) selects its method when the program runs"),
                  ("exact_types", " boxes = Any[]\n push!(boxes, count)\n return 1", 4, "a value of the type Int gets a box in a place of an open type",
-                  "this call has a step whose cost depends on a type that only the run knows", ": in leaf$types, a value of the type Int gets a box in a place of an open type")]
+                  "this call has a step whose cost depends on a type that only the run knows", ": in leaf$types, a value of the type Int gets a box in a place of an open type"),
+                 ("makes_nothing", " others = [count]\n return others[1]", 3, "this makes a value of the type `Vector{Int}`", "this call can make a value",
+                  ": leaf$types makes a value of the type `Vector{Int}`"),
+                 ("makes_nothing", " others = copy(items)\n return 1", 3, "this makes a value of the type `Vector{Int}`", "this call can make a value",
+                  ": leaf$types makes a value of the type `Vector{Int}`"),
+                 ("makes_nothing", " objectid(items)\n return 1", 3, "`objectid` takes memory", "this call can make a value", ": in leaf$types, `objectid` takes memory"),
+                 ("makes_nothing", " unsafe_string(Ptr{UInt8}(C_NULL))\n return 1", 3, "`unsafe_string` takes memory", "this call can make a value",
+                  ": in leaf$types, `unsafe_string` takes memory")]
         for (word, body, line, problem, call_problem, way) in steps
             # The word stands in the `keeps` of `f`, and in the set that `g` keeps. The error hides no type, so a caller has none.
             start = head(word)
@@ -1020,16 +1032,18 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             leaf(kept, body) = start * method("leaf", kept, body) * method("middle", "", call("leaf")) * method("f", " keeps(Small)\n", call("leaf")) *
                                method("g", " keeps($word)\n", call("middle"))
             @test find_check_errors(leaf("", " return count + length(items)")) == Dict()
-            far_way = startswith(way, ": in ") ? replace(way, ": in leaf$types, " => ": middle$types calls leaf$types, where ") : replace(replace(way, " can" => ", which can"; count = 1), ": " => ": middle$types calls "; count = 1)
+            far_way = startswith(way, ": in ") ? replace(way, ": in leaf$types, " => ": middle$types calls leaf$types, where ") : replace(replace(way, r" (can|makes)" => s", which \1"; count = 1), ": " => ": middle$types calls "; count = 1)
             @test find_check_errors(leaf("", body)) == Dict("f$types" => [(3, "`f$types` keeps `$word` of `Small`, and $call_problem$way")],
                                                             "g$types" => [(3, "`g$types` keeps `$word`, and $call_problem$far_way")])
             @test find_check_errors(leaf(" keeps($word)\n", body)) == Dict("leaf$types" => [(line, "`leaf$types` keeps `$word`, and $problem")])
         end
-        all_words = "no_outside_effect, reads_only, ends, same_result, throws_nothing, exact_types"
+        all_words = "no_outside_effect, reads_only, ends, same_result, throws_nothing, exact_types, makes_nothing, keeps_nothing, fresh_result"
         @test find_check_errors(head(all_words) * method("f", " keeps(Small)\n", " total = 0\n for item in items\n  total = total + item\n end\n return total + count")) == Dict()
-        # A text with values in it keeps each restriction, and a value in it can break one.
+        # A text with values in it is a new value, so it keeps each other restriction. A value in it can break one.
         for body in ("\"\$count: \$(count + 1)\"", "string(count, 'a', count > 1)")
-            @test find_check_errors(head(all_words) * method("f", " keeps(Small)\n", " return ncodeunits($body)")) == Dict()
+            @test find_check_errors(head("makes_nothing") * method("f", " keeps(Small)\n", " return ncodeunits($body)")) ==
+                  Dict("f$types" => [(3, "`f$types` keeps `makes_nothing` of `Small`, and this makes a value of the type `String`")])
+            @test find_check_errors(head(replace(all_words, "makes_nothing, " => "")) * method("f", " keeps(Small)\n", " return ncodeunits($body)")) == Dict()
         end
         for body in ("\"\$(items[1])\"", "string(items[1])")
             @test find_check_errors(head("throws_nothing") * method("f", " keeps(throws_nothing)\n", " return ncodeunits($body)")) ==
@@ -1042,20 +1056,51 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                   "which calls more methods down to step0$types, where $effect")
     end
 
+    @testset "a method keeps `keeps_nothing` and `fresh_result` only when the compiler shows who has its objects" begin
+        group = "mutable struct Group\n items::Vector{Int}\nend\n"
+        method(name, word, body) = "function $name(group::Group, items::Vector{Int})\n$(isempty(word) ? "" : " keeps($word)\n")$body\nend\n"
+        types = "(Group, Vector{Int})"
+        break_word(word, problem; line = 3, name = "f") = Dict("$name$types" => [(line, "`$name$types` keeps `$word`, and $problem")])
+        for body in (" group.items = copy(items)\n return length(items)", " others = copy(items)\n return others", " others = [items]\n return nothing",
+                     " return unsafe_string(Ptr{UInt8}(C_NULL))", " unsafe_store!(Ptr{Int}(C_NULL), length(items))\n return unsafe_load(Ptr{Int}(C_NULL))")
+            @test find_check_errors(group * method("f", "keeps_nothing, fresh_result", body)) == Dict()
+        end
+        put = " group.items = items\n return 1"
+        @test find_check_errors(group * method("f", "keeps_nothing", put)) == break_word("keeps_nothing", "an assignment puts a value into an argument")
+        @test find_check_errors(group * method("put!", "", put) * method("f", "keeps_nothing", " put!(group, items)\n return 1")) ==
+              break_word("keeps_nothing", "this call can put an object of an argument into the result, into another argument or into C: in put!$types, an assignment puts a value into an argument")
+        @test find_check_errors(group * method("f", "keeps_nothing", " return items")) == break_word("keeps_nothing", "the result can be or hold an object of an argument")
+        old = "the result can be a value that existed before the call"
+        @test find_check_errors(group * method("f", "fresh_result", " return items")) == break_word("fresh_result", old)
+        @test find_check_errors(group * method("f", "fresh_result", " return \"a text\"")) == break_word("fresh_result", old)
+        @test find_check_errors(group * method("f", "fresh_result", " others = copy(items)\n group.items = others\n return others")) ==
+              break_word("fresh_result", "another value can hold the result after the call"; line = 4)
+        @test find_check_errors(group * method("put!", "", put) * method("f", "fresh_result", " others = copy(items)\n put!(group, others)\n return others")) ==
+              break_word("fresh_result", "after this call, the result can be a value that existed before, or another value can hold it"; line = 4)
+        # A caller of a method that breaks its word has no error.
+        @test find_check_errors(group * method("get", "fresh_result", " return items") * method("f", "", " return get(group, items)")) == break_word("fresh_result", old; name = "get")
+    end
+
     @testset "a word of a set rests on no promise, and no cycle of calls keeps `ends`" begin
         shapes = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nfunction describe(shape::Box)\n return shape.size\nend\n" *
-                 "function promise(shape::Shape)\n declares(no_outside_effect)\n declares(reads_only)\n return describe(shape)\nend\n"
+                 "function promise(shape::Shape)\n declares(no_outside_effect)\n declares(reads_only)\n declares(makes_nothing)\n return describe(shape)\nend\n"
         # The compiler can not say what a call does that selects its method when the program runs, so the declaration counts, and it is a promise.
         kept(body, words) = "function f(box::Box, shape::Shape)\n keeps($words)\n return $body\nend\n"
         keeps(word) = "`f(Box, Shape)` keeps `$word`, and "
-        @test find_check_errors(shapes * kept("describe(shape)", "no_outside_effect, reads_only, ends, throws_nothing, same_result"))["f(Box, Shape)"] ==
+        @test find_check_errors(shapes * kept("describe(shape)", "no_outside_effect, reads_only, ends, throws_nothing, same_result, makes_nothing, keeps_nothing, fresh_result"))["f(Box, Shape)"] ==
               [(3, keeps("reads_only") * "the compiler can not say what this call changes: it selects its method when the program runs"),
                (3, keeps("no_outside_effect") * "the compiler can not say whether this call has an effect outside of the program: it selects its method when the program runs"),
                (3, keeps("ends") * "the compiler can not say that this call ends: it selects its method when the program runs"),
                (3, keeps("same_result") * "the compiler can not say whether this call gives the same result each time: it selects its method when the program runs"),
-               (3, keeps("throws_nothing") * "this call can throw an exception: it selects its method when the program runs")]
+               (3, keeps("throws_nothing") * "this call can throw an exception: it selects its method when the program runs"),
+               (3, keeps("makes_nothing") * "the compiler can not say whether this call makes a value: it selects its method when the program runs"),
+               (3, keeps("keeps_nothing") * "the compiler can not say who holds an object of an argument after this call: it selects its method when the program runs"),
+               (3, keeps("fresh_result") * "the compiler can not say whether the result is fresh after this call: it selects its method when the program runs")]
         @test find_check_errors(shapes * kept("promise(box)", "no_outside_effect, reads_only"))["f(Box, Shape)"] ==
               [(3, keeps(word) * "this call keeps it only by a promise: promise(Shape) declares `$word`") for word in ("reads_only", "no_outside_effect")]
+        # A box of an argument comes before the call, so it is the cause.
+        @test find_check_errors(shapes * kept("promise(box)", "makes_nothing"))["f(Box, Shape)"] ==
+              [(3, keeps("makes_nothing") * "this puts a value of the type `Box` into a box, because its place has an open type")]
         @test find_check_errors(shapes * replace(kept("describe(shape)", "reads_only"), " keeps" => " declares(reads_only)\n keeps"))["f(Box, Shape)"] ==
               [(2, keeps("reads_only") * "this `declares` is only a promise")]
         opposite = replace(kept("describe(shape)", "same_result, no_outside_effect"), " keeps" => " declares(outside_effect)\n keeps")
@@ -1136,7 +1181,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
 
     @testset "the call of a closure counts for a set, and the call of a value whose code the run finds breaks each word" begin
         method(kept, body) = "const LIBC = \"libc.so.6\"\nfunction f(compute::Function, count::Int)\n keeps($kept)\n$body\nend"
-        all_words = "no_outside_effect, reads_only, ends, same_result, throws_nothing, exact_types"
+        all_words = "no_outside_effect, reads_only, ends, same_result, throws_nothing, exact_types, makes_nothing, keeps_nothing, fresh_result"
         @test find_check_errors(method(all_words, " add = (value::Int) -> value + count\n return add(add(1))")) == Dict()
         # A closure that no step calls does nothing.
         @test find_check_errors(method(all_words, " read = () -> ccall((:getppid, LIBC), Cint, ())\n return count")) == Dict()
@@ -1147,7 +1192,10 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         found = ": it is the call of a value, whose code the run finds"
         problems = ["no_outside_effect" => "the compiler can not say whether this call has an effect outside of the program$found", "reads_only" => "the compiler can not say what this call changes$found",
                     "ends" => "the compiler can not say that this call ends$found", "same_result" => "the compiler can not say whether this call gives the same result each time$found",
-                    "throws_nothing" => "this call can throw an exception$found", "exact_types" => "the call of a value finds its code when the program runs"]
+                    "throws_nothing" => "this call can throw an exception$found", "exact_types" => "the call of a value finds its code when the program runs",
+                    "makes_nothing" => "this puts a value of the type `Int` into a box, because its place has an open type",
+                    "keeps_nothing" => "the compiler can not say who holds an object of an argument after this call$found",
+                    "fresh_result" => "the compiler can not say whether the result is fresh after this call$found"]
         for (word, problem) in problems
             @test find_check_errors(method(word, " return compute(count)")) == Dict("f(Function, Int)" => [(3, keeps(word) * problem)])
         end
@@ -1198,6 +1246,13 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_messages(report * "function test_report()\n declares(outside_effect)\n return report() > Int32(0)\nend", "test_report()") == none
         # A function with an argument and a function with another name are no tests.
         @test find_check_errors(report * "function test_report(a::Int)\n return report() > Int32(a)\nend\nfunction check_report()\n return report() > Int32(0)\nend") == Dict()
+        # `unsafe_store!` counts as a C function without the pure declaration, and it changes the memory. A read of the memory of C is no effect.
+        @test find_messages("function f(p::Ptr{Int})\n declares(no_outside_effect)\n unsafe_store!(p, 1)\n return 1\nend", "f(Ptr{Int})") ==
+              (; errors = [(3, "`unsafe_store!` changes the memory of C, and the method declares `no_outside_effect`")], warnings = [])
+        @test find_messages("function f(p::Ptr{Int})\n declares(reads_only)\n unsafe_store!(p, 1)\n return 1\nend", "f(Ptr{Int})") ==
+              (; errors = [(3, "`unsafe_store!` changes the memory of C, and the method declares `reads_only`")], warnings = [])
+        @test find_messages("function f(p::Ptr{Int})\n declares(no_outside_effect)\n declares(reads_only)\n return unsafe_load(p) + ncodeunits(unsafe_string(Ptr{UInt8}(p)))\nend",
+                            "f(Ptr{Int})").errors == []
         # A test can change the memory of the run, and a test without an effect has no message.
         @test find_messages("function test_clean()\n GC.gc()\n return objectid([1]) != UInt64(0)\nend", "test_clean()") == none
         @test find_messages(shapes * "function test_shape()\n shapes = Shape[]\n push!(shapes, Box(1))\n return describe(shapes[1]) == 1\nend", "test_shape()") == none
@@ -1314,6 +1369,50 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_messages(invoke_twice("throws_nothing", "Int"), "f(Int)") == not_needed
     end
 
+    @testset "a method declares that it makes no value" begin
+        find_messages, none, shapes = find_check_messages, NO_MESSAGES, SHAPES
+        errors(messages...) = (; errors = [messages...], warnings = [])
+        declare(line, lines = "") = "function f(values::Vector{Int})\n declares(makes_nothing)\n $line\nend\n$lines"
+        @test find_check_errors("function f(a::Int)\n declares(makes_nothing, limit = a)\n return a\nend") ==
+              Dict("f(Int)" => [(2, "`makes_nothing` takes no value")])
+        for declaration in ("fresh_result", "fresh_result, limit = a")
+            @test find_check_errors("function f(a::Int)\n declares($declaration)\n return a\nend") ==
+                  Dict("f(Int)" => [(2, "a method can not declare that its result is fresh, because a wrong declaration breaks the memory; the compiler finds this fact itself")])
+        end
+        @test find_check_errors("function f(a::Int)\n declares(makes_nothing)\n declares(makes_nothing)\n return a\nend") ==
+              Dict("f(Int)" => [(3, "the method declares the fact of `makes_nothing` in a `declares` before this one")])
+        # The first step that can make a value is the error, and the message has the type of the value.
+        ending = ", and the method declares `makes_nothing`"
+        for (line, message) in ("return [1]" => "this makes a value of the type `Vector{Int}`", "push!(values, 1)" => "this makes a value of the type `Vector{Int}`",
+                                "return objectid(values)" => "`objectid` takes memory",
+                                "try\n  return values[1]\n catch\n  return 0\n end" => "this makes a value of the type `Exception`")
+            @test find_messages(declare(line), "f(Vector{Int})") == errors((3, message * ending))
+        end
+        make = "function g(values::Vector{Int})\n return copy(values)\nend\n"
+        @test find_messages(declare("return length(g(values))", make), "f(Vector{Int})") == errors((3, "g(Vector{Int}) can make a value" * ending))
+        # A value goes into a box: the result, and an argument whose variable also gets a value of another type.
+        @test find_messages("function f(count::Int)::Any\n declares(makes_nothing)\n return count\nend", "f(Int)") ==
+              errors((3, "this puts a value of the type `Int` into a box, because its place has an open type" * ending))
+        @test find_messages("function f(count::Int)\n declares(makes_nothing)\n if count > 0\n  count = nothing\n end\n return count === nothing\nend", "f(Int)") ==
+              errors((1, "this puts a value of the type `Int` into a box, because its place has an open type" * ending))
+        # The conditions of a method are a part of its run.
+        @test find_messages("function f(values::Vector{Int})\n requires(length(copy(values)) > 0)\n declares(makes_nothing)\n return 1\nend", "f(Vector{Int})") ==
+              errors((2, "this makes a value of the type `Vector{Int}`" * ending))
+        @test find_messages(make * "function f(values::Vector{Int})\n requires(length(g(values)) > 0)\n declares(makes_nothing)\n return 1\nend", "f(Vector{Int})") ==
+              errors((2, "g(Vector{Int}) can make a value" * ending))
+        not_needed = (; errors = [], warnings = [(2, "the compiler finds that the method makes no value, so this `declares` is not needed")])
+        for line in ("return length(values)", "values[1] = 2", "GC.gc()", "return \"a text\"", "if values[1] == 0\n  throw(ArgumentError(\"zero\"))\n end")
+            @test find_messages(declare(line), "f(Vector{Int})") == not_needed
+        end
+        # The declaration counts where the compiler can not say, and a caller reads it.
+        shape = shapes * "function f(shape::Shape)\n declares(makes_nothing)\n return describe(shape)\nend\nmutable struct Ring <: Shape\n size::Int\nend\n" *
+                "function describe(shape::Ring)\n return shape.size\nend\n"
+        @test find_messages(shape, "f(Shape)") == none
+        # A caller of a method that declares has a yes that rests on this promise, so its own declaration is not needed.
+        caller = "function g(ring::Ring)\n declares(makes_nothing)\n return f(ring)\nend"
+        @test find_messages(shape * caller, "g(Ring)") == not_needed
+    end
+
     @testset "a method declares what it changes" begin
         counter = "mutable struct Counter\n total::Int\n count::Int\nend\n"
         # Two methods of which a call selects one when the program runs. So nothing is known about a method that calls them with a shape.
@@ -1390,11 +1489,17 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_messages(["writes, Counter.total, values"], [unknown, count_all]; methods = declared) == NO_MESSAGES
         # The compiler does not know what the changed objects of a method that declares hold after the call. So the changes that it finds for
         # the caller are more than those of the declaration of the caller, which counts, and the caller gets no warning.
-        @test find_messages(["writes, Counter.total, values"], [count_all]; methods = declared) == NO_MESSAGES
-        twice = "function count_twice!(shapes::Vector{Shape}, counter::Counter)\n declares(writes, counter)\n count_shape!(shapes[1], counter)\nend\n"
-        @test find_messages(["writes, counter"], ["count_twice!(shapes, counter)", "count_twice!(shapes, counter)", "counter.total = 2"]; methods = twice) == NO_MESSAGES
+        holder = replace(declared, "Counter.total, values" => "Counter.total, shapes")
+        @test find_messages(["writes, Counter.total, shapes"], [count_all]; methods = holder) == NO_MESSAGES
+        twice = "function count_twice!(shapes::Vector{Shape}, counter::Counter)\n declares(writes, shapes)\n count_shape!(shapes[1], counter)\nend\n"
+        @test find_messages(["writes, shapes"], ["count_twice!(shapes, counter)", "count_twice!(shapes, counter)"]; methods = twice) == NO_MESSAGES
         # A declaration that the compiler does not need gets a warning, which blocks nothing.
         needed = "the compiler finds what the method changes, so this `declares` is not needed"
+        # An array of numbers and a struct of numbers hold no other object, so the compiler finds no more than their change.
+        @test find_messages(["writes, Counter.total, values"], [count_all]; methods = declared) == (; errors = [], warnings = [(2, needed)])
+        numbers = replace(twice, "writes, shapes" => "writes, counter")
+        @test find_messages(["writes, counter"], ["count_twice!(shapes, counter)", "count_twice!(shapes, counter)", "counter.total = 2"]; methods = numbers) ==
+              (; errors = [], warnings = [(2, needed)])
         @test find_messages(["reads_only"], ["x = counter.total"]) == (; errors = [], warnings = [(2, needed)])
         @test find_messages(["writes, counter"], ["counter.total = 1"]) == (; errors = [], warnings = [(2, needed)])
         @test find_messages(["writes, Counter.total"], ["set_total!(counter)"]; methods) == (; errors = [], warnings = [(2, needed)])
@@ -1414,6 +1519,28 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_messages(String[], condition; methods = get_total(["reads_only"])) ==
               errors((2, only_reads * "and the compiler can not say whether $slot has an effect outside of the program; the method can declare `no_outside_effect`"))
         @test find_messages(String[], condition; methods = get_total(["writes, counter", "no_outside_effect"])) == errors((2, only_reads * "and $slot declares `writes`"))
+        # A `requires` can call a method that writes into a new page beside a text of an argument. No write changes the text.
+        pages = """
+            mutable struct Page
+                title::String
+            end
+            function clear_first!(items::Vector{Any})
+                first = items[1]
+                if first isa Page
+                    first.title = ""
+                end
+                return length(items)
+            end
+            function clear!(page::Page, title::String)
+                items = Any[]
+                push!(items, page)
+                push!(items, title)
+                return clear_first!(items)
+            end
+            """
+        find_page_messages(call) = find_check_messages("$(pages)function f(page::Page, title::String)\n requires($call == 2)\n return 1\nend", "f(Page, String)")
+        @test find_page_messages("clear!(Page(title), title)") == NO_MESSAGES
+        @test find_page_messages("clear!(page, title)") == errors((2, only_reads * "clear!(Page, String) can change page"))
         # A call with a value of an open type selects its method when the program runs, so no declaration of a method says what the call changes.
         @test find_messages(String[], ["requires(describe(shapes[1]) > 0)"]) ==
               errors((2, only_reads * "and the call describe(Shape) selects its method when the program runs; test each value of an open type with `isa` first"))
@@ -1582,10 +1709,15 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("function broken!(values::Vector{Int})\n push!(values, \"a\")\n return true\nend\n" *
                                 "function f(values::Vector{Int})\n requires(broken!(values))\n return 1\nend") ==
               Dict("broken!(Vector{Int})" => [(2, "this array needs Int, the value gives String")], "f(Vector{Int})" => "broken!(Vector{Int})")
+        # An error in the arguments of a method is its only error, because the names of its condition have no types.
+        @test find_check_errors("function f(count::Int, other::MissingType)\n requires(count > pop!(other))\n return 1\nend") ==
+              Dict("f(Int, MissingType)" => [(1, "there is no type MissingType")])
+        typed = "function f(list::Vector{T}, other::S) where {T, S<:Vector{T}}\n requires(list[1] isa T)\n return 1\nend"
+        @test [line for (_, errors) in find_check_errors(typed) for (line, _) in errors] == [1]
         # The call of a method with an error has no type, in each form of the language around it.
         for value in ("broken(x)[1]", "broken(x)[end]", "broken(x)[1, 2]", "[broken(x)][end]", "Int[broken(x), 2][1]", "Vector{Int}[broken(x)][1][1]", "length(Vector{Int}(undef, broken(x)))",
                       "x[broken(x)]", "x[broken(x)[end] - 1]", "Int(broken(x))", "(broken(x), 1)[1]", "copy(broken(x))[1]", "round(Int, broken(x))", "broken(x) ^ 2", "broken(x).size",
-                      "Float64[broken(x), 1][1]", "[1.5, broken(x)][1]", "x[1] + broken(x)", "1.5 * broken(x)")
+                      "ncodeunits(string(broken(x), 1))", "getfield(broken(x), :size)", "Float64[broken(x), 1][1]", "[1.5, broken(x)][1]", "x[1] + broken(x)", "1.5 * broken(x)")
             errors = find_check_errors("function broken(x::Vector{Int})\n return missing_function(x)\nend\nfunction f(x::Vector{Int})\n requires($value == 1)\n return 1\nend")
             @test (value, errors) == (value, Dict("broken(Vector{Int})" => [(2, "there is no function or struct missing_function")], "f(Vector{Int})" => "broken(Vector{Int})"))
         end
@@ -1752,6 +1884,31 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 end
                 """
             @test find_check_errors(text) == Dict("f(Ptr{Int32}, Ptr{Row}, Int, Vector{Int}, Any)" => [(2, message)])
+        end
+        for (statement, message) in (
+                "y = unsafe_load(x)" => "unsafe_load needs an address of C, x gives Int",
+                "y = unsafe_load(v, 1)" => "unsafe_load needs an address of C, v gives Vector{Int}",
+                "y = unsafe_load(a)" => "unsafe_load needs a value of an exact type, a gives Any; test it with `isa` first",
+                "y = unsafe_load(n)" => "unsafe_load needs an address with the type of a value, n gives Ptr{Nothing}; write `Ptr{Int32}(address)` first",
+                "unsafe_store!(n, 1)" => "unsafe_store! needs an address with the type of a value, n gives Ptr{Nothing}; write `Ptr{Int32}(address)` first",
+                "y = unsafe_load(p, p)" => "unsafe_load needs Int, p gives Ptr{Int32}", "y = unsafe_load(p, Int32(1))" => "unsafe_load needs Int, Int32 gives Int32",
+                "unsafe_store!(p, x)" => "this address needs Int32, x gives Int", "unsafe_store!(q, Int32(1))" => "this address needs Row, Int32 gives Int32",
+                "unsafe_store!(p, a)" => "this address needs Int32, a gives Any", "unsafe_store!(p, Int32(1), true)" => "unsafe_store! needs Int, the value gives Bool",
+                "y = unsafe_string(p)" => "unsafe_string needs an address of bytes, p gives Ptr{Int32}; write `Ptr{UInt8}(address)` first",
+                "y = unsafe_string(n)" => "unsafe_string needs an address of bytes, n gives Ptr{Nothing}; write `Ptr{UInt8}(address)` first",
+                "y = unsafe_string(Ptr{UInt8}(p), 1.5)" => "unsafe_string needs Int, the value gives Float64",
+                "y = unsafe_string(\"a\")" => "unsafe_string needs an address of C, the value gives String",
+                "y = unsafe_load(q).size" => "Row has no field size")
+            text = """
+                struct Row
+                    count::Cint
+                    next::Ptr{Row}
+                end
+                function f(p::Ptr{Cint}, q::Ptr{Row}, n::Ptr{Cvoid}, x::Int, v::Vector{Int}, a::Any)
+                    $statement
+                end
+                """
+            @test find_check_errors(text) == Dict("f(Ptr{Int32}, Ptr{Row}, Ptr{Nothing}, Int, Vector{Int}, Any)" => [(2, message)])
         end
         @test find_check_errors("struct A\n b::Ptr{B}\nend") == Dict("A" => [(2, "there is no type B")])
         @test find_check_errors("mutable struct B\n x::Int\nend\nstruct A\n b::Ptr{B}\nend") == Dict("A" => [(2, "B is no type of a value of C; $address_rule")])

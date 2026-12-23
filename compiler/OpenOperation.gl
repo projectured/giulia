@@ -438,18 +438,16 @@ end
 
 # The value of `select +(Any, Int)`, which has the type `result`. The code computes the operation itself for two values of the type `Int`, and else the run
 # process does. For a value that can have a method of the program, the run process gives the entry of the method that wins, or a null address when no method
-# takes the values.
-function write_open_operation!(writer::LlvmWriter, call::Int, result::Int, is_boxed::Bool)
+# takes the values. `keys` is the memory for the types of the values. Direct code calls the methods that it knows before it asks the run process.
+function write_open_operation!(writer::LlvmWriter, call::Int, is_direct::Bool, keys::String, result::Int, is_boxed::Bool)
     checker = writer.checker
     program = checker.program
     types = get_selecting_types(program.names, call)
     operation = find_call_operation(program, call)
     has_method = can_have_methods(program, types)
     methods = ""
-    keys = ""
     if has_method
         methods = make_number_text(add_slot!(checker, make_selection_slot(program.names, METHODS_SLOT_START, call)))
-        keys = write_key_memory!(writer, length(types))
     end
     tree = find_open_tree(program, call)
     if tree != 0
@@ -467,6 +465,9 @@ function write_open_operation!(writer::LlvmWriter, call::Int, result::Int, is_bo
     if has_method
         if has_language_way
             add_label!(writer, "method", number)
+        end
+        if is_direct
+            write_direct_calls!(writer, call, find_direct_calls(program, call), result)
         end
         write_selection_keys!(writer, call, keys)
         entry = write_selected_entry!(writer, methods, keys, length(types))

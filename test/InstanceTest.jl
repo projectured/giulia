@@ -964,6 +964,9 @@ end
                  "Vector{Union{Nothing,Int}}(undef, 2)", "Vector{Int}[Vector{Int}(undef, 0)]", "rows = Vector{Table}(undef, 2)\nrows[end] = make_table(1)\nrows",
                  "\"\"\"\n  a\n    \"b\"\n  \"\"\"", "\"\\x41\\u00e9\\U1F600\"", "['\\x41', '\\u00e9']",
                  "values = Any[]\npush!(values, C_NULL)\nvalues", "typeof(Link(Ptr{Link}(C_NULL), Cint(1)).next)",
+                 "word = ccall((:strchr, LIBC), Ptr{UInt8}, (Ptr{UInt8}, Cint), \"a word\", Cint(119))\n[unsafe_string(word), unsafe_string(word, 2)]",
+                 "links = ccall((:calloc, LIBC), Ptr{Link}, (Csize_t, Csize_t), Csize_t(2), Csize_t(16))\n" *
+                 "unsafe_store!(links, Link(Ptr{Link}(C_NULL + 8), Cint(5)), 2)\n[unsafe_load(links), unsafe_load(links, 2)]",
                  "()", "(1,)", "(1, 2)", "(1, \"a\", 2.5, 'x', :y, true, nothing)", "(Int32(1), UInt8(2), 1.5f0)", "((1, 2), (\"a\",), ())", "(Point(1, 2), [1, 2])",
                  "[(1, 2), (3, 4)]", "[(1, \"a\")]", "[(Int32(1), 2)]", "[((1, 2), Point(1, 2))]", "[(1,)]", "Tuple{Int,Int}[]", "[[(1, 2)], Tuple{Int,Int}[]]",
                  "[()]", "[(UInt8(1), UInt8(2))]", "([UInt8(1)], Int[])", "a, b = 1, \"x\"", "c, d = 1, 2\nc, d = d, c", "(b, a, c, d)", "typeof((1, \"a\"))",

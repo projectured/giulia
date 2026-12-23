@@ -16,7 +16,7 @@ The file is the small run process with a program behind its end:
 
 | Part | What it holds |
 | --- | --- |
-| the run process | the bytes of the small run process that `giulia` carries: only the code of a run |
+| the run process | the bytes of the small run process that `giulia` carries: only the code of a run. A build with `--small` leaves out the names of its functions. |
 | the list | eleven 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code, the size of the source, the size of the conditions, and the numbers of the types `String` and `Vector{String}` for the arguments, or 0. Then a slot and a place for each block. |
 | the names | the count of the names, and for each its slot, its size and its bytes, as the program shows the name: the name of each type, and the names of the call and of its methods of each block `methods f(T)`, which a selection that stops writes ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)) |
 | the source | the lines `branch main`, `program 12` and `function count_words(Vector{String})`, the line `llvm` with the version of LLVM, and the line `safety` with the safety level |
@@ -38,8 +38,15 @@ The errors come before the form, because the result type of a function with an e
 A build below level 2 runs the tests at its level first, and its answer has their results under `tests`, in the form of the answer of `test`. It writes
 the file also when a test does not pass, as an edit is stored then. The tests then check the form of code that people run.
 
+`--small` makes the file smaller ([decision 171](../../design/architecture-decisions.md#171-a-small-build-leaves-out-the-names-for-a-debugger)).
+`remove_debugger_names` ends the copy of the run process with its last loaded section, and leaves out the names of the C functions behind it. It keeps the headers of the
+loaded sections, because `gdb` can not open a file without them. The loaded bytes stay the same, also the machine code of the program. On 2026-12-23, the file of a function that only gives a number had 135,259 bytes with the option, and
+151,643 without it. The code starts at a full page, so the size changes in steps of 4,096 bytes.
+
 The file has the code of each x86-64 processor, and the calls go through the program table, as in a test
-([decision 67](../../design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)). The store keeps this code, also after `collect`, so a second build compiles
+([decision 67](../../design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)). One kind of code differs from that of a test: a call with a
+value of an open type finds its method without the run process
+([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)). The store keeps this code, also after `collect`, so a second build compiles
 only the functions that changed. The blocks keep the numbers of their slots, and the table has empty places for the other slots. After the entries of the
 table, the file holds the name of each type that the code reaches, for the print of a value. The file holds no time and no
 path, so one program gives the same bytes. The answer gives the program, the count of the functions and of those that the build compiled, the size, and
@@ -55,7 +62,7 @@ The small run process comes from [compile.sh](../../../runtime/compile.sh), with
 ([decision 99](../../design/architecture-decisions.md#99-an-executable-carries-only-the-code-of-a-run)):
 
 1. It compiles each C file of `runtime/` with `-ffunction-sections -fdata-sections`.
-2. It links the small run process from `ExecutableMain.c` and each other file but `Main.c`, with `-Wl,--gc-sections` and without `-rdynamic`. The linker
+2. It links the small run process from `ExecutableMain.c` and each other file but `Main.c`, `Samples.c` and `ProfileRun.c`, with `-Wl,--gc-sections` and without `-rdynamic`. The linker
    keeps only the code that `run_executable` reaches: 114,472 bytes on 2026-12-22. The tables of `show` of a `Symbol` in `SymbolText.h` take 26,896
    bytes of them, and they have no pointers, because each pointer needs 24 more bytes for its correction at the start. The row "the small run process that `giulia` carries" of [run-measures.jl](../../../test/run-measures.jl) has
    the size.
@@ -79,7 +86,7 @@ the largest size that the system gives. The other half is for the stack, the C l
 | the function gives another number | 1, `count-words: the exit code 256 is not from 0 to 255` |
 | a fault, such as `error` or an index outside of an array | 1, `count-words: the index 5 is outside, the number of elements is 1` |
 | a broken condition | 1, ``share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)` ``, with the names of the program of the build, and for a `provides` with a value, ``share: `get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500`` |
-| a broken declaration, at the safety level 2 | 1, ``sum: `sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid` ``, with the names of the program of the build. A method that declares `same_result` gives ``… declares `same_result`, and its run called the function `objectid` ``, or `` `getproperty(WeakRef, :value)` `` for a read of the value of a `WeakRef`. A method that declares what it changes gives ``… declares `reads_only`, and its run changed the argument `sources` ``, or ``… changed the memory of the run with `GC.gc` ``. A method with a measure gives ``… declares `ends`, and its measure is less than 0``, or ``… is not smaller than the measure of the call of `count_down(Int, Int)` that it runs in``. A `while` with a measure gives ``… declares `ends` for a `while`, and its measure `high - low` is less than 0``, or ``… is not smaller than at the pass before``. A method that declares its exceptions gives ``… declares `throws, DivideError`, and its run threw `Refused` `` |
+| a broken declaration, at the safety level 2 | 1, ``sum: `sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid` ``, with the names of the program of the build. A method that declares `same_result` gives ``… declares `same_result`, and its run called the function `objectid` ``, or `` `getproperty(WeakRef, :value)` `` for a read of the value of a `WeakRef`. A method that declares what it changes gives ``… declares `reads_only`, and its run changed the argument `sources` ``, or ``… changed the memory of the run with `GC.gc` ``. A method that declares `makes_nothing` gives ``… declares `makes_nothing`, and its run made a value``. A method with a measure gives ``… declares `ends`, and its measure is less than 0``, or ``… is not smaller than the measure of the call of `count_down(Int, Int)` that it runs in``. A `while` with a measure gives ``… declares `ends` for a `while`, and its measure `high - low` is less than 0``, or ``… is not smaller than at the pass before``. A method that declares its exceptions gives ``… declares `throws, DivideError`, and its run threw `Refused` `` |
 | a full stack that no `catch` takes, or the end of the region | 1, `count-words: the stack is full`, or `count-words: the run used 268435456 bytes of memory` |
 | a missing C library, at the first call that needs it | 1, `count-words: libSDL2-2.0.so.0: cannot open shared object file: No such file or directory` |
 | a crash in a C library | the signal, such as `SIGSEGV`; the process has no control after it |
@@ -100,7 +107,8 @@ loader, and in a container of Ubuntu 22.04 that has no LLVM and no SQLite. The f
 
 ## Limits of today
 
-- `strip` removes the program from an executable, because the program lies behind the end of the file that the linker wrote.
+- `strip` removes the program from an executable, because the program lies behind the end of the file that the linker wrote. `giulia build --small` gives a
+  small file that runs.
 - An executable needs the GNU C library 2.34 or newer and its loader. It does not start on a system with musl, such as Alpine.
 - The start function takes `Vector{String}` or nothing. It reads no input and no file by itself: the program does that through C functions.
 - The region of memory, the stack of 8 MB with its reserve and the search for free memory are those of each run ([memory.md](memory.md)).

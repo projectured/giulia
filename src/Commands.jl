@@ -47,6 +47,10 @@ const USAGE = """
                                                 result than in the last program where the test passed
       giulia explain <branch> <method> --facts  give the facts of a method: whether it only reads its arguments, and
                                                 whether it has no effect outside of the program, each with its cause
+      giulia profile <branch> <function> [--time <seconds>] [--all]
+                                                run a test, or another function without arguments, again and again, and
+                                                give the methods and the calls that need its time; the runs stop after
+                                                1,000 samples of 1 ms, or after 10 s or the seconds of --time
       giulia run <branch> [<milliseconds>]      run the program until this command ends, and print each state and
                                                 each edit that it takes; the time is the pause between two steps
       giulia start <branch> <name> [--no-backup]
@@ -83,21 +87,30 @@ const USAGE = """
       giulia merge <from> <into> [<thing>...] --known [--with-used] [-]
                                                 bring only the edits of the definitions that both branches have
       giulia save <branch> <folder>             write the program into a folder of a git repository: a file for each
-                                                group, and the files `numbers` and `hash`
+                                                group, the files `numbers` and `hash`, and the file `origins`
+                                                when a merge brought single definitions
       giulia load <folder> <branch> [<commit>]  let a branch have the program of a commit of git, which is HEAD when the
                                                 command names none; the folder is the one that `save` wrote into
+      giulia branches                           give the state of each branch: its program, its settings, the kept results
+                                                of its tests, and the commits that wait for git
+      giulia branch-settings <branch> [git=<repository>:<branch>:<folder>]
+                                                show the settings of a branch, or let a git branch follow it: each move of
+                                                the branch then gives one commit; `git=` takes the setting away
       giulia collect                            delete each old definition, code and result that no branch and no
                                                 program that runs needs
       giulia write-seed <branch> <folder>       write the machine code of the server that the program of a branch is,
                                                 for each x86-64 processor, as the seed of a clone into a folder
-      giulia build <branch> <function> <file>   write a file that runs a function, such as `count_words(Vector{String})`,
-                                                with the arguments of its command line, on each x86-64 processor
+      giulia build <branch> <function> <file> [--small]
+                                                write a file that runs a function, such as `count_words(Vector{String})`,
+                                                with the arguments of its command line, on each x86-64 processor; with
+                                                --small, it is smaller and has no names for a debugger
 
     <program> is the number of the program in which you read the names and the text; each answer has this number.
     When the branch has a newer program, the edit is merged into it. When another agent changed the same part of a
     definition, nothing changes, and the answer has the texts of both under "conflicts".
     The answers of set, delete, bind and merge also have the results of the tests.
-    With --safety <level>, test, explain, run, start and build run at a safety level: 2 checks each condition of a
+    With --message <text>, a command that moves a branch gives the text of the commit in the git branch that follows it.
+    With --safety <level>, test, explain, profile, run, start and build run at a safety level: 2 checks each condition of a
     method, 1 each one with the level 1, and 0 none. The level is 2 without it. A build below 2 runs the tests first.
     <thing> is a name, such as wrap, 'wrap(Int)' or State.speed. When more than one thing has the name, the answer
     lists them with their numbers, such as wrap₄₁₂. A definition with a number in the input of set is this thing,
@@ -137,6 +150,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
     end
     command == "test" && "--again" in parameters &&
         throw(RequestException("only the server in the language takes --again"))
+    command in ("set", "rename", "delete", "move", "bind", "merge", "load") && "--message" in parameters &&
+        throw(RequestException("only the server in the language takes --message"))
     if command == "branch" && length(parameters) == 2
         return answer_branch!(server, parameters...)
     elseif command == "delete-branch" && length(parameters) == 1
@@ -171,10 +186,14 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         return answer_collect!(server)
     elseif command == "write-seed" && length(parameters) == 2
         throw(RequestException("only the server in the language writes a seed"))
-    elseif command == "build" && length(parameters) == 3
+    elseif command == "profile" && length(parameters) >= 2
+        throw(RequestException("only the server in the language makes a profile"))
+    elseif command == "build" && length(filter(!=("--small"), parameters)) == 3
         throw(RequestException("only the server in the language builds an executable"))
     elseif command in ("start", "evaluate", "copy-instance", "exchange-instances", "update", "forget", "stop", "instances")
         throw(RequestException("only the server in the language has instances"))
+    elseif command in ("branches", "branch-settings")
+        throw(RequestException("only the server in the language has $command"))
     end
     return Answer(false, USAGE)
 end

@@ -1788,9 +1788,11 @@ the small program, 21 of 30 did this, and 13 of 30 used `uses`.
 
 #### What the assistant proposes
 
-These are proposals, and none of them is started. A new comparison needs the word of the owner.
+These are proposals. The first one is done on 2026-12-23, on the word of the owner, and the 100 runs had the text from before it. The other two are not started. A new comparison needs the
+word of the owner.
 
-- **Correct `tools.md`,** and give each command of the first text its full form, so that an agent needs no search in `commands.md`.
+- **Correct `tools.md`,** and give each command of the first text its full form, so that an agent needs no search in `commands.md`. *Done:* the statements about the language were
+  out of date too, such as those about tuples, closures and `string`. Each statement and each command of the new text was checked with the real server.
 - **A short form of `compare`** that gives only the names of the changed definitions, and a way to ask for those that a function reaches.
 - **Numbers of a branch that only its edits move,** or an answer that says what took the numbers between.
 
