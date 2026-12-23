@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-23, 09:55. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-23, 10:28. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 28 open plans in [plan/pending/](../../plan/pending/) have 163 steps: 61 are done and on `main`, and 102 are open. The port of the editor is a
+The 28 open plans in [plan/pending/](../../plan/pending/) have 163 steps: 62 are done and on `main`, and 101 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 10 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -95,7 +95,7 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 | --- | --- |
 | Compiler | [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md). Step 6 is done: agents use the server in the language, and its limits of time that do not hold stay goals. |
 | No Julia | [the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md) |
-| Tools | [the tools of an agent are functions](../../plan/pending/the-tools-of-an-agent-are-functions.md). Steps 1 to 6 are on `main`, and step 7, the comparison with agents, is done on a branch. |
+| Tools | [the tools of an agent are functions](../../plan/pending/the-tools-of-an-agent-are-functions.md). All 7 steps are done. In a large program, a run of an agent with the tools takes 42 % of the time of a run with text files. |
 
 ## Two stores
 
@@ -149,7 +149,6 @@ those of `main`.
 | `fresh-result` | Facts 8 | Done: a summary says whether the result of a method is new, with no other reference to it. It holds `allocation-facts`, and both land together. |
 | `profile` | Profile 2 | Step 1, the probe, is done on the branch. Step 2 is in work: the command `giulia profile`, which names the functions that cost the time of a program. |
 | `function-restrictions` | Restrictions 2 | In work: a set on a function, so that each method of the function keeps it, and a call that selects its method when the program runs can rely on it. |
-| `agent-tasks` | Tools 7, part 4 | Done on the branch: 60 runs of agents in a small program, and 100 runs in a program of about 45 times the size. All runs solved their task. In the large program, a run with the tools takes 42 % of the time of a run with text files, and the agent reads 21 % more text. It is next in the queue. |
 | `c-memory` | Window 3 | Done: `unsafe_load`, `unsafe_store!` and `unsafe_string`, and the plain structs. The last tests run before the land. |
 | `text-with-values` | Print 2 | In work: texts with values in them, such as `"$name"`. |
 | `two-kinds-of-tables` | New version 1 | Done: the tables that never change, and the tables that the system computes again. |
