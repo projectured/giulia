@@ -188,6 +188,9 @@ the code of its requests reached. Its state has this list. The server names the 
 gives back, can hold. When a variable of a request can hold a function, the request also brings the code of these functions, which costs nothing for each other
 request. A request is refused when one of these functions has an error: `a variable of the request can hold typeof(triple), and triple(Int) has an error`.
 
+**A function with an error** stops each request whose code reaches it, also through other functions, or through a struct whose call has the error. The answer names
+the definition: `the request can not run, because compute_total(Vector{Item}) has an error`. The variables stay as they are, and other requests run.
+
 **A struct with a method of its call** ([language.md](../compiler/language.md#a-struct-that-is-a-function)) is a function too. So a request that can hold the struct in such a place brings the description of the struct, with the
 calls that the program of now has. The first method of a struct that a variable holds already works after the next update, and a method that is gone throws a
 `MethodError`. The state of the instance says for each struct of its list whether the description in the process has calls. A struct that has none, there and in the

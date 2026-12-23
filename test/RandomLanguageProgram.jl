@@ -201,6 +201,8 @@ function write_open(write, generator, name, type, values...)
         text = "as_Any0($name)($(join(values, ", ")))"
     else
         opened = [open_value(generator, value) for value in values]
+        # `push!` of an array gives no value, so a result of an own `push!` needs a first value that is no array.
+        name == "push!" && type != "Any" && (opened[1] = values[1])
         opened == collect(values) && return write(values...)
         text = write(opened...)
     end

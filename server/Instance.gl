@@ -1392,6 +1392,29 @@ function list_struct_slots!(program::Program, slots::Vector{Int})
     return slots
 end
 
+# Why the code of a request can not run, or "". `reached` has the slots that the code reaches. A slot has no code when its definition has an error, and only
+# then this looks for the definition, because a walk through the errors of the program costs more than the request.
+function find_request_obstacle(bound::BoundProgram, reached::Vector{Int})
+    program = bound.program
+    slots = Int[]
+    for slot in reached
+        if find_question_text!(program, ASK_CODE, slot) == ""
+            push!(slots, slot)
+        end
+    end
+    if length(slots) == 0
+        return ""
+    end
+    obstacles = find_obstacles(bound, list_faults(bound))
+    for slot in slots
+        error_slot = find_value(obstacles.error_slots, slot)
+        if error_slot != 0
+            return combine_texts(["the request can not run, because ", get_text(program.names, error_slot), " has an error"])
+        end
+    end
+    return ""
+end
+
 # The request `evaluate` for the instance: the table entries of each slot that the code reaches, the names of the types among them, and the code. The code of
 # the request is a block in the code file whose key is the number of its text for LLVM, so the same code with the same types of variables compiles one time.
 # The value has the number of the slot of its type, whose description the print reads.
@@ -1408,6 +1431,10 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
     kept = list_kept_types(bound, state, request, reached)
     if has_field_slot(program.names, reached)
         reached = find_reached_slots(program, ASK_CODE, list_struct_slots!(program, starts))
+    end
+    obstacle = find_request_obstacle(bound, reached)
+    if obstacle != ""
+        refuse_request(store, show_names(bound, obstacle))
     end
     use = use_code!(program, reached, String[])
     if use.fault != ""

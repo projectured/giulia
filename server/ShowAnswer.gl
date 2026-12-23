@@ -69,7 +69,7 @@ end
 # The answer about the function in a slot, as it is now.
 function ask_function_answer(bound::BoundProgram, slot::Int)
     program = bound.program
-    return read_function_answer(program, ask(program, ASK_FUNCTION, slot))
+    return read_function_answer(program, find_question_text!(program, ASK_FUNCTION, slot))
 end
 
 # The type that a function gives, from the text of the answer about it, or 0.
@@ -244,7 +244,7 @@ function list_reaching_callers(bound::BoundProgram, made::MadeCallers, slot::Int
         for reader in load_readers!(program, read)
             question = program.questions[reader]
             if question.kind == ASK_BODY && get_question_state(program, reader) == STATE_VALID && !has_number(callers, question.name) &&
-               !is_closure_slot(program.names, question.name) && is_selecting(program, question.answer, slot, value_slot)
+               is_program_function(program.names, question.name) && is_selecting(program, question.answer, slot, value_slot)
                 push!(callers, question.name)
             end
         end
