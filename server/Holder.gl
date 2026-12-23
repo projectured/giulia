@@ -448,7 +448,7 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------ the table in the server
 
 const BRANCH_LIMIT = 200                     # a branch with a longer name gets no holder
-const ROW_SIZE = 344                         # 9 numbers, and the bytes of the longest name of an instance, of a line end and of the longest branch
+const ROW_SIZE = 344                         # 9 numbers, and the bytes of the longest name of an instance, of a line end and of the longest branch; a multiple of 8
 
 const ROW_FREE = 0
 const ROW_HOLDING = 1                        # it gets the requests of its branch
@@ -474,24 +474,22 @@ mutable struct HolderRow
     branch::String
 end
 
+# The server reads the table at each event, so it reads words of 8 bytes and not single bytes.
 function list_holder_rows(state::ServerState)
     rows = HolderRow[]
     size = get_file_size(state.holders)
     if size == 0
         return rows
     end
-    bytes = read_at(state.holders, 0, size)
+    words = read_file_words(state.holders, div(size, 8))
     for index in 1:div(size, ROW_SIZE)
-        place = (index - 1) * ROW_SIZE
-        words = Int[]
-        for word in 1:9
-            push!(words, read_bytes_number(bytes, place + 8 * word - 7, 8))
-        end
+        place = (index - 1) * div(ROW_SIZE, 8)
         branch = UInt8[]
-        for byte in 1:words[9]
-            push!(branch, bytes[place + 72 + byte])
+        for byte in 0:words[place + 9]-1
+            push!(branch, UInt8((words[place + 10 + div(byte, 8)] >>> (8 * (byte & 7))) & 255))
         end
-        push!(rows, HolderRow(words[1], words[2], words[3], words[4], words[5], words[6], words[7] != 0, words[8], make_text(branch)))
+        push!(rows, HolderRow(words[place + 1], words[place + 2], words[place + 3], words[place + 4], words[place + 5], words[place + 6], words[place + 7] != 0,
+                              words[place + 8], make_text(branch)))
     end
     return rows
 end
