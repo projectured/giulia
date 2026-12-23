@@ -2111,6 +2111,9 @@ programs against the model.
   and the size (+4.6 %) of the compiler as a file, and the functions of the first build (1,967 to 2,044).
 - **The largest row is the compiler as a file, which compiles its own source: +10.3 %.** Both compilers on both sources show its three parts: the larger source needs 3.9 % more instructions, and the changed compiler 0.7 %
   more on the same source. The rest is one more search for free memory, because the run crosses the limit at which the next search starts. The largest memory is 3.0 % smaller for the same reason.
+- **The first entry on GitHub was red in `servers`, `store`, `loads` and `queries`.** The random programs of these kinds showed three gaps. A function with a step that can break a condition did not ask for the result type of the
+  condition, so the server in the language did not find this caller. `uses` gave no line for such a step. And the check of a condition that names an abstract type did not note the uses of fields with a number, so the saved text lost the
+  number. Each one has a test now. These kinds did not run here on the merged code before the entry, and the list of the entry found it.
 - **The seed in git is 4.4 % larger,** with 3,851 functions in place of 3,728. This has the share of the other changes since the last seed too, and nobody measured the shares apart.
 - **Trials with wrong code:** 17 faults, one after another, each make `StructCheckTest` fail. Two of them are new: a check before an operation of the language, and a call that selects its method and does not take `reads_only`
   from the set of its function.
