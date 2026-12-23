@@ -189,7 +189,7 @@ push!(…, d)      | -type | room 4 |  -1  |  -2  |  c   |  d   |    items at c,
 - **An item larger than 8 bytes** has other words before the last one. The drop clears them when the item has a pointer, so a dropped value does not stay alive. A small negative number is no address in the pages, so the search ignores it.
 - **A full array with a drop.** When at least as many items were dropped as live, `push!` moves the items to the start of the block and takes no memory. Else it takes a new block with twice the room, as today. So a queue that
   keeps its length needs a fixed block, and each item moves about once.
-- **The run process** finds the block of an array at six places in [Machine.c](../../runtime/Machine.c): the growth in place, the room, the pages that do not move, the walk, the correction of a pointer, and the check of the tests.
+- **The run process** finds the block of an array at five places in [Machine.c](../../runtime/Machine.c): the growth, the pages that do not move, the walk, the correction of a pointer, and the check of the tests.
   One function, `get_block`, takes the place of `elements - 8` there.
 - **A report that compares two runs** says that each item of the array can have changed, because each one has another index now.
 - **An empty array** throws an `ArgumentError`, as `pop!` does.
@@ -200,19 +200,21 @@ push!(…, d)      | -type | room 4 |  -1  |  -2  |  c   |  d   |    items at c,
 ### What step 1 found
 
 - **The code in the caller** is `write_popfirst!` of [LlvmOperation.gl](../../compiler/LlvmOperation.gl) and the helper `@drop_first` of [LlvmHelper.gl](../../compiler/LlvmHelper.gl). LLVM knows the size of an item, so only one of the
-  two ways stays in the code: the drop, or the call that moves the items (P6). This call is a new entry of the machine, `move_to_start`, because the code can hold no address of `memmove`.
+  two ways stays in the code: the drop, or the call that moves the items (P6). This call is a new entry of the machine, `move_bytes`, because the code can hold no address of `memmove`. The entry is `memmove` itself, as `compare` is `memcmp`.
 - **A run that compares two programs never uses the dropped places again.** The two runs can drop at different calls, and they must ask for the same memory at the same places. Such a run already gives a full array a new block each time.
 - **Only an item with a pointer needs a clear when it drops.** A dropped value must not stay alive. An item of 8 bytes needs none, because the number of the drops takes the place of the address itself.
 - **The growth in place needs a setting of its own in the tests,** because each setting with a search turns it off. The comparison `queues` has six settings: the five of `memory`, and one with only the check of the memory.
+- **An array that dropped items never grows in place.** The first form had this third way in `grow_array`, and each growth of each array paid for it: `TextWork` needed 4.3 % more instructions, and the compiler 1.3 % more for the same source. The measure 2
+  of this plan compared only the code of the program, and the exact measures before the land found it. Now a growth asks one question more, and `grow_after_drops` has the two ways of the design. Both rows are less than 0.1 % worse.
 - **Five faults on purpose** in a copy are all found: a drop that keeps the old value, a move that leaves the old places, a moved array that forgets its drop, a search that takes the first item as the block, and a growth
-  in place that forgets the drop. [LanguageTest.jl](../../test/LanguageTest.jl) finds the first two, with a run of 1 MB, and `queues` the others.
+  that forgets the drop. [LanguageTest.jl](../../test/LanguageTest.jl) finds the first two, with a run of 1 MB, and `queues` the others.
 - **`Base.popfirst!(queue::Queue)`** needed no code, because the operations of a struct are on `main`, and they hold for each function between `length` and `xor` in the list of the names.
 - **An item whose size is no multiple of 8 bytes could drop too,** when the first drop moves the items so that 8 bytes are free before them, and each later one moves only the start. It needs a second way in the code, so it is not built. P6 stays.
 
 | Measure | Limit | Result |
 |---|---|---|
-| 1: one `push!` and one `popfirst!`, for 10 / 100,000 items, against Julia | 1.5 times | `Int`: 1.22 / 1.34 times. 16 bytes with a pointer: 1.17 / 1.32 times. 32 bytes: 1.30 / 1.44 times. Each number is the largest of three runs |
-| 2: a program without `popfirst!` | the same code, no worse row | the language program has the same bytes, with 550 functions |
+| 1: one `push!` and one `popfirst!`, for 10 / 100,000 items, against Julia | 1.5 times | `Int`: 1.39 / 1.37 times. 16 bytes with a pointer: 1.38 / 1.32 times. 32 bytes: 1.46 / 1.42 times. Each number is the largest of three runs on two free cores. One run beside much other work gave 1.53 for 32 bytes and 10 items |
+| 2: a program without `popfirst!` | the same code, no worse row | the language program has the same bytes, with 550 functions, and no row of a time or of instructions of a program is more than 0.1 % worse. **The files are larger:** each executable has 8,192 bytes more, about 5.5 %. The run process has only about 650 bytes more, but its code and its constants each go over the end of a page |
 | 3: a search with 1,000,000 small arrays, against `main` | 1.02 times | 15.09 against 15.14 ms |
 
 - **Stock Julia must run in a plain process for this measure.** In the process of the tests, the same text needs 3 times as long there, so the first numbers were too good for Giulia.

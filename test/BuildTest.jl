@@ -730,12 +730,11 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 bytes = read(path)
                 list_place = reinterpret(Int64, bytes[end - 15:end - 8])[1]
                 run_process = bytes[1:list_place]
-                run_texts, server_texts = String(copy(run_process)), String(read(get_server_program()))
-                @test occursin(run_texts, server_texts)
-                # The texts of the faults of a run are in the file. Those of the server, of the tests and of an instance are only in `giulia`.
-                @test all(text -> occursin(text, run_texts), ("this file has no program", "cannot leave a run"))
-                only_in_server = ("the server can not run:", "a test has no code", "cannot wait for a request")
-                @test all(text -> occursin(text, server_texts) && !occursin(text, run_texts), only_in_server)
+                @test occursin(String(copy(run_process)), String(read(get_server_program())))
+                # The names of the functions are in the file, but only those of a run.
+                names = String(copy(run_process))
+                @test occursin("run_executable", names) && occursin("call_function", names)
+                @test !occursin("start_server", names) && !occursin("run_instance", names) && !occursin("run_tests", names)
                 # The small run process alone is a file without a program.
                 alone = joinpath(folder, "alone")
                 write(alone, run_process)

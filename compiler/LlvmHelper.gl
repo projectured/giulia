@@ -77,7 +77,7 @@
 #   107    set_scoped_value(table, slot, value)          gives the scoped value of a slot another value
 #   108    leave_scoped_values(table, count)             gives back what the last `count` calls of 107 replaced
 # `popfirst!` of an array whose elements have a size that is no multiple of 8 bytes uses the next one:
-#   109    move_to_start(table, array, size)             each element goes to the place of the one before it
+#   109    move_bytes(target, source, count)             moves bytes, also to a place that has a part of them
 # A text with values in it and `string` use the next one:
 #   110    join_parts(table, parts, count, type)         gives one text with the texts of the `count` values at `parts`, as `string` of Julia
 #                                                        writes them. A part is its kind, `PART_TEXT` to `PART_BOOL`, and 8 bytes.
@@ -688,7 +688,12 @@ drop:
   store i64 %new_room, ptr %room_address
   ret void
 move:
-", read_machine(109), "  call void %f(ptr %table, ptr %array, i64 %size)
+", read_machine(109), "  %first = load ptr, ptr %array
+  %second = getelementptr i8, ptr %first, i64 %size
+  %count_address = getelementptr i64, ptr %array, i64 1
+  %count = load i64, ptr %count_address
+  %bytes = mul i64 %count, %size
+  call ptr %f(ptr %first, ptr %second, i64 %bytes)
   ret void
 }
 "])
