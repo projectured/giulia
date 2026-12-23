@@ -329,7 +329,8 @@ end
 
 """
 The text of a program with a `declares` in the place of each `keeps`, for each word of the set that the run checks at level 2: each word but `ends`, which
-needs a measure, and `exact_types`. A word whose fact the method declares already stays away.
+needs a measure, and `exact_types`. A word whose fact the method declares already stays away, and so does `same_result` beside `outside_effect`, because no
+method can declare both.
 """
 function declare_restrictions(text)
     program = read_shown_program(text)
@@ -339,6 +340,7 @@ function declare_restrictions(text)
         startswith(line, "function ") && empty!(declared)
         found = match(r"^ +declares\((\w+)", line)
         found === nothing || push!(declared, get_fact(found[1]))
+        found !== nothing && found[1] == "outside_effect" && push!(declared, "same_result")
         if occursin(r"^ +keeps\(", line)
             words = filter(word -> !(word in ("ends", "exact_types")) && !(word in declared), list_restrictions(program, line))
             append!(lines, ("    declares($word)" for word in words))

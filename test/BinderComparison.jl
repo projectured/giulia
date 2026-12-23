@@ -273,7 +273,7 @@ function check_random_edits(random, edit_count)
                 changes = try
                     edit_program(Giulia.make_edit("set", String[], text), after).changes
                 catch exception
-                    is_name_unclear(exception, [content.text]) ? (counts[:unclear] += 1; []) : rethrow()
+                    is_name_unclear(exception, [text]) ? (counts[:unclear] += 1; []) : rethrow()
                 end
                 isempty(changes) || error("the text does not lead back: $text")
             end
