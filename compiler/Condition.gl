@@ -1,13 +1,15 @@
-# A method has three side parts beside its content: the `requires` and the `provides`, which are its conditions, and the `declares`, which are
-# the facts that it declares. A side part holds its statements as the printer writes them at the start of the body, with their comments. It
-# names an argument by its place, as `var"#2"` for the second one, and a type parameter as `var"#T1"`, so a new name of one of them changes only the
-# content. Only the printer writes this form, into a part, and only the join of the parts reads it.
+# A method has four side parts beside its content: the `requires` and the `provides`, which are its conditions, the `declares`, which are the
+# facts that it declares, and the `keeps`, which has the restrictions that it keeps. A side part holds its statements as the printer writes them at
+# the start of the body, with their comments. It names an argument by its place, as `var"#2"` for the second one, and a type parameter as
+# `var"#T1"`, so a new name of one of them changes only the content. Only the printer writes this form, into a part, and only the join of the parts
+# reads it.
 
 mutable struct DefinitionParts
-    content::String                          # the definition without its conditions and its declarations
+    content::String                          # the definition without its side statements
     requires::String                         # "" when the method has no statement of this kind
     provides::String
     declares::String
+    keeps::String
 end
 
 # Whether a name is the place of an argument in a part, such as `#2`.
@@ -48,9 +50,9 @@ function make_marked_names(names::TextTable, tree::Node)
     return marked
 end
 
-# Take the conditions and the declarations out of the tree of a definition, and print its four parts. The tree is the same afterwards.
+# Take the side statements out of the tree of a definition, and print its five parts. The tree is the same afterwards.
 function split_definition(names::TextTable, tree::Node, notes::Vector{Note})
-    parts = DefinitionParts("", "", "", "")
+    parts = DefinitionParts("", "", "", "", "")
     if tree.kind != NODE_FUNCTION
         parts.content = print_content(names, tree, notes)
         return parts
@@ -61,6 +63,7 @@ function split_definition(names::TextTable, tree::Node, notes::Vector{Note})
     requires_nodes = Node[]
     provides_nodes = Node[]
     declares_nodes = Node[]
+    keeps_nodes = Node[]
     for statement in statements
         if statement.kind == NODE_REQUIRES
             push!(requires_nodes, statement)
@@ -68,6 +71,8 @@ function split_definition(names::TextTable, tree::Node, notes::Vector{Note})
             push!(provides_nodes, statement)
         elseif statement.kind == NODE_DECLARES
             push!(declares_nodes, statement)
+        elseif statement.kind == NODE_KEEPS
+            push!(keeps_nodes, statement)
         else
             push!(others, statement)
         end
@@ -82,6 +87,7 @@ function split_definition(names::TextTable, tree::Node, notes::Vector{Note})
     parts.requires = print_side_part(names, requires_nodes, notes, marked)
     parts.provides = print_side_part(names, provides_nodes, notes, marked)
     parts.declares = print_side_part(names, declares_nodes, notes, marked)
+    parts.keeps = print_side_part(names, keeps_nodes, notes, marked)
     return parts
 end
 
@@ -103,9 +109,11 @@ function print_side_part(names::TextTable, statements::Vector{Node}, notes::Vect
     return get_text_part(text, 1, ncodeunits(text) - 1)
 end
 
-# Give each name of a value that is in `from` the name at the same place in `to`.
+# Give each name of a value that is in `from` the name at the same place in `to`. A `keeps` names no value.
 function replace_names!(node::Node, from::Vector{Int}, to::Vector{Int})
-    if node.kind == NODE_NAME
+    if node.kind == NODE_KEEPS
+        return
+    elseif node.kind == NODE_NAME
         for index in 1:length(from)
             if node.name == from[index]
                 node.name = to[index]
@@ -120,7 +128,9 @@ end
 
 # The same for the names of type parameters, which can also stand in a type, such as `T` in `Vector{T}` and in `Box{T}(3)`.
 function replace_type_names!(names::TextTable, node::Node, from::Vector{Int}, to::Vector{Int})
-    if node.kind == NODE_NAME || node.kind == NODE_CALL && has_braces(names, node.name)
+    if node.kind == NODE_KEEPS
+        return
+    elseif node.kind == NODE_NAME || node.kind == NODE_CALL && has_braces(names, node.name)
         for index in 1:length(from)
             node.name = replace_named_type(names, node.name, from[index], to[index])
         end
@@ -130,10 +140,15 @@ function replace_type_names!(names::TextTable, node::Node, from::Vector{Int}, to
     end
 end
 
+# Whether a definition has a side part.
+function has_side_text(parts::DefinitionParts)
+    return parts.requires != "" || parts.provides != "" || parts.declares != "" || parts.keeps != ""
+end
+
 # The text of a definition with its side parts, in the lines after its signature. A definition without a side part is its content.
 function join_definition(names::TextTable, parts::DefinitionParts)
     content = parts.content
-    if parts.requires == "" && parts.provides == "" && parts.declares == ""
+    if !has_side_text(parts)
         return content
     end
     reading = read_definitions(content, names)
@@ -158,7 +173,7 @@ function join_definition(names::TextTable, parts::DefinitionParts)
     end
     bytes = UInt8[]
     append_text!(bytes, get_text_part(content, 1, place))
-    for part in [parts.requires, parts.provides, parts.declares]
+    for part in [parts.requires, parts.provides, parts.declares, parts.keeps]
         if part != ""
             append_named_part!(bytes, part, arguments, parameters)
             append_byte!(bytes, 10)
@@ -170,7 +185,7 @@ end
 
 # The text of a definition from its content and the text of each side part. A side part that the definition does not have is the text "".
 function join_side_texts(names::TextTable, content::String, side_texts::Vector{String})
-    return join_definition(names, DefinitionParts(content, side_texts[1], side_texts[2], side_texts[3]))
+    return join_definition(names, DefinitionParts(content, side_texts[1], side_texts[2], side_texts[3], side_texts[4]))
 end
 
 # Add a part with the names of the arguments and of the type parameters in the place of their marks. A mark is not in a text in quotes or in a

@@ -122,7 +122,7 @@ find_name(questions::Questions, name::Int) = name == 0 ? nothing : questions.pro
 
 """
 The answer about the definition in a slot, as a check. An abstract type has the check of a struct, and so has a constant, which has an answer only
-when it is a name for a type or a scoped value.
+when it is a set of restrictions, a name for a type or a scoped value.
 """
 function make_check(questions::Questions, slot::String)
     (; program) = questions
