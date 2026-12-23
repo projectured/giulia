@@ -585,6 +585,28 @@ const TIMER_TEXT = TEXT_FUNCTIONS * """
         return try_until_early(call_three)
     end
 
+    # The program computes until all times are over, so the timers come late. Their functions still run in the order of the times.
+    function call_late(pause::Float64)::Vector{String}
+        steps = String[]
+        start = time_ns()
+        late = Timer(timer -> push!(steps, "late"), pause * 5.0)
+        middle = Timer(timer -> push!(steps, "middle"), pause * 3.0; interval = 100)
+        early = Timer(timer -> push!(steps, "early"), pause)
+        is_early = is_before(start, pause)
+        while Float64(time_ns() - start) < pause * 7.0e9
+        end
+        push!(steps, "computed")
+        wait(late)
+        close(middle)
+        if !is_early
+            return String[]
+        end
+        return steps
+    end
+    function time_late(text::String)
+        return try_until_early(call_late)
+    end
+
     # The function sleeps longer than the interval. So its next call starts at once, and the other task has more waits than the function has calls. A slow machine
     # needs more time, so one of five tries must be in the time.
     function call_slowly(pause::Float64)::String
@@ -861,7 +883,7 @@ find_calls(text, start) = [String(m.captures[1]) => "" for m in eachmatch(Regex(
     end
     @testset "the timers" begin
         timer_calls = find_calls(TIMER_TEXT, "time_")
-        @test length(timer_calls) == 14
+        @test length(timer_calls) == 15
         @test find_library_differences(TIMER_TEXT, timer_calls) == []
     end
     @testset "a stop by a person loses no wake-up of a lock" begin

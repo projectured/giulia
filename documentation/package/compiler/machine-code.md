@@ -199,7 +199,7 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `make_task`, `get_current_task` | makes a task for a function; gives the task that runs |
 | `schedule_task`, `yield_task` | puts a task at the end of the line; does it with the task that runs |
 | `wait_for_task`, `wait_for_notice`, `notify_tasks` | returns when a task ended; gives the value of the `notify` that ends the wait for a condition; wakes the tasks that wait for a condition |
-| `sleep_task`, `read_time`, `read_clock` | for `sleep(seconds)`, `time()` and `time_ns()` |
+| `sleep_task`, `read_time`, `read_clock` | for `sleep(seconds)` and `Base._wait2(seconds, waiter)`, `time()` and `time_ns()` |
 | `add_waiter`, `monitor_task` | for `Base._wait2(task, waiter)` and `errormonitor(task)` |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
@@ -612,6 +612,8 @@ The code of a task is the code of a closure, so a task needs no code of its own.
 fetch(task)                   wait_for_task(table, task, types), and a load of the field `result` of the task
 wait(condition)               wait_for_notice(table, condition)
 Base._wait2(task, waiter)     add_waiter(table, task, waiter, types)
+sleep(seconds)                sleep_task(table, null, seconds, value, types)
+Base._wait2(seconds, waiter)  sleep_task(table, waiter, seconds, value, types)
 Base.isempty(condition)       a load of the first task that waits, and a comparison with 0
 errormonitor(task)            monitor_task(table, task)
 Base.Condition()              an object with two empty addresses: the first and the last task that waits

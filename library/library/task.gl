@@ -210,11 +210,11 @@ function reset₇₂(event::Event)
     return nothing
 end
 
-# A timer ends the waits for it one time, or again and again with an interval. A task of its own sleeps until the next time and wakes the others. The task that
-# calls the function of the timer has a list of its own, because it comes before each other task that waits.
+# A timer ends the waits for it one time, or again and again with an interval. A task of its own wakes the others at each time. It waits for the first time from
+# the moment when the program makes the timer, so late timers come in the order of their times. The task that calls the function of the timer has a list of its
+# own, because it comes before each other task that waits.
 mutable struct Timer₇₃
     interval₉₃::Float64
-    due₉₄::Float64                           # the next time, in seconds of `time_ns`
     is_open₉₅::Bool
     is_set₉₆::Bool                           # whether a time came for which nobody waited
     is_asleep₉₇::Bool
@@ -223,20 +223,19 @@ mutable struct Timer₇₃
     waiting₁₀₀::Base.Condition
 
     function Timer₇₃(delay::Union{Float64,Int}; interval::Union{Float64,Int} = 0)
-        timer = new(check_seconds(make_float(interval)),
-                    read_seconds() + check_seconds(make_float(delay)), true, false, false, nothing,
+        timer = new(check_seconds(make_float(interval)), true, false, true, nothing,
                     Base.Condition(), Base.Condition())
-        timer.sleeper = @async run_timer(timer)
+        start_sleeper(timer, check_seconds(make_float(delay)))
         return timer
     end
 
     function Timer₇₃(callback::Function, delay::Union{Float64,Int};
                      interval::Union{Float64,Int} = 0)
-        timer = new(check_seconds(make_float(interval)),
-                    read_seconds() + check_seconds(make_float(delay)), true, false, false, nothing,
+        timer = new(check_seconds(make_float(interval)), true, false, true, nothing,
                     Base.Condition(), Base.Condition())
+        seconds = check_seconds(make_float(delay))
         errormonitor(@async call_at_times(callback, timer))
-        timer.sleeper = @async run_timer(timer)
+        start_sleeper(timer, seconds)
         return timer
     end
 end
@@ -261,27 +260,25 @@ function check_seconds₇₆(seconds::Float64)::Float64
     return seconds
 end
 
+# The task of a timer starts at the first time.
 function run_timer₇₇(timer::Timer)
     while timer.is_open
-        rest = timer.due - read_seconds()
-        if rest < 0.0
-            rest = 0.0
-        end
-        timer.is_asleep = true
-        try
-            sleep(rest)
-        catch
-            return
-        end
         timer.is_asleep = false
         timer.is_set = true
         if timer.interval == 0.0
             timer.is_open = false
-        else
-            timer.due = read_seconds() + timer.interval
         end
         notify(timer.called, true)
         notify(timer.waiting, true)
+        if !timer.is_open
+            return
+        end
+        timer.is_asleep = true
+        try
+            sleep(timer.interval)
+        catch
+            return
+        end
     end
     return
 end
@@ -359,4 +356,11 @@ function timedwait₈₂(test::Function, timeout::Union{Float64,Int};
             return :timed_out
         end
     end
+end
+
+function start_sleeper₅₇₉₀(timer::Timer, seconds::Float64)
+    sleeper = Task(() -> run_timer(timer))
+    timer.sleeper = sleeper
+    Base._wait2(seconds, sleeper)
+    return nothing
 end
