@@ -1321,7 +1321,7 @@ them. The history has 96 exact runs of this day. In a run, one count of five can
 
   Each other row of instructions moves by at most 0.6 %. The step of the first four rows is 200,000 instructions and that of the last one 500,000. Each range is
   below its step, so none of the five stops a branch that changed nothing. The rows have new records with
-  this reason. The owner approved the change with its new records and the land on 2026-12-23.
+  this reason. That of `show main wrap State work_1` is 3.8 % higher, because the old one was a rare low count: the least counts of the branches before were 2.59 to 2.65 million, and the median is 2.53 million now. The owner approved the change with its new records and the land on 2026-12-23.
 
 ### 22.10 The towers of Hanoi against C and Julia, and a print without a text
 
@@ -1346,6 +1346,8 @@ the parts of a text have the same form. **The owner approved the change on 2026-
   output starts, as before. [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [Checker.gl](../../compiler/Checker.gl) and [Summary.gl](../../compiler/Summary.gl) use one function for the parts.
 - [x] The program needs 1.7 MB in place of 42.7 MB, and 22 % fewer instructions: 548.6 M in place of 699.7 M. [PrintTest.jl](../../test/PrintTest.jl) compares nested texts, texts with side effects and texts
   with an exception with stock Julia.
+- [x] The exact run with both changes, on the merge with `short-forms` 9aa7cf3b. Three rows are worse by more than their step, and none by 2 %: a round of `CompilerRounds` 0.55 %, `set --whole` after a change of
+  one function 0.50 %, and one function more in the compiler.
 
 ## 23. Three questions of the owner about the speed: the buffer, the processor and the check in a loop
 
