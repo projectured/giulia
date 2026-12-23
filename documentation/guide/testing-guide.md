@@ -11,9 +11,9 @@ This guide says which command to run after a change, how the test command works,
 | a function of `library/` | `julia --project test/runtests.jl LibraryFunctionTest`, and the random comparison `library` |
 | one file of `compiler/`, `server/`, `src/` or `runtime/` | the test files of this part: `julia --project test/runtests.jl <Name>Test …` |
 | a document | `julia --project test/runtests.jl DocumentationTest` |
-| a part of the compiler, the server or the run process, before a merge into `main` | the short random comparison of the part, such as `julia --project test/run-comparisons.jl proof` ([the table](#the-random-comparisons)) |
+| a part of the compiler, the server or the run process, before a land | the short random comparison of the part, which GitHub runs when the land names it, such as `--compare proof` ([the table](#the-random-comparisons)) |
 | a test | `test/run-faults.jl` with `random 20` for the code that the test must guard ([The faults](#the-faults)). The report of the next night has more faults |
-| before a merge into `main` | `julia --project test/runtests.jl`, which runs each file and checks [the budget](#the-budget-of-all-test-files) |
+| before a land | nothing more here: GitHub runs all test files ([the land on GitHub](#the-land-on-github)) |
 
 Run the smallest set of files that covers the change first.
 
@@ -76,8 +76,16 @@ Do not start a second command that builds the server in the same folder during a
 the files in `build/seed`, also with the same bytes. Then the check in [HolderTest.jl](../../test/HolderTest.jl) that a holder has the same open files
 before and after a fault can fail. Use a worktree for each command that runs at the same time.
 
-When the budget is nearly full, the agent that adds a test makes room. It makes a test cheaper, or it moves random rounds from a test file to
-the [random comparison](#the-random-comparisons) of the part, or it asks the owner. Only the owner changes the budget, in a commit of its own.
+**The check of each day.** GitHub can not count instructions, and a complete run on this machine before each land makes the lands wait. So one job each day checks the
+budget of `main`: `test/check-budget.sh <folder>`, in a job with 4 cores and 8 GB. It runs all test files two times and takes the second run. The first run of new code also
+pays for the work of Julia to compile it, which was 24 points of the budget in one case. [check-budget.sh](../../test/check-budget.sh) keeps the shares of each run in
+`budget.tsv` in this folder. When all files need more than the limit, or a file did not pass, it writes a finding with the files that grew and the lands since the last run.
+
+- **The session whose land added the most makes room,** in a commit of its own, before the next branch with more test work lands. It makes a test cheaper, or it moves random
+  rounds from a test file to the [random comparison](#the-random-comparisons) of the part, or it asks the owner.
+- **The budget stops no land.** So it can be over the limit for one day.
+- **Only the owner changes the budget,** in a commit of its own.
+
 A count holds for one processor and one version of Julia and of LLVM, so a change of one of them measures the budget again. A machine that can
 not count says so, and the command checks no budget there.
 
@@ -86,6 +94,33 @@ loop uses the budget, and the load of the machine decides if it is long enough.
 
 A test file has no check of a time, because the load of the machine decides it. A time is a row of
 [run-measures.jl](../../test/run-measures.jl).
+
+## The land on GitHub
+
+Many sessions change Giulia at the same time, and the tests of each land would wait for free cores of one machine. So GitHub tests each land, and `main` moves only to a
+commit that GitHub tested. After the owner approved the land of a branch, run this in the checkout of `main`:
+
+```
+.github/land.sh facts --compare conditions,proof
+```
+
+1. The command merges the branch with `main`, or with the last branch that waits, and pushes the merge as a temporary branch `queue/<number>-facts`. It needs no checkout
+   of the branch.
+2. GitHub runs all test files in three parts, and the comparisons that `--compare` names. For a branch that changes only documents, it runs only their check.
+3. When all are green, `main` moves to exactly this commit, and the checkout of `main` follows.
+
+| Exit code | What it means | What you do |
+|---|---|---|
+| 0 | the branch is on `main` | remove its worktree and the branch |
+| 1 | a test did not pass, and the command printed it | correct the branch, and start again |
+| 2 | the branch has a conflict with `main`, or it is there already | merge `main` into the branch by hand, and start again |
+| 3 | GitHub gave no result | look at the state of GitHub, and start again |
+
+- **A red branch leaves the queue,** and the branches behind it enter again without it. So they need the time of two runs.
+- **No kind with an open fault on `main` is in `--compare`,** because its result would be red without a fault of the branch.
+- **GitHub refuses each other push to `main`,** also from the owner. So nobody commits on `main` or merges a branch there by hand.
+- **A branch with a new seed** gets the merge with `main` first, and then its seed. Such branches land one after the other.
+- **The exact measures stay on this machine** ([before a land](#before-a-land)).
 
 ## The run on GitHub
 
@@ -106,15 +141,8 @@ So a green commit always means that its code passed all tests.
 The last job of each run has the name `green`, and it passes when all others passed. GitHub refuses a push to `main` when its newest commit does not have this check.
 So each change lands with [land.sh](../../.github/land.sh), also one that changes only documents.
 
-After a push to `main`:
-
-1. Go on with other work. Nobody waits for the run.
-2. Before the session ends, read the result: `gh run list --commit <the full number of the commit>`.
-3. If the run is red, read its summary on the page that `gh run view <number> --web` opens. It has the output of the test command, with each test that
-   did not pass. `gh run view <number> --log-failed` prints the log.
-4. A red run is a fault of `main`. Correct it before more work lands, also when the tests pass on your machine.
-
-GitHub can not count instructions, so [the budget](#the-budget-of-all-test-files) is checked only on this machine, before a merge into `main`.
+When a run is red, read its summary on the page that `gh run view <number> --web` opens. It has the output of the test command, with each test that did not pass.
+`gh run view <number> --log-failed` prints the log. A test that fails by chance is a fault of `main`: correct it before more work lands, also when it passes on your machine.
 
 ## The run of each night
 
@@ -362,7 +390,8 @@ or when a measure finds a fault in the work of the server, such as a rename that
 ### Before a land
 
 The exact run is the guard of the numbers before a land, as the test files are the guard of the results
-([decision 126](../design/architecture-decisions.md#126-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)).
+([decision 126](../design/architecture-decisions.md#126-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)). A branch needs it when it changes the
+compiler, the server, the run process or the library.
 
 1. Run `julia --project test/run-measures.jl exact` in a job with 4 cores and 8 GB. It takes about one minute.
 2. If a value is better than its record by more than the step, write the new record: `run-measures.jl record <measure>`. Then the gain stays.
@@ -370,7 +399,7 @@ The exact run is the guard of the numbers before a land, as the test files are t
    `record <measure> --reason <text>`. A loss of more than 2 % against the record on `main`, or one that goes over a limit which holds on `main`, needs
    the word of the owner first, and then `--owner`. The losses of one branch count together.
 4. The end of the run lists each record that the branch makes worse. Name these records and the gains in the report of the land.
-5. After a merge of `main` into the branch, run the exact run again. A conflict in `measure/record.tsv` says that two branches moved one number,
+5. A merge of `main` into the branch needs no second run. But a conflict in `measure/record.tsv` says that two branches moved one number,
    so measure the merged code again and write the record of the merged code.
 
 The group `instances` measures the limits of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md#11-the-proof-and-the-measures):

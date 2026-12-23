@@ -136,7 +136,8 @@ Each push of a step, also one to a branch `queue/*`, needs the word of the owner
 - [x] **Step 3: the proof on GitHub.** Three branches at the same time, then a planted fault between two good branches. Then the owner decides about P10, and a push
   of a commit without a green run must be refused. This step gives the measures 1 to 4.
   The two rounds ran in the night to 2026-12-23, and the measures 2 to 4 hold. The protection of `main` is on since then. Section 13 has the results.
-- [ ] **Step 4: the rules.** `CLAUDE.md`, the testing guide, decision 146 and the requirement `GR-BOUNDED-TESTS` describe the new way. A message tells the other sessions.
+- [x] **Step 4: the rules.** `CLAUDE.md`, the testing guide, decision 146 and the requirement `GR-BOUNDED-TESTS` describe the new way. A message tells the other sessions.
+  The step also has the check of the budget of each day, `test/check-budget.sh`; section 14 says why.
 - [ ] **Step 5: three days of use.** The plan gets the results of the five measures, and then it moves to `plan/done/`.
 
 ## 9. Not in this plan
@@ -221,3 +222,16 @@ GitHub can not ask for them. The setting of the branch has these values:
 
 - **A direct push of a commit without a green run was refused.** The next land of the queue took the same commit after its run.
 - **Each change lands through the queue,** also one that changes only documents. Only the owner can switch the protection off, in the settings of the repository.
+
+## 14. What step 4 gave
+
+**The check of each day did not exist.** P8 needs a run of each day on this machine. The guard of each day is step 6 of
+[the plan of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), and it is not built. So step 4 has a small one for the budget alone. The owner approved this
+way on 2026-12-23.
+
+- **`test/check-budget.sh`** runs all test files of `main` two times, compares the second run with the limit, and writes a finding. `LandTest` has its test. Four planted faults
+  did not pass: one run in place of two, a limit that is ignored, a file that failed without a finding, and a file without growth in the list.
+- **A timer of systemd on the machine of the agents** starts it each day at 08:40, from 2026-12-24 on. The hours from 02:00 to 08:30 belong to the measures.
+- **The session "Giulia coordinator" reads the finding** and gives it to the session whose land added the most.
+- **The limit is 110 % until the branches that wait on 2026-12-23 are on `main`,** and 100 % after that.
+- **When step 6 of the plan of the measures is done,** its guard takes this check over.
