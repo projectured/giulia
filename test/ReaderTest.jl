@@ -262,7 +262,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
 
     @testset "an expression is in the table of the language" begin
         for (expression, message) in (
-                "a // 2" => "the operators are", "a % 2" => "the operators are", "a in a" => "", "a'" => "the operators are",
+                "a // 2" => "the operators are", "a \\ 2" => "the operators are", "a in a" => "", "a'" => "the operators are",
                 "+a" => "two values", "==(a, a, a)" => "two values", "==()" => "two values", "*(a)" => "two values",
                 "1 < a < 3" => "two values at a time", "b ? 1 : 2" => "gives no value", "(x = 1)" => "gives no value",
                 "0x10" => "decimal digits", "0b1" => "decimal digits", "0x1p3" => "decimal digits", "-0x10" => "decimal digits",

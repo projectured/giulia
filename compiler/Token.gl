@@ -66,6 +66,17 @@ function is_operator_byte(byte::Int)
     return is_byte_in(byte, "+-*/\\^%<>=!&|~?:.\$")
 end
 
+# The number of the bytes of the operator letter that is `distance` after the next byte, or 0 for another letter. `÷` has the bytes 195 and 183.
+function get_operator_size(lexer::Lexer, distance::Int)
+    byte = peek(lexer, distance)
+    if byte == 195 && peek(lexer, distance + 1) == 183
+        return 2
+    elseif is_operator_byte(byte)
+        return 1
+    end
+    return 0
+end
+
 function read_token!(lexer::Lexer)
     first = lexer.place
     line = lexer.line
@@ -93,7 +104,7 @@ function read_token!(lexer::Lexer)
     elseif is_byte_in(byte, "()[]{},;@")
         lexer.place = first + 1
         add_token!(lexer, TOKEN_SIGN, get_number!(lexer.names, get_text_part(lexer.text, first, first)), first, line)
-    elseif is_operator_byte(byte)
+    elseif get_operator_size(lexer, 0) > 0
         read_operator!(lexer)
     else
         lexer.place = first + 1
@@ -451,12 +462,12 @@ end
 function read_operator!(lexer::Lexer)
     first = lexer.place
     kind = TOKEN_SIGN
-    if peek(lexer, 0) == 46 && is_operator_byte(peek(lexer, 1)) && !is_byte_in(peek(lexer, 1), ".:?\$")
+    if peek(lexer, 0) == 46 && get_operator_size(lexer, 1) > 0 && !is_byte_in(peek(lexer, 1), ".:?\$")
         kind = TOKEN_DOTTED_SIGN
         lexer.place = first + 1
     end
     start = lexer.place
-    size = 1
+    size = get_operator_size(lexer, 0)
     while size < 4 && is_operator_byte(peek(lexer, size))
         size = size + 1
     end

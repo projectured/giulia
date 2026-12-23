@@ -567,7 +567,7 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             @test contains(answer, "{\"call\": \"test_different()\", \"expression\": \"[Color(1)] != [Color(1)]\"}")
             ask("set"; input = "function Base.isless(a::Color, b::Color)\n    return div(a.red, b.red - 2) == 0\nend")
             answer = ask("explain", "test_order")
-            @test contains(answer, "{\"call\": \"<=(Color(1), Color(2))\", \"expression\": null}") && contains(answer, "\"expression\": \"div(a.red, b.red - 2)\"")
+            @test contains(answer, "{\"call\": \"<=(Color(1), Color(2))\", \"expression\": null}") && contains(answer, "\"expression\": \"a.red ÷ (b.red - 2)\"")
             ask("set"; input = "function scale(x::Int, factor::Int = 2)\n    return x + factor\nend")
             answer = ask("explain", "test_scale")
             @test contains(answer, "{\"call\": \"scale(4, 2)\", \"place\": \"result\", \"before\": \"8\", \"now\": \"6\"")

@@ -141,7 +141,7 @@ end
 function describe_function_name(name)
     name isa Symbol && return describe_name(name)
     check(Meta.isexpr(name, :., 2) && name.args[1] === :Base && is_symbol(name.args[2]))
-    text = string(name.args[2].value)
+    text = string(get_sign_function(name.args[2].value))
     return Base.isidentifier(text) ? "Base.$text" : "Base.:($text)"
 end
 
@@ -218,7 +218,7 @@ describe_part_name(name) = all(==('_'), string(name)) ? string(name) : describe_
 
 "A place that an assignment gives a value."
 function describe_place(place)
-    check(place isa Symbol && !(place in (:Vector, :Type, :Val) || place in VALUE_OPERATORS) || Meta.isexpr(place, :., 2) || Meta.isexpr(place, :ref))
+    check(place isa Symbol && !(place in (:Vector, :Type, :Val) || place in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, place)) || Meta.isexpr(place, :., 2) || Meta.isexpr(place, :ref))
     return describe_value(place)
 end
 
@@ -408,6 +408,10 @@ const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!=
 "The operators that are a value of the language, as in `reduce(+, items)`."
 const VALUE_OPERATORS = filter(!in((:(===), :!==, :isa)), OPERATORS)
 
+"The operators that are another name of a function. The tree of the language has the name of the function."
+const SIGN_FUNCTIONS = Dict(:÷ => :div, :% => :rem)
+get_sign_function(name) = get(SIGN_FUNCTIONS, name, name)
+
 # Julia reads these words after the `$` of a text as variables, and the language refuses them.
 const WORDS = (:baremodule, :begin, :break, :catch, :const, :continue, :do, :else, :elseif, :end, :export, :finally, :for, :function, :global, :if, :import, :let,
                :local, :macro, :module, :quote, :return, :struct, :try, :using, :while, :in, :isa, :where)
@@ -428,7 +432,7 @@ function describe_value(value)
     # In the tree of Julia, `end` stands only in an index.
     value === :end && return "(end)"
     value in (:Vector, :Type, :Val) && return describe_name(value)
-    value in VALUE_OPERATORS && return string(value)
+    (value in VALUE_OPERATORS || haskey(SIGN_FUNCTIONS, value)) && return string(get_sign_function(value))
     value isa Symbol && return get(C_TYPES, value, describe_variable(value))
     check(value isa Expr)
     (; head, args) = value
@@ -476,6 +480,7 @@ function describe_value(value)
         return join_parts("@async", describe_closure("-", [], nothing, Meta.isexpr(args[3], :block) ? args[3] : Expr(:block, args[3])))
     end
     check(head === :call)
+    args = [get_sign_function(args[1]); args[2:end]]
     is_condition_type(args[1]) && return describe_call("Base.Condition", args[2:end]; has_keywords = false)
     args[1] == :(GC.gc) && return join_parts("GC.gc", map(describe_value, args[2:end])...)
     args[1] in (:(Base.isempty), :(Base._wait2)) && return describe_call(string(args[1]), args[2:end]; has_keywords = false)

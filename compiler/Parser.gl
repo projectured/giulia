@@ -5,7 +5,7 @@
 const NOT_IN_LANGUAGE = "this is not in the language"
 const IF_GIVES_NO_VALUE = "an `if` is a statement and gives no value"
 const TRY_GIVES_NO_VALUE = "a `try` is a statement and gives no value"
-const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `||`, `!`, `&`, `|`, `<<` and `>>>`"
+const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `÷`, `%`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `||`, `!`, `&`, `|`, `<<` and `>>>`"
 const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `function` and `const`"
 const STRUCT_FORM = "write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, with one field in each line"
 const ABSTRACT_TYPE_FORM = "write an abstract type as `abstract type Name end`, `abstract type Name{T} end` or `abstract type Name <: Supertype end`"
@@ -387,9 +387,11 @@ function make_guard(node::Node)::Node
         return node
     end
     statement = make_guard(node.children[2])
+    # The statement `a ÷ b` is the call of a function, as `div(a, b)` is.
+    name = get_sign_function(statement.name)
     is_value = statement.kind != NODE_RETURN && statement.kind != NODE_BREAK && statement.kind != NODE_CONTINUE &&
                statement.kind != NODE_ASSIGNMENT && statement.kind != NODE_C_CALL && statement.kind != NODE_VALUE_CALL && !is_guard(statement) &&
-               (statement.kind != NODE_CALL || statement.name >= FIRST_SIGN && statement.name <= LAST_SIGN)
+               (statement.kind != NODE_CALL || name >= FIRST_SIGN && name <= LAST_SIGN)
     if is_value
         return node
     end
@@ -2448,10 +2450,10 @@ function parse_language_name!(parser::Parser)
     return get_symbol_name(token)
 end
 
-# The name or the operator of a token after a `:`, or 0 for another token.
+# The function of the name or of the operator after a `:`, or 0 for another token.
 function get_symbol_name(token::Token)
     if token.kind == TOKEN_NAME || token.kind == TOKEN_SIGN && (is_operator(token.name) || token.name == NAME_NOT)
-        return token.name
+        return get_sign_function(token.name)
     end
     return 0
 end

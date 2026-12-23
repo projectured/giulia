@@ -1143,7 +1143,7 @@ function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool}
         check_value_call!(reader, node, assigned)
     elseif node.kind == NODE_C_CALL
         check_expression!(reader, node, assigned)
-    elseif node.kind == NODE_CALL && (node.name < FIRST_SIGN || node.name > LAST_SIGN)
+    elseif node.kind == NODE_CALL && (get_sign_function(node.name) < FIRST_SIGN || node.name > LAST_SIGN)
         check_call!(reader, node, assigned)
         return node.name != NAME_ERROR && node.name != NAME_THROW && node.name != NAME_RETHROW
     elseif node.kind == NODE_OTHER
@@ -1424,6 +1424,21 @@ function find_variable(reader::PathReader, name::Int)
     return place
 end
 
+# A node of the sign `÷` or `%` gets the name of the function of the sign. The printer writes the sign only between two values, and the name of the function
+# at each other place, so a variable can not have this name there.
+function read_sign!(reader::PathReader, node::Node)
+    name = get_sign_function(node.name)
+    if name == node.name
+        return
+    end
+    is_between_values = node.kind == NODE_CALL && length(node.children) == 2 && node.children[2].kind != NODE_KEYWORD && node.children[2].kind != NODE_ASSIGNMENT
+    if !is_between_values && find_variable(reader, name) != 0
+        text = get_text(reader.reading.names, name)
+        add_code_error!(reader.reading, node, combine_texts(["this is the function `", text, "`, and `", text, "` is a variable here; give the variable another name"]))
+    end
+    node.name = name
+end
+
 # The parser reads `x[]` as an empty array with elements of the type `x`. For a variable `x`, it is an index without a part.
 function read_index!(reader::PathReader, node::Node)
     if node.children[1].kind == NODE_NAME && find_variable(reader, node.children[1].name) != 0
@@ -1449,6 +1464,7 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
             add_code_error!(reader.reading, node, NEW_ARRAY_FORM)
         elseif variable == 0
             node.name = get_c_meaning(node.name)
+            read_sign!(reader, node)
         end
     elseif node.kind == NODE_PARAMETERS
         # A type is a value too.
@@ -1560,6 +1576,7 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
         return
     end
     node.name = get_c_meaning(node.name)
+    read_sign!(reader, node)
     if node.name == NAME_HASMETHOD
         check_question!(reader, node, assigned)
         return
@@ -1760,6 +1777,7 @@ end
 # Whether a sign is an operator between two values in the language.
 function is_operator(name::Int)
     return name == NAME_PLUS || name == NAME_MINUS || name == NAME_TIMES || name == NAME_DIVIDE || name == NAME_POWER ||
+           name == NAME_QUOTIENT_SIGN || name == NAME_REST_SIGN ||
            name >= NAME_LESS && name <= NAME_NOT_IDENTICAL ||
            name == NAME_ISA || name == NAME_AND || name == NAME_OR || name == NAME_AMPERSAND || name == NAME_BAR ||
            name == NAME_SHIFT_LEFT || name == NAME_SHIFT_RIGHT

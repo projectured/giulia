@@ -709,7 +709,7 @@ function measure_range_rest!(printer::Printer, parts::Vector{Node}, index::Int, 
     part = parts[index + 1]
     if is_operation(part)
         # The place is behind the operator, and a `(` stands before the operation.
-        size = 3 + ncodeunits(get_text(printer.names, part.name))
+        size = 3 + count_letters(get_text(printer.names, get_function_sign(part.name)))
         if is_one_piece(part.children[1])
             size = size + measure_value!(printer, part.children[1])
         end
@@ -1093,7 +1093,8 @@ end
 # Print an operator between two values. A new line can start after it, but not after the `:` of a range.
 function print_operation!(printer::Printer, node::Node, rest::Int)
     column = get_next_column(printer)
-    operator = get_text(printer.names, node.name)
+    operator = get_text(printer.names, get_function_sign(node.name))
+    width = 1 + count_letters(operator)
     right = node.children[2]
     if node.name == NAME_COLON
         for index in 1:(length(node.children) - 1)
@@ -1105,12 +1106,12 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
         print_value!(printer, last, takes_rest(last) || starts_with_comparison(last), rest)
         return
     end
-    print_value!(printer, node.children[1], needs_left_parentheses(printer, node, node.children[1]), 1 + ncodeunits(operator))
+    print_value!(printer, node.children[1], needs_left_parentheses(printer, node, node.children[1]), width)
     print!(printer, " ")
     print!(printer, operator)
     # All values of `a || b || c` are parts of one list.
     while is_operation(right) && right.name == node.name && !needs_parentheses(node, right, false)
-        print_next_value!(printer, right.children[1], needs_left_parentheses(printer, node, right.children[1]), 1 + ncodeunits(operator), " ", column)
+        print_next_value!(printer, right.children[1], needs_left_parentheses(printer, node, right.children[1]), width, " ", column)
         print!(printer, " ")
         print!(printer, operator)
         right = right.children[2]
@@ -1304,9 +1305,12 @@ function find_escape_letter(byte::Int)
     return 0
 end
 
-# Whether a node has an operator between two values, or a `-` before one.
+# Whether a node has an operator between two values, or a `-` before one. A call of `div` or `rem` has its sign only between two values.
 function is_operation(node::Node)
-    return node.kind == NODE_CALL && get_rank(node.name) > 0 && !is_test_call(node)
+    if node.kind != NODE_CALL || get_rank(node.name) == 0 || is_test_call(node)
+        return false
+    end
+    return get_function_sign(node.name) == node.name || length(node.children) == 2 && node.children[2].kind != NODE_KEYWORD
 end
 
 # Whether a node is the call of a comparison with one value, such as `==(x)`.

@@ -1863,7 +1863,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         # No fact takes a declaration, so the method has an error. An edit of the declaration is a change of the method.
         @test contains(julia_answers[1], "`terminates` is no fact that a method can declare")
-        @test contains(julia_answers[2], "    # the part gets small\\n    declares(terminates, decreases = part)\\n    return div(part * 100, whole)\\n")
+        @test contains(julia_answers[2], "    # the part gets small\\n    declares(terminates, decreases = part)\\n    return part * 100 ÷ whole\\n")
         @test contains(julia_answers[3], "\"change\": \"changed\"") && contains(julia_answers[4], "    declares(terminates, decreases = whole)\\n")
         @test contains(julia_answers[5], "\"changes\": []")
         mktempdir() do folder
@@ -2508,7 +2508,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 2, \"problems\": []")
         @test list_reasons(julia_answers[4]) == reasons
-        for (answer, test, expression) in ((julia_answers[5], "test_passes()", "declares(ends, measure = start)"), (julia_answers[6], "test_quietly()", "div(6, value)"))
+        for (answer, test, expression) in ((julia_answers[5], "test_passes()", "declares(ends, measure = start)"), (julia_answers[6], "test_quietly()", "6 ÷ value"))
             @test contains(answer, "\"ended\": {\"reason\": \"$(reasons[test])\"") && contains(answer, "\"expression\": \"$expression\"")
         end
         mktempdir() do folder
@@ -2954,7 +2954,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 @test last(send("test", "main", "--safety", "3")) == "{\"error\": \"the option --safety takes the level 0, 1 or 2\"}\n"
                 # `explain` runs the test again at its level.
                 @test contains(last(send("explain", "main", "test_provides()", "--safety", "1")), "\"outcome\": \"failed\"")
-                @test contains(last(send("explain", "main", "test_division()", "--safety", "0")), "\"expression\": \"div(part * 100, whole)\"")
+                @test contains(last(send("explain", "main", "test_division()", "--safety", "0")), "\"expression\": \"part * 100 ÷ whole\"")
                 @test contains(last(send("explain", "main", "test_division()")), "\"expression\": \"requires(0 <= part && part <= whole)\"")
                 # An instance keeps its level.
                 @test contains(last(send("start", "main", "first", "--safety", "0")), "\"safety\": 0")

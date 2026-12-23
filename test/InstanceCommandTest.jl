@@ -732,8 +732,8 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test ask_json(send, "evaluate", "try-3", "program.branch")["value"] == "\"branch-3\""
             changes = "set_text!(program, \"function take_step(index::Int)\\n    return rem(index, 9)\\nend\\n\")\n0"
             @test ask_json(send, "evaluate", "try-3", changes)["outcome"] == "passed"
-            @test contains(last(send("show", "branch-3", "take_step")), "rem(index, 9)")
-            @test contains(last(send("show", "main", "take_step")), "rem(index, 7)")
+            @test contains(last(send("show", "branch-3", "take_step")), "index % 9")
+            @test contains(last(send("show", "main", "take_step")), "index % 7")
             # The instance did not change.
             answer = ask_json(send, "evaluate", "work", question)
             @test (answer["value"], answer["program"], haskey(answer, "newer")) == (string(sum(row -> rem(row, 7), 1:20)), 2, false)
@@ -785,7 +785,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test ask_json(send, "exchange-instances", "work", "before")["branch"] == "other"
             changes = "set_text!(program, \"function take_step(index::Int)\\n    return rem(index, 5)\\nend\\n\")\n0"
             @test ask_json(send, "evaluate", "work", changes)["outcome"] == "passed"
-            @test contains(last(send("show", "other", "take_step")), "rem(index, 5)") && contains(last(send("show", "main", "take_step")), "rem(index, 2)")
+            @test contains(last(send("show", "other", "take_step")), "index % 5") && contains(last(send("show", "main", "take_step")), "index % 2")
         end
     end
 

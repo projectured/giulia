@@ -3170,7 +3170,10 @@ function find_array_call_type!(checker::FunctionChecker, node::Node, types::Vect
     user = get_text(checker.program.names, node.name)
     first = node.children[1]
     if node.name == NAME_DIV || node.name == NAME_REM
-        if check_number_pair!(checker, node, types[1], types[2], true) == 0
+        if node.name == NAME_REM && node.children[2].kind == NODE_NAME && is_integer_type(node.children[2].name)
+            add_check_error!(checker, node, "`rem` takes no type in the language yet; write the low bits of a number with `&`, such as `UInt8(x & 255)`")
+            return 0
+        elseif check_number_pair!(checker, node, types[1], types[2], true) == 0
             return 0
         end
         return find_division_type(types[1], types[2])

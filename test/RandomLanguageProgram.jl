@@ -1128,6 +1128,11 @@ function make_value(generator, variables, type, depth)
     open(write, name, values...) = write_open(write, generator, name, type, values...)
     operate(left, operator, right) = open((left, right) -> "($left $operator $right)", operator, left, right)
     apply(name, values...) = open((values...) -> "$name($(join(values, ", ")))", name, values...)
+    # The rest or the quotient, with the name of the function or with its sign.
+    function divide(left, right)
+        name, sign = choose(generator, (("div", "÷"), ("rem", "%")))
+        return open(has_chance(generator, 0.5) ? (left, right) -> "$name($left, $right)" : (left, right) -> "($left $sign $right)", name, left, right)
+    end
     # Two numbers whose sum has the type: one of them has the type itself.
     function write_mixed(operators)
         left, right = shuffle(generator.random, [part(type), part(choose(generator, SMALLER_TYPES[type]))])
@@ -1158,15 +1163,15 @@ function make_value(generator, variables, type, depth)
         append!(choices, fill(() -> operate(part(type), choose(generator, ("+", "-", "*", "&", "|")), part(type)), 3))
         push!(choices, () -> apply("xor", part(type), part(type)),
               () -> operate(part(type), choose(generator, ("<<", ">>>")), string(choose(generator, (0, 1, 3, 8, 40, -2, part("Int"))))),
-              () -> apply(choose(generator, ("div", "rem")), part(type), type == "Int" ? string(choose(generator, (2, 3, 10, -1))) : "$type($(choose(generator, (2, 3, 10))))"),
+              () -> divide(part(type), type == "Int" ? string(choose(generator, (2, 3, 10, -1))) : "$type($(choose(generator, (2, 3, 10))))"),
               () -> make_conversion(generator, type, part), () -> apply("-", part(type)), () -> "parse($type, $(make_number_source(generator, type, part)))",
               () -> operate(part(type), "^", string(choose(generator, (0, 1, 2, 3, "($(part("Int")) & 7)", "($(part("UInt16")) & 7)")))),
               () -> operate(part(type), choose(generator, ("<<", ">>>")), part(choose(generator, NUMBER_TYPES))))
         isempty(SMALLER_TYPES[type]) || append!(choices, fill(() -> write_mixed(("+", "-", "*", "&", "|")), 2))
         # The rest and the quotient have the size of the larger type and the sign of the first one.
         others = filter(other -> sizeof(getglobal(Base, Symbol(other))) <= sizeof(getglobal(Base, Symbol(type))), NUMBER_TYPES)
-        push!(choices, () -> (other = choose(generator, others); apply(choose(generator, ("div", "rem")), part(type), "$other($(choose(generator, (2, 3, 10))))")))
-        has_chance(generator, 0.05) && push!(choices, () -> apply(choose(generator, ("div", "rem")), part(type), part(type)))
+        push!(choices, () -> (other = choose(generator, others); divide(part(type), "$other($(choose(generator, (2, 3, 10))))")))
+        has_chance(generator, 0.05) && push!(choices, () -> divide(part(type), part(type)))
     elseif type in FLOAT_TYPES
         append!(choices, fill(() -> operate(part(type), choose(generator, ("+", "-", "*", "/")), part(type)), 3))
         # An exponent from -63 to 63, because Julia computes a power with another exponent with `log` and `exp`.
@@ -1175,7 +1180,7 @@ function make_value(generator, variables, type, depth)
               () -> apply("sqrt", has_chance(generator, 0.9) ? (value = part(type); "$value * $value") : part(type)),
               () -> operate(part(type), "^", string(choose(generator, (0, 1, 2, 3, -1, -2, 5, -3, "rem($(part("Int")), 64)", "($(part("UInt8")) & 63)")))),
               () -> "reinterpret($type, $(part(type == "Float64" ? "UInt64" : "UInt32")))",
-              () -> apply(choose(generator, ("div", "rem")), shuffle(generator.random, [part(type), part(choose(generator, SMALLER_TYPES[type]))])...))
+              () -> divide(shuffle(generator.random, [part(type), part(choose(generator, SMALLER_TYPES[type]))])...))
         append!(choices, fill(() -> write_mixed(("+", "-", "*", "/")), 3))
         type == "Float64" && push!(choices, () -> operate(part(choose(generator, NUMBER_TYPES)), "/", part(choose(generator, NUMBER_TYPES))),
                                    () -> apply("sqrt", part(choose(generator, ("UInt8", "UInt32", "Bool")))))

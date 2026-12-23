@@ -1,7 +1,7 @@
 # The language gets four more signs
 
-> **Status (2026-12-23):** a design for the owner. Nothing is approved, and nothing is built. The owner asked for a short design of the signs
-> `÷`, `%`, `∘` and `|>`, which no step of a plan has. The open questions are in [section 7](#7-questions-to-the-owner).
+> **Status (2026-12-23):** the owner approved the design with the three proposals of [section 7](#7-the-answers-of-the-owner) and ordered step 1. **Step 1, `÷` and `%`, is built** on the branch `four-signs`, and nothing is landed.
+> Step 2, `∘` and `|>`, is not ordered. One cost of step 1 came to light only in the work, and the owner did not see it before the approval: [older files do not load](#8-the-facts-of-step-1).
 
 ## 1. The goal
 
@@ -49,7 +49,7 @@ All of them are proposals of the assistant.
 | `reduce(÷, items)` or `reduce(div, items)` | `reduce(div, items)` |
 | `function Base.:÷(a::Money, b::Int)` or `function Base.div(a::Money, b::Int)` | `function Base.div(a::Money, b::Int)` |
 
-- **The parser gives the sign the name of the function.** The checker, the machine code, the summaries and the run process stay as they are. So the same method has the same code and the same key, with each text.
+- **The reader gives the sign the name of the function,** where a C name such as `Cint` gets its type. The checker, the machine code, the summaries and the run process stay as they are. So the same method has the same code and the same key, with each text.
 - **A message names the function,** `div` or `rem`, as Julia does in its `MethodError`.
 - **The other ways for P2:**
 
@@ -106,7 +106,7 @@ end
 
 ## 6. The steps
 
-1. **`÷` and `%`:** the reader, the printer, the 17 calls in the library, the guide for agents, `language.md`, and the sentence in the plan of the library. It needs nothing else, and it has most of the use.
+1. **`÷` and `%` (built, not landed):** the reader, the printer, the 17 calls in the library, the guide for agents, `language.md`, and the sentence in the plan of the library. It needs nothing else, and it has most of the use.
 2. **`∘` and `|>`:** the reader, the checker, the call with open types, the messages, the method of `|>` in `library/function.gl`, and a decision. `ComposedFunction` stays in step 3 of
    [a struct is a function](a-struct-is-a-function-and-a-list-drops-its-first-item.md), which waits for the type parameters.
 
@@ -123,9 +123,31 @@ end
 
 **Not in this plan:** the signs with a dot, such as `.÷`; `⊻` for `xor`; `a => b`, which needs a struct with type parameters; and `<|`.
 
-## 7. Questions to the owner
+## 7. The answers of the owner
 
-1. **Which text does the store show for `div(a, b)`?** The assistant proposes `a ÷ b`, and `a % b` for `rem(a, b)`.
-2. **Does the language take `|>` too?** It has one use in 394,133 lines, and `f(x)` is faster. The assistant proposes yes, because with `∘` it costs nearly nothing more. Without it, the reader says: write `f(x)`.
-3. **Does `x % UInt8` belong to this plan?** In Julia it keeps the low 8 bits of `x` and never throws. The assistant proposes no: it is a new operation and no sign, and the three sources have five of them. Until then the message
-   says to write `UInt8(x & 255)`.
+The owner approved the design with the three proposals on 2026-12-23:
+
+1. **The store shows `a ÷ b` for `div(a, b)`,** and `a % b` for `rem(a, b)`.
+2. **The language takes `|>` too.** It has one use in 394,133 lines, and `f(x)` is faster, but with `∘` it costs nearly nothing more.
+3. **`x % UInt8` does not belong to this plan.** In Julia it keeps the low 8 bits of `x` and never throws. It is a new operation and no sign, and the three sources have five of them. The message says to write `UInt8(x & 255)`.
+
+## 8. The facts of step 1
+
+- **The sign must stay in the tree of the parser.** The first form changed the sign into the name in the parser. Then `÷(a, b) = a` made a local function `div`, and `f(; ÷)` a keyword `div`. Julia refuses both. Now the reader changes the
+  sign at a value and at a call, and each place of a new name sees the sign and refuses it.
+- **`rem = a % b` is a usual line,** so a variable can have the name of the function. A sign between two values stays the function. At another place, the printer has no text for the function beside such a variable, so this is an error of the
+  reader. Julia takes it.
+- **A line has room for one letter more** than the bytes of the sign say, as the design expected.
+- **Older files do not load.** `giulia load` takes only files that are exactly what `giulia save` writes, and the design did not see this. A probe with two versions, one with this step and one without it:
+
+  | Case | Result |
+  |---|---|
+  | the new version opens a store of the older one | it works, and `show` and `save` write `a ÷ b` |
+  | the first `set --whole` in such a store | the answer names each definition with `div` or `rem` once as changed. No test runs again. |
+  | the new version loads files that the older one saved with `div(a, b)` | refused: `another program would come from main.gl` |
+  | the older version loads files that the new one saved with `a ÷ b` | refused: ``a name holds only the letters `a` to `z` …``. Each new form of the language has this effect. |
+
+  **The way around:** load the files with the older version, open the same store with the new one, and save the branch. The files of `library/` changed in this way.
+
+  **Another way, not built:** `load` takes a file with an older form when its definitions, read and printed again, are the text that the new version writes. The answer then names the definitions with another text. This needs a change of the
+  check in [LoadAnswer.gl](../../server/LoadAnswer.gl) and tests with old files. It would hold for each later change of the printer too.

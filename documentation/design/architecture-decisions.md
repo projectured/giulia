@@ -440,7 +440,7 @@ name with other letters, or `in` as a name.
 - **Why:** the compiler can not use the parser of Julia when no Julia process runs. A rule for the letters of all
   languages needs large tables, and the sources of projectured use other letters nearly only for operators.
 - **Rejected:** a copy of the parser of Julia. It uses many features that the language does not have.
-- **Open:** operators such as `÷`, which the editor uses.
+- **Open:** other operators with letters outside of ASCII, such as `∘`. `÷` has [decision 185](#185-the-signs-of-div-and-rem-are-other-names-of-these-functions).
 - **Shown by:** [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl).
 
 ## 31. Each request has a task of its own, and one lock guards the store
@@ -4166,6 +4166,23 @@ of a method of the library, and the rule for the own methods of an operation get
 - **Shown by:** [ShortFormTest.jl](../../test/ShortFormTest.jl), which compares the methods of the library, as text without type parameters, with those of stock Julia; the texts in
   [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl) and [PrinterTest.jl](../../test/PrinterTest.jl); the edits in [OperationServerTest.jl](../../test/OperationServerTest.jl); and the comparisons `operations` and `language`,
   which have own comparisons with one value and own operations on functions.
+
+## 185. The signs of `div` and `rem` are other names of these functions
+
+**Built** in step 1 of [the language gets four more signs](../../plan/pending/the-language-gets-four-more-signs.md) ([FixedNames.gl](../../compiler/FixedNames.gl), [Reader.gl](../../compiler/Reader.gl),
+[Printer.gl](../../compiler/Printer.gl)). **The owner** approved the design on 2026-12-23: the store shows `a ÷ b` for `div(a, b)` and `a % b` for `rem(a, b)`, and `x % UInt8` stays out of the plan. The other points are
+proposals of the assistant in the work on the step. [language.md](../package/compiler/language.md#the-signs-of-div-and-rem) has the forms.
+
+- **The tree has only the function,** because `(÷) === div` and `(%) === rem` in Julia. So the checker, the code, the summaries and the own methods of a program need no rule for the signs, and one meaning has one text.
+- **The reader gives a sign its function where the name of a C type gets its meaning:** at a value and at a call, and not in the parser. So each place that wants a new name refuses `÷` as it refuses `+`. A probe with the change in the
+  parser took `÷(a, b) = a` for a local function `div`, and Julia refuses this text.
+- **A variable with the name `div` or `rem` hides only the name,** and not the sign. The printer has no text for the function as a value beside such a variable, so there `÷` as a value is an error. Julia takes it.
+- **The printer writes the sign only for a call with two values and no keyword.** A sign counts as one letter in the width of a line, though `÷` has two bytes.
+- **Rejected:** functions of their own in the library for the two signs. A method `Base.div(a::Money, b::Int)` would then not hold for `a ÷ b`. Also rejected: a tree that keeps the form of the agent, because each part that asks for
+  `div` must then know both.
+- **Cost:** a definition that an older version stored has the old text in the store. `show` and `save` write the new one, but `load` refuses files that an older version saved with `div(a, b)`
+  ([git.md](../package/server/git.md#limits-of-today)). The names behind `%=` in the table of the fixed names have new numbers.
+- **Shown by:** [SignTest.jl](../../test/SignTest.jl) with both readers, the printer and runs against stock Julia, and the comparisons `reader`, `printer`, `language`, `operations` and `numbers`, which write both forms.
 
 ## Open decisions
 
