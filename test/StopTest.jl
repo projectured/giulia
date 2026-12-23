@@ -1,0 +1,327 @@
+# The places where an exact code of a method with type parameters stops because of its types. Each method runs for values of many types, and each call is compared with
+# stock Julia: its result, or the type of its exception, and what it did before.
+
+load_helpers("LanguageRun", "LanguageText")
+
+const STOP_PROGRAM = TEXT_FUNCTIONS * """
+    abstract type Item
+    end
+    struct Label <: Item
+        size::Int
+    end
+    struct Box{T}
+        value::T
+    end
+    mutable struct Slot{T}
+        value::T
+        count::Int
+    end
+    struct Quantity
+        count::Int
+    end
+    function show_number(value::Int)
+        return make_number_text(value)
+    end
+    function show_number(value::String)
+        return value
+    end
+    function get_largest(items::Vector{T}) where {T}
+        largest = items[1]
+        for place in 2:length(items)
+            if largest < items[place]
+                largest = items[place]
+            end
+        end
+        return largest
+    end
+    function get_size(value::T) where {T}
+        return value.size
+    end
+    function get_typed(value::T) where {T}
+        return value::Int
+    end
+    function use_both(value::T, log::Vector{String}) where {T}
+        push!(log, "before")
+        if length(log) > 5
+            return show_number(value)
+        end
+        push!(log, show_number(value))
+        push!(log, "after")
+        return "done"
+    end
+    function check_condition(value::T, log::Vector{String}) where {T}
+        push!(log, "condition")
+        if value
+            return "yes"
+        end
+        return "no"
+    end
+    function check_both(value::T, first::Bool) where {T}
+        if first && value
+            return "both"
+        end
+        return "not both"
+    end
+    function note(log::Vector{String}, text::String)
+        push!(log, text)
+        return text
+    end
+    function join_three(a, b, c)
+        return "joined"
+    end
+    function use_order(value::T, log::Vector{String}) where {T}
+        return join_three(note(log, "first"), show_number(value), note(log, "third"))
+    end
+    function use_order_after(value::T, log::Vector{String}) where {T}
+        return join_three(note(log, "first"), note(log, "second"), show_number(value))
+    end
+    function use_closure(value::T, log::Vector{String}) where {T}
+        compute = () -> begin
+            push!(log, "in the closure")
+            return show_number(value)
+        end
+        push!(log, "made")
+        return compute()
+    end
+    function catch_method(value::T, log::Vector{String}) where {T}
+        result = "none"
+        try
+            push!(log, "try")
+            result = show_number(value)
+            push!(log, "not here")
+        catch exception
+            if exception isa MethodError
+                result = "caught a method error"
+            elseif exception isa TypeError
+                result = "caught a type error"
+            end
+        finally
+            push!(log, "finally")
+        end
+        return result
+    end
+    function catch_type(value::T, log::Vector{String}) where {T}
+        try
+            push!(log, make_number_text(value::Int))
+        catch exception
+            if exception isa TypeError
+                return "caught a type error"
+            end
+            return "another"
+        end
+        return "right"
+    end
+    function with_keyword(value::T; other::T = value, log::Vector{String} = String[]) where {T}
+        push!(log, "keyword")
+        push!(log, show_number(other))
+        return show_number(value)
+    end
+    function with_default(value::T, count::Int = 2) where {T}
+        if count > 1
+            return show_number(value)
+        end
+        return "small"
+    end
+    function store_field(value::T, log::Vector{String}) where {T}
+        slot = Slot{String}("a", 1)
+        slot.count = 2
+        push!(log, slot.value)
+        slot.value = value
+        push!(log, slot.value)
+        return slot.value
+    end
+    function store_element(value::T, log::Vector{String}) where {T}
+        values = [note(log, "a"), "b"]
+        values[1] = value
+        push!(log, values[1])
+        return values[1]
+    end
+    function push_value(value::T, values::Vector{S}) where {T,S}
+        push!(values, value)
+        return length(values)
+    end
+    function make_result(value::T)::String where {T}
+        return value
+    end
+    function make_box(value::T) where {T}
+        return Box{String}(value)
+    end
+    function walk(value::T, log::Vector{String}) where {T}
+        count = 0
+        for part in value
+            push!(log, "a part")
+            count = count + 1
+        end
+        return make_number_text(count)
+    end
+    function repeat_call(value::T, log::Vector{String}) where {T}
+        count = 0
+        while count < 3
+            count = count + 1
+            push!(log, make_number_text(count))
+            if count == 2
+                push!(log, show_number(value))
+            end
+        end
+        return make_number_text(count)
+    end
+    function call_twice(value::T, log::Vector{String}) where {T}
+        text = use_order(value, log)
+        push!(log, text)
+        return text
+    end
+    function get_count(value::T) where {T}
+        return length(value)
+    end
+    function add_all(value::T, other::S) where {T,S}
+        return value + other
+    end
+    function get_second(value::T) where {T}
+        return value[2]
+    end
+    function never_back(value::T, log::Vector{String}) where {T}
+        push!(log, "start")
+        text = use_order(value, log)
+        push!(log, "not here")
+        return text
+    end
+    function never_in_value(value::T, log::Vector{String}) where {T}
+        push!(log, join_three(note(log, "one"), use_order(value, log), note(log, "three")))
+        return "end"
+    end
+    function never_in_condition(value::T, log::Vector{String}) where {T}
+        if use_order(value, log) == "joined"
+            push!(log, "joined")
+        end
+        while use_order_after(value, log) != "joined"
+            push!(log, "again")
+        end
+        return "end"
+    end
+    function never_in_try(value::T, log::Vector{String}) where {T}
+        try
+            push!(log, use_order(value, log))
+        finally
+            push!(log, "finally")
+        end
+        return "end"
+    end
+    function never_in_closure(value::T, log::Vector{String}) where {T}
+        compute = (text::String) -> use_order(value, log)
+        push!(log, "made")
+        push!(log, compute("a"))
+        return "end"
+    end
+    function never_as_result(value::T, log::Vector{String}) where {T}
+        return use_order(value, log)
+    end
+    function never_as_statement(value::T, log::Vector{String}) where {T}
+        use_order(value, log)
+        return "end"
+    end
+    function negate(value::T) where {T}
+        return !value
+    end
+    function join_log(log::Vector{String}, text::String)
+        return join_texts([join_texts(log, ","), text], ":")
+    end
+    function describe(exception, log::Vector{String})
+        if exception isa MethodError
+            return join_log(log, "MethodError")
+        elseif exception isa TypeError
+            return join_log(log, "TypeError")
+        elseif exception isa ArgumentError
+            return join_log(log, exception.msg)
+        end
+        return join_log(log, "another exception")
+    end
+    function is_done(value::T) where {T}
+        return "done"
+    end
+    function get_kind(value::T) where {T}
+        if T === Int
+            return 1
+        end
+        return "other"
+    end
+    function get_value_kind(value::T) where {T}
+        if typeof(value) !== Int
+            return "other"
+        end
+        return 2
+    end
+    function get_type_text(value::T) where {T}
+        if T === Int
+            return "Int"
+        elseif T === String
+            return "String"
+        elseif T === Any
+            return "Any"
+        end
+        return "a type"
+    end
+    function get_type_text(value::T, other::S; more::Int = 1) where {T,S}
+        if T === S && more > 1
+            return "one type"
+        end
+        return "types"
+    end
+    struct Row
+        count::Int
+    end
+    function Row(count::Int, other::Int)
+        return Row(count + other)
+    end
+    function Box(first::Int, second::Int)
+        return Box{Float64}(first + second)
+    end
+    function is_whole(value::Float64)
+        if value == round(value)
+            return "whole"
+        end
+        return "not whole"
+    end
+    """
+
+const STOP_VALUES = ["text", "3", "2.5", "true", "nothing", "Label(4)", "[1, 2]"]
+
+# The calls by the names of their functions, with `_` for the value.
+const STOP_CALLS = [
+    "use_both" => "use_both(_, log)", "condition" => "check_condition(_, log)", "right" => "check_both(_, true)", "left" => "check_both(_, false)",
+    "negate" => "check_both(negate(_), true)", "order" => "use_order(_, log)", "order_after" => "use_order_after(_, log)", "closure" => "use_closure(_, log)",
+    "catch_method" => "catch_method(_, log)", "catch_type" => "catch_type(_, log)", "keyword" => "with_keyword(_; log = log)", "default" => "with_default(_)",
+    "default_small" => "with_default(_, 1)", "field" => "store_field(_, log)", "element" => "store_element(_, log)", "push" => "make_number_text(push_value(_, [text]))",
+    "push_number" => "make_number_text(push_value(_, [1]))", "result" => "make_result(_)", "box" => "make_box(_).value", "walk" => "walk(_, log)", "repeat" => "repeat_call(_, log)",
+    "twice" => "call_twice(_, log)", "length" => "make_number_text(get_count(_))", "typed" => "make_number_text(get_typed(_))", "size" => "make_number_text(get_size(_))",
+    "add" => "is_done(add_all(_, 1))", "largest" => "is_done(get_largest([_, _]))", "second" => "is_done(get_second(_))", "never" => "never_back(_, log)",
+    "never_value" => "never_in_value(_, log)", "never_condition" => "never_in_condition(_, log)", "never_try" => "never_in_try(_, log)", "never_closure" => "never_in_closure(_, log)",
+    "never_result" => "never_as_result(_, log)", "never_statement" => "never_as_statement(_, log)", "type" => "get_type_text(_)", "types" => "get_type_text(_, 3; more = 2)",
+    "invoke" => "invoke(get_type_text, Tuple{Any}, _)"]
+
+"A function that calls a method with one value, and gives what the method did, and its result or the type of its exception."
+make_stop_call(name, call) = """
+    function $name(text::String)::String
+        log = String[]
+        result = ""
+        try
+            result = $call
+        catch exception
+            return describe(exception, log)
+        end
+        return join_log(log, result)
+    end
+    """
+
+# The calls that stop because the language does not have what Julia does there.
+const NOT_YET_CALLS = Set([
+    ])
+
+@testset "an exact code stops where its types do not fit" begin
+    names = String[]
+    text = STOP_PROGRAM
+    for (name, call) in STOP_CALLS, (index, value) in enumerate(STOP_VALUES)
+        push!(names, "stop_$(name)_$index")
+        text *= make_stop_call(last(names), replace(call, "_," => "$value,", "(_" => "($value", "_)" => "$value)", "[_" => "[$value", "_]" => "$value]"))
+    end
+    @test Set(call => result.text for ((call, _), expected, result) in find_differences(text, [(name, "ab") for name in names])) == NOT_YET_CALLS
+end

@@ -1095,6 +1095,17 @@ end
 function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     program = checker.program
     kind = node.kind
+    if kind == NODE_STOP
+        for part in node.children
+            add_value_steps!(facts, checker, part)
+        end
+        if node.target == STOP_METHOD
+            add_throw!(facts, checker, NAME_METHOD_ERROR, node)
+        elseif node.target == STOP_TYPE
+            add_throw!(facts, checker, NAME_TYPE_ERROR, node)
+        end
+        return 0
+    end
     if kind == NODE_NAME
         if node.target != 0 && node.type != 0 && !is_shared_type(program.names, node.type)
             add_boxed_value!(facts, checker, get_held_type(checker, node.target), node.type, node)

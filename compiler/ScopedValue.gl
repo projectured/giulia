@@ -131,7 +131,7 @@ function find_with_type!(checker::FunctionChecker, node::Node)::Int
         call.number = node.number
         node.children[1] = call
     end
-    call.type = find_value_call_type!(checker, call)
+    type = keep_call_type!(call, find_value_call_type!(checker, call))
     for index in 2:length(node.children)
         pair = node.children[index]
         name = pair.children[1].name
@@ -139,13 +139,14 @@ function find_with_type!(checker::FunctionChecker, node::Node)::Int
         found = find_value_type!(checker, value)
         pair.target = 0
         if is_scoped_name(program, name)
-            pair.type = find_method_result_type!(checker, pair, get_first_slot(names, name))
-            check_found_fits!(checker, value, found, pair.type, combine_texts(["the scoped value ", get_text(names, name)]))
+            if keep_call_type!(pair, find_method_result_type!(checker, pair, get_first_slot(names, name))) != NEVER
+                check_found_fits!(checker, value, found, pair.type, combine_texts(["the scoped value ", get_text(names, name)]))
+            end
         else
             add_check_error!(checker, pair, describe_missing_thing(program, name, "there is no scoped value ", "scoped value"))
         end
     end
-    return call.type
+    return type
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the code

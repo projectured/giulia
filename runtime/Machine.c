@@ -84,12 +84,14 @@ static struct {
     int64_t kind, first, second;
 } thrown;
 
+static void copy_reason(const Text *reason) { snprintf(fault_text, sizeof fault_text, "%.*s", (int)reason->count, reason->bytes); }
+
 // Whether a fault is an exception. The others are the limits of the language, and the broken declarations. Julia computes the power of a float
 // with each exponent. `get_exception_type` of `compiler/Condition.gl` has the types.
 static bool is_exception(int64_t kind) {
     switch ((enum FaultKind)kind) {
     case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED:
-    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: return false;
+    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: case FAULT_NOT_YET: return false;
     default: return true;
     }
 }
@@ -319,7 +321,8 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     case FAULT_MEMORY: set_fault(sprintf(fault_text, "the run used %zu bytes of memory", get_memory_size(get_machine(table)))); break;
     case FAULT_C_FUNCTION: set_fault(strlen(fault_text)); break;
     case FAULT_METHOD:
-        if (first) snprintf(fault_text, sizeof fault_text, "%.*s", (int)((const Text *)first)->count, ((const Text *)first)->bytes);
+    case FAULT_NOT_YET:
+        if (first) copy_reason((const Text *)first);
         set_fault(strlen(fault_text));
         fault.first = 0;
         break;
@@ -365,6 +368,10 @@ _Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t
 _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
     Machine *machine = get_machine(table);
     if (kind == FAULT_METHOD && second) stop_selection(table, second, -1, -1);
+    if (kind == FAULT_METHOD && first) {
+        copy_reason((const Text *)first);
+        first = 0;
+    }
     if (kind == FAULT_CALL) {
         write_call_reason(table, first, second);
         kind = FAULT_METHOD;

@@ -401,14 +401,14 @@ function check_request_once!(checker::FunctionChecker)
     elseif is_request_value(last)
         add_last_value!(checker, last, find_value_type!(checker, last))
     elseif last.kind == NODE_CALL && !ends_path(last)
-        last.type = find_call_type!(checker, last)
+        keep_call_type!(last, find_call_type!(checker, last))
         add_last_value!(checker, last, last.type)
     elseif last.kind == NODE_C_CALL
         last.type = find_c_call_type!(checker, last)
         add_last_value!(checker, last, last.type)
     elseif last.kind == NODE_VALUE_CALL
         # When only the run finds the function and it gives no value, the address of the value is 0.
-        last.type = find_value_call_type!(checker, last)
+        keep_call_type!(last, find_value_call_type!(checker, last))
         add_last_value!(checker, last, last.type)
     elseif last.kind == NODE_ASSIGNMENT
         check_assignment!(checker, last)

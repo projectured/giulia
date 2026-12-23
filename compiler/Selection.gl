@@ -600,7 +600,7 @@ function compute_select_result_type(program::Program, slot::Int)
             continue
         end
         type = get_number!(names, text)
-        if type == NAME_NOTHING
+        if type == NAME_NOTHING || text == NEVER_RESULT
             gives_value = gives_value && never_comes_back(program, method)
         elseif joined == 0
             joined = type

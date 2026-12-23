@@ -119,7 +119,8 @@ const FAULT_CALL = 25                        # the call of a value that takes no
                                              # the values, or this number below 0 when a value has another type than the function takes
 const FAULT_TYPE = 26                        # `value::Type` of a value of another type: the address of the value, and the number of the type
 const FAULT_NO_VALUE = 27                    # a use of the value of a call whose function gives none
-const FAULT_KIND_COUNT = 27
+const FAULT_NOT_YET = 28                     # an exact code came to a place where Julia does something that the language does not have yet: the address of the text of the reason
+const FAULT_KIND_COUNT = 28
 
 # The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 # number of a broken declaration, which is the word of the machine, is the slot of the method, and the number of the fact times this number.

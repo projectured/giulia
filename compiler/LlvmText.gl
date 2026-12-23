@@ -1186,6 +1186,9 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
     elseif node.name == NAME_ERROR && node.kind == NODE_CALL
         write_error!(writer, node)
         return false
+    elseif node.kind == NODE_STOP
+        write_stop!(writer, node)
+        return false
     elseif node.name == NAME_THROW && node.kind == NODE_CALL && is_missing_method(writer.checker, node.children[1])
         note_node!(writer, node)
         add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_METHOD), ", i64 0, i64 \$",
@@ -1228,6 +1231,9 @@ function write_return!(writer::LlvmWriter, node::Node)
     if length(node.children) == 0
         leave_handlers!(writer, 0)
         write_end!(writer, NAME_NOTHING, "")
+        return
+    elseif node.children[1].kind == NODE_STOP
+        write_stop!(writer, node.children[1])
         return
     end
     value = ""
@@ -1845,7 +1851,9 @@ function write_value!(writer::LlvmWriter, node::Node)::String
 end
 
 function write_node_value!(writer::LlvmWriter, node::Node)::String
-    if node.kind == NODE_INTEGER
+    if node.kind == NODE_STOP
+        return write_stopped_value!(writer, node)
+    elseif node.kind == NODE_INTEGER
         return make_number_text(node.name)
     elseif node.kind == NODE_FLOAT
         return write_float!(writer, node)

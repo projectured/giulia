@@ -57,6 +57,7 @@ const NODE_TYPE_PARAMETERS = 47              # the type parameters of a method, 
                                              # limit, which is `Any` for `T` and `Item` for `T<:Item`. Only a `NODE_NOINLINE` stands after it.
 const NODE_KEEPS = 48                        # the restrictions that a method keeps, after its declarations: each child is a name, which is a word
                                              # of the language or a constant with a set
+const NODE_STOP = 53                         # a place where a code stops because of its types; only `Stop.gl` makes one, in the tree of a checked function
 const NODE_RESTRICTIONS = 49                 # a set of restrictions, as the value of a constant; the children are those of a `NODE_KEEPS`
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an

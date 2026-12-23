@@ -18,6 +18,7 @@ compiler/Subtype.gl
 compiler/BracesType.gl
 compiler/TypeMatch.gl
 compiler/GeneralCheck.gl
+compiler/Stop.gl
 compiler/Tuple.gl
 compiler/Selection.gl
 compiler/Keyword.gl

@@ -74,6 +74,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [BracesType.gl](../../../compiler/BracesType.gl) | the types with type parameters, such as `Box{Int}`, `Box` and `Box{<:Item}`: their trees, what they share, and the names for a type |
 | [TypeMatch.gl](../../../compiler/TypeMatch.gl) | the methods with type parameters: the slot of an exact code, the types that a call finds for the type parameters, and which of two methods accepts fewer types |
 | [GeneralCheck.gl](../../../compiler/GeneralCheck.gl) | the own check of a method with type parameters: it finds what is wrong for each type, with an unknown type in the place of each type parameter |
+| [Stop.gl](../../../compiler/Stop.gl) | the places where an exact code stops because of its types, and the calls that never come back |
 | [TypeParameter.gl](../../../compiler/TypeParameter.gl) | the type parameters of a definition, the types in braces, and the slot of a method with type parameters |
 | [Printer.gl](../../../compiler/Printer.gl) | a tree and its notes to a text. It decides each line end and each space of a content. |
 | [Field.gl](../../../compiler/Field.gl), [Question.gl](../../../compiler/Question.gl) | the parts of an answer; the questions, the records, and the way of an edit |

@@ -57,6 +57,16 @@ end
 
 # The place of a closure among those of the tree whose check began first. The scan of the tree gives the variables of all its closures.
 function find_closure_place!(checker::FunctionChecker, node::Node)
+    find_closures!(checker)
+    place = 1
+    while checker.closure_uses[place].closure.number != node.number
+        place = place + 1
+    end
+    return place
+end
+
+# Find the closures of the tree and the variables that they use and share, when the checker does not know them yet.
+function find_closures!(checker::FunctionChecker)
     if length(checker.closure_uses) == 0
         scan = scan_closures(checker.program.names, checker.tree)
         checker.closure_uses = scan.uses
@@ -67,11 +77,6 @@ function find_closure_place!(checker::FunctionChecker, node::Node)
             end
         end
     end
-    place = 1
-    while checker.closure_uses[place].closure.number != node.number
-        place = place + 1
-    end
-    return place
 end
 
 # Take what another check of the same tree, or of the tree around it, knows about the closures.
@@ -136,6 +141,9 @@ function find_closure_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     closure.result_type = inner.result_type
+    if inner.result_type == NAME_NOTHING && node.children[2].kind == NODE_NONE && has_result(node.children[3])
+        closure.result_type = NEVER
+    end
     closure.is_open = false
     closure.called_slots = inner.called_slots
     return type
@@ -147,6 +155,7 @@ function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Nod
     error_count = length(checker.error_nodes)
     warning_count = length(checker.warning_nodes)
     field_count = length(checker.field_nodes)
+    never_count = length(checker.never_calls)
     closure_count = length(checker.closures)
     before = describe_closures(checker, closure_count)
     inner = check_closure_once!(checker, node, values, slot, own_type, Int[])
@@ -157,6 +166,9 @@ function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Nod
         cut_texts!(checker.warning_messages, warning_count)
         cut_numbers!(checker.field_nodes, field_count)
         cut_numbers!(checker.field_names, field_count)
+        while length(checker.never_calls) > never_count
+            pop!(checker.never_calls)
+        end
         closure_count = length(checker.closures)
         before = describe_closures(checker, closure_count)
         inner = check_closure_once!(checker, node, values, slot, own_type, inner.variable_types)
@@ -204,6 +216,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     inner.closure_number = checker.closure_number
     inner.closure_method = checker.closure_method
     inner.base_scope = node.number
+    inner.never_calls = checker.never_calls
     use_closures!(inner, checker)
     error_count = length(checker.error_nodes)
     arguments = node.children[1].children
@@ -275,8 +288,7 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
         call.number = node.number
         node.name = call.name
         node.children = [node.children[1], call]
-        call.type = find_call_type!(checker, call)
-        return call.type
+        return keep_call_type!(call, find_call_type!(checker, call))
     end
     types = Int[]
     has_error = type == 0
@@ -352,12 +364,14 @@ function find_closure_call_type!(checker::FunctionChecker, node::Node, type::Int
         text = ask(program, ASK_RESULT_TYPE, slot)
         if text == ""
             set_obstacle!(checker, slot, node)
+        elseif text == NEVER_RESULT
+            result = NEVER
         else
             result = get_number!(names, text)
         end
     end
     add_call!(checker, node, slot)
-    if result == 0 || result == NAME_NOTHING
+    if result == 0 || result == NAME_NOTHING || result == NEVER
         return result
     end
     return find_type!(checker, result, node)

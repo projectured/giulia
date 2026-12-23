@@ -53,7 +53,7 @@ function find_known_result_type(program::Program, slot::Int)
     text = ask(program, ASK_RESULT_TYPE, slot)
     if program.needed != 0 || text == "" || text == NO_FUNCTION
         return 0
-    elseif is_call_error(text)
+    elseif is_call_error(text) || text == NEVER_RESULT
         return NAME_NOTHING
     end
     return get_number!(program.names, text)
