@@ -154,11 +154,16 @@ struct NumberCase
     result_type::String
     body::String
     needs::String                            # what must hold for the arguments, or ""
+    is_open::Bool                            # whether only the run knows the types of the arguments
 end
 
-NumberCase(types, body::String; result_type = "", needs = "") = NumberCase(types, result_type, body, needs)
+NumberCase(types, body::String; result_type = "", needs = "") = NumberCase(types, result_type, body, needs, false)
 
-"All cases: each operation of two numbers with each pair of types, and each place that changes a number into its type."
+"""
+All cases: each operation of two numbers with each pair of types, and each place that changes a number into its type. Each one is there with exact types, and
+again with arguments whose types only the run knows. An array or a tuple of such arguments has other types, so it has no second case, and the compiler
+refuses a written exponent below 0 there.
+"""
 function list_number_cases()
     cases = NumberCase[]
     add_pairs!(expression, lefts, rights; options...) = append!(cases, (NumberCase([left, right], "return $expression"; options...) for left in lefts for right in rights))
@@ -192,7 +197,7 @@ function list_number_cases()
         append!(cases, (NumberCase([type], "return $expression") for expression in ("[10, 20, 30][a]", "\"aé€\"[a]", "codeunit(\"abc\", a)", "(true, false)[a]")))
         push!(cases, NumberCase([type, "Float64"], "items = [10, 20, 30]\nitems[a] = b\nreturn items[a] + items[1]"))
     end
-    return cases
+    return [cases; [NumberCase(case.types, case.result_type, case.body, case.needs, true) for case in cases if !occursin(r"^return [\[(]a\b|\^ -", case.body)]]
 end
 
 const PLACE_TYPES = join("""
@@ -211,7 +216,7 @@ const SCOPED_$type = ScopedValue{Union{Nothing,$type}}(nothing)
 "The functions of a case, whose number is part of their names. With a whole number and a float, some floats are the one nearest to the whole number."
 function write_number_case(number, case::NumberCase, seed)
     names = ["a", "b"][1:length(case.types)]
-    arguments = join(("$name::$type" for (name, type) in zip(names, case.types)), ", ")
+    arguments = join((case.is_open ? name : "$name::$type" for (name, type) in zip(names, case.types)), ", ")
     result = isempty(case.result_type) ? "" : "::$(case.result_type)"
     makers = join("        $name = make_$(type)!(source)\n" for (name, type) in zip(names, case.types))
     if length(names) == 2 && case.types[1] in WHOLE_NUMBERS && case.types[2] in FLOATS
@@ -258,10 +263,11 @@ function compare_numbers(cases, seed, count)
     results = run_calls(program, ["run_$number" => "1,$count" for number in eachindex(cases)]; time_limit = 60.0)
     differences = String[]
     for (number, (case, result)) in enumerate(zip(cases, results))
-        head = "$(case.body) with $(join(case.types, ", "))$(isempty(case.result_type) ? "" : " as $(case.result_type)")"
+        head = "$(case.body) with $(join(case.types, ", "))$(case.is_open ? " in the run" : "")$(isempty(case.result_type) ? "" : " as $(case.result_type)")"
         expected = run_in_julia(program_module, "run_$number", "1,$count")
-        thrown = find_thrown_types(program.questions, "apply_$number($(join(case.types, ", ")))")
-        unknown = result.outcome == Giulia.passed ? filter(names -> isempty(intersect(names, thrown)), [KIND_NAMES[digit-'0'] for digit in result.text[17:end]]) : []
+        thrown = find_thrown_types(program.questions, "apply_$number($(join(case.is_open ? fill("Any", length(case.types)) : case.types, ", ")))")
+        # A call with a value of an open type can select a method of the program, so the compiler can know only that it throws a value of the type `Any`.
+        unknown = result.outcome == Giulia.passed && !("Any" in thrown) ? filter(names -> isempty(intersect(names, thrown)), [KIND_NAMES[digit-'0'] for digit in result.text[17:end]]) : []
         isempty(unknown) || push!(differences, "$head throws $(join(first.(unknown), ", ")), and the compiler knows only: $(join(thrown, ", "))")
         is_same(expected, result) && continue
         low, high = 1, count                   # the first pair that differs

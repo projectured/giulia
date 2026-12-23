@@ -807,6 +807,7 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
             add_step!(facts, STEP_WHILE, 0, 0, statement)
         end
         add_value_steps!(facts, checker, statement.children[1])
+        add_test_throws!(facts, checker, statement.children[1])
         for index in 2:length(statement.children)
             add_block_steps!(facts, checker, statement.children[index])
         end
@@ -876,15 +877,15 @@ function add_open_step!(facts::LocalFacts, kind::Int, slot::Int, node::Int)
 end
 
 # A value of a type goes into a place of a type. As in `write_converted!`, a value that is not open gets a box in a place of an open type, unless it is
-# an address already. A value without data, such as one of a struct without fields, gets the address of a constant, so it has no step. A value of an
-# open type gives its parts where the compiler knows that it is a tuple, and the run process finds the parts when one of them has an open type. This
+# an address already. A value without data, such as one of a struct without fields, gets the address of a constant, so it has no step, and neither does a
+# number of the text. A value of an open type gives its parts where the compiler knows that it is a tuple, and the run process finds the parts when one of them has an open type. This
 # tuple then gets such a part in a box.
 function add_box!(facts::LocalFacts, checker::FunctionChecker, type::Int, place_type::Int, node::Node)
     if type == place_type || type == 0 || place_type == 0
         return
     end
     boxed = find_boxed_type(checker, type, place_type)
-    if boxed != 0
+    if boxed != 0 && !is_literal_box(checker, type, place_type, node)
         add_open_step!(facts, STEP_BOX, boxed, node.number)
         add_make_step!(facts, checker, STEP_MAKE_BOX, type, node)
     end
@@ -893,6 +894,20 @@ function add_box!(facts::LocalFacts, checker::FunctionChecker, type::Int, place_
         add_open_step!(facts, STEP_OPEN_USE, opened, node.number)
         add_make!(facts, checker, opened, node)
     end
+end
+
+# Whether a value that gets a box is a number, a `Bool` or a character of the text that keeps its type in the place. Its box is a constant of the code, as in
+# `write_literal_box!`. The code can know other values too, such as `UInt64(127)`, and the facts count their boxes. The node is that of the value, or the
+# assignment that gives it to a variable.
+function is_literal_box(checker::FunctionChecker, type::Int, place_type::Int, node::Node)
+    value = node
+    if value.kind == NODE_ASSIGNMENT && value.children[1].kind == NODE_NAME
+        value = value.children[2]
+    end
+    while value.kind == NODE_TYPED_VALUE
+        value = value.children[1]
+    end
+    return is_literal(value) && value.kind != NODE_SYMBOL && value.type == type && find_placed_type(checker.program, type, place_type) == 0
 end
 
 # The type of the value that gets a box when a value of a type goes into a place of a type, or 0. It is the type of a part when a tuple goes into the
@@ -1085,10 +1100,56 @@ end
 
 # A value of the type `found` goes to a field, to an element or to the result, which has the type `type`. A number changes there.
 function add_placed_throws!(facts::LocalFacts, checker::FunctionChecker, found::Int, type::Int, node::Node)
-    placed = find_placed_type(checker.program, found, type)
+    program = checker.program
+    placed = find_placed_type(program, found, type)
     if placed != 0
         add_conversion_throws!(facts, checker, found, placed, node)
+    elseif needs_run_change(program, found, type)
+        add_throw!(facts, checker, NAME_METHOD_ERROR, node)
+        for number in list_changed_numbers(program, found, type)
+            add_conversion_throws!(facts, checker, number, find_placed_type(program, number, type), node)
+        end
+        add_open_step!(facts, STEP_OPEN_USE, get_number!(program.names, "convert"), node.number)
+        add_change_make!(facts, checker, found, type, node)
     end
+end
+
+# The types of numbers that a value of an open type can have and that change in a place of a type.
+function list_changed_numbers(program::Program, found::Int, type::Int)
+    numbers = Int[]
+    if needs_run_change(program, found, type)
+        for number in FIRST_TYPE:NAME_BOOL
+            if can_meet(program, found, number) && find_placed_type(program, number, type) != 0
+                push!(numbers, number)
+            end
+        end
+    end
+    return numbers
+end
+
+# The run process makes a new value when it changes a number for a place of a type.
+function add_change_make!(facts::LocalFacts, checker::FunctionChecker, found::Int, type::Int, node::Node)
+    if length(list_changed_numbers(checker.program, found, type)) > 0
+        add_make!(facts, checker, type, node)
+    end
+end
+
+# A condition of an open type throws for each value that is no `Bool`.
+function add_test_throws!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    if node.type != 0 && is_open_type(checker.program, node.type)
+        add_throw!(facts, checker, NAME_TYPE_ERROR, node)
+    end
+end
+
+# The steps of `a && b` and `a || b`, whose value can be the second one.
+function add_choice_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    add_value_steps!(facts, checker, node.children[1])
+    add_test_throws!(facts, checker, node.children[1])
+    value = add_value_steps!(facts, checker, node.children[2])
+    if !can_hold_object(checker.program, node.type)
+        return 0
+    end
+    return value
 end
 
 # A number of one type becomes a number, a `Bool` or a character of another one. The checks are those of `write_number_conversion!`. The type `from` is 0
@@ -1250,6 +1311,15 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
             facts.fields[length(facts.fields)] = describe_field(checker, target)
         end
     end
+    if target.kind == NODE_FIELD && target.children[1].type != 0 && find_field_struct(checker.program, target.children[1].type) == 0
+        # The run process changes the value into the type of the field, which can be each type of numbers.
+        for exception in [NAME_METHOD_ERROR, NAME_INEXACT_ERROR, NAME_CODE_POINT_ERROR, NAME_INVALID_CHAR_ERROR]
+            add_throw!(facts, checker, exception, node)
+        end
+        for field_type in list_open_field_types(checker.program, target.name, target.children[1].type)
+            add_change_make!(facts, checker, type, field_type, node)
+        end
+    end
 end
 
 # The use of a field throws when the object can be of a type without the field. When the compiler does not know the struct of the object, the run finds
@@ -1402,13 +1472,17 @@ function add_make!(facts::LocalFacts, checker::FunctionChecker, name::Int, node:
 end
 
 # A value goes to a place, whose type can be another one than that of the value. Return the value in this place. A value of an exact type that is no object gets a
-# box in a place of an open type, and this box is an object. The value 0 stands for a value that can be or hold no object.
+# box in a place of an open type, and this box is an object. The box of a number of the text is the same object in each call, as a written text. The value 0
+# stands for a value that can be or hold no object.
 function place_value!(facts::LocalFacts, checker::FunctionChecker, value::Int, from::Int, to::Int, node::Node)::Int
     program = checker.program
     add_box!(facts, checker, from, to, node)
     if value != 0 || from == 0 || to == 0 || !can_hold_object(program, to)
         return value
     elseif !can_hold_object(program, from) && find_boxed_type(checker, from, to) != 0
+        if is_literal_box(checker, from, to, node)
+            return get_constant_value!(facts, node)
+        end
         box = add_new_value!(facts, 0, node)
         if !is_part_of_place(program, to)
             return box
@@ -1720,6 +1794,8 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         return add_task_steps!(facts, checker, node)
     elseif is_language_function(name) && name != NAME_NEW
         return add_language_call_steps!(facts, checker, node)
+    elseif name == NAME_AND || name == NAME_OR
+        return add_choice_steps!(facts, checker, node)
     elseif name == NAME_STRING
         # `String(copy(bytes))` makes the text directly from `bytes`.
         add_value_steps!(facts, checker, node.children[1].children[1])
@@ -1863,7 +1939,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
             add_value_steps!(facts, checker, given)
             add_box!(facts, checker, given.type, pair.type, given)
             # The value is in a box each time, as an exception. So this cost depends on no type of the run, but it takes memory.
-            if given.type != 0 && find_boxed_type(checker, given.type, NAME_ANY) != 0
+            if given.type != 0 && find_boxed_type(checker, given.type, NAME_ANY) != 0 && !is_literal_box(checker, given.type, pair.type, given)
                 add_make_step!(facts, checker, STEP_MAKE_BOX, given.type, given)
             end
         end
