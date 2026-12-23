@@ -17,6 +17,8 @@
 #   the end           the place of the list in the file, and the mark
 
 const EXECUTABLE_MARK = "giulia:1"           # the last 8 bytes of an executable
+const NATIVE_PROCESSOR = "native"            # the option `--processor`: code for the processor of this machine
+const GENERAL_PROCESSOR = "x86-64"           # the same: code for each x86-64 processor
 const PAGE_SIZE = 4096
 const SECTION_HEADER_SIZE = 64               # in a file in the 64-bit ELF format
 const SECTION_ZEROS = 8                      # the type of a section without bytes in the file

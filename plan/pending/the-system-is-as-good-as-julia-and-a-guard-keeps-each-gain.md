@@ -1432,6 +1432,8 @@ of a round fall much more: `GrownArray` 29 %, `MatrixProduct` 22 %, `Quicksort` 
 - **The start of a file has 5 % more instructions,** 168,707 to 177,323. The run process uses 8 more functions of the C library for the buffer, and the loader looks up each name. This is about 2 µs of the 213 µs
   from the start to the end of a file. The check of the processor asks `cpuid` eleven times, and it costs almost nothing in this count.
 - **The first build of the compiler has 6.8 % more instructions,** and its file is 1.2 % larger, because LLVM works more for the vectors of this processor.
+- **An edit of `server/Llvm.gl` makes the first start of a clone 60 % more work.** Its hash is a part of the key of each block, so the second round compiled the server again: 448 G instructions in place of 276 G.
+  `CloneTest` found it. The two new constants are in `server/Build.gl` now.
 - **A measuring script must take away the variables of the tests.** `Setup.jl` sets `GIULIA_SEARCH_EACH` and two others. With them, `TextWork` needed 14 times its time.
 - **The records** of the exact run can have the native code or the code for each x86-64 processor. With native code, 8 rows get better and 7 get worse. The table already holds for one processor only, so native code
   costs no comparison. **The owner decides.**
