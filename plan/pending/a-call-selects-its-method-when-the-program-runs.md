@@ -2057,11 +2057,12 @@ One function needs about 1 ms in LLVM, and the codes compile at the same time in
 
 The number of the parts is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
 
-- [ ] **Part 1: the text.** `{T}` behind the name of a struct and of an abstract type, `where`, `<:` in braces, `Type{T}`, `Val{:dark}`, `Box{Int}(3)`, `new{T}(…)`, and a name for a type. The parser, the reader, the printer, the
+- [x] **Part 1: the text.** `{T}` behind the name of a struct and of an abstract type, `where`, `<:` in braces, `Type{T}`, `Val{:dark}`, `Box{Int}(3)`, `new{T}(…)`, and a name for a type. The parser, the reader, the printer, the
   uses, the merge, and the one slot for two texts. The checker refuses each new form with a message. *Done when* each form comes back from the printer with the same tree, and the
-  comparison of the readers has them. *Needs* `open-types-proof` on `main`.
-- [ ] **Part 2: the exact types and the exact codes.** The rules of the subtypes, the layouts, the selection, the two checks, the warning, and the limit for a deep type. *Done when* each rule of
-  "The types" and "The exact codes" has a test that compares with stock Julia, and a warning compiles no caller. *Needs* part 2 of the closures on `main`, because both change the checker and the selection.
+  comparison of the readers has them. *Needs* `open-types-proof` on `main`. **Done** on 2026-12-22, [below](#what-part-1-of-step-4-decided).
+- [ ] **Part 2: the exact types and the exact codes.** The rules of the subtypes, the layouts, the selection, the two checks, the warning, and the limit for a deep type. Also a method of a type in braces,
+  `function Box{T}(value) where {T}`, from its text to its code. *Done when* each rule of "The types" and "The exact codes" has a test that compares with stock Julia, a method of a type in braces has one too,
+  and a warning compiles no caller. *Needs* part 2 of the closures on `main`, because both change the checker and the selection.
 - [ ] **Part 3: the general code,** with the types that only the run makes. *Done when* each test of part 2 gives the same result with only general codes, or stops with the message of an operation that
   Giulia does not have yet, and the layouts of 10,000 random types are equal in the compiler and in the run process.
 - [ ] **Part 4: types and symbols that select a method.** *Done when* each rule of that section has a test that compares with stock Julia.
@@ -2082,6 +2083,110 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 **The plain tuples do not wait for this step.** Part 6.1 of step 2 of plan A needs only `open-types-proof` on `main`.
 
 **The order with the closures.** Part 1 touches the text only, so it can go on beside part 2 of the closures.
+
+### What part 1 of step 4 decided
+
+The owner said on 2026-12-22 to do part 1 only. These points are decisions of the assistant, and
+[decision 150](../../documentation/design/architecture-decisions.md#150-a-type-parameter-is-a-part-of-its-definition-and-a-type-with-braces-is-one-name) has the main ones.
+
+**The tree**
+
+- **The type parameters are the last child of a definition,** as typed names whose type is the limit. A type with braces is one name with the whole type as its text, as `Vector{Int}` was before.
+- **One type has one text.** `Vector{<:Any}` is `Vector`, `Pair{Int,<:Any}` is `Pair{Int}`, `T<:Any` is `T`, and `where {S<:T} where {T}` is `where {T, S<:T}`.
+- **The marks of the side parts.** A `requires`, a `provides` and a `declares` name a type parameter by its place, as `#T1`, and an argument as `#1`. So a merge can put a condition of one branch
+  below the head of the other branch, which has another name for `T`.
+- **A type parameter can have the name of its definition,** as in `struct Box{Box}`. Julia accepts it, and a new name for a struct can make such a text.
+
+**The slot.** The design said that a parameter alone at one argument becomes its limit, and one that stands once in braces becomes `<:` and its limit. A comparison of random signatures with the types
+of stock Julia showed that this is not enough: `f(a::A, b::B) where {A<:Item, B<:A}` accepts the calls of `f(Item, Item)`, and `f(a::A, b::A) where {A<:Item}` does not. The rule is now:
+
+1. A parameter that nothing uses goes away.
+2. When each use is a bound from above, and at most one use is the type of an argument itself, the limit takes the place of the parameter.
+3. A parameter with one use in all, in the braces of the type of an argument, becomes `<:` and its limit.
+4. The first three rules run until none of them changes a type. Each parameter that is left gets a number with its limit at the first use, as `f(#1<:Item, #1)`.
+
+Twelve runs with 1,500 random signatures each gave no slot for two types of Julia. **Some pairs have one type in Julia and two slots,** and part 2 must give an error for them:
+
+- a parameter that must be one exact type and has a limit such as `Vector{S}`, against the limit `Vector`;
+- a parameter at two arguments whose limit is an exact type, as `f(a::A, b::A) where {A<:Int}` against `f(Int, Int)`;
+- `f(a::Box)` against `f(a::Box{T}) where {T<:Item}`, when `Item` is the limit of the struct;
+- two types that only the rules of Julia for unions find equal.
+
+**What the reader refuses, with a message for each one**
+
+- `Ptr` and `Union` without braces, a limit in the braces of `Ptr` and of `Union`, and braces behind another type of the language, such as `Int{T}`. `Vector`, `Type` and `Val` stand alone as in Julia.
+- A value in the braces of another type than `Val`, and a type in those of `Val`.
+- A limit in the braces of a supertype or of a call, and `Vector{Int}(…)`, `Union{…}(…)` and `Type{…}(…)` as calls.
+- A `where` in the type of a value. The editor has one such place, `const Points = Vector{Point{T}} where {T}` in `domain/julia/JuliaModule.jl`.
+- A `where` of a closure and of a local function. Its text can name the type parameters of the method around it.
+- A keyword in a call of `new{T}`.
+
+**What the checker does**
+
+- **Each definition with a new form has one error,** where the form stands, and the other definitions run as before. A name for a type has a check of its own, and each use of it has it as its obstacle.
+- **A refused method is the obstacle of each call with as many values,** when no other method has exactly the types of the call. Else the call could run a method that Julia does not select.
+  One case is not covered: a method whose argument has a name for a type, as `f(cell::Cell)`, blocks no call that another method fits. A method with a type that the program does not have is the same today.
+
+**Beside the closures and the own operations,** which came to `main` before this part
+
+- **A type that only the compiler makes has a space before its brace:** `Closure {1, f(Int)}`, `Typeof {width}`, `Shared {Int}`. Section 18 writes them without the space. The compiler knows these types by the
+  start of their text, so a struct `Shared{T}` of a program gave a type with the same start. The other way was an error for a struct with one of the three names.
+- **A type with braces belongs to the program when the name before the braces does,** and a type parameter when its limit does. The rule for an own method of an operation needs this: `Base.length(x::Box{T}) where {T}`
+  is right, and `Base.length(x::T) where {T}` is an error.
+- **A refused own method blocks each call that it can take,** as another refused method does. A call with only types of the language never runs an own method, so it has no obstacle.
+- **A type parameter with a wrong limit leaves the tree,** as each other wrong one does. Before, `where {T<:T}` stopped the reader with an index outside of an array.
+
+**For the next parts**
+
+- **A closure in a method with type parameters** needs the types of the caller in its type. The slot in `Closure {1, f(Int)}` can hold types with braces and commas, so only `split_type_list` cuts such a text.
+- **A type parameter that a call finds from a function** gets the type of this one closure or function, and not `Function`. Two different functions in an array give `Vector{Function}`.
+- **`function Box{T}(value) where {T}`,** a method of a type in braces, is not in part 1. The editor has it in `CellVector`, `PlaceBlocks`, `ImmutableTable`, `ImmutableList`, `ImmutableSet` and `UntrackedCell`.
+  The reader refuses it with a message. The owner decided on 2026-12-22 that part 2 gets it. Part 2 then also needs the text of this form: the parser, the reader, the printer, the uses, the merge and its slot.
+- **`K{Int}`, where `K` is a variable,** is a type in braces for the parser, so part 4 must tell a variable from a type there.
+- **The text of the editor again,** counted for `where` only: `{T}` 66 times, `{K}` 7, `{K,V}` 4 and `{n}` 3 times, and about 11 limits. About 20 constants are a name for a type.
+
+**The checks.** Each form comes back from the printer with the same tree, and 80 rounds of the comparison of the readers, with 10,000 random texts each, had two differences at the end. Both are older forms without a
+type parameter: `"a"(boxes) do box`, and a text directly behind `false`. The random programs of the comparisons of the binder, the
+merges, the queries, the whole texts, the files and both servers have type parameters, types with braces and names for types now. The random comparisons found four faults that the
+fixed tests did not have: the slot above, a text that could not be read again after a rename, a stop of the reader for `where {T, Any}`, and spaces and new lines in braces.
+
+**What the checks before the land found,** on 2026-12-23, after the merge with the tuples, the calls that waited, the small merges and `keyword-calls`:
+
+- **The limit in `#1<:Item` lost its start.** The compiler looks for the type of a keyword after `::`, and took the `:` of `<:` for it. So it read `tem` in place of `#1<:Item`, and an empty type in place of `#1<:T`,
+  which stopped the compiler. The random comparison `texts` found it. A test now reads the types of each slot and makes the slot from them again.
+- **The checker made a list of the types in braces two times** for each `Vector{T}`. The compile of the fixed old source cost 0.52 % more for this reason, and 0.24 % more after the correction.
+- **Three faults of `main`** are not corrected here, because they have no type parameter. A line `function g end` that a text does not name can get the same place as a new thing, in 1 of 1,296 cases. A struct that a
+  text of one group removes leaves its methods in other groups without an owner, and `show` writes `function ₀(x)`. And the printer does not break one form of a line of 100 letters and more.
+- **The frame of a function keeps its alignment on a processor with AVX-512.** LLVM keeps a register of 64 bytes over a call there, and the function then has a frame pointer, so the list of the calls that waited has no
+  count of its frame. The attribute `no-realign-stack` corrects it. It has nothing to do with type parameters: it comes from the plan of the small forms, and the owner said on 2026-12-23 that it lands with this part.
+
+**The measures of part 1,** against `main` b650c912 on 2026-12-22:
+
+| Row of the exact measures | Change | Bound of the owner for the land |
+|---|---|---|
+| `set --whole` with 10,000 functions | -0.8 % | |
+| the first `load` of 10,000 functions | +1.4 % | +1.4 % |
+| `load` of 10 commits | +0.1 % | +0.1 % |
+| the compiler as a program: its size, its build, the compile of its own source | +2.6 % to +4.6 % | +2.0 % to +5.7 %, by the row |
+
+- **The compiler has 52 functions more.** The compile of a fixed old source costs the same as before.
+- **A definition without type parameters makes no list for them,** and one without a condition and without a `declares` makes no marks. Without these two rules, `set --whole` was 0.8 % worse.
+- **The first `load` jumps by a step.** Its instructions stayed the same when the work for each definition got less. A profile shows as many large searches for free memory as on `main`, but one of them falls just before the
+  server frees a large part of its memory, and not after it, so this search costs two times as much.
+
+**The measures before the land,** against the records of `main` with `selection-limits` on 2026-12-23. That change made the compile of the compiler 36 % cheaper, so the same number of instructions is now a larger share:
+
+| Row of the exact measures | Change | Bound of the owner |
+|---|---|---|
+| the compiler as a program: 8 rows about its size, its build and the compile of its own source | +2.4 % to +3.7 % | +3.1 % to +5.7 %, by the row |
+| the instructions of a round of `CompilerRounds` | +2.6 % | +2.55 %, and the owner accepted 2.58 % on 2026-12-23 |
+| the seed in git | +1.8 % | none, below 2 % |
+| `load` of 10 commits | +0.6 %, of which 0.4 % was there before | +0.1 %; by the later rule, less than 2 % needs only a reason |
+| the first `load` of 10,000 functions | +0.4 % | +1.4 % |
+| `set --whole` with 10,000 functions | -0.6 % | |
+
+- **The source of the compiler is 3.2 % larger,** with 53 functions more. The compile of a fixed old source costs 0.3 % more.
+- **No single function gives the rest of the `load`.** The reader makes fewer calls for each definition than before, and a `load` differs by 0.1 % from run to run.
 
 ### Not in step 4
 

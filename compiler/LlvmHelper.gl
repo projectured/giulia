@@ -78,8 +78,10 @@
 # other 31 bits hold the number of `objectid`, or 0.
 
 # Functions of the C library must not be called, because the code can hold no address. A function with a large frame touches
-# each page of it, so that a full stack always reaches the pages without access at its end.
-const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"probe-stack\"=\"inline-asm\" }\n"
+# each page of it, so that a full stack always reaches the pages without access at its end. The frame of a function has the alignment that each call
+# gives, also when LLVM keeps a register of 32 or 64 bytes in it. With another one, the function has a frame pointer, and `server/CallTable.gl` can
+# not count its frame.
+const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"no-realign-stack\" \"probe-stack\"=\"inline-asm\" }\n"
 
 # Why a run ended. `runtime/Runtime.h` has the same numbers.
 const FAULT_ERROR = 1                        # `error(text)`

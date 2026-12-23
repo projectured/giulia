@@ -21,31 +21,7 @@ end
 
 # The types of the parts of a tuple type.
 function get_part_types(names::TextTable, type::Int)
-    return split_type_list(names, get_text(names, type), ncodeunits(TUPLE_TYPE_START) + 1)
-end
-
-# The types in a text from a place on to the brace that closes them, split at each comma outside of other braces.
-function split_type_list(names::TextTable, text::String, first::Int)
-    types = Int[]
-    start = first
-    depth = 0
-    for index in first:ncodeunits(text)
-        byte = get_byte(text, index)
-        if depth == 0 && (byte == 44 || byte == 125)
-            if index > start
-                push!(types, get_number!(names, get_text_part(text, start, index - 1)))
-            end
-            if byte == 125
-                return types
-            end
-            start = index + 1
-        elseif byte == 123
-            depth = depth + 1
-        elseif byte == 125
-            depth = depth - 1
-        end
-    end
-    return types
+    return get_type_arguments(names, type)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the layout

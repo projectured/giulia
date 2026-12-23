@@ -17,9 +17,20 @@ function make_use(node::Node, role::Int)
     return Use(node, role, 0)
 end
 
-# The variables of a definition: the arguments of a function, and each name that gets a value.
+# The type parameters of a definition as names.
+function collect_type_parameters(tree::Node)
+    names = Int[]
+    if has_type_parameters(tree)
+        for parameter in get_type_parameters(tree)
+            push!(names, parameter.name)
+        end
+    end
+    return names
+end
+
+# The names that have a meaning only in a definition: its type parameters, the arguments of a function, and each name that gets a value.
 function collect_definition_variables(names::TextTable, tree::Node)
-    variables = Int[]
+    variables = collect_type_parameters(tree)
     if tree.kind == NODE_FUNCTION
         for argument in tree.children[1].children
             if get_argument(argument).name != 0
@@ -75,20 +86,28 @@ end
 # The uses of a definition, in the order of the text. A variable is no use.
 function collect_uses(names::TextTable, tree::Node)
     uses = [make_use(tree, USE_OWNER)]
+    parameters = collect_type_parameters(tree)
+    if has_type_parameters(tree)
+        for parameter in get_type_parameters(tree)
+            add_type_uses!(uses, names, parameter.children[1], parameters)
+        end
+    end
     if is_type_definition(tree)
         if get_supertype(tree) != NAME_ANY
-            add_type_uses!(uses, names, tree.children[1])
+            add_type_uses!(uses, names, tree.children[1], parameters)
         end
         for field in get_fields(tree)
             push!(uses, make_use(field, USE_MEMBER))
-            add_type_uses!(uses, names, field.children[1])
+            add_type_uses!(uses, names, field.children[1], parameters)
         end
+    elseif tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_NAME
+        add_type_uses!(uses, names, tree.children[1], parameters)
     elseif tree.kind == NODE_FUNCTION
-        # A default value sees only the arguments before it.
-        arguments = Int[]
+        # A default value sees only the type parameters and the arguments before it.
+        arguments = copy(parameters)
         for argument in tree.children[1].children
             typed = get_argument(argument)
-            add_type_uses!(uses, names, typed.children[1])
+            add_type_uses!(uses, names, typed.children[1], parameters)
             if length(typed.children) == 2
                 collect_block_uses!(uses, names, typed.children[2], arguments)
             end
@@ -97,7 +116,7 @@ function collect_uses(names::TextTable, tree::Node)
             end
         end
         if tree.children[2].kind != NODE_NONE
-            add_type_uses!(uses, names, tree.children[2])
+            add_type_uses!(uses, names, tree.children[2], parameters)
         end
         collect_block_uses!(uses, names, tree.children[3], collect_definition_variables(names, tree))
     end
@@ -116,21 +135,24 @@ function collect_side_uses(names::TextTable, tree::Node)
     return uses
 end
 
-function add_type_uses!(uses::Vector{Use}, names::TextTable, node::Node)
+# Add the types that a type names. `variables` are the names that are no type of the program there, such as the type parameters.
+function add_type_uses!(uses::Vector{Use}, names::TextTable, node::Node, variables::Vector{Int})
     types = Int[]
     collect_named_types!(types, names, node.name)
     for type in types
-        push!(uses, Use(node, USE_TYPE, type))
+        if !has_number(variables, type)
+            push!(uses, Use(node, USE_TYPE, type))
+        end
     end
 end
 
 function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, variables::Vector{Int})
     if node.kind == NODE_EMPTY_ARRAY
-        add_type_uses!(uses, names, node.children[1])
+        add_type_uses!(uses, names, node.children[1], variables)
         return
     elseif node.kind == NODE_NAME
-        if is_vector_type(names, node.name) || is_union_type(names, node.name) || is_address_type(names, node.name) || is_tuple_type(names, node.name)
-            add_type_uses!(uses, names, node)
+        if has_braces(names, node.name)
+            add_type_uses!(uses, names, node, variables)
         elseif !has_number(variables, node.name) && !is_language_name(node.name) && !is_unused_name(names, node.name)
             push!(uses, make_use(node, USE_NAME))
         end
@@ -138,21 +160,21 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         push!(uses, make_use(node, USE_FIELD))
     elseif node.kind == NODE_CLOSURE
         for argument in node.children[1].children
-            add_type_uses!(uses, names, get_argument(argument).children[1])
+            add_type_uses!(uses, names, get_argument(argument).children[1], variables)
         end
         if node.children[2].kind != NODE_NONE
-            add_type_uses!(uses, names, node.children[2])
+            add_type_uses!(uses, names, node.children[2], variables)
         end
         collect_block_uses!(uses, names, node.children[3], collect_closure_variables(names, node, variables))
         return
     elseif node.kind == NODE_TYPED_VALUE || node.kind == NODE_CALL && node.name == NAME_ISA
         collect_block_uses!(uses, names, node.children[1], variables)
-        add_type_uses!(uses, names, node.children[2])
+        add_type_uses!(uses, names, node.children[2], variables)
         return
     elseif node.kind == NODE_DECLARES && get_text(names, node.name) == THROWS_WORD
         for value in node.children
             if value.kind == NODE_NAME
-                add_type_uses!(uses, names, value)
+                add_type_uses!(uses, names, value, variables)
             else
                 collect_block_uses!(uses, names, value, variables)
             end
@@ -171,13 +193,14 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
             collect_block_uses!(uses, names, value, variables)
         end
         return
-    elseif node.kind == NODE_CALL && is_address_type(names, node.name)
-        add_type_uses!(uses, names, node)
+    elseif node.kind == NODE_CALL && has_braces(names, node.name)
+        # Such as `Box{Int}(3)`.
+        add_type_uses!(uses, names, node, variables)
     elseif node.kind == NODE_C_CALL
         collect_block_uses!(uses, names, node.children[1], variables)
-        add_c_type_use!(uses, names, node.children[2])
+        add_c_type_use!(uses, names, node.children[2], variables)
         for type in node.children[3].children
-            add_c_type_use!(uses, names, type)
+            add_c_type_use!(uses, names, type, variables)
         end
         for index in 4:length(node.children)
             collect_block_uses!(uses, names, node.children[index], variables)
@@ -201,7 +224,7 @@ end
 function collect_question_uses!(uses::Vector{Use}, names::TextTable, tuple::Node, variables::Vector{Int})
     for member in tuple.children
         if member.kind == NODE_NAME
-            add_type_uses!(uses, names, member)
+            add_type_uses!(uses, names, member, variables)
         else
             collect_block_uses!(uses, names, member, variables)
         end
@@ -209,9 +232,9 @@ function collect_question_uses!(uses::Vector{Use}, names::TextTable, tuple::Node
 end
 
 # A type in a call of C can name a struct only behind an address. `Cvoid` is the result of a C function that gives no value.
-function add_c_type_use!(uses::Vector{Use}, names::TextTable, node::Node)
+function add_c_type_use!(uses::Vector{Use}, names::TextTable, node::Node, variables::Vector{Int})
     if is_address_type(names, node.name)
-        add_type_uses!(uses, names, node)
+        add_type_uses!(uses, names, node, variables)
     end
 end
 

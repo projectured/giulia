@@ -67,6 +67,22 @@ const CHAIN_PROGRAM = """
     end
     """
 
+@testset "a value with a large alignment gives no frame pointer" begin
+    # LLVM keeps a wide register in the frame over a call, and its place has the alignment of the register. The memory of 64 bytes stands for it.
+    make_text(attributes) = """
+        define void @f(ptr %table) #0 {
+          %place = alloca <8 x i64>, align 64
+          store volatile <8 x i64> zeroinitializer, ptr %place, align 8
+          %call = load ptr, ptr %table
+          call void %call(ptr %table)
+          ret void
+        }
+        $attributes"""
+    knows_frame(attributes) = all(((place, words),) -> words > 0, read_call_table(make_stored_block(make_text(attributes))).frames)
+    @test knows_frame(Compiler.LLVM_ATTRIBUTES)
+    @test !knows_frame(replace(Compiler.LLVM_ATTRIBUTES, "\"no-realign-stack\" " => ""))
+end
+
 @testset "the table of a block names the expression of each call" begin
     program = ask_about(CHAIN_PROGRAM)
     reading = Compiler.read_definitions(CHAIN_PROGRAM, program.names)
@@ -455,10 +471,10 @@ const WAITING_PROGRAM = """
         @test show_calls("call_operator") == ["check(Int): throw(Oops(x))", "+(Point, Point): check(point.x + other.x)", "call_operator(String): Point(1) + Point(ncodeunits(text))"]
         @test show_calls("call_brackets") == ["check(Int): throw(Oops(x))", "getindex(Point, Int): check(place + point.x)", "call_brackets(String): Point(1)[ncodeunits(text)]"]
         # A closure waits with its own slot. The code between the call of a function as a value and the function has no place in the list.
-        @test show_calls("call_closure") == ["check(Int): throw(Oops(x))", "Closure{1, call_closure(String)}(Int): check(x + limit)", "apply(Function, Int): f(x)",
+        @test show_calls("call_closure") == ["check(Int): throw(Oops(x))", "Closure {1, call_closure(String)}(Int): check(x + limit)", "apply(Function, Int): f(x)",
                                              "call_closure(String): apply((x::Int) -> 1 + check(x + limit), ncodeunits(text))"]
         @test show_calls("call_name") == [thrown; "apply(Function, Int): f(x)"; "call_name(String): apply(add_one, ncodeunits(text))"]
-        @test show_calls("call_local") == [thrown; "Closure{1, call_local(String)}(Int): add_one(x)"; "call_local(String): add(ncodeunits(text))"]
+        @test show_calls("call_local") == [thrown; "Closure {1, call_local(String)}(Int): add_one(x)"; "call_local(String): add(ncodeunits(text))"]
         # A tuple of exact types is no value in memory, and one in the place of an open type is a value of the machine.
         @test show_calls("call_tuple") == [thrown; "call_tuple(String): add_one(ncodeunits(text))"]
         @test show_calls("call_part") == ["pick_part(Tuple{Any,Any}, Int): parts[place]", "call_part(String): pick_part((1, text), ncodeunits(text))"]
