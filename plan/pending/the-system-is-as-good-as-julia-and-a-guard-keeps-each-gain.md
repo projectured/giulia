@@ -1352,7 +1352,11 @@ the parts of a text have the same form. **The owner approved the change on 2026-
 ## 23. Three questions of the owner about the speed: the buffer, the processor and the check in a loop
 
 **The owner, 2026-12-23,** after the comparison with Julia and C: "we can have a buffer if that helps. Also, we should compile for the native CPU by default unless a different is asked for. As for the check in the
-loop, we should think about that". Nothing of this section is built. The points below are proposals of the assistant, and the owner did not approve them yet.
+loop, we should think about that". The points below are proposals of the assistant. **The owner approved them on the same day:** "yes, build the buffer and native code, probe the page read".
+
+- [ ] The buffer (23.1).
+- [ ] The native code (23.2).
+- [ ] The probe of the read of a page (23.3). It changes nothing in the product, and the owner decides after it.
 
 ### 23.1 A buffer for the output of an executable
 
