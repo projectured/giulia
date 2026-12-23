@@ -136,7 +136,7 @@ function make_check(questions::Questions, slot::String)
     called_slots = [program.names.texts[name] for name in answer.called_slots]
     warnings = map(CodeError, Compiler.find_lines(program, number, answer.warning_nodes), answer.warning_messages)
     value_slots = [program.names.texts[name] for name in answer.value_slots]
-    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle, warnings, value_slots)
+    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle, warnings, value_slots, slot, isempty(definition.keywords))
 end
 
 function read_answer(questions::Questions, slot::String)
@@ -224,13 +224,21 @@ function get_made_slots(checks::Dict{String,Check}, slots)
 end
 
 """
-A check without errors for a slot without a definition. Its called slots are those of its code. A slot with keywords, a method of default values or a
+A check without errors for a slot without a definition. Its called slots are those of its code and of its tree. A slot with keywords, a method of default values or a
 default constructor whose answer is not valid is blocked by the definition that the compiler makes it from, which has the errors, or by the struct of a
 field with an error, and a method of the language by the definition that its body needs.
 """
 function make_made_check(questions::Questions, slot::String)
-    called_slots = filter(!=(slot), last(get_llvm_text(questions, slot)))
-    return FunctionCheck(nothing, called_slots, [], find_made_obstacle(questions, slot), [], [])
+    (; program) = questions
+    number = Compiler.get_number!(program.names, slot)
+    called_slots, value_slots = filter(!=(slot), last(get_llvm_text(questions, slot))), String[]
+    if has_made_tree(slot) && !isempty(get_answer_text(questions, slot))
+        answer = read_answer(questions, slot)
+        union!(called_slots, (program.names.texts[name] for name in answer.called_slots))
+        append!(value_slots, (program.names.texts[name] for name in answer.value_slots))
+    end
+    definition = find_name(questions, Compiler.find_made_method(program, number))
+    return FunctionCheck(nothing, called_slots, [], find_made_obstacle(questions, slot), [], value_slots, definition, Compiler.find_code_definition(program, number) != 0)
 end
 
 """

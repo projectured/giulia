@@ -384,7 +384,7 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "RandomProg
                     empty!(server.branches)
                     for (; checked) in [get_branch_state!(server, name) for name in ("newer", branch)]
                         slot = only(slot for (slot, check) in checked.checks if !isempty(check.errors))
-                        checked.checks[slot] = Giulia.FunctionCheck(nothing, [], [], "no slot", [], [])
+                        checked.checks[slot] = Giulia.FunctionCheck(nothing, [], [], "no slot", [], [], slot, true)
                     end
                     answer = @test_logs (:error, r"^a request gave a fault in the server: ") ask(arguments...; input)
                     @test !answer.is_good && startswith(answer.text, """{"error": "a fault in the server: """)

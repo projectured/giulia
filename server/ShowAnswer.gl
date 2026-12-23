@@ -92,28 +92,17 @@ function read_old_result_type(bound::BoundProgram, slot::Int)
     return read_result_type(program, get_answer_text!(program, stored.answer))
 end
 
-# The definitions that call the function in a slot, now or before the edit, also through a method that the compiler makes. For example, `a != b`
-# calls the method of `==`. A function that selects the function only when it runs is no caller.
-function list_calling_definitions(bound::BoundProgram, slot::Int, is_old::Bool)
-    found = Int[]
-    slots = [slot]
+# The definitions that called the method in a slot before the edit, as `find_method_callers` gives those of now.
+function list_old_calling_definitions(bound::BoundProgram, slot::Int)
+    callers = make_method_callers(bound.program, slot)
     place = 1
-    while place <= length(slots)
-        if is_old
-            callers = list_old_callers(bound, slots[place])
-        else
-            callers = list_callers(bound, slots[place])
-        end
-        for caller in callers
-            if has_made_tree(bound.program.names, caller)
-                add_number!(slots, caller)
-            elseif !is_made_slot(bound.program.names, caller)
-                add_number!(found, caller)
-            end
+    while place <= length(callers.slots)
+        for caller in list_old_callers(bound, callers.slots[place])
+            note_caller!(callers, bound.program, caller)
         end
         place = place + 1
     end
-    return found
+    return callers.definitions
 end
 
 # The slots of the functions that called the function in a slot before the edit.
@@ -492,7 +481,7 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_n
         answer = ask_function_answer(bound, thing.slot)
         obstacle = answer.obstacle
         write_open_field!(writer, "result", show_name(bound, answer.result_type))
-        write_texts_field!(writer, "callers", show_sorted_names(bound, list_calling_definitions(bound, thing.slot, false)))
+        write_texts_field!(writer, "callers", show_sorted_names(bound, find_method_callers(bound, thing.slot).definitions))
     elseif has_layout_answer
         layout = ask_layout(bound.program, thing.slot)
         obstacle = layout.obstacle

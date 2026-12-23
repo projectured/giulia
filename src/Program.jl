@@ -163,7 +163,9 @@ end
 """
 What the compiler knows about a function. `result_type` is `nothing` when the function has an error or is blocked. A warning names a call that can
 stop the run, and it blocks nothing. `value_slots` holds the slots that the
-closures of the function call, and the slot `type Typeof {f}` of each function `f` that it has as a value.
+closures of the function call, and the slot `type Typeof {f}` of each function `f` that it has as a value. `definition` is the slot of the function
+itself, or the one of the definition that the compiler makes the slot from, and `nothing` for a slot of no definition. `has_body` says that the code has
+the body of the definition: a slot without all keywords or arguments has only the small code that computes them and calls the body.
 """
 struct FunctionCheck <: Check
     result_type::Union{String,Nothing}
@@ -172,6 +174,8 @@ struct FunctionCheck <: Check
     blocked_by::Union{String,Nothing}
     warnings::Vector{CodeError}
     value_slots::Vector{String}
+    definition::Union{String,Nothing}
+    has_body::Bool
 end
 
 """
@@ -218,26 +222,35 @@ function find_error_slot(checks::Dict{String,Check}, slot::String)
 end
 
 """
-For each of some slots, the definitions that call the function in it, also in a closure, and also through a method that the compiler makes. For example, `a != b`
-calls the method of `==`. A function that selects the function only when it runs is no caller.
+For each of some slots, the definitions whose text calls the function in it, also in a closure. A call can go to a slot that the compiler makes from the
+function, such as `default f(Int)` and `f(Vector) where {Int}`, or to a method of the language that calls it: `a != b` calls the method of `==`. A function
+that selects the function only when it runs is no caller.
 """
 function find_callers(checks::Dict{String,Check}, slots::Vector{String})
-    direct_callers = Dict(slot => Set{String}() for slot in slots)
-    isempty(direct_callers) && return direct_callers
+    code_slots = Dict(slot => [slot] for slot in slots)
+    direct_callers = Dict{String,Set{String}}()
+    isempty(code_slots) && return direct_callers
     for (caller, check) in checks
         check isa FunctionCheck && !is_closure_slot(caller) || continue
-        foreach(slot -> (haskey(direct_callers, slot) || has_made_tree(slot)) && push!(get!(Set{String}, direct_callers, slot), caller), [check.called_slots; check.value_slots])
+        caller == check.definition || haskey(code_slots, check.definition) && push!(code_slots[check.definition], caller)
+        foreach(slot -> (haskey(code_slots, slot) || has_made_tree(slot)) && push!(get!(Set{String}, direct_callers, slot), caller), [check.called_slots; check.value_slots])
     end
-    return Dict(slot => find_defined_callers(direct_callers, slot) for slot in slots)
+    return Dict(slot => find_calling_definitions(checks, direct_callers, slot, code_slots[slot]) for slot in slots)
 end
 
-function find_defined_callers(direct_callers::Dict{String,Set{String}}, slot::String)
-    found, seen, waiting = Set{String}(), Set{String}(), [slot]
+"The definitions that call one of the slots of the function in `slot`. The small code before the body of the function itself calls the body, and the text has no such call."
+function find_calling_definitions(checks::Dict{String,Check}, direct_callers::Dict{String,Set{String}}, slot::String, waiting::Vector{String})
+    found, seen = Set{String}(), Set{String}()
     while !isempty(waiting)
         for caller in get(direct_callers, pop!(waiting), ())
             caller in seen && continue
             push!(seen, caller)
-            has_made_tree(caller) ? push!(waiting, caller) : is_made_slot(caller) || push!(found, caller)
+            (; definition, has_body) = checks[caller]::FunctionCheck
+            if definition === nothing
+                has_made_tree(caller) && push!(waiting, caller)
+            elseif definition != slot || has_body
+                push!(found, definition)
+            end
         end
     end
     return found
