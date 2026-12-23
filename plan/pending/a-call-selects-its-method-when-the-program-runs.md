@@ -2537,6 +2537,17 @@ What the language has for open values then does the work: a field by its name, a
   - *The run process computes the layout* from the descriptions of the types of the fields, with the rule of C for the places. A test makes each type of a program again and compares the words with those of the compiler.
   - *A test that makes a type* is not kept until part 5, so it runs at each request. The record of a run can hold only the slots of the program. This replaces the text of the type in the record, which "What part 3 does not do"
     names. The branch `own-show` writes a row for the name of a type that a test prints, and this row has no slot for a made type either.
+  - *The uses that have code:* `T[]`, `T[a, b]`, `Vector{T}(undef, count)`, `Box{T}(value)`, `new{T}(value)` and `new(value)`, `value isa Box{T}`, `value::Box{T}`, `T === Int`, and a written type of the result.
+    Each other use of a type parameter stays a stop: `T(value)`, a text or a comparison with `==` of the type itself, a closure that names one, and the type of a keyword. Step 3.5 has the closures and the keywords.
+  - *For the checker, a value of such a type has the open type of all values that it can be:* `Vector{<:Item}` for `Vector{T}` with `T<:Item`. So each rule for open values holds without a change. `isa` narrows a
+    variable to this type where the test holds, and it narrows nothing where the test does not hold.
+  - *A value changes in the run process* when it goes into a new array, a new struct or the result, with `convert_value`, which the places of open types use already. The facts say each exception that such a change can throw.
+  - *`return value` with a written result type `T`* is a node for `value::T` with a mark: the value changes into the type in place of the test. So a `return` in a `try` throws there, as in Julia.
+  - *The entry 169 of the machine* and the helper 120 are for the test of a value. `is_subtype` does not do it alone, because the number of a tuple says nothing about its parts.
+  - *A type outside of the limit of its type parameter* stops the run, where Julia throws a `TypeError`.
+  - *An exception of a made type* has the name before its braces in the data of a fault, because the server knows no slot for the type.
+  - *The proof of the layouts:* the run process with `-DCHECK_MADE_TYPES` also builds each type of the program that it finds, and compares the words and the name with those of the compiler. The random rounds
+    `type-parameters` make types with this process.
 - [ ] **Step 3.4: the forms of the language on open values,** which a general code needs where the exact code has exact types: `for value in values`, a tuple with an open part, a text with a value in it, and `[value]`.
   It also adds `maintains(Box, …)` for each type of a struct with type parameters, and `maintains(Box{Int}, …)` for one type.
   - *The first half stands before step 3.3,* because the run process already had these operations for a value of the type `Any`. `length`, an index, `push!`, `pop!`, `copy`, the comparisons and `for` take an array
