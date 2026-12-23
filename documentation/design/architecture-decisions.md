@@ -747,16 +747,22 @@ meaning of Julia. There are no finalizers: a program closes its files itself.
 
 ## 50. A fault is an exception
 
-**Built in part** by parts 1 to 3 of step 3 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md): `try`, `catch`,
-`finally`, `throw`, `rethrow()`, `error` as a throw, the exceptions of the faults, and a full stack as an exception. The list of the calls is planned
-there. **The owner.** `try`, `catch`, `finally` and `throw` work as in Julia. Each fault with a reason becomes an exception with this reason, also a
-full stack. Full memory ends the process. An exception holds the list of the calls that waited: each with its function and the text of its expression.
+**Built** by parts 1 to 4 of step 3 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md): `try`, `catch`,
+`finally`, `throw`, `rethrow()`, `error` as a throw, the exceptions of the faults, a full stack as an exception, and the list of the calls. **The owner.** `try`, `catch`, `finally` and `throw` work as in Julia. Each fault with a reason becomes an exception with this reason, also a
+full stack. Full memory ends the process. A throw has the list of the calls that waited: each with its function and the text of its expression.
 
 - **Why:** an editor must go on when one part of it has a fault.
 - **Why no lines:** decision 8. An expression says the place, and a comment above it changes nothing.
-- **The way is a proposal:** `try` saves the frame pointer, the place and the stack pointer in its frame, and `throw` goes back to them, as
-  `llvm.eh.sjlj.setjmp` and `llvm.eh.sjlj.longjmp` do ([machine-code.md](../package/compiler/machine-code.md#exceptions)). How the list of the calls
-  finds the frames is open until part 4 of step 3.
+- **The way is a proposal:** `try` saves the place and the stack pointer in its frame, and `throw` goes back to them, as
+  `llvm.eh.sjlj.setjmp` and `llvm.eh.sjlj.longjmp` do ([machine-code.md](../package/compiler/machine-code.md#exceptions)).
+- **The list of the calls finds the frames in a table behind each block, a proposal:** LLVM writes how far the stack pointer is from the end of the frame at each place, and
+  the server keeps it with the number of each call ([machine-code.md](../package/compiler/machine-code.md#the-table-of-the-calls)). The answers of `test`, `explain` and `evaluate`
+  have the list in the field `calls` ([runtime.md](../package/runtime/runtime.md#the-calls-that-waited)).
+- **The value of `catch_backtrace()` is closed: the owner, 2026-12-22.** A program can keep it, pass it on and print it, and the call stands only in the text of a `catch`. It holds the function
+  and the call of each entry, and no address, so each run gives the same value. The text comes later, with `showerror` in the library.
+- **A list has a fixed size, a proposal:** the first 15 calls and the last 5, because no answer shows more. So a `finally` and a `catch` keep it in the frame of their function, and a `try`
+  costs nothing for it. **Rejected:** complete lists that lie on each other in the memory of the machine. Each way out of a `try` must then clean them up, and a full stack makes a list of
+  100,000 calls.
 - **Rejected, a proposal:** a frame pointer in each function, so that the list can follow the frames. It costs programs without a `try` up to 14 %
   more instructions: Fibonacci 501,497 and 573,139 for one round, BinaryTree 8.07 and 9.04 million.
 - **The types of the exceptions: the owner, 2026-12-20.** The compiler knows `Exception` and the exception types of Julia with their fields, as it knows
@@ -787,8 +793,8 @@ full stack. Full memory ends the process. An exception holds the list of the cal
   reaches. For the rule of a declaration, it is a new value, as the result of a call about which nothing is known (decision 123).
 - **Rejected:** each function tells its caller if it failed, which costs each call one more test. **Rejected:** tables as in C++, with which a throw is slow.
 - **Shown by:** [exception-and-dictionary-costs.jl](../../probe/exception-and-dictionary-costs.jl) for Julia: 5 ns for a `try`, and 3.5 µs for a throw that is 10 calls deep. [exception-costs.c](../../probe/exception-costs.c)
-  for the form of the plan: 1.2 ns and 0.03 µs. [exception-measures.jl](../../probe/exception-measures.jl) for Giulia: 2.6 ns for a `try`,
-  and 21.7 ns for a throw that is 10 calls deep.
+  for the form of the plan: 1.2 ns and 0.03 µs. [exception-measures.jl](../../probe/exception-measures.jl) for Giulia: 2.3 ns for a `try`,
+  and 51 to 109 ns for a throw that is 10 calls deep, with the list of the calls.
 
 ## 51. An update looks at the real values
 
@@ -3268,3 +3274,28 @@ end
 | Which name has the project in public? | `giulia`, which is close to the name of another tool for agents |
 | How does an agent write that a C function is pure: with a command of its own, or with a text? | The constant `const LIBC_strlen_is_pure = true` ([decision 9](#9-a-library-is-a-definition)) |
 | How does an agent say which program it read when it decides a merge conflict? | The decision is about the newest programs of the two branches |
+
+## 149. A small merge says what it leaves out
+
+**Built** in step 3 of [the plan of the small merge](../../plan/pending/a-merge-brings-single-definitions.md) ([MergeReport.gl](../../server/MergeReport.gl),
+[program.md](../package/compiler/program.md#a-merge-of-single-definitions)). **The owner** approved the fields and the options with the plan on 2026-12-22. The answer
+of `giulia merge … --only` names what a merged definition uses and the target does not have, and brings it only with `--with-used`.
+
+- **Why the answer names it and does not bring it:** in the probe, one function used 393 others through its calls. An agent that wants one function must see this
+  number before the program gets them.
+- **How:** the source knows which method each call selects, so the answer names methods and not only functions. This holds for the version of the source. For another
+  version of the definition, only the names in its text are known, and the answer names the function.
+- **A method of a function of the language,** such as `length(Color)`, has no name in the text of its callers, and `a != b` calls the method of `==`. The answers of
+  the compiler about the callers find such a method and its tests. A call in a closure counts for the method that has the closure, and `length` as a value counts as
+  a use of each method of `length`, because only the run knows which one it calls.
+- **When:** the server makes the fields before it takes the lock of the store, because they can need more time than the write. So no other agent waits for them. When
+  another agent was faster, the server makes the merge and the fields again. A fault in the fields changes nothing ([decision 77](#77-each-request-has-a-process-of-its-own-which-writes-the-store)).
+- **The tests** are found from the merged definitions to their callers. The other direction reads all tests of the source and all that they call, also when nobody
+  calls the merged definition.
+- **`--known` looks at the versions and not at the history:** it brings a definition when the source has a version that the start of the merge does not have. A `collect`
+  makes the history shorter, so a choice by the history is another one after it.
+- **The field `source_tests`** is not `tests`, because `tests` has the results in the answer of each merge.
+- **Rejected:** `--replace` with `--known`. It would delete each change of the target in a definition that both have, without a name in the command.
+- **Cost:** the time grows with the number of open edits of the source, and with the number of callers of the merged definitions.
+  [The plan](../../plan/pending/a-merge-brings-single-definitions.md#11-what-step-3-built) has the times.
+- **Shown by:** [SmallMergeTest.jl](../../test/SmallMergeTest.jl), and the random comparison `small-merges`, whose model gives the same fields.

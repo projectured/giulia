@@ -115,7 +115,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | `try`, `catch`, `finally`, `throw` and `rethrow()`, and `error` as a throw of an `ErrorException` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, part 1 |
 | ✅ | An exception for each fault of the language, such as a `BoundsError`, and a `ConditionError` for a broken `requires` or `provides` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, part 2 |
 | ✅ | A `StackOverflowError` for a full stack, and the program goes on at its `catch` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, part 3 |
-| ⬜ | The list of the calls that waited, and the report of a fault with exceptions | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, parts 4 to 6 |
+| ✅ | The list of the calls that waited at a throw, each with its method and its expression, in the answers of `test`, `explain` and `evaluate`, and `catch_backtrace()` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, part 4 |
+| ⬜ | The report of a fault with exceptions | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, parts 5 and 6 |
 | ✅ | `@noinline`, for a function whose code no caller copies | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 1 |
 | ⬜ | Scoped values and dictionaries | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, parts 2 to 5 |
 | ⬜ | Macros, as a program of their own. An edit of a macro repeats only the work that used it | [the macros](plan/pending/the-macros-are-a-program-of-their-own.md) |
@@ -184,7 +185,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | --- | --- | --- |
 | ⬜ | Two stores copy the versions of a program directly. A version has a name that is equal in each store, and a copy changes nothing that it copies | [a store copies the versions of another store](plan/pending/a-store-copies-the-versions-of-another-store.md) |
 | ⬜ | A team has a common program: a member asks its store for a move, and the store makes the merge, runs the tests and moves the branch. A branch is hidden until it is shared | [the common program](plan/pending/a-team-has-a-common-program.md), steps 4 and 5 |
-| 🔶 | A small merge brings one function or one library from another program, without the rest of that program. The program notes where each definition came from. Built: `giulia merge alice main --only wrap`. Open: the answer names what is missing, the way back into a library, git, and another store | [the small merge](plan/pending/a-merge-brings-single-definitions.md) |
+| 🔶 | A small merge brings one function or one library from another program, without the rest of that program. The program notes where each definition came from. Built: `giulia merge alice main --only wrap`, an answer that names what is missing, and the way back into a library with `--known`. Open: git, and another store | [the small merge](plan/pending/a-merge-brings-single-definitions.md) |
 | ⬜ | The results of tests go with a version, from a store that the person names, so nobody waits for a test that already ran | [the test results](plan/pending/the-test-results-go-with-a-version.md), steps 4 and 5 |
 
 No plan covers these yet:

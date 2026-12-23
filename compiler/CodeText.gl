@@ -9,6 +9,14 @@
 # does not run at the safety level of the run do not count, and those of a `declares` without code do not count.
 const COPY_LIMIT = 20
 
+# The attributes of the code of a function and of a copy of it. The word `expressions` says that each call in the code belongs to an expression of the function,
+# which `ASK_CALL_NODES` gives. The other functions of a module have calls without an expression: a caller, a helper and the code of a made slot.
+const FUNCTION_ATTRIBUTES = " #0 \"expressions\" "
+const COPY_ATTRIBUTES = " alwaysinline #0 \"expressions\" "
+
+# The attributes of the traced code of a function. The word `traced` says that the code needs no table of its calls, because only a normal run makes a list.
+const TRACED_ATTRIBUTES = " #0 \"traced\" "
+
 # The answer about a small function, or "". A method of default values, a slot with keywords and the definition of a method with keywords are
 # never copied, so that a new default value or a new keyword reaches no caller. A method with `@noinline` is never copied either.
 function compute_copy(program::Program, slot::Int)
@@ -103,7 +111,7 @@ function compute_code(program::Program, slot::Int)
         return ""
     end
     writer = ModuleWriter(program, [slot], [""], Int[], UInt8[], UInt8[])
-    add_function!(writer, answer, 1, "define ", " #0 ")
+    add_function!(writer, answer, 1, "define ", FUNCTION_ATTRIBUTES)
     return write_code(program, writer.slots, finish_module!(writer))
 end
 
@@ -125,7 +133,7 @@ function finish_module!(writer::ModuleWriter)
         if program.needed != 0
             return ""
         elseif copy_text != ""
-            add_function!(writer, read_function_answer(program, copy_text), place, "define internal ", " alwaysinline #0 ")
+            add_function!(writer, read_function_answer(program, copy_text), place, "define internal ", COPY_ATTRIBUTES)
             push!(copied, place)
         end
     end
@@ -166,8 +174,30 @@ function compute_traced_code(program::Program, slot::Int)
     answer.code = write_function_code(checker, true)
     answer.called_slots = checker.called_slots
     writer = ModuleWriter(program, [slot], [""], Int[], UInt8[], UInt8[])
-    add_function!(writer, answer, 1, "define ", " #0 ")
+    add_function!(writer, answer, 1, "define ", TRACED_ATTRIBUTES)
     return write_code(program, writer.slots, finish_traced_module!(writer))
+end
+
+# The number of the expression of each call in the text for LLVM of the function in a slot, one in each line and in the order of the calls. The answer is ""
+# when no text that an agent sees has these expressions: the compiler makes the code from the slot itself, or from a tree that it makes.
+function compute_call_nodes(program::Program, slot::Int)
+    if find_code_definition(program, slot) == 0
+        return ""
+    end
+    tree = ask_tree(program, slot)
+    if tree.kind != NODE_FUNCTION
+        return ""
+    end
+    checker = check_function(program, slot, tree)
+    if program.needed != 0 || length(checker.error_nodes) > 0 || checker.obstacle != 0
+        return ""
+    end
+    bytes = UInt8[]
+    for node in list_call_nodes(checker)
+        append_number!(bytes, node)
+        append_byte!(bytes, 10)
+    end
+    return make_text(bytes)
 end
 
 # Add a caller of each function that the first function calls, and the helpers. Return the text for LLVM.
