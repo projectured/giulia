@@ -1503,14 +1503,18 @@ All points are decisions of the assistant. The first form stood here before the 
 
 **The table of the design with the real functions,** on 2026-12-23. The times are the shortest of five rounds with 100,000 values in one list, on a machine with other work:
 
-| An executable that | Bytes today | Bytes now | Functions now |
+| An executable that | Bytes with `main` | Bytes now | Functions now |
 |---|---|---|---|
-| prints nothing | 225,371 | 197,089 | 4 |
-| prints a text | 225,691 | 197,153 | 4 |
-| prints a struct with a number | about 226,000 | 202,785 | 32 |
-| prints a struct with a number and a text | about 226,000 | 207,009 | 42 |
-| prints any value | about 226,000 | 226,913 | 83 |
-| throws any value | about 226,000 | **254,808** | 140 |
+| prints nothing | 229,857 | 197,089 | 4 |
+| prints a text | 229,921 | 197,153 | 4 |
+| ends with an `error` | 230,232 | 197,464 | 6 |
+| throws an exception of its own with a text | 230,168 | 207,122 | 60 |
+| prints a struct with a number | not possible | 202,785 | 32 |
+| prints a struct with a number and a text | not possible | 207,009 | 42 |
+| prints any value | not possible | 226,913 | 83 |
+| throws any value | 229,976 | **254,808** | 140 |
+
+The numbers of `main` are those of 1bd54ab4. The branch does not have 114 commits of it, with which a file of `main` grew by about 4,500 bytes. So after the merge, each number of the column "now" grows by about as much.
 
 | Time for one value in a list | In C | Now |
 |---|---|---|
@@ -1522,7 +1526,7 @@ All points are decisions of the assistant. The first form stood here before the 
 
 **Two rows are not better than today.** The owner decides about them before the land:
 
-- **A file that throws a value whose type only the run knows has about 28 kB more.** It holds the texts of all exceptions of the language, also of those that the program can not make. A build that finds out which types a program makes could leave the
+- **A file that throws a value whose type only the run knows has 25 kB more, and about 29 kB after the merge.** It holds the texts of all exceptions of the language, also of those that the program can not make. A build that finds out which types a program makes could leave the
   others out, for each call with a value of an open type. This is no part of this step.
 - **A struct with two open fields needs about a fifth more time.**
 
