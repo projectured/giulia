@@ -52,7 +52,7 @@ function split_struct(definition)
     check(all(methods) do part
         method = something(find_noinline_method(part), part)
         signature = Meta.isexpr(method, :function, 2) ? first(split_where(method.args[1])) : nothing
-        Meta.isexpr(signature, :call) && signature.args[1] === name
+        Meta.isexpr(signature, :call) && first(split_braces(signature.args[1])) === name
     end)
     return [Expr(:struct, is_mutable, head, Expr(:block, fields...)); methods]
 end
@@ -119,7 +119,11 @@ function describe_definition(expression)
         first_default = findfirst(argument -> Meta.isexpr(argument, :kw), positional)
         first_default === nothing || check(all(argument -> Meta.isexpr(argument, :kw), positional[first_default:end]))
         arguments = join_parts(map(describe_argument, positional)..., map(describe_keyword_argument, keywords)...)
-        return join_parts("function", describe_function_name(signature.args[1]), arguments, result_type === nothing ? "-" : describe_type(result_type), describe_block(args[2]),
+        # A method of a type in braces, such as `function Box{T}(value) where {T}`. The type `Box{}` is `Box`.
+        name, parts = split_braces(signature.args[1])
+        check(parts === nothing || name isa Symbol && !any(part -> Meta.isexpr(part, :(<:)), parts))
+        braces = parts === nothing || isempty(parts) ? String[] : [join_parts("braces", map(describe_type_part, parts)...)]
+        return join_parts("function", describe_function_name(name), arguments, result_type === nothing ? "-" : describe_type(result_type), describe_block(args[2]), braces...,
                           describe_type_parameters(parameters)...)
     end
     reject()
@@ -569,6 +573,7 @@ function describe_node(names, node)
     kind == Compiler.NODE_C_CALL && return join_parts("ccall", name, parts...)
     kind == Compiler.NODE_PARAMETERS && return join_parts("curly", name, parts...)
     kind == Compiler.NODE_TYPE_PARAMETERS && return join_parts("where", parts...)
+    kind == Compiler.NODE_BRACES && return join_parts("braces", parts...)
     kind == Compiler.NODE_CLOSURE && return join_parts("closure", name == "" ? "-" : name, parts[1], parts[2], describe_closure_block(names, children[3]))
     # A call of a variable is a call as each other one in the tree of Julia.
     kind == Compiler.NODE_VALUE_CALL && return children[1].kind == Compiler.NODE_NAME ? join_parts(parts...) : join_parts("call", parts...)

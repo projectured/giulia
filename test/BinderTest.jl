@@ -163,6 +163,14 @@ const MOTION = """
                 is_known = hasmethod(find, Tuple{Car, Box{T}, Type{Car}})
                 return found isa Box{<:Car} || T === Car || is_known
             end
+
+            function Box{T}(value::T, car::Car) where {T<:Item}
+                return Box{T}(value)
+            end
+
+            function Box{Car}(speed::Int)
+                return Box{Car}(Car(speed))
+            end
             """
         # A new name of a type is in each place of it, and a type parameter is no thing.
         checked = start_program(text)
@@ -172,7 +180,14 @@ const MOTION = """
         renamed = foldl((checked, (old, new)) -> first(change(checked, "rename", old, new)), names; init = checked)
         new_text(text) = replace(text, (Regex("\\b$old\\b") => new for (old, new) in names)...)
         @test show_thing(renamed, "main.gl") == new_text(text)
-        @test show_thing(renamed, new_text(slot)) == new_text(show_thing(checked, slot))
+        for method in (slot, "Box{#1<:Item}(#1, Car)", "Box{Car}(Int)")
+            @test show_thing(renamed, new_text(method)) == new_text(show_thing(checked, method))
+        end
+        # A type parameter hides also the name before the braces, and the text leads back.
+        covered, _ = change(checked, "rename", "Box", "T")
+        shown = show_thing(covered, "T{#1<:Item}(#1, Car)")
+        @test occursin(r"^function T[₀-₉]+\{T\}\(value::T, car::Car\) where \{T<:Item\}\n    return T[₀-₉]+\{T\}\(value\)\nend$", shown)
+        @test count_parts(last(change(covered, "set"; input = shown))) == 0
         # A struct can have the name of a type that only the compiler makes, such as that of a closure.
         reading_text = text * "\nfunction read(box::Box{Car})\n    return 1\nend\n"
         for name in ("Closure", "Typeof", "Shared")

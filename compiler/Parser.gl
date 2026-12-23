@@ -1873,7 +1873,7 @@ function parse_function!(parser::Parser)::Node
         function_name = name.name
     end
     braces = parse_method_braces!(parser, !is_method && function_name != 0)
-    if function_name != 0 && is_sign(get_token(parser), NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
+    if function_name != 0 && braces.kind != NODE_OTHER && is_sign(get_token(parser), NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
         children = parse_signature!(parser)
         if length(children) > 0
             push!(children, parse_block!(parser))
@@ -1913,12 +1913,16 @@ function parse_function!(parser::Parser)::Node
     return finish_other(parser, start, form)
 end
 
-# The types in the braces directly behind the name of a method, or a `NODE_NONE`.
+# The types in the braces directly behind the name of a method, a `NODE_NONE` for a name without braces, or a `NODE_OTHER` for braces that hold no list of
+# types.
 function parse_method_braces!(parser::Parser, can_have_braces::Bool)::Node
     start = get_token(parser)
-    parts = Node[]
-    if !can_have_braces || !is_sign(start, NAME_LEFT_BRACE) || !is_adjacent(parser) || !parse_list!(parser, parts, NAME_RIGHT_BRACE, true) || length(parts) == 0
+    if !can_have_braces || !is_sign(start, NAME_LEFT_BRACE) || !is_adjacent(parser)
         return make_node(NODE_NONE, 0, Node[])
+    end
+    parts = Node[]
+    if !parse_list!(parser, parts, NAME_RIGHT_BRACE, true) || length(parts) == 0
+        return finish_other(parser, start, BRACES_OF_METHOD)
     end
     return finish_node(parser, start, NODE_BRACES, 0, parts)
 end

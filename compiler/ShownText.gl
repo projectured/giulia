@@ -141,7 +141,9 @@ function show_names!(bound::BoundProgram, definition::Definition, unfit::Vector{
             thing = get_thing!(bound, name)
             shown = get_number!(names, get_shown_name(bound, thing))
             is_defined = use.role == USE_OWNER || use.role == USE_MEMBER
-            is_hidden = !is_defined && use.role != USE_FIELD && has_number(variables, shown) ||
+            # A type parameter hides also the name of the method before the braces, as in `T₃{T}(value)`.
+            is_before_braces = use.role == USE_OWNER && has_name_braces(use.node)
+            is_hidden = (!is_defined || is_before_braces) && use.role != USE_FIELD && has_number(variables, shown) ||
                         use.role == USE_RESTRICTION && is_restriction_word(get_text(names, shown))
             if is_hidden || is_defined && is_for_file || use.role == USE_FIELD && has_number(unfit, use.node.number)
                 shown = get_number!(names, get_exact_name(bound, thing))

@@ -187,12 +187,18 @@ make_random_part(random, depth) = rand(random, 1:4) == 1 ? make_random_type(rand
 
 """
 The line of the method that stock Julia selects for some types, with the type of each type parameter. The line is 0 when no method fits, and -1 when two fit and none
-wins. A type parameter without a type is `nothing`; `Union{}` of Julia, which has no value, counts as none.
+wins. A type parameter without a type is `nothing`; `Union{}` of Julia, which has no value, counts as none. `name` is a function, or a type that the call names.
 """
 function find_julia_method(program_module, name, types)
-    signature = Tuple{typeof(Core.eval(program_module, name)),types...}
+    called = name isa Type ? name : Core.eval(program_module, name)
+    signature = Tuple{Core.Typeof(called),types...}
     match = ccall(:jl_gf_invoke_lookup, Any, (Any, Any, UInt), signature, nothing, Base.get_world_counter())
-    match === nothing && return any(method -> signature <: method.sig, methods(Core.eval(program_module, name))) ? -1 : 0, Any[]
+    if match === nothing
+        # A type in braces has the methods of each type with its name.
+        family = called isa Type ? Type{<:Base.typename(called).wrapper} : typeof(called)
+        found = Base._methods_by_ftype(Tuple{family,Vararg}, -1, Base.get_world_counter())
+        return any(match -> signature <: match.method.sig, found) ? -1 : 0, Any[]
+    end
     parameters = ccall(:jl_type_intersection_with_env, Any, (Any, Any), signature, match.sig)[2]
     return Int(match.line), Any[type isa Type && type !== Union{} ? type : nothing for type in parameters]
 end
@@ -251,6 +257,107 @@ function compare_random_selections(random, count)
             found_types = Any[type == 0 ? nothing : read_julia_type(program_module, program.names.texts[type]) for type in Compiler.get_exact_types(program.names, exact_slot)]
             counts["types"] += length(found_types)
             found_types == julia_types || push!(differences, "$call: the types are $julia_types, and not $found_types")
+        end
+    end
+    return differences, counts
+end
+
+const STRUCT_HEADS = ["{P}" => ["P"], "{P}" => ["P", "Int"], "{P}" => ["Vector{P}", "P"], "{P<:Item}" => ["P"], "{P<:Item}" => ["P", "String"], "{P,Q}" => ["P", "Q"],
+                      "{P,Q<:Item}" => ["Q", "P"], "{P,Q<:Vector{P}}" => ["Q"]]
+const MADE_TYPES = ["T", "T", "T", "T", "Int", "Label", "Vector{T}", "Box{T}", "Vector{<:T}"]
+
+"The line of the definition of a struct in stock Julia, so that the line of a method is another one than that of a default constructor."
+const STRUCT_LINE = 50
+
+"""
+The text of the head of a random method of a type in braces, such as `Made1{T,Int}(::T) where {T}`. `struct_head` has the type parameters of the struct.
+"""
+function make_random_constructor(random, name, struct_head, count)
+    head = make_random_method(random, name, count)
+    arguments, parameters = occursin(" where ", head) ? split(head, " where ") : (head, "{}")
+    names = [part[1:1] for part in split_parts(parameters[2:(end - 1)]) if !isempty(part)]
+    parts = map(split_parts(struct_head[2:(end - 1)])) do parameter
+        made = rand(random, MADE_TYPES)
+        # With the limit of the struct, the default constructor accepts more types than the method.
+        limit = occursin("<:", parameter) && rand(random, Bool) ? "<:Item" : ""
+        used = rand(random, 1:3) == 1 ? "S" : "T"
+        occursin("T", made) && !(used in names) && (push!(names, used); parameters = string("{", used, limit, length(names) == 1 ? "" : ",", parameters[2:end]))
+        return replace(made, "T" => used)
+    end
+    length(parts) == 2 && rand(random, 1:5) == 1 && pop!(parts)
+    head = replace(arguments, name => string(name, "{", join(parts, ","), "}"); count = 1)
+    return parameters == "{}" ? head : string(head, " where ", parameters)
+end
+
+"""
+The random calls of a type in braces for which the compiler selects another method than stock Julia, or finds other types for its type parameters. The default constructor
+is one of the methods.
+"""
+function compare_random_constructors(random, count)
+    program_module = define_in_julia(TYPE_DEFINITIONS)
+    program = ask_about(TYPE_DEFINITIONS)
+    differences = String[]
+    counts = Dict("a method" => 0, "the default constructor" => 0, "no method" => 0, "no winner" => 0, "a winner only in Julia" => 0)
+    for index in 1:count
+        name = "Made$index"
+        struct_head, fields = rand(random, STRUCT_HEADS)
+        struct_text = string("struct $name$struct_head\n", (("    field$place::$field\n" for (place, field) in pairs(fields))...), "end\n")
+        argument_count = rand(random, Bool) ? length(fields) : rand(random, 1:3)
+        functions = unique([make_random_constructor(random, name, struct_head, argument_count) for _ in 1:rand(random, 1:3)])
+        Core.eval(program_module, Meta.parseall('\n'^(STRUCT_LINE - 1) * struct_text))
+        type = Core.eval(program_module, Symbol(name))
+        get_method_count() = length(Base._methods_by_ftype(Tuple{Type{<:type},Vararg}, -1, Base.get_world_counter()))
+        method_count = get_method_count()
+        slots = String[]
+        for (line, head) in enumerate(functions)
+            read_julia_type(program_module, string('\n'^(line - 1), head, " = ", line))
+        end
+        get_method_count() == method_count + length(functions) || continue
+        texts = [string("function ", replace(head, "::" => (count = Ref(0); _ -> (count[] += 1; "a$(count[])::"))), "\nend\n") for head in functions]
+        for text in [struct_text; texts]
+            reading = Compiler.read_definitions(text, program.names)
+            isempty(reading.error_messages) || error(string(text, reading.error_messages))
+            text == struct_text || push!(slots, program.names.texts[reading.definitions[1].slot])
+            Compiler.set_definition!(program, reading.definitions[1].slot, Compiler.get_read_definition_text(reading, 1))
+        end
+        allunique(slots) || continue
+        Compiler.update_program!(program)
+        for _ in 1:12
+            texts = [make_random_value_type(random, 3) for _ in 1:argument_count]
+            parts = [make_random_value_type(random, 2) for _ in split_parts(struct_head[2:(end - 1)])]
+            if rand(random, 1:5) > 1
+                names = Dict("T" => make_random_value_type(random, 2), "S" => make_random_value_type(random, 2))
+                rand(random, Bool) && (names = Dict(name => rand(random, ["Label", "Image"]) for name in ("T", "S")))
+                head = rand(random, functions)
+                texts = [make_fitting_type(random, type, names) for type in list_argument_types(head)]
+                parts = [replace(part, "<:T" => names["T"], "<:S" => names["S"], "T" => names["T"], "S" => names["S"]) for part in split_parts(match(r"\{(.*?)\}\(", head)[1])]
+            end
+            called_text = string(name, "{", join(parts, ","), "}")
+            called, types = read_julia_type(program_module, called_text), [read_julia_type(program_module, text) for text in texts]
+            (called === nothing || nothing in types) && continue
+            place, julia_types = find_julia_method(program_module, called, types)
+            slot = Compiler.get_slot!(program.names, read_compiler_type(program, called_text), [read_compiler_type(program, text) for text in texts])
+            found = split(ask_answer(program, Compiler.ASK_SELECTION, slot), '\n', keepempty = false)
+            call = string(replace(struct_text, "\n" => ";"), " ", join(functions, "; "), " for ", called_text, "(", join(texts, ", "), ")")
+            if length(found) != 1
+                counts[isempty(found) ? "no method" : place > 0 ? "a winner only in Julia" : "no winner"] += 1
+                (place == 0) == isempty(found) || push!(differences, "$call: Julia selects $place, and the compiler finds $found")
+                continue
+            end
+            exact_slot = Compiler.get_number!(program.names, String(only(found)))
+            if startswith(only(found), "new ")
+                counts["the default constructor"] += 1
+                place >= STRUCT_LINE || push!(differences, "$call: Julia selects $place, and the compiler the default constructor")
+                continue
+            end
+            counts["a method"] += 1
+            found_place = findfirst(==(program.names.texts[Compiler.get_general_slot(program.names, exact_slot)]), slots)
+            found_types = Any[type == 0 ? nothing : read_julia_type(program_module, program.names.texts[type]) for type in Compiler.get_exact_types(program.names, exact_slot)]
+            if found_place != place
+                push!(differences, "$call: Julia selects $place, and the compiler $found_place")
+            elseif found_types != julia_types
+                push!(differences, "$call: the types are $julia_types, and not $found_types")
+            end
         end
     end
     return differences, counts
@@ -596,6 +703,7 @@ const METHOD_PROGRAM = TEXT_FUNCTIONS * TYPE_DEFINITIONS * """
 
 @testset "methods with type parameters" begin
     @test compare_random_selections(Xoshiro(1), 300)[1] == []
+    @test compare_random_constructors(Xoshiro(1), 150)[1] == []
     names = ["show_largest", "show_channel", "show_lists", "show_pairs", "show_boxes", "show_keywords", "show_closures", "show_places", "show_tests", "show_tree",
              "throw_exact", "throw_place"]
     @test find_differences(METHOD_PROGRAM, [(name, text) for name in names for text in ("a", "text")]) == []

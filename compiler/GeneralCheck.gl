@@ -317,12 +317,19 @@ function find_chosen_type(checker::FunctionChecker, parts::Vector{Int})
     return type
 end
 
-# Say that no method of the program can take a call, for a call with values of unknown types.
+# Say that no method of the program can take a call, for a call with values of unknown types. The default constructor of a type in braces can convert a value, so only
+# an exact code knows whether it takes the values.
 function check_unknown_call!(checker::FunctionChecker, node::Node)
     if !checker.has_unknown_types
         return
     end
     names = checker.program.names
+    if has_braces(names, node.name)
+        constructor = find_default_constructor(checker.program, node.name)
+        if constructor != 0 && length(get_slot_types(names, constructor)) == length(node.children)
+            return
+        end
+    end
     types = Int[]
     for argument in node.children
         if argument.kind != NODE_KEYWORD

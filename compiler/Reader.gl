@@ -856,7 +856,7 @@ end
 function check_function_definition!(reading::Reading, node::Node)
     check_function_name!(reading, node)
     if has_name_braces(node)
-        check_method_braces!(reading, node.children[4])
+        check_method_braces!(reading, node, node.children[4])
     end
     arguments = node.children[1].children
     check_typed_names!(reading, arguments, "argument")
@@ -888,7 +888,10 @@ function check_function_definition!(reading::Reading, node::Node)
 end
 
 # Check the types in the braces behind the name of a method, and make one name of each.
-function check_method_braces!(reading::Reading, braces::Node)
+function check_method_braces!(reading::Reading, method::Node, braces::Node)
+    if has_number(reading.type_parameters, method.name)
+        add_code_error!(reading, method, combine_texts([get_text(reading.names, method.name), " is a type parameter, so nothing stands in braces behind it"]))
+    end
     check_whole_type!(reading, braces)
     for part in braces.children
         type = read_type_part!(reading, part, false)

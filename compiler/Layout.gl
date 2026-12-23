@@ -64,8 +64,8 @@ function compute_layout(program::Program, name::Int)
         return write_layout(program, layout)
     elseif has_type_parameters(tree)
         layout.is_abstract = true
-        check_limits!(program, layout, tree)
         put_unknown_types!(names, tree)
+        check_limits!(program, layout, tree)
     end
     check_supertype!(program, layout, tree, name)
     if tree.kind == NODE_ABSTRACT_TYPE
@@ -84,10 +84,10 @@ function compute_layout(program::Program, name::Int)
     return write_layout(program, layout)
 end
 
-# The limit of each type parameter is a type.
+# The limit of each type parameter is a type. It can name another type parameter, which has its unknown type in the tree already.
 function check_limits!(program::Program, layout::Layout, tree::Node)
     for parameter in get_type_parameters(tree)
-        if parameter.children[1].name != NAME_ANY && !has_number(collect_type_parameters(tree), parameter.children[1].name)
+        if parameter.children[1].name != NAME_ANY
             message = describe_unchecked_type(program.names, parameter.children[1].name)
             if message != ""
                 add_layout_error!(layout, parameter, message)
