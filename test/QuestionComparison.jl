@@ -652,8 +652,9 @@ function make_new_questions(program, limit)
     return questions
 end
 
-"Free the memory of the compiler for some questions. The garbage collector does not see how large it is."
-free_questions!(questions) = Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(questions.program))
+"Free the memory of a program of the compiler. The garbage collector does not see how large it is."
+free_program!(program) = Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(program))
+free_questions!(questions) = free_program!(questions.program)
 
 "Compare each answer with the one of an empty program. Return how many answers there are, and 1 when there is a difference."
 function compare_answers(questions, limit)
