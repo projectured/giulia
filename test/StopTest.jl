@@ -335,13 +335,10 @@ make_stop_call(name, call) = """
 
 # The calls that stop because the language does not have what Julia does there.
 const NOT_YET_CALLS = Set([
-    "add_3" => "`+` needs two numbers of one type, it gets Float64 and Int", "add_4" => "`+` needs two numbers of one type, it gets Bool and Int",
-    "add_7" => "`+` needs two numbers of one type, it gets Vector{Int} and Int", "largest_1" => "`<` needs two numbers of one type, it gets String and String",
-    "largest_4" => "`<` needs two numbers of one type, it gets Bool and Bool",
-    "largest_7" => "`<` needs two numbers of one type, it gets Vector{Int} and Vector{Int}", "length_1" => "length needs an array, value gives String",
+    "add_7" => "`+` needs two numbers, it gets Vector{Int} and Int", "largest_1" => "`<` needs two numbers, it gets String and String",
+    "largest_7" => "`<` needs two numbers, it gets Vector{Int} and Vector{Int}", "length_1" => "length needs an array, value gives String",
     "length_2" => "length needs an array, value gives Int", "length_3" => "length needs an array, value gives Float64",
-    "length_4" => "length needs an array, value gives Bool", "push_number_3" => "this array needs Int, value gives Float64",
-    "push_number_4" => "this array needs Int, value gives Bool", "second_2" => "an index needs an array or a text, value gives Int",
+    "length_4" => "length needs an array, value gives Bool", "second_2" => "an index needs an array or a text, value gives Int",
     "second_3" => "an index needs an array or a text, value gives Float64", "second_4" => "an index needs an array or a text, value gives Bool",
     "size_1" => "String has no field size", "size_2" => "Int has no field size", "size_3" => "Float64 has no field size", "size_4" => "Bool has no field size",
     "size_5" => "Nothing has no field size", "size_7" => "Vector{Int} has no field size", "walk_2" => "`for` needs an array or a text, value gives Int",

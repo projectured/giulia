@@ -268,7 +268,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "function f(box::Box{T}) where {T} return hold(box.value, 1) end" => "there is no hold(T, Int); hold exists as hold(Box)",
                 "function f(box::Box{T}) where {T} return find_first(box) end" => "there is no find_first(Box{T}); find_first exists as find_first(Vector)",
                 "function f(box::Box{T}) where {T} box.value = 3; return box end" => "Box{T} is no `mutable struct`, so its fields can not change",
-                "function f(box::Box{T}) where {T} if box isa Box{Int} return box.value + \"a\" end; return 2 end" => "`+` needs two numbers of one type, it gets Int and String",
+                "function f(box::Box{T}) where {T} if box isa Box{Int} return box.value + \"a\" end; return 2 end" => "`+` needs two numbers, it gets Int and String",
                 "function f(item::T) where {T} return Box{T}(item, item) end" => "Box{T} has 1 fields, it gets 2 values",
                 "function f(item::T) where {T} return Box{T}(item).size end" => "Box{T} has no field size",
                 "function f(items::Vector{T}) where {T} add = item -> begin return items.size end; return add(1) end" => "Vector{T} has no field size",
