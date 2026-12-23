@@ -1,6 +1,6 @@
 # Compares each part of the language with stock Julia, also where a run ends with an error.
 
-load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
+load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "NumberComparison")
 
 # The functions of the exceptions, which get each text that `throw_for_text` knows.
 const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "run_finally_return", "run_finally_loop", "run_rethrow",
@@ -49,6 +49,10 @@ end
 end
 
 # Three fields of the exceptions of Julia hold a tuple or a function. The print shows what they hold here: the index, the number and the reason.
+@testset "two kinds of numbers give the bits, the type and the exception of stock Julia" begin
+    @test compare_random_numbers(MersenneTwister(1), 40, 300).different == 0
+end
+
 @testset "the print of an exception with a field that is not in the language" begin
     prints = Dict(
         "index" => "BoundsError([5, 2, 3], 6)", "write" => "BoundsError([5, 2, 3], 0)", "Int8" => "InexactError(:trunc, 304)",

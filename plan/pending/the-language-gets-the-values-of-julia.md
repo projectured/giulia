@@ -436,7 +436,7 @@ What the implementation found:
 | a literal | `1.5`, `.5`, `1.`, `1e3`, `1_000.5`, `1.5f0`, also with a sign before it. Hexadecimal floats are not in the language. | |
 | the tree | The node `NODE_FLOAT` holds the number of its written text in the table of names. The printer writes this text back. | the tree holds the file exactly |
 | the bits of a literal | The compiler computes the exact value of the decimal text with whole numbers of any size, and rounds it to the nearest float, ties to even. A literal that is too large is an error, as in Julia. A literal that is too small is zero, as in Julia. | The compiler uses the old language until the end of this plan, so it has no floats and can not call `strtod`. Each correct read gives the same bits. Before the code, 1,050,105 texts with three seeds gave the bits of the parser of Julia, also at the exact middle between two floats. |
-| operations | `+`, `-`, `*`, `/`, `-x`, `<`, `<=`, `>`, `>=`, `==`, `!=`, `===` for two floats of one type. `/` of two whole numbers of one type gives a `Float64`, as in Julia. | The language changes no type by itself, so `1.5 + 1` is an error. The owner decided on 2026-12-22 that Giulia converts as Julia does: step 4 of [an operation is a call of a function](an-operation-is-a-call-of-a-function.md#5-two-kinds-of-numbers) changes this row. |
+| operations | `+`, `-`, `*`, `/`, `-x`, `<`, `<=`, `>`, `>=`, `==`, `!=`, `===` for two floats of one type. `/` of two whole numbers of one type gives a `Float64`, as in Julia. | The owner decided on 2026-12-22 that Giulia converts as Julia does, so `1.5 + 1` is 2.5. Step 4 of [an operation is a call of a function](an-operation-is-a-call-of-a-function.md#5-two-kinds-of-numbers) built it on 2026-12-23. |
 | `===` and `objectid` | by the bits | as in Julia |
 | the order | The LLVM text has no flag of fast math, so LLVM never joins two operations and never changes their order. | section 5 |
 | conversions | `Float64(x)` and `Float32(x)` of each number. `Int(x)` and each other whole type of a float: the run ends when the float is not whole or does not fit, with a message that starts as the one of today. | as `InexactError` of Julia |
@@ -1079,7 +1079,7 @@ From the [report of the converter](https://github.com/projectured/projectured-ju
 
 | Form | What it gives |
 |---|---|
-| `Item[a, b]` | an array with this type of elements. A number converts to it, as in Julia. |
+| `Item[a, b]` | an array with this type of elements. A number converts to it, as in Julia. Built with [the two kinds of numbers](an-operation-is-a-call-of-a-function.md#5-two-kinds-of-numbers) (2026-12-23). |
 | `items[end]`, `items[end - 1]` | `end` is `lastindex(items)`. For a text, this is the first byte of the last character. |
 | `for i in first:step:last` | a loop with a step. A step of 0 throws an `ArgumentError`. |
 | `Vector{Int}(undef, count)` | an array with `count` elements. A number is 0 before the first write, where Julia gives any bits. Another element throws an `UndefRefError` until the program writes it, as in Julia. |

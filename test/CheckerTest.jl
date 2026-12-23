@@ -1393,9 +1393,11 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("struct A\n b::B\nend\nstruct B\n a::A\nend\nstruct C\n a::A\nend\nstruct D\n x::Int\nend\nfunction f(c::C)\n return 1\nend") ==
               Dict("A" => [(1, "A holds itself")], "B" => [(1, "B holds itself")], "C" => "A", "f(C)" => "C")
         @test find_check_errors("struct A\n list::Vector{B}\nend\nstruct B\n list::Vector{A}\nend") == Dict("A" => [(1, "A holds itself")], "B" => [(1, "B holds itself")])
-        # `C` exists all the same, but no value of a type of its field does, so `A` stops the constructor and not `C`.
-        @test find_check_errors("struct A\n a::A\nend\nstruct B\nend\nstruct C\n x::Union{A,B}\n y::Union{Nothing,Bool}\nend\nfunction f(y::Union{Nothing,Bool})\n return C(B(), y)\nend") ==
-              Dict("A" => [(1, "A holds itself")], "f(Union{Nothing,Bool})" => "A")
+        # `C` exists all the same, but no value of a type of its field does. So `A` stops the constructor that the program selects when it runs, and not `C`.
+        # Without an own method of `C`, the code makes the value in place, and `B()` is a value of the field.
+        structs = "struct A\n a::A\nend\nstruct B\nend\nstruct C\n x::Union{A,B}\n y::Union{Nothing,Bool}\nend\nfunction f(y::Union{Nothing,Bool})\n return C(B(), y)\nend\n"
+        @test find_check_errors(structs * "function C(x::Bool)\n return x\nend") == Dict("A" => [(1, "A holds itself")], "f(Union{Nothing,Bool})" => "A")
+        @test find_check_errors(structs) == Dict("A" => [(1, "A holds itself")])
         @test isempty(find_check_errors("struct A\n list::Vector{Vector{A}}\nend"))
         @test find_check_errors("const f = 1\nfunction f()\n return 1\nend") == Dict("f()" => [(1, "f is also the name of a constant")])
     end
