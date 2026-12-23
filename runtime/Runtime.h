@@ -496,7 +496,8 @@ typedef struct {
 //   FAULT_TYPE                                         the address of the value, and the number of the type that it needs, below 0 for a condition
 //   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
 //   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
-//   FAULT_LANGUAGE_LIMIT                               nothing, because the machine has the text of the reason
+//   FAULT_LANGUAGE_LIMIT                               the address of a called value whose method depends on the types in a tuple, or 0 when the
+//                                                      machine has the text of the reason
 //   FAULT_NO_NUMBER, FAULT_OVERFLOW                    the same: the text of the exception is the reason
 // The fault that a run gives has the number of the elements, of the parts or of the bytes in place of an address.
 // `FAULT_DECLARES` is a run that broke the declaration of a method. Its first number is the word of the declaration in the machine. For a

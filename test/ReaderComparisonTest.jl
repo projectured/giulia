@@ -17,9 +17,15 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     @test [compare_readers([text]).accepted for text in jumps] == [0, 0, 1, 1, 1, 1]
     # A number directly before `true` is a product, and not a condition with a statement after it.
     @test compare_readers(["function f(a::Int)\n if a == $value || f(a)\n end\nend" for value in ("0true", "0 true", "0;true")]) == (; accepted = 2, rejected = 0, stricter = 1, different = 0)
-    # An assignment such as `*=` has no `=` after it, so `a *==(b)` is `a * ==(b)`. The language refuses the call of `==` with one value.
+    # An assignment such as `*=` has no `=` after it, so `a *==(b)` is `a * ==(b)`, with the call of `==` with one value.
     signs = ("+", "-", "*", "/", "\\", "^", "%", "&", "|", "//", "<<", ">>", ">>>", "||", "&&", ":", "\$", "<", ">")
     @test compare_readers(["function f(a::Int, b::Int)\n return a $sign==(b)\nend" for sign in signs]).different == 0
+    # The sign of a comparison before a `(` with one value starts a call, and each suffix belongs to the call. Behind another sign, both are one operator.
+    calls = ["$sign$gap($value)$suffix" for sign in ("==", "!=", "<", "<=", ">", ">=") for gap in ("", " ") for value in ("b", "b,", "b, a", "", "b; a", "(b, a)") for suffix in ("", "(a)", ".a", "[a]", "::Function", "::Function == a", " ^ a", " + a", "(a) && b")]
+    @test compare_readers(["function f(a, b)\n return $(before)$call\nend" for call in calls for before in ("", "!", "-", "a + ", "f(a, ")]).different == 0
+    # Behind the `:` of a range, Julia refuses `:<`, `:>` and `:==`. The language has a range only behind `in`.
+    ranges = ["function f(a, b)\n for index in $before$sign($value)\n  f(index, a)\n end\nend" for sign in ("==", "!=", "<", "<=", ">", ">=") for value in ("b", "b, a", "b).a + (a") for before in ("a:", "a :", "a: ", "a : ", "a:b: ", "a:(b):\n ")]
+    @test compare_readers(ranges) == (; accepted = 72, rejected = 36, stricter = 0, different = 0)
     # In brackets, a space or a new line ends a value before the first comma only: `[a -b]` has two values, and `[a, b -c]` is `[a, b - c]`.
     operators = [" -", " +", "\n -", " - ", " -\n", " # c\n -", " *", " ==", " &", "\n == ", " :"]
     make_lists(places) = ["function f(a, b, c)\n x = $(replace(place, "|" => operator))\n return x\nend" for place in places for operator in operators]
