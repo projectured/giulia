@@ -1161,6 +1161,16 @@ end
             end
             return nothing
         end
+        function add_cell!(cells::Vector{Cell}, count::Int)::Cell
+            cell = Cell(nothing)
+            push!(cells, cell)
+            return cell
+        end
+        function link_new!(cells::Vector{Cell}, value::Vector{Int})
+            cell = add_cell!(cells, 1)
+            cell.next = value
+            return nothing
+        end
         function add_each!(groups::Vector{Vector{Int}}, group::Vector{Int}, count::Int)::Int
             if count == 0
                 push!(groups, group)
@@ -1202,6 +1212,8 @@ end
     @test read_keep("put_cell!") == (no, 0, [1 => second | new_values], store)
     @test read_keep("put_through!") == (no, 0, [1 => second | new_values], call)
     @test read_keep("get_through") == (no, second, [], result)
+    # The first argument holds the result of the call, so it holds what goes into this result later.
+    @test read_keep("link_new!") == (no, 0, [1 => second | new_values], call)
     # A cycle of calls has the facts of its methods together.
     @test read_keep("add_each!") == (no, 0, [1 => second], store)
 end
@@ -1285,6 +1297,9 @@ const FRESH_RESULTS = """
     function make_tuple(items::Vector{Int})::Tuple{Vector{Int},Int}
         return (copy(items), length(items))
     end
+    function make_empty(count::Int)::Tuple{Any,Bool}
+        return (nothing, true)
+    end
     function make_deep(count::Int)::Tuple{Tuple{Vector{Int},Int},Vector{Int}}
         return (([count], 1), [count])
     end
@@ -1314,6 +1329,10 @@ const FRESH_RESULTS = """
         return outer[1]
     end
     function make_reader(items::Vector{Int})::Function
+        own = copy(items)
+        return () -> length(own)
+    end
+    function make_exact_reader(items::Vector{Int})
         own = copy(items)
         return () -> length(own)
     end
@@ -1376,8 +1395,43 @@ const FRESH_RESULTS = """
         push!(values, value)
         return value
     end
+    function give_reader(items::Vector{Int})
+        return () -> length(items)
+    end
+    mutable struct Wide
+        pair::Tuple{Int,Any}
+    end
+    function make_numbers(count::Int)::Tuple{Int,Int}
+        return (count, count)
+    end
+    function share_part!(values::Vector{Any}, count::Int)::Any
+        wide = Wide(make_numbers(count))
+        push!(values, wide.pair[2])
+        return wide.pair[2]
+    end
+    function share_pass!(values::Vector{Any}, count::Int)::Any
+        last = nothing
+        for index in 1:count
+            if index > 3
+                index = nothing
+            end
+            push!(values, index)
+            last = index
+        end
+        return last
+    end
+    function remember!(references::Vector{WeakRef}, name::String)::Item
+        item = make_item(name)
+        push!(references, WeakRef(item))
+        return item
+    end
     function pair_argument(items::Vector{Int})::Tuple{Vector{Int},Int}
         return (items, 1)
+    end
+    function change_pair!(items::Vector{Int})
+        pair = pair_argument(items)
+        push!(pair[1], 5)
+        return nothing
     end
     function pair_text(count::Int)::Tuple{String,Int}
         return ("written", count)
@@ -1425,6 +1479,19 @@ const FRESH_RESULTS = """
     function call_twice(count::Int)::Tuple{Vector{Int},Vector{Int}}
         return give_twice(count)
     end
+    struct Box
+        action::Action
+    end
+    function act_box!(box::Box, item::Item)
+        declares(reads_only)
+        act!(box.action, item)
+        return nothing
+    end
+    function trust_box!(box::Box, name::String)::Item
+        item = make_item(name)
+        act_box!(box, item)
+        return item
+    end
     function trust!(action::Action, name::String)::Item
         item = make_item(name)
         act_only!(action, item)
@@ -1455,13 +1522,16 @@ const FRESH_RESULTS = """
         return value, cause.kind, cause.kind == Compiler.STEP_CALL ? first(split(program.names.texts[cause.name], '(')) : ""
     end
     for name in ("make_array", "copy_items", "make_item", "call_make", "make_text", "count_items", "make_or_nothing", "make_and_drop", "take_part", "take_last", "make_box",
-                 "make_tuple", "make_deep", "call_tuple", "pass_tuple", "make_both", "make_again", "choose_new", "make_reader", "make_lists")
+                 "make_tuple", "make_empty", "make_deep", "call_tuple", "pass_tuple", "make_both", "make_again", "choose_new", "make_reader", "make_exact_reader", "make_lists")
         @test (name, read_fresh(name)) == (name, yes)
     end
+    # A change of the array in the tuple is one of the argument.
+    @test Compiler.read_fact_value(get_answer(program, Compiler.ASK_READS_ONLY, "change_pair!(Vector{Int})")) == no
     give, store, hold, call, keep = Compiler.STEP_RETURN, Compiler.STEP_STORE, Compiler.STEP_HOLD, Compiler.STEP_CALL, Compiler.STEP_KEEP
     for (name, cause...) in (("give_argument", give, ""), ("give_part", give, ""), ("give_text", give, ""), ("give_constant", give, ""), ("choose_text", give, ""),
                              ("call_text", call, "give_text"), ("add_item!", store, ""), ("add_through!", call, "put_item!"), ("give_through", give, ""),
-                             ("read_bytes", keep, ""), ("share_box!", store, ""), ("choose_part!", give, ""), ("pair_argument", give, ""), ("pair_text", give, ""),
+                             ("read_bytes", keep, ""), ("share_box!", store, ""), ("choose_part!", give, ""), ("give_reader", give, ""), ("share_part!", store, ""),
+                             ("share_pass!", store, ""), ("remember!", hold, ""), ("pair_argument", give, ""), ("pair_text", give, ""),
                              ("give_two", hold, ""), ("push_pair!", store, ""), ("share_variable!", call, "Closure{1, share_variable!"),
                              # The steps do not follow a thrown value, so a caught exception can be each object of the method.
                              ("catch_error", give, ""))
@@ -1469,9 +1539,29 @@ const FRESH_RESULTS = """
     end
     for (name, cause...) in (("make_chain", give, ""), ("make_circle", give, ""), ("give_twice", hold, ""), ("take_first", give, ""), ("call_twice", call, "give_twice"),
                              # A wrong declaration must not break the memory, so the fact does not trust it.
-                             ("trust!", call, "select act_only!"))
+                             ("trust!", call, "select act_only!"), ("trust_box!", call, "act_box!"))
         @test (name, read_fresh(name)) == (name, (unknown, cause...))
     end
+end
+
+# A summary has 63 objects at most. All values after them share the last one, so the compiler can not tell them apart, and its answer must stay careful.
+@testset "a method that makes more values than a summary has objects gets a careful answer about its result" begin
+    lines = join("items$index = [count]\n" for index in 1:70)
+    program = ask_about("""
+        function make_first(count::Int)::Vector{Int}
+            $(lines)return items1
+        end
+        function make_last(count::Int)::Vector{Int}
+            $(lines)return items70
+        end
+        function share_other!(lists::Vector{Vector{Int}}, count::Int)::Vector{Int}
+            $(lines)push!(lists, items69)
+            return items70
+        end
+        """)
+    read_fresh(slot) = Compiler.read_fact_value(get_answer(program, Compiler.ASK_FRESH_RESULT, slot))
+    @test read_fresh("make_first(Int)") == read_fresh("make_last(Int)") == Compiler.FACT_YES
+    @test read_fresh("share_other!(Vector{Vector{Int}}, Int)") == Compiler.FACT_NO
 end
 
 @testset "a closure takes memory for a box, and what it puts into a box stays with the method that made the box" begin

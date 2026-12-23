@@ -3329,7 +3329,7 @@ end
   what the result and the objects of the arguments hold with the summary of the method. And the fact "makes nothing" of each method must be that of its machine code: no
   step that comes back takes memory in a method with a yes, and a step takes memory in a method with a no ([KeptObjects.jl](../../test/KeptObjects.jl)).
 
-## 161. A summary says whether the result of a call is new, and whether only the caller has it
+## 163. A summary says whether the result of a call is new, and whether only the caller has it
 
 **Built in [Summary.gl](../../compiler/Summary.gl) and [FactsAnswer.gl](../../server/FactsAnswer.gl)** by step 8 of
 [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **The fact, and that no declaration gives it: the owner, 2026-12-19. The rest: a

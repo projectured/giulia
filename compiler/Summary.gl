@@ -1060,8 +1060,6 @@ function place_value!(facts::LocalFacts, checker::FunctionChecker, value::Int, f
         value = add_new_value!(facts, 1, node)
         add_step!(facts, STEP_HOLD, value, box, node)
         return value
-    elseif has_data(checker, from)
-        return get_constant_value!(facts, node)
     end
     return 0
 end
@@ -2140,9 +2138,6 @@ function check_result!(solution::FactSolution, facts::LocalFacts, summaries::Vec
     if made != result || (made & solution.constants) != 0
         keep_new_result!(solution, FACT_NO, step)
     end
-    if has_object(made, OBJECT_COUNT)
-        keep_new_result!(solution, FACT_UNKNOWN, step)
-    end
     unknown = 0                              # the results of calls that are not fresh, which their methods say
     for called in 1:length(facts.kinds)
         if facts.kinds[called] == STEP_CALL
@@ -2552,7 +2547,7 @@ function apply_call!(solution::FactSolution, facts::LocalFacts, step::Int, summa
     made = solution.made[step]
     parts = solution.parts[step]
     is_changed = add_contents!(solution, others | parts, held) || is_changed
-    if parts != 0 && is_fresh(summary)
+    if parts != 0
         is_changed = add_contents!(solution, made, parts) || is_changed
     else
         is_changed = add_contents!(solution, made, held) || is_changed

@@ -3,7 +3,7 @@
 > **Status (2026-12-20):** written on the owner's direction of 2026-12-19, after step 4 of
 > [a method says what it requires and provides](../done/a-method-says-what-it-requires-and-provides.md). Approved by the owner on 2026-12-20
 > ("approve the facts plan"). Steps 1 to 6 are on `main` since 2026-12-22 (25f4db7b), and step 7 is done on the branch
-> `allocation-facts`. The plan adds no fact to the list of the owner. The decisions
+> `allocation-facts`. Step 8 is done on the branch `fresh-result`. The plan adds no fact to the list of the owner. The decisions
 > that section 2 marks as proposals are the assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
@@ -254,7 +254,7 @@ plan comes last.
 - [x] **Step 7: fact 6, allocation and references.** *Done 2026-12-23 on the branch `allocation-facts`, with the four parts of
   [section 21](#21-step-7-the-design-in-the-work).* Value: fact 11 needs it. Cost: small, from the summary of step 4.
   *Done when* each form that makes a value gives "allocates", and each way to keep an object gives "keeps a reference".
-- [ ] **Step 8: fact 11, a fresh result.** Value: the memory plans need it. Cost: the objects of made values.
+- [x] **Step 8: fact 11, a fresh result.** *Done 2026-12-23 on the branch `fresh-result`, in [section 22](#22-step-8-the-design-in-the-work).* Value: the memory plans need it. Cost: the objects of made values.
   *Done when* the fact is exact for the methods of the compiler that make and give back an array or a struct, as `copy` does, and a count says how
   many methods are `unknown` because their made values are one object.
 - [ ] **Step 9: fact 9, an invariant of a struct.** Value: the first step toward dependent types. Cost: a new part of a struct, and its checks.
@@ -1813,18 +1813,45 @@ end
 **The three values.** A no has the step that shows it: the result can be an object of an argument or a part of the program, or something else can hold it. The fact is unknown when one object of the
 summary stands for more than one value of the run, and the compiler can not tell them apart, as in `make_chain`. It is unknown too when nothing is known about a called method.
 
-**Part 1: the objects that the summary does not have yet.**
+**Part 1: the objects that the summary does not have yet.** Done 2026-12-23.
 
 - **A written text** and the name of a constant with a text are no objects today, because no fact needed them. The method now has one object for all of them.
 - **A box.** `cell::Any = 5` makes a box, and two places of an open type can then hold this one box. Today the value of an `Int` has no object. Each place that makes a box now has one.
 - **The result of a call.** All new values of a call are one object today, which can hold itself. So `return make_items(3)` could never be fresh. The result now has an object, its parts have one when
   it is a tuple or a struct that can not change, and all other new values of the call have a third one. When the result of the called method is not fresh, the three can hold each other, as today.
 
-**Part 2: the fact.** The summary says for the result: whether it can be a new object, and whether this object is fresh. The caller reads both. `ASK_FRESH_RESULT` is the question, and `explain --facts`
+**Part 2: the fact.** Done 2026-12-23. The summary says for the result: whether it can be a new object, and whether this object is fresh. The caller reads both. `ASK_FRESH_RESULT` is the question, and `explain --facts`
 shows `fresh_result` with its cause. The statement `declares(fresh_result)` is an error with the reason, because the owner decided that this fact is computed or proved, and never only declared.
 
-**Part 3: the proof and the measures.**
+**Part 3: the proof and the measures.** Done 2026-12-23.
 
 - **Stock Julia proves a yes,** with the check of step 7: after each call, the objects of the result are no old ones and no written texts, and the only reference to each of them is the result.
 - `questions` compares the fact, and faults on purpose show that the proof works.
 - Then measures 1, 2 and 4, and the count of the step: how many methods of the compiler are unknown only because their made values are one object.
+
+**What the work changed in the design. Each point is a proposal.**
+
+- **The objects of a call are made only when its summary needs them.** Three objects for each call gave 19 methods of the compiler more than 63 objects, which is the limit of a summary. Now 6 methods
+  have more, and the median is 8. All values after the limit share one object, and the answer stays careful: with one object for all values of each method, 82 rounds of random programs found no wrong yes.
+- **Each possible result is checked alone.** A call gives one of them, so one possible result does not hold another one: `return inner` on one path and `return outer[1]` on the other path is fresh.
+- **A circle of objects gives an unknown, and not a no,** because the object stands for more than one value there.
+- **A called method whose objects come from its declaration makes each new value that the call reaches unknown.** Without this rule a wrong `declares(reads_only)` in a called method led to a wrong yes.
+- **A value that a `catch` gets is a no.** The steps do not follow a thrown value, so it can be each object of the method.
+- **`WeakRef` counts as a reference.** A caller that frees the value would leave an address without a value in it.
+- **The proof counts references in stock Julia,** and does not change the result after the call, as section 8 had it. A change shows a second reference only when the program reads it later. The count shows
+  each one at once, and it also works for a text, which can not change.
+
+**The results.**
+
+- **Of the 1,751 methods of the compiler, 625 give an object:** 378 results are fresh, 242 are not, and 5 are unknown, 3 of them by their own steps. So the made values that share one object cost almost nothing.
+- **A limit that stays:** about ten methods of the parser get a no that is too careful. A call such as `parse_value!(parser)` puts new values into its argument and gives a new value that holds other ones,
+  and the two groups share one object in the caller. One more object needs new data in each summary, so it waits for a use that needs it.
+- **The proof:** stock Julia checked 24,000 fresh results in 12 rounds of `language`, and found no difference. `questions` and `conditions` found none.
+- **32 faults on purpose,** one for each rule. The first tests and random programs found 23. Five of the others showed a gap in the tests, and each has a method in the tests now. Three rules said nothing new
+  and went away; one of them gave a wrong no for `(nothing, true)` in a place `Tuple{Any,Bool}`. The last fault, that a call with unknown keepers makes no new values, changes no answer, because such a call
+  makes each value that it reaches unknown already. So an assertion finds 28 of the 29 rules that stay.
+- **Measure 1 holds:** the check of each definition of the compiler takes 0.911 s, the local facts 0.357 s and the summaries 0.531 s, the median of 3 rounds on a machine with other work. This is 0.97 times the
+  time of the check, against 0.88 times before step 8 in the same run, and 0.47 times its memory, against 0.44 times. `answers_differ 0` in three orders.
+- **Measure 2 holds:** its test in `QuestionTest` passes.
+- **Measure 4 holds:** the machine code of the 293 functions of the language tests is the same text as before step 8 at each of the three levels.
+- **The comparison `language` takes the same time:** 58 s and 60 s for 3 rounds, against 60 s and 54 s before step 8.
