@@ -11,7 +11,7 @@ digraph plan_map_progress {
   C [label="C · memory, exceptions\n2 of 6 done", group=C];
   A [label="A · values, library\n1 of 6 done", group=A];
   D [label="D · fields by name\n2 of 6 done", group=D];
-  J [label="Operations\n4 of 7 done", group=J];
+  J [label="Operations\n5 of 7 done", group=J];
   E [label="E · tasks and files\n2 of 7 done", group=E];
   W [label="Window, C libraries\n3 of 4 done", group=W];
   H [label="Struct as a function,\nfirst item of a list\n2 of 3 done", group=H];
@@ -38,6 +38,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  J5 [label="5 · operations with\nopen types", group=J];
   E2 [label="2 · tasks on\none thread", group=E];
   H2 [label="2 · a struct\nas a function", group=H];
   W3 [label="3 · memory of C", group=W];
@@ -107,15 +108,15 @@ digraph plan_map_progress {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  F9 [label="9 · invariant\nof a struct\n(done on a branch)", group=FF];
+  U3 [label="3 · what the tests\nmust show\n(done on a branch)", group=U];
+  H3 [label="3 · short forms\n(done on a branch)", group=H];
   R2 [label="2 · set on\na function\n(done on a branch)", group=R];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  H3 [label="3 · short forms\n(in work)", group=H];
-  U3 [label="3 · what the tests\nmust show\n(in work)", group=U];
+  E3 [label="3 · tests that\nrepeat exactly\n(in work)", group=E];
   Q5 [label="5 · proof\n(in work)", group=Q];
-  J5 [label="5 · operations with\nopen types\n(in work)", group=J];
-  F9 [label="9 · invariant\nof a struct\n(in work)", group=FF];
   B4 [label="4 · type parameters\n1 of 6 parts done\n(part 2 on a branch)", group=B];
   Y5 [label="5 · three days\nof use\n(in work)", group=Y];
   A5 [label="5 · library\n1 of 3 parts done\n(half of part 2)", group=A];
@@ -155,7 +156,6 @@ digraph plan_map_progress {
   D6 [label="6 · proof", group=D];
   J6 [label="6 · questions\nabout types", group=J];
   J7 [label="7 · proof", group=J];
-  E3 [label="3 · tests that\nrepeat exactly", group=E];
   E4 [label="4 · processes,\nsockets, files", group=E];
   E5 [label="5 · threads", group=E];
   E6 [label="6 · instances\nwith tasks", group=E];

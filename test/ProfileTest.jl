@@ -176,7 +176,7 @@ const REPORT_PROGRAM = """
     end
     function add_counts(counts::Vector{Int})
         for round in 1:5
-            push!(counts, count_words(make_line()))
+            push!(counts, run_reports().count)
             yield()
         end
     end
@@ -228,13 +228,6 @@ const REPORT_PROGRAM = """
                 @test !contains(answer, "\"end\"")
                 @test ncodeunits(answer) < 4096
             end
-            @testset "a method that calls itself is in a list one time" begin
-                answer = profile("run_reports()", "--all", "--time", "1")
-                @test contains(answer, r"{\"method\": \"make_report\(Int\)\", \"own\": \d+, \"with_calls\": (9\d|100)}")
-                @test contains(answer, r"{\"method\": \"count_words\(String\)\", \"expression\": \"find_word\(text, word\)\"}, " *
-                                       r"{\"method\": \"make_report\(Int\)\", \"expression\": \"count_words\(make_line\(\)\)\"}, " *
-                                       r"{\"method\": \"run_reports\(\)\", \"expression\": \"make_report\(1200\)\"}\]}")
-            end
             @testset "the time in a C function counts for its caller, and the answer names the end of a run" begin
                 answer = profile("run_fault", "--time", "1")
                 @test contains(answer, "\"end\": {\"outcome\": \"stopped\", \"exception\": \"BoundsError\", \"reason\": \"the index ")
@@ -244,13 +237,17 @@ const REPORT_PROGRAM = """
                 @test contains(answer, "\"runs\": 1, \"end\": {\"outcome\": \"time_over\"}, ")
                 @test contains(answer, "{\"method\": \"find_word(String, String)\", ")
             end
-            @testset "the list of a task ends at the function of the task" begin
-                answer = profile("run_tasks", "--all")
+            @testset "a method that calls itself is in a list one time, and the list of a task ends at the function of the task" begin
+                answer = profile("run_tasks()", "--all", "--time", "1")
                 @test only(read_numbers(answer, "unknown")) <= 1
-                @test contains(answer, r"{\"method\": \"add_counts\(Vector{Int}\)\", \"own\": \d+, \"with_calls\": (9\d|100)}")
+                for method in ("make_report(Int)", "add_counts(Vector{Int})")
+                    @test contains(answer, r"{\"method\": \"" * method * r"\", \"own\": \d+, \"with_calls\": (9\d|100)}")
+                end
                 for number in 1:2
                     @test contains(answer, "{\"method\": \"count_words(String)\", \"expression\": \"find_word(text, word)\"}, " *
-                                           "{\"method\": \"add_counts(Vector{Int})\", \"expression\": \"count_words(make_line())\"}, " *
+                                           "{\"method\": \"make_report(Int)\", \"expression\": \"count_words(make_line())\"}, " *
+                                           "{\"method\": \"run_reports()\", \"expression\": \"make_report(1200)\"}, " *
+                                           "{\"method\": \"add_counts(Vector{Int})\", \"expression\": \"run_reports()\"}, " *
                                            "{\"method\": \"closure $number of run_tasks()()\", \"expression\": \"add_counts(counts)\"}]}")
                 end
             end

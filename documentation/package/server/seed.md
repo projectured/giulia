@@ -35,8 +35,8 @@ language, the old seed can not compile the server. Such a change needs two commi
 1. The compiler learns the new part, and no code uses it. A clone of this commit starts with the old seed, and its `write-seed` gives the new seed.
 2. The server uses the new part, and the commit has the new seed.
 
-The test "the seed in git starts a clone of this commit" in [CloneTest.jl](../../../test/CloneTest.jl) fails for a commit that needs a new seed and has none. A probe
-showed both commits with the operator `%`.
+The test "the seed in git starts a clone of this commit" in [CloneTest.jl](../../../test/CloneTest.jl) fails for a commit that needs a new seed and has none.
+A run of the tests without a name leaves this file to GitHub, so run it by its name before the land. A probe showed both commits with the operator `%`.
 
 A change that gives a new store other slot numbers needs a new seed too, such as a type that the code of a function of the language uses: then
 a store that the old seed makes numbers the slots in another order. The new seed is the second seed of a chain: a clone starts with the old seed
