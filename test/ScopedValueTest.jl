@@ -268,6 +268,12 @@ const SCOPED_TEXT = TEXT_FUNCTIONS * """
         number, word = with(() -> (NUMBERS[], describe_pair()), PAIR => (size, "b"))
         return join_texts([show_number(size), inside, word, describe_pair(), show_number(Int(number === nothing))], "; ")
     end
+    # A text reads the scoped values when the program makes it.
+    function run_joined_text(text::String)
+        describe = () -> "\$(DEPTH[]) \$(SCALE[]) \$(IS_ON[]) \$(LETTER[]) \$(KIND[]) \$(TITLE[]) \$(EMPTY[])"
+        inside = with(describe, DEPTH => ncodeunits(text), SCALE => 2.5, LETTER => 'z', TITLE => "<\$text>")
+        return string(describe(), "; ", inside, "; ", with(() -> "\$text \$(DEPTH[] + 1)", DEPTH => 4))
+    end
     # A scoped value holds the weak reference, and nothing holds its object.
     function run_weak(text::String)
         numbers = [ncodeunits(text)]
@@ -515,6 +521,7 @@ const SCOPED_FORM = ": write a scoped value as `const NAME = ScopedValue(value)`
     needs_index = "DEPTH is a scoped value; `DEPTH[]` is its value"
     for (body, message) in (
         "return DEPTH + 1" => needs_index, "return DEPTH" => needs_index, "return DEPTH[1]" => needs_index, "return isa(DEPTH, Int)" => needs_index,
+        "return \"\$DEPTH\"" => needs_index, "return string(DEPTH)" => needs_index,
         "return with(() -> 1, DEPTH => \"a\")" => "the scoped value DEPTH needs Int, the value gives String",
         "return with(() -> 1, DEPTH => nothing)" => "the scoped value DEPTH needs Int, nothing gives Nothing",
         "return with(() -> 1, NAMES => [1])" => "the scoped value NAMES needs Union{Nothing,Vector{String}}, the value gives Vector{Int}",
@@ -535,7 +542,7 @@ const SCOPED_FORM = ": write a scoped value as `const NAME = ScopedValue(value)`
                              "{Vector{Int}}(nothing)" => "the scoped value A needs Vector{Int}, its first value gives Nothing")
         @test (value, find_messages("const A = ScopedValue$value", "A")) == (value, [message])
     end
-    for value in ("()", "(f(1))", "(1, 2)", "{Int}(x)", "([1])", "(nothing, 1)")
+    for value in ("()", "(f(1))", "(1, 2)", "{Int}(x)", "([1])", "(nothing, 1)", "(\"a \$(1)\")")
         @test find_messages("const A = ScopedValue$value", "A") == ["`const A = ScopedValue$value`" * SCOPED_FORM]
     end
     for (text, slot) in ("function with(x::Int)\n return x\nend" => "with(Int)", "struct ScopedValue\n x::Int\nend" => "ScopedValue", "const with = 1" => "with")

@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 109 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 110 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -76,8 +76,11 @@
 #                                                        address for each slot: the value that the innermost `with` gives the scoped value of the slot, or null
 #   107    set_scoped_value(table, slot, value)          gives the scoped value of a slot another value
 #   108    leave_scoped_values(table, count)             gives back what the last `count` calls of 107 replaced
-# `popfirst!` of an array whose elements have a size that is no multiple of 8 bytes uses the last one:
+# `popfirst!` of an array whose elements have a size that is no multiple of 8 bytes uses the next one:
 #   109    move_bytes(target, source, count)             moves bytes, also to a place that has a part of them
+# A text with values in it and `string` use the last one:
+#   110    join_parts(table, parts, count, type)         gives one text with the texts of the `count` values at `parts`, as `string` of Julia
+#                                                        writes them. A part is its kind, `PART_TEXT` to `PART_BOOL`, and 8 bytes.
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -209,7 +212,8 @@ const HELPER_READ_SCOPED_VALUE = 57
 const HELPER_SET_SCOPED_VALUE = 58
 const HELPER_LEAVE_SCOPED_VALUES = 59
 const HELPER_DROP_FIRST = 60
-const HELPER_COUNT = 60
+const HELPER_JOIN_PARTS = 61
+const HELPER_COUNT = 61
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
@@ -220,7 +224,7 @@ function get_helper_name(helper::Int)
              "@llvm.cttz.i32", "@make_symbol", "@count_down",
              "@compute_open_object_id", "@compute_content", "@throw", "@take_exception", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp",
              "@find_entry", "@make_tuple", "@find_part", "@take_part", "@llvm.memcpy.inline.p0.p0.i64", "@keep_calls", "@rethrow", "@make_backtrace",
-             "@read_scoped_value", "@set_scoped_value", "@leave_scoped_values", "@drop_first"]
+             "@read_scoped_value", "@set_scoped_value", "@leave_scoped_values", "@drop_first", "@join_parts"]
     return names[helper]
 end
 
@@ -389,6 +393,9 @@ function write_helper(helper::Int)::String
             read_machine(SCOPED_VALUES_PLACE + 2), "  call void %f(ptr %table, i64 %count)\n  ret void\n}\n"])
     elseif helper == HELPER_DROP_FIRST
         return write_drop_first_helper()
+    elseif helper == HELPER_JOIN_PARTS
+        return combine_texts(["define internal ptr @join_parts(ptr %table, ptr %parts, i64 %count, i64 %type) alwaysinline #0 {\n", read_machine(110),
+            "  %text = call ptr %f(ptr %table, ptr %parts, i64 %count, i64 %type)\n  ret ptr %text\n}\n"])
     end
     return write_trace_helper(helper)
 end

@@ -662,7 +662,7 @@ end
 
 # Whether no new line can start in the text of a value.
 function is_one_piece(node::Node)::Bool
-    if length(node.children) == 0 || node.kind == NODE_EMPTY_ARRAY
+    if length(node.children) == 0 || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_JOINED_TEXT
         return true
     elseif node.kind == NODE_FIELD || node.kind == NODE_TYPED_VALUE || node.kind == NODE_CALL && node.name == NAME_NOT ||
            node.kind == NODE_CALL && node.name == NAME_MINUS && length(node.children) == 1
@@ -727,7 +727,11 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
             print!(printer, "false")
         end
     elseif node.kind == NODE_TEXT
-        print_quoted_text!(printer, get_text(printer.names, node.name))
+        append_byte!(printer.bytes, 34)
+        print_quoted_bytes!(printer, get_text(printer.names, node.name))
+        append_byte!(printer.bytes, 34)
+    elseif node.kind == NODE_JOINED_TEXT
+        print_joined_text!(printer, node)
     elseif node.kind == NODE_RESTRICTIONS
         print!(printer, "restrictions(")
         print_list!(printer, node.children, 1, rest + 1)
@@ -1018,9 +1022,32 @@ function print_c_call!(printer::Printer, node::Node, rest::Int)
     print!(printer, ")")
 end
 
-# Print a text in quotes, with the signs that `read_quoted_text!` reads. A text that does not fit into its line keeps its line ends.
-function print_quoted_text!(printer::Printer, text::String)
+# Print a text with values in it. Each value stays in its line, because a value has no other place for a new line than the text itself.
+function print_joined_text!(printer::Printer, node::Node)
     append_byte!(printer.bytes, 34)
+    print_quoted_bytes!(printer, get_text(printer.names, node.children[1].name))
+    for index in 1:div(length(node.children), 2)
+        value = node.children[2 * index]
+        text = get_text(printer.names, node.children[2 * index + 1].name)
+        append_byte!(printer.bytes, 36)
+        if value.kind == NODE_NAME && is_name_text(get_text(printer.names, value.name), 1, ncodeunits(get_text(printer.names, value.name))) &&
+           !continues_name(peek_byte(text, 1))
+            print_name!(printer, value.name)
+        else
+            was_flat = printer.is_flat
+            printer.is_flat = true
+            print!(printer, "(")
+            print_parts!(printer, value, false, 0)
+            print!(printer, ")")
+            printer.is_flat = was_flat
+        end
+        print_quoted_bytes!(printer, text)
+    end
+    append_byte!(printer.bytes, 34)
+end
+
+# Print the bytes of a text between its quotes, with the signs that `read_quoted_text!` reads. A text that does not fit into its line keeps its line ends.
+function print_quoted_bytes!(printer::Printer, text::String)
     for index in 1:ncodeunits(text)
         byte = get_byte(text, index)
         if byte == 10 && printer.is_flat
@@ -1038,7 +1065,6 @@ function print_quoted_text!(printer::Printer, text::String)
             append_byte!(printer.bytes, byte)
         end
     end
-    append_byte!(printer.bytes, 34)
 end
 
 # Print a character in quotes, with the signs that `read_quoted_character` reads. Its bytes are those of its bits, from the highest one,

@@ -206,6 +206,15 @@ typedef struct {
     ScopedChange *changes;
     int64_t change_count;
 } ScopedValues;
+// A value in a text that the process joins from values: its kind and its 8 bytes. `compiler/LlvmOperation.gl` has the same numbers.
+enum PartKind {
+    PART_TEXT, PART_SIGNED, PART_UNSIGNED,
+    PART_FLOAT64, PART_FLOAT32,         // the bits of a `Float64`, also for a `Float32`
+    PART_CHARACTER, PART_BOOL
+};
+typedef struct {
+    int64_t kind, word;
+} TextPart;
 
 // What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
 typedef struct {
@@ -295,6 +304,8 @@ typedef struct {
     void (*leave_scoped_values)(char **table, int64_t count);
     // `popfirst!` of an array whose elements have no place for the number of the dropped ones moves the other elements with it.
     void *(*move_bytes)(void *target, const void *source, size_t count);
+    // A text with values in it, `"$a: $b"` or `string(a, b)`, uses this one. It gives the text of the parts, and it changes them.
+    Text *(*join_parts)(char **table, TextPart *parts, int64_t count, int64_t type);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;

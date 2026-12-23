@@ -1382,7 +1382,7 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
     elseif node.kind == NODE_FIELD
         check_expression!(reader, node.children[1], assigned)
         check_name!(reader.reading, node.name, node.line)
-    elseif node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_TUPLE
+    elseif node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_TUPLE || node.kind == NODE_JOINED_TEXT
         for value in node.children
             check_expression!(reader, value, assigned)
         end

@@ -374,6 +374,17 @@ end
 
 const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>>]
 
+# Julia reads these words after the `$` of a text as variables, and the language refuses them.
+const WORDS = (:baremodule, :begin, :break, :catch, :const, :continue, :do, :else, :elseif, :end, :export, :finally, :for, :function, :global, :if, :import, :let,
+               :local, :macro, :module, :quote, :return, :struct, :try, :using, :while, :in, :isa, :where)
+
+"The parts of a text in quotes with values in it: the fixed texts, and `(\$ value)` for each value. A text in the code of a text is a part without a value."
+function describe_text(parts)
+    all(part -> part isa String, parts) && return repr(join(parts))
+    check(!any(in(WORDS), parts))
+    return join_parts("text", map(part -> part isa String ? repr(part) : join_parts("\$", describe_value(part)), parts)...)
+end
+
 # `:name` is a `QuoteNode` with the symbol.
 is_symbol(value) = value isa QuoteNode && value.value isa Symbol
 
@@ -386,6 +397,8 @@ function describe_value(value)
     (; head, args) = value
     if head in (:&&, :||)
         return join_parts(head, map(describe_value, args)...)
+    elseif head === :string
+        return describe_text(args)
     elseif head === :curly
         return describe_type(value)
     elseif head === :.
@@ -554,6 +567,11 @@ function describe_node(names, node)
     kind == Compiler.NODE_SYMBOL && return ":" * name
     kind == Compiler.NODE_BOOL && return repr(node.name == 1)
     kind == Compiler.NODE_TEXT && return repr(name)
+    if kind == Compiler.NODE_JOINED_TEXT
+        # The first part and each second one after it are fixed texts, which can be empty.
+        written = [isodd(index) ? part : join_parts("\$", part) for (index, part) in enumerate(parts) if part != "\"\"" || iseven(index)]
+        return join_parts("text", written...)
+    end
     kind == Compiler.NODE_NAME && return name
     kind == Compiler.NODE_CALL && return join_parts(name, parts...)
     kind == Compiler.NODE_INVOKE && return join_parts("invoke", parts...)

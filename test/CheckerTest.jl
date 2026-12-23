@@ -63,6 +63,27 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("function g()\n return f(true)\nend") == Dict("g()" => [(2, "there is no function or struct f")])
     end
 
+    @testset "a text takes the values whose text holds no name of the program" begin
+        find_text_errors(value) = find_check_errors(STATE * "function f(x::Int, state::State, y::Union{Nothing,Int})\n return $value\nend")
+        for value in ("x", "UInt8(x)", "Int8(x)", "Int16(x)", "UInt16(x)", "Int32(x)", "UInt32(x)", "UInt64(x)", "1.5", "1.5f0", "'a'", ":a", "x < 1", "\"a\"", "nothing",
+                      "state.speed", "\"\$x\"", "string(x)")
+            @test (value, find_text_errors("\"\$($value)\"")) == (value, Dict())
+            @test (value, find_text_errors("string(1, $value)")) == (value, Dict())
+        end
+        for (value, name, type) in (("state", "state", "State"), ("[x]", "the value", "Vector{Int}"), ("Int", "Int", "DataType"), ("C_NULL", "C_NULL", "Ptr{Nothing}"))
+            reason = "takes numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, $name gives $type"
+            @test find_text_errors("\"a \$($value)\"") == Dict("f(Int, State, Union{Nothing,Int})" => [(2, "a text $reason")])
+            @test find_text_errors("string(1, $value)") == Dict("f(Int, State, Union{Nothing,Int})" => [(2, "`string` $reason")])
+        end
+        reason = "needs a value of an exact type, y gives Union{Nothing,Int}; test it with `isa` first"
+        @test find_text_errors("\"\$y\"") == Dict("f(Int, State, Union{Nothing,Int})" => [(2, "a text $reason")])
+        @test find_text_errors("string(y)") == Dict("f(Int, State, Union{Nothing,Int})" => [(2, "`string` $reason")])
+        # Each value with an error gives one, and the text stays a text for what is around it.
+        @test find_text_errors("\"\$z\$state\" + 1") |> values |> only |> length == 3
+        types = find_result_types(make_program("function f(x::Int)\n return \"\$x\"\nend\nfunction g()\n return string()\nend"))
+        @test (types["f(Int)"], types["g()"]) == ("String", "String")
+    end
+
     @testset "the call of a closure and of a function as a value has the type of its result when the compiler knows the function" begin
         text = """
             struct Box
@@ -912,6 +933,14 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         end
         all_words = "no_outside_effect, reads_only, ends, same_result, throws_nothing, exact_types"
         @test find_check_errors(head(all_words) * method("f", " keeps(Small)\n", " total = 0\n for item in items\n  total = total + item\n end\n return total + count")) == Dict()
+        # A text with values in it keeps each restriction, and a value in it can break one.
+        for body in ("\"\$count: \$(count + 1)\"", "string(count, 'a', count > 1)")
+            @test find_check_errors(head(all_words) * method("f", " keeps(Small)\n", " return ncodeunits($body)")) == Dict()
+        end
+        for body in ("\"\$(items[1])\"", "string(items[1])")
+            @test find_check_errors(head("throws_nothing") * method("f", " keeps(throws_nothing)\n", " return ncodeunits($body)")) ==
+                  Dict("f$types" => [(3, "`f$types` keeps `throws_nothing`, and this can throw `BoundsError`")])
+        end
         # A long way names its first methods and its last one.
         chain = join((method("step$index", "", call("step$(index - 1)")) for index in 1:6)) * method("step0", "", " return Int(ccall((:getppid, LIBC), Cint, ()))")
         @test only(find_check_errors(head("no_outside_effect") * chain * method("f", " keeps(Small)\n", call("step6")))["f$types"]) ==

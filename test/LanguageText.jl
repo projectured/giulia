@@ -130,6 +130,28 @@ const TYPE_PARAMETER_PROGRAM = """
 "The definitions of a program that has an empty line between two of them. An empty line in a definition comes before an indented line."
 split_definitions(program) = String.(split(program, r"\n\n(?=\S)"))
 
+# Each form of a text with values in it.
+const JOINED_TEXT_PROGRAM = """
+    # Write a line about each box.
+    function write_lines(boxes::Vector{Box}, limit::Int)::String
+        lines = ""
+        for index in 1:length(boxes)
+            box = boxes[index]                   # one box
+            line = "\$index: \$(box.name) has \$(box.size)\$(limit)mm"
+            box.size > limit && (line = "\$line!=\\\$\$limit")
+            lines = "\$lines\$(line)\\n\$(string(' ', "(\$(index + 1))", nothing))"
+        end
+        return lines
+    end
+
+    function write_table(name::String, limit::Int)
+        text = "\$(")") \$("\\"\$name\\"")
+    \$name.size \$(name)[1] \$name(\$(limit * 2 - 1)) \$(f(name, "a", 'b')) \$(limit == 1 || !g(limit))
+    "
+        return string(text, "\$text", string(), 1.5, :size, "\$(limit)é\$(limit)_\$limit\\\\")
+    end
+    """
+
 # Each form of a tuple: its types, its values, the places that get its parts, and the names in a loop and in an argument.
 const TUPLE_PROGRAM = """
     struct Line
