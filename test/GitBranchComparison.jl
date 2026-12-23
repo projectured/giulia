@@ -152,8 +152,10 @@ function edit_with_fault!(round)
     fault = rand(round.random, ("cut $(rand(round.random, 1:900))", "starter", "starter", "other notes$(round.count += 1).txt", "lock"))
     write(round.followed.faults, fault * "\n")
     edit!(round)
+    # The commit can wait for another reason, and then no git reads the fault.
+    is_read = isempty(read(round.followed.faults, String))
     write(round.followed.faults, "")
-    count_step!(round, Symbol(first(split(fault))))
+    count_step!(round, is_read ? Symbol(first(split(fault))) : :unread_faults)
 end
 
 """
@@ -178,6 +180,7 @@ function compare_followed_moves(random, step_count)
             end
             finish_round!(round)
             check_history(round)
+            round.counts[:missed_faults] = count_missed_faults(followed)
         finally
             kill(round.process, Base.SIGKILL)
             wait(round.process)

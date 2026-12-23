@@ -604,6 +604,10 @@ The commits wait until the store knows the version of this commit, and the branc
 - **The random comparison did not see a commit that came two times.** The first one stood behind the second parent of a merge commit. The comparison now counts each commit of the store in the whole history. A fault in the
   search for the commits of an earlier try, put in by hand, now ends the first round that reaches it.
 - **`collect` can delete the program from which an agent edits,** because the branch moved. The edit is then refused. This is not new, but the random comparison meets it often.
+- **The `git` with faults of the tests could end the service manager of the user.** It ended its parent without a look at which process this is. In a round that also stops clients and the server, the
+  parent can be gone before the script starts, and the script then has the service manager as its parent. On 2026-12-23 at 12:56 the manager got a KILL while `git-moves` ran, and all jobs on the machine
+  ended. The script now ends its parent only when this is a process of the same test, and the comparison counts each fault that hit no process (`missed_faults`). The server itself never did this:
+  it sends its signals with `pidfd`.
 
 ### 10.7 The time of a commit
 

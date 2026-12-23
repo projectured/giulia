@@ -4,6 +4,16 @@ load_helpers("GitUse", "NewServerUse")
 
 const REAL_GIT = something(Sys.which("git"))
 
+# Ends the parent of a script, but only when it is a process of this test: the server and each git that it starts have the path of the file with the faults in their
+# environment, and no other process has it. The parent can end before the script starts. Then the script has another one, which can be the service manager of the user,
+# and the end of that one stops everything that the user runs. A fault without a process of the test ends nothing, and adds a line to a file beside the faults.
+const STOP_PARENT = raw"""
+stop_parent() {
+    grep -qzxF "GIT_FAULTS=$GIT_FAULTS" "/proc/$PPID/environ" 2> /dev/null && kill -9 "$PPID" && return
+    echo missed >> "$GIT_FAULTS-missed"
+}
+"""
+
 # The `git` of the server. When the file of the faults has a line, the next text for git gets this fault.
 #   cut <size>      git gets only the first bytes of the text
 #   starter         the process of the server that gave the text ends when git has the commits
@@ -11,13 +21,14 @@ const REAL_GIT = something(Sys.which("git"))
 #   lock            git ends while it has the lock file of the branch; the hook of the repository does this
 const FAULTY_GIT = """
 #!/bin/sh
+$STOP_PARENT
 case "\$*" in *fast-import*) ;; *) exec $REAL_GIT "\$@";; esac
 read -r fault value < "\$GIT_FAULTS" 2> /dev/null || exec $REAL_GIT "\$@"
 [ "\$fault" = lock ] && exec $REAL_GIT "\$@"
 : > "\$GIT_FAULTS"
 case \$fault in
 cut) head -c "\$value" | $REAL_GIT "\$@";;
-starter) $REAL_GIT "\$@"; kill -9 \$PPID;;
+starter) $REAL_GIT "\$@"; stop_parent;;
 other)
     printf 'commit refs/heads/main\\ncommitter Eve <eve> 1800000000 +0000\\ndata 6\\nother\\n\\nfrom refs/heads/main^0\\nM 100644 inline %s\\ndata 2\\nx\\n\\n' "\$value" | $REAL_GIT -C "\$2" fast-import --quiet
     exec $REAL_GIT "\$@";;
@@ -26,8 +37,9 @@ esac
 
 const LOCK_HOOK = """
 #!/bin/sh
+$STOP_PARENT
 read -r fault < "\$GIT_FAULTS" 2> /dev/null
-[ "\$fault" = lock ] && [ "\$1" = prepared ] && : > "\$GIT_FAULTS" && kill -9 \$PPID
+[ "\$fault" = lock ] && [ "\$1" = prepared ] && : > "\$GIT_FAULTS" && stop_parent
 exit 0
 """
 
@@ -37,6 +49,9 @@ struct FollowedStore
     repository::String
     faults::String
 end
+
+"How many faults ended no process, because the process that they were for had ended before."
+count_missed_faults(followed) = (path = followed.faults * "-missed"; isfile(path) ? countlines(path) : 0)
 
 "Call a function with a store and an empty repository without files. A server that starts in it uses the `git` with faults, and the settings of git name Bob."
 function with_followed_store(action)
@@ -61,7 +76,9 @@ function commit_other(followed, files...; message = "other")
     for (path, content) in files
         text *= content === nothing ? "D $path\n" : "M 100644 inline $path\ndata $(sizeof(content))\n$content\n"
     end
-    run(pipeline(`$REAL_GIT -C $(followed.repository) fast-import --quiet`; stdin = IOBuffer(text)))
+    # A git that a stopped request left can move the branch at the same moment. This writer then begins again.
+    write_text(errors) = success(pipeline(`$REAL_GIT -C $(followed.repository) fast-import --quiet`; stdin = IOBuffer(text), stderr = errors))
+    write_text(devnull) || write_text(devnull) || write_text(stderr) || error("the other writer made no commit")
     return read_tip(followed)
 end
 
