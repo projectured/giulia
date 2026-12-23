@@ -837,6 +837,11 @@ with `requires(x < limit())`, and no function has the name `limit`. Alice writes
 | `merge alice bob` | `c` uses the `limit` of Bob, and there was no question about `c`. | The answer has the conflict of `c(Int)`. |
 | the same call in the body of a function | A conflict. | A conflict. |
 
+Two agents wrote a thing with the same name for each place of a definition that can hold an open name, 18 places. Five of them had the fault: `requires`, `provides`, `declares` and
+`keeps` in a method, and the line `keeps(f, …)` of a function. Each of these is a part of its own. The other 13 places are in the content, and they had the question already: a call in a
+body, the value of a keyword, the type of an argument, of a result and of a field, a member of a union, the limit of a type parameter of a method and of a struct, the type above a
+struct and above an abstract type, a `maintains`, and a type or a set in a constant. Now all 18 places have it.
+
 The first run of 100,000 steps (seeds 30000 to 30499) found this fault in one round of 500, because only the check of two orders of the merges saw it. The second description of the
 rules allowed each version when no side had an edit. It now asks for a conflict when an open name got two things (`has_two_things` in
 [MergeComparison.jl](../../test/MergeComparison.jl)), and so finds the fault in 7 rounds of 40. The compiler now has the rule of a body for the conditions too: it joins the things of

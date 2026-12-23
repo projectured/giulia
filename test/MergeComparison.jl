@@ -129,8 +129,8 @@ function check_merged_parts(bases, source, target, merged; is_decided = false, i
         # One side deleted the line of a function, and the other one gave it another set: a conflict.
         has_new_set(program) = any(base -> !is_version(program, get_part(program, thing, PART_KEEPS), get_part(base, thing, PART_KEEPS)), bases)
         is_line_conflict = is_owner && !(nothing in old) && (from === nothing) != (into === nothing) && has_new_set(from === nothing ? target : source)
-        # An open name got its thing on each side, and the two things are not the same: a conflict, in a body and in a condition.
-        has_two_things = (is_side_part(part) || part == PART_CONTENT && is_method(from) && is_method(into)) && from !== nothing && into !== nothing && !is_same_but_open(from, into)
+        # An open name got its thing on each side, and the two things are not the same: a conflict, in a body, in a condition and in each other definition.
+        has_two_things = (is_side_part(part) || part == PART_CONTENT && !is_owner) && from !== nothing && into !== nothing && !is_same_but_open(from, into)
         allowed = is_line_conflict ? (is_decided ? [from, into] : []) :
                   has_source_edit && has_target_edit ? (get_hash(from) == get_hash(into) ? [from] : is_decided ? [from, into] : part == PART_PLACE || is_owner ? [into] : []) :
                   has_source_edit ? [from] : has_target_edit ? [into] : has_two_things ? (is_decided ? [from, into] : []) : [from, into, old...]
