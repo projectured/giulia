@@ -731,6 +731,30 @@ The shares before are those of the run with 108.3 %. `InstanceTest` and `NewServ
 - **A shorter time limit of the random programs won nothing,** because their tests seldom reach it.
 - **The random rounds that also exist as a comparison** need about 19 % of the budget together. They are the next way to 60 s, and a loss for a run on this machine.
 
+**Room, fourth part (2026-12-23).** With the branch of the tasks, all files need 136 % of the budget: the log of its last run has 139.8 %, and `PrintTest` needs 3.8 points less since then.
+**The owner** decided two changes, and that the check of each day has a limit of 145 % until they are on `main`, and 110 % after that:
+
+- **`CloneTest`, `KeptAnswerTest` and `ProofTest` run only on GitHub.** They need 21.4 % of the budget together. A run without a name leaves them out and says so, and the budget
+  does not count them. GitHub runs all files at each land. The guide names the branches that run one of them by its name before the land.
+- **Four files do the same checks with less work:**
+
+| File | Share before | Share after | What changed |
+|---|---|---|---|
+| `NewServerTest` | 8.0 % | 6.4 % | 36 cases with values of open types share one pair of servers in place of 36 pairs, and a branch for each of their 8 first programs. Each answer is equal to that of a server of its own. |
+| `ProfileTest` | 6.9 % | 5.2 % | One profile of 1 s checks a method that calls itself and the list of a task, in place of two longer ones. |
+| `SelfCompileTest` | 4.0 % | 3.7 % | Both tests of the whole compiler use one compiled program. |
+| `TaskTest` | 3.5 % | 3.0 % | The second run with deep stacks has 2 tasks in place of 20. It still uses the stacks of the first run again. |
+
+| All files, in the second run with one process | Before | After |
+|---|---|---|
+| a run without a name, which has the limit | 136 % | 109.5 % |
+| with the files that only GitHub runs | 136 % | 130.9 % |
+
+- **So 21.4 points moved to GitHub, and the four files need 4.1 points less.** The rest of the difference is between two runs.
+- **The first run after another build** needed 124.5 and 147.6 %, for the reason that the third part gives.
+- **The merged profile finds the same faults.** With a count for each call of a method that calls itself, and with such a method two times in a list, `ProfileTest` fails.
+- **The start of a server was not the large cost of the cases.** One pair of servers alone won 0.35 points. The compilation of the first programs was the cost, so the shared branches won 1.1 more.
+
 **What is open:**
 
 - **The way to 60 s,** or another number. The owner decides.
