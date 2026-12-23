@@ -376,6 +376,9 @@ function make_struct_program(random)
         type = choose(generator, ("List", "Any"))
         generator.is_open, generator.open_name = Ref(false), type == "Any" ? "b" : ""
         lines, actions = make_struct_statements!(generator, StructNames(["a", "b"], ["s"], []), Dict{String,Vector{Int}}(), 1, true)
+        # A run that gives a function a broken value has another reason than the check before the call. Only a `finally` can give one, that of a call which an exception left.
+        pushfirst!(lines, "    if !(a.count <= length(a.items) && b.count <= length(b.items) && length(s.items) > 0 && s.items[1] <= s.limit)\n        error(\"got\")\n    end\n")
+        pushfirst!(actions, call -> all(name -> is_good_model_value(call.variables[name]), ("a", "b", "s")) || throw(ModelFault("error", () -> "got")))
         push!(generator.functions, ModelFunction("f$index", "Vector{String}, List, $type, Stack", actions, generator.is_open))
         push!(texts, "function f$index(log::Vector{String}, a::List, b::$type, s::Stack)::Int\n    total = 0\n$(join(lines))    return total\nend\n")
     end
