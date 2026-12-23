@@ -166,7 +166,7 @@ static void leave_run(void) {
 // Whether the fault of a side names a method: a broken condition or a broken declaration. The server writes the reason of such a fault.
 static bool has_fault_method(const Side *side) {
     int64_t kind = side->fault_numbers[0];
-    return kind == FAULT_REQUIRES || kind == FAULT_PROVIDES || kind == FAULT_DECLARES;
+    return kind == FAULT_REQUIRES || kind == FAULT_PROVIDES || kind == FAULT_MAINTAINS || kind == FAULT_DECLARES;
 }
 
 static bool is_in_time(const Side *side) {
@@ -264,6 +264,7 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.note_write = note;
     machine.names = table->names;
     machine.scoped_values = &side->scoped_values;
+    machine.touched_values = &side->touched_values;
     *side_machine = (SideMachine){machine, side};
     table->table[0] = (char *)side_machine;
 }
@@ -283,6 +284,7 @@ static void prepare_side(Side *side, const SideInput *input, bool is_all_traced)
         munmap(side->inner_machine.machine.region, MEMORY_SIZE);
     }
     leave_scopes(&side->scoped_values, NULL);
+    clear_touched_values(&side->touched_values);
     side->input = input;
     fill_table(&side->inner, input->traced_offsets, input->normal_offsets);
     if (is_all_traced) fill_table(&side->outer, input->traced_offsets, input->normal_offsets);

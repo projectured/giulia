@@ -333,6 +333,7 @@ end
 const SELECT_SLOT_START = "select "
 const METHODS_SLOT_START = "methods "
 const OPEN_SLOT_START = "open "
+const TOUCHED_SLOT_START = "open maintains("  # the code that checks the condition of a struct for the address of a value
 const BOXED_SLOT_START = "boxed "
 const HAS_SLOT_START = "has "
 const CALLED_SLOT_START = "called "

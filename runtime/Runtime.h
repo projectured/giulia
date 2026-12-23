@@ -207,6 +207,30 @@ typedef struct {
     int64_t change_count;
 } ScopedValues;
 
+// The condition of a struct in the code of a method that can break it: a constant of this code. The first two words are the first number of the fault.
+typedef struct {
+    int32_t method, condition;          // the slot of the method, or 0 for a request, and that of the condition, as `maintains(List)`
+    int64_t entry;                      // the slot `open maintains(List)`, whose code gets the address of the value
+    int64_t type, size;                 // the number of the struct, and the bytes of a value of a struct that can not change, else 0
+} TouchedCondition;
+
+// A value whose condition a method can break, in the list of the run. The frames of the methods that a method called are below its mark.
+typedef struct TouchedValue {
+    struct TouchedValue *before;
+    const char *mark;                   // an address in the frame of the method
+    const TouchedCondition *condition;  // NULL when its check started
+    char *value;                        // the object, or the address of the bytes behind this entry for a struct that can not change
+    int64_t size;                       // the bytes behind this entry
+    int64_t header;                     // the number of the type, as before each value
+} TouchedValue;
+
+// The values of a run whose conditions wait for a check, at the safety level 2. The entries lie one after the other in `memory`. The code reads the first word.
+typedef struct {
+    TouchedValue *newest;               // or NULL
+    char *memory;
+    int64_t limit;                      // the bytes that the entries can use before the run looks for equal ones
+} TouchedValues;
+
 // What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
 typedef struct {
     char *next, *end;                   // the free part of the region
@@ -298,6 +322,11 @@ typedef struct {
     // The code of a method that declares `makes_nothing` uses this one, at the safety level 2, at its start and at each end. It gives the bytes that the run
     // took for its values until now. A search for free memory does not change the number.
     int64_t (*count_memory)(char **table);
+    // The code of a method that can break the condition of a struct uses these two, at the safety level 2. The function puts a value into the list before the
+    // method changes it, with an address in the frame of the method. The end of the method takes out the values with an address in its frame or below it, and
+    // checks each one. A `catch` does so for the calls that the exception left.
+    TouchedValues *touched_values;
+    void (*touch_value)(char **table, const char *mark, const TouchedCondition *condition, char *value);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;
@@ -319,6 +348,8 @@ typedef struct {
 //   FAULT_CALL                                         the address of the called value, and the count of its arguments, below 0 when only
 //                                                      their types do not fit; the fault that a run gives is `FAULT_METHOD`
 //   FAULT_TYPE                                         the address of the value, and the number of the type that it needs
+//   FAULT_MAINTAINS                                    the slot of the method, and the slot of the condition times `CONDITION_PLACE_UNIT`, and the address of
+//                                                      the value, whose print is the text of the fault
 // The fault that a run gives has the number of the elements, of the parts or of the bytes in place of an address.
 // `FAULT_DECLARES` is a run that broke the declaration of a method. Its first number is the word of the declaration in the machine. For a
 // method that changed an argument which it declares to keep, the place of this argument times `DECLARATION_ARGUMENT_UNIT` times
@@ -330,7 +361,7 @@ typedef struct {
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
-             FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE };
+             FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE, FAULT_MAINTAINS };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and
@@ -379,6 +410,7 @@ int64_t read_processor_time(void);
 Machine make_machine(size_t size, void (*leave)(void));
 void set_c_address_bit(char *value);
 void leave_scopes(ScopedValues *scoped, const Handler *handler);
+void clear_touched_values(TouchedValues *touched);
 void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
 void move_array(char **table, Array *array, int64_t size);

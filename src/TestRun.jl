@@ -25,16 +25,19 @@ struct RunFault
     slot::String
     place::Int
     text::String
+    condition::String       # the slot of the broken condition of a struct, or ""
 end
 
-const NO_FAULT = RunFault(0, "", 0, "")
+const NO_FAULT = RunFault(0, "", 0, "", "")
 
 is_no_fault(fault::RunFault) = fault.kind == 0 && isempty(fault.text)
 
 "The fault from the numbers of an answer of a run process. `slots` gives the slot of each number of the program table."
 function read_run_fault(slots, kind::Integer, first_number::Integer, text::String)
-    Compiler.has_fault_slot(kind) || return RunFault(kind, "", 0, text)
-    return RunFault(kind, slots[mod(first_number, Compiler.CONDITION_PLACE_UNIT)], div(first_number, Compiler.CONDITION_PLACE_UNIT), text)
+    Compiler.has_fault_slot(kind) || return RunFault(kind, "", 0, text, "")
+    slot, place = mod(first_number, Compiler.CONDITION_PLACE_UNIT), div(first_number, Compiler.CONDITION_PLACE_UNIT)
+    kind == Compiler.FAULT_MAINTAINS && return RunFault(kind, slots[slot], 0, text, slots[place])
+    return RunFault(kind, slots[slot], place, text, "")
 end
 
 """
@@ -49,7 +52,8 @@ function describe_run_fault(checked::CheckedProgram, fault::RunFault)
         (; names) = questions.program
         code_slot = Compiler.get_number!(names, fault.slot)
         slot = Compiler.get_positional_slot(names, code_slot)
-        definition = Compiler.show_definition(bound, Compiler.find_code_thing(bound, code_slot))
+        definition_slot = isempty(fault.condition) ? code_slot : Compiler.get_number!(names, fault.condition)
+        definition = Compiler.show_definition(bound, Compiler.find_code_thing(bound, definition_slot))
         Compiler.describe_method_fault(questions.program, definition, names.texts[slot], fault.kind, fault.place, fault.text)
     end
 end

@@ -1973,20 +1973,23 @@ make_list() = List(Int[], 0)                      # it makes a value
 
 - **The end of a method checks each value that the method touched,** before the `provides`. Before a call of a method whose arguments can hold a value of the struct, the run checks them too. A call that gets only a part, as
   `list.items`, does not. A call that makes a value of the struct checks it at once.
-- **The run writes each touched value into a list of the machine,** just before the step. An entry has the value, the slot of its condition, the method with the place of the condition, and an address in the frame of the
-  method. The method remembers the length of the list at its start, so it knows its own entries. **Rejected:** one hidden variable for each step in the text. A loop can touch many lists, one after another, and all of
+- **The run writes each touched value into a list of the machine,** before the step. An entry has the value, the slot of its condition, the method, and an address in the frame of the method. The frames of the methods that
+  a method called lie below this address, so the end of a method takes its own entries and those that such a call left. **Rejected:** one hidden variable for each step in the text. A loop can touch many lists, one after another, and all of
   them must keep the condition only at the end. **Rejected:** a check directly after each step, because `push!` and the new count are two steps.
 - **An entry names its condition by the slot `open maintains(List)`,** which takes the value as a pointer. The compiler has this kind of slot for a call that selects its method. **Rejected:** one call that selects the
   condition for each value. Then an error in one condition blocks each test that touches a value with another condition.
 - **A value that the method touches again is not a second time in the list** when it is one of the last entries. When the list is full, the run first takes out the values that are there two times, and only then makes the
   list longer. A struct that can not change has its bytes in the list, so the check makes no value in the memory of the program.
-- **A call that gets an array and only reads it has no check.** The code comes from the check of the body, and the facts come from the code. So the code reads the answer from a constant with a flag for each step, and the
-  constant comes from a new question after the facts, `ASK_CHECKED_STEPS`. **Rejected:** a check after each such call. It costs a run of the condition for a method that only reads, and a value that was broken before
+- **A call that gets an array and only reads it has no check.** The code comes from the check of the body, and the facts come from the code. So the code reads the answer from a constant with a flag for each such read of an array, and
+  the constant comes from a new question after the facts, `ASK_CHANGED_READS`. **Rejected:** a check after each such call. It costs a run of the condition for a method that only reads, and a value that was broken before
   gives this method the fault.
 - **A `catch` checks what the methods that the exception left touched,** because the values can still be in use. Their entries have an address in a frame that the exception left, as a record of a measure has. The fault
   names the method that the exception left. An exception that leaves the program needs no check. So a `catch` around a call that can break a condition can throw a `ConditionError`, and the facts say so.
-- **An array through a variable** needs the value that the array came from. The method keeps this value beside the variable, in a hidden variable for each pair of a variable and a struct.
-- **The fault is a `ConditionError` with the kind `:maintains`,** and its reason is: `add!(List, Int)` broke `list.count <= length(list.items)` of `List`, with list = `List([1], 2)`.
+- **The method writes the entry when it reads the array from the value,** and only when this read reaches a step that changes the array. So `items = list.items` writes the entry for `push!(items, 1)`, also through a tuple or
+  a `for`. **Rejected:** a hidden variable beside each variable that keeps the value of the array, with an entry just before the step. It needs a copy in each assignment, tuple and `for`, and it saves only a check of a value
+  whose step did not run.
+- **The summary has the exceptions of such a late check:** the types that the check of a value can throw which a call left. Each `try` with a `catch` around the call can throw them.
+- **The fault is a `ConditionError` with the kind `:maintains`.** Its first number is the slot of the method and the slot of the condition, so it needs no order of the conditions. Its reason is: `add!(List, Int)` broke `list.count <= length(list.items)` of `List`, with list = `List([1], 2)`.
 - **At level 1 and 0 there is no check,** and the code of a program without a `maintains` stays the same at each level. At level 2, a method that can break a condition has no copies in its callers, as a method with a
   record in its frame.
 

@@ -30,7 +30,7 @@ static bool is_region_kept;             // an instance keeps what its requests m
 static bool has_kept_run;               // and its first run started with a free region
 static char fault_text[400];
 static Fault fault;                     // why the last run ended
-static char *printed_value;             // the text of the value of a broken `provides`, which `fault` points to
+static char *printed_value;             // the text of the value of a broken condition, which `fault` points to
 
 static void set_fault(int64_t size) {
     fault.text = fault_text;
@@ -69,7 +69,7 @@ static int64_t count_memory(char **table);
 // Whether the values of a run lie in pages, as in each run of `call_function`, and not one after the other.
 static bool has_pages(const Machine *run) { return run->allocate != allocate_in_region; }
 
-// Prints the value of a broken `provides`, whose address is `value`. The code of the compiler in Julia gives each type the number 0 and has no
+// Prints the value of a broken `provides` or of a broken condition of a struct, whose address is `value`. The code of the compiler in Julia gives each type the number 0 and has no
 // descriptions, so its fault has no value.
 static void print_result(char **table, int64_t value) {
     if (*(const int32_t *)((const char *)value - HEADER_SIZE) <= 0) return;
@@ -146,6 +146,97 @@ void leave_scopes(ScopedValues *scoped, const Handler *handler) {
     while (scoped->change_count > 0 && is_left(scoped->changes[scoped->change_count - 1].frame, handler)) take_scoped_value_back(scoped);
 }
 
+// The values whose conditions wait for a check.
+//
+// A method puts a value into the list before it changes a part that the condition reads. Its end checks the values with a mark in its frame, or below it for a
+// call that an exception left. A loop can touch one value many times, so a touch looks at the last entries first, and the run takes the equal entries out when
+// the list becomes long. A value of a struct that can not change lies in the list with its bytes, so the check makes no value in the memory of the program.
+enum { TOUCHED_ROOM = 256 << 20, TOUCHED_LIMIT = 1 << 20, TOUCH_SEARCH_COUNT = 8 };
+
+static TouchedValues main_touched_values;
+
+static uint64_t mix_word(uint64_t hash, uint64_t word) {
+    hash = (hash ^ word) * 0x9e3779b97f4a7c15u;
+    return hash ^ hash >> 32;
+}
+
+static int64_t get_entry_size(const TouchedValue *entry) { return sizeof *entry + ((entry->size + 7) & -8); }
+
+static const char *get_touched_end(const TouchedValues *touched) {
+    return touched->newest ? (const char *)touched->newest + get_entry_size(touched->newest) : touched->memory;
+}
+
+static bool is_same_touch(const TouchedValue *entry, const char *mark, const TouchedCondition *condition, const char *value) {
+    if (entry->mark != mark || entry->condition != condition) return false;
+    return entry->size ? memcmp(entry->value, value, entry->size) == 0 : entry->value == value;
+}
+
+static uint64_t hash_touch(const TouchedValue *entry) {
+    uint64_t hash = mix_word((uintptr_t)entry->mark, (uintptr_t)entry->condition);
+    if (!entry->size) return mix_word(hash, (uintptr_t)entry->value);
+    for (int64_t place = 0; place < entry->size; place += 8) {
+        uint64_t word = 0;
+        memcpy(&word, entry->value + place, entry->size - place < 8 ? entry->size - place : 8);
+        hash = mix_word(hash, word);
+    }
+    return hash;
+}
+
+// Takes out each entry that is equal to an older one. The other entries keep their order.
+static RARE void drop_equal_touches(TouchedValues *touched) {
+    const char *end = get_touched_end(touched);
+    size_t room = 1024;
+    while (room < 2 * (size_t)(end - touched->memory) / sizeof(TouchedValue)) room *= 2;
+    TouchedValue **found = map_memory(room * sizeof *found, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+    char *target = touched->memory;
+    touched->newest = NULL;
+    for (char *place = touched->memory; place < end;) {
+        TouchedValue *entry = (TouchedValue *)place;
+        int64_t size = get_entry_size(entry);
+        place += size;
+        size_t index = hash_touch(entry) & (room - 1);
+        while (found[index] && !(entry->condition && found[index]->size == entry->size && is_same_touch(found[index], entry->mark, entry->condition, entry->value)))
+            index = (index + 1) & (room - 1);
+        if (found[index]) continue;
+        TouchedValue *kept = memmove(target, entry, size);
+        if (kept->size) kept->value = (char *)(kept + 1);
+        kept->before = touched->newest;
+        touched->newest = found[index] = kept;
+        target += size;
+    }
+    munmap(found, room * sizeof *found);
+}
+
+static void touch_value(char **table, const char *mark, const TouchedCondition *condition, char *value) {
+    TouchedValues *touched = get_machine(table)->touched_values;
+    const TouchedValue *other = touched->newest;
+    for (int count = 0; other && count < TOUCH_SEARCH_COUNT; count++, other = other->before)
+        if (is_same_touch(other, mark, condition, value)) return;
+    if (!touched->memory) {
+        touched->memory = map_memory(TOUCHED_ROOM, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+        touched->limit = TOUCHED_LIMIT;
+    }
+    int64_t size = sizeof(TouchedValue) + ((condition->size + 7) & -8);
+    if (get_touched_end(touched) + size > touched->memory + touched->limit) {
+        drop_equal_touches(touched);
+        int64_t used = get_touched_end(touched) - touched->memory;
+        while (touched->limit < 2 * used + size && touched->limit < TOUCHED_ROOM) touched->limit *= 2;
+        if (used + size > touched->limit) stop(table, FAULT_MEMORY, 0, 0);
+    }
+    TouchedValue *entry = (TouchedValue *)get_touched_end(touched);
+    *entry = (TouchedValue){touched->newest, mark, condition, value, condition->size, condition->type};
+    if (condition->size) entry->value = memcpy(entry + 1, value, condition->size);
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    touched->newest = entry;
+}
+
+// Makes the list empty, and gives the system back the pages of a long one.
+void clear_touched_values(TouchedValues *touched) {
+    touched->newest = NULL;
+    if (touched->limit > TOUCHED_LIMIT) madvise(touched->memory + TOUCHED_LIMIT, touched->limit - TOUCHED_LIMIT, MADV_DONTNEED);
+    touched->limit = touched->memory ? TOUCHED_LIMIT : 0;
+}
+
 // Continues the run at the handler of the last `try` that waits, as `llvm.eh.sjlj.longjmp` does: with the stack pointer of its third word, and at
 // the place of its second word. The code there reads no other register.
 _Noreturn static void jump_to_handler(Machine *machine) {
@@ -182,7 +273,7 @@ static const char *get_exception_name(int64_t kind) {
     case FAULT_METHOD: return "MethodError";
     case FAULT_TYPE: return "TypeError";
     case FAULT_STACK: return "StackOverflowError";
-    case FAULT_REQUIRES: case FAULT_PROVIDES: return "ConditionError";
+    case FAULT_REQUIRES: case FAULT_PROVIDES: case FAULT_MAINTAINS: return "ConditionError";
     default: return "";
     }
 }
@@ -259,7 +350,8 @@ static RARE void continue_calls(WaitingCalls *list, const WaitingCalls *kept, co
 }
 
 // Writes the fault of a run, which keeps the numbers that its reason needs: none for `error`, whose text is the reason, and the slot of the method with the
-// place of the condition for a broken condition, whose text is the value of the method or "". A broken declaration keeps the slot of the method with
+// place of the condition for a broken condition, whose text is the value of the method or "". A broken condition of a struct has the value of the struct
+// as its text. A broken declaration keeps the slot of the method with
 // the number of the fact, and its text is the name of the function that the run called or of the type of the exception that left the method, or ""
 // when the run changed an argument.
 static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t second) {
@@ -314,6 +406,7 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` or `popfirst!` of an array without elements")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:
+    case FAULT_MAINTAINS:
         print_result(table, second);
         fault.second = 0;
         break;
@@ -522,6 +615,7 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
             end_run(table, FAULT_TYPE, fields[3], find_julia_part((const TypeDescription *)fields[2])->type);
     } else if (has_type_name(table, exception, "ConditionError")) {
         if (has_text((const Text *)fields[0], "requires")) end_run(table, FAULT_REQUIRES, fields[2], 0);
+        if (has_text((const Text *)fields[0], "maintains")) end_run(table, FAULT_MAINTAINS, fields[2], fields[1]);
         end_run(table, FAULT_PROVIDES, fields[2], fields[1]);
     } else if (has_type_name(table, exception, "Base.CodePointError{UInt32}")) {
         end_run(table, FAULT_CODE_POINT, *(const uint32_t *)exception, 0);
@@ -905,6 +999,14 @@ static char *make_condition_error(char **table, const int64_t *types, const char
     return (char *)object;
 }
 
+// The value of a broken condition of a struct for its exception. The bytes of a struct that can not change lie in the list of the touched values.
+static char *take_touched_value(char **table, char *value) {
+    const TouchedValues *touched = get_machine(table)->touched_values;
+    if (!touched->memory || value < touched->memory || value >= touched->memory + TOUCHED_ROOM) return value;
+    const TouchedValue *entry = (const TouchedValue *)value - 1;
+    return memcpy(make_object(table, entry->header, entry->size), value, entry->size);
+}
+
 static char *make_type_error(char **table, const int64_t *types, int64_t value, int64_t type) {
     int64_t *object = (int64_t *)make_object(table, types[TYPE_ERROR], 4 * sizeof value);
     // Each field has a value before the next allocation, which can start a search for free memory.
@@ -955,6 +1057,7 @@ static char *make_exception(char **table, const int64_t *types) {
     case FAULT_C_FUNCTION: return make_word(table, types[ERROR_EXCEPTION], copy_message(table, types, fault_text));
     case FAULT_REQUIRES: return make_condition_error(table, types, "requires", (int64_t)make_object(table, types[NOTHING_TYPE], 0), first);
     case FAULT_PROVIDES: return make_condition_error(table, types, "provides", second, first);
+    case FAULT_MAINTAINS: return make_condition_error(table, types, "maintains", (int64_t)take_touched_value(table, (char *)second), first);
     default: fail("a fault without an exception reached a `catch`");
     }
 }
@@ -1674,6 +1777,7 @@ MAKE_ENTRY(set_scoped_value, "");
 MAKE_ENTRY(leave_scoped_values, "");
 MAKE_ENTRY(allocate_in_pages, "");
 MAKE_ENTRY(count_memory, "");
+MAKE_ENTRY(touch_value, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
@@ -1691,6 +1795,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .scoped_values = &main_scoped_values, .set_scoped_value = enter_set_scoped_value, .leave_scoped_values = enter_leave_scoped_values,
                      .move_bytes = memmove,
                      .count_memory = enter_count_memory,
+                     .touched_values = &main_touched_values, .touch_value = enter_touch_value,
                      .region = region, .leave = leave};
 }
 
@@ -1708,8 +1813,8 @@ Machine make_machine(size_t size, void (*leave)(void)) {
 
 enum { PAGE_SIZE = 1 << 16, LARGE_SIZE = PAGE_SIZE / 4, FREE_PATTERN = 0xdb };
 enum { HELD_WORD_ROOM = 1 << 20 };     // the held words of `hold_words`
-// Two for each word of a stack of 16 MB, for each held word, and for the value of each change of a scoped value.
-enum { HELD_ROOM = (4 << 20) + 2 * HELD_WORD_ROOM + 2 * SCOPED_CHANGE_ROOM };
+// Two for each word of a stack of 16 MB, for each held word, for the value of each change of a scoped value, and for each word of the touched values.
+enum { HELD_ROOM = (4 << 20) + 2 * HELD_WORD_ROOM + 2 * SCOPED_CHANGE_ROOM + TOUCHED_ROOM / 4 };
 static const int64_t SEARCH_SIZE = (int64_t)256 << 20;
 enum PageState { PAGE_UNUSED, PAGE_SMALL, PAGE_LARGE_FIRST, PAGE_LARGE_REST };
 
@@ -1862,7 +1967,7 @@ static __attribute__((noinline)) void add_held_words(char **table, const void *s
 }
 
 // Reads each word of the stack from the frame of this function to the start of the run, each held word of `hold_words`, the exception of the last
-// throw, and the value of each `with` that waits. It runs before the marks of the last search go.
+// throw, the value of each `with` that waits, and the touched values. It runs before the marks of the last search go.
 static __attribute__((noinline)) void find_held_values(char **table) {
     volatile int64_t here = 0;
     const char *stack = (const char *)((uintptr_t)&here & -(uintptr_t)8);
@@ -1872,6 +1977,10 @@ static __attribute__((noinline)) void find_held_values(char **table) {
     add_held_words(table, memory.held_words, memory.held_word_count, 1);
     add_held_words(table, &machine->exception, 1, 1);
     add_held_words(table, machine->scoped_values->changes, machine->scoped_values->change_count, sizeof(ScopedChange) / sizeof(char *));
+    for (const TouchedValue *entry = machine->touched_values->newest; entry; entry = entry->before) {
+        if (entry->size) add_held_words(table, entry->value, entry->size / 8, 1);
+        else add_held_word(table, entry->value);
+    }
 }
 
 // The block of an array when it lies in the pages, or NULL. The 8 bytes before the first element are always in the block.
@@ -2499,6 +2608,7 @@ void start_run(Program *program, const char *stack_end) {
     memset(machine.active_measures, 0, sizeof machine.active_measures);
     machine.active_throws = NULL;
     leave_scopes(machine.scoped_values, NULL);
+    clear_touched_values(machine.touched_values);
     clear_fault();
     if (is_region_kept && has_kept_run) {
         memory.stack_end = stack_end;
@@ -2583,6 +2693,9 @@ const char *get_fault_reason(int64_t *size) {
                          slot, place, (int)(fault.size < 300 ? fault.size : 300), fault.text);
     else if (fault.kind == FAULT_PROVIDES)
         count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " broke its `provides` %" PRId64, slot, place);
+    else if (fault.kind == FAULT_MAINTAINS)
+        count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " broke the condition in the slot %" PRId64 " of the value %.*s",
+                         slot, place, (int)(fault.size < 300 ? fault.size : 300), fault.text);
     else if (fault.kind == FAULT_DECLARES && place >= DECLARATION_ARGUMENT_UNIT)
         count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " declares the fact %" PRId64 ", and its run changed its argument %" PRId64,
                          slot, place % DECLARATION_ARGUMENT_UNIT, place / DECLARATION_ARGUMENT_UNIT);

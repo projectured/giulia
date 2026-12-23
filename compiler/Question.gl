@@ -44,7 +44,8 @@ const ASK_EXACT_TYPES = 37                   # the fact that the method in a slo
 const ASK_MAKES_NOTHING = 38                 # the fact that a call of the method in a slot makes no value in the memory of the program
 const ASK_KEEPS_NOTHING = 39                 # the fact that nothing keeps an object of an argument after a call, and who keeps what
 const ASK_FRESH_RESULT = 40                  # the fact that the result of a call of the method in a slot is new, and that nothing else holds it
-const KIND_COUNT = 40
+const ASK_CHANGED_READS = 41                 # for each array of a struct that the function in a slot gives to a method: whether this method can change it
+const KIND_COUNT = 41
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -129,7 +130,7 @@ end
 # other: the computation stops, and `find_answer!` continues with the question that it needs.
 function is_in_chain(kind::Int)
     return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_NO_OUTSIDE_EFFECT || kind == ASK_GROUP_CALLS ||
-           kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind >= ASK_EXACT_TYPES && kind <= ASK_FRESH_RESULT
+           kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind >= ASK_EXACT_TYPES && kind <= ASK_CHANGED_READS
 end
 
 function is_input(kind::Int)
@@ -795,7 +796,7 @@ function get_layer(kind::Int)
     if kind == ASK_CYCLES
         return 2
     elseif kind >= ASK_FUNCTION && kind <= ASK_TRACED_CODE || kind == ASK_REQUEST || kind == ASK_SUMMARY || kind >= ASK_CYCLE && kind <= ASK_NO_OUTSIDE_EFFECT ||
-           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING || kind >= ASK_CALL_NODES && kind <= ASK_FRESH_RESULT
+           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING || kind >= ASK_CALL_NODES && kind <= ASK_CHANGED_READS
         return 3
     end
     return 1
@@ -921,6 +922,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_summary(program, name)
     elseif kind == ASK_CLOSURE
         return compute_closure(program, name)
+    elseif kind == ASK_CHANGED_READS
+        return compute_changed_reads(program, name)
     end
     for fact in 1:FACT_COUNT
         if kind == get_fact_question(fact)

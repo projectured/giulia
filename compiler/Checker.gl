@@ -17,6 +17,7 @@ struct StructStep
     node::Int                                # the number of the node of the step
     type::Int                                # the struct
     argument::Int                            # for a `BREAK_GIVE`, the place of the array in the arguments of the call, else 0
+    reads::Vector{Int}                       # for a `BREAK_ARRAY` and a `BREAK_GIVE`, the places in `struct_reads` of the reads that can give the array
 end
 
 mutable struct FunctionChecker
@@ -63,6 +64,7 @@ mutable struct FunctionChecker
     value_slots::Vector{Int}                 # what the values of the function reach: the slots that its closures call, and the type of each function that is a value
     uses_condition::Bool                     # the function uses a struct with a condition
     struct_steps::Vector{StructStep}         # the steps that can break the condition of a struct, after the whole check
+    struct_reads::Vector{Node}               # the reads of a field that a condition reads, whose arrays the search for these steps followed
 end
 
 # The text for LLVM of a function, in the parts that `compute_code` puts together.
@@ -461,7 +463,7 @@ function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool,
     end
     return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Layout[], Int[], Int[],
                            String[], 0, 0, 0, Int[], Int[], is_request, 0, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], 0,
-                           CheckedClosure[], Int[], false, StructStep[])
+                           CheckedClosure[], Int[], false, StructStep[], Node[])
 end
 
 # A function is checked again while the whole type of a variable grew after a read of it, so that a read in a loop sees the values of all its

@@ -87,6 +87,8 @@ mutable struct LlvmWriter
     throws_record::String                    # when the run checks which exceptions leave the method: the address of its record in the frame, else ""
     throws_address::String                   # when the body runs: the address of the word of the machine for these records, else ""
     outer_throws::String                     # and the value that the word had at the start of the body
+    touch_mark::String                       # when the function can break the condition of a struct and the run checks it: an address in its frame, else ""
+    touched_types::Vector{Int}               # the structs whose condition has a constant in the text
 end
 
 function make_writes_check()
@@ -108,7 +110,7 @@ end
 
 function make_llvm_writer(checker::FunctionChecker, is_traced::Bool, layout::RequestLayout)
     return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], false, "", "",
-                      make_writes_check(), "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], 0, false, Int[], "", "", "", "", "", "")
+                      make_writes_check(), "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], 0, false, Int[], "", "", "", "", "", "", "", Int[])
 end
 
 function write_function_code!(writer::LlvmWriter)
@@ -129,6 +131,7 @@ function write_function_code!(writer::LlvmWriter)
     if has_active_throws(checker.program, checker.tree)
         writer.throws_record = add_value!(writer, ["alloca ", THROWS_RECORD_TYPE])
     end
+    write_touch_mark!(writer)
     write_loop_memory!(writer)
     write_writes_memory!(writer)
     write_try_memory!(writer, checker.tree.children[3])
@@ -243,6 +246,7 @@ function write_request_code(checker::FunctionChecker, layout::RequestLayout)
         add_line!(writer, ["store i1 ", flag, ", ptr ", get_flag(index)])
     end
     write_question_memory!(writer)
+    write_touch_mark!(writer)
     write_try_memory!(writer, checker.tree.children[3])
     mark_volatile_variables!(writer, checker.tree.children[3], false)
     write_boxes!(writer, 0)
@@ -405,6 +409,7 @@ end
 
 # End the function with a value of a type, or without a value.
 function write_end!(writer::LlvmWriter, type::Int, value::String)
+    write_touched_end!(writer)
     if writer.checker.is_request
         write_request_end!(writer, type, value)
         return
@@ -1304,6 +1309,7 @@ function write_assignment!(writer::LlvmWriter, node::Node)
         object = write_value!(writer, target.children[1])
         address = write_field_address!(writer, target, object)
         value = write_value!(writer, source)
+        write_field_touch!(writer, target, object)
         add_line!(writer, ["store ", get_value_type(writer, target), " ", write_converted!(writer, value, source.type, target.type), ", ptr ", address])
         note_write!(writer, target.children[1].type, object, make_number_text(target.target))
     else
@@ -1323,6 +1329,7 @@ function write_place!(writer::LlvmWriter, place::Node, value::String, type::Int)
     address = ""
     number = ""
     if place.kind == NODE_FIELD
+        write_field_touch!(writer, place, owner)
         address = write_field_address!(writer, place, owner)
         number = make_number_text(place.target)
     else
@@ -1536,6 +1543,7 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
         if reads_waiting_calls(catch_block)
             add_line!(writer, ["call void ", use_helper!(writer, HELPER_KEEP_CALLS), "(ptr %table, ptr %catch_calls", memory, ")"])
         end
+        write_caught_check!(writer, catch_handler)
         write_boxes!(writer, catch_block.number)
         if node.target != 0
             write_store_variable!(writer, node.target, write_converted!(writer, exception, NAME_ANY, writer.checker.variable_types[node.target]))
@@ -2030,6 +2038,7 @@ end
 function write_field!(writer::LlvmWriter, node::Node)
     layout = get_layout!(writer.checker, node.children[1].type)
     object = write_value!(writer, node.children[1])
+    write_read_touch!(writer, node, object)
     if layout.is_mutable
         if node.children[1].type == NAME_WEAK_REFERENCE
             write_run_read_check!(writer, node)
@@ -2292,27 +2301,33 @@ function write_struct!(writer::LlvmWriter, node::Node, arguments::Vector{String}
             address = add_value!(writer, ["getelementptr ", type, ", ptr ", object, ", i32 0, i32 ", make_number_text(index - 1)])
             add_line!(writer, ["store ", arguments[index], ", ptr ", address])
         end
+        write_made_check!(writer, node, object)
         return object
     end
     value = "zeroinitializer"
     for index in 1:length(arguments)
         value = add_value!(writer, ["insertvalue ", type, " ", value, ", ", arguments[index], ", ", make_number_text(index - 1)])
     end
+    write_made_check!(writer, node, value)
     return value
 end
 
 # The code that calls the function in the slot `index` of `called_slots` through the program table, or "" when the slot is that of a type or of a
-# block of methods. The compiler can put the function itself into its place. `body` holds a call of it.
+# block of methods. The compiler can put the function itself into its place. `body` holds a call of it, or makes a value whose condition it is.
 function write_caller(checker::FunctionChecker, body::Node, index::Int)
     if is_block_slot(checker.program.names, checker.called_slots[index])
         return ""
     end
     node = find_call(body, index)
-    if node.kind == NODE_NONE
-        return ""
-    end
     number = combine_texts(["\$", make_number_text(index)])
     entry = combine_texts(["  %e = getelementptr ptr, ptr %table, i64 ", number, "\n  %f = load ptr, ptr %e\n"])
+    if node.kind == NODE_NONE
+        if !has_made_check(checker, checker.called_slots[index])
+            return ""
+        end
+        type = get_llvm_type!(checker, get_slot_types(checker.program.names, checker.called_slots[index])[1])
+        return write_caller_function("i1", number, [type], entry, combine_texts(["i1 %f(ptr %table, ", type, " %a1)"]))
+    end
     result = get_result_type(checker, node.type)
     if node.kind == NODE_C_CALL
         return write_c_caller(node, result, number, entry)

@@ -1,0 +1,207 @@
+# The code that checks the condition of a struct, at the safety level 2.
+#
+# A call that makes a value checks its condition at once. Each other step that can break a condition puts the value into a list of the run, before the step
+# (`touch_value`). An assignment to a field does so at the assignment, and a change of an array at the read of the array from the value. The end of the method
+# takes its values out of the list and checks each one (`check_touched`), so between its own steps the method can break the condition. A value has a mark in the
+# list: an address in the frame of the method. An exception leaves the values of a call in the list, and the `catch` that takes it checks them: their marks lie
+# below its frame.
+
+# Whether the run checks the conditions of the structs.
+function has_struct_checks(writer::LlvmWriter)
+    return writer.checker.uses_condition && get_safety_level(writer.checker.program) == 2
+end
+
+# Make the mark of a function that puts values into the list.
+function write_touch_mark!(writer::LlvmWriter)
+    if has_struct_checks(writer) && touches_values(writer.checker)
+        writer.touch_mark = add_value!(writer, ["alloca i64"])
+    end
+end
+
+# Put a value into the list before the assignment to one of its fields.
+function write_field_touch!(writer::LlvmWriter, place::Node, object::String)
+    if writer.touch_mark != "" && is_condition_field(writer.checker, place)
+        write_touch!(writer, place.children[1].type, object)
+    end
+end
+
+# Put a value into the list at the read of an array that a step changes. For an array that only goes to methods, the constant of `add_changed_reads!` says whether
+# one of them can change it. The text of a request has no such constant, so each array that it gives to a method counts.
+function write_read_touch!(writer::LlvmWriter, node::Node, object::String)
+    if writer.touch_mark == ""
+        return
+    end
+    checker = writer.checker
+    read = 0
+    for index in 1:length(checker.struct_reads)
+        if checker.struct_reads[index].number == node.number
+            read = index
+        end
+    end
+    place = find_number_place(list_given_reads(checker), read)
+    if place != 0 && !checker.is_request
+        number = make_label_number!(writer)
+        add_line!(writer, ["br i1 ", write_changed_flag!(writer, place), ", label %touched", number, ", label %read", number])
+        add_label!(writer, "touched", number)
+        write_touch!(writer, node.children[1].type, object)
+        add_line!(writer, ["br label %read", number])
+        add_label!(writer, "read", number)
+    elseif place != 0 || has_number(list_changed_reads(checker), read)
+        write_touch!(writer, node.children[1].type, object)
+    end
+end
+
+# Whether a method can change the array of a read of `list_given_reads`, or with the place 0 the array of one of them.
+function write_changed_flag!(writer::LlvmWriter, place::Int)
+    flag = add_value!(writer, ["load i8, ptr getelementptr (i8, ptr @g\$0, i64 ", make_number_text(place), ")"])
+    return add_value!(writer, ["icmp ne i8 ", flag, ", 0"])
+end
+
+# Put a value into the list. The machine copies a value of a struct that can not change from the memory of the function.
+function write_touch!(writer::LlvmWriter, type::Int, object::String)
+    checker = writer.checker
+    address = object
+    if !get_layout!(checker, type).is_mutable
+        llvm_type = get_llvm_type!(checker, type)
+        address = make_memory!(writer, llvm_type)
+        add_line!(writer, ["store ", llvm_type, " ", object, ", ptr ", address])
+    end
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_TOUCH_VALUE), "(ptr %table, ptr ", writer.touch_mark, ", ptr ", write_touched_condition!(writer, type),
+        ", ptr ", address, ")"])
+end
+
+# The constant with the condition of a struct, `TouchedCondition` of `runtime/Runtime.h`.
+function write_touched_condition!(writer::LlvmWriter, type::Int)
+    checker = writer.checker
+    names = checker.program.names
+    place = find_number_place(writer.touched_types, type)
+    if place == 0
+        push!(writer.touched_types, type)
+        place = length(writer.touched_types)
+        condition = get_condition_slot(names, type)
+        size = "0"
+        if !get_layout!(checker, type).is_mutable
+            size = get_size(get_llvm_type!(checker, type))
+        end
+        append_text!(writer.constants, combine_texts(["@c\$0_", make_number_text(place), " = private unnamed_addr constant ", TOUCHED_CONDITION_TYPE, " { i32 \$0, i32 \$",
+            make_number_text(add_slot!(checker, condition)), ", i64 \$", make_number_text(add_slot!(checker, make_selection_slot(names, OPEN_SLOT_START, condition))),
+            ", i64 ", get_type_number!(writer, type), ", i64 ", size, " }, align 8\n"]))
+    end
+    return combine_texts(["@c\$0_", make_number_text(place)])
+end
+
+# Check the values of the function at one of its ends. The calls belong to no expression.
+function write_touched_end!(writer::LlvmWriter)
+    if writer.touch_mark == ""
+        return
+    end
+    number = make_label_number!(writer)
+    is_flagged = !writer.checker.is_request && gives_only_arrays(writer.checker)
+    if is_flagged
+        add_line!(writer, ["br i1 ", write_changed_flag!(writer, 0), ", label %touched", number, ", label %kept", number])
+        add_label!(writer, "touched", number)
+    end
+    write_touched_check!(writer, add_value!(writer, ["getelementptr i8, ptr ", writer.touch_mark, ", i64 1"]))
+    if is_flagged
+        add_line!(writer, ["br label %kept", number])
+        add_label!(writer, "kept", number)
+    end
+end
+
+# Check the values of the calls that an exception left, at the start of the `catch` with a handler. The stack pointer of the handler is above their frames.
+function write_caught_check!(writer::LlvmWriter, handler::String)
+    program = writer.checker.program
+    if get_safety_level(program) == 2 && ask(program, ASK_METHODS, NAME_MAINTAINS) != ""
+        write_touched_check!(writer, add_value!(writer, ["load ptr, ptr ", get_handler_word!(writer, handler, 2)]))
+    end
+end
+
+function write_touched_check!(writer::LlvmWriter, limit::String)
+    writer.node = 0
+    if writer.is_traced
+        add_line!(writer, ["store volatile i64 0, ptr %node"])
+    end
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_CHECK_TOUCHED), "(ptr %table, ptr ", limit, ")"])
+end
+
+# Check the condition of a value that a call of the struct made.
+function write_made_check!(writer::LlvmWriter, node::Node, value::String)
+    checker = writer.checker
+    if !has_struct_checks(writer) || !has_struct_condition(checker, node.type)
+        return
+    end
+    condition = make_number_text(add_slot!(checker, get_condition_slot(checker.program.names, node.type)))
+    note_node!(writer, node)
+    is_good = add_value!(writer, ["call i1 @f\$", condition, "(ptr %table, ", get_llvm_type!(checker, node.type), " ", value, ")"])
+    number = make_label_number!(writer)
+    add_line!(writer, ["br i1 ", is_good, ", label %kept", number, ", label %broken", number])
+    add_label!(writer, "broken", number)
+    shown = write_converted!(writer, value, node.type, NAME_ANY)
+    place = add_value!(writer, ["shl i64 \$", condition, ", 32"])
+    first = add_value!(writer, ["add i64 \$0, ", place])
+    second = add_value!(writer, ["ptrtoint ptr ", shown, " to i64"])
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_MAINTAINS), ", i64 ", first, ", i64 ", second, ")"])
+    add_line!(writer, ["unreachable"])
+    add_label!(writer, "kept", number)
+end
+
+# Whether the code of a function calls the condition in a slot for a value that it makes.
+function has_made_check(checker::FunctionChecker, slot::Int)
+    if !has_slot_start(checker.program.names, slot, MAINTAINS_SLOT_START) || get_safety_level(checker.program) != 2
+        return false
+    end
+    for step in checker.struct_steps
+        if step.kind == BREAK_MAKE && get_condition_slot(checker.program.names, step.type) == slot
+            return true
+        end
+    end
+    return false
+end
+
+# For the code of the function in a slot, a flag for each array of a struct that the function only gives to methods, as `list_given_reads` has them: 1 when a
+# method can change it. The first flag says whether one of them is 1. The answer is "" for a function without such an array.
+function compute_changed_reads(program::Program, slot::Int)
+    tree = get_code_tree(program, slot, ask_tree(program, slot))
+    if tree.kind != NODE_FUNCTION
+        return ""
+    end
+    checker = check_function(program, slot, tree)
+    if program.needed != 0 || length(checker.error_nodes) > 0 || checker.obstacle != 0
+        return ""
+    end
+    given = list_given_reads(checker)
+    if length(given) == 0
+        return ""
+    end
+    facts = make_body_facts(program, slot)
+    if program.needed != 0
+        return ""
+    end
+    summaries = read_called_summaries!(facts, program)
+    if program.needed != 0
+        return ""
+    end
+    solution = make_fact_solution(facts)
+    solve_local_facts!(solution, facts, summaries)
+    changed = Int[]
+    index = 0                                # the facts have a step for each step of the checker, in the same order
+    for step in 1:length(facts.kinds)
+        if facts.kinds[step] == STEP_CONDITION
+            index = index + 1
+            if runs_step(solution, facts, summaries, step)
+                add_numbers!(changed, checker.struct_steps[index].reads)
+            end
+        end
+    end
+    flags = String[]
+    first = "0"
+    for read in given
+        if has_number(changed, read)
+            push!(flags, "1")
+            first = "1"
+        else
+            push!(flags, "0")
+        end
+    end
+    return combine_texts([first, join_texts(flags, "")])
+end
