@@ -519,6 +519,7 @@ default constructor of a struct with an error is blocked by the struct.
 | ``a `while` declares only `ends` with a measure, as in `declares(ends, measure = count)` `` | a `declares` at the start of a `while` with another word, or without exactly one value with the name `measure` ([decision 139](../../design/architecture-decisions.md#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)) |
 | ``a measure can not call count_nodes(Int), which is in the cycle of calls of the method`` | a measure of a method that calls a method of the cycle of calls of its method. The run computes the measure before it compares it, so such a call does not end |
 | ``a `requires` ends, and the compiler can not say that walk!(Vector{Int}, Int) ends`` | a condition that calls a method that is not known to end: a method with a `while` without a measure, with a `for` whose body can change its array, with a C function without the pure declaration, with a call that selects its method when the program runs, or in a cycle of calls that the measures do not cut. A measure gets ``a measure ends, and …``, and for a write ``a measure only reads, `pop!` changes values`` |
+| ``a `declares` starts with the name of a fact, as in `declares(terminates)` `` | another value in its place, such as `declares(is_positive(a))`, which can be a `requires` |
 | ``a value of a `declares` without a name stands before each value with a name, as in `declares(writes, counter)` `` | a value without a name after a value with a name |
 | `` `writes` names what the method can change, as in `declares(writes, counter)` `` | a `writes` without a value; a value with a name there gets ``a value of `writes` has no name`` |
 | `` `writes` names an argument, or a field of a struct, as in `declares(writes, counter, Shape.size)` `` | a value of `writes` that is another expression, such as `counter.total` or `1 + 2` |
@@ -614,7 +615,7 @@ default constructor of a struct with an error is blocked by the struct.
 | ``` `length` takes a keyword only with a method of the program``` | a keyword in a call of a function of the language without an own method for the struct |
 | ``write a constant as `const NAME = value`, …`` | a constant with a computed value |
 | `` `restrictions(…)` stands only as the value of a constant`` | a set of restrictions at another place |
-| ``write a scoped value as `const NAME = ScopedValue(value)` or …`` | a scoped value with a computed first value, or a `ScopedValue(…)` inside a function |
+| ``write a scoped value as `const NAME = ScopedValue(value)` or …`` | a scoped value with a computed first value, a type at the value, as in `ScopedValue(0::Int)`, or a `ScopedValue(…)` inside a function |
 | ``write `with(NAME => value) do … end` or `with(f, NAME => value)`, …`` | another form of `with`, such as one without a pair |
 | ``the `with` gives DEPTH two values`` | two pairs with one name, where Julia takes the last one |
 | ``DEPTH is a scoped value; `DEPTH[]` is its value`` | the name of a scoped value in another place |
@@ -643,7 +644,7 @@ default constructor of a struct with an error is blocked by the struct.
 | ``write `@noinline` right before the `function` of a method, in the same line`` | `@noinline` at another place: before a struct, a `function name end`, a call, a closure or a new line |
 | ``write a function as `function name(argument::Type)`, …`` | a function without a name, or a name with another module than `Base` |
 | ``write each argument as `name` or as `name::Type` `` | `...` or another value in the place of an argument |
-| ``write the arguments with a default value after the others`` | an argument without a default value after one with a default value, as in `f(a::Int = 1, b::Int)` |
+| ``write the arguments with a default value after the others`` | an argument without a default value after one with a default value, as in `f(a::Int = 1, b::Int)` and `f(a::Int = 1, ::Int)` |
 | ``write a keyword of a call as `name = value` `` | a typed name or another form after the `;` of a call, as in `f(a; b::Int = 1)` |
 | ``` `typeof` takes no keyword``` | a keyword in a call of a function of the language that takes no own method |
 | ``the call gives the keyword b two times`` | the same keyword two times in one call |
