@@ -115,7 +115,8 @@ function is_calling(program::Program, answer::Int, slot::Int)
 end
 
 # The definitions that call a method of a function of the language. A content does not name such a method, as in `a + b`, so the answers of the compiler
-# about the callers find them. A definition can also call it through a slot that the compiler makes, as `a != b` calls `==`.
+# about the callers find them. A definition can also call it through a slot that the compiler makes, as `a != b` calls `==`. The steps that can break the
+# condition of a struct call the condition, as `maintains(List)`.
 function find_method_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_limit::Int)
     program = bound.program
     slots = [load_thing!(bound, index).slot]
@@ -151,18 +152,30 @@ function find_calling_nodes(bound::BoundProgram, index::Int, slots::Vector{Int})
     calls = make_zeros(count_nodes(tree))
     checker = check_function(bound.program, slot, tree)
     note_called_slots!(calls, checker, checker.called_slots, tree)
+    steps = copy(checker.struct_steps)
+    for closure in checker.closures
+        for step in closure.struct_steps
+            push!(steps, step)
+        end
+    end
+    conditions = Int[]                       # the nodes of the steps that can break a condition in one of the slots
+    for step in steps
+        if has_number(slots, get_condition_slot(bound.program.names, step.type))
+            add_number!(conditions, step.node)
+        end
+    end
     nodes = Int[]
-    add_calling_nodes!(nodes, calls, slots, tree)
+    add_calling_nodes!(nodes, calls, slots, conditions, tree)
     return nodes
 end
 
-function add_calling_nodes!(nodes::Vector{Int}, calls::Vector{Int}, slots::Vector{Int}, node::Node)
+function add_calling_nodes!(nodes::Vector{Int}, calls::Vector{Int}, slots::Vector{Int}, conditions::Vector{Int}, node::Node)
     # The list that the check adds to a closure has no number.
-    if node.number != 0 && has_number(slots, calls[node.number])
+    if node.number != 0 && (has_number(slots, calls[node.number]) || has_number(conditions, node.number))
         add_number!(nodes, node.number)
     end
     for child in node.children
-        add_calling_nodes!(nodes, calls, slots, child)
+        add_calling_nodes!(nodes, calls, slots, conditions, child)
     end
 end
 

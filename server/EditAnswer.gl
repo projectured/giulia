@@ -146,7 +146,7 @@ function answer_edit(store::Store, holder::Holder, branch::String, from::String,
     finish_edit!(edited)
     check_edit(edited)
     start_move!(store, branch, get_edit_name(command))
-    room = get_change_room(limit, has_tests(command))
+    room = get_change_room(limit, has_tests(command) || store.move.rule != "")
     stored = store_edit!(store, holder, branch, edited, number, chance, last_number, room)
     if !stored.refusal.is_good
         end_move_lock!(store)
@@ -164,8 +164,7 @@ function get_edit_name(command::EditCommand)
     return command.name
 end
 
-# An edit as the branch has it after a store: the program with the edit and its number, and its answer without the commit and the tests. Or why the edit did
-# not take effect.
+# An edit as the branch has it after a store: the program with the edit and its number, and what its answer says about the changes. Or why the edit did not take effect.
 struct StoredEdit
     programs::Vector{BoundProgram}           # the program with the edit, or none when the edit did not take effect
     number::Int
@@ -178,9 +177,9 @@ function make_refused_edit(refusal::Answer)
 end
 
 # Store an edit that a request made in the program `number` as the new program of the branch. When the branch has another program now, the edit is merged
-# into it, and takes effect only as a whole. The same holds when a `collect` ended after the request read its program. An edit that changes nothing stores nothing. The
-# answer is made before the transaction ends, so a fault in it changes nothing. Its entries have at most `room` characters together, without the tests. The caller starts the
-# move of the branch before, and ends it after.
+# into it, and takes effect only as a whole. The same holds when a `collect` ended after the request read its program. A branch with the setting `tests` has the edit only
+# when its tests hold. An edit that changes nothing stores nothing. The answer is made before the transaction ends, so a fault in it changes nothing. Its entries have at most
+# `room` characters together, without the tests. The caller starts the move of the branch before, and ends it after.
 function store_edit!(store::Store, holder::Holder, branch::String, edited::BoundProgram, number::Int, chance::UInt64, last_number::Int,
                      room::Int)
     known = get_branch_program(store, branch)
@@ -197,20 +196,25 @@ function store_edit!(store::Store, holder::Holder, branch::String, edited::Bound
         end
         changes = list_changes(bound)
         if length(changes) == 0
-            return StoredEdit([bound], known, start_change_answer(bound, known, list_edited_things(bound, changes, given), room), Answer(true, ""))
+            return StoredEdit([bound], known, start_change_answer(bound, list_edited_things(bound, changes, given), room), Answer(true, ""))
         end
         start_writing!(store)
-        if find_branch(store, branch) == known && is_program_current(bound)
+        state = find_branch_state(store, branch)
+        if is_move_open(bound, state, known)
             move_short_numbers!(bound, last_number)
             describe_move!(store, bound, list_edited_things(bound, changes, given))
-            new_number = write_program!(bound, branch, [known], changes)
-            answer = start_change_answer(bound, new_number, list_edited_things(bound, changes, given), room)
+            new_number = write_program!(bound, state, [known], changes)
+            answer = start_change_answer(bound, list_edited_things(bound, changes, given), room)
             end_writing!(store)
+            if !try_candidate!(store, branch, known, bound, new_number, room)
+                return make_refused_edit(end_change_answer(answer, bound, known, true, room))
+            end
             keep_written_program!(holder, branch, bound, new_number)
             return StoredEdit([bound], new_number, answer, Answer(true, ""))
         end
         # Another agent was faster, or a `collect` ended.
         cancel_writing!(store)
+        lock_branch!(store, branch, false)
         known = get_branch_program(store, branch)
         is_merged = number != known || !is_program_current(edited)
     end
@@ -423,14 +427,14 @@ struct ChangeReport
     numbers::JsonWriter
 end
 
-# Say what changed from the first program to the bound one, and what is wrong now. The entries have at most `room` characters together. A request that changes
-# a branch calls this function before the end of its transaction, and `end_change_answer` after it.
-function start_change_answer(bound::BoundProgram, number::Int, changed::ChangedThings, room::Int)
-    return start_reported_answer(bound, number, ChangeReport(AnswerList[], make_json_writer()), changed, room)
+# Say what changed from the first program to the bound one, and what is wrong now: the fields of an answer, without an object around them. The entries have at most `room`
+# characters together. A request that changes a branch calls this function before the end of its transaction, and `end_change_answer` after it.
+function start_change_answer(bound::BoundProgram, changed::ChangedThings, room::Int)
+    return start_reported_answer(bound, ChangeReport(AnswerList[], make_json_writer()), changed, room)
 end
 
 # The same with a report. Its lists share the room with the others.
-function start_reported_answer(bound::BoundProgram, number::Int, report::ChangeReport, changed::ChangedThings, room::Int)
+function start_reported_answer(bound::BoundProgram, report::ChangeReport, changed::ChangedThings, room::Int)
     faults = list_program_faults(bound)
     lists = copy(report.lists)
     first = length(lists)
@@ -440,8 +444,6 @@ function start_reported_answer(bound::BoundProgram, number::Int, report::ChangeR
     push!(lists, list_same_names(bound, changed))
     shown = share_room(lists, room)
     writer = make_json_writer()
-    open_object!(writer)
-    write_number_field!(writer, "program", number)
     for index in 1:first
         write_shown_list!(writer, shown[index])
     end
@@ -455,16 +457,23 @@ function start_reported_answer(bound::BoundProgram, number::Int, report::ChangeR
     return writer
 end
 
-# Bring the answer of `start_change_answer` to its end, after `finish_move!`. The tests need the program in the store, where it has the number `number`, because a process
-# of its own runs them.
-function end_change_answer(writer::JsonWriter, bound::BoundProgram, number::Int, is_tested::Bool, room::Int)
-    write_commit_fields!(writer, bound.program.store.store.move)
-    if is_tested
+# The answer of a request that changes a branch, after `finish_move!`: `number` is the program that the branch has now, and `changes` has the fields of
+# `start_change_answer`. The tests need the bound program in the store, because a process of its own runs them. When the setting `tests` did not hold, the answer is not good.
+function end_change_answer(changes::JsonWriter, bound::BoundProgram, number::Int, is_tested::Bool, room::Int)
+    move = bound.program.store.store.move
+    writer = make_json_writer()
+    open_object!(writer)
+    write_number_field!(writer, "program", number)
+    write_refusal_field!(writer, move.check)
+    write_made_fields!(writer, changes)
+    write_commit_fields!(writer, move)
+    write_check_fields!(writer, move.check)
+    if is_tested && !has_test_results(move.check)
         write_key!(writer, "tests")
         write_made_value!(writer, find_test_answer(bound, make_test_request(number, false, PROCESS_LEVEL, room)).value)
     end
     close_object!(writer)
-    return make_answer(true, writer)
+    return make_answer(!move.check.is_refused, writer)
 end
 
 # How each thing changed, in the order of the names. The short form of a change has the number of the callers and not their names.

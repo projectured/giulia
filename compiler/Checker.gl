@@ -6,20 +6,6 @@
 const NO_BOX = -1
 const GIVEN_BOX = -2
 
-const BREAK_MAKE = 1                         # the call makes a value of the struct
-const BREAK_FIELD = 2                        # the assignment gives a field another value
-const BREAK_ARRAY = 3                        # the step changes an array of the value
-const BREAK_GIVE = 4                         # the call gives an array of the value to a method, which can change it
-
-# A step of a function that can break the condition of a struct, as `StructStep.gl` finds it.
-struct StructStep
-    kind::Int
-    node::Int                                # the number of the node of the step
-    type::Int                                # the struct
-    argument::Int                            # for a `BREAK_GIVE`, the place of the array in the arguments of the call, else 0
-    reads::Vector{Int}                       # for a `BREAK_ARRAY` and a `BREAK_GIVE`, the places in `struct_reads` of the reads that can give the array
-end
-
 mutable struct FunctionChecker
     program::Program
     slot::Int
@@ -189,10 +175,11 @@ function compute_body(program::Program, slot::Int)
     return write_checked_function(program, slot, tree)
 end
 
-# The answer about the function in a slot: the answer of its body, or an answer with the errors of the rules that need facts and without code. A
-# method with a condition has such a rule: a condition only reads. The condition of a struct has it too. A method with a `declares`, also in a loop, and a
-# test have the rule of a declaration, which can also add a warning to the answer of the body. A method with a `keeps`, or of a function with a set, has the
-# rule of its restrictions. The definition of a method with keywords has the errors of its body, which is checked in the slot of the body.
+# The answer about the function in a slot: the answer of its body, or an answer with the errors of the rules that need facts and without code. Four kinds of
+# methods have the rule of the restrictions: a method with a condition or a measure, and the condition of a struct, which keep the set `condition`, a test,
+# which keeps the set `test`, and a method with a `keeps` or of a function with a set. A method with a `declares`, also in a loop, has the rule of a
+# declaration, which can also add a warning to the answer of the body. The definition of a method with keywords has the errors of its body, which is checked
+# in the slot of the body.
 function compute_function(program::Program, slot::Int)
     requires(slot >= 1 && slot <= length(program.names.texts))
     body = ask(program, ASK_BODY, slot)
