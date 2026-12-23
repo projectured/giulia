@@ -20,7 +20,7 @@ end
 function find_things(bound::BoundProgram, reference::String)::Vector{Int}
     names = bound.program.names
     found = Int[]
-    reference = remove_module_name(names, reference)
+    reference = get_slot_reference(names, reference)
     parenthesis = find_byte(reference, 40)
     dot = find_byte(reference, 46)
     if takes_methods(find_number(names, reference))
@@ -80,10 +80,12 @@ function find_methods(bound::BoundProgram, name::String)
     return methods
 end
 
-# The reference to a method of a function of the language without `Base`: `length(Stack)` for `Base.length(Stack)`, and `==(Color, Color)` for
-# `Base.:(==)(Color, Color)`. Each other reference stays.
-function remove_module_name(names::TextTable, reference::String)
-    if !starts_with(reference, "Base.")
+# The reference to a method of a function of the language in the form of its slot: `length(Stack)` for `Base.length(Stack)`, `==(Color, Color)` for
+# `Base.:(==)(Color, Color)`, and `::(AtLeast, Int)` for `(::AtLeast)(Int)`. Each other reference stays.
+function get_slot_reference(names::TextTable, reference::String)
+    if starts_with(reference, "(::")
+        return get_value_slot_reference(reference)
+    elseif !starts_with(reference, "Base.")
         return reference
     end
     name = get_text_part(reference, 6, ncodeunits(reference))
@@ -101,6 +103,18 @@ function remove_module_name(names::TextTable, reference::String)
         return name
     end
     return reference
+end
+
+function get_value_slot_reference(reference::String)
+    last = find_called_type_end(reference, 4)
+    if last == 0 || !has_text_at(reference, last + 1, ")(") || get_byte(reference, ncodeunits(reference)) != 41
+        return reference
+    end
+    rest = get_text_part(reference, last + 3, ncodeunits(reference))
+    if rest != ")"
+        rest = combine_texts([", ", rest])
+    end
+    return combine_texts([VALUE_SLOT_START, get_text_part(reference, 4, last), rest])
 end
 
 # Whether the last name in a reference has a number, as in `wrap₄₁₂`, `State.speed₁₄` and `motion₅₀.gl`.
@@ -276,7 +290,7 @@ end
 # differ.
 function describe_same_names(bound::BoundProgram, reference::String, found::Vector{Int})
     needed = "; write its number too"
-    if takes_methods(find_number(bound.program.names, remove_module_name(bound.program.names, reference)))
+    if takes_methods(find_number(bound.program.names, get_slot_reference(bound.program.names, reference)))
         needed = "; write its types too"
     end
     return combine_texts(["more than one thing has the name ", reference, ": ", list_things(bound, found), needed])

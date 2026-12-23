@@ -142,7 +142,7 @@ function check_type_parts!(program::Program, layout::Layout, node::Node, type::I
             part_type = get_part_type(names, part)
             if !check_named_types!(program, layout, node, part_type)
                 return false
-            elseif message == "" && !is_union_type(names, type) && !is_tuple_type(names, type)
+            elseif message == "" && !grows_with_parts(names, type)
                 message = show_unknown_types(describe_inner_union(program, part_type))
             end
         end
@@ -190,12 +190,14 @@ function add_field_type!(program::Program, layout::Layout, field::Node, type::In
     end
     if !check_named_types!(program, layout, field, type)
         return ""
-    elseif is_address_type(names, type)
+    end
+    message = describe_named_tuple_fault(program, type)
+    if is_address_type(names, type)
         message = describe_address_fault(program, type)
-        if message != ""
-            add_layout_error!(layout, field, message)
-            return ""
-        end
+    end
+    if message != ""
+        add_layout_error!(layout, field, message)
+        return ""
     end
     return add_part_type!(program, layout, type)
 end
@@ -427,6 +429,12 @@ function has_layout(program::Program, name::Int)
     end
     text = ask(program, ASK_LAYOUT, name)
     return text != "" && !read_layout_start!(TextReader(text, 1), program).is_abstract
+end
+
+# Whether `ask_layout` has an answer for the name of a type. It has none for a name that is no type of the program, and for the type `Vector` of the
+# slot of a method with type parameters. A definition with such a type has an error.
+function is_layout_known(program::Program, name::Int)
+    return is_function_type(program.names, name) || is_tuple_type(program.names, name) || ask(program, ASK_LAYOUT, name) != ""
 end
 
 # The layout of a struct that exists, of the type of a function, or of a tuple type.

@@ -12,7 +12,7 @@ This guide says what a machine needs for Giulia, how to start a server for a sto
 | a C compiler with the name `cc` | all | it compiles the program `giulia` |
 | SQLite 3 | the server | the library `libsqlite3.so.0`. Ubuntu has it in the package `libsqlite3-0`. |
 | LLVM with a version from 20 to 23 | the server | Ubuntu has it in the packages `libllvm20` to `libllvm23`. The variable `GIULIA_LLVM` names another library. |
-| `git` and `sh` | `load`, the build | |
+| `git` and `sh` | `load`, a git branch that follows, the build | |
 | Julia 1.14 | the tests of Giulia, and the server in Julia | A person who only uses Giulia does not need it. |
 | SDL2 | the test of a window | the library `libSDL2-2.0.so.0`. Ubuntu has it in the package `libsdl2-2.0-0`. Without it, the tests skip this one. |
 
@@ -88,7 +88,7 @@ A store that a clone made has its own server in its folder `server/`. Each start
 version of Giulia needs a new folder today. Save each program into a git repository with the old server, and load it with the new one
 ([git.md](../package/server/git.md)). A branch that you do not save stays behind.
 
-A store has a number for its form ([store.md](../package/server/store.md)). A store without its own server, such as one of the tests, can meet a server that needs another number. The
-server then refuses it, and the message names both numbers.
+A store without its own server, such as one of the tests, can meet a newer server. This server keeps all programs and branches, and computes the rest again
+([store.md](../package/server/store.md#the-two-kinds-of-tables)). It refuses a store with a form up to 106, which is from a version before this rule.
 
 [A plan](../../plan/pending/a-store-takes-a-new-version-of-giulia.md) gives a store the way to a new version.

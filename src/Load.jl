@@ -144,9 +144,10 @@ function load_program!(load::Load, commit::String, hashes::Dict{String,String}, 
     end
     load.hashes === nothing && (load.hashes = compute_hashes(get_files(questions, load.program)))
     read_text(name) = String(read_object(git, "$commit:$(git.prefix)$name"))
+    places = find_other_places(load, origins)
+    !isempty(origins) && haskey(hashes, Compiler.NUMBERS_FILE) && add_former_places!(places, load, origins, read_text(Compiler.NUMBERS_FILE))
     try
-        return load_files(read_text, questions, load.program, load.hashes, hashes, parse(UInt64, commit[1:16]; base = 16), store.last_number,
-                          sort!(collect(find_other_places(load, origins)); by = first))
+        return load_files(read_text, questions, load.program, load.hashes, hashes, parse(UInt64, commit[1:16]; base = 16), store.last_number, sort!(collect(places); by = first))
     catch exception
         exception isa EditException || rethrow()
         throw(EditException("the files of the commit $commit are no program: $(exception.message)"))
@@ -154,8 +155,8 @@ function load_program!(load::Load, commit::String, hashes::Dict{String,String}, 
 end
 
 """
-The places that only the origins behind the first one gave to their things, by the numbers of these things. `load.program` is that of the first one. Without them, each thing
-that came with a merge of git would look like one that moved.
+The places that the origins behind the first one gave to things that the first one does not have, and to those that only they moved, by the numbers of these things.
+`load.program` is that of the first one. Without them, each thing that came with a merge of git would look like one that moved.
 """
 function find_other_places(load::Load, origins::Vector{Int})
     (; store) = load.server
@@ -168,7 +169,32 @@ function find_other_places(load::Load, origins::Vector{Int})
         for thing in find_changed_things(load.program, source)
             place, own_place = get_version(source, thing, PART_PLACE), get_version(load.program, thing, PART_PLACE)
             is_old(place) = any(base -> get_version(base, thing, PART_PLACE) == place, bases)
-            place !== nothing && !is_old(place) && (own_place === nothing || is_old(own_place)) && (places[thing] = place)
+            place !== nothing && (own_place === nothing || !is_old(place) && is_old(own_place)) && (places[thing] = place)
+        end
+    end
+    return places
+end
+
+"""
+Add the places of the things that come back: the file `numbers` names such a thing, no origin has it, and an older program had it. It gets its place in the newest of
+these programs.
+"""
+function add_former_places!(places::Dict{String,String}, load::Load, origins::Vector{Int}, numbers::String)
+    (; store) = load.server
+    first_byte = 1
+    while first_byte <= ncodeunits(numbers)
+        line = Compiler.read_number_line(numbers, first_byte)
+        first_byte = line.last + 2
+        line.is_right || continue
+        thing = "~" * numbers[line.long_first:line.long_first+Compiler.LONG_SIZE-1]
+        haskey(places, thing) || get_version(load.program, thing, PART_PLACE) !== nothing && continue
+        rows = @lock store.lock run_query!(store.database,
+            "SELECT program, version FROM changes WHERE thing = ? AND part = ? AND version IS NOT NULL ORDER BY program DESC", thing, PART_PLACE)
+        for (program, place) in rows
+            if @lock store.lock any(origin -> is_ancestor(store, program, origin), origins)
+                places[thing] = place
+                break
+            end
         end
     end
     return places

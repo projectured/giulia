@@ -266,6 +266,8 @@ function run_in_model(model, text, edit_answer)
         exception isa ConditionError && return (outcome = "stopped", text = replace_invalid_bytes(exception.reason), exception = type, state = before, edits = String[],
                                                 is_no_value = false)
         exception isa ErrorException && return (outcome = "stopped", text = replace_invalid_bytes(exception.msg), exception = type, state = before, edits = String[], is_no_value = false)
+        # A random method can call itself again without an end, as `==` of a struct that calls a function with this `==` in it.
+        exception isa StackOverflowError && return (outcome = "stack_full", text = "", exception = type, state = before, edits = String[], is_no_value = false)
         # The comparison `language` checks the reasons of these stops.
         exception isa Union{BoundsError,StringIndexError,Base.CodePointError,Base.InvalidCharError,DivideError,InexactError,DomainError,ArgumentError,
                             OverflowError,MethodError,TypeError,UndefKeywordError,UndefRefError} && return (outcome = "stopped", text = "", exception = type, state = before, edits = String[], is_no_value = false)
@@ -411,7 +413,7 @@ function compare_instances(random, count)
     julia_text = program_text * tests
     counts = Dict(name => 0 for name in ("requests", "passed", "stopped", "crashed", "edits", "agent_edits", "updates", "kills", "killed_instances",
                                           "killed_backups", "killed_others", "gone", "forgotten", "nothing_values", "unchecked_values", "scope_differences",
-                                          "long_prints", "no_winner", "different"))
+                                          "long_prints", "printing", "no_winner", "different"))
     mktempdir() do folder
         server = start_new_server(folder; seed = rand(random, 1:2^30))
         try
@@ -468,8 +470,10 @@ function compare_instances(random, count)
                     text = "update"
                     kill_delay = rand(random, 1:3) == 1 ? rand(random) * 0.02 : -1.0
                 end
+                take_printed()
                 expected = text == "update" ? (outcome = "passed", text = nothing, exception = "", state = model.state, edits = String[], is_no_value = false) :
                            Base.invokelatest(run_in_model, model, text, "{\"program\": $before_number}")
+                printed = replace_invalid_bytes(cut_answer_text(take_printed()))
                 after_text = before_text
                 twin = ""
                 if !isempty(expected.edits) && expected.outcome == "passed"
@@ -538,6 +542,10 @@ function compare_instances(random, count)
                         push!(problems, "the reason is $(repr(get(answer, "reason", ""))), and Julia gives $(repr(expected.text))")
                     elseif outcome == "stopped" && !is_same_exception(model, get(answer, "exception", ""), expected.exception)
                         push!(problems, "the exception is $(repr(get(answer, "exception", ""))), and Julia gives $(expected.exception)")
+                    elseif get(answer, "output", "") != printed
+                        push!(problems, "the output is $(repr(get(answer, "output", ""))), and Julia prints $(repr(printed))")
+                    elseif printed != ""
+                        counts["printing"] += 1
                     end
                 end
                 if victim == 0 && text == "update" && (answer["code"] != 0 || read === nothing || last(read)["program"] != before_number)

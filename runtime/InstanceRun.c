@@ -53,7 +53,7 @@
 //              the start of the print of the value, the text of the fault, or why the request does not fit. After a run that ended: the bytes
 //              of the whole print, its end, the count of the names of types that the print wrote, and each name with how often it wrote it. After
 //              both, the calls that waited, at the end of the run or in a value of `catch_backtrace()`: the count of them, and the slot and the place
-//              of each one that `WaitingCalls` holds
+//              of each one that `WaitingCalls` holds; then what the code printed: the bytes of the whole text, its start, and its end
 //   forget:    the process, the count of the variables that it forgot, and their names
 //   state:     the process; the bytes of the region that the instance uses; the number of the program and of its code file; the seconds
 //              since the start; 1 when the instance makes a copy; the safety level; the name and the branch; the name of the instance that
@@ -74,6 +74,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -133,6 +134,7 @@ static pid_t backup;                   // the copy that waits as the backup of t
 static pid_t *copies;                  // the copies that live on and whose end this process did not see yet
 static int64_t copy_count;
 static struct timespec start_time;
+static KeptOutput *output;             // what the request printed; the backup shares it, so the answer of a request that crashed has it too
 
 #ifdef TEST_POINTS
 // A build for the tests stops the instance at the points that `GIULIA_TEST_POINTS` names, in its second request, as a kill from outside does. A list
@@ -381,7 +383,7 @@ static void free_evaluation(Evaluation *evaluation) {
     free(evaluation->results);
 }
 
-// The names of the types in a request: the slot and the text of each one.
+// The names in a request: the place of each one, as `set_name` has it, and its text.
 typedef struct {
     int64_t count;
     int64_t *slots;
@@ -399,31 +401,20 @@ static Names take_names(Reader *reader) {
     return names;
 }
 
-// The slots of the types of functions that the code of a request reached when a variable could keep one after the request. A place of an open type in a
-// variable can hold only a function whose type is here, because the code that makes a value of an open type reaches the type of the value.
-static int64_t *function_types;
-static int64_t function_type_count;
+// The slots of the types of functions and structs that a variable can keep in a place of an open type, as the server says with each request.
+static int64_t *kept_types;
+static int64_t kept_type_count;
 
-static bool is_function_type_name(const Text *name) {
-    static const char *const starts[] = {"typeof(", "closure "};
-    for (int index = 0; index < 2; index++) {
-        int64_t size = (int64_t)strlen(starts[index]);
-        if (name->count > size && memcmp(name->bytes, starts[index], size) == 0) return true;
-    }
-    return false;
+static void add_kept_type(int64_t slot) {
+    for (int64_t index = 0; index < kept_type_count; index++)
+        if (kept_types[index] == slot) return;
+    kept_types = reallocate(kept_types, (kept_type_count + 1) * sizeof *kept_types);
+    kept_types[kept_type_count++] = slot;
 }
 
-static void add_function_type(int64_t slot) {
-    for (int64_t index = 0; index < function_type_count; index++)
-        if (function_types[index] == slot) return;
-    function_types = reallocate(function_types, (function_type_count + 1) * sizeof *function_types);
-    function_types[function_type_count++] = slot;
-}
-
-// Give each slot its name. The slots are in the table. `can_keep` says whether a variable can keep a function after the request.
-static void set_names(Names *names, bool can_keep) {
+// Put each name into its place. The places are in the table.
+static void set_names(Names *names) {
     for (int64_t index = 0; index < names->count; index++) {
-        if (can_keep && is_function_type_name(names->texts[index])) add_function_type(names->slots[index]);
         set_name(&program, names->slots[index], names->texts[index]);
         names->texts[index] = NULL;
     }
@@ -435,30 +426,37 @@ static void free_names(Names *names) {
     free(names->texts);
 }
 
-// Why the entries and the names of a request do not fit a table with `slot_count` slots and the code file, or NULL.
-static const char *find_entries_refusal(const char *entries, int64_t entry_count, const Names *names, int64_t slot_count) {
+// Why the entries, the names and the kept types of a request do not fit a table with `slot_count` slots and the code file, or NULL.
+static const char *find_entries_refusal(const char *entries, int64_t entry_count, const Names *names, const char *kept, int64_t kept_count, int64_t slot_count) {
     for (int64_t index = 0; index < entry_count; index++) {
         int64_t entry[2];
         memcpy(entry, entries + index * sizeof entry, sizeof entry);
         if (entry[0] < 1 || entry[0] > slot_count || !has_code(&program, entry[1])) return "an entry of the request is outside the table or the code";
     }
     for (int64_t index = 0; index < names->count; index++)
-        if (names->slots[index] < 1 || names->slots[index] > slot_count) return "a name of the request is outside the table";
+        if (!has_name_place(names->slots[index], slot_count)) return "a name of the request is outside the table";
+    for (int64_t index = 0; index < kept_count; index++) {
+        int64_t slot;
+        memcpy(&slot, kept + index * sizeof slot, sizeof slot);
+        if (slot < 1 || slot > slot_count) return "a kept type of the request is outside the table";
+    }
     return NULL;
 }
 
-// Read the new slots, entries and names of a request into the table. Return why they do not fit the code file, or NULL.
+// Read the new slots, entries and names of a request into the table, and the types that a variable can keep. Return why they do not fit the code file, or NULL.
 static const char *take_entries(Reader *reader) {
     int64_t slot_count = take_number(reader);
     int64_t entry_count = take_count(reader, 2 * 8);
     const char *entries = reader->bytes + reader->place;
     reader->place += entry_count * 2 * 8;
     Names names = take_names(reader);
-    bool can_keep = take_number(reader) != 0;
+    int64_t kept_count = take_count(reader, 8);
+    const char *kept = reader->bytes + reader->place;
+    reader->place += kept_count * 8;
     const char *refusal = NULL;
     if (!reader->is_short && slot_count > SLOT_LIMIT) refusal = "the request has too many slots";
     if (slot_count < program.slot_count) slot_count = program.slot_count;
-    if (!reader->is_short && !refusal) refusal = find_entries_refusal(entries, entry_count, &names, slot_count);
+    if (!reader->is_short && !refusal) refusal = find_entries_refusal(entries, entry_count, &names, kept, kept_count, slot_count);
     if (!reader->is_short && !refusal) {
         grow_table(&program, slot_count);
         for (int64_t index = 0; index < entry_count; index++) {
@@ -466,7 +464,12 @@ static const char *take_entries(Reader *reader) {
             memcpy(entry, entries + index * sizeof entry, sizeof entry);
             program.table[entry[0]] = (char *)get_code(&program, entry[1]);
         }
-        set_names(&names, can_keep);
+        set_names(&names);
+        for (int64_t index = 0; index < kept_count; index++) {
+            int64_t slot;
+            memcpy(&slot, kept + index * sizeof slot, sizeof slot);
+            add_kept_type(slot);
+        }
     }
     free_names(&names);
     return refusal;
@@ -514,6 +517,17 @@ static int64_t measure_microseconds(const struct timespec *start) {
     return (now.tv_sec - start->tv_sec) * 1000000 + (now.tv_nsec - start->tv_nsec) / 1000;
 }
 
+static KeptOutput *map_output(void) { return map_memory(sizeof *output, PROT_READ | PROT_WRITE, MAP_SHARED); }
+
+static void keep_request_output(const char *bytes, int64_t size) { keep_output(output, bytes, size); }
+
+static void add_output(Writer *answer) {
+    char end[OUTPUT_END];
+    add_number(answer, output->size);
+    add_text(answer, output->start, output->size < OUTPUT_START ? output->size : OUTPUT_START);
+    add_text(answer, end, copy_output_end(output, end));
+}
+
 static const Fault no_fault = {.text = ""};
 
 static void send_failure(int connection, int64_t outcome, int64_t microseconds, const Fault *fault) {
@@ -528,6 +542,7 @@ static void send_failure(int connection, int64_t outcome, int64_t microseconds, 
     add_text(&answer, fault->text, fault->size);
     int64_t calls[WAITING_CALL_NUMBERS];
     for (int64_t index = 0, count = get_call_numbers(&fault->calls, calls); index < count; index++) add_number(&answer, calls[index]);
+    add_output(&answer);
     send_answer(connection, &answer, 0);
 }
 
@@ -745,6 +760,7 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
         add_print_parts(&answer, &print);
         free_answer_print(&print);
         add_value_calls(&answer, evaluation->value_type, result);
+        add_output(&answer);
         send_answer(connection, &answer, 7);
         stop_at_test_point(8);
         if (is_edited) end_edited_request(connection, done[1], microseconds);
@@ -757,6 +773,7 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
 // Return false when the connection closed.
 static bool evaluate(int connection, Reader *reader) {
     Evaluation evaluation = {0};
+    output->size = 0;
     const char *refusal = take_evaluation(reader, &evaluation);
     bool is_connected = !reader->is_short;
     if (is_connected && refusal) {
@@ -850,8 +867,11 @@ static void answer_state(int connection) {
         add_text(&answer, variables[index].name->bytes, variables[index].name->count);
         add_text(&answer, variables[index].type->bytes, variables[index].type->count);
     }
-    add_number(&answer, function_type_count);
-    for (int64_t index = 0; index < function_type_count; index++) add_number(&answer, function_types[index]);
+    add_number(&answer, kept_type_count);
+    for (int64_t index = 0; index < kept_type_count; index++) {
+        add_number(&answer, kept_types[index]);
+        add_number(&answer, ((const TypeDescription *)program.table[kept_types[index]])->calls_place != 0);
+    }
     send_answer(connection, &answer, 0);
 }
 
@@ -902,6 +922,8 @@ static void start_copy(int connection, Text *name, const int *files) {
     origin = instance_name;
     instance_name = name;
     copy_count = 0;
+    munmap(output, sizeof *output);
+    output = map_output();
     clock_gettime(CLOCK_MONOTONIC, &start_time);
     hold_variables();
     search_kept_region(&program);
@@ -1026,6 +1048,8 @@ _Noreturn void run_instance(const char *code_path) {
     read_entries(&program, STDIN_FILENO, header[1]);
     read_names(&program, STDIN_FILENO);
     prepare_calls(header[2]);
+    output = map_output();
+    set_output(keep_request_output);
     has_backup = header[3] != 0;
     control = (int)header[4];
     listener = (int)header[5];

@@ -340,8 +340,7 @@ const NOT_YET_CALLS = Set([
     "length_2" => "length needs an array, value gives Int", "length_3" => "length needs an array, value gives Float64",
     "length_4" => "length needs an array, value gives Bool", "second_2" => "an index needs an array or a text, value gives Int",
     "second_3" => "an index needs an array or a text, value gives Float64", "second_4" => "an index needs an array or a text, value gives Bool",
-    "size_1" => "String has no field size", "size_2" => "Int has no field size", "size_3" => "Float64 has no field size", "size_4" => "Bool has no field size",
-    "size_5" => "Nothing has no field size", "size_7" => "Vector{Int} has no field size", "walk_2" => "`for` needs an array or a text, value gives Int",
+    "size_7" => "Vector{Int} has no field size", "walk_2" => "`for` needs an array or a text, value gives Int",
     "walk_3" => "`for` needs an array or a text, value gives Float64", "walk_4" => "`for` needs an array or a text, value gives Bool"])
 
 @testset "an exact code stops where its types do not fit" begin

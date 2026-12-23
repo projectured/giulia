@@ -462,13 +462,17 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
-    @testset "the reads of a request see its edits, and a request changes only the branch of its instance" begin
+    @testset "the reads of a request see its edits, a request changes only the branch of its instance, and its edit gives a commit" begin
         with_instance_server(; program = CALLERS_PROGRAM) do send, server, folder
             send("branch", "other", "main")
+            repository = joinpath(folder, "shop.git")
+            run(`git init -q --bare $repository`)
+            ask_json(send, "branch-settings", "main", "git=$repository:main:")
             ask_json(send, "start", "main", "work")
             new_text = "function caller_1(table::Table)\n    return sum_column(table, 3)\nend"
-            answer = ask_json(send, "evaluate", "work", "set_text!(program, \"$(escape_string(new_text))\")\nget_text(program, \"caller_1\")")
+            answer = ask_json(send, "evaluate", "work", "set_text!(program, \"$(escape_string(new_text))\")\nget_text(program, \"caller_1\")", "--message", "read the third column")
             @test (answer["code"], answer["value"]) == (0, repr(new_text))
+            @test strip(read(`git -C $repository log -1 --format=%H\ %B main`, String)) == answer["edit"]["commit"] * " read the third column\n\nchanged: caller_1(Table)"
             @test ask_json(send, "show", "main", "caller_1")["text"] == new_text
             answer = ask_json(send, "evaluate", "work", "set_text!(get_program(\"other\"), \"const LIMIT = 3\")")
             @test (answer["code"], answer["reason"]) == (1, "a request changes only the branch of its instance")
@@ -917,20 +921,23 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         with_instance_server(; program = PLACES_PROGRAM) do send, server, folder
             ask_json(send, "start", "main", "a")
             code = "point = Point(1)\nbox = Box(Point(2))\npoints = Point[]\npush!(points, Point(3))\nshelf = make_shelf(2)\nnode = Node(Node[])\n" *
-                   "push!(node.next, node)\ncount = 4\npair = (1, (Point(5), 2))\nnumbers = (1, \"a\")"
+                   "push!(node.next, node)\ncount = 4\npair = (1, (Point(5), 2))\nnumbers = (1, \"a\")\n" *
+                   "size = (width = 1, height = 2)\nplace = (step = 1, at = [(point = Point(5),)])\noptions = NamedTuple[]\npush!(options, (point = Point(6),))\noption = options[1]"
             @test ask_json(send, "evaluate", "a", code)["code"] == 0
             newest = set_program!(send, replace(PLACES_PROGRAM, "    x::Int\n" => "    x::Int\n    y::Int\n", "Point(index)" => "Point(index, 0)"))
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"], answer["newest"]) == (1, 2, newest)
             @test sort([(value["variable"], value["way"], value["struct"]) for value in answer["old_values"]]) ==
-                  [("box", "box.point", "Point"), ("pair", "pair[2][1]", "Point"), ("point", "point", "Point"), ("points", "points[...]", "Point"),
-                   ("shelf", "shelf.points[...]", "Point")]
+                  [("box", "box.point", "Point"), ("option", "option", "Point"), ("options", "options[...]", "Point"), ("pair", "pair[2][1]", "Point"),
+                   ("place", "place.at[...].point", "Point"), ("point", "point", "Point"), ("points", "points[...]", "Point"), ("shelf", "shelf.points[...]", "Point")]
             @test ask_json(send, "evaluate", "a", "point.x + box.point.x + points[1].x + length(shelf.points)")["value"] == "8"
-            @test sort(ask_json(send, "forget", "a", "point", "box", "points", "shelf", "pair")["forgotten"]) == ["box", "pair", "point", "points", "shelf"]
+            @test sort(ask_json(send, "forget", "a", "point", "box", "points", "shelf", "pair", "place", "options", "option")["forgotten"]) ==
+                  ["box", "option", "options", "pair", "place", "point", "points", "shelf"]
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"]) == (0, newest)
             @test ask_json(send, "evaluate", "a", "length(node.next) + count + Point(1, 2).y")["value"] == "7"
             @test ask_json(send, "evaluate", "a", "numbers")["value"] == "(1, \"a\")"
+            @test ask_json(send, "evaluate", "a", "size")["value"] == "(width = 1, height = 2)"
         end
     end
 
@@ -1225,6 +1232,15 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             function make_mixed(value::Function)::Tuple{Int,Function}
                 return (1, value)
             end
+            function make_row(value::Function)::@NamedTuple{name::Int,action::Function}
+                return (name = 1, action = value)
+            end
+            function call_action(value::NamedTuple, count::Int)
+                if value isa @NamedTuple{name::Int,action::Function}
+                    return value.action(count)
+                end
+                return nothing
+            end
             function call_second(value::Any, count::Int)
                 if value isa Tuple{Int,Function}
                     return value[2](count)
@@ -1237,14 +1253,16 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             ask_json(send, "start", "main", "a")
             ask_json(send, "evaluate", "a", "cell = make_cell()\nother = Cell(triple)\nactions = Function[]\npush!(actions, double)\npush!(actions, triple)\nholder = make_holder(2)\n" *
                                             "link = make_link()\nvalue = make_any(double)\ntwice = double\ncount = 4\n" *
-                                            "pair = (1, double)\nmixed = make_mixed(double)\npairs = Any[]\npush!(pairs, (1, double))")
+                                            "pair = (1, double)\nmixed = make_mixed(double)\npairs = Any[]\npush!(pairs, (1, double))\n" *
+                                            "table = (name = 1, action = double)\ntables = NamedTuple[]\npush!(tables, make_row(double))")
             # The request says nothing about the function in a field, in an array, below an abstract type, in a union, in a tuple or in `Any`.
             calls = ["cell.compute(4)", "other.compute(4)", "actions[1](4)", "actions[2](4)", "call(actions[2], 4)", "call_holder(holder, 4)", "call_any(value, 4)",
-                     "call_any(link.action, 4)", "twice(4)", "pair[2](4)", "mixed[2](4)", "call_second(pairs[1], 4)", "call_second(mixed, 4)"]
-            @test ask_value.(calls) == ["8", "12", "8", "12", "12", "8", "8", "8", "8", "8", "8", "8", "8"]
+                     "call_any(link.action, 4)", "twice(4)", "pair[2](4)", "mixed[2](4)", "call_second(pairs[1], 4)", "call_second(mixed, 4)",
+                     "table.action(4)", "call_action(tables[1], 4)"]
+            @test ask_value.(calls) == ["8", "12", "8", "12", "12", "8", "8", "8", "8", "8", "8", "8", "8", "8", "8"]
             set_program!(send, replace(text, "2 * value" => "20 * value", "3 * value" => "30 * value"))
             @test ask_json(send, "update", "a")["code"] == 0
-            @test ask_value.(calls) == ["80", "120", "80", "120", "120", "80", "80", "80", "80", "80", "80", "80", "80"]
+            @test ask_value.(calls) == ["80", "120", "80", "120", "120", "80", "80", "80", "80", "80", "80", "80", "80", "80", "80"]
             # A function with an error stops each request that can call it, and no other one.
             set_program!(send, replace(text, "3 * value" => "3 * other"))
             @test ask_json(send, "update", "a")["code"] == 0
@@ -1258,11 +1276,67 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test answer["code"] == 1 && allunique(answer["old_values"])
             # The answer names the first way from a variable to the function: `holder` and `value` also reach it through `Link.action`.
             @test Set((value["way"], value["struct"]) for value in answer["old_values"]) ==
-                  Set((way, "typeof(triple)") for way in ("cell.compute", "other.compute", "actions[...]", "holder.compute", "link.action", "value", "mixed[2]", "pairs[...]"))
-            ask_json(send, "forget", "a", "cell", "other", "actions", "holder", "link", "value", "mixed", "pairs")
+                  Set((way, "typeof(triple)") for way in ("cell.compute", "other.compute", "actions[...]", "holder.compute", "link.action", "value", "mixed[2]", "pairs[...]", "tables[...]"))
+            ask_json(send, "forget", "a", "cell", "other", "actions", "holder", "link", "value", "mixed", "pairs", "tables")
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"]) == (0, newest)
             @test ask_value("cell = Cell(twice)\ncell.compute(4)") == "8" && ask_value("cell.compute(4)") == "8"
+        end
+    end
+
+    @testset "a struct that is a function has the methods of the program of now, also when its first method is new" begin
+        text = """
+            abstract type Test end
+            struct AtLeast <: Test
+                bound::Int
+            end
+            struct Below <: Test
+                bound::Int
+            end
+            function (below::Below)(value::Int)
+                return value < below.bound
+            end
+            function call(test, value::Int)
+                return test(value)
+            end
+            function make_pair(test::AtLeast)::Tuple{Int,Union{Nothing,AtLeast}}
+                return (1, test)
+            end
+            """
+        method = "function (limit::AtLeast)(value::Int)\n    return value >= limit.bound\nend\n"
+        with_instance_server(; program = text) do send, server, folder
+            ask_value(code) = (answer = ask_json(send, "evaluate", "a", code); get(answer, "value", answer))
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "limit = AtLeast(3)\nbelow = Below(3)\ntests = Any[]\npush!(tests, limit)\npush!(tests, below)\nown = Test[]\npush!(own, limit)\npush!(own, below)\npair = make_pair(limit)")["code"] == 0
+            calls = ["below(3)", "tests[2](3)", "own[2](3)", "call(below, 2)"]
+            @test ask_value.(calls) == ["false", "false", "false", "true"]
+            answer = ask_json(send, "evaluate", "a", "limit(3)")
+            @test answer["code"] == 1 && contains(string(answer), "a call needs a function, limit gives AtLeast")
+            # The first call after each update goes through a place of an open type. The code of this request does not name the struct.
+            limit_calls = ["tests[1](3)", "call(own[1], 3)", "call(pair[2], 3)", "limit(3)", "call(limit, 3)", "own[1](3)"]
+            is_refused(call) = ask_json(send, "evaluate", "a", call)["code"] == 1
+            @test all(is_refused, limit_calls)
+            set_program!(send, text * method)
+            answer = ask_json(send, "update", "a")
+            @test answer["code"] == 0 && "(::AtLeast)(Int)" in answer["changed"]
+            @test ask_value.(limit_calls) == fill("true", 6) && ask_value.(calls) == ["false", "false", "false", "true"]
+            for call in limit_calls
+                # Each call is the first one of a new version of the method, and then of a program without it.
+                set_program!(send, text * replace(method, ">=" => ">"))
+                @test ask_json(send, "update", "a")["code"] == 0 && ask_value(call) == "false"
+                set_program!(send, text * replace(method, "value >=" => "value + 1 >"))
+                @test ask_json(send, "update", "a")["code"] == 0 && ask_value(call) == "true"
+                @test ask_json(send, "delete", "main", "(::AtLeast)(Int)")["code"] == 0
+                @test ask_json(send, "update", "a")["code"] == 0 && is_refused(call)
+                set_program!(send, text * method)
+                @test ask_json(send, "update", "a")["code"] == 0 && ask_value(call) == "true"
+            end
+            # A method with an error stops each request that can call it, and no other one.
+            set_program!(send, text * replace(method, "limit.bound" => "other"))
+            @test ask_json(send, "update", "a")["code"] == 0
+            answer = ask_json(send, "evaluate", "a", "tests[1](3)")
+            @test (answer["code"], answer["error"]) == (1, "a variable of the request can hold AtLeast, and (::AtLeast)(Int) has an error")
+            @test ask_value("limit.bound") == "3" && ask_value("below(2)") == "true"
         end
     end
 
@@ -1275,6 +1349,61 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test ask_json(send, "update", "a")["code"] == 0
             answers = [ask_json(send, "evaluate", "a", code) for code in ("shape", "forms = Form[]\npush!(forms, shape)\nforms", "typeof(shape)")]
             @test [get(answer, "value", answer) for answer in answers] == ["Circle(1)", "Form[Circle(1)]", "Circle"]
+        end
+    end
+
+    # The code of these requests names no type, so the instance has the names of the fields from another request or because the store knows the struct.
+    @testset "a request finds a field by its name in a value that an earlier request made, with the names of now" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+                weight::Int
+            end
+            struct Label
+                text::String
+                size::Float64
+            end
+            mutable struct Holder
+                item::Shape
+            end
+            mutable struct Basket
+                item::Any
+            end
+            function make_value(kind::Int)::Any
+                if kind == 1
+                    return Box(2, 3)
+                elseif kind == 2
+                    return Label("a", 1.5)
+                elseif kind == 3
+                    return [1, 2]
+                elseif kind == 4
+                    return Holder(Box(4, 5))
+                elseif kind == 5
+                    return DomainError(-1, "far")
+                end
+                return 7
+            end
+            """
+        with_instance_server(; program) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            describe(answer) = get(answer, "value", get(answer, "reason", answer))
+            evaluate(codes...) = [describe(ask_json(send, "evaluate", "a", code)) for code in codes]
+            evaluate(("value$kind = make_value($kind)" for kind in 1:6)...)
+            # `DomainError` is a struct of the language, and no request before this one looks for a field by its name.
+            @test evaluate("value5.msg", "value5.size") == ["\"far\"", "a value of DomainError has no field size"]
+            sizes = ["value1.size", "value2.size", "value3.size", "value4.size", "value6.size", "value1.size === 2"]
+            @test evaluate(sizes...) == ["2", "1.5", "the language does not have the field size of Vector{Int64}", "a value of Holder has no field size",
+                                         "a value of Int64 has no field size", "true"]
+            @test evaluate("value4.item = value1\nvalue4.item.weight", "value4.item = value2", "value4") ==
+                  ["3", "the field item of Holder is Shape, and the new value is Label; the run does not convert it", "Holder(Box(2, 3))"]
+            # The new name reaches the value that the instance has, and so does a new abstract type above its struct.
+            @test ask_json(send, "rename", "main", "Box.size", "width")["code"] == 0
+            @test first(send("set", "main"; input = "struct Label <: Shape\n    text::String\n    size::Float64\nend")) == 0
+            @test evaluate("value1.size") == ["2"]
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test evaluate("value1.size", "value2.size", "value1.width", "value4.item.width", "value4.item = value2\nvalue4.item") ==
+                  ["a value of Box has no field size", "1.5", "2", "2", "Label(\"a\", 1.5)"]
         end
     end
 

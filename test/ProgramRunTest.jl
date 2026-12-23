@@ -1,6 +1,6 @@
 using Giulia: compute_layout
 
-load_helpers("AddressState", "Example", "JuliaComparison", "RandomProgram", "ServerUse", "SystemComparison")
+load_helpers("AddressState", "Example", "JuliaComparison", "OpenValueProgram", "RandomProgram", "ServerUse", "SystemComparison")
 
 read_position(line) = parse(Int, match(r"\"position\": (-?\d+)", line)[1])
 
@@ -137,6 +137,17 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
         end
     end
 
+    @testset "a broken declaration names what the run did" begin
+        with_open_server() do server, send
+            send("set", "main"; input = BROKEN_DECLARATION_EXAMPLE)
+            with_run(server, "main") do process
+                @test startswith(readline(process), "{\"program\": 2")
+                line = readline(process)
+                @test startswith(line, "{\"step\": 0, \"fault\": \"stopped\"") && endswith(line, " declares the fact $(Compiler.FACT_MAKES_NOTHING), and its run made a value\"}")
+            end
+        end
+    end
+
     @testset "a selection that stops names the call and its methods as the program shows them" begin
         with_open_server() do server, send
             send("set", "main"; input = STOPPED_SELECTION_EXAMPLE)
@@ -144,6 +155,13 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
                 @test startswith(readline(process), "{\"program\": 2")
                 @test sort_selection_names(readline(process)) == """{"step": 0, "fault": "stopped", "reason": "$STOPPED_SELECTION"}"""
             end
+        end
+    end
+
+    @testset "a program that runs finds a field by its name of now" begin
+        with_open_server() do server, send
+            send("set", "main"; input = FOUND_FIELD_RUN)
+            with_run(process -> (@test edit_found_field_run(send, process) == FOUND_FIELD_RUN_LINES), server, "main")
         end
     end
 

@@ -37,7 +37,7 @@ mutable struct FunctionChecker
     value_variable::Int                      # in a request, the variable without a name that keeps the value of the last statement, or 0
     value_node::Int                          # the number of this statement
     question_size::Int                       # the most types of a `hasmethod` that the run process answers, or 0
-    text_size::Int                           # the most parts of a text that the run process joins from values, or 0
+    text_size::Int                           # the most parts of a text that the run process joins from values or prints, or 0
     warning_nodes::Vector{Int}               # the warnings: a call that can stop the run, which blocks nothing
     warning_messages::Vector{String}
     has_dead_code::Bool                      # the types decide a test, so a part of the tree never runs
@@ -789,7 +789,10 @@ function add_circle_error!(checker::FunctionChecker)
         end
     end
     message = combine_texts([get_method_text(checker), " calls itself and has no written result type"])
-    if length(texts) > 0
+    if length(texts) > 0 && checker.tree.children[2].kind != NODE_NONE
+        # The result type of a closure needs the check of the whole method around it, also when the method has a written result type.
+        message = combine_texts([get_method_text(checker), " gives a closure of its own to ", join_texts(texts, ", "), ", which needs a written result type"])
+    elseif length(texts) > 0
         message = combine_texts([get_method_text(checker), " calls itself through ", join_texts(texts, ", "),
                                  ", and none of them has a written result type"])
     end
@@ -853,10 +856,16 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
         end
         return type
     elseif is_tuple_type(names, type)
+        is_written = is_named_tuple_type(names, type) && !has_parts_limit(names, type)
         for part in get_part_types(names, type)
-            if find_type!(checker, part, node) == 0
+            if find_type!(checker, part, node) == 0 || is_written && !check_inner_union!(checker, part, node)
                 return 0
             end
+        end
+        fault = describe_named_tuple_fault(program, type)
+        if fault != ""
+            add_check_error!(checker, node, fault)
+            return 0
         end
         return type
     elseif has_braces(names, type)
@@ -1081,7 +1090,9 @@ function check_declaration!(checker::FunctionChecker, statement::Node)
     is_writes = word == WRITES_WORD
     is_ends = word == ENDS_WORD
     is_throws = word == THROWS_WORD
-    if fact == 0
+    if word == FRESH_RESULT_WORD
+        add_check_error!(checker, statement, "a method can not declare that its result is fresh, because a wrong declaration breaks the memory; the compiler finds this fact itself")
+    elseif fact == 0
         add_check_error!(checker, statement, combine_texts(["`", word, "` is no fact that a method can declare"]))
     elseif is_writes && length(statement.children) == 0
         add_check_error!(checker, statement, "`writes` names what the method can change, as in `declares(writes, counter)`")
@@ -1132,7 +1143,7 @@ function check_written_place!(checker::FunctionChecker, value::Node)
             return
         elseif value.target < 1 || value.target > length(checker.tree.children[1].children)
             add_check_error!(checker, value, form)
-        elseif !can_hold_object(program, checker.variable_types[value.target])
+        elseif !can_change(program, checker.variable_types[value.target])
             add_check_error!(checker, value, combine_texts(["the argument ", get_text(names, value.name), " holds no value that can change"]))
         end
         return
@@ -1643,8 +1654,7 @@ end
 
 # Whether no path reaches the end of a statement that has no block.
 function ends_path(node::Node)
-    return node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE || node.kind == NODE_STOP ||
-           node.kind == NODE_CALL && (node.name == NAME_ERROR || node.name == NAME_THROW || node.name == NAME_RETHROW)
+    return node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE || node.kind == NODE_STOP || is_throw(node)
 end
 
 # Go over code that never runs. Its variables get their places without a type, because the next check of the function can find that the code runs.
@@ -1880,9 +1890,20 @@ function check_place_value!(checker::FunctionChecker, node::Node, place::Node, t
     names = checker.program.names
     field_type = find_value_type!(checker, place)
     if place.kind == NODE_FIELD
-        struct_type = place.children[1].type
-        if place.type != 0 && !get_layout!(checker, struct_type).is_mutable
+        struct_type = 0
+        if field_type != 0 && place.children[1].type == NAME_NAMED_TUPLE
+            add_check_error!(checker, node, "the parts of a tuple can not change; make a new tuple")
+            return
+        elseif place.type != 0
+            struct_type = find_field_struct(checker.program, place.children[1].type)
+        end
+        # The run process checks an open use.
+        if struct_type != 0 && !get_layout!(checker, struct_type).is_mutable
             add_sure_error!(checker, node, combine_texts([get_text(names, struct_type), " is no `mutable struct`, so its fields can not change"]))
+        elseif struct_type == 0 && field_type != 0 && needs_field_form(checker.program, place.name, place.children[1].type)
+            add_check_error!(checker, node, combine_texts(["a new value for the field ", get_text(names, place.name), " of a value of the type ",
+                get_text(names, place.children[1].type), NOT_IN_RUN_YET]))
+            return
         end
         check_new_value!(checker, node, combine_texts(["field ", get_text(names, place.name)]), field_type, find_given_type!(checker, node, type, part), part)
     end
@@ -1934,8 +1955,8 @@ function check_new_value!(checker::FunctionChecker, node::Node, place::String, t
 end
 
 function add_new_value_error!(checker::FunctionChecker, node::Node, place::String, type::Int, found::Int, part::Int)
-    add_check_error!(checker, node, combine_texts([place, " is ", get_text(checker.program.names, type), ", ", describe_part(checker, node.children[2], part),
-        " gives ", get_text(checker.program.names, found)]))
+    add_check_error!(checker, node, combine_texts([place, " is ", get_text(checker.program.names, type), ", ", describe_part(checker, node.children[2], part), " gives ",
+        get_text(checker.program.names, found)]))
 end
 
 # A number changes into the written type of the result. A function without a written result type gives the type of all its results. A closure has no written one, so its results can have two types that no
@@ -2016,9 +2037,9 @@ function check_fits!(checker::FunctionChecker, node::Node, type::Int, user::Stri
     check_found_fits!(checker, node, find_value_type!(checker, node), type, user)
 end
 
-# The same for a value whose type is found.
+# The same for a value whose type is found. The place converts a named tuple.
 function check_found_fits!(checker::FunctionChecker, node::Node, found::Int, type::Int, user::String)
-    if found != 0 && type != 0 && !is_subtype(checker.program, found, type)
+    if found != 0 && type != 0 && !can_take(checker.program, type, found)
         add_check_error!(checker, node, combine_texts([user, " needs ", get_text(checker.program.names, type), ", ",
             describe_value(checker, node), " gives ", get_text(checker.program.names, found)]))
     end
@@ -2104,7 +2125,7 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
             add_check_error!(checker, node, "`end` is the last index of the array or of the text right before the `[`, and it is not in the language in a closure")
             type = 0
         end
-    elseif node.kind == NODE_TUPLE
+    elseif node.kind == NODE_TUPLE || node.kind == NODE_NAMED_TUPLE
         type = find_tuple_type!(checker, node)
     elseif node.kind == NODE_ARRAY
         type = find_array_type!(checker, node)
@@ -2458,7 +2479,7 @@ end
 function find_open_method_type!(checker::FunctionChecker, node::Node, slot::Int, types::Vector{Int})
     program = checker.program
     names = program.names
-    if is_vector_type(names, types[1]) && ask(program, ASK_RESULT_TYPE, make_selection_slot(names, SELECT_SLOT_START, slot)) == NO_FUNCTION
+    if is_vector_type(names, types[1]) && !has_possible_method(program, slot)
         return NO_METHOD
     end
     user = combine_texts(["`", get_text(names, find_function_name(program, slot)), "`"])
@@ -2770,7 +2791,8 @@ function find_field_type!(checker::FunctionChecker, node::Node)
     return find_field_of_type!(checker, node, get_checked_type(checker, object, find_value_type!(checker, object)))
 end
 
-# The type of the field that a node names in a value of a type, which is 0 when the value has an error.
+# The type of the field that a node names in a value of a type, which is 0 when the value has an error. An open use has only a name: the number of a field says
+# which struct it means, so a use with a number whose object can be of more than one struct has an error.
 function find_field_of_type!(checker::FunctionChecker, node::Node, type::Int)
     names = checker.program.names
     is_bound = is_thing_number(get_text(names, node.name))
@@ -2780,17 +2802,25 @@ function find_field_of_type!(checker::FunctionChecker, node::Node, type::Int)
         end
         return 0
     end
-    if is_open_type(checker.program, type)
-        if is_bound
-            add_field_use!(checker, node, 0)
-        end
-        add_open_value_error!(checker, node.children[1], type, combine_texts(["the field ", get_text(names, node.name)]))
+    if type == NAME_NAMED_TUPLE && !is_bound
+        # The run finds the part by its name.
+        return NAME_ANY
+    end
+    struct_type = find_field_struct(checker.program, type)
+    if struct_type == 0 && is_bound
+        add_field_use!(checker, node, 0)
+        add_check_error!(checker, node, combine_texts(["the use holds the field ~", get_text(names, node.name), " of one struct, and ", describe_value(checker, node.children[1]),
+            " gives ", get_text(names, type), "; test the value with `isa` first, or write the name without its number"]))
         return 0
-    elseif type >= FIRST_DEFINED_TYPE && type <= LAST_DEFINED_TYPE && describe_missing_field(type, get_text(names, node.name)) != ""
+    elseif struct_type == 0
+        return find_open_use_type!(checker, node, type)
+    end
+    type = struct_type
+    if type >= FIRST_DEFINED_TYPE && type <= LAST_DEFINED_TYPE && describe_missing_field(type, get_text(names, node.name)) != ""
         add_check_error!(checker, node, combine_texts(["the field ", get_text(names, node.name), " of ", get_text(names, type), " ",
             describe_missing_field(type, get_text(names, node.name))]))
         return 0
-    elseif !is_plain_or_address(names, type) && !is_vector_type(names, type) && !is_tuple_type(names, type)
+    elseif !is_plain_or_address(names, type) && !is_vector_type(names, type) && (!is_tuple_type(names, type) || is_named_tuple_type(names, type))
         layout = get_layout!(checker, type)
         for index in 1:length(layout.field_names)
             if layout.field_names[index] == node.name
@@ -2810,6 +2840,27 @@ function find_field_of_type!(checker::FunctionChecker, node::Node, type::Int)
         add_sure_error!(checker, node, combine_texts([get_text(names, type), " has no field ", get_text(names, node.name)]))
     end
     return 0
+end
+
+# The type of an open use. `node` has only a name, and the object has the open type `type`.
+function find_open_use_type!(checker::FunctionChecker, node::Node, type::Int)
+    program = checker.program
+    names = program.names
+    if names_unknown_type(names, type)
+        # Each exact code knows the struct of the object, or finds the field in the run.
+        return 0
+    end
+    found = ask_field(program, node.name, type)
+    if found.type == 0
+        advice = ""
+        if can_meet(program, type, NAME_NAMED_TUPLE)
+            advice = "; test a tuple with names with `isa` first"
+        end
+        add_check_error!(checker, node, combine_texts(["a value of ", get_text(names, type), " can be no struct with a field ", get_text(names, node.name), advice]))
+        return 0
+    end
+    node.target = 0
+    return find_type!(checker, found.type, node)
 end
 
 function add_field_use!(checker::FunctionChecker, node::Node, field::Int)
@@ -3020,7 +3071,7 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
     program = checker.program
     select = make_selection_slot(program.names, SELECT_SLOT_START, call)
     if checker.obstacle != 0
-        if length(find_possible_methods(program, call)) == 0
+        if !has_possible_method(program, call)
             add_missing_function!(checker, node, get_positional_slot(program.names, get_shown_call(program.names, call)))
         else
             add_call!(checker, node, select)
@@ -3217,6 +3268,8 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
     user = get_text(checker.program.names, node.name)
     if node.name == NAME_NEW
         return find_new_type!(checker, node)
+    elseif is_memory_slot(node.name)
+        return find_memory_type!(checker, node)
     elseif node.name == NAME_GC
         if length(node.children) == 1
             check_type_of!(checker, node.children[1], NAME_BOOL, user)
@@ -3231,8 +3284,13 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return NAME_NOTHING
     elseif node.name == NAME_STRING_CALL
         return find_joined_text_type!(checker, node)
+    elseif is_print_name(node.name)
+        check_text_parts!(checker, node, combine_texts(["`", user, "`"]))
+        return NAME_NOTHING
     elseif node.name == NAME_CATCH_BACKTRACE
         return NAME_BACKTRACE
+    elseif node.name == NAME_GETFIELD
+        return find_getfield_type!(checker, node)
     end
     first = node.children[1]
     if node.name == NAME_THROW
@@ -3243,7 +3301,9 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         find_value_type!(checker, first)
         return NAME_UINT64
     elseif node.name == NAME_TYPEOF
-        check_known_type!(checker, first, user)
+        if check_known_type!(checker, first, user) == NAME_NAMED_TUPLE
+            add_unknown_type_error!(checker, first, user, NAME_NAMED_TUPLE)
+        end
         return NAME_DATA_TYPE
     elseif node.name == NAME_REINTERPRET
         return find_reinterpret_type!(checker, node)
@@ -3255,12 +3315,18 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
     return NAME_NOTHING
 end
 
-# The type of `"$a: $b"` and of `string(a, b)`. The text of a value of another type would hold a name of the program, or the print of its fields.
+# The type of `"$a: $b"` and of `string(a, b)`.
 function find_joined_text_type!(checker::FunctionChecker, node::Node)
     user = "`string`"
     if node.kind == NODE_JOINED_TEXT
         user = "a text"
     end
+    check_text_parts!(checker, node, user)
+    return NAME_STRING
+end
+
+# The values whose texts `user` takes. The text of a value of another type would hold a name of the program, or the print of its fields.
+function check_text_parts!(checker::FunctionChecker, node::Node, user::String)
     for value in node.children
         type = find_value_type!(checker, value)
         if type != 0 && is_open_type(checker.program, type)
@@ -3273,7 +3339,6 @@ function find_joined_text_type!(checker::FunctionChecker, node::Node)
     if length(node.children) > checker.text_size
         checker.text_size = length(node.children)
     end
-    return NAME_STRING
 end
 
 # The type of a value that a function needs to be a number.

@@ -3,7 +3,7 @@
 # mark at its end.
 #
 # The parts of the file:
-#   the run process   the bytes of the small run process, which hold only the code of a run
+#   the run process   the bytes of the small run process, which hold only the code of a run. A small build leaves out the names for a debugger.
 #   the list          64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function in the code,
 #                     the form, the place and the size of the code in the file, the size of the source, and the size of the conditions; then a slot and a
 #                     place for each block
@@ -17,6 +17,8 @@
 
 const EXECUTABLE_MARK = "giulia:1"           # the last 8 bytes of an executable
 const PAGE_SIZE = 4096
+const SECTION_HEADER_SIZE = 64               # in a file in the 64-bit ELF format
+const SECTION_ZEROS = 8                      # the type of a section without bytes in the file
 const FORM_TAKES_ARGUMENTS = 1
 const FORM_GIVES_NUMBER = 2
 const EXECUTABLE_FORMS = "an executable starts with a function that takes Vector{String} or nothing, and gives Int or nothing"
@@ -40,9 +42,16 @@ struct Executable
     fault::String
 end
 
+# What the command says about the file.
+struct BuildOptions
+    level::Int                               # the safety level, or `PROCESS_LEVEL`
+    is_small::Bool                           # the file has no names for a debugger
+end
+
 # `giulia build`, at a safety level or at that of the process. A build below level 2 runs the tests at its level first, and its answer has their results. It
 # writes the file also when a test does not pass, as an edit is stored then.
-function answer_build(store::Store, branch::String, function_text::String, path::String, level::Int)
+function answer_build(store::Store, branch::String, function_text::String, path::String, options::BuildOptions)
+    level = options.level
     number = get_branch_program(store, branch)
     bound = open_program(store, number)
     tests = make_json_writer()
@@ -51,7 +60,7 @@ function answer_build(store::Store, branch::String, function_text::String, path:
         tests = find_test_answer(bound, make_test_request(true, level, ANSWER_LIMIT)).value
     end
     use_safety_level!(bound, level)
-    executable = make_executable(bound, branch, number, function_text)
+    executable = make_executable(bound, branch, number, function_text, options.is_small)
     if executable.fault != ""
         refuse_request(store, executable.fault)
     end
@@ -77,8 +86,8 @@ function refuse_executable(reason::String)
     return Executable(UInt8[], 0, 0, String[], reason)
 end
 
-# The executable that starts with a function of a program. The same program and function give the same bytes.
-function make_executable(bound::BoundProgram, branch::String, number::Int, function_text::String)
+# The executable that starts with a function of a program. The same program, function and `is_small` give the same bytes.
+function make_executable(bound::BoundProgram, branch::String, number::Int, function_text::String, is_small::Bool)
     program = bound.program
     names = program.names
     start = find_entry_slot(bound, function_text)
@@ -110,7 +119,7 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
             push!(starts, slot)
         end
     end
-    reached = find_reached_slots(program, starts)
+    reached = find_reached_slots(program, ASK_DIRECT_CODE, starts)
     image = make_code_image(program, reached, [signature], get_general_target(program.store.store))
     if image.fault != ""
         return refuse_executable(image.fault)
@@ -123,6 +132,9 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     slot_names = UInt8[]
     append_slot_names!(slot_names, make_shown_names(bound, reached, image.slot_numbers))
     bytes = read_run_process()
+    if is_small
+        bytes = remove_debugger_names(bytes)
+    end
     list_place = length(bytes)
     text_type = 0
     array_type = 0
@@ -174,6 +186,9 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
         end
         if tree.kind == NODE_FUNCTION && has_active_throws(program, tree)
             push!(active, FACT_THROWS_NOTHING)
+        end
+        if tree.kind == NODE_FUNCTION && has_active_makes(program, tree)
+            push!(active, FACT_MAKES_NOTHING)
         end
         for declared in active
             definition = show_definition(bound, find_code_thing(bound, slot))
@@ -280,8 +295,9 @@ end
 # The errors in the functions that a function reaches, with the errors of the function itself.
 function list_reached_faults(bound::BoundProgram, start::Int)
     reached = Fault[]
+    made = make_made_callers()
     for fault in list_faults(bound)
-        if fault.is_function && can_reach(bound, start, fault.slot)
+        if fault.is_function && can_reach(bound, made, start, fault.slot)
             push!(reached, fault)
         end
     end
@@ -290,7 +306,7 @@ end
 
 # Whether a run of a function can reach another one, directly or through other functions, or is this function. The search goes from the slots of the called
 # function to its callers, and to the functions that can select it when they run.
-function can_reach(bound::BoundProgram, slot::Int, called::Int)
+function can_reach(bound::BoundProgram, made::MadeCallers, slot::Int, called::Int)
     seen = make_number_map()
     waiting = list_code_slots(bound.program, called)
     for next in waiting
@@ -301,7 +317,7 @@ function can_reach(bound::BoundProgram, slot::Int, called::Int)
         if next == slot
             return true
         end
-        for caller in list_reaching_callers(bound, next)
+        for caller in list_reaching_callers(bound, made, next)
             if find_value(seen, caller) == 0
                 set_value!(seen, caller, 1)
                 push!(waiting, caller)
@@ -316,7 +332,7 @@ function list_libraries(program::Program, slots::Vector{Int})
     names = program.names
     libraries = String[]
     for slot in slots
-        if is_c_slot(names, slot)
+        if is_c_slot(names, slot) && !is_memory_slot(slot)
             library = ask_tree(program, get_number!(names, get_c_library(names, slot)))
             if is_library_constant(library)
                 name = get_text(names, library.children[1].name)
@@ -340,6 +356,44 @@ function read_run_process()
     bytes = make_bytes(size[1])
     ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Int, Int), bytes, address, size[1])
     return bytes
+end
+
+# The bytes of a run process without the names of its functions, which only a debugger reads. The linker puts each section that a start of the file loads
+# before the others. So the result ends with the last of these sections, their names and their headers. A debugger needs the headers to open a file.
+function remove_debugger_names(bytes::Vector{UInt8})
+    sections = read_sections(bytes)
+    kept = 1                                 # the first header has no section
+    size = 0
+    while kept < length(sections) && (sections[kept + 1].flags & FLAG_MEMORY) != 0
+        kept = kept + 1
+        if sections[kept].type != SECTION_ZEROS
+            size = sections[kept].first + sections[kept].size
+        end
+    end
+    table = read_number(bytes, 40, 8)
+    names = read_number(bytes, 62, 2)
+    others = UInt8[]
+    append_part!(others, bytes, 0, size)
+    append_part!(others, bytes, sections[names + 1].first, sections[names + 1].size)
+    while rem(length(others), 8) != 0
+        push!(others, UInt8(0))
+    end
+    new_table = length(others)
+    append_part!(others, bytes, table, SECTION_HEADER_SIZE * kept)
+    append_part!(others, bytes, table + SECTION_HEADER_SIZE * names, SECTION_HEADER_SIZE)
+    write_number!(others, new_table + SECTION_HEADER_SIZE * kept + 24, size, 8)
+    # The place of the headers, their count, and the header of the section with the names.
+    write_number!(others, 40, new_table, 8)
+    write_number!(others, 60, kept + 1, 2)
+    write_number!(others, 62, kept, 2)
+    return others
+end
+
+# Add `size` bytes of an array behind an offset.
+function append_part!(bytes::Vector{UInt8}, others::Vector{UInt8}, offset::Int, size::Int)
+    for index in 1:size
+        push!(bytes, others[offset + index])
+    end
 end
 
 # Write an executable in one step, so a process that runs the old file keeps the old file.

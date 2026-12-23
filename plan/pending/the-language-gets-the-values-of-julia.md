@@ -5,6 +5,7 @@
 > of floats has one order on each processor. [Section 3](#what-the-probe-of-step-1-showed) has both. Step 2 started on 2026-12-20, and [section 13](#13-the-design-of-step-2) has its design. It is the first of five language plans for the port of the projectured editor. Symbols, tuples and keyword
 > arguments come after steps 2 to 4 of plan B and step 3 of plan C, because the cells of the editor need them in this order: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 > The plain tuples ([part 6.1](#part-6-tuples-and-named-tuples)) are done on 2026-12-22, with [how they are built](#how-part-61-is-built).
+> The named tuples (part 6.3) are done on 2026-12-23, with [how they are built](#how-part-63-is-built).
 > Steps 4 and 5 have a design since the same day, which the owner approved, in [section 15](#15-the-design-of-steps-4-and-5).
 > Part 4.1, the small forms and the types above the types of the language, is done, with [how it is built](#how-part-41-is-built).
 > Part 5.1, the library with the functions for texts and numbers, is done, with [what it found](#what-part-51-found).
@@ -700,7 +701,8 @@ that runs for days collects them without an end. **Rejected:** a box for each pa
 - [ ] **Part 6.2: tuples of each length.** `Tuple`, `Tuple{Vararg{Item}}`, `NTuple{N,Int} where {N}`, `(steps..., step)`, a tuple type that selects a method, `typeof` of a tuple whose types only the run knows, and the
   fields of `BoundsError`, `InexactError` and `MethodError` that hold a tuple. *Done when* each rule has a test that compares with stock Julia. *Needs* part 6.1, and part 3 of the type parameters, which
   selects a method by the form of a type.
-- [ ] **Part 6.3: named tuples.** *Done when* each rule above has a test that compares with stock Julia. *Needs* part 6.1.
+- [ ] **Part 6.3: named tuples.** Built on 2026-12-23 ([how it is built](#how-part-63-is-built)). The seed and the exact measures are open. *Done when* each rule above has a test that compares with
+  stock Julia. *Needs* part 6.1.
 
 #### How part 6.1 is built
 
@@ -797,6 +799,73 @@ What the last step showed:
   rounds of `PrinterTest.jl` and `ReaderComparisonTest.jl` are smaller, because the comparisons `printer` and `reader` do the same with more rounds.
 - **The exact measures of the land.** 29 rows are worse than on `main`, and the owner accepted each group. The compiler itself: up to 9.9 %, because it has 96 functions more. The small run process, `giulia` and each executable: 5 to 7 %, because the
   run process has the code for a tuple in a place of an open type. The seed: 5.1 %. All other rows: up to 3.0 %. The same source, that of `2bb1785`, costs the compiler 0.3 % more.
+
+#### How part 6.3 is built
+
+Written on 2026-12-23 by the assistant, inside the approved design. Each point is a decision of the assistant, and [decision 164](../../documentation/design/architecture-decisions.md) has the main ones.
+
+**What stock Julia showed first.** A named tuple type does not grow with its parts, as a tuple type does: `@NamedTuple{a::Int}` is not below `@NamedTuple{a::Any}`, although `Tuple{Int}` is below `Tuple{Any}`. And
+`convert(@NamedTuple{a::Any}, (a = 1,))` gives a value that keeps the written type: it prints as `@NamedTuple{a}((1,))`, and it is not `===` to `(a = 1,)`. The approved design does not name this. So these points follow Julia:
+
+- **The type has the form of Julia,** `NamedTuple{:width,:height,Tuple{Int,Int}}`: the names as symbols, and one tuple type. The rules for what stands in braces already read such a text, so an edit of a struct
+  that a part names, a type parameter and a use need no rule of their own.
+- **A literal whose types only the run knows has a limit,** `NamedTuple{:a,<:Tuple{Any}}` for `(a = item,)` with `item::Any`. A written `@NamedTuple{a::Any}` has no limit, so it is exact, and `typeof` of its value is a constant. No
+  text of a program can write the form with the limit.
+- **A place that converts in Julia converts here:** a field, an element, a result with a written type. A value goes there when its names are the same, in the same order, and each part fits. An argument of a method converts
+  nothing, as in Julia.
+- **In a place of an open type** the first word is the number of a second slot, `type NamedTuple`. The first part of the form is the list of the names, as one symbol such as `width,height`. So the table of the symbols keeps each list one time, and
+  the search, the move, `===` and the number of the content need no code of their own. A part whose written type is open has the number of this open type, and its value is a pointer.
+- **`NamedTuple` without braces is an open type.** All its values have the type number of `type NamedTuple`, so `isa`, a method `f(options::NamedTuple)` and a `Union` with it work as for a struct. `options.width` and
+  `getfield(options, name)` find the name in the run.
+- **Two named tuples with different names join to `NamedTuple`,** as two functions join to `Function`.
+- **A name that is not there** is an error of the edit when the compiler knows the names, and else it ends the run without a `catch`. Julia throws a `FieldError`, whose field `type` is a type that only the run
+  knows. Part 6.2 brings such types, and then the `FieldError` too.
+
+**Refused, with a message:** `(; options...)` and `(; name => value)`, which need the keywords from a value (part 6 of step 3); `(; width, height) = size`, as the design says; `size[:width]`, because `getfield` does it; and a method that would be
+selected by the types in a named tuple which only the run knows, until part 6.2.
+
+The steps of part 6.3:
+
+- [x] The rules of the types and the text: the parser, the reader, the printer, and the uses of a type, compared with the parser of Julia. Done on 2026-12-23. `NamedTuple` is a type that the compiler defines, beside `Function`,
+  so the checker treats it as an abstract type. A call of the type of a named tuple is refused with a message.
+- [x] The checker and the code for a named tuple whose types the code knows, compared with stock Julia. Done on 2026-12-23. `can_take` says where a value converts into the type of its place. Two tuples can be the same for `===` only with
+  the same names, and with the same written types when a part has an open type. An index with a symbol, such as `size[:width]`, has a message that names `size.width` and `getfield`.
+- [x] The form in a place of an open type, the type `NamedTuple`, and the print. Done on 2026-12-23. The names stand as one symbol before the parts, so `find_next_part` reads them for the search, `===`, `objectid` and
+  the content of a value. The description of a type such as `@NamedTuple{a::Int}` has the names as a text, for a tuple in a field or in an array. Julia prints a tuple with a part of an open type with its type, as
+  `@NamedTuple{a}((1,))`, and the print follows it.
+- [x] `options.width` with `options::NamedTuple`, and `getfield` with a name that is a value. Done on 2026-12-23. One function of the machine, `take_named_part`, finds the part by its name.
+  - **The step does not wait for the branch `open-fields`,** as this plan said first. A `FieldError` with the type `NamedTuple` in its field `type` would differ from Julia, so a program could get a wrong result.
+    So a name that is not there ends the run with a reason and without a `catch`, as `open-fields` does it for a struct with a field that the language does not have. Both use the fault `FAULT_FIELD_LIMIT`.
+  - `getfield` of a struct and of a tuple without names is refused with a message.
+- [x] The merge with the branches `small-forms` and `two-kinds-of-numbers`. Done on 2026-12-23.
+  - **A place with a type converts a number or a tuple with names, and not a number in such a tuple.** `(a = 1,)` in a field of the type `@NamedTuple{a::Float64}` is refused with a message. Julia converts each part there.
+  - **The index of a tuple with names is an `Int`.** `two-kinds-of-numbers` lets each type of whole numbers be an index. Julia has `getindex(::NamedTuple, ::Int)` only, so `size[UInt8(2)]` is a `MethodError` there, and here a message.
+  - An array can have elements of a type of tuples with names that have no value yet, `size[end]` is the last part, and `"$(size.width)"` shows a part.
+- [x] The merge with the branch `open-fields` (c5b3d14c). Done on 2026-12-23.
+  - **`item.width` with `item::Any` ends the run** when the value is a tuple with names, and the reason names `isa NamedTuple`. The compiler gives such a read the type of the fields with this name in the
+    structs of the program, and a part of a tuple can have each type. After the test, `options.width` gives `Any`. Rejected: `Any` for each open read, because a tuple is rare there and a field of a struct is not.
+  - **A field that the run finds can hold a tuple with names.** `make_open_value` gives it the written types of the field, and `can_hold_value` compares the names and the written types. The run process converts no
+    tuple, so it ends the run where Julia converts one. When all fields with the name have one type, the code converts the tuple before the write.
+  - **A union with a type of tuples with names is no union with one struct.** `has_no_fields` says that such a tuple has fields, so `x.size` finds the field in the run.
+  - **The facts of `options.width` and of `getfield` with a value as the name** say that they can throw a `FieldError`, and that they work with a type that only the run knows. So a method with the restriction `exact_types`
+    has none of them.
+- [x] The requests of an instance, the facts of a method, the comparison of two runs, and the values of an instance after an edit of a struct, in both servers. Done on 2026-12-23, before the read by a name.
+  - **The report about two runs** names a part with its name, as `result.size.height`, and describes the tuple as `(width = 3, height = 6)`. Two values can now show the same and have two types, as the part `value` of
+    `@NamedTuple{value}` and of `(value = 1,)`. The report then says `1 of another type`. Before, it said `in another object` for each two values that show the same.
+  - **A variable of the type `NamedTuple` can hold each struct and each function,** so an update of the instance walks from it as from `Any`.
+  - **A request did not find the variable of a short keyword,** as in `draw(text; scale)`, and so not that of `(; scale)`. One line repaired both.
+  - **The description of a tuple with names says whether only the run knows the type of a part.** The instance prints a variable from the description of its type, and `(a = item,)` prints without a type in Julia.
+  - **A field of two structs can have tuple types of two layouts,** such as `Tuple{@NamedTuple{a::Int},Int}` and `Tuple{NamedTuple,Int}`. A use gives the second type, which is no open type, and the code read each value in its
+    layout, so the run ended with signal 11. The repair of `open-fields` (870e9253) reads such a value through the run process, because `is_exact_type` asks each part. Two types of tuples with names never contain one another, so
+    a field with two of them gives `Any`, which had no fault.
+- [ ] The random programs, the documents, the seed and the exact measures. The random programs are done on 2026-12-23: 40 % of the programs have types of tuples with names, half of them with a part of an open type, and the
+  type `NamedTuple`. The random numbers for them come from a generator of their own, so each other program of a seed stays the same.
+  - They found one fault: `invoke(f, Tuple{typeof(options)}, options)` with `options::NamedTuple` was refused, although it works with `options::Any`.
+  - The seed of `KeptAnswerTest.jl` no longer reaches each kind of question, and all answers are right. It has the seed 3027, and about one of 40 seeds covers each case. A merge that changes the programs of a seed can need another one.
+  - The short comparisons with other programs found two faults in the test tools, which each program can meet: the check of a set of restrictions wrote `same_result` beside a declared `outside_effect`, which the checker
+    refuses, and a name that is not clear can stand in a condition of a method.
+  - **The size of the run process goes in pages of 4 KB.** Its code ended 481 bytes above a page boundary, so the named tuples added 8 KB to each executable. The functions that print or find such a tuple run seldom, so they have
+    the mark `RARE`, and `make_tuple` makes no copy of the types. Now an executable has 4 KB more than on `open-fields` (2.6 %), and the small run process 3.2 % more. 1.3 KB of the page are free.
 
 ### Part 7: the proof of the step
 

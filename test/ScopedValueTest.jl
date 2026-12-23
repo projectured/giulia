@@ -597,7 +597,7 @@ const SCOPED_FORM = ": write a scoped value as `const NAME = ScopedValue(value)`
                              "{Vector{Int}}(nothing)" => "the scoped value A needs Vector{Int}, its first value gives Nothing")
         @test (value, find_messages("const A = ScopedValue$value", "A")) == (value, [message])
     end
-    for value in ("()", "(f(1))", "(1, 2)", "{Int}(x)", "([1])", "(nothing, 1)", "(\"a \$(1)\")")
+    for value in ("()", "(f(1))", "(1, 2)", "{Int}(x)", "([1])", "(nothing, 1)", "(0::Int)", "{Int}(0::Int)", "(\"a \$(1)\")")
         @test find_messages("const A = ScopedValue$value", "A") == ["`const A = ScopedValue$value`" * SCOPED_FORM]
     end
     for (text, slot) in ("function with(x::Int)\n return x\nend" => "with(Int)", "struct ScopedValue\n x::Int\nend" => "ScopedValue", "const with = 1" => "with")

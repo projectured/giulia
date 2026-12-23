@@ -7,7 +7,7 @@ const UNFINISHED_HASH = "a `giulia save` did not end\n"           # the file `ha
 "The texts of the files of a program by their names, without the file `hash`."
 get_files(checked::CheckedProgram) = get_files(checked.questions, checked.program)
 get_files(questions::Questions, program::Program) = @lock COMPILER_LOCK begin
-    Dict{String,String}(file.name => file.text for file in Compiler.print_files!(use_program!(questions, program).bound))
+    Dict{String,String}(file.name => file.saved.text for file in Compiler.print_files!(use_program!(questions, program).bound))
 end
 
 """

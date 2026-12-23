@@ -1,7 +1,8 @@
 # A team has a common program
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 15 (section 2). Step 1, the probe, is done on 2026-12-22. Section 9 has its results. The owner
-> approved its seven corrections on the same day, and sections 2 to 5 have them. No other step started. It is the plan of stage 8 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store
+> **Status (2026-12-23):** approved by the owner on 2026-12-22, with its proposals 1 to 15 (section 2). Step 1, the probe, is done on 2026-12-22. Section 9 has its results. The owner
+> approved its seven corrections on the same day, and sections 2 to 5 have them. Step 2, the git branch that follows, is done on 2026-12-23 on the
+> branch `git-branch-follows`, and section 10 says how it is built and what it costs. It is the plan of stage 8 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store
 > with many agents. Step 4 waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md), and step 5 for its step 5.
 
 ## 1. The goal
@@ -284,7 +285,7 @@ and asks the owner.
 
   *Done when* the plan has the numbers, and the owner saw what the probe found. The probe stops the plan when a history of git is wrong after a second try, or when
   a test of part 2 has two outcomes for a reason that is not in the test.
-- [ ] **Step 2: the git branch that follows.** Section 3.3, the setting `git`, the lock, the list of commits, `--message`, `giulia branch-settings` and
+- [x] **Step 2: the git branch that follows.** Done on 2026-12-23 ([section 10](#10-how-step-2-is-built)), on the branch `git-branch-follows`. Section 3.3, the setting `git`, the lock, the list of commits, `--message`, `giulia branch-settings` and
   `giulia branches`. It comes first, because it answers the main concern of the owner.
   *Done when* 16 agents edit one branch at the same time, and git has one commit for each move, in the order of the moves, with its text. `giulia load` of each commit
   gives the version that the store had. Kills at random times lose no commit and make none two times, also a kill of git that leaves a lock file,
@@ -525,3 +526,118 @@ The corrections were proposals of the assistant. The owner approved all seven on
   store of the team compiles the edit and runs its tests, also in the case of the first row.
 - **Step 6** has the corrected limit of measure 3. Its proof `moves` also has the three cases that step 2 tests: a lock file, a cut text, and another writer between two tries. Measure 1 has much
   room: the commit, the log and the read of the parent take 7 ms together, and the limit is 60 ms.
+
+## 10. How step 2 is built
+
+Step 2 started on 2026-12-22, with the word of the owner. Its branch has the branch `two-kinds-of-tables` in it, because the settings name a branch by its number, and only that
+branch gives numbers to the branches. So step 2 lands after it. All that this section adds to section 3.3 is a choice of the assistant.
+
+### 10.1 The tables
+
+Somebody made this data, so the tables only grow. The start of a server makes each of these tables that a store does not have. An older server that skips them makes no commits. The next
+commit of a newer server then has all edits of the time between.
+
+| Table | A row | An older server that skips it |
+|---|---|---|
+| `branch_settings` | a setting of a branch, by the number of the branch: a name and a value | moves the branch without the setting |
+| `git_branches` | the newest commit of the git branch that the store made or went on from, and the reason why commits wait, or "" | makes no commit |
+| `waiting_commits` | a commit that git does not have yet: the branch, the version, the author, the time, the text, and the newest commit of the git branch when a try started | keeps the row |
+
+Each version in `waiting_commits` also has a row in `kept`, so `collect` keeps it, also the one of an older server.
+
+### 10.2 A move of a branch with a git branch
+
+1. Take the lock of the branch, which is a file in the folder `moves`. Read the store again, and make the edit or the merge in the newest version.
+2. Move the branch, and add the entry to the list, in one transaction. `move_branch!` does both, so no command can forget the entry. The answer without the commit and the tests comes in the
+   same transaction.
+3. Make the commits of the list.
+4. Give the lock free. Write the commit into the answer, run the tests, and answer.
+
+A branch without the setting takes no lock. When the setting comes between the steps 1 and 2 of a request, step 2 adds the entry, and the request takes the lock after it.
+
+### 10.3 The commits of the list
+
+One text for git has the first commits that wait, up to 50 of them. Git changes the branch at the end of the text, so it takes all of them or none. When an entry gets two parents (section 10.4), the
+text has each entry up to it, because git can move the branch only to that commit. After a fault of git, a text has one entry until git takes one.
+
+1. Read the newest commit of the git branch. If a folder has the branch open, the commits wait.
+2. If the first entry has a commit from an earlier try, look for its commit behind this one. A commit with the same author, committer, time and text is the one of the entry.
+3. Look at each commit that the store does not know. If one of them changed a file of the program, the rule of section 10.4 holds. If not, the store goes on from the newest commit. It notes the version of
+   the commit before for each of them, so `load` works with them too.
+4. Look for a lock file of git, and wait 100 ms for its end. Then write the newest commit into the entries, and the log of the store to the disk.
+5. Give git the text: for each commit the files that differ from those of its parent. Then write the folder of the git branch to the disk.
+6. Take the entries out of the list, and add the commits to the table `commits`, in one transaction.
+
+- **The store finds the files that differ by their numbers in git,** which are SHA-1 or SHA-256 of their bytes. So the first commit and each later one work in the same way, and a file that
+  somebody changed can not stay by mistake.
+- **When git fails,** the store looks at the branch again. If another writer moved it, the store tries again. If a lock file is there, the rule of section 3.3 holds. Otherwise the commits wait, with the message of git as the reason.
+
+### 10.4 A commit of another writer to the files of the program
+
+The commits wait until the store knows the version of this commit, and the branch has all edits of it. An agent does this with `giulia load` into another branch, and `giulia merge`.
+
+- **The entry that brings these edits becomes a merge commit of git.** Its first parent is the commit of the entry before it, and its second parent is the commit of the other writer. The entries
+  before it were made without these edits. On top of the other commit, they would take the work of the person back.
+- **When the first entry that waits has the edits,** no merge commit is needed. Its parent is the commit of the other writer.
+- **When the version of an entry is the one of that commit,** the entry needs no commit. This occurs when an agent loads the commit into the branch itself.
+
+### 10.5 The commands
+
+- **`giulia branch-settings <branch> git=<repository>:<branch>:<folder>`** reads the value from its end, because a path can have a colon. An empty folder means the whole repository. The command makes the first commit.
+  An empty value takes the setting away, and the answer has the number of the commits that waited. Two branches of a store can not have the same files of a git branch.
+- **The answer of a move** has the field `commit` with the number of the commit in git. When commits wait, it has the field `waiting_commits` with their number and the reason.
+- **`giulia branches`** gives each branch with its version, its settings, the number of its tests that do not pass, the number of its tests without a kept result, its newest commit, and the commits that wait. It runs
+  no test.
+- **`giulia delete-branch`** is refused while commits wait.
+- **The server in Julia** refuses `branches`, `branch-settings` and `--message`, as it refuses each other new command.
+- **The author** is what `git var GIT_AUTHOR_IDENT` says in the repository. Without a name in the settings of git, the store is the author too. The store has the name `Giulia`.
+- **A server that starts** goes on with the lists of all branches, in a process of its own.
+
+### 10.6 What the work found
+
+- **A git that somebody kills can leave two lock files,** `refs/heads/main.lock` and `HEAD.lock`. The reason names both.
+- **Git names a repository without files as the folder of its first branch.** The server compares this folder with the repository, so it does not refuse such a branch.
+- **`git fast-import` runs without the signal that ends each other process of a request.** A kill of the server at a random time then leaves no lock file. Only a kill of git itself does.
+- **A move that waits was slow at first.** Each try printed the program of each entry again, so with 50 entries and 10,000 functions one move took 14 s. The rules of section 10.3 about a lock file
+  and about one entry after a fault come from this. Such a move now takes 30 ms.
+- **A merge behind 50 entries was not found at first,** and the commits then waited for ever. The search now goes through the whole list, and a test has 53 entries.
+- **The random comparison did not see a commit that came two times.** The first one stood behind the second parent of a merge commit. The comparison now counts each commit of the store in the whole history. A fault in the
+  search for the commits of an earlier try, put in by hand, now ends the first round that reaches it.
+- **`collect` can delete the program from which an agent edits,** because the branch moved. The edit is then refused. This is not new, but the random comparison meets it often.
+- **The `git` with faults of the tests could end the service manager of the user.** It ended its parent without a look at which process this is. In a round that also stops clients and the server, the
+  parent can be gone before the script starts, and the script then has the service manager as its parent. On 2026-12-23 at 12:56 the manager got a KILL while `git-moves` ran, and all jobs on the machine
+  ended. No log names the sender of the signal, so this script is the probable cause and not a proved one. The script now ends its parent only when this is a process of the same test, and the comparison counts each fault that hit no process (`missed_faults`). The server itself never did this:
+  it sends its signals with `pidfd`.
+
+### 10.7 The time of a commit
+
+[probe/commit-times.jl](../../probe/commit-times.jl) measures the time from the start of the command to its end, in a branch with a git branch and in one without. The program has 10,000 functions, and each number is the
+median of 20 moves. **The load of the machine was 13, and the job had 4 processors, so these numbers are preliminary.** Step 6 measures them on a quiet machine, where the limit of 60 ms counts.
+
+| Move | Without a commit | With a commit | The commit adds |
+|---|---|---|---|
+| an edit of one function | 24 ms | 86 ms | 62 ms |
+| a new function, so the file `numbers` changes too | 21 ms | 122 ms | 101 ms |
+| an edit from an older program | 22 ms | 65 ms | 43 ms |
+| a merge of one function | 17 ms | 53 ms | 36 ms |
+| **a merge into a branch that did not move** | 17 ms | 413 ms | **396 ms** |
+| a move that waits, because another git has a lock | | 31 ms | |
+| a move that makes 10 commits that waited | | 3.0 s | |
+
+- **About half of the time is git:** four starts of the command, and the writes to the disk.
+- **The merge into a branch that did not move is far over the limit.** The branch takes the program of the other one as it is, and the holder does not have this program in memory. So the server reads 10,000 things from
+  the store and prints all of them. The texts of the old program could go over to the new one. The assistant expects that this takes away about half of the 396 ms, and needs about 40 lines. It is not built.
+- **A list of many commits has the same cause.**
+- **`giulia branches`** takes 9 ms for each branch of this size.
+
+### 10.8 The parts of the step
+
+- [x] **Part 1:** the tables, the settings, the lock, the list, the commits, `--message`, and the answers.
+- [x] **Part 2:** `giulia branches`, the start of a server, and `delete-branch`.
+- [x] **Part 3:** the tests, the random comparison `git-moves` with kills, the first measure of the time, the documents and [decision 156](../../documentation/design/architecture-decisions.md#156-a-git-branch-follows-a-branch-of-the-store).
+
+`GitBranchTest` uses 0.7 % of the budget of all test files. Its second store, which reads the whole history of git, is one of the server in the language too: a store in the test process
+compiled the reader of git in Julia, and the file then used about 0.5 % more.
+
+**The merge with `two-kinds-of-tables` and `main` of 2026-12-23** had conflicts in seven files of the server and the compiler. A request there makes its answer before its transaction ends. Git makes the commit after the
+transaction, so `end_change_answer` writes the commit into the answer, before the tests. 18 test files of the parts that the merge changed pass, and 16 rounds of `git-moves` with 547 commits have no difference.

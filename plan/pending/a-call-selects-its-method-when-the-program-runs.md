@@ -2223,31 +2223,28 @@ the last kind, question kinds 44 and 45 with their place in `list_row_constants(
 - The new check of `push!` and of `object[index] = value` reads the types of each possible method. It needs `get_method_types` in place of `get_slot_types`.
 - Only a struct without type parameters gets the second default constructor `new Row(Any, Any)`.
 
-**What the merge with the branch `open-fields` must do for a struct with type parameters,** from a look at its `compiler/OpenField.gl` on 2026-12-23. No code of this exists yet:
+**The merge of `6827aca3`,** on 2026-12-23, brought the open fields, the tuples with names, the call of a struct value and the print of values. Each rule below is a decision of the assistant.
 
-- `list_open_field_types` asks for the field of each struct that is below the type of the object. `Box` itself is an open type here, so this question asks itself again without end. The struct must first get the
-  types that it shares with the type of the object, by `narrow_type`, and then an unknown type for each open part, by `fill_open_parts`. The layout of this type has the field, and `open_filled_type` gives the type
-  of the use: `Any` for `value::T`, `Vector` for `values::Vector{T}`.
-- It must ask `can_meet`, and not `is_subtype`. `Box` is not below `Holder{Int}`, but a `Box{Int}` is a value of it. Else the use misses a field that the value has.
-- A field `both::Tuple{T,Int}` of an object `x::Pair` gives the use the type `Tuple{Any,Int}`, and the value lies in memory as `Tuple{Int,Int}`. So the code must ask `is_exact_type` before it reads the value
-  itself. The commit 870e9253 of `open-fields` does this. The merge must have it.
-- In the own check of a method with type parameters, a field of a value of the type `T` has the type that the limit of `T` gives. An error about this type can be wrong for a call, so no sure error comes from it.
-- A test compares with stock Julia: a read and a write of a field through `Box`, `Box{<:Item}`, `Holder{Int}` and `Union{Box{Int},Box{String}}`, with the fields `T`, `Vector{T}`, `Tuple{T,Int}` and `Int`.
-- Another test has a struct that holds itself through its type parameter, with a field `next::Union{Nothing,Node{T}}`, so that the search for the type of a field has an end.
+- *An open field of a struct with type parameters.* The search for the type of the field takes the type that the struct shares with the type of the object, and puts an unknown type into each open part. So
+  `value::T` of `box::Box` gives `Any`, `values::Vector{T}` gives `Vector`, and `both::Tuple{T,Int}` gives `Tuple{Any,Int}`. A field that holds its own struct, such as `next::Union{Nothing,Node{T}}`, has an end.
+- *A write into an open field.* The run compares the type number of the value with the names in the description of the field. A field such as `items::Vector` needs more than this, so the check refuses a write
+  into it with `NOT_IN_RUN_YET`. As in the base, the run converts no value: a value that does not fit stops the run, where Julia looks for a method of `convert`.
+- *A tuple with names is a type in braces.* `@NamedTuple{a::T}` does not grow with `T`. A match compares the names, and then each part as it compares the parts in the braces of a struct. When a part is open, the
+  type is `NamedTuple{:a,<:Tuple{Any}}`, because `@NamedTuple{a::Any}` is another type in Julia. The same rule makes `Vector{<:Tuple{Any,Int}}` of the field `rows::Vector{Tuple{T,Int}}`.
+- *A part that cannot stand in a written tuple with names.* With `T = Tuple{Any,Int}`, the type `@NamedTuple{a::T}` is not in the language yet. This is a stop of the exact code, and no error of the method.
+- *The call of a struct value.* A method `function (shape::Shape{T})(count::Int) where {T}` takes part as each other method with type parameters. The own check of a method says that a value such as `box::Box{T}`
+  is no function, for each `T`.
+- *A call of a value from code that does not know it.* `action(1)` with `action` of the type `Any` reaches the code `called f(Any)`. When a method with type parameters can take the values, this code stops the run
+  with a message that names part 3. The check gives no error, because `call(f)` with `call(value::T) where {T}` works.
+- *The exceptions of an exact code.* A read of a field that the value does not have throws the `FieldError` of Julia now, and the call of a value that is no function throws the `MethodError`. Only an array, a
+  tuple and a tuple with names still stop the run at a missing field, as in the base.
 
-**What the merge must do for the tuples with names,** from a look at `compiler/NamedTuple.gl` of `struct-functions` c24dedb3 on 2026-12-23. No code of this exists yet, and no test ran. The type is
-`NamedTuple{:a,:b,Tuple{Int,Int}}`, `is_tuple_type` says yes for it, and it does not grow with its parts, so my functions that go through the parts of each tuple type are wrong for it:
+**A limit that this merge did not change:** the result type of a closure needs the check of the whole method around it. So `call(1, (value::Int) -> value)` with `call(value::T, action::S) where {T, S}` needs a written
+result type of `call`, and the message says so. With `action` without a type parameter, the call gives `Any` and needs none.
 
-- `fit_type!` takes each tuple type to `fit_tuple!`. For a tuple with names it must compare the names, and then the tuple of the parts as a type in braces: by `equal_type!`, or by `fit_type!` when the type of
-  the method has a limit.
-- `find_widest_type`, `close_value_type`, `open_filled_type`, `needs_type_form` and `share_limit!` go through `get_type_arguments`, where the names `:a` and `:b` stand too. They must change only the tuple of the
-  parts.
-- `find_widest_type` and `open_filled_type` must give the form with a limit, `NamedTuple{:a,<:Tuple{Any}}`, when a part becomes open. `@NamedTuple{a::Any}` is another type in Julia.
-- A field `names::@NamedTuple{a::T}` of an object `x::Box` needs this form too. `is_exact_type` says yes for `@NamedTuple{a::Any}`, so the code would read a value of `@NamedTuple{a::Int}` with the wrong layout.
-- `open_filled_type` has the same gap for a type in the braces of another type: `Vector{Tuple{#1 {Any},Int}}` becomes `Vector{Tuple{Any,Int}}`, and the right type is `Vector{<:Tuple{Any,Int}}`. A field
-  `rows::Vector{Tuple{T,Int}}` of `x::Box` needs it. The tests of the open fields must have this field, a field `Vector{Box{T}}` and a field with a tuple with names.
-- `holds_open_type` in `compiler/Summary.gl` needs no change: it asks `is_exact_type`, and `Box` and an unknown type are open types there. My lines that ask `is_exact_type` must be read again, because a tuple with
-  names and an open part is exact now. The random types of `test/TypeParameterComparison.jl` get tuples with names.
+**The checks of this merge,** on 2026-12-23: 22 test files of the types, the checker, the readers and the servers pass, and 8 rounds of `type-parameters` have no difference. The random types and methods of this
+comparison have tuples with names now. `test/TypeParameterFormTest.jl` compares the reads and the writes of open fields, the tuples with names and the calls of values with stock Julia. The large rounds and the other
+test files did not run yet.
 
 **The documents at the last merge,** from the session "Giulia coordinator" on 2026-12-23: `README.md` is the one of `main`, without the line of this branch. The state of the plan stands only in
 `documentation/requirement/delivery-roadmap.md`. The section "The language" of `documentation/guide/agent-guide.md` says that there are no type parameters; one or two sentences there say what works. `KeptAnswerTest`

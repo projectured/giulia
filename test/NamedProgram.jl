@@ -20,9 +20,12 @@ get_named_program(store, branch) = make_named_program(get_checked_program(store,
 
 """
 The program of a checked one with the number in each name, such as `wrap₄₁₂(State₃)`. So each use says which thing it means, and no rule for names decides it.
+Only the name of a field has no number when its struct has no other field with the name, because a use can find the field by its name.
 """
 function make_exact_program(checked)
-    texts = [replace(content.text, r"var\"(~\w+)\"" => s"~\1") for content in values(checked.program.contents) if content.definition !== nothing]
+    (; contents) = checked.program
+    write_exact(use) = (number = use[5:end-1]; haskey(contents, number) ? "~$number" : number)
+    texts = [replace(content.text, r"var\"~\w+\"" => write_exact) for content in values(contents) if content.definition !== nothing]
     return isempty(texts) ? make_program(Giulia.Definition[]) : make_program(join(show_names(checked, texts), "\n\n"))
 end
 

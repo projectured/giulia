@@ -71,33 +71,58 @@ struct CodeUse
     file::Int
 end
 
-# The names of some slots, which a run process keeps beside its table for the texts that it writes: the number of each slot in the table, and its name.
-# The name of a type is the one that Julia prints. The name of a block `methods f(T)` holds the names of the call and of its methods, for the text of a
-# selection that stops.
+# The names of some slots, which a run process keeps beside its table: the number of each slot in the table, and its name. The name of a type is the one
+# that Julia prints. The name of a block `methods f(T)` holds the names of the call and of its methods, for the text of a selection that stops. The name
+# of a slot `field X` is the name of now of the field, and the number `-n` stands for the names of the fields of the type with the slot number `n`: the
+# run looks for the one name in the others.
 struct SlotNames
     numbers::Vector{Int}
     texts::Vector{String}
 end
 
-# The names of the types among some slots. A name holds the long numbers of the things, as the store does, so the server that shows a text of the run
-# shows the names of now.
-function make_type_names(program::Program, reached::Vector{Int}, slot_numbers::Vector{Int})
+# The names of the types and of the fields among some slots. The name of a type holds the long numbers of the things, as the store does, so the server
+# that shows a text of the run shows the names of now. The run gets the names of the fields of each type when it can come to a slot `field X`. With
+# `keeps_values`, a later run can find a field in a value of this one. Then this run gets the names too, but not those of the structs of the language:
+# they need a question for each struct, and the request of the later run gives them.
+function make_run_names(program::Program, reached::Vector{Int}, slot_numbers::Vector{Int}, keeps_values::Bool)
     numbers = Int[]
     texts = String[]
+    types = Int[]
+    finds_fields = false
     for index in 1:length(reached)
         if is_type_slot(program.names, reached[index])
+            push!(types, index)
             push!(numbers, slot_numbers[index])
             push!(texts, get_julia_type_name(program, get_slot_type(program.names, reached[index])))
+        elseif has_slot_start(program.names, reached[index], FIELD_SLOT_START)
+            finds_fields = true
+            push!(numbers, slot_numbers[index])
+            push!(texts, find_slot_field_name(program, reached[index]))
+        end
+    end
+    if finds_fields || keeps_values
+        for index in types
+            type = get_slot_type(program.names, reached[index])
+            if finds_fields || is_thing_number(get_text(program.names, type)) || !can_have_layout(program.names, type)
+                push!(numbers, 0 - slot_numbers[index])
+                push!(texts, make_field_names(program, type))
+            end
         end
     end
     return SlotNames(numbers, texts)
 end
 
-# The names of the types and of the blocks `methods f(T)` among some slots, as the program shows them now, for a run process that prints for the
-# person itself, such as the run of a program or an executable.
+# Whether a type can be a struct with a definition: one of the program, or one of the language such as `BoundsError`.
+function can_have_layout(names::TextTable, type::Int)
+    return type != NAME_ANY && !is_plain_or_address(names, type) && !is_vector_type(names, type) && !is_tuple_type(names, type) &&
+        !is_function_type(names, type) && !is_union_type(names, type)
+end
+
+# The names of `make_run_names` and those of the blocks `methods f(T)` among some slots, as the program shows them now, for a run process that prints
+# for the person itself, such as the run of a program or an executable.
 function make_shown_names(bound::BoundProgram, reached::Vector{Int}, slot_numbers::Vector{Int})
     program = bound.program
-    names = make_type_names(program, reached, slot_numbers)
+    names = make_run_names(program, reached, slot_numbers, false)
     for index in 1:length(reached)
         if has_slot_start(program.names, reached[index], METHODS_SLOT_START)
             push!(names.numbers, slot_numbers[index])
@@ -191,9 +216,17 @@ function use_code!(program::Program, slots::Vector{Int}, signatures::Vector{Stri
     return use_code_of_kind!(program, ASK_CODE, slots, signatures)
 end
 
-# The same for the code of a kind: `ASK_CODE`, or `ASK_TRACED_CODE` for a traced run.
+# The same for the code of a kind: `ASK_CODE`, `ASK_TRACED_CODE` for a traced run, or `ASK_DIRECT_CODE` for a run that records no selection.
 function use_code_of_kind!(program::Program, kind::Int, slots::Vector{Int}, signatures::Vector{String})
     return use_code_for!(program, kind, slots, signatures, get_local_target(program.store.store))
+end
+
+# The kind of the question about the code of a slot in the code of a kind. Only a slot `select f(T)` has direct code of its own.
+function get_slot_kind(program::Program, kind::Int, slot::Int)
+    if kind == ASK_DIRECT_CODE && !has_slot_start(program.names, slot, SELECT_SLOT_START)
+        return ASK_CODE
+    end
+    return kind
 end
 
 # The same for a target.
@@ -216,11 +249,12 @@ function try_to_use_code!(program::Program, kind::Int, slots::Vector{Int}, signa
     works = CodeWork[]
     start_writing!(store)
     for slot in slots
+        slot_kind = get_slot_kind(program, kind, slot)
         push!(numbers, get_slot_number!(program, slot))
-        key = store_question_answer!(program, kind, slot)
+        key = store_question_answer!(program, slot_kind, slot)
         push!(keys, key)
         if find_code_place(store, key, target.machine) < 0 && !has_code_work(works, key)
-            push!(works, CodeWork(key, make_code_text!(program, kind, slot), slot))
+            push!(works, CodeWork(key, make_code_text!(program, slot_kind, slot), slot))
             push!(compiled, slot)
         end
     end

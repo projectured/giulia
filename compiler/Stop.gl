@@ -8,6 +8,7 @@ const STOP_METHOD = 1                        # no method fits a call: a `MethodE
 const STOP_TYPE = 2                          # a value has a wrong type: a `TypeError` with the value of the last child, and `type` is the type that the place needs
 const STOP_NOT_YET = 3                       # Julia does something here that the language does not have yet. No `catch` takes this stop.
 const STOP_CALL = 4                          # the last child is a call that never comes back, so nothing is left to do after it
+const STOP_FIELD = 5                         # the value of the only child has no field with the name `type`: a `FieldError`
 
 # The result type of a call that never comes back.
 const NEVER = -2
@@ -193,10 +194,8 @@ function list_strict_parts(checker::FunctionChecker, node::Node)
         end
     elseif kind == NODE_IF || kind == NODE_WHILE || kind == NODE_FOR || kind == NODE_FIELD || kind == NODE_TYPED_VALUE || kind == NODE_INVOKE
         push!(parts, node.children[1])
-    elseif kind == NODE_RETURN || kind == NODE_INDEX || kind == NODE_TUPLE || kind == NODE_ARRAY
+    elseif kind == NODE_RETURN || kind == NODE_INDEX || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE || kind == NODE_ARRAY
         add_arguments!(parts, node, 1)
-    elseif kind == NODE_VALUE_CALL && node.name != 0
-        push!(parts, node.children[2])
     elseif kind == NODE_VALUE_CALL
         add_arguments!(parts, node, 1)
     elseif kind == NODE_C_CALL
@@ -233,12 +232,22 @@ function make_error_stop(checker::FunctionChecker, node::Node, message::String)
         return stop
     end
     parts = list_strict_parts(checker, node)
+    call = node
+    if node.kind == NODE_VALUE_CALL && node.name != 0
+        # The value is a function with a name, and the error is that of its call.
+        call = node.children[2]
+        parts = join_nodes([node.children[1]], list_strict_parts(checker, call))
+    end
     for part in parts
         if part.type == 0 || part.kind == NODE_STOP
             return stop                      # the part has an error of its own
         end
     end
-    if has_no_method(checker, node)
+    if node.kind == NODE_FIELD && lacks_field(program, parts[1].type, node.name)
+        stop.target = STOP_FIELD
+        stop.type = node.name
+        stop.children = parts
+    elseif has_no_method(checker, call)
         stop.target = STOP_METHOD
         stop.children = parts
     end
@@ -267,6 +276,11 @@ function has_no_method(checker::FunctionChecker, node::Node)
     elseif node.kind == NODE_FOR
         values = node.children[1]
         return values.type != 0 && lacks_methods(names, values.type)
+    elseif node.kind == NODE_VALUE_CALL
+        # A call of a type makes a value of it, so a type is no value without a method.
+        type = node.children[1].type
+        return type != NAME_DATA_TYPE && !is_open_type(program, type) && !can_be_function(names, type) &&
+               !has_possible_method(program, get_slot!(names, NAME_DECLARE, list_value_types(node.children)))
     elseif node.kind != NODE_CALL || has_keyword_argument(node)
         return false
     end
@@ -483,6 +497,13 @@ function write_stop!(writer::LlvmWriter, node::Node)
         type = part.type
     end
     note_node!(writer, node)
+    if node.target == STOP_FIELD
+        field = make_node(NODE_FIELD, node.type, Node[])
+        field.number = node.number
+        write_field_search!(writer, HELPER_FIND_FIELD, field, write_converted!(writer, value, type, NAME_ANY))
+        add_line!(writer, ["unreachable"])
+        return
+    end
     first = ""
     second = "0"
     fault = FAULT_NOT_YET

@@ -1,4 +1,4 @@
-# A program that draws into a window of SDL2. A struct goes to C as the only element of an array.
+# A program that draws into a window of SDL2. A struct goes to C as the only element of an array, and an event of SDL lies in the memory of C.
 #
 # `show_window` opens the window on the screen. The other start functions use the driver `dummy` of SDL, which needs no screen, and the
 # renderer that draws into memory, so each run gives the same pixels. WindowTest.jl runs them.
@@ -52,6 +52,20 @@ struct Corner
     texture_place::Place
 end
 
+# SDL_KeyboardEvent, with the fields of its SDL_Keysym. Each event starts with its kind.
+struct KeyEvent
+    kind::UInt32
+    time::UInt32
+    window::UInt32
+    state::UInt8
+    is_repeated::UInt8
+    padding::UInt16
+    place_of_key::Cint
+    key::Cint
+    modifiers::UInt16
+    unused::UInt32
+end
+
 # ------------------------------------------------------------------------------------------------------------------------ bytes
 
 function make_bytes(count::Int)
@@ -62,32 +76,10 @@ function make_bytes(count::Int)
     return bytes
 end
 
-# The text that starts at an address of C, up to its byte 0.
-function copy_c_text(address::Ptr{UInt8})
-    bytes = make_bytes(Int(ccall((:strlen, LIBC), Csize_t, (Ptr{UInt8},), address)))
-    ccall((:memcpy, LIBC), Ptr{Cvoid}, (Ptr{UInt8}, Ptr{UInt8}, Csize_t), bytes, address, Csize_t(length(bytes)))
-    return String(copy(bytes))
-end
-
-# The number of 32 bits that starts `offset` bytes after the start.
-function read_number(bytes::Vector{UInt8}, offset::Int)
-    number = 0
-    for place in 1:4
-        number = number | Int(bytes[offset + place]) << (8 * (place - 1))
-    end
-    return number
-end
-
-function write_number!(bytes::Vector{UInt8}, offset::Int, number::Int)
-    for place in 1:4
-        bytes[offset + place] = UInt8(number >>> (8 * (place - 1)) & 255)
-    end
-end
-
 # ------------------------------------------------------------------------------------------------------------------------ the window
 
 function stop_with_sdl_error()
-    error(copy_c_text(ccall((:SDL_GetError, SDL), Ptr{UInt8}, ())))
+    error(unsafe_string(ccall((:SDL_GetError, SDL), Ptr{UInt8}, ())))
 end
 
 function check_code(code::Cint)
@@ -168,23 +160,32 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------ the events
 
-# Put an event into the queue of SDL. The number of a key starts at the byte 20 of its event.
-function push_event(kind::Int, key::Int)
-    event = make_bytes(EVENT_SIZE)
-    write_number!(event, 0, kind)
-    write_number!(event, 20, key)
-    check_code(ccall((:SDL_PushEvent, SDL), Cint, (Ptr{Cvoid},), event))
+# The room for an event of each kind, in the memory of C.
+function make_event()
+    return Ptr{KeyEvent}(ccall((:calloc, LIBC), Ptr{Cvoid}, (Csize_t, Csize_t), Csize_t(1), Csize_t(EVENT_SIZE)))
 end
 
-# The button that closes the window, or the key Escape.
-function is_end_event(event::Vector{UInt8})
-    kind = read_number(event, 0)
-    return kind == EVENT_QUIT || kind == EVENT_KEY_DOWN && read_number(event, 20) == KEY_ESCAPE
+function free_event(event::Ptr{KeyEvent})
+    ccall((:free, LIBC), Cvoid, (Ptr{Cvoid},), event)
+end
+
+# Put an event into the queue of SDL.
+function push_event(kind::Int, key::Int)
+    event = make_event()
+    unsafe_store!(event, KeyEvent(UInt32(kind), UInt32(0), UInt32(0), UInt8(0), UInt8(0), UInt16(0), Cint(0), Cint(key), UInt16(0), UInt32(0)))
+    check_code(ccall((:SDL_PushEvent, SDL), Cint, (Ptr{Cvoid},), event))
+    free_event(event)
+end
+
+# The button that closes the window, or the key Escape. Only an event of a key has the fields of a key.
+function is_end_event(event::Ptr{KeyEvent})
+    kind = Int(unsafe_load(Ptr{UInt32}(event)))
+    return kind == EVENT_QUIT || kind == EVENT_KEY_DOWN && unsafe_load(event).key == Cint(KEY_ESCAPE)
 end
 
 # Draw the window until an event ends it. Give the number of the frames.
 function run_window(window::Window)
-    event = make_bytes(EVENT_SIZE)
+    event = make_event()
     frame_count = 0
     is_open = true
     while is_open
@@ -199,6 +200,7 @@ function run_window(window::Window)
             has_event = ccall((:SDL_PollEvent, SDL), Cint, (Ptr{Cvoid},), event)
         end
     end
+    free_event(event)
     return frame_count
 end
 

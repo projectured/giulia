@@ -42,11 +42,31 @@ value from the description of the type in its table, and from the name of the ty
 that its code reaches, with the long numbers of the things. The server shows the answer with the names of now, so a rename needs no new names
 in the instance. A value in a place of an open type has the number of its type before it, so the print reads its description there ([decision 114](../../design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)).
 
+A request can find a field by its name in a value of an open type, such as `items[1].size`. So each request also gives the names of the fields of
+each type that its code reaches ([decision 158](../../design/architecture-decisions.md#158-a-run-gets-the-names-of-the-fields-beside-its-table)). A
+variable can hold a value whose struct the code of a later request does not name, and a rename can change the name of its field in between. So a
+request with such a use reaches the description of each struct that a run of the store had, and it gets their names of now.
+
 The instance keeps the bytes of each variable with the text of its type. The copy of the holder first asks the instance for these types, and then
 sends the request, on one connection. The instance takes one connection at a time. So no other request changes a variable between the question
 and the request, and a second request waits for the first one.
 
 A request holds no definition. A new function or struct goes into the branch with `set`, and `update` gives it to the instance.
+
+## What a request prints
+
+The field `output` of the answer has the text of each `print` and `println` of the request, also of the functions that it calls:
+
+```json
+{"outcome": "passed", "output": "line 1\nline 2\n", "value": "2", …}
+```
+
+- **A request that prints nothing** has no field `output`.
+- **A request that stops, crashes or runs too long** has the field too. The instance keeps the text in memory that it shares with its backup, so the backup sends it
+  when the process of the request ended.
+- **The bound** is that of a value: a text of more than 10,000 bytes shows its first 5,000 bytes, ` ⋯ n bytes ⋯ ` and its last 4,950 bytes.
+- **The text is that of the program.** No name in it gets another form, and a byte that starts no UTF-8 character becomes U+FFFD, because the answer is JSON.
+- **A test shows its output in a request,** such as `giulia evaluate work 'test_steps()'`. The answers of `set` and `test` do not show it, because a kept result has none.
 
 ## A request takes effect completely, or not at all
 
@@ -125,9 +145,10 @@ branch, and the instance belongs to this branch from then on. An update changes 
    answer has an empty list `changed`.
 2. It compares the structs of both programs. When the type of a variable is or holds a struct that changed, the update is refused. A place of
    an open type holds each struct below its type: the members of a union, or each struct below an abstract type or `Any`. The list
-   `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]` or `pair[2]` in a tuple, and the struct. A variable that can hold a
-   function that the newer program does not have also refuses the update. A place can hold a function when its type is that of the function,
-   `Function` or `Any`, and the code of a request reached the type of the function before.
+   `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]`, `pair[2]` in a tuple or `size.width` in a tuple with names, and the struct.
+   A tuple of the type `NamedTuple` can have each struct and each function as a part. A variable that can hold a function that the newer program
+   does not have also refuses the update. A place can hold a function when its type is that of the function, `Function`, `NamedTuple` or `Any`, and
+   the code of a request reached the type of the function before.
    **A closure** has only its number in the text of its method, so the update compares the closures of both programs too. A closure is an old value
    when its method is gone, when it uses other variables, or when its text now has another number, as after a new closure before
    it. When its text is gone, the closure is still the same one as long as its method has as many closures as before: its variables stay, and it
@@ -143,10 +164,15 @@ branch, and the instance belongs to this branch from then on. An update changes 
 After a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it changed.
 
 **A function that a variable holds** always has the code of the program of now. The request `cell.compute(4)` does not say which function the field
-holds, so the instance keeps a list of the types of functions that the code of its requests reached, and its state has this list. A request adds its functions to
-the list only when a variable that it uses or gives back can hold a function. When a variable of a request can hold a function, the request also brings the code of
-these functions, which costs nothing for each other request. A request is refused when one of these functions has an error: `a variable of the request can hold
-typeof(triple), and triple(Int) has an error`.
+holds, so the instance keeps a list of the types that a variable can hold in a place of an open type: the types of functions and the structs of the program that
+the code of its requests reached. Its state has this list. The server names the new ones with each request: those that a variable of the request, or a value that it
+gives back, can hold. When a variable of a request can hold a function, the request also brings the code of these functions, which costs nothing for each other
+request. A request is refused when one of these functions has an error: `a variable of the request can hold typeof(triple), and triple(Int) has an error`.
+
+**A struct with a method of its call** ([language.md](../compiler/language.md#a-struct-that-is-a-function)) is a function too. So a request that can hold the struct in such a place brings the description of the struct, with the
+calls that the program of now has. The first method of a struct that a variable holds already works after the next update, and a method that is gone throws a
+`MethodError`. The state of the instance says for each struct of its list whether the description in the process has calls. A struct that has none, there and in the
+program of now, brings nothing.
 
 ## A closure in a request
 
@@ -292,6 +318,7 @@ An instance with `--no-backup` answers `0` to `DROP`, and keeps the variables th
 | the memory | one region with at most 4 GB |
 | the processor time of a request, with the print of its value | 10 s, or 1 to 3600 s with `evaluate --time` |
 | the value in an answer | the whole print up to 10,000 bytes; else its first 5,000 bytes, ` ⋯ n bytes ⋯ ` and its last 4,950 bytes. The server cuts the print after it shows the names of now |
+| the output in an answer | as the value |
 | the print that the instance sends | its first and its last 55,022 bytes, with the long numbers of things, and how often it wrote each name of a type |
 | requests that wait for one instance | 8 connections |
 | the life | until `stop`, until the branch is deleted, until the server stops, or one hour after the last request (`GIULIA_INSTANCE_PAUSE`). A copy has no such hour |

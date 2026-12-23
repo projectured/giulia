@@ -21,6 +21,15 @@ This guide says where to look when something does not work. Each section starts 
 5. Run a function with other arguments in an instance: `giulia start`, and then `giulia evaluate`
    ([instance.md](../package/runtime/instance.md)).
 
+## A program is slow
+
+1. Run `giulia profile <branch> <function>` with a test, or with another function without arguments that does the slow work.
+2. Read `where`. A large share of `search` is work for free memory, so look for the method that makes many values. A large share of `c_functions` is time in a C library.
+3. Read the first rows of `methods` and `calls` ([command-reference.md](command-reference.md#the-profile-of-a-function)).
+4. Change the method, or call it less, and run the command again.
+
+An executable and the server have no profile yet ([profile.md](../package/runtime/profile.md#limits-of-today)).
+
 ## A command gives no answer, or a fault
 
 | You see | Cause | Do |

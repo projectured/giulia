@@ -45,14 +45,18 @@ const PLAIN_TYPES = ["Int", "Int", "String", "String", "Any", "Any", "Nothing", 
                      "UInt8", "Bool", "Signed", "Integer", "Real", "Number", "AbstractString"]
 const TYPE_COUNTS = ["Vector" => 1, "Holder" => 1, "NamedHolder" => 2, "Box" => 1, "Slot" => 2, "Shelf" => 1]
 
+"The text of the type of a tuple with names, whose parts have types that `make_part` gives."
+make_random_named_type(make_part, random) = string("@NamedTuple{", join((string(name, "::", make_part()) for name in rand(random, ["a", "a", "b", "ab", "ba"])), ","), "}")
+
 "The text of a random type, with at most `depth` types inside each other."
 function make_random_type(random, depth)
-    choice = rand(random, 1:14)
+    choice = rand(random, 1:16)
     (depth <= 1 || choice <= 3) && return rand(random, PLAIN_TYPES)
     choice == 4 && return rand(random, ["Cell", "Row", "Bin"])
     choice == 5 && return string("Union{Nothing,", rand(random, ["Int", "Label", "Box{Int}", "Vector{Int}"]), "}")
     choice == 6 && return string("Tuple{", make_random_type(random, depth - 1), ",", make_random_type(random, depth - 1), "}")
     choice == 7 && return string("ItemBox", rand(random, ["", "{Item}", "{Label}", "{<:Label}", "{Image}"]))
+    choice >= 15 && return rand(random, 1:5) == 1 ? "NamedTuple" : make_random_named_type(() -> make_random_type(random, depth - 1), random)
     name, count = rand(random, TYPE_COUNTS)
     parts = [string(rand(random, ["", "", "<:"]), make_random_type(random, depth - 1)) for _ in 1:rand(random, 0:count)]
     return isempty(parts) ? name : string(name, "{", join(parts, ","), "}")
@@ -65,10 +69,13 @@ function read_compiler_type(program, text)
     return Compiler.put_type_meaning(program, type, Compiler.ask_type_names(program))
 end
 
-"The type of a text in Julia, or `nothing` for a type that Julia refuses, such as `ItemBox{Any}`."
+"""
+The type of a text in Julia, or `nothing` for a type that Julia refuses, such as `ItemBox{Any}`. The text of the compiler for a tuple with names, `NamedTuple{:a,Tuple{Int}}`,
+is `NamedTuple{(:a,),Tuple{Int}}` in Julia.
+"""
 function read_julia_type(program_module, text)
     try
-        return Core.eval(program_module, Meta.parse(text))
+        return Core.eval(program_module, Meta.parse(replace(text, r"NamedTuple\{((?::\w+,)+)" => s"NamedTuple{(\1),")))
     catch exception
         exception isa TypeError || rethrow()
         return nothing
@@ -98,7 +105,7 @@ function compare_random_types(random, count)
             shared === Union{} || occursin("Union{}", string(shared)) || push!(differences, "$text and $other_text share $shared")
         else
             narrowed = program.names.texts[Compiler.narrow_type(program, type, other)]
-            shared <: Core.eval(program_module, Meta.parse(narrowed)) || push!(differences, "$text and $other_text share $shared, and not only $narrowed")
+            shared <: read_julia_type(program_module, narrowed) || push!(differences, "$text and $other_text share $shared, and not only $narrowed")
         end
     end
     return differences
@@ -108,11 +115,12 @@ end
 
 const LIMIT_TYPES = ["", "", "", "<:Item", "<:Item", "<:Union{Int,String}", "<:Vector", "<:Holder", "<:Integer", "<:Real"]
 const PLAIN_ARGUMENT_TYPES = ["Any", "Int", "String", "Item", "Label", "Vector{Int}", "Vector", "Vector{<:Item}", "Box", "Box{Int}", "Holder", "Holder{Int}",
-                              "Union{Nothing,Int}", "Union{Int,String}", "Cell", "UInt8", "Integer", "Real", "Vector{<:Integer}"]
+                              "Union{Nothing,Int}", "Union{Int,String}", "Cell", "UInt8", "Integer", "Real", "Vector{<:Integer}", "NamedTuple", "@NamedTuple{a::Int}"]
 const OPEN_ARGUMENT_TYPES = ["T", "T", "T", "Vector{T}", "Vector{T}", "Vector{<:T}", "Box{T}", "Box{<:T}", "Holder{T}", "Holder{Vector{T}}", "Slot{T}", "Slot{T,T}",
                              "NamedHolder{T,Int}", "Union{Nothing,T}", "Union{Int,T}", "Vector{Union{Nothing,T}}", "Union{Nothing,Vector{T}}", "Vector{Vector{T}}",
-                             "Vector{<:Vector{T}}", "Tuple{T,T}", "Tuple{T,Int}", "Vector{Tuple{T,Int}}", "Vector{Box{T}}"]
-const TWO_NAME_TYPES = ["Slot{T,S}", "Slot{S,T}", "NamedHolder{T,S}", "Tuple{T,S}", "Vector{Slot{T,S}}", "Union{T,Vector{S}}"]
+                             "Vector{<:Vector{T}}", "Tuple{T,T}", "Tuple{T,Int}", "Vector{Tuple{T,Int}}", "Vector{Box{T}}", "@NamedTuple{a::T}", "@NamedTuple{a::T,b::Int}",
+                             "Vector{@NamedTuple{a::T}}", "@NamedTuple{a::Vector{T}}"]
+const TWO_NAME_TYPES = ["Slot{T,S}", "Slot{S,T}", "NamedHolder{T,S}", "Tuple{T,S}", "Vector{Slot{T,S}}", "Union{T,Vector{S}}", "@NamedTuple{a::T,b::S}", "@NamedTuple{b::S,a::T}"]
 
 "The text of the head of a random method, such as `f(::T, ::Vector{S}) where {T<:Item,S}`."
 function make_random_method(random, name, count)
@@ -137,13 +145,14 @@ end
 
 "The text of the type of a random value. What stands in its braces can be open."
 function make_random_value_type(random, depth)
-    choice = rand(random, 1:12)
+    choice = rand(random, 1:13)
     (depth <= 1 || choice <= 4) && return rand(random, ["Int", "Int", "Int", "UInt8", "String", "String", "Label", "Label", "Image", "Image", "Nothing", "Tray"])
     choice <= 6 && return string("Vector{", make_random_part(random, depth - 1), "}")
     choice <= 8 && return string("Box{", make_random_part(random, depth - 1), "}")
     choice == 9 && return string("Slot{", make_random_part(random, depth - 1), ",", make_random_part(random, depth - 1), "}")
     choice == 10 && return string("Shelf{", make_random_part(random, depth - 1), "}")
     choice == 11 && return string("Tuple{", make_random_value_type(random, depth - 1), ",", make_random_value_type(random, depth - 1), "}")
+    choice == 12 && return make_random_named_type(() -> make_random_part(random, depth - 1), random)
     return rand(random, ["ItemBox{Label}", "ItemBox{Item}", "Cell"])
 end
 
@@ -161,7 +170,8 @@ function make_fitting_type(random, text, names)
         return string("Slot{", last(parts), ",", first(parts), "}")
     end
     startswith(text, "Slot{") && length(split_parts(text[6:(end - 1)])) == 1 && return string(text[1:(end - 1)], ",Int}")
-    fitting_types = Dict("Any" => "String", "Item" => "Image", "Vector" => "Vector{Any}", "Box" => "Box{Int}", "Holder" => "Tray", "Integer" => "UInt8", "Real" => "Int")
+    fitting_types = Dict("Any" => "String", "Item" => "Image", "Vector" => "Vector{Any}", "Box" => "Box{Int}", "Holder" => "Tray", "Integer" => "UInt8", "Real" => "Int",
+                         "NamedTuple" => "@NamedTuple{b::Int}")
     return get(fitting_types, text, text)
 end
 
@@ -215,7 +225,7 @@ function compare_random_selections(random, count)
             Core.eval(program_module, Meta.parse(string('\n'^(line - 1), head, " = ", line)))
         end
         for head in functions
-            text = string("function ", replace(head, "::" => (count = Ref(0); _ -> (count[] += 1; "a$(count[])::"))), "\nend\n")
+            text = string("function ", name_arguments(head), "\nend\n")
             reading = Compiler.read_definitions(text, program.names)
             isempty(reading.error_messages) || error(string(text, reading.error_messages))
             push!(slots, program.names.texts[reading.definitions[1].slot])
@@ -261,7 +271,7 @@ function compare_random_selections(random, count)
 end
 
 const CLOSE_TYPES = ["T", "T", "T", "Int", "Label", "Item", "Any", "Union{T,Int}", "Union{T,Item}", "Union{Label,Item}", "Union{T,Label}", "Box{T}", "Box{Int}", "Box{<:Item}", "Box{<:T}",
-                     "Tuple{T,Int}", "Tuple{Int,T}", "Tuple{T,T}", "Union{Tuple{Int,T},Tuple{T,T}}"]
+                     "Tuple{T,Int}", "Tuple{Int,T}", "Tuple{T,T}", "Union{Tuple{Int,T},Tuple{T,T}}", "@NamedTuple{a::T}", "@NamedTuple{a::Int}", "@NamedTuple{a::Item}"]
 const CLOSE_LIMITS = ["<:Int", "<:Int", "<:Label", "<:Item", ""]
 
 """
@@ -349,7 +359,7 @@ function compare_random_constructors(random, count)
             read_julia_type(program_module, string('\n'^(line - 1), head, " = ", line))
         end
         get_method_count() == method_count + length(functions) || continue
-        texts = [string("function ", replace(head, "::" => (count = Ref(0); _ -> (count[] += 1; "a$(count[])::"))), "\nend\n") for head in functions]
+        texts = [string("function ", name_arguments(head), "\nend\n") for head in functions]
         for text in [struct_text; texts]
             reading = Compiler.read_definitions(text, program.names)
             isempty(reading.error_messages) || error(string(text, reading.error_messages))
@@ -399,7 +409,15 @@ function compare_random_constructors(random, count)
     return differences, counts
 end
 
-count_arguments(head) = count("::", head)
+"The `::` before the type of an argument, and not one in the type of a tuple with names."
+const ARGUMENT_SIGN = r"(?<=[(]|, )::"
+count_arguments(head) = count(ARGUMENT_SIGN, head)
+
+"The head of a method with a name for each argument."
+function name_arguments(head)
+    number = 0
+    return replace(head, ARGUMENT_SIGN => _ -> string("a", number += 1, "::"))
+end
 
 function ask_answer(program, kind, slot)
     Compiler.find_answer!(program, Compiler.get_question!(program, kind, slot))

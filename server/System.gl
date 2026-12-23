@@ -344,6 +344,25 @@ function read_file_state(path::String)
     return [numbers[7], numbers[12], numbers[13]]
 end
 
+# Write the names of the files in a folder to the disk. Nothing happens when there is no such folder.
+function sync_folder(path::String)
+    folder = open_file(path, OPEN_READ | OPEN_FOLDER)
+    if folder >= 0
+        ccall((:fsync, LIBC), Int32, (Int32,), Int32(folder))
+        close_file(folder)
+    end
+end
+
+# Whether no other machine can change the files of a folder. A file system that this list does not have counts as one of another machine.
+function is_local_folder(path::String)
+    numbers = make_zeros(15)
+    if ccall((:statfs, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), path, numbers) != Int32(0)
+        return false
+    end
+    # The numbers of ext4, XFS, Btrfs, tmpfs, overlay, ZFS and F2FS.
+    return has_number([61267, 1481003842, 2435016766, 16914836, 2035054128, 801189825, 4076150800], numbers[1])
+end
+
 # The number of the names of an open file. A deleted file has none.
 function count_file_names(file::Int)
     numbers = make_zeros(18)
@@ -443,8 +462,17 @@ function replace_file(file::Int, other::Int)
     check_call(Int(ccall((:dup2, LIBC), Int32, (Int32, Int32), Int32(other), Int32(file))), "replace a file")
 end
 
-# Start a program with its arguments. The first one is the program, with its path or as a name that the system finds.
+# Start a program with its arguments. The first one is the program, with its path or as a name that the system finds. The program ends when this process ends.
 function start_program(arguments::Vector{String})
+    return start_program_process(arguments, false)
+end
+
+# The same for a program that goes on when this process ends.
+function start_lasting_program(arguments::Vector{String})
+    return start_program_process(arguments, true)
+end
+
+function start_program_process(arguments::Vector{String}, is_lasting::Bool)
     inputs = make_pipe()
     outputs = make_pipe()
     errors = make_memory_file()
@@ -460,6 +488,9 @@ function start_program(arguments::Vector{String})
         replace_file(2, errors)
         # The server ignores the signal of a pipe that nobody reads, and a program must not.
         ccall((:signal, LIBC), Int, (Int32, Int), Int32(13), 0)
+        if is_lasting
+            ccall((:prctl, LIBC), Int32, (Int32, Int, Int, Int, Int), Int32(1), 0, 0, 0, 0)
+        end
         ccall((:execvp, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}), arguments[1], addresses)
         write_text(2, combine_texts(["can not start ", arguments[1], ": ", describe_error()]))
         end_process(NOT_STARTED)
@@ -491,19 +522,50 @@ end
 
 # Run a program with an input. It must read the whole input before it writes much.
 function run_program(arguments::Vector{String}, input::Vector{UInt8})
-    program = start_program(arguments)
-    # A program that ended does not take its input. Its message says why.
+    return give_program_input(start_program(arguments), input)
+end
+
+# The same for a program that goes on when this process ends.
+function run_lasting_program(arguments::Vector{String}, input::Vector{UInt8})
+    return give_program_input(start_lasting_program(arguments), input)
+end
+
+# Give a program its whole input, and wait for its end. A program that ended does not take its input, and its message says why.
+function give_program_input(program::StartedProgram, input::Vector{UInt8})
     try_to_write(program.input, get_address(input), length(input))
     return finish_program(program)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- times
 
-# Milliseconds since the start of the machine.
-function get_time()
+const CLOCK_OF_DAY = 0                       # `CLOCK_REALTIME`: the time since the start of 1970
+const CLOCK_OF_MACHINE = 1                   # `CLOCK_MONOTONIC`: the time since the start of the machine, without the time that it slept
+const CLOCK_WITH_SLEEP = 7                   # `CLOCK_BOOTTIME`: the same with this time
+
+# The milliseconds of a clock of the system.
+function read_clock(clock::Int)
     numbers = [0, 0]
-    ccall((:clock_gettime, LIBC), Int32, (Int32, Ptr{UInt8}), Int32(1), numbers)
+    ccall((:clock_gettime, LIBC), Int32, (Int32, Ptr{UInt8}), Int32(clock), numbers)
     return numbers[1] * 1000 + div(numbers[2], 1000000)
+end
+
+function get_time()
+    return read_clock(CLOCK_OF_MACHINE)
+end
+
+# Let this process do nothing for some milliseconds.
+function wait_some_time(milliseconds::Int)
+    ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(1000 * milliseconds))
+end
+
+# The time of the day, in seconds since the start of 1970.
+function get_time_of_day()
+    return div(read_clock(CLOCK_OF_DAY), 1000)
+end
+
+# The time of the day when the machine started, in the same seconds.
+function get_machine_start()
+    return div(read_clock(CLOCK_OF_DAY) - read_clock(CLOCK_WITH_SLEEP), 1000)
 end
 
 # The value of a variable of the environment, or "".

@@ -91,7 +91,7 @@ function collect_answers(questions)
     end
     get_number(kind, slot) = Compiler.get_question!(program, kind, Compiler.get_number!(program.names, slot))
     waiting = [get_number(Giulia.get_answer_kind(slot), slot) for slot in keys(questions.known.definitions)]
-    append!(waiting, (get_number(kind, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')') for kind in (Compiler.ASK_CODE, Compiler.ASK_SUMMARY, Compiler.ASK_READS_ONLY, Compiler.ASK_NO_OUTSIDE_EFFECT, Compiler.ASK_ENDS, Compiler.ASK_SAME_RESULT, Compiler.ASK_THROWS_NOTHING, Compiler.ASK_EXACT_TYPES)))
+    append!(waiting, (get_number(kind, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')') for kind in (Compiler.ASK_CODE, Compiler.ASK_SUMMARY, Compiler.ASK_READS_ONLY, Compiler.ASK_NO_OUTSIDE_EFFECT, Compiler.ASK_ENDS, Compiler.ASK_SAME_RESULT, Compiler.ASK_THROWS_NOTHING, Compiler.ASK_EXACT_TYPES, Compiler.ASK_MAKES_NOTHING, Compiler.ASK_KEEPS_NOTHING, Compiler.ASK_FRESH_RESULT)))
     foreach(number -> Compiler.find_answer!(program, number), waiting)
     while !isempty(waiting)
         number = pop!(waiting)
@@ -103,12 +103,14 @@ function collect_answers(questions)
         is_current = Compiler.get_question_state(program, number) == Compiler.STATE_VALID && (question.is_in_circle || all(program.questions[question.reads[index]].answer == question.reads[index + 1] for index in 1:2:length(question.reads)))
         answers[key] = (answer, is_current, question.is_in_circle, Set(map(describe_read, reads)))
         append!(waiting, reads)
-        question.kind == Compiler.ASK_CODE || continue
+        question.kind in (Compiler.ASK_CODE, Compiler.ASK_DIRECT_CODE) || continue
         for slot in Compiler.read_code(program, answer).slots
             Giulia.is_c_slot(program.names.texts[slot]) && continue
-            called = Compiler.get_question!(program, Compiler.ASK_CODE, slot)
-            Compiler.find_answer!(program, called)
-            push!(waiting, called)
+            for kind in (startswith(program.names.texts[slot], "select ") ? (Compiler.ASK_CODE, Compiler.ASK_DIRECT_CODE) : (Compiler.ASK_CODE,))
+                called = Compiler.get_question!(program, kind, slot)
+                Compiler.find_answer!(program, called)
+                push!(waiting, called)
+            end
         end
     end
     return answers
@@ -125,17 +127,19 @@ function read_facts(questions)
     return (; cycles = get_answer(program, Compiler.ASK_CYCLES, "module"), reads_only = read_values(Compiler.ASK_READS_ONLY),
             no_outside_effect = read_values(Compiler.ASK_NO_OUTSIDE_EFFECT), ends = read_values(Compiler.ASK_ENDS),
             same_result = read_values(Compiler.ASK_SAME_RESULT), throws_nothing = read_values(Compiler.ASK_THROWS_NOTHING),
+            makes_nothing = read_values(Compiler.ASK_MAKES_NOTHING), keeps_nothing = read_values(Compiler.ASK_KEEPS_NOTHING),
+            fresh_result = read_values(Compiler.ASK_FRESH_RESULT),
             fields = [Compiler.read_fact_fields(get_answer(program, Compiler.ASK_READS_ONLY, slot)) for slot in slots],
             by_loop = [ends_by_loop(program, slot) for slot in slots])
 end
 
 """
 Whether the two values of a function are against the order of the two facts: a function that gives the same result each time has no effect outside of
-the program.
+the program. A function that only prints has the same no in both facts.
 """
 function is_unordered((no_outside_effect, same_result))
     is_yes(value) = value in (Compiler.FACT_YES, Compiler.FACT_DECLARED_YES)
-    is_no(value) = value in (Compiler.FACT_NO, Compiler.FACT_DECLARED_NO)
+    is_no(value) = value in (Compiler.FACT_NO, Compiler.FACT_DECLARED_NO, Compiler.FACT_ONLY_PRINTS)
     return is_yes(same_result) && !is_yes(no_outside_effect) || is_no(no_outside_effect) && !is_no(same_result)
 end
 
@@ -171,7 +175,7 @@ end
 
 """
 The steps in the machine code of a function whose cost depends on a type that only the run knows: a call that selects its method, a value that gets a
-box, and a question to the run about a type or about the parts of a tuple. A value that the code throws, and one that a `with` gives a scoped value of an
+box, a field that the run finds by its name, and a question to the run about a type or about the parts of a tuple. A value that the code throws, and one that a `with` gives a scoped value of an
 exact type, is in a box each time, so this box is no such step. A path that ends in a fault has none. The slots of a method with default values also name the calls of these values, and the code of the
 method does not make them.
 """
@@ -183,8 +187,8 @@ function list_open_steps(program, slot)
     # The last label before a place names its block. In these blocks the code makes the value that a fault shows.
     labels = collect(eachmatch(r"^\w+:$"m, code.text))
     ends_in_fault(offset) = (place = searchsortedlast(labels, offset; by = label -> label isa Int ? label : label.offset);
-                             place > 0 && occursin(r"^(no_part|wrong|fits_not)\d+:", labels[place].match))
-    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|find_part|take_part)\b", code.text)
+                             place > 0 && occursin(r"^(no_part|no_field|wrong|fits_not)\d+:", labels[place].match))
+    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|find_part|take_part|take_named_part|find_field|read_field|write_field)\b", code.text)
     append!(steps, (found.match for found in questions if !ends_in_fault(found.offset)))
     for found in eachmatch(r"(%\w+) = call ptr @make_object\(ptr %table, i64 \$(\d+)", code.text)
         # The rest of the function that makes the box: the text also has the copies of small functions, and each one has its own values.
@@ -194,7 +198,7 @@ function list_open_steps(program, slot)
         given === nothing || is_open_result(program, slots[parse(Int, given[1])+1]) || continue
         type_slot = slots[parse(Int, found[2])+1]
         ends_in_fault(found.offset) && continue
-        type_slot == Compiler.TYPE_SLOT_START * "Tuple" && (push!(steps, "a box of a tuple"); continue)
+        type_slot in Compiler.TYPE_SLOT_START .* ("Tuple", "NamedTuple") && (push!(steps, "a box of a tuple"); continue)
         type = Compiler.get_number!(program.names, chopprefix(type_slot, Compiler.TYPE_SLOT_START))
         Compiler.needs_box(program, type) && push!(steps, "a box of $type_slot")
     end
@@ -225,7 +229,8 @@ const RING_SIZE = 5
 const PLAIN_SIZE = 3
 
 # A value of an open type for the functions of the ring. A call with it selects its method when the program runs, so the compiler can not say
-# which effect the call has. Each function of the ring gets a `Tally`, and can change its fields.
+# which effect the call has. The call with a `Source` makes a box for it, and the call with a `Counter` makes no value, because a counter is mutable.
+# Each function of the ring gets a `Tally`, and can change its fields.
 const OPEN_PROGRAM = """
     abstract type Source end
     struct Fixed <: Source
@@ -234,9 +239,18 @@ const OPEN_PROGRAM = """
     struct Scaled <: Source
         scale::Int
     end
+    abstract type Counter end
+    mutable struct Upward <: Counter
+        step::Int
+    end
+    mutable struct Downward <: Counter
+        step::Int
+    end
     mutable struct Tally
         total::Int
         calls::Int
+        last::Vector{Int}
+        counter::Counter
     end
     struct Refused <: Exception
         count::Int
@@ -246,6 +260,12 @@ const OPEN_PROGRAM = """
     end
     function read_source(source::Scaled)
         return source.scale
+    end
+    function read_step(counter::Upward)::Int
+        return counter.step
+    end
+    function read_step(counter::Downward)::Int
+        return 0 - counter.step
     end
     """
 
@@ -260,19 +280,21 @@ one. So a function in no cycle of calls ends, ends by the measure of its loop, o
 a measure, so the measures cut a cycle of calls or not, and the declaration counts, is not needed, or does not show that the function ends. And it
 can have a `requires` that calls a plain function. The function can throw exceptions of the language or one of the program, it can take, throw again or let through
 those of its calls with a `try`, and it can declare that it throws nothing or which types it throws. It can keep words and sets of restrictions, so
-it breaks some of them by its own steps, by a call or by a promise.
+it breaks some of them by its own steps, by a call or by a promise. It can make values, let the tally keep the array, and declare that it makes no value.
 """
 function make_ring_definition(random, name)
-    callees = ["r$(rand(random, 1:RING_SIZE))" for _ in 1:rand(random, 0:2)]
-    write = rand(random) < 0.3 ? " push!(values, count)\n" : ""
-    field = rand(random, ("total", "calls"))
-    field_write = rand(random) < 0.3 ? " tally.$field = count\n" : ""
+    # A quiet function calls no other one and makes no value itself, so most often only its declaration says that it makes none.
+    is_quiet = rand(random) < 0.2
+    callees = ["r$(rand(random, 1:RING_SIZE))" for _ in 1:rand(random, 0:2) if !is_quiet]
+    write = !is_quiet && rand(random) < 0.3 ? " push!(values, count)\n" : ""
+    field = rand(random, ("total", "calls", "last"))
+    field_write = rand(random) < 0.3 ? " tally.$field = $(field == "last" ? "values" : "count")\n" : ""
     chance = rand(random)
     effect = chance < 0.2 ? " get_parent()\n" : chance < 0.35 ? " objectid(values)\n" : ""
     chance = rand(random)
     declaration = chance < 0.17 ? " declares(same_result)\n" : chance < 0.25 ? " declares(no_outside_effect)\n" : chance < 0.4 ? " declares(outside_effect)\n" : ""
     chance = rand(random)
-    places = shuffle(random, ["values", "tally", "Tally.total", "Tally.calls"])[1:rand(random, 1:3)]
+    places = shuffle(random, ["values", "tally", "Tally.total", "Tally.calls", "Tally.last"])[1:rand(random, 1:3)]
     # Most declarations have what the function itself changes, so only some of them are an error against it.
     if rand(random) < 0.7
         isempty(write) || push!(places, "values")
@@ -281,7 +303,11 @@ function make_ring_definition(random, name)
     end
     writes = chance < 0.15 ? " declares(reads_only)\n" : chance < 0.4 ? " declares(writes, $(join(places, ", ")))\n" : ""
     # A declaration of an effect or of the writes counts only when the compiler can not say it, which is after such a call.
-    selection = rand(random) < (isempty(declaration * writes) ? 0.25 : 0.6) ? " sources = Source[]\n push!(sources, Fixed(count))\n count = count + read_source(sources[1])\n" : ""
+    selection = !is_quiet && rand(random) >= (isempty(declaration * writes) ? 0.25 : 0.6) ? "" :
+                is_quiet || rand(random) < 0.5 ? " count = count + read_step(tally.counter)\n" :
+                " sources = Source[]\n push!(sources, Fixed(count))\n count = count + read_source(sources[1])\n"
+    # Most functions that make a value do not declare that they make none, because this is an error.
+    makes = rand(random) < (!isempty(write) || occursin("Source[]", selection) ? 0.05 : isempty(selection) ? 0.3 : 0.7) ? " declares(makes_nothing)\n" : ""
     value = isempty(callees) ? "count" : join(("$callee(values, tally, count - 1)" for callee in callees), " + ")
     # A loop that changes its array comes only when the function has the write of `values` too, so each declaration stays right or wrong.
     chance = rand(random)
@@ -298,11 +324,11 @@ function make_ring_definition(random, name)
     ending = chance < 0.2 ? " try\n  return $value\n catch\n  return 0\n end" : chance < 0.3 ? " try\n  return $value\n catch\n  rethrow()\n end" :
              chance < 0.4 ? " try\n  return $value\n finally\n  count = div(count, 2)\n end" : " return $value"
     keeps = rand(random) < 0.3 ? " keeps($(join(choose_restrictions(random, 1:SET_COUNT), ", ")))\n" : ""
-    return "function $name(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$declaration$writes$measure$throws$keeps if count <= 0\n" *
+    return "function $name(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$declaration$writes$measure$throws$makes$keeps if count <= 0\n" *
            "  return 0\n end\n$loop$write$field_write$effect$selection$fault$ending\nend"
 end
 
-const RESTRICTIONS = ["no_outside_effect", "reads_only", "ends", "same_result", "throws_nothing", "exact_types"]
+const RESTRICTIONS = ["no_outside_effect", "reads_only", "ends", "same_result", "throws_nothing", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result"]
 const SET_COUNT = 3
 
 "One or two restrictions: words, and names of some of the sets."
@@ -386,12 +412,14 @@ end
 Make random edits of a program, of the compiler and of its setting. After each edit, compare each answer and its record with those
 of an empty program. Return how many answers were compared, and how many edits gave a difference. Return also what the edits gave the facts
 to do: the edits that changed the cycles of calls, and as sums over the edits the functions, those in a cycle, those that can change an
-argument, those with an effect outside of the program, those about which nothing is known, and those whose declaration gives the fact "no effect
-outside of the program" its value, a yes or a no. For the fact "reads only", return the functions that can change a field, and those whose
+argument, those with an effect outside of the program, those that only print, those about which nothing is known, and those whose declaration gives
+the fact "no effect outside of the program" its value, a yes or a no. For the fact "reads only", return the functions that can change a field, and those whose
 declaration gives the fact its value: `reads_only` a yes, and `writes` a no. For the fact "ends", return the functions that end, those that
 are not known to end, those that end by a measure, and those of them that end by the measure of a loop. For the fact "the same result each time",
 return the functions that can give another result, those whose declaration gives a yes, and those whose value does not follow from the fact "no effect
 outside of the program", which is 0. For the fact "throws nothing", return the functions that throw nothing, and those whose declaration gives a yes and a no.
+For the fact "makes nothing", return the functions that make no value, those that can make one, and those with a yes that comes from
+their declaration. For the fact "keeps nothing", return the functions after which nothing keeps an object of an argument, and the others.
 For the sets, return the functions that keep their set and those that break it. For the fact "exact types", return the functions with it, and those with a
 step of their own against it. A rule that does not agree with the facts, and a code that does not agree with the exact types, count as a difference.
 """
@@ -399,7 +427,8 @@ function compare_questions(random, edit_count)
     questions, answers, different, limit = Giulia.Questions(), 0, 0, ""
     cycles, cycle_edits, functions, in_cycles, changes, effects, unknown = "", 0, 0, 0, 0, 0, 0
     declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends = 0, 0, 0, 0, 0, 0, 0, 0, 0
-    other_results, declared_same, unordered, throw_nothing, declared_nothing, declared_throws = 0, 0, 0, 0, 0, 0
+    other_results, declared_same, unordered, throw_nothing, declared_nothing, declared_throws, prints = 0, 0, 0, 0, 0, 0, 0
+    make_nothing, make_values, declared_makes, keep_nothing, keep_objects, fresh_results, other_values, unknown_results = 0, 0, 0, 0, 0, 0, 0, 0
     set_counts = Dict(:kept => 0, :broken => 0, :exact => 0, :open => 0)
     programs = make_programs(random)
     set_copy_limit!(questions, limit)        # new questions take the settings of the environment, and a test file can have one
@@ -448,6 +477,7 @@ function compare_questions(random, edit_count)
             in_cycles += count(!isempty, split(cycles, '\n'))
             changes += count(==(Compiler.FACT_NO), facts.reads_only)
             effects += count(==(Compiler.FACT_NO), facts.no_outside_effect)
+            prints += count(==(Compiler.FACT_ONLY_PRINTS), facts.no_outside_effect)
             unknown += count(==(Compiler.FACT_UNKNOWN), facts.reads_only)
             declared_yes += count(==(Compiler.FACT_DECLARED_YES), facts.no_outside_effect)
             declared_no += count(==(Compiler.FACT_DECLARED_NO), facts.no_outside_effect)
@@ -464,6 +494,14 @@ function compare_questions(random, edit_count)
             throw_nothing += count(==(Compiler.FACT_YES), facts.throws_nothing)
             declared_nothing += count(==(Compiler.FACT_DECLARED_YES), facts.throws_nothing)
             declared_throws += count(==(Compiler.FACT_DECLARED_NO), facts.throws_nothing)
+            make_nothing += count(==(Compiler.FACT_YES), facts.makes_nothing)
+            make_values += count(==(Compiler.FACT_NO), facts.makes_nothing)
+            declared_makes += count(==(Compiler.FACT_DECLARED_YES), facts.makes_nothing)
+            keep_nothing += count(==(Compiler.FACT_YES), facts.keeps_nothing)
+            keep_objects += count(==(Compiler.FACT_NO), facts.keeps_nothing)
+            fresh_results += count(==(Compiler.FACT_YES), facts.fresh_result)
+            other_values += count(==(Compiler.FACT_NO), facts.fresh_result)
+            unknown_results += count(==(Compiler.FACT_UNKNOWN), facts.fresh_result)
             for slot in keys(questions.known.definitions)
                 endswith(slot, ')') || continue
                 kind, is_right = check_set(questions.program, slot)
@@ -480,9 +518,10 @@ function compare_questions(random, edit_count)
         # The next random edits start from the same compiler. After a fault, the memory of the questions is not complete, so new questions get the change.
         foreach(index -> switch_compiler!(Giulia.Questions(), index), findall(IS_CHANGED))
     end
-    return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, unknown, declared_yes, declared_no, field_changes,
+    return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, prints, unknown, declared_yes, declared_no, field_changes,
             declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends, other_results, declared_same, unordered,
-            throw_nothing, declared_nothing, declared_throws, kept = set_counts[:kept], broken = set_counts[:broken], exact = set_counts[:exact], open_steps = set_counts[:open])
+            throw_nothing, declared_nothing, declared_throws, make_nothing, make_values, declared_makes, keep_nothing, keep_objects,
+            fresh_results, other_values, unknown_results, kept = set_counts[:kept], broken = set_counts[:broken], exact = set_counts[:exact], open_steps = set_counts[:open])
 end
 
 set_copy_limit!((; program), limit) =

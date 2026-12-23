@@ -277,9 +277,9 @@ end
 # ------------------------------------------------------------------------------------------------------------------------ the call of a value
 
 # The type of the call of a value: of a closure whose code the compiler knows, of a function with a name, whose call selects as a call by its name, of the type of a
-# type parameter, as `T(value)`, or of a value of an open type, whose code the run finds. The result of the last one has the type `Any`. For a function with a name and
-# for a type, the node has this name, and then its second child is the call by the name. The next pass of the check takes this back, because the type of the value can
-# grow.
+# type parameter, as `T(value)`, of a struct, whose call selects from the methods of `::`, or of a value that can be a function, whose code the run finds. The result
+# of the last one has the type `Any`. For a function with a name and for a type, the node has this name, and then its second child is the call by the name. The next
+# pass of the check takes this back, because the type of the value can grow.
 function find_value_call_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
@@ -309,14 +309,86 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
         has_error = has_error || types[length(types)] == 0
     end
     if has_error
+        if type != 0 && !is_named_type(node.children[1]) && !is_closure_type(names, type) && !can_be_function(names, type)
+            check_unknown_value_call!(checker, node)
+        end
         return 0
     elseif is_closure_type(names, type)
         return find_closure_call_type!(checker, node, type, types)
-    elseif !can_meet(program, type, NAME_FUNCTION_TYPE)
-        add_sure_error!(checker, node, combine_texts(["a call needs a function, ", describe_value(checker, node.children[1]), " gives ", get_text(names, type)]))
-        return 0
+    elseif !can_be_function(names, type)
+        return find_struct_call_type!(checker, node)
     end
     return NAME_ANY
+end
+
+# Whether a value of a type can be a closure or a function with a name. A struct below `Function` is none of the two.
+function can_be_function(names::TextTable, type::Int)
+    for member in list_members(names, type)
+        if member == NAME_ANY || member == NAME_FUNCTION_TYPE || is_function_type(names, member)
+            return true
+        end
+    end
+    return false
+end
+
+# The types of the values of a call.
+function list_value_types(nodes::Vector{Node})
+    types = Int[]
+    for node in nodes
+        push!(types, node.type)
+    end
+    return types
+end
+
+# The type of a call such as `limit(5)`, where `limit` is a struct. It is a call of `::` with the struct as its first value, so it selects its method as each
+# other call does.
+function find_struct_call_type!(checker::FunctionChecker, node::Node)
+    types = list_value_types(node.children)
+    program = checker.program
+    names = program.names
+    call = make_node(NODE_CALL, NAME_DECLARE, node.children)
+    call.number = node.number
+    slot = get_slot!(names, NAME_DECLARE, types)
+    is_open = has_open_type(program, types)
+    has_method = false
+    if names_unknown_type(names, types[1])
+        # Each exact code selects its method.
+        check_unknown_value_call!(checker, node)
+        return 0
+    elseif is_open
+        has_method = has_possible_method(program, slot)
+    else
+        has_method = ask(program, ASK_SELECTION, slot) != ""
+    end
+    type = 0
+    if !has_method
+        add_missing_value_method!(checker, node, slot, types)
+    elseif has_run_tuple(program, types) && !check_tuple_selection!(checker, call, slot)
+        type = 0
+    elseif is_open
+        type = find_select_type!(checker, call, slot)
+    else
+        type = find_called_type!(checker, call, slot)
+    end
+    node.target = call.target
+    return type
+end
+
+function add_missing_value_method!(checker::FunctionChecker, node::Node, slot::Int, types::Vector{Int})
+    program = checker.program
+    names = program.names
+    texts = String[]
+    for method in list_methods(program, NAME_DECLARE)
+        if can_meet(program, types[1], get_method_types(program, method)[1])
+            push!(texts, get_text(names, method))
+        end
+    end
+    if length(texts) == 0
+        add_sure_error!(checker, node, combine_texts(["a call needs a function, ", describe_value(checker, node.children[1]), " gives ",
+            get_text(names, types[1])]))
+    else
+        add_sure_error!(checker, node, combine_texts(["there is no ", get_text(names, slot), "; the methods for this value are ", join_texts(texts, ", ")]))
+    end
 end
 
 # The values of the call of a value, without the called one.

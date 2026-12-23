@@ -542,8 +542,8 @@ function fit_type!(match::TypeMatch, type::Int, other::Int, is_value::Bool)::Boo
         return fit_member!(match, type, other, is_value)
     elseif is_unknown_type(names, type)
         return fit_type!(match, get_unknown_limit(names, type), other, is_value)
-    elseif is_tuple_type(names, other)
-        return is_tuple_type(names, type) && fit_tuple!(match, type, other, is_value)
+    elseif is_tuple_type(names, other) && grows_with_parts(names, other)
+        return is_tuple_type(names, type) && grows_with_parts(names, type) && fit_tuple!(match, type, other, is_value)
     end
     above = find_type_above(program, fill_open_parts(program, type), get_type_family(names, other))
     if above == 0
@@ -745,7 +745,8 @@ function copy_match(match::TypeMatch)
                      copy(match.value_counts), match.single_types, Int[], Int[], 0)
 end
 
-# A type with a limit again at each place that `fill_open_parts` filled: `Box{<:Item}` for `Box{#1 {Item}}`, and `Item` for `#1 {Item}` itself.
+# A type with a limit again at each place that `fill_open_parts` filled: `Box{<:Item}` for `Box{#1 {Item}}`, and `Item` for `#1 {Item}` itself. A type in braces is
+# no wider with a wider part, so each part that changes gets a limit: `Vector{<:Vector}` for `Vector{Vector{#1 {Any}}}`, and `Tuple{Any}` for `Tuple{#1 {Any}}`.
 function open_filled_type(names::TextTable, type::Int)::Int
     if is_filled_part(names, type)
         return get_unknown_limit(names, type)
@@ -754,12 +755,14 @@ function open_filled_type(names::TextTable, type::Int)::Int
     end
     parts = Int[]
     for part in get_type_arguments(names, type)
-        if is_filled_part(names, part)
-            push!(parts, make_limit(names, get_unknown_limit(names, part)))
-        elseif is_limit(names, part)
+        if is_limit(names, part)
             push!(parts, make_limit(names, open_filled_type(names, get_limit_type(names, part))))
         else
-            push!(parts, open_filled_type(names, part))
+            opened = open_filled_type(names, part)
+            if opened != part && !grows_with_parts(names, type)
+                opened = make_limit(names, opened)
+            end
+            push!(parts, opened)
         end
     end
     return make_braces_type(names, get_type_family(names, type), parts)
@@ -779,24 +782,26 @@ function find_widest_types(program::Program, method::Int)
     signature = ask_signature(program, method)
     match = make_match(program, signature, Int[])
     for index in 1:length(types)
-        types[index] = find_widest_type(match, signature.types[index])
+        types[index] = widen_type(match, signature.types[index])
     end
     return types
 end
 
-function find_widest_type(match::TypeMatch, type::Int)::Int
+function widen_type(match::TypeMatch, type::Int)::Int
     names = match.program.names
     index = find_parameter(match, type)
     if index != 0
-        return find_widest_type(match, match.parameters[index].children[1].name)
+        return widen_type(match, match.parameters[index].children[1].name)
     elseif !names_parameter(match, type)
         return type
-    elseif !is_union_type(names, type) && !is_tuple_type(names, type)
+    elseif is_named_tuple_type(names, type)
+        return make_named_tuple_type(names, get_part_names(names, type), make_limit(names, widen_type(match, get_parts_tuple(names, type))))
+    elseif !grows_with_parts(names, type)
         return get_type_family(names, type)
     end
     parts = Int[]
     for part in get_type_arguments(names, type)
-        push!(parts, find_widest_type(match, part))
+        push!(parts, widen_type(match, part))
     end
     return make_braces_type(names, get_type_family(names, type), parts)
 end
@@ -834,7 +839,7 @@ end
 # The type of one value with an open type: `Vector{#+1 {Item}}` for `Vector{<:Item}`, because each value has one type there. `place` is that of its argument.
 function close_value_type(program::Program, type::Int, place::Int)::Int
     names = program.names
-    if is_union_type(names, type) || is_tuple_type(names, type)
+    if grows_with_parts(names, type)
         parts = Int[]
         for part in get_type_arguments(names, type)
             push!(parts, close_value_type(program, part, place * 10 + length(parts)))

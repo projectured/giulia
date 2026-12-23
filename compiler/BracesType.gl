@@ -480,18 +480,26 @@ function count_nested_types(names::TextTable, type::Int)::Int
 end
 
 # Whether the run process must compare the parts in braces to test a type. The description of a type lists the names of the types above it, such as `Box`, and each
-# type above it without an open part. So only a type with a limit in its braces, and the name of each array, need more than this list.
+# type above it without an open part. So only a type with a limit in its braces, and the name of each array, need more than this list. A value of a written type of a
+# tuple with names holds the numbers of the written types of its parts, so its test compares these numbers.
 function needs_type_form(program::Program, type::Int)::Bool
     names = program.names
-    if is_union_type(names, type) || is_tuple_type(names, type)
-        for part in get_type_arguments(names, type)
-            if needs_type_form(program, part)
-                return true
-            end
+    parts = Int[]
+    if is_named_tuple_type(names, type)
+        if has_parts_limit(names, type)
+            parts = get_part_types(names, type)
         end
-        return false
+    elseif is_union_type(names, type) || is_tuple_type(names, type)
+        parts = get_type_arguments(names, type)
+    else
+        return type == NAME_VECTOR || has_braces(names, type) && leaves_part_open(program, type)
     end
-    return type == NAME_VECTOR || has_braces(names, type) && leaves_part_open(program, type)
+    for part in parts
+        if needs_type_form(program, part)
+            return true
+        end
+    end
+    return false
 end
 
 # --------------------------------------------------------------------------------------------------------------- the names for a type

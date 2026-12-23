@@ -12,7 +12,7 @@
 //     needed), and whether it changed; a slot of a type has only normal code, its description;
 //     the number of types, with the number, the name, the kind, the type of the elements, and the fields;
 //     the number of functions with traced code, with the slot, the type of the result, and the arguments as the fields of a struct;
-//     the number of the names of the types for the print, with the slot and the text of each one
+//     the number of the names of the types and of the fields, with the place and the text of each one, as `set_name` takes them
 // Fields are their number, and then a name and a type for each. With one program, the report has no difference.
 //
 // The answer:
@@ -23,6 +23,7 @@
 //   three lists of calls: the call that differs and those that wait for it; the calls that were open when the run ended; the last calls
 //     of the test itself, when no call in the test differs. A list is the number of all its calls, the number of those that follow, and
 //     for each the slot, the number of the expression that it computes, its arguments, and its result
+//   what the last run of the new program printed: the bytes of the whole text, its start, and its end
 
 #undef _FORTIFY_SOURCE                 // its check of `longjmp` does not know that a process can have more than one stack
 #include "TracedRun.h"
@@ -42,6 +43,7 @@ typedef struct {
     // In microseconds of processor time. The new program also gets `SLOWNESS` times as much as the old one used, because it can have more to do.
     int64_t old_time_limit, new_time_limit;
     int64_t has_no_result;              // whether the new program gave no result in a normal run
+    int64_t can_print;                  // whether the test can print, so that the new program runs to its end for the text
 } RequestHeader;
 
 enum Difference { NO_DIFFERENCE, CALL_DIFFERS, RUN_DIFFERS };
@@ -86,6 +88,7 @@ static CallList difference_calls, fault_calls;
 static CallList last_calls;
 static Call no_call;                    // a run that awaits this call stops only at its own end
 static bool is_alone;
+static KeptOutput output;               // what the run of the new program printed
 
 // ------------------------------------------------------------------------------------------------------------------------ the runs
 
@@ -201,6 +204,8 @@ static void enter_test(void) {
     leave_side(side, EVENT_COMPLETE);
 }
 
+static void keep_run_output(const char *bytes, int64_t size) { keep_output(&output, bytes, size); }
+
 static size_t get_used_size(const Machine *machine) { return machine->next - machine->region; }
 
 // A program with a fault can take memory without end. The old run, which did the same until now, shows how much is normal.
@@ -248,15 +253,24 @@ static void note_side_c_address(char **table, char *value) {
         if (value >= machines[index]->region && value < machines[index]->next) set_c_address_bit(value);
 }
 
+// The values of a traced run lie in both regions of its side.
+static int64_t count_side_memory(char **table) {
+    const Side *side = get_side(table);
+    return get_used_size(&side->outer_machine.machine) + get_used_size(&side->inner_machine.machine);
+}
+
 static void make_side_machine(SideMachine *side_machine, Side *side, Program *table, void (*note)(char **, char *, int64_t, int64_t)) {
     Machine machine = make_machine(MEMORY_SIZE, leave_run);
     machine.note_c_address = note_side_c_address;
+    machine.count_memory = count_side_memory;
     machine.grow = move_array;          // an array in two regions must ask for the same memory in both runs
     machine.start_call = start_call;
     machine.end_call = end_call;
     machine.note_write = note;
     machine.names = table->names;
+    machine.field_names = table->field_names;
     machine.scoped_values = &side->scoped_values;
+    if (side == &sides[1]) machine.take_output = keep_run_output;
     *side_machine = (SideMachine){machine, side};
     table->table[0] = (char *)side_machine;
 }
@@ -264,8 +278,8 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
 // Gives a run new memory. Its calls of functions that did not change use the normal code, or the traced code too.
 static void prepare_side(Side *side, const SideInput *input, bool is_all_traced) {
     if (!side->stack) {
-        side->outer = copy_program(&program);
-        side->inner = copy_program(&program);
+        side->outer = copy_program(&input->program);
+        side->inner = copy_program(&input->program);
         side->stack = map_memory(STACK_LIMIT_SIZE + STACK_SIZE, PROT_NONE, MAP_PRIVATE | MAP_NORESERVE);
         if (mprotect(side->stack + STACK_LIMIT_SIZE, STACK_SIZE, PROT_READ | PROT_WRITE) < 0) fail("cannot make a stack");
         side->partners = map_memory(MEMORY_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
@@ -276,6 +290,7 @@ static void prepare_side(Side *side, const SideInput *input, bool is_all_traced)
         munmap(side->inner_machine.machine.region, MEMORY_SIZE);
     }
     leave_scopes(&side->scoped_values, NULL);
+    if (side == &sides[1]) output.size = 0;
     side->input = input;
     fill_table(&side->inner, input->traced_offsets, input->normal_offsets);
     if (is_all_traced) fill_table(&side->outer, input->traced_offsets, input->normal_offsets);
@@ -418,7 +433,7 @@ static int64_t read_slot(void) {
 
 static void read_input(SideInput *input) {
     int64_t count = header.slot_count + 1;
-    *input = (SideInput){allocate(count, sizeof(int64_t)), allocate(count, sizeof(int64_t)), allocate(count, sizeof(bool)),
+    *input = (SideInput){copy_program(&program), allocate(count, sizeof(int64_t)), allocate(count, sizeof(int64_t)), allocate(count, sizeof(bool)),
                          allocate(count, sizeof(Type)), allocate(count, sizeof(Signature))};
     for (int64_t slot = 0; slot < count; slot++) input->normal_offsets[slot] = input->traced_offsets[slot] = -1;
     for (int64_t rest = read_number(); rest > 0; rest--) {
@@ -439,8 +454,8 @@ static void read_input(SideInput *input) {
         signature->result = read_number();
         read_fields(&signature->arguments);
     }
-    // A name depends only on the slot, so both programs give the names of the process, which the tables of both sides copy.
-    read_names(&program, STDIN_FILENO);
+    // A field can have another name in each program, so each one has names of its own, which the tables of its side copy.
+    read_names(&input->program, STDIN_FILENO);
     prepare_types(input, header.slot_count);
 }
 
@@ -507,4 +522,10 @@ void compare_test_runs(const char *code_path) {
     write_calls(&difference_calls, 0);
     write_calls(&fault_calls, 0);
     write_calls(&last_calls, last_calls.count < CALL_LIMIT ? 0 : last_calls.total_count);
+    // The report is complete. The run still has the rest of its text.
+    if (header.can_print) continue_run(new_side, &no_call);
+    char end[OUTPUT_END];
+    write_number(output.size);
+    write_text(output.start, output.size < OUTPUT_START ? output.size : OUTPUT_START);
+    write_text(end, copy_output_end(&output, end));
 }

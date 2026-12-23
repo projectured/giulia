@@ -25,6 +25,7 @@ A test that fails says only that it fails. The report says which call gives anot
 | `callers` | the calls that wait for it, the innermost one first, with the expression that each one computes. The list ends after some calls, and `more_callers` is the number of the others. |
 | `ended` | where the run ended, when it gave no result, with the reason, and with the type of the exception in the field `exception`. A fault in a condition names this condition. |
 | `last_calls` | the calls of the test itself with their results, when no call in the test differs or the test never passed |
+| `output` | what the test printed in the program of now, when it printed something. A text of more than 10,000 bytes shows its start and its end ([instance.md](instance.md#what-a-request-prints)). |
 | `note` | why there is no difference, such as a C function that can give something else each time |
 
 ## How the report is made
@@ -52,6 +53,8 @@ table and memory of its own.
 - **When two runs do not do the same**, each one goes on to the end of the innermost common call. If this call gives the same, the
   difference has no effect.
 - **The second pass** uses all traced code, stops at the call that the first pass found, and writes down the calls that wait there.
+- **The output** is that of the last run of the program of now. A comparison can stop a run at the difference that it found. When the test can print, which its fact `no_outside_effect`
+  says, this run goes on to its end after the report is complete, so the text is that of the whole test.
 - **A run without an end** stops when it uses much more time or memory than the old run until the same call.
 
 ## Values of open types and calls that select their method
@@ -71,12 +74,18 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
 - **The way to a place** goes through a value of an open type with the type of the value, such as `result[2].size` in a `Vector{Shape}`.
 - **A tuple is compared part by part,** and the way to a part has its place: `result[2]`, or `pairs[1][1].total` for a tuple in an array. A tuple in a place of an
   open type is compared with the types in it. Two such tuples with different counts of parts are a difference of the whole tuple.
+- **A tuple with names** is described as `(width = 3, height = 6)`, and the way to a part has its name: `result.height`. Two tuples with other names, or with the same
+  names in another order, are a difference of the whole tuple in a place of an open type.
+- **Two values can show the same and have two types,** as the part `value` of `@NamedTuple{value}` and of `@NamedTuple{value::Int}`. The report then writes `1 of another type` for
+  the new value. Two objects of one type that show the same are `[1, 2]` and `[1, 2] in another object`.
 - **A changed method that a call selects** runs its traced code, because the traced code of `open f(M)` and `boxed f(M)` holds no copy of it.
 - **A new method that wins, or a method that is gone,** changes the block `methods f(T)`. The server then marks `select f(T)` as changed, so the
   call that selects gets traced code, and the report names it with the name of the function and the results of both methods. A place in its
   arguments starts with `argument 1`, such as `argument 1.item`, because the arguments of a call that selects have no names.
 - **A new method that changes the answer of `hasmethod`** changes the block `has f(T)`. A function that asks `hasmethod` in the run and reads
   this block is then a changed call.
+- **A function that finds a field by its name** is a changed call when the name finds another field in one of the types that both runs can have, although its
+  code is the same. Each of the two programs has names of its own for its types and fields, because a field can have another name in each.
 - **The callers** list a call that selects only once: its record and the record of the method that it selected are one call of the program.
 - **The call of a closure** is a call of its own, such as `closure 1 of make_adder(Int)(4)`. A place in the variables of the closure is the name of the variable, such
   as `limit`, also when the closure and its method share it. The expression comes from the text of the method. A value whose type is that of a closure or of a

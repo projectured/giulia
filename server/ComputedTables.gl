@@ -1,0 +1,100 @@
+# Makes the computed tables of a store: in a new store, and when the store has those of another version of Giulia. The checks, the machine code and the
+# results come with the requests that need them. What each thing says and the places of the things must be there before the first request.
+
+# The number of the computed tables of this version, which the store keeps in `user_version` of SQLite. It comes from their text and from each constant whose
+# value is in a row or in the code file, so two versions with other tables have other numbers, also when nobody thinks of it.
+function compute_tables_number()
+    bytes = UInt8[]
+    append_text!(bytes, COMPUTED_TABLES)
+    for value in list_row_constants()
+        append_text!(bytes, "\n")
+        append_text!(bytes, make_number_text(value))
+    end
+    return Int(compute_text_hash(make_text(bytes)) >>> 33)
+end
+
+function list_row_constants()
+    return [KIND_ROOM, ASK_SOURCE, ASK_METHODS, ASK_COMPILER_PART, ASK_SETTING, ASK_LIBRARY, ASK_NAME, ASK_CONSTANTS, ASK_COMPILER_PARTS, ASK_TREE,
+            ASK_LAYOUT, ASK_RESULT_TYPE, ASK_FUNCTION, ASK_COPY, ASK_CODE, ASK_CALLER, ASK_TRACED_CODE, ASK_NAME_ROLE, ASK_REQUEST, ASK_SELECTION,
+            ASK_LOCAL_FACTS, ASK_SUMMARY, ASK_BODY, ASK_METHOD_GROUPS, ASK_CALLS, ASK_CYCLES, ASK_CYCLE, ASK_CYCLE_FACTS, ASK_READS_ONLY,
+            ASK_NO_OUTSIDE_EFFECT, ASK_GROUP_METHODS, ASK_GROUP_CALLS, ASK_ENDS, ASK_SAME_RESULT, ASK_THROWS_NOTHING, ASK_CLOSURE, ASK_CALL_NODES,
+            ASK_EXACT_TYPES, ASK_FIELD, ASK_FIELD_STRUCTS, ASK_DIRECT_CODE, ASK_MAKES_NOTHING, ASK_KEEPS_NOTHING, ASK_FRESH_RESULT, ASK_TYPE_NAMES,
+            ASK_SIGNATURE, LIST_GROUPS, LIST_OPEN_FIELDS, LIST_ERRORS, LIST_TESTS, LIST_LIBRARIES, LIST_COLLECTS, LIST_WARNINGS,
+            NODE_STRUCT, NODE_MUTABLE_STRUCT, NODE_ABSTRACT_TYPE, NODE_FUNCTION_NAME, NODE_CONSTANT, NODE_FUNCTION, KIND_GROUP, OUTCOME_PASSED, OUTCOME_FAILED,
+            BLOCK_START_SIZE]
+end
+
+# Throw away what another version computed, and make the tables of this one. The texts that no program names go too: they were answers of the other compiler.
+function make_computed_tables!(store::Store, number::Int)
+    # A process of the server before can still use a block of an older code file.
+    code_file = find_last_code_file() + 1
+    run_commands!(store.database, make_drop_commands())
+    run_commands!(store.database, combine_texts(["DELETE FROM texts WHERE number NOT IN (SELECT thing FROM changes
+        UNION SELECT version FROM changes WHERE part != ", make_number_text(PART_SHORT_NUMBER), " UNION SELECT definition FROM origins)"]))
+    run_commands!(store.database, combine_texts([COMPUTED_TABLES, "\nPRAGMA user_version = ", make_number_text(number)]))
+    set_code_file_number!(store, code_file)
+    make_contents!(store)
+    collect_places!(store)
+end
+
+# The commands that delete each table and each index of `COMPUTED_TABLES`, when the store has it. The other version can have other columns under the same name.
+function make_drop_commands()
+    commands = String[]
+    for line in split_lines(COMPUTED_TABLES)
+        for kind in ["TABLE", "INDEX"]
+            for start in [combine_texts(["CREATE ", kind, " "]), combine_texts(["CREATE UNIQUE ", kind, " "])]
+                if starts_with(line, start)
+                    rest = get_text_part(line, ncodeunits(start) + 1, ncodeunits(line))
+                    push!(commands, combine_texts(["DROP ", kind, " IF EXISTS ", get_text_part(rest, 1, find_byte(rest, 32) - 1), ";"]))
+                end
+            end
+        end
+    end
+    return combine_texts(commands)
+end
+
+function find_last_code_file()
+    last = 0
+    for entry in list_folder(".")
+        number = read_code_file_name(entry.name)
+        if number > last
+            last = number
+        end
+    end
+    return last
+end
+
+# Write what each thing says, in each program that changed its content or a side part of it, with the lists and the table `users`. The text alone gives all of
+# this, so each thing is read in a program without other things.
+function make_contents!(store::Store)
+    statement = prepare_statement(store.database, "SELECT DISTINCT program, thing FROM changes WHERE part = ? OR part BETWEEN ? AND ? ORDER BY program, thing")
+    bind_number!(statement, 1, PART_CONTENT)
+    bind_number!(statement, 2, PART_REQUIRES)
+    bind_number!(statement, 3, PART_KEEPS)
+    programs = Int[]
+    things = Int[]
+    while next_row!(statement)
+        push!(programs, read_number_column(statement, 1))
+        push!(things, read_number_column(statement, 2))
+    end
+    bound = open_empty_program(store)
+    line = ProgramLine(Int[], Int[])
+    line_program = 0
+    for place in 1:length(things)
+        if programs[place] != line_program
+            line_program = programs[place]
+            line = read_line(store, QUERY_PROGRAM, PROGRAM_QUERY, line_program)
+        end
+        thing = things[place]
+        content = read_line_text(store, line, thing, PART_CONTENT)
+        if content != ""
+            index = get_thing!(bound, load_name!(bound.program, thing))
+            versions = read_side_versions(store, line, thing)
+            set_definition_parts!(bound, index, DefinitionParts(content, read_side_text(store, versions, PART_REQUIRES), read_side_text(store, versions, PART_PROVIDES),
+                                                                read_side_text(store, versions, PART_DECLARES), read_side_text(store, versions, PART_KEEPS)))
+            write_content!(bound, load_thing!(bound, index), thing)
+            # Without this, each method goes through the list of all methods with its name that came before it.
+            set_content!(bound, index, "")
+        end
+    end
+end
