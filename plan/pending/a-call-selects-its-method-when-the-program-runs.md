@@ -2508,8 +2508,8 @@ What the language has for open values then does the work: a field by its name, a
   - *Rejected:* an empty table after each new description. A program with selections would make each row again after each edit of a struct.
   - A test asks `is_subtype` of the run process: helper 93, and the entry 141 of the machine.
 - [x] **Step 3.2: the selection and the first general codes.** The block of the methods has the forms, and the general code of a method is a slot. *Done when* a call with open values reaches each method with type
-  parameters whose body does not use `T` as a type. Done on 2026-12-23: 14,400 calls of random methods, 30 seeds of 60 functions, select the method of stock Julia with values of the type `Any`, and so do 468 calls of
-  a written program and 575 calls of operations and of struct values.
+  parameters whose body does not use `T` as a type. Done on 2026-12-23: 14,400 calls of random methods with values of the type `Any`, 30 seeds of 60 functions, have no difference from stock Julia. In 56 of
+  them only Julia finds a winner, and 125 stop because only the types in a tuple decide. The test of a written program has 468 calls more, and that of operations and of struct values 576.
   - *The slot of a general code is that of an exact code with the mark `*` for each type parameter,* such as `f(Vector) where {*}`. So the search for the method of a slot, the messages and `uses` need no other rule.
   - *The types of its places are the opened ones:* `values::Vector{T}` with `T<:Item` has the type `Vector{<:Item}`, and `value::T` has the type `Item`.
   - *What a general code can not do yet is a stop, and no error of the compiler:* a use of `T` as a type, and a written result type with `T`, until step 3.3; a form of the language that needs an exact type, until step 3.4. The run
@@ -2519,7 +2519,7 @@ What the language has for open values then does the work: a field by its name, a
   - *The match in the run process has the rules of `TypeMatch.gl`,* as a C file of its own. Random methods and values compare it with stock Julia.
   - *The list of the types* that the match found comes with step 3.3, because nothing reads it before.
   - *A selection by the types in a tuple* stays "not in the language yet", as for a method without type parameters.
-  - *Two methods where none accepts fewer types* give a `MethodError` in the run, also where stock Julia prefers one of them. The compiler refuses the same call with exact types. In the 14,400 random calls this came 53 times.
+  - *Two methods where none accepts fewer types* give a `MethodError` in the run, also where stock Julia prefers one of them. The compiler refuses the same call with exact types.
   - *A tuple as the value of a type parameter* stops the run only when its types decide: `f(x::T, y::T)` with two tuples. A tuple and a number are never one type, so this call needs no stop.
   - *An error in a general code is a stop too:* `values[1]` with `values::Vector{T}` has an array of open elements, which step 3.4 brings. The message is that of the checker for the open type.
   - *The random programs* give a method with type parameters only values of exact types until step 3.3, because their bodies use `T` as a type.
