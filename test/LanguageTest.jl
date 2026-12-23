@@ -9,7 +9,7 @@ const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "
 
 # The faults that `cause_fault` knows. The print of the exceptions of the second list differs from Julia, because a field of them is not in the
 # language yet.
-const FAULTS = ["text", "chär", "character", "divide", "rem", "smallest", "sqrt", "root", "power", "empty", "zero", "point", "bytes",
+const FAULTS = ["text", "chär", "character", "divide", "rem", "smallest", "sqrt", "root", "power", "empty", "queue", "zero", "point", "bytes",
                 "missing", "library", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last"]
 const FAULTS_WITH_MISSING_FIELD = ["index", "write", "Int8", "UInt8", "UInt64", "UInt32", "Int32", "wide", "half", "single", "round", "minus", "method", "two"]
 const MADE_EXCEPTIONS = ["string index", "divide", "stack", "domain", "argument", "keyword", "error"]
@@ -20,6 +20,7 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_new_element" => ["1", "2", "3", "0"],
     "fail_byte" => ["1", "3", "4", "0", "-1"],
     "fail_empty_array" => ["0", "1", "2"],
+    "fail_empty_queue" => ["0", "1", "2"],
     "fail_error" => ["", "a reason", "héllo\n"],
     "fail_in_order" => string.(1:9),
     "fail_open_call" => ["0", "1", "2"],
@@ -655,6 +656,12 @@ end
     end
 end
 
+@testset "stock Julia runs a program without its restrictions" begin
+    text = "const Algorithm = restrictions(no_outside_effect, ends)\n\nconst LIMIT = 8\n\nfunction run_half(text::String)\n    requires(LIMIT > 0)\n" *
+           "    keeps(Algorithm, reads_only)\n    if div(LIMIT, ncodeunits(text)) == 4\n        return \"half\"\n    end\n    return text\nend\n"
+    @test find_differences(text, ["run_half" => "ab", "run_half" => ""]) == []
+end
+
 @testset "stock Julia runs a method without its `declares`" begin
     text = "function get_half(whole::Int)\n    requires(whole >= 0)\n    declares(terminates, decreases = whole)\n    return div(whole, 2)\nend\n" *
            "function get_third(whole::Int)\n    declares(terminates)\n    return div(whole, 3)\nend"
@@ -1167,11 +1174,39 @@ end
             end
             return make_number_text(sum)
         end
+        struct Load
+            numbers::Vector{Int}
+            place::Int
+        end
+        # A queue gets 512 arrays of 1.5 KB. After 256 drops, one more array moves the others to the start of the block. After 256 more drops,
+        # only this array lives. The arrays that come then need 11 of the 16 pages, and the values of 256 drops 6 pages. The number of the dropped
+        # elements does not stand at the place of the address of a dropped array.
+        function drop_values(text::String)
+            large = Int[]
+            for index in 1:192
+                push!(large, index)
+            end
+            queue = Load[]
+            for index in 1:512
+                push!(queue, Load(copy(large), index))
+            end
+            for index in 1:512
+                if index == 257
+                    push!(queue, Load(copy(large), index))
+                end
+                popfirst!(queue)
+            end
+            others = Vector{Int}[]
+            for index in 1:450
+                push!(others, copy(large))
+            end
+            return make_number_text(length(others) + length(queue))
+        end
         """)
     # Only the call without an end has a short time, because a slow machine needs more than this time for the good calls.
     (endless,) = run_calls(program, ["run_without_end" => ""]; time_limit = 0.1, memory_limit = 2^20)
-    calls = ["use_memory" => "", "use_memory_once" => "", "use_short_values" => "", "keep_some_values" => ""]
-    (large, small, short, kept) = run_calls(program, calls; memory_limit = 2^20)
+    calls = ["use_memory" => "", "use_memory_once" => "", "use_short_values" => "", "keep_some_values" => "", "drop_values" => ""]
+    (large, small, short, kept, dropped) = run_calls(program, calls; memory_limit = 2^20)
     @test endless.outcome == Giulia.time_over && endless.used_slots == Set(["run_without_end(String)"])
     @test (large.outcome, large.text) == (Giulia.stopped, "the run used 1048576 bytes of memory")
     @test (small.outcome, small.text) == (Giulia.passed, "1000")
@@ -1179,6 +1214,8 @@ end
     @test (short.outcome, short.text) == (Giulia.passed, string(sum(1:200000)))
     # It ends only when the search moves the live boxes out of the pages that are nearly empty.
     @test (kept.outcome, kept.text) == (Giulia.passed, string(sum(100:100:200000)))
+    # The place of a dropped element, and a place that its element left, keep no value alive.
+    @test (dropped.outcome, dropped.text) == (Giulia.passed, "451")
     # The copy of an empty array is an array and a block of 16 bytes without an element, so the address of its elements is the end of
     # the block. Here the block ends the last of three pages, so this address is the end of the used pages. The next value finds no free
     # page, and the search moves the array out of the third page. It must move the block too.

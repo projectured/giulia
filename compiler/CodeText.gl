@@ -48,8 +48,8 @@ function compute_copy(program::Program, slot::Int)
     return text
 end
 
-# The nodes of the side statements of a method that have no code at the safety level of the run: a condition whose check does not run, and a
-# `declares` that the run does not check, at the start of the body or of a loop. So a statement without code does not change which functions hold
+# The nodes of the side statements of a method that have no code at the safety level of the run: a condition whose check does not run, a
+# `declares` that the run does not check, at the start of the body or of a loop, and a `keeps`. So a statement without code does not change which functions hold
 # a copy of the method.
 function count_unchecked_nodes(program::Program, tree::Node)
     body = tree.children[3]
@@ -72,7 +72,7 @@ function count_unchecked_nodes(program::Program, tree::Node)
             if level < 2 || word == OUTSIDE_EFFECT_WORD || find_declared_fact(word) == 0
                 count = count + count_nodes(statement)
             end
-        elseif get_condition_level(statement) > level
+        elseif statement.kind == NODE_KEEPS || get_condition_level(statement) > level
             count = count + count_nodes(statement)
         end
         place = place + 1

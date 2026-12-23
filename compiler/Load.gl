@@ -613,6 +613,7 @@ end
 # only the things that moved.
 function order_group!(bound::BoundProgram, group::Int, order::Vector{Int})
     kept = find_rising_places(bound, group, order)
+    others = list_other_keys(bound, group, order)
     low = ""
     place = 1
     for next in 1:(length(kept) + 1)
@@ -626,7 +627,7 @@ function order_group!(bound::BoundProgram, group::Int, order::Vector{Int})
         start = ""
         while place <= last
             if count == START_COUNT
-                start = make_start_between!(bound, low, high)
+                start = make_free_start!(bound, low, high, others)
                 count = 0
             end
             count = count + 1
@@ -662,6 +663,49 @@ function take_places!(bound::BoundProgram, numbers::Vector{String}, places::Vect
     end
     for group in groups
         order_group!(bound, group, copy(load_members!(bound, group)))
+    end
+end
+
+# The keys of the things of a group that an order does not have, such as the line of a function that stays when the text of its group does not name it.
+function list_other_keys(bound::BoundProgram, group::Int, order::Vector{Int})
+    count = 0
+    for index in order
+        if load_thing!(bound, index).group == group
+            count = count + 1
+        end
+    end
+    keys = String[]
+    members = load_members!(bound, group)
+    if count == length(members)
+        return keys
+    end
+    marks = make_zeros(length(bound.things))
+    for index in order
+        marks[index] = 1
+    end
+    for index in members
+        if marks[index] == 0
+            push!(keys, load_thing!(bound, index).key)
+        end
+    end
+    return keys
+end
+
+# The start of keys between two others that no key of a list has. Its digits by chance can be those of another edit.
+function make_free_start!(bound::BoundProgram, low::String, high::String, others::Vector{String})
+    before = low
+    while true
+        start = make_start_between!(bound, before, high)
+        last = ""
+        for key in others
+            if has_text_at(key, 1, start) && is_before(last, key)
+                last = key
+            end
+        end
+        if last == ""
+            return start
+        end
+        before = last
     end
 end
 

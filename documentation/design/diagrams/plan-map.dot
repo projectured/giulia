@@ -7,10 +7,11 @@ digraph plan_map {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  R [label="Restrictions of a function\n1 of 4 steps\n(in work)"];
+  E [label="E · tasks and files\n1 of 7 steps\n(in work)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n3 of 6 steps\n(in work)"];
-  H [label="A struct as a function,\nfirst item of a list\n0 of 3 steps\n(in work)"];
+  H [label="A struct as a function,\nfirst item of a list\n1 of 3 steps\n(in work)"];
   Y [label="Tests of a land run on GitHub\n4 of 5 steps\n(in work)"];
-  R [label="Restrictions of a function\n0 of 4 steps\n(in work)"];
   S8 [label="Stage 8 · the common\nprogram of a team\n1 of 6 steps\n(step 2 is in work)"];
   P [label="The port of the editor\n0 of 6 steps\n(in work)"];
   D [label="D · fields by name\n1 of 6 steps\n(in work)"];
@@ -37,7 +38,6 @@ digraph plan_map {
   WH [label="Memory without a search\n1 of 6 steps"];
   S1 [label="Stage 1 · one server, no Julia\ncompiler 6 of 8,\nno Julia 3 of 6 steps"];
   S4 [label="Stage 4 · a live program\ntakes a changed struct\n1 of 7 steps"];
-  E [label="E · tasks and files\n1 of 7 steps"];
   M [label="Macros\n1 of 6 steps"];
   X [label="Executables\n4 of 5 steps\nneeds plans B to E"];
   S6 [label="Stage 6 · the editor\nfrom within"];
