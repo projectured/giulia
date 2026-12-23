@@ -731,7 +731,7 @@ function can_hold_value(program::Program, type::Int, with_texts::Bool)::Bool
         return with_texts
     elseif type == 0 || type == NAME_NOTHING || is_plain_or_address(program.names, type)
         return false
-    elseif is_vector_type(program.names, type) || is_shared_type(program.names, type) || is_open_type(program, type)
+    elseif is_vector_type(program.names, type) || is_shared_type(program.names, type) || is_open_type(program, type) || !is_layout_known(program, type)
         return true
     end
     layout = ask_layout(program, type)
@@ -753,7 +753,7 @@ function can_hold_another(program::Program, type::Int, with_texts::Bool)
         return false
     elseif is_vector_type(program.names, type)
         return can_hold_value(program, get_element_type(program.names, type), with_texts)
-    elseif type == NAME_ANY || is_open_type(program, type)
+    elseif type == NAME_ANY || is_open_type(program, type) || !is_layout_known(program, type)
         return true
     end
     return has_holding_field(program, ask_layout(program, type), with_texts)

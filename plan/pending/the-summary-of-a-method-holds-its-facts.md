@@ -1865,3 +1865,5 @@ shows `fresh_result` with its cause. The statement `declares(fresh_result)` is a
 - **The first value of a scoped value is a call for both facts.** The method of the first value makes the value, so a read that needs a box for it calls this method. Before, "exact types" said yes there.
 - **A method with an error in its arguments gets no check of its conditions.** The names of the conditions have no types then.
 - **The three questions are in a chain,** as the other facts, so the check of a `keeps` can wait for them.
+- **A type without a layout counts as one that can hold an object.** The slot of `h(i::Vector{P}) where {P}` has the type `Vector`, which has no layout, and a condition can call this method. The random
+  merges found that the compiler stopped there with an index error.

@@ -231,6 +231,11 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             errors = definition_errors(methods * "function g(b::Box)\n return $call\nend")
             @test errors["length(Box)"] == errors["==(Box, Vector)"] == [(1, "a method with type parameters")] && get(errors, "g(Box)", "") == slot
         end
+        # A condition can call a refused method. The type `Vector` of its slot has no layout.
+        for (type, slot) in ("Vector{T}" => "f(Vector)", "T" => "f(Any)"), condition in ("requires(f(x) == 1)", "provides(r -> r == f(5))")
+            errors = definition_errors("function f(x::$type) where {T}\n return 1\nend\nfunction g(x::Int)\n $condition\n return 1\nend")
+            @test errors == Dict(slot => [(1, "a method with type parameters")], "g(Int)" => slot)
+        end
         # A closure in a refused method has no error of its own, and a closure that calls a refused method blocks the method around it.
         @test definition_errors("function f(x::T) where {T}\n g = (y::T) -> y + z\n return g(x)\nend") == Dict("f(Any)" => [(1, "a method with type parameters")])
         @test definition_errors("function f(x::T) where {T}\n return x\nend\nfunction g()\n h = x -> f(x)\n return h(1)\nend")["g()"] == "f(Any)"
