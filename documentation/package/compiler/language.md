@@ -666,7 +666,7 @@ end
   `TaskFailedException`. When this exception ends the run, the reason of the run names the exception inside of the task and the calls that waited there. A failed task for which nobody waits says nothing, as in Julia.
 - **`errormonitor(task)`** gives the task, and writes one line to the standard error when an exception ends it: `UNHANDLED TASK ERROR: ` and the exception. It is an effect outside of the program.
 - **`Base.isempty(condition)`** says whether no task waits for the condition. **`Base._wait2(task, waiter)`** puts the task `waiter`, which did not start, into the line when `task` ends. The library uses both, and Julia
-  has them with these names.
+  has them with these names. **`Base._wait2(seconds, waiter)`** puts such a task into the line after a number of seconds, as if it slept from now on. Julia does not have this form. The timers of the library use it.
 - **Locks, conditions with a lock, events, timers and channels** are functions of [the library](../library/library.md#the-tasks), such as `lock(owned) do` … `end` and `take!(channel)`.
 - **`schedule(task, exception; error = true)`** ends the wait of a task with an exception, which its `try` can take. A task that did not start fails with it. `notify(condition, exception; error = true)` does
   the same for the tasks that wait for the condition.

@@ -147,7 +147,8 @@ the full merge, and so are the answer and the decision of a conflict.
 - **The function, the struct and the group of a definition come too** when the target does not have them. The function brings no other method, and the
   group nothing else.
 - **A method that one side deleted and wrote again** has the same types and another number. When the merge looks at one of the two methods, it looks at the other
-  one too. So the new method comes and the old one goes away, as in a full merge, and the answer has one result for both.
+  one too. So the new method comes and the old one goes away, as in a full merge, and the answer has one result for both. The same holds when an open name gets its thing
+  in the merge, and only then the two methods have the same types.
 - **What a definition uses does not come,** but the answer names it. A name that means nothing in the target gives an error in the definition, as after a delete.
   The error has the name that the thing has in the source. `--with-used` brings these things too.
 - **A later merge starts from what came.** The new program notes that `wrap` was made from the program of `alice`. So the next merge of the two, or
@@ -204,6 +205,10 @@ the struct. `--only State` does. An answer with conflicts has none of these fiel
 - A merge is refused when a new name in one branch gives two methods of the other branch the same types. An agent must change one of the
   branches first.
 - When both branches add a field with the same name to a struct, these are two fields, so the content of the struct is a conflict.
+- A merge can ask a question about an open name that is not necessary. It loses no edit then:
+  - Both sides wrote the same text, and the name is open on one side only. The conflict then shows two equal texts.
+  - One side deleted a definition. The other side has its old text, but a name in it became open, because an agent deleted the thing and wrote the text again.
+  - An open name got its thing, and later this thing got another name. No program says which name the thing had before, so the merge takes the use for an edit.
 - A decision about a conflict puts no constant in the place of a struct with the same name, because a name keeps its kind in an edit. An agent
   deletes the struct in the target first, and merges again.
 - The files for git say from which program a definition came only when git has this program or an older one of its branch

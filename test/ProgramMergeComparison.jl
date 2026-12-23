@@ -53,11 +53,13 @@ end
 show_reference(checked, thing) = only(show_names(checked, [replace(Giulia.get_thing_slot(checked.program, thing), "~" => "~~")]))
 
 "Stop when a thing that a small merge did not look at has another version than the target."
-function check_other_things(target, merged, noted)
+function check_other_things(source, target, merged, noted)
     for thing in setdiff(list_things(target, merged), noted), part in (PART_NAME, PART_PLACE, PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES, PART_KEEPS)
         into, new = (get_part(program, thing, part) for program in (target, merged))
         # A used thing that did not come has only its name, and a name that nothing uses can go away.
         part == PART_NAME && (into === nothing || new === nothing) && !haskey(merged.contents, thing) && continue
+        # A function that the source renamed and deleted can stay for a method outside of the merge. It gets the new name, and no origin.
+        part == PART_NAME && !haskey(source.contents, thing) && has_members(merged, thing) && is_version(merged, new, get_part(source, thing, part)) && continue
         is_version(merged, new, into) || error("the small merge changed the part $part of $thing: $(describe_versions(["into" => into, "merged" => new]))")
     end
 end
@@ -191,13 +193,12 @@ function check_program!(programs, from, into, number, named, is_small; is_decide
     (into, :all) in origins && ((from, :all) in origins) == !is_small && length(origins) == length(noted) + 2 - is_small ||
         error("the program $number has the wrong origins $origins")
     if is_small
-        # A name means a definition of the source first, so the name of a definition of the target can bring a method of the source with the same types. And a method that has
-        # the types of another one only since the merge does not come.
-        is_noted(thing) = thing in noted || !haskey(source.contents, thing) || !haskey(merged.contents, thing) && has_twin(merged, thing, source.contents[thing])
+        # A name means a definition of the source first, so the name of a definition of the target can bring a method of the source with the same types.
+        is_noted(thing) = thing in noted || !haskey(source.contents, thing)
         named === nothing || all(is_noted, named) || error("the program $number has no origin for $(filter(!is_noted, named))")
         # The text of a decision can make a new thing.
         is_new(thing) = is_decided && !any(program -> haskey(program.contents, thing) || haskey(program.names, thing), (source, target))
-        check_other_things(target, merged, union(noted, filter(is_new, list_things(merged))))
+        check_other_things(source, target, merged, union(noted, filter(is_new, list_things(merged))))
     end
     things_by_starts = Dict{Vector{Int},Vector{String}}()
     for thing in (is_small ? noted : list_things(source, target, merged))
@@ -209,28 +210,58 @@ function check_program!(programs, from, into, number, named, is_small; is_decide
 end
 
 """
+Two texts in which each union has the members first that both texts have, and then the open names of one text stand where the other one has things. A union keeps its
+members in the order of their texts, so a name that gets its thing can move in it.
+"""
+function align_union_members(text, other)
+    sides = [[strip.(split(found[1], ',')) for found in eachmatch(r"Union\{([^{}]*)\}", value)] for value in (text, other)]
+    allequal(length.(sides)) || return text, other
+    function align(value, members, other_members, is_open_first)
+        place = 0
+        return replace(value, r"Union\{[^{}]*\}" => _ -> begin
+            place += 1
+            single = sort(setdiff(members[place], other_members[place]); by = member -> contains(member, '~') == is_open_first)
+            return "Union{$(join([sort(intersect(members[place], other_members[place])); single], ','))}"
+        end)
+    end
+    return align(text, sides[1], sides[2], true), align(other, sides[2], sides[1], false)
+end
+
+"""
 Whether two versions differ only in names that are open in one of them. An open name gets its thing when there is exactly one with this name, and this can be so only
 after the first of two merges.
 """
 function is_same_but_open(version, other)
     get_hash(version) == get_hash(other) && return true
     version isa Giulia.Content && other isa Giulia.Content || version isa String && other isa String || return false
-    texts = [value isa String ? value : value.text for value in (version, other)]
+    texts = align_union_members((value isa String ? value : value.text for value in (version, other))...)
     names = find_content_names.(texts)
     return allequal(hide_names.(texts)) && allequal(length.(names)) && all(((name, other_name),) -> name == other_name || contains(name, '~') != contains(other_name, '~'), zip(names...))
 end
 
-"Whether a part of a definition says the same in two programs, except that a name can be open in one of them. A slot of an answer has a small number only when it needs one."
-function have_same_text(checked, other, slot, part)
+"The part of each thing that a slot of an answer can mean, by the number of the thing. A slot has a small number only when it needs one."
+function find_slot_parts(checked, slot, part)
     normalize(name) = sort_union_members(Dict{String,String}(), replace(name, r"[₀-₉]+| " => ""))
-    sides = map((checked, other)) do side
-        things = filter(thing -> normalize(show_reference(side, thing)) == normalize(slot), collect(keys(side.program.contents)))
-        versions = filter(!isnothing, [get_part(side.program, thing, part) for thing in things])
-        return [sort_union_members(side.program.names, version isa String ? version : version.text) for version in versions]
-    end
+    things = filter(thing -> normalize(show_reference(checked, thing)) == normalize(slot), collect(keys(checked.program.contents)))
+    return [thing => get_part(checked.program, thing, part) for thing in things if get_part(checked.program, thing, part) !== nothing]
+end
+
+"Whether a part of a definition says the same in two programs, except that a name can be open in one of them."
+function have_same_text(checked, other, slot, part)
+    sides = [[sort_union_members(side.program.names, version isa String ? version : version.text) for (_, version) in find_slot_parts(side, slot, part)] for side in (checked, other)]
     show_name(side, name) = (number = match(r"~\w+", name); number === nothing ? lstrip(name, '.') : get(side.program.names, number.match, ""))
     has_same_names(from, into) = all(((name, other_name),) -> name == other_name || show_name(checked, name) == show_name(other, other_name), zip(find_content_names(from), find_content_names(into)))
     return any(is_same_but_open(from, into) && has_same_names(from, into) for from in sides[1], into in sides[2])
+end
+
+"""
+Whether the target changed a part only in names that are open in one of the two versions. A merge takes this for an edit when the thing has another name now, because no
+program says which name it had then, and also when a name became open.
+"""
+function has_only_open_edits(programs, from, into, slot, part)
+    return any(find_slot_parts(programs[into].checked, slot, part)) do (thing, version)
+        all(start -> is_same_but_open(get_part(programs[start].checked.program, thing, part), version), find_thing_starts(programs, from, into, Symbol(thing)))
+    end
 end
 
 """
@@ -250,10 +281,14 @@ function check_order!(counts, random, programs, branches, folder, send, source, 
         branch = first(results) ? "y" : "x"
         conflicts = first(read_json_value(last(send("merge", source, branch))))["conflicts"]
         sides = [programs[branches[name]].checked for name in (source, branch)]
+        find_part(conflict) = findfirst(==(conflict["part"]), ("name", "place", "content", "number", "requires", "provides", "declares", "keeps"))
         # An open name can get a thing of the source with a small merge, and another one in the source. Then only a later merge asks which one the use means.
-        is_about_names(conflict) = conflict["from"] !== nothing && conflict["into"] !== nothing && hide_names(conflict["from"]) == hide_names(conflict["into"])
-        # Both sides can write one text, where a name is open on one side. After a small merge brought its thing, the two versions are the same.
-        is_answered(conflict) = have_same_text(sides..., conflict["slot"], findfirst(==(conflict["part"]), ("name", "place", "content", "number", "requires", "provides", "declares", "keeps")))
+        is_about_names(conflict) = conflict["from"] !== nothing && conflict["into"] !== nothing && hide_names(conflict["from"]) == hide_names(conflict["into"]) ||
+                                   has_only_open_edits(programs, branches[source], branches[branch], conflict["slot"], find_part(conflict))
+        # A name can be open in one version of a text only: in that of one side, or in that of the target and not in the one before it. After a small merge brought its thing,
+        # the two versions are the same.
+        is_answered(conflict) = have_same_text(sides..., conflict["slot"], find_part(conflict)) ||
+                                has_only_open_edits(programs, branches[source], branches[branch], conflict["slot"], find_part(conflict))
         all(first(results) ? is_answered : is_about_names, conflicts) || error("only one of the two ways to merge $source into $target has a conflict: $results")
     end
     first_program, second_program = (programs[branches[branch]].checked.program for branch in ("x", "y"))

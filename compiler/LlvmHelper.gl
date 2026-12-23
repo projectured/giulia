@@ -107,8 +107,8 @@
 #   124    wait_for_notice(table, condition)             gives the value of the `notify` that ends the wait
 #   125    notify_tasks(table, condition, value, wakes_all, is_exception)   gives the number of the tasks that go on
 # The clock uses the next three:
-#   126    sleep_task(table, seconds, value, types)      lets the task that runs wait for a time; `value` is the number of the program, for the text of an
-#                                                        exception
+#   126    sleep_task(table, waiter, seconds, value, types)   lets the task that runs wait for a time, or `waiter` when it is not null; `value` is the number
+#                                                        of the program, for the text of an exception
 #   127    read_time(table)                              gives the seconds since 1970
 #   128    read_clock(table)                             gives the nanoseconds of a clock that nobody sets
 # `Base._wait2` and `errormonitor` use the next two:
@@ -583,7 +583,7 @@ end
 function write_task_helper(helper::Int)
     requires(helper >= HELPER_MAKE_TASK && helper <= HELPER_MONITOR_TASK)
     lists = ["ptr %function, ptr %types", "ptr %types", "ptr %task, ptr %value, i1 zeroext %is_exception, ptr %types", "", "ptr %task, ptr %types", "ptr %condition",
-             "ptr %condition, ptr %value, i1 zeroext %wakes_all, i1 zeroext %is_exception", "double %seconds, ptr %value, ptr %types", "", "",
+             "ptr %condition, ptr %value, i1 zeroext %wakes_all, i1 zeroext %is_exception", "ptr %waiter, double %seconds, ptr %value, ptr %types", "", "",
              "ptr %task, ptr %waiter, ptr %types", "ptr %task"]
     results = ["ptr", "ptr", "void", "void", "void", "ptr", "i64", "void", "double", "i64", "void", "void"]
     index = helper - HELPER_MAKE_TASK + 1
