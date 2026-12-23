@@ -309,6 +309,7 @@ function write_indexed_part!(writer::LlvmWriter, node::Node)
     end
     index = write_value!(writer, node.children[2])
     note_node!(writer, node)
+    index = write_number_conversion!(writer, index, node.children[2].type, NAME_INT)
     number = make_label_number!(writer)
     place = add_value!(writer, ["sub i64 ", index, ", 1"])
     is_good = add_value!(writer, ["icmp ult i64 ", place, ", ", make_number_text(length(get_part_types(writer.checker.program.names, type)))])

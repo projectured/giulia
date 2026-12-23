@@ -307,9 +307,11 @@ typedef struct {
     void *(*move_bytes)(void *target, const void *source, size_t count);
     // A text with values in it, `"$a: $b"` or `string(a, b)`, uses this one. It gives the text of the parts, and it changes them.
     Text *(*join_parts)(char **table, TextPart *parts, int64_t count, int64_t type);
-    // `Vector{T}(undef, count)` uses the last one. It gives an array with `count` elements of `size` bytes, or throws for a bad count. Each element is
+    // `Vector{T}(undef, count)` uses the next one. It gives an array with `count` elements of `size` bytes, or throws for a bad count. Each element is
     // 0, or `filler` when this is not NULL. An element whose first address is 0 has no value yet, and the code throws when it reads it.
     Array *(*make_undefined_array)(char **table, int64_t type, int64_t count, int64_t size, const char *filler);
+    // `rem` of two floats uses the last one.
+    double (*compute_float_rest)(char **table, double x, double y);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;
@@ -322,7 +324,7 @@ typedef struct {
 //   FAULT_INDEX, FAULT_TEXT_BOUNDS, FAULT_TEXT_INDEX   the index, and the address of the array, of the tuple or of the text
 //   FAULT_NUMBER                                       the number, and 1 when its type has as many bits as the other type, or 2 for a `Bool`
 //   FAULT_FLOAT                                        the bits of the float as a `Float64`, and two times the place of the other type after
-//                                                      `FIRST_TYPE`, and 1 more for a `Float32`
+//                                                      `FIRST_TYPE`, where `Bool` stands after the whole numbers, and 1 more for a `Float32`
 //   FAULT_SQRT                                         the bits of the float as a `Float64`, and 1 for a `Float32`
 //   FAULT_EXPONENT, FAULT_FLOAT_EXPONENT               the exponent
 //   FAULT_CODE_POINT, FAULT_CHARACTER                  the code point, or the bits of the character
