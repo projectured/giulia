@@ -52,7 +52,8 @@ without end, and the text of a run that crashed is still there. The server cuts 
 The client finds the socket of the server beside its own file. It sends the arguments of the command line, and it prints the answer
 ([Client.c](../../../runtime/Client.c)).
 
-- It makes a whole path from the folder of `save`, `load`, `write-seed` and `build`, because the server has another folder of work.
+- It makes a whole path from the folder of `save`, `load`, `write-seed` and `build`, because the server has another folder of work. The file of `build` is its third word that is no
+  part of the options `--safety` and `--small`.
 - It reads its input only for `set`, for `evaluate` with the code `-`, and for `merge` with the option `-`, which can stand at each place after the two branches. In each other
   command, `-` is a name or a text.
 - The first byte of an answer is `0` for a good request and `1` for another one. The exit code of the client is then 0 or 1.
