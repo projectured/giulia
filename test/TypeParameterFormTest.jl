@@ -756,6 +756,37 @@ const OPEN_TUPLE_CALLS = ["count_alone((hide(1), 2))", "count_other((hide(1), 2)
     @test (result.outcome, result.text) == (Giulia.stopped, wait_for("make_items(Any)", "Tuple{Any,Int}"))
 end
 
+# The exact code for `String` stops inside each form of the language, after the parts that Julia computes before the value that has no method.
+@testset "a stop inside each form of the language" begin
+    value = "helper(values[1] + 1)"
+    bodies = ["text = \"a\$($value)\"", "text = \"a\$(note!(notes)) \$($value) \$(note!(notes))\"", "text = \"a\$(\"b\$($value)\")\"", "items = Any[note!(notes), \"c\$($value)\"]", "text = string(note!(notes), $value)",
+              "items = [$value]", "items = Any[note!(notes), $value, note!(notes)]", "pair = (note!(notes), $value)", "pair = (a = $value, b = note!(notes))", "one, two = note!(notes), $value",
+              "count = invoke(helper, Tuple{Int}, $value)", "count = helper(note!(notes); size = $value)", "count = $value::Int", "count = (item -> item)($value)", "numbers[note!(notes)] = $value",
+              "numbers[$value] = note!(notes)", "count = numbers[end - $value]", "for place in note!(notes):$value\n  count = place\n end", "test = note!(notes) == 1 && $value == 1",
+              "test = note!(notes) == 9 && $value == 1", "while $value == 1\n  break\n end", "test = $value isa Int", "test = !($value == 1)", "print(note!(notes), $value)",
+              "box = Box(helper($value))", "try\n  text = \"a\$($value)\"\n finally\n  note!(notes)\n end"]
+    text = FORM_PROGRAM * "function helper(value::Int; size::Int = 1)::Int\n return value + size\nend\nfunction note!(notes::Vector{Int})::Int\n push!(notes, 1)\n return 1\nend\n"
+    for (index, body) in enumerate(bodies)
+        text *= "function use_$index(values::Vector{T}, notes::Vector{Int})::Int where {T}\n numbers = [1, 2, 3]\n count = 0\n $body\n return count\nend\n"
+        text *= """
+            function run_$index(text::String)::String
+                notes = Int[]
+                try
+                    use_$index(["x"], notes)
+                catch exception
+                    if exception isa MethodError
+                        return string("no method after ", length(notes))
+                    end
+                    return "another"
+                end
+                return string("passed after ", length(notes))
+            end
+            """
+    end
+    @test find_errors(ask_about(text)) == []
+    @test [(bodies[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, ["run_$index" => "" for index in eachindex(bodies)])] == []
+end
+
 @testset "what the run can not do yet is an error of the check" begin
     find_messages(definitions) = [message for (_, _, message) in find_errors(ask_about(FORM_PROGRAM * definitions))]
     select_part = "function use_part(tuple::@NamedTuple{a::T}) where {T}\n return name_of(tuple.a)\nend\n"
