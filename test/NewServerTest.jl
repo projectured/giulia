@@ -1,4 +1,4 @@
-load_helpers("AddressState", "EditCost", "Example", "GitUse", "NewServerUse", "OpenValueProgram", "OutputProgram")
+load_helpers("AddressState", "EditCost", "Example", "GitUse", "NewServerUse", "NewStoreUse", "OpenValueProgram", "OutputProgram")
 
 "The text of an answer of a server in the language."
 ask_text(send, arguments...; input = "") = last(send(arguments...; input))
@@ -165,15 +165,6 @@ make_fault_program(mark) = EXAMPLE * """
 
 "The marks of the program of the branch `main`, which are equal when the store has each edit whole."
 read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n    return (\d+)", last(send_command(folder, "show", "main")))]
-
-"Call a function with the folder of a new git repository and some servers in the language, each with a store of its own."
-function with_new_stores(action, count)
-    mktempdir() do folder
-        git(folder, "init", "-q", "-b", "main")
-        add_server(servers) = length(servers) == count ? action(folder, servers) : mktempdir(store -> with_new_server(send -> add_server([servers; send]), store))
-        add_server([])
-    end
-end
 
 @testset "the server in the language" begin
     @testset "a wrong command gives the help" begin

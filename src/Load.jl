@@ -154,8 +154,8 @@ function load_program!(load::Load, commit::String, hashes::Dict{String,String}, 
 end
 
 """
-The places that only the origins behind the first one gave to their things, by the numbers of these things. `load.program` is that of the first one. Without them, each thing
-that came with a merge of git would look like one that moved.
+The places that the origins behind the first one gave to things that the first one does not have, and to those that only they moved, by the numbers of these things.
+`load.program` is that of the first one. Without them, each thing that came with a merge of git would look like one that moved.
 """
 function find_other_places(load::Load, origins::Vector{Int})
     (; store) = load.server
@@ -168,7 +168,7 @@ function find_other_places(load::Load, origins::Vector{Int})
         for thing in find_changed_things(load.program, source)
             place, own_place = get_version(source, thing, PART_PLACE), get_version(load.program, thing, PART_PLACE)
             is_old(place) = any(base -> get_version(base, thing, PART_PLACE) == place, bases)
-            place !== nothing && !is_old(place) && (own_place === nothing || is_old(own_place)) && (places[thing] = place)
+            place !== nothing && (own_place === nothing || !is_old(place) && is_old(own_place)) && (places[thing] = place)
         end
     end
     return places
