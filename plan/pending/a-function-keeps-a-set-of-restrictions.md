@@ -2,7 +2,8 @@
 
 > **Status (2026-12-23):** approved by the owner on 2026-12-22, with its proposals P1 to P7 (section 2), after a discussion on the same day. Step 1 is
 > done: a method keeps a set ([section 15](#15-the-text-and-the-store-as-built) to [section 17](#17-the-proof-as-built)). Step 2 is done
-> too: a function keeps a set, and a call that selects its method relies on it ([section 18](#18-step-2-as-designed)). The steps 3 and 4 are open.
+> too: a function keeps a set, and a call that selects its method relies on it ([section 18](#18-step-2-as-designed)). Step 4 is in work on a branch
+> ([section 19](#19-step-4-as-designed)): the two sets of the language have their one rule, and the last merge and the measures are open. Step 3 is open.
 
 ## 1. The goal
 
@@ -567,4 +568,10 @@ The random comparisons get the two words.
     After the repair, 3,000 programs had an error of the same methods, at the same line for the first one, but for two kinds. A called method that keeps `condition` and breaks it has its error
     alone now, because its caller relies on its word (one method). And a print that stands before a C function in one condition of more than one line gets its error after the other one is right,
     because a print is the weaker effect (one method).
-  - [x] The random programs of the comparisons `binder`, `conditions`, `questions` and `texts` have the two words.
+  - [x] The random programs of the comparisons `binder`, `conditions`, `questions` and `texts` have the two words. These four and `again`, `language`, `library`, `loads`, `merges`,
+    `operations`, `queries`, `servers` and `structs` give no difference. The
+    model of a set took the new message of a condition for the one of a `keeps`, because both have the word "keeps". It reads the start of the message now.
+  - [x] The documents: decision 186, the sets in [language.md](../../documentation/package/compiler/language.md#the-sets-of-the-language), the rows of the messages, the questions, and the agent guide.
+  - [x] A first run of the exact measures: no count of instructions grows by more than 1.3 %. The compiler has 10 functions more (0.5 %), and a build without an edit needs 0.9 % more. The two are over
+    the step of their row.
+  - [ ] After the last merge of `main`: all comparisons, the exact measures again, and the records.
