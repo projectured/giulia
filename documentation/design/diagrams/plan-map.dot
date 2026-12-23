@@ -16,7 +16,7 @@ digraph plan_map {
   P [label="The port of the editor\n0 of 6 steps\n(in work)"];
   D [label="D · fields by name\n1 of 6 steps\n(in work)"];
   A [label="A · values, library\n1 of 6 steps\n(in work)"];
-  J [label="Operations\n3 of 7 steps\n(in work)"];
+  J [label="Operations\n4 of 7 steps\n(in work)"];
   I [label="New version of a store\n0 of 3 steps\n(in work)"];
   S10 [label="Stage 10 · the test results\ngo with a version\n3 of 5 steps"];
   W [label="Window, C libraries\n2 of 4 steps\n(in work)"];
