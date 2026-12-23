@@ -2454,6 +2454,40 @@ The model of `queries` had two gaps for the types in braces, and one that `main`
 **Three programs that this part must run,** because the channels of [plan E](a-program-has-tasks-files-and-processes.md) need them: a struct `Channel{T}` with a field `values::Vector{T}`, a method
 `function Channel{T}(size::Int) where {T}`, and a method `take!(channel::Channel{T})::T where {T}`.
 
+### The steps of part 3
+
+Written on 2026-12-23, before the code. It follows "The general code" above. The number of the steps is fixed. Each point here is a decision of the assistant.
+
+**A general code is the method with its open types.** In the general code of `f(values::Vector{T}, value::T)`, `values` has the type `Vector` and `value` has the limit of `T`, so each one is one pointer.
+What the language has for open values then does the work: a field by its name, an operation that selects its method, and a call that selects. Only a place that uses `T` as a type reads the list of the types:
+`Box{T}(value)`, `T[]`, `value isa T`, a result `::T`.
+
+- *Why the result is the same as in the exact code:* the value of a `T` that stands alone has exactly the type `T`, so a call that selects by the type of the value selects the same method. A `T` in braces
+  can be an open type, as in `Any[1, 2]`. The element of such an array is an open value in the exact code too.
+- *Rejected:* a third check with unknown types that gives each value the type `#T {Item}`. It needs a rule for `T` in each place of the checker and of the writer of the code, and gives the same machine code.
+
+**What the run process gets**
+
+- *The parts of a type:* the description of `Box{Int}` names its family `Box` and the type numbers of its parts.
+- *The form of a type as data:* a type number, the number of a type parameter, a family with forms in its braces, a limit, a union, a tuple. The tests of a value, the places of a value and the blocks of the methods
+  hold forms. One function of the run process compares a form with a type and finds the types of the type parameters. It has the rules of `TypeMatch.gl`.
+- *The types that only the run makes:* a table of the process from a family and its parts to a type number. It starts with the types of the program that the process has. A number above the table of the program
+  gets a description that the run process makes from the forms of the fields of the struct.
+
+- [ ] **Step 3.1: a test with a form.** `value isa Vector`, `value isa Box{<:Item}`, a call that selects a method with such a type, and a value that goes into such a place. *Done when* the checks of part 2 that refuse them
+  (`check_run_test!`, `check_run_change!`, `needs_field_form`) are gone, and random pairs of a value and a type give the answer of stock Julia.
+- [ ] **Step 3.2: the selection and the first general codes.** The block of the methods has the forms, the row of the table has the list of the types, and the general code gets the list as one more argument.
+  *Done when* a call with open values reaches each method with type parameters whose body does not use `T` as a type.
+- [ ] **Step 3.3: `T` as a type in a general code,** and the types that only the run makes. *Done when* the layouts of 10,000 random types are equal in the compiler and in the run process.
+- [ ] **Step 3.4: the forms of the language on open values,** which a general code needs where the exact code has exact types: `for value in values`, a tuple with an open part, a text with a value in it, and `[value]`.
+  It also adds `maintains(Box, …)` for each type of a struct with type parameters, and `maintains(Box{Int}, …)` for one type.
+- [ ] **Step 3.5: the other ways to a method:** a closure in such a method, keywords, default values, a method of a type in braces, the call of a struct value, a function as a value, `invoke` and `hasmethod`.
+- [ ] **Step 3.6: the ends.** A call that selects in the run takes the exact code when the test reaches this code by its text. The random comparisons run each program with exact codes and with only general codes, and the
+  measures and the documents follow.
+
+**What part 3 does not do:** the record of a test with a type that only the run made, an instance and its update, and an executable are part 5. Until then, the record of such a test holds the text of the type, and the test
+runs again after each edit of a definition that it names.
+
 ### Not in step 4
 
 - **`where` in the type of a value,** as in `Vector{Point{T}} where {T}`. `Vector{<:Point}` accepts other arrays, so the reader does not write the one for the other. The message says so.
