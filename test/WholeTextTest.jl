@@ -140,6 +140,18 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             set_whole(replace(show("--numbers"), r"struct State[₀-₉]*\n.*?\nend\n\n"s => ""))
             @test !contains(show(), "struct State") && contains(show(), "function State(position::Int)") && find_number(server, "State") == number
         end
+        # The number of a method says which struct it belongs to when two structs have one name.
+        with_two_groups() do server, ask, show
+            read_numbers(kind) = [match[1] for match in eachmatch(Regex("^$kind Row([₀-₉]+)", "m"), show("--numbers"))]
+            ask("set", "main", "--whole"; input = "# group main.gl\n\nstruct Row\n    a::Int\nend\n\nfunction Row(a::Int, b::Int)\n    return 1\nend\n\nstruct Other\n    b::Int\nend\n")
+            # A struct without its number, beside its method with a number, is the same struct.
+            @test find_changes(ask("set", "main", "--whole"; input = replace(show("--numbers"), r"struct Row[₀-₉]+" => "struct Row"))) == []
+            ask("rename", "main", "Other", "Row")
+            first_struct, second_struct = read_numbers("struct")
+            @test read_numbers("function") == [first_struct]
+            ask("set", "main", "--whole"; input = replace(show("--numbers"), Regex("struct Row$first_struct\\n.*?\\nend\\n\\n", "s") => ""))
+            @test read_numbers("struct") == [second_struct] && read_numbers("function") == [first_struct]
+        end
         # A method that makes the value with `new` stands inside its struct, and a whole text without it deletes it.
         with_two_groups() do server, ask, show
             set_whole(text, group...) = find_changes(ask("set", "main", group..., "--whole"; input = text))
@@ -295,6 +307,6 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
 end
 
 @testset "a whole text gives the program of this text" begin
-    counts = compare_whole_texts(MersenneTwister(61), 120)
+    counts = compare_whole_texts(MersenneTwister(63), 120)
     @test counts[:same] > 150 && counts[:changed] > 50 && counts[:from_empty] > 5 && counts[:groups] > 25 && counts[:refused] > 10
 end

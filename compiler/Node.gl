@@ -2,7 +2,7 @@
 
 const NODE_NONE = 1                          # a part that is not written
 const NODE_STRUCT = 2                        # its supertype, when it is written, and its fields
-const NODE_FUNCTION = 3                      # its arguments as a list, its written result type or none, its block, and a `NODE_NOINLINE` when it has one
+const NODE_FUNCTION = 3                      # its arguments as a list, its written result type or none, its block, and a `NODE_TYPE_PARAMETERS` and a `NODE_NOINLINE` when it has them
 const NODE_LIST = 4
 const NODE_TYPED_NAME = 5                    # the name of a field or of an argument, or 0 for an argument without one; the child is its type. An argument of a
                                              # closure such as `(a, b)` has the name 0, its type, a `NODE_NONE`, and its names as a `NODE_TUPLE`
@@ -14,14 +14,15 @@ const NODE_RETURN = 9                        # the value, or no child; `name` is
 const NODE_INTEGER = 10                      # `name` is the number itself
 const NODE_BOOL = 11                         # `name` is 1 for `true`
 const NODE_NAME = 12                         # a variable, a constant, a type or `nothing`; the name of `Vector{Int}` is its whole text
-const NODE_CALL = 13                         # the arguments; `name` is a function, a struct, a type or an operator
+const NODE_CALL = 13                         # the arguments; `name` is a function, a struct, a type such as `Box{Int}`, or an operator
 const NODE_FIELD = 14                        # the object; `name` is the field
 const NODE_OTHER = 15                        # not in the language; `name` is the number of a message
 const NODE_MUTABLE_STRUCT = 16               # as `NODE_STRUCT`
-const NODE_CONSTANT = 17                     # its value, which is a number, a `Bool`, a character, a symbol or a text
+const NODE_CONSTANT = 17                     # its value, which is a literal or a type; for a scoped value, a call of `ScopedValue` with a literal or
+                                             # `nothing`, or with a typed value when its type is written
 const NODE_TEXT = 18                         # `name` is the number of the text itself
 const NODE_ARRAY = 19                        # the elements, at least one
-const NODE_EMPTY_ARRAY = 20                  # the type of its elements
+const NODE_EMPTY_ARRAY = 20                  # the type of its elements; or the name of a scoped value, and then `DEPTH[]` is its value and calls a method
 const NODE_INDEX = 21                        # the array, and the index
 const NODE_WHILE = 22                        # the condition, and the block
 const NODE_FOR = 23                          # the array, or a call of `:` with the first and the last number; the block; and for
@@ -29,7 +30,7 @@ const NODE_FOR = 23                          # the array, or a call of `:` with 
 const NODE_BREAK = 24
 const NODE_CONTINUE = 25
 const NODE_C_CALL = 26                       # the constant with the library, the result type, the types as a list, and the arguments
-const NODE_PARAMETERS = 27                   # a name with types in braces, such as `Vector{Int}`; after the reader only `Tuple{...}` of `hasmethod`
+const NODE_PARAMETERS = 27                   # a name with what stands in its braces, such as `Vector{Int}`; after the reader only `Tuple{...}` of `hasmethod` and `invoke`
 const NODE_FUNCTION_NAME = 28                # a function without a method, as `function wrap end`
 const NODE_ABSTRACT_TYPE = 30                # its supertype, when it is written; the kind 29 is that of a group of things
 const NODE_SUPERTYPE = 31                    # `name` is the abstract type
@@ -51,6 +52,9 @@ const NODE_TYPED_VALUE = 43                  # `value::Type`: the value, and the
 const NODE_TUPLE = 44                        # the parts of a tuple, or the places that get the parts of a value: on the left side of an assignment, as the
                                              # third child of a `for` without a name, and as the names in an argument of a closure
 const NODE_NOINLINE = 45                     # the `@noinline` of a method. It is the last child, so the other nodes have the same numbers without it.
+const NODE_INVOKE = 46                       # `invoke(f, Tuple{T...}, values...)`: the call `f(values...)`, and the `Tuple{T...}` that selects its method
+const NODE_TYPE_PARAMETERS = 47              # the type parameters of a method, a struct or an abstract type: for each one, a typed name whose type is its
+                                             # limit, which is `Any` for `T` and `Item` for `T<:Item`. Only a `NODE_NOINLINE` stands after it.
 const NODE_JOINED_TEXT = 50                  # a text with values in it, such as `"$name: $(a + b)"`: a `NODE_TEXT`, a value, a `NODE_TEXT`, and so on.
                                              # It starts and ends with a `NODE_TEXT`, which can be empty, so `"$("a")"` is not the text `"a"`.
 
@@ -163,9 +167,15 @@ function is_struct(node::Node)
     return node.kind == NODE_STRUCT || node.kind == NODE_MUTABLE_STRUCT
 end
 
+# Whether a node is a value that is written in the text: a number, a character, a symbol, a `Bool` or a text.
+function is_literal(node::Node)
+    return node.kind == NODE_INTEGER || node.kind == NODE_FLOAT || node.kind == NODE_CHARACTER || node.kind == NODE_SYMBOL || node.kind == NODE_BOOL ||
+           node.kind == NODE_TEXT
+end
+
 # Whether a method has `@noinline`, so that no caller holds a copy of its code.
 function has_noinline(node::Node)
-    return node.kind == NODE_FUNCTION && length(node.children) == 4
+    return node.kind == NODE_FUNCTION && node.children[length(node.children)].kind == NODE_NOINLINE
 end
 
 # Whether a definition makes a type.
@@ -177,7 +187,7 @@ end
 function get_field_block(node::Node)
     fields = Node[]
     for child in node.children
-        if child.kind != NODE_SUPERTYPE
+        if child.kind != NODE_SUPERTYPE && child.kind != NODE_TYPE_PARAMETERS
             push!(fields, child)
         end
     end
@@ -198,6 +208,32 @@ function get_supertype(node::Node)
         end
     end
     return NAME_ANY
+end
+
+# The type parameters of a method, a struct or an abstract type, such as `T` and `S<:Item` of `where {T, S<:Item}`: typed names whose type is the limit.
+function get_type_parameters(node::Node)
+    place = find_type_parameters(node)
+    if place == 0
+        return Node[]
+    end
+    return node.children[place].children
+end
+
+function has_type_parameters(node::Node)
+    place = find_type_parameters(node)
+    return place != 0 && length(node.children[place].children) > 0
+end
+
+# The place of the type parameters in the children of a definition, or 0.
+function find_type_parameters(node::Node)
+    place = length(node.children)
+    if place > 0 && node.children[place].kind == NODE_NOINLINE
+        place = place - 1
+    end
+    if place > 0 && node.children[place].kind == NODE_TYPE_PARAMETERS
+        return place
+    end
+    return 0
 end
 
 # Whether a node is a statement in the form `condition || statement` or `condition && statement`.
@@ -222,9 +258,11 @@ function gives_no_value(node::Node)
 end
 
 # Whether the checker found that the code of a node calls a method: a call, or a form of the language with a value of the program, such as `stack[1]`
-# or `a + b`. `target` is then the place of its slot in the called slots. A `hasmethod` only names a slot.
+# or `a + b`, or the read of a scoped value. `target` is then the place of its slot in the called slots. A `hasmethod` and a pair of a `with` only
+# name a slot.
 function calls_method(node::Node)
-    return node.target != 0 && (node.kind == NODE_INDEX || node.kind == NODE_CALL && node.name != NAME_HASMETHOD)
+    return node.target != 0 && (node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY ||
+                                node.kind == NODE_CALL && node.name != NAME_HASMETHOD && node.name != NAME_PAIR)
 end
 
 # Whether a closure is in a node.
@@ -357,6 +395,16 @@ mutable struct TextReader
 end
 
 function read_tree!(reader::TextReader, names::TextTable)::Node
+    node = read_node_start!(reader, names)
+    while get_byte(reader.text, reader.place) != NODE_END
+        push!(node.children, read_tree!(reader, names))
+    end
+    reader.place = reader.place + 1
+    return node
+end
+
+# Read the kind and the name of a node. The place of the reader is then the first child, or the end of the node.
+function read_node_start!(reader::TextReader, names::TextTable)
     kind = get_byte(reader.text, reader.place)
     first = reader.place + 1
     last = first
@@ -369,13 +417,8 @@ function read_tree!(reader::TextReader, names::TextTable)::Node
     elseif last > first || kind == NODE_TEXT
         name = get_number!(names, get_text_part(reader.text, first, last - 1))
     end
-    node = make_node(kind, name, Node[])
     reader.place = last + 1
-    while get_byte(reader.text, reader.place) != NODE_END
-        push!(node.children, read_tree!(reader, names))
-    end
-    reader.place = reader.place + 1
-    return node
+    return make_node(kind, name, Node[])
 end
 
 const SMALLEST_INTEGER = -9223372036854775808

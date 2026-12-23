@@ -58,5 +58,5 @@ function convert_definition(names::TextTable, definition::Compiler.Definition, t
     arguments = tree.children[1].children
     positional = filter(argument -> argument.kind != Compiler.NODE_KEYWORD, arguments)
     keywords = [Compiler.get_argument(argument) for argument in arguments if argument.kind == Compiler.NODE_KEYWORD]
-    return FunctionDefinition(get_name(tree), convert_names(positional), convert_names(keywords), result_type, get_line(tree), text)
+    return FunctionDefinition(get_name(tree), get_text(definition.slot), convert_names(positional), convert_names(keywords), result_type, get_line(tree), text)
 end

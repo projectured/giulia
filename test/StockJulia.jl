@@ -5,7 +5,7 @@ using Giulia: ConditionError, DeclarationError, add_condition_checks
 """
 Give a module of a program the type `ConditionError`, and `fix_address!` and `free_address!` with a list of its own. Julia does not move a value, so a fix only keeps the value
 alive. The list lives as long as the module, and a run of the machine starts with an empty list. Only a program that does not free what it fixes
-sees this difference.
+sees this difference. `ScopedValue` and `with` are names of a module of Julia that a program does not name.
 """
 function add_language_functions!(julia_module::Module)
     fixed = IdDict{Any,Int}()
@@ -26,5 +26,6 @@ function add_language_functions!(julia_module::Module)
     Core.eval(julia_module, :(const fix_address! = $fix_address!))
     Core.eval(julia_module, :(const free_address! = $free_address!))
     Core.eval(julia_module, :(const ConditionError = $ConditionError))
+    Core.eval(julia_module, :(using Base.ScopedValues: ScopedValue, with))
     return julia_module
 end

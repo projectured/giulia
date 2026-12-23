@@ -256,10 +256,37 @@ function make_plain_definition(random)
            "  return 0\n end\n$loop return $value\nend"
 end
 
+"""
+A scoped value with a random type and first value, a method that reads it, and methods that give it a value. An edit can bring one of them alone, so a type of
+the scoped value can stand beside a `with` for another one.
+"""
+function make_scope_definitions(random)
+    type, first, other = rand(random, (("Int", "1", "x"), ("Int", "2", "x + 1"), ("Union{Int, Nothing}", "nothing", "x"), ("Any", "\"a\"", "[x]"), ("Union{Vector{Int}, Nothing}", "nothing", "[x, 1]")))
+    return """
+        const LEVEL = ScopedValue$(rand(random, ("{$type}", type == "Int" ? "" : "{$type}")))($first)
+        const NAMES = ScopedValue{Union{Vector{String}, Nothing}}(nothing)
+        function read_level()
+            return LEVEL[]
+        end
+        function add_name!(name::String)
+            names = NAMES[]
+            names isa Vector{String} && push!(names, name)
+        end
+        function call_level(x::Int)
+            $(rand(random, ("", "declares(same_result)\n    ", "declares(reads_only)\n    ")))return with($(rand(random, ("read_level", "() -> read_level()", "() -> LEVEL[]"))), LEVEL => $other)
+        end
+        function call_names(x::Int)
+            with(NAMES => $(rand(random, ("String[]", "nothing", "[\"a\"]"))), LEVEL => $other) do
+                add_name!("b")
+            end
+        end
+        """
+end
+
 "The programs whose definitions the edits take. The same name has another type in each one. Each program has the functions of the ring and some plain functions."
 function make_programs(random)
     function make_definitions()
-        definitions = read_definitions(first(make_language_program(random)) * C_PROGRAM * OPEN_PROGRAM)
+        definitions = read_definitions(first(make_language_program(random)) * C_PROGRAM * OPEN_PROGRAM * make_scope_definitions(random))
         # Two of the plain functions can have one name, and then the later one holds.
         append!(definitions, (only(read_definitions(make_plain_definition(random))) for _ in 1:4))
         append!(definitions, (only(read_definitions(make_ring_definition(random, "r$number"))) for number in 1:RING_SIZE))

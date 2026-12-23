@@ -74,19 +74,17 @@ end
 # A name or a type as the text has it. The long number of a thing and the mark of an argument are in quotes.
 function get_printed_name(names::TextTable, name::Int)::String
     text = get_text(names, name)
-    if is_vector_type(names, name)
-        return combine_texts(["Vector{", get_printed_name(names, get_element_type(names, name)), "}"])
-    elseif is_address_type(names, name)
-        return combine_texts(["Ptr{", get_printed_name(names, get_address_target(names, name)), "}"])
-    elseif is_union_type(names, name)
-        members = String[]
-        for member in get_member_types(names, name)
-            push!(members, get_printed_name(names, member))
-        end
-        return combine_texts(["Union{", join_texts(members, ","), "}"])
+    if is_limit(names, name)
+        return combine_texts(["<:", get_printed_name(names, get_limit_type(names, name))])
     elseif is_tuple_type(names, name)
         return get_printed_tuple_type(names, name)
-    elseif is_thing_number(text) || is_argument_mark(text)
+    elseif has_braces(names, name)
+        parts = String[]
+        for part in get_type_arguments(names, name)
+            push!(parts, get_printed_name(names, part))
+        end
+        return combine_texts([get_printed_name(names, get_type_family(names, name)), "{", join_texts(parts, ","), "}"])
+    elseif is_thing_number(text) || is_argument_mark(text) || is_parameter_mark(text)
         return combine_texts(["var\"", text, "\""])
     end
     return text
@@ -244,13 +242,47 @@ function print_statement!(printer::Printer, node::Node)
     end
 end
 
-# Print the name of a type that a definition makes, and its supertype.
+# Print the name of a type that a definition makes, its type parameters, and its supertype.
 function print_type_head!(printer::Printer, node::Node)
     print_name!(printer, node.name)
+    print_type_parameters!(printer, node)
     if get_supertype(node) != NAME_ANY
         print!(printer, " <: ")
         print_name!(printer, get_supertype(node))
     end
+end
+
+# Print the type parameters of a definition in braces, as `{T, S<:Item}`, or nothing when it has none. One that does not fit starts a new line.
+function print_type_parameters!(printer::Printer, node::Node)
+    if !has_type_parameters(node)
+        return
+    end
+    parameters = get_type_parameters(node)
+    print!(printer, "{")
+    column = get_next_column(printer)
+    for index in 1:length(parameters)
+        text = get_parameter_text(printer, parameters[index])
+        if index > 1
+            print!(printer, ",")
+            if get_width(printer) + 2 + ncodeunits(text) > LINE_LIMIT
+                end_line!(printer)
+                print_spaces!(printer, column)
+            else
+                print!(printer, " ")
+            end
+        end
+        print!(printer, text)
+    end
+    print!(printer, "}")
+end
+
+# A type parameter with its limit. The limit `Any` is not written.
+function get_parameter_text(printer::Printer, parameter::Node)
+    name = get_printed_name(printer.names, parameter.name)
+    if parameter.children[1].name == NAME_ANY
+        return name
+    end
+    return combine_texts([name, "<:", get_printed_name(printer.names, parameter.children[1].name)])
 end
 
 function print_simple_statement!(printer::Printer, node::Node)
@@ -462,7 +494,7 @@ function print_signature!(printer::Printer, node::Node)
     print_signature_rest!(printer, node, 0)
 end
 
-# Print the arguments and the result type of a function. `rest` letters after them must fit into the line.
+# Print the arguments, the result type and the type parameters of a function. `rest` letters after them must fit into the line.
 function print_signature_rest!(printer::Printer, node::Node, rest::Int)
     print!(printer, "(")
     result_type = node.children[2]
@@ -470,11 +502,18 @@ function print_signature_rest!(printer::Printer, node::Node, rest::Int)
     if result_type.kind != NODE_NONE
         size = size + 2 + ncodeunits(get_printed_name(printer.names, result_type.name))
     end
+    if has_type_parameters(node)
+        size = size + 9 + ncodeunits(get_parameter_text(printer, get_type_parameters(node)[1]))
+    end
     print_arguments!(printer, node, size)
     print!(printer, ")")
     if result_type.kind != NODE_NONE
         print!(printer, "::")
         print_name!(printer, result_type.name)
+    end
+    if has_type_parameters(node)
+        print!(printer, " where ")
+        print_type_parameters!(printer, node)
     end
 end
 
@@ -700,6 +739,13 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_c_call!(printer, node, rest)
     elseif node.kind == NODE_CALL
         print_call!(printer, node, rest)
+    elseif node.kind == NODE_INVOKE
+        parts = [make_node(NODE_NAME, node.children[1].name, Node[]), node.children[2]]
+        for value in node.children[1].children
+            push!(parts, value)
+        end
+        print_name!(printer, NAME_INVOKE)
+        print_call_values!(printer, parts, 1, rest)
     elseif node.kind == NODE_VALUE_CALL
         print_value!(printer, node.children[1], !can_have_suffix(node.children[1]), 1)
         print_call_values!(printer, node.children, 2, rest)
@@ -762,6 +808,13 @@ function print_call!(printer::Printer, node::Node, rest::Int)
     elseif node.name == NAME_NOT
         print!(printer, "!")
         print_value!(printer, node.children[1], takes_rest(node.children[1]), rest)
+    elseif node.name == NAME_SCOPED_VALUE && node.children[1].kind == NODE_TYPED_VALUE
+        value = node.children[1]
+        print!(printer, "ScopedValue{")
+        print_name!(printer, value.children[2].name)
+        print!(printer, "}(")
+        print_value!(printer, value.children[1], false, rest + 1)
+        print!(printer, ")")
     else
         print_name!(printer, node.name)
         print_call_values!(printer, node.children, 1, rest)
@@ -1034,7 +1087,7 @@ end
 # Whether a field, an index, a call or a type can follow a value without parentheses.
 function can_have_suffix(node::Node)
     return node.kind == NODE_NAME || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
-           node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_CALL && !is_operation(node) && node.name != NAME_NOT
+           node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_CALL && !is_operation(node) && node.name != NAME_NOT
 end
 
 # Whether a value of an operation is in parentheses. The operators of bits always need them beside another operator, because

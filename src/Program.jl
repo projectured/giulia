@@ -162,7 +162,7 @@ end
 """
 What the compiler knows about a function. `result_type` is `nothing` when the function has an error or is blocked. A warning names a call that can
 stop the run, and it blocks nothing. `value_slots` holds the slots that the
-closures of the function call, and the slot `type Typeof{f}` of each function `f` that it has as a value.
+closures of the function call, and the slot `type Typeof {f}` of each function `f` that it has as a value.
 """
 struct FunctionCheck <: Check
     result_type::Union{String,Nothing}
