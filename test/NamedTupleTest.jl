@@ -856,7 +856,8 @@ const GOOD_BODIES = [
     "size = make(x)\nif x > 1\nsize = (a = x,)\nend\nreturn size" => "NamedTuple",
     "size = nothing\nif x > 1\nsize = (a = x,)\nelseif x > 2\nsize = (b = x,)\nend\nreturn size" => "Union{Nothing,NamedTuple}",
     "value = get_open(1)\nif value isa @NamedTuple{a}\nreturn value\nend\nreturn make(x)" => "NamedTuple{:a,Tuple{Any}}",
-    "return use((; width = x))" => "Int"]
+    "return use((; width = x))" => "Int",
+    "return get_size()[get_open(x)]" => "Any"]
 
 const WRONG_BODIES = [
     "return get_size().depth" => ["@NamedTuple{width::Int,height::Int} has no field depth"],
@@ -876,7 +877,6 @@ const WRONG_BODIES = [
     "return (a = 1, b = 2)[3]" => ["the value gives @NamedTuple{a::Int,b::Int}, which has no part 3"],
     "return get_size()[UInt8(1)]" => ["the index of a tuple with names needs Int, UInt8 gives UInt8"],
     "return get_size()[1.0]" => ["the index of a tuple with names needs Int, the value gives Float64"],
-    "return get_size()[get_open(x)]" => ["the index of a tuple with names needs a value of an exact type, get_open(Int) gives Any; test it with `isa` first"],
     "return get_size()[:width]" => ["write the part with a name as `size.width`, or as `getfield(size, name)` when `name` is a value"],
     "size = get_size()\nsize.width = 3\nreturn size" => ["@NamedTuple{width::Int,height::Int} is no `mutable struct`, so its fields can not change"],
     "a, b, c = get_size()\nreturn a" => ["get_size() gives @NamedTuple{width::Int,height::Int}, which has fewer than 3 parts"],
@@ -1062,7 +1062,7 @@ const NAMED_FIELD_PROGRAM = """
         push!(tests, shelf.choice === 9)
         return count_true(tests)
     end
-    # For the first five, the run ends, and Julia gives a value or converts one.
+    # For the first five and for "no names", the run ends, and Julia gives a value or converts one.
     function use_limit(text::String)
         shelf = make_shelf(text)
         if text == "read"
@@ -1107,9 +1107,10 @@ const NAMED_FIELD_PROGRAM = """
     end
     is_tuple = "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part size"
     ends = ["read" => is_tuple, "missing" => is_tuple, "mixed" => is_tuple, "write" => is_tuple,
-            "type" => "Giulia does not change a value of `@NamedTuple{width::Int64, height::UInt8}` into `@NamedTuple{width::Int64, height::Int64}` yet, and Julia does"]
-    # Julia has no change for other names, for a place with two types, and between a tuple and a tuple with names.
-    @test find_differences(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM, ["run_limit" => text for text in ("written type", "name", "order", "no names", "names", "tuple")]) == []
+            "type" => "Giulia does not change a value of `@NamedTuple{width::Int64, height::UInt8}` into `@NamedTuple{width::Int64, height::Int64}` yet, and Julia does",
+            "no names" => "Giulia does not change a value of `Tuple{Int64, Int64}` into `@NamedTuple{width::Int64, height::Int64}` yet, and Julia does"]
+    # Julia has no change for other names, for a place with two types, and from a tuple with names into a tuple.
+    @test find_differences(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM, ["run_limit" => text for text in ("written type", "name", "order", "names", "tuple")]) == []
     results = run_calls(compile_program(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM), ["run_limit" => first(pair) for pair in ends])
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
     @test all(result -> result.outcome == Giulia.stopped, results)

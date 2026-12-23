@@ -246,6 +246,7 @@ function describe_in_julia(exception, program_module::Module)
     # The message reads the functions of the program, which are newer than the world of a test set.
     exception isa TypeError && exception.func === :if && return "non-boolean ("
     exception isa TypeError && exception.func === :typeassert && return "the value has the type "
+    exception isa MethodError && exception.f === convert && return "no method changes a value of "
     exception isa MethodError && return occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
     # The `expected` and the `got` of Julia are tuples of all values here. In the language they are the first wrong value and its type.
     exception isa TypeError && exception.func === Symbol("invoke: argument type error") && return "TypeError($(repr(exception.func)), \"\", "

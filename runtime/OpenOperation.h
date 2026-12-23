@@ -626,9 +626,11 @@ static RARE bool converts_value(char **table, int64_t needed, const JuliaPart *p
     if (is_whole_kind(place->kind)) return value->kind == VALUE_POINTER || (place->kind == VALUE_BOOL && is_struct_below(table, value, types[TYPE_REAL]));
     if (place->kind == VALUE_ARRAY) return value->kind == VALUE_ARRAY;
     if (place->kind == VALUE_TUPLE || place->kind == VALUE_NAMED_TUPLE) {
+        // Julia gives the parts of a tuple the names of the place, and it takes no names away.
         bool has_names = place->kind == VALUE_NAMED_TUPLE;
-        if (!is_open_tuple_kind(value->kind) || has_names != is_named_tuple(table, value->value)) return false;
-        return has_names ? has_written_names(table, place, value->value) : place->count == count_shown_parts(table, (const Tuple *)value->value);
+        if (!is_open_tuple_kind(value->kind)) return false;
+        if (is_named_tuple(table, value->value)) return has_names && has_written_names(table, place, value->value);
+        return has_names || place->count == count_shown_parts(table, (const Tuple *)value->value);
     }
     if ((is_struct_kind(place->kind) || place->kind == VALUE_OPEN) && (is_number || value->kind == VALUE_CHAR || value->kind == VALUE_POINTER)) {
         int64_t above = place->kind == VALUE_OPEN ? needed : 0;

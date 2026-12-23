@@ -7,11 +7,12 @@ load_helpers("LanguageRun")
 "The values, as the text of the language that makes each one. No two of them have the same kind of type."
 const OPEN_VALUES = ["7", "-3", "true", "UInt8(200)", "Int32(5)", "UInt32(9)", "reinterpret(UInt64, -2)", "Int8(-7)", "Int16(4)", "UInt16(6)", "2.5", "-0.0", "1.5f0",
     "'b'", "\"ab\"", ":ab", "nothing", "Int", "C_NULL", "[1, 2]", "make_items()", "make_colors()", "[1.0, 2.0]", "[\"a\", \"b\"]", "(1, 2)", "(1.0, 2)", "(size = 1, name = \"a\")",
-    "make_color(1)", "make_color(2)", "Money(3)", "Coin(3)", "Tag(3)", "Letter(3)", "Word(3)", "Pen(3)", "add_one", "make_adder(3)", "DivideError()", "WeakRef(nothing)"]
+    "make_color(1)", "make_color(2)", "Money(3)", "Coin(3)", "Tag(3)", "Letter(3)", "Word(3)", "Pen(3)", "add_one", "make_adder(3)", "DivideError()", "WeakRef(nothing)",
+    "make_pairs()", "make_pairs()[2]"]
 
 "The conditions, the places with a type, the constructors, and the calls of a function of the language as a value."
 const PLACE_ACTIONS = ["choose(a)", "count_while(a)", "take_and(a, a)", "take_and(true, a)", "take_or(a, a)", "take_or(false, a)",
-    ("give_$name(a)" for name in ("int", "float", "byte", "char", "bool", "text", "symbol", "item", "numbers", "color", "pair"))...,
+    ("give_$name(a)" for name in ("int", "float", "byte", "char", "bool", "text", "symbol", "item", "numbers", "color", "pair", "open_pair"))...,
     "set_width(a)", "set_item(a)", "set_open_width(a)", "set_open_item(a)", "set_element(a)", "add_element(a)", "make_floats(a)", "make_choices(a)", "give_scale(a)",
     "make_row(a)", "make_own_row(a)", "make_own_row(a, 1)", "make_own_row(1, a)",
     ("call_one($name, a)" for name in ("length", "copy", "sqrt", "round", "ncodeunits", "pop!", "-", "!", "+", "*", "xor", "==", "codeunit", "isless"))...,
@@ -129,6 +130,13 @@ const OPEN_PROGRAM = """
         push!(items, Color(2))
         return items
     end
+    # The parts of such an element have another place than those of a `Tuple{Int,Int}`, whose type is below the type of the element.
+    function make_pairs()
+        pairs = Tuple{Any,Int}[]
+        push!(pairs, (1, 2))
+        push!(pairs, ("a", 3))
+        return pairs
+    end
     mutable struct Holder
         width::Float64
         item::Union{Nothing,Int}
@@ -169,7 +177,7 @@ const OPEN_PROGRAM = """
     end
 $(join("    function give_$name(a)::$type\n        return a\n    end\n" for (name, type) in ("int" => "Int", "float" => "Float64", "byte" => "UInt8", "char" => "Char",
         "bool" => "Bool", "text" => "String", "symbol" => "Symbol", "item" => "Union{Nothing,Int}", "numbers" => "Vector{Int}", "color" => "Color",
-        "pair" => "Tuple{Int,Int}")))    function set_width(a)
+        "pair" => "Tuple{Int,Int}", "open_pair" => "Tuple{Any,Int}")))    function set_width(a)
         holder = Holder(0.5, 1)
         holder.width = a
         return holder.width
@@ -286,6 +294,10 @@ $(join("        if operation == $index\n            $(changes_value(action) ? "$
             return describe_all("Vector{String}", value)
         elseif value isa Vector{Any}
             return describe_all("Vector{Any}", value)
+        elseif value isa Vector{Tuple{Any,Int}}
+            return describe_all("Vector{Tuple{Any,Int}}", value)
+        elseif value isa Tuple{Any,Any}
+            return "(\$(describe(value[1])), \$(describe(value[2])))"
         elseif value isa Ptr{Nothing}
             return "Ptr \$(UInt64(value))"
         end
@@ -381,7 +393,7 @@ function list_actions()
     indexes = [1, 3, 4, 7, 11, 14, 18, 20, 25, 35]
     for (action, text) in enumerate(OPEN_ACTIONS), a in eachindex(OPEN_VALUES)
         count = count_action_values(text)
-        count == 3 && !occursin(r"\[|make_i|Pen|7|\(1", OPEN_VALUES[a]) && continue
+        count == 3 && !occursin(r"\[|make_[ip]|Pen|7|\(1", OPEN_VALUES[a]) && continue
         others = startswith(text, "call_") ? indexes : eachindex(OPEN_VALUES)
         for b in (count > 1 ? others : 1:1), c in (count > 2 ? indexes : (1:1))
             push!(calls, (action, a, b, c))

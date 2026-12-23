@@ -265,7 +265,8 @@ function compare_numbers(cases, seed, count)
         head = "$(case.body) with $(join(case.types, ", "))$(case.is_open ? " in the run" : "")$(isempty(case.result_type) ? "" : " as $(case.result_type)")"
         expected = run_in_julia(program_module, "run_$number", "1,$count")
         thrown = find_thrown_types(program.questions, "apply_$number($(join(case.is_open ? fill("Any", length(case.types)) : case.types, ", ")))")
-        unknown = result.outcome == Giulia.passed ? filter(names -> isempty(intersect(names, thrown)), [KIND_NAMES[digit-'0'] for digit in result.text[17:end]]) : []
+        # A call with a value of an open type can select a method of the program, so the compiler can know only that it throws a value of the type `Any`.
+        unknown = result.outcome == Giulia.passed && !("Any" in thrown) ? filter(names -> isempty(intersect(names, thrown)), [KIND_NAMES[digit-'0'] for digit in result.text[17:end]]) : []
         isempty(unknown) || push!(differences, "$head throws $(join(first.(unknown), ", ")), and the compiler knows only: $(join(thrown, ", "))")
         is_same(expected, result) && continue
         low, high = 1, count                   # the first pair that differs
