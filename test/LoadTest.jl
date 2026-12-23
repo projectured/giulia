@@ -186,6 +186,11 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             @test share() && contains(ask(other, "show", "main"), "function Box{Place}(value::Int)\n    return 5\nend")
             ask(one, "delete", "main", "Box{Int}(Int)")
             @test share() && !contains(ask(other, "show", "main"), "return 2") && contains(ask(other, "show", "main"), "return 1")
+            # The load finds the struct of a field in such a method by the type of its object.
+            ask(one, "set", "main"; input = "struct Spot\n x::Int\nend\n" * method("Box{Int}(place::Place)", "place.x") * method("Box{T}(spot::Spot) where {T}", "spot.x"))
+            @test share()
+            ask(other, "rename", "main", "Place.x", "column")
+            @test contains(ask(other, "show", "main"), "function Box{Int}(place::Place)\n    return place.column\nend")
         end
     end
 
