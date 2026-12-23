@@ -52,7 +52,7 @@ make_random_named_type(make_part, random) = string("@NamedTuple{", join((string(
 function make_random_type(random, depth)
     choice = rand(random, 1:16)
     (depth <= 1 || choice <= 3) && return rand(random, PLAIN_TYPES)
-    choice == 4 && return rand(random, ["Cell", "Row", "Bin"])
+    choice == 4 && return rand(random, ["Cell", "Row", "Bin", "Bin{String}", "Bin{<:Item}"])
     choice == 5 && return string("Union{Nothing,", rand(random, ["Int", "Label", "Box{Int}", "Vector{Int}"]), "}")
     choice == 6 && return string("Tuple{", make_random_type(random, depth - 1), ",", make_random_type(random, depth - 1), "}")
     choice == 7 && return string("ItemBox", rand(random, ["", "{Item}", "{Label}", "{<:Label}", "{Image}"]))

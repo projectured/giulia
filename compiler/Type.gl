@@ -700,5 +700,23 @@ function replace_named_type(names::TextTable, type::Int, from::Int, to::Int)::In
     for part in get_type_arguments(names, type)
         push!(parts, replace_named_type(names, part, from, to))
     end
-    return make_braces_type(names, replace_named_type(names, get_type_family(names, type), from, to), parts)
+    return add_type_arguments(names, replace_named_type(names, get_type_family(names, type), from, to), parts)
+end
+
+# A type with more types in its braces: `Slot{Int,String}` for `Slot{Int}` and `String`, which is `Bin{String}` with `const Bin = Slot{Int}`. A type with a limit in
+# its braces takes no more types. The result is then no type of the program, and its definition gets an error.
+function add_type_arguments(names::TextTable, type::Int, arguments::Vector{Int})
+    if !has_braces(names, type)
+        return make_braces_type(names, type, arguments)
+    end
+    parts = get_type_arguments(names, type)
+    for part in parts
+        if is_limit(names, part)
+            return make_braces_type(names, type, arguments)
+        end
+    end
+    for argument in arguments
+        push!(parts, argument)
+    end
+    return make_braces_type(names, get_type_family(names, type), parts)
 end

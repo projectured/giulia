@@ -2336,8 +2336,9 @@ condition that each value of a struct keeps. Each rule below is a decision of th
   random program of 40 KB needs: 492 MB, and now 182 MB. `QuestionTest` went over its limit of memory with this program.
 
 The checks of this merge, on 2026-12-23: 69 of 71 test files pass (42,575 checks), `KeptAnswerTest` in its new form too. `QuestionTest` passes after the correction above, and the small round of `MergeTest` has another
-number, because its counts were too small by chance. For four programs without type parameters, the compiler of this branch needs as much memory as `73cb804b`: 93 and 89 MB for the largest one. The start of a clone
-costs 9.3 % of the budget with the seed of `73cb804b`, and the limit is 13 %. So this branch makes no seed.
+number, because its counts were too small by chance. For four programs without type parameters, the compiler of this branch needs as much memory as `73cb804b`: 93 and 89 MB for the largest one. The start of the
+server of a clone costs 9.3 % of the budget with the seed of `73cb804b`. But all of `CloneTest` costs 13.5 %, and its limit is 13 % (`73cb804b` alone: 10.7 %). With a seed of this branch, the start costs 8.0 %. So this branch
+makes one seed of its own, after its last merge and before its exact run.
 
 **Two faults that the rounds of `language` found after this merge,** both corrected and with a test:
 
@@ -2349,6 +2350,14 @@ Eight rounds of `language` then had no difference.
 
 **The merge of `d0061adb`** (the repair of the conditions and the setting `tests` of a branch), on 2026-12-23, brought the callers of the condition of a struct. `show` and `uses` find the steps of each exact code of a method
 (`steps` of `CodeCalls` and `DefinitionCalls`). The 18 test files that the merge reaches pass (11,352 checks).
+
+**The merge of `a604cfa3`** (`steady-random`: the random numbers of Julia, and a clock of its own for each test), on 2026-12-23, had conflicts only in two lists of files. 24 test files pass (15,510 checks). A round of
+`queries` then found a rule of the comparison that was too strict, and `main` has the same rule: a function with one method finds each use of its name, also a call that selects its method in the run. The comparison
+knows this now, and 56 rounds have no difference.
+
+**A fault that the random values of part 3 found,** on 2026-12-23: a call by a name for a type of the language, such as `Numbers()` for `const Numbers = Vector{Int}`, stopped the compiler, because the reader knows the
+forms of such a call only by the written name. The checker now refuses each such call with a message. *Decisions of the assistant:* `Bin{String}` is `Slot{Int,String}` for `const Bin = Slot{Int}`, as in Julia, and
+`Low{Int}` for `const Low = Slot{<:Item}` is an error, because the language then needs a rule for the limit.
 
 **The form of `KeptAnswerTest`** is that of `struct-conditions`: eight rounds of 10 edits, numbers 7501 to 7508, and a round starts with a program. A call that selects its method takes `reads_only` from the set of its function there, so the run does not check the condition of a struct after it.
 
