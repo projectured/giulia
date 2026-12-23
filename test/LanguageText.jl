@@ -1,7 +1,8 @@
 # The texts that use the whole language: programs, the definitions of the compiler, and pieces of text for each place of a definition.
 
 const TEXT_FUNCTIONS = read(joinpath(CompilerInJulia.FOLDER, "Text.gl"), String)
-const LANGUAGE_PROGRAM = TEXT_FUNCTIONS * read(joinpath(@__DIR__, "LanguageProgram.gl"), String)
+const DESCRIPTION_FUNCTIONS = TEXT_FUNCTIONS * read(joinpath(@__DIR__, "Descriptions.gl"), String)
+const LANGUAGE_PROGRAM = DESCRIPTION_FUNCTIONS * read(joinpath(@__DIR__, "LanguageProgram.gl"), String)
 
 # Each form of a closure, of a local function, of the call of a value, and of the type of a value.
 const CLOSURE_PROGRAM = """
