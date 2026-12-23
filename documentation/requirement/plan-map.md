@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-23, 08:11. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-23, 08:39. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 27 open plans in [plan/pending/](../../plan/pending/) have 157 steps: 59 are done and on `main`, and 98 are open. The port of the editor is a
+The 28 open plans in [plan/pending/](../../plan/pending/) have 163 steps: 59 are done and on `main`, and 104 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 10 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -111,7 +111,7 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 
 ## Facts, measures and tests
 
-![The facts of a method, the restrictions, the memory without a search, the same answers in each store, the measures, and the tests of a land on GitHub](../design/diagrams/plan-map-quality.svg)
+![The facts of a method, the restrictions, the memory without a search, the same answers in each store, the measures, the profile of a program, and the tests of a land on GitHub](../design/diagrams/plan-map-quality.svg)
 
 These plans are outside of the roadmap.
 
@@ -122,6 +122,7 @@ These plans are outside of the roadmap.
 | Without a search | [a part of a program runs without a search](../../plan/pending/a-part-of-a-program-runs-without-a-search.md) |
 | Same answers | [the compiler names all, and never picks one](../../plan/pending/the-compiler-names-all-and-never-picks-one.md) |
 | Measures | [the system is as good as Julia, and a guard keeps each gain](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) |
+| Profile | [a profile names the functions that cost time and memory](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md) |
 | Land on GitHub | [the tests of a land run on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md) |
 
 ## The work on branches
@@ -131,8 +132,8 @@ those of `main`.
 
 | Branch | Step | State |
 | --- | --- | --- |
-| `selection-limits` | B2, part 6.4 | Part 6.3 is done: the edits of a program with selections in the real server. In work: the limits of the selection. The work found that the compiler read too much of a type at each question. With the repair, the compiler compiles itself with 37 % fewer instructions. The repair lands before the type parameters. |
-| `type-parameters` | B4, part 1 of 6 | Part 1 is done: the text of the type parameters, such as `struct Box{T}`, `where` and `Box{Int}(3)`. It lands after `selection-limits`. Part 2, the exact types and their code, is next. |
+| on `main` | B2, part 6.4 | Part 6.3 is done: the edits of a program with selections in the real server. Part 6.4 found that the compiler read too much of a type at each question. The repair is on `main`, and the compiler compiles itself with 37 % fewer instructions. The measures of time need a quiet machine and come next. |
+| `type-parameters` | B4, part 1 of 6 | Part 1 is done: the text of the type parameters, such as `struct Box{T}`, `where` and `Box{Int}(3)`. Its code and its seed are complete, and it lands next. Part 2, the exact types and their code, is next. |
 | on `main` | B3, part 5 of 5 | Parts 1 to 4 are done: the text and the code of closures, the variables that they share with local functions, and closures in an instance, in a request and in a report. Part 5, the proof, comes after the JSON editor. |
 | on `main` | A2, part 6.3 | Part 6.1 is done: tuples with a known number of parts, such as `(a, b)` and `a, b = get_pair()`. Part 6.3, the named tuples, can start. Part 6.2, the tuples of each length, waits for part 3 of the type parameters. |
 | `first-item` | First item 1 | In work: `popfirst!` takes the first item out of a list, in the same time for each length. |
@@ -144,6 +145,7 @@ those of `main`.
 | on `main` | C3, parts 5 and 6 of 6 | Parts 1 to 4 are done: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, a `StackOverflowError` for a full stack, and the list of the calls that waited. Parts 5 and 6, the report of a fault with exceptions and the proof, come after the JSON editor. |
 | `two-kinds-of-numbers` | Operations 4 | Step 3 is done: calls with keywords that select their method when the program runs, and `invoke`. Step 4, two kinds of numbers in one operation, is in work. |
 | `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. Two gains of speed that this work found land after `open-fields`. |
+| on `main` | Profile 1 | In work: a probe of the command `giulia profile`, which names the functions that cost the time and the memory of a program. It is a patch in `probe/` and changes no code of the product. |
 | `restrictions` | Restrictions 1 | Part 1 of 4, the probe, is on `main`. Parts 2 and 3 are done on the branch: the text and the store, and the rule with its errors. Part 4, the proof with random programs, is in work. |
 | `allocation-facts` | Facts 7 | Done: a summary says whether a call makes a value, and whether something keeps an argument. Each step that makes a value has an object of its own. It lands after `measures`. |
 | `agent-tasks` | Tools 7, part 4 | Done on the branch: 60 runs of agents in a small program, and 100 runs in a program of about 45 times the size. All runs solved their task. In the large program, a run with the tools takes 42 % of the time of a run with text files, and the agent reads 21 % more text. It lands after `allocation-facts`. |
