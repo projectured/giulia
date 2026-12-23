@@ -885,6 +885,7 @@ end
 - **`fieldnames(typeof(value))` with a value of an open type has the type `Any`,** because no type of the language says how many names the tuple has. A `for` over the call itself gets symbols. Another use tests the tuple with `isa` first.
 - **What the language does not have ends the run,** and no `catch` takes the end, as for [a use of a field](#a-field-of-a-value-of-an-open-type): a field that only Julia has, such as `size` of an array; a `setfield!` of a struct that can not
   change, where Julia throws an `ErrorException`; a tuple in the place of an open type; and a struct with two fields of the name.
+- **`isdefined(value, name)` is `true` for each field that the struct has,** because each field has a value: `new(...)` takes one for each field. In Julia, `new()` can leave a field without a value, and `isdefined` is `false` there.
 - **No number is a name.** `getfield(value, 1)` is refused.
 - **A `Task` and a `Base.Condition` are refused,** because Julia has other fields there: `task.state` calls a method, and `hasfield(Task, :state)` is `false`.
 - **`fieldtype` gives no union,** because a union is no value in the language. It takes no exception of the language, because some of their fields have another type in Julia: `msg` of an `ArgumentError` is an `AbstractString` there.

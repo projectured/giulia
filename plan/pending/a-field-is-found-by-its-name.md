@@ -442,6 +442,9 @@ The rules follow stock Julia 1.14, from a run of 120 calls on this day.
 - **`fieldtype` gives no union.** A union is no value in the language, so the use has an error, or the run ends. It also takes no exception of the language, because some of their fields have another type in Julia: `msg` is an
   `AbstractString` there.
 - **A number in place of the name** is refused with a message, as in `getfield(x, 1)`.
+- **A field without a value is not in this step.** The language has no such field, because `new(...)` takes a value for each field. So `isdefined(x, name)` is the same as `hasfield(typeof(x), name)`. The cells of the editor need more: `new{T}()` in
+  `ReactiveCell.jl` leaves `value` without a value, and three places ask `isdefined(c, :value)`. It is the only `new()` without values in the editor, found by a search of its text on 2026-12-23. No plan has this form of `new`. It needs a decision of
+  the owner, before the cells run in Giulia.
 
 ### The run and the record
 
