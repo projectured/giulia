@@ -381,9 +381,11 @@ function make_selection_slot(names::TextTable, start::String, slot::Int)
     return get_number!(names, combine_texts([start, get_text(names, slot)]))
 end
 
-# The record of a test names each row that its calls and its `hasmethod` added to the table of selections: `selected f(M)`, with the type at
-# each place of the call `select f(T)` or `has f(T)` when it ran, and with the keywords of the call. The key of this name is the answer of
-# `ASK_SELECTION` for `f(M)`, so a new method changes it only where it wins.
+# The record of a test names what its run found, beside the functions that ran:
+#   - `selected f(M)` for each row that a call or a `hasmethod` added to the table of selections, with the type at each place of the call `select f(T)` or
+#     `has f(T)` when it ran, and with the keywords of the call. Its key is the answer of `ASK_SELECTION` for `f(M)`, so a new method changes it only where
+#     it wins.
+#   - `type Box` for a type whose description the run read, for the abstract types above it or for its calls. Its key is the code of this slot.
 const SELECTED_NAME_START = "selected "
 
 function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
@@ -405,13 +407,22 @@ function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
 end
 
 function is_selected_name(names::TextTable, name::Int)
-    return starts_with(get_text(names, name), SELECTED_NAME_START)
+    return has_slot_start(names, name, SELECTED_NAME_START) || is_type_slot(names, name)
 end
 
-# The call `f(M)` of a name `selected f(M)`.
-function get_selected_call(names::TextTable, name::Int)
-    text = get_text(names, name)
-    return get_number!(names, get_text_part(text, ncodeunits(SELECTED_NAME_START) + 1, ncodeunits(text)))
+# The question whose answer is the key of a name in the record of a test, and the name of this question. The key of a slot is its code.
+function get_key_kind(names::TextTable, name::Int)
+    if has_slot_start(names, name, SELECTED_NAME_START)
+        return ASK_SELECTION
+    end
+    return ASK_CODE
+end
+
+function get_key_name(names::TextTable, name::Int)
+    if get_key_kind(names, name) == ASK_CODE
+        return name
+    end
+    return get_inner_slot(names, name)
 end
 
 function has_open_type(program::Program, types::Vector{Int})

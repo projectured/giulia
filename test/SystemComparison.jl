@@ -1,7 +1,7 @@
 # The random comparisons of the whole system. Each one does random work with a server, and compares the results with those of another
 # way to get them: an empty store, stock Julia, a server that works alone, or a server that deletes nothing.
 
-using Giulia: StructCheck, close_server!, find_obstacles, get_branch_state!, open_server, run_branch_tests!, write_json, write_program
+using Giulia: AbstractTypeDefinition, StructCheck, close_server!, find_obstacles, get_branch_state!, open_server, run_branch_tests!, write_json, write_program
 
 load_helpers("BinderComparison", "JuliaComparison", "LoadComparison", "NamedProgram", "RandomEdit", "RandomProgram", "ServerUse", "StoreUse")
 
@@ -36,7 +36,7 @@ function run_tests_in_julia(program, tests)
         (call_count[] > MAXIMUM_CALL_COUNT || stack_address - get_stack_address() > MAXIMUM_STACK_SIZE) && throw(NoEndException())
         return nothing
     end
-    julia_module = load_in_julia(program; is_interpreted = true, start_call)
+    julia_module = load_in_julia(program; is_interpreted = true, start_call, converts_fields = false)
     return Dict(test => begin
                     empty!(used_slots)
                     call_count[] = 0
@@ -131,14 +131,17 @@ function make_function_edit(random, program, checks)
     return make_function(generator, name, argument_types, result_type; can_call_itself = can_make_circle)
 end
 
-"A text that gives a struct other fields. Mostly, it also changes the functions that use the struct."
+"A text that gives a struct another abstract type above it, or other fields. With other fields, it mostly also changes the functions that use the struct."
 function make_struct_edit(random, program)
     structs = filter(((_, definition),) -> definition isa StructDefinition, program.definitions)
     isempty(structs) && return nothing
     definition = structs[get_random_key(random, structs)]
     (; name, fields) = definition
     contains(definition.text, r"[₀-₉]") && return nothing
-    if rand(random) < 0.2 || isempty(fields)
+    supertypes = ["Any"; sort!([other.name for other in values(program.definitions) if other isa AbstractTypeDefinition])]
+    if length(supertypes) > 1 && rand(random) < 0.2
+        return write_struct(name, [field.name => field.type for field in fields]; supertype = rand(random, filter(!=(definition.supertype), supertypes)))
+    elseif rand(random) < 0.2 || isempty(fields)
         types = ["Int"; "Bool"; sort!(collect(keys(structs)))]
         return write_struct(name, ["x$position" => rand(random, types) for position in 1:rand(random, 0:4)]; definition.supertype)
     elseif rand(random) < 0.4
