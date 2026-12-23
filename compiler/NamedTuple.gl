@@ -55,14 +55,6 @@ function get_parts_tuple(names::TextTable, type::Int)
     return parts
 end
 
-# The place of the part whose name is a symbol in the text, or 0 for another part and for each other value.
-function find_part_place(names::TextTable, type::Int, name::Node)
-    if name.kind != NODE_FIELD_NAME || !is_named_tuple_type(names, type)
-        return 0
-    end
-    return find_number_place(get_part_names(names, type), name.name)
-end
-
 # The names of the parts in one text, such as `width,height`.
 function join_part_names(names::TextTable, type::Int)
     texts = String[]

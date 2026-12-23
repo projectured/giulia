@@ -2388,7 +2388,9 @@ static int64_t ask_fields(char **table, int64_t slot, int64_t question, const ch
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     if (question == FIELD_QUESTION_COUNT) return part->kind == VALUE_TUPLE ? part->count : count_field_names(read_field_names(table, slot, type));
     int64_t entry = find_called_entry(table, slot, type, symbol);
-    if (question == FIELD_QUESTION_TYPE) return get_called_type(table, type, entry, symbol ? symbol : get_machine(table)->names[slot]);
+    const Text *name = symbol ? symbol : get_machine(table)->names[slot];
+    if (question == FIELD_QUESTION_TYPE) return get_called_type(table, type, entry, name);
+    if (entry == MORE_FIELDS) stop_field(table, "%s has more than one field %s", name_type(table, type), name->bytes);
     return entry != NO_FIELD;
 }
 
@@ -2413,6 +2415,8 @@ static char *list_field_names(char **table, int64_t slot, const char *asked, int
         name->count = line_end - line - 1;
         memcpy(name->bytes, line + 1, name->count);
         symbols[index] = find_symbol(table, name);
+        for (int64_t before = 0; before < index; before++)
+            if (symbols[before] == symbols[index]) stop_field(table, "%s has more than one field %s", name_type(table, part->type), symbols[index]->bytes);
         types[index] = symbol_type;
         values[index] = (char *)&symbols[index];
         line = line_end + 1;

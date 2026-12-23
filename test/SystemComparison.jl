@@ -27,7 +27,7 @@ const MAXIMUM_CALL_COUNT, MAXIMUM_STACK_SIZE = 1_000_000, 4_000_000
 """
 The outcome of some tests in stock Julia, each with the slots of the functions that ran. A test that calls too deep or
 too often has the outcome "no end". A test has the outcome "stopped" when no method or constructor fits a call, or two without a winner, when a value does not have the
-field that a use finds by its name, when a write finds a field of a struct that can not change, or when a number does not fit into the type of a field.
+field that a use finds by its name, when a write finds a field of a struct that can not change, or when a value does not fit into the type of a field.
 """
 function run_tests_in_julia(program, tests)
     used_slots, call_count, stack_address = Set{String}(), Ref(0), get_stack_address()
@@ -47,7 +47,8 @@ function run_tests_in_julia(program, tests)
                     catch exception
                         # These stop the run, as in the language.
                         is_stop = exception isa Union{MethodError,FieldError,InexactError} ||
-                                  exception isa ErrorException && startswith(exception.msg, "setfield!: immutable struct")
+                                  exception isa ErrorException && startswith(exception.msg, "setfield!: immutable struct") ||
+                                  exception isa TypeError && exception.func === :setfield!
                         is_stop ? "stopped" : exception isa NoEndException ? "no end" : rethrow()
                     end
                     (outcome, copy(used_slots))
@@ -153,6 +154,47 @@ const OPEN_WRITE_PROGRAM = """
     end
     function test_put_5()
         return put_first(W1(3), W1(4)) == 0
+    end
+    """
+
+# A name that is a value finds a field, and `fieldnames` gives the names of now. The other functions here have a symbol, which stands for a field beside its struct.
+const FIELD_NAME_PROGRAM = """
+    function take_named(value, name::Symbol)
+        return getfield(value, name)
+    end
+    function find_name(type::DataType, name::Symbol)
+        place = 1
+        for other in fieldnames(type)
+            if other === name
+                return place
+            end
+            place = place + 1
+        end
+        return 0
+    end
+    function change_second!(holder::W2, value::Int)
+        setfield!(holder, :x2, value)
+        return getfield(holder, :x2) + 1
+    end
+    function test_name_1()
+        return take_named(W2(1, 2), :x2) === 2
+    end
+    function test_name_2()
+        return find_name(typeof(W3(1, W1(2))), :x1) == 2
+    end
+    function test_name_3()
+        return change_second!(W2(1, 2), 5) == 6 && hasfield(W2, :x2) && fieldtype(W2, :x2) === Int
+    end
+    function test_name_4()
+        holder = W3(1, W1(2))
+        setfield!(holder, Symbol("x1"), W1(4))
+        return take_named(holder, :x1) === W1(4)
+    end
+    function test_name_5()
+        return isdefined(W1(3), Symbol("x1")) && !hasfield(typeof(W1(3)), Symbol("x2")) && fieldcount(typeof(W3(1, W1(2)))) == 2
+    end
+    function test_name_6()
+        return setfield!(W2(1, 2), Symbol("x2"), W1(3)) === W1(3)
     end
     """
 
@@ -299,7 +341,7 @@ function compare_three_systems(random, edit_count; known_store = nothing)
     get_checked(branch) = get_branch_state!(server, branch).checked
     get_definitions(branch) = make_named_program(get_checked(branch)).definitions
     branches = ["main", "agent-a", "agent-b"]
-    ask("set", "main"; input = make_tested_program(random; operation_chance = OPERATION_CHANCE) * "\n" * OPEN_WRITE_PROGRAM)
+    ask("set", "main"; input = make_tested_program(random; operation_chance = OPERATION_CHANCE) * "\n" * OPEN_WRITE_PROGRAM * FIELD_NAME_PROGRAM)
     foreach(branch -> ask("branch", branch, "main"), branches[2:end])
     old_texts, old_outcomes = String[], Dict(branch => Dict() for branch in branches)
     while counts[:edits] < edit_count

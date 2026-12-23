@@ -169,7 +169,6 @@ end
             @test ask_json(send, "update", "a")["code"] == 0
             @test evaluate("fieldnames(typeof(box))", "getfield(box, :width)", "getfield(box, Symbol(\"size\"))", "setfield!(counter, Symbol(\"pace\"), 7)", "counter") ==
                   ["(:width, :weight)", "2", "a value of Box has no field size", "7", "Counter(4, 7)"]
-            send("stop", "a")
             @test first(send("set", "main"; input = """
                 function find_all(arguments::Vector{String})::Int
                     counter = Counter(1, 2)
@@ -188,6 +187,12 @@ end
             @test run_file("width") == (3, "") && run_file("pace") == (2, "")
             @test run_file("none", "pace") == (50 + ncodeunits("total pace "), "")
             @test first(run_file("none", "none")) == 1 && startswith(last(run_file("none", "none")), "find-all: a value of Counter has no field none")
+            # A new name can give a struct two fields of one name. Then the name says nothing, so each of these functions ends the run but `fieldcount`.
+            send("rename", "main", "Box.weight", "width")
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test evaluate("getfield(box, Symbol(\"width\"))", "hasfield(typeof(box), Symbol(\"width\"))", "isdefined(box, Symbol(\"width\"))", "fieldnames(typeof(box))",
+                           "hasfield(typeof(box), Symbol(\"weight\"))", "fieldcount(typeof(box))") == [fill("Box has more than one field width", 4); "false"; "2"]
+            send("stop", "a")
         end
     end
 end

@@ -88,6 +88,27 @@ choose(generator, values) = rand(generator.random, values)
 "Whether Julia makes a value of a struct below some types from one number or one character by a method of its own."
 has_own_maker(generator, supertypes) = !isempty(supertypes) && !(get(generator.language_types, first(supertypes), "AbstractString") == "AbstractString")
 
+# Functions that find a field with a name that only the run knows. The last one describes a struct by all its fields.
+const FIELD_NAME_FUNCTIONS = """
+    function take_field(value, name::Symbol)
+        return getfield(value, name)
+    end
+
+    function change_field!(value, name::Symbol, new_value)
+        return setfield!(value, name, new_value)
+    end
+
+    function describe_fields(value, depth::Int)::String
+        texts = String[]
+        for name in fieldnames(typeof(value))
+            push!(texts, string(name, hasfield(typeof(value), name), isdefined(value, name)))
+            push!(texts, describe(getfield(value, name), depth))
+        end
+        push!(texts, string(fieldcount(typeof(value))))
+        return join_texts(texts, ", ")
+    end
+    """
+
 """
 A random program as a text, without the functions of `Text.gl`, the names of its functions that get a text and give a text, and the generator, which
 knows the structs, the constants and the functions of the program. The program can also call each one of `functions`, which are in another text.
@@ -142,6 +163,7 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     append!(parts, (make_open_helper(type) for type in unique(filter(!is_exact, types))))
     append!(parts, (make_named_helpers(type) for type in unique(filter(has_open_part, types))))
     any(is_named_tuple, types) && push!(parts, "function take_part(options::NamedTuple, name::Symbol)\n    return getfield(options, name)\nend\n")
+    any(owner -> !isempty(owner.field_types), generator.structs) && push!(parts, FIELD_NAME_FUNCTIONS)
     operation_count = isempty(generator.structs) ? 0 : choose(generator, 0:8)
     heads = shuffle(random, [fill(nothing, function_count); [make_operation(generator) for _ in 1:operation_count]])
     # A call with a value of an open type selects no method by the types in a tuple, and each method must give a value.
@@ -249,6 +271,28 @@ function write_part(tuple, type, place)
     form == 2 && return "(getfield($tuple, Symbol(\"$name\"))::$part_type)"
     form == 3 && return "(take_part($tuple, :$name)::$part_type)"
     return "$tuple.$name"
+end
+
+# The form in which a program reads or changes a field comes from the text of the use, such as `v1.x2`, so it takes no random number.
+choose_field_form(generator, use) = mod(sum(codeunits(use)) + generator.count, 6)
+
+"The read of a field: `v1.x2`, `getfield` with a symbol, or a name that only the run knows. Then the text says the type of the field."
+function write_field_read(generator, use, type)
+    owner, field = rsplit(use, '.'; limit = 2)
+    form = choose_field_form(generator, use)
+    form == 1 && return "getfield($owner, :$field)"
+    form in (2, 3) && is_exact(type) && !is_tuple(type) || return use
+    return "($(form == 2 ? "getfield($owner, Symbol(\"$field\"))" : "take_field($owner, :$field)")::$type)"
+end
+
+"The change of a field with a value of its type: `v1.x2 = value`, `setfield!` with a symbol, or a name that only the run knows."
+function write_field_change(generator, use, value)
+    owner, field = rsplit(use, '.'; limit = 2)
+    form = choose_field_form(generator, use)
+    form == 1 && return "setfield!($owner, :$field, $value)"
+    form == 2 && return "setfield!($owner, Symbol(\"$field\"), $value)"
+    form == 3 && return "change_field!($owner, :$field, $value)"
+    return "$use = $value"
 end
 
 "The call that describes a value of a type."
@@ -780,7 +824,12 @@ function make_description(generator, type)
         # Some parts of a struct have a description that finds the field by its name.
         describe_part(place, field) = !is_tuple(type) && has_chance(generator, 0.3) ? "describe_x$place(value, depth - 1)" : write_description(field, get_field(place), "depth - 1")
         parts = [describe_part(place, field) for (place, field) in enumerate(fields)]
+        # The description of each third struct finds its fields itself, and the one of another struct asks for its first field.
+        finds_names = !is_tuple(type) && !isempty(fields) && mod(sum(codeunits(name)) + length(fields), 3) == 0
+        finds_names || is_tuple(type) || isempty(fields) || !is_exact(first(fields)) || is_tuple(first(fields)) ||
+            push!(parts, "string(hasfield($name, :x1), fieldtype($name, :x1) === $(first(fields)), fieldcount($name))")
         isempty(fields) ? "return \"$name()\"\n" :
+            finds_names ? "if depth == 0\nreturn \"...\"\nend\nreturn combine_texts([\"$name(\", describe_fields(value, depth - 1), \")\"])\n" :
             "if depth == 0\nreturn \"...\"\nend\nreturn combine_texts([\"$name(\", join_texts([$(join(parts, ", "))], \", \"), \")\"])\n"
     end
     return start * body * "end\n"
@@ -981,11 +1030,13 @@ function make_change(generator, variables)
     append!(places, list_open_fields(generator, variables; is_write = true))
     isempty(places) && return ""
     name, type = choose(generator, places)
-    contains(name, '.') && return "$name = $(make_value(generator, variables, type, 2))"
+    contains(name, '.') && return write_field_change(generator, name, make_value(generator, variables, type, 2))
     if !is_array(type)
         field_types = find_struct_of(generator, type).field_types
         place = choose(generator, eachindex(field_types))
-        return "$name.x$place = $(make_placed_value(generator, variables, field_types[place], 2))"
+        # A number changes into the type of the field only in an assignment.
+        field_types[place] in REAL_TYPES && return "$name.x$place = $(make_placed_value(generator, variables, field_types[place], 2))"
+        return write_field_change(generator, "$name.x$place", make_placed_value(generator, variables, field_types[place], 2))
     end
     kind = choose(generator, 1:6)
     open_array(action) = is_open_name(generator, action) ? open_value(generator, name) : name
@@ -1141,7 +1192,7 @@ function make_value(generator, variables, type, depth)
     fields = sort!(["$name.x$place" for (name, other) in variables for owner in (find_struct_of(generator, other),) if owner !== nothing
                     for (place, field_type) in enumerate(owner.field_types) if field_type == type])
     append!(fields, (use for (use, field_type) in list_open_fields(generator, variables) if field_type == type))
-    isempty(fields) || append!(choices, fill(() -> choose(generator, fields), 2))
+    isempty(fields) || append!(choices, fill(() -> write_field_read(generator, choose(generator, fields), type), 2))
     taken = sort!([write_part(name, other, place) for (name, other) in variables if is_tuple(other) for (place, part_type) in enumerate(get_parts(other)) if part_type == type])
     isempty(taken) || append!(choices, fill(() -> choose(generator, taken), 2))
     tuples = sort!([name for (name, other) in variables if is_tuple(other) && !isempty(get_parts(other)) && all(==(type), get_parts(other))])
