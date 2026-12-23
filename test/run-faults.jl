@@ -261,8 +261,8 @@ function find_fault_in_giulia(fault)
         code, answer = send("test", branch)
         return code == 0 ? nothing : ("by the tests of the compiler", answer)
     end
-    # Only the program of the tests has the functions that take the place of a store.
-    found === nothing && first(send("show", "server", fault.slot)) == 0 || return found
+    # Only the program of the tests has the files that take the place of a store. The server can have another function with the same name.
+    found === nothing && match(r"compiler/\w+\.gl", fault.place).match in list_files("server/groups") || return found
     server_folder = joinpath(FOLDER, "server-$(fault.number)")
     try
         return find_fault_with_server(send, fault, mkpath(server_folder))
