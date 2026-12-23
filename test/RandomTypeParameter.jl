@@ -123,7 +123,9 @@ end
 "A method of a type in braces, such as `P1{T}(a1::T, a2::Int) where {T}`. It has another number of arguments than the default constructor."
 function make_braces_method!(generator, owner)
     type = "$(owner.name){$(join(owner.parameters, ","))}"
-    arguments = [choose(generator, [owner.parameters; "Vector{T}"; "Int"; choose_exact_type(generator)]) for _ in 1:choose(generator, filter(!=(length(owner.field_types)), 0:4))]
+    # As for the default constructor, Julia has a method of its own for one value below `Number`.
+    counts = filter(count -> count != length(owner.field_types) && !(count == 1 && has_own_maker(generator, owner.supertypes)), 0:4)
+    arguments = [choose(generator, [owner.parameters; "Vector{T}"; "Int"; choose_exact_type(generator)]) for _ in 1:choose(generator, counts)]
     return make_function_text(generator, LanguageFunction(type, arguments, 0, LanguageKeyword[], type, "{$(join(owner.parameters, ","))}"))
 end
 
