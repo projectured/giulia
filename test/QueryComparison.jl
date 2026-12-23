@@ -133,9 +133,18 @@ function compare_uses(checked)
         slot = get_thing_slot(program, method)
         # A type without a thing has no exact name, so the name of a method can mean more than one.
         found = Set(entry.slot for use in ask_query(find_uses, checked, [exact(method)]).uses if use.thing == shown(method) for entry in use.definitions)
+        # A method of the language calls the methods of the program for the text: `a < b` calls `isless(a, b)`.
         function reaches(user, part)
-            check = checked.checks[get_thing_slot(program, user)]
-            return check isa FunctionCheck && any(called -> replace(called, r"\) where \{.*\}$" => ")") == part, [check.called_slots; check.value_slots])
+            waiting, seen = [get_thing_slot(program, user)], Set{String}()
+            while !isempty(waiting)
+                check = get(checked.checks, pop!(waiting), nothing)
+                for called in setdiff(check isa FunctionCheck ? [check.called_slots; check.value_slots] : String[], seen)
+                    replace(called, r"\) where \{.*\}$" => ")") == part && return true
+                    push!(seen, called)
+                    startswith(called, "language ") && push!(waiting, called)
+                end
+            end
+            return false
         end
         calls(user) = reaches(user, slot)
         callers = Set(shown(user) for user in definitions if calls(user))
