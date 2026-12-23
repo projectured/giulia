@@ -116,6 +116,7 @@ end
 # safety level, or `PROCESS_LEVEL` for that of the process. With `is_again`, a test runs also when it has a kept result. `tests` has the slots of the tests
 # that the request names, or no slot for all tests of the program. The entries of the answer have at most `limit` characters together.
 struct TestRequest
+    program::Int                             # the number of the program in the store
     has_lists::Bool
     level::Int
     is_again::Bool
@@ -123,8 +124,8 @@ struct TestRequest
     limit::Int
 end
 
-function make_test_request(has_lists::Bool, level::Int, limit::Int)
-    return TestRequest(has_lists, level, false, Int[], limit)
+function make_test_request(program::Int, has_lists::Bool, level::Int, limit::Int)
+    return TestRequest(program, has_lists, level, false, Int[], limit)
 end
 
 # A test whose new run gave another outcome than its kept result, although the code that ran is the same.
@@ -501,14 +502,16 @@ end
 
 # The result of each test of a branch, at a safety level. The answer is good when each test passed. Its entries have at most `limit` characters together.
 function answer_tests(store::Store, holder::Holder, branch::String, level::Int, limit::Int)
-    answer = find_test_answer(open_held_program(holder, store, get_branch_program(store, branch)), make_test_request(true, level, limit))
+    number = get_branch_program(store, branch)
+    answer = find_test_answer(open_held_program(holder, store, number), make_test_request(number, true, level, limit))
     return make_answer(answer.is_good, answer.value)
 end
 
 # Run the tests of a branch that some references name, or all its tests without a reference, also those with a kept result. The answer is good when each of
 # them passed, and none has another outcome than before.
 function answer_tests_again(store::Store, holder::Holder, branch::String, references::Vector{String}, level::Int, limit::Int)
-    bound = open_held_program(holder, store, get_branch_program(store, branch))
+    number = get_branch_program(store, branch)
+    bound = open_held_program(holder, store, number)
     tests = Int[]
     for reference in references
         test = find_meant_test(store, bound, branch, reference)
@@ -516,7 +519,7 @@ function answer_tests_again(store::Store, holder::Holder, branch::String, refere
             push!(tests, test)
         end
     end
-    answer = find_test_answer(bound, TestRequest(true, level, true, tests, limit))
+    answer = find_test_answer(bound, TestRequest(number, true, level, true, tests, limit))
     return make_answer(answer.is_good, answer.value)
 end
 
@@ -559,6 +562,10 @@ function find_test_answer(bound::BoundProgram, request::TestRequest)
         store = bound.program.store.store
         connect_again!(store)
         start_reading!(store)
+        if length(request.tests) == 0
+            # The slots of the named tests belong to the memory of the request.
+            bound = renew_program(bound, request.program)
+        end
         use_safety_level!(bound, request.level)
         report = run_program_tests(bound, request)
         bytes = UInt8[]
