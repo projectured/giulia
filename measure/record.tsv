@@ -21,7 +21,7 @@ the first edit with its tests, 10000 functions, `advance` reaches all	ms	time		1
 functions that the edit compiles, 10000 functions, `advance` reaches all	count	exact		0 %	3	
 tests that the edit runs, 10000 functions, `advance` reaches all	count	exact		0 %	3	
 from the edit to its results, 10000 functions, all others reach `wrap`	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from the edit to its results, 10000 functions, all others reach `wrap`, instructions	instructions	exact		0.5 %	64_231_205	worse since 2026-12-23: 2.2 % more on 2026-12-23 with the list of the calls that waited: LLVM numbers each call and writes the size of each frame, 4 % more work in the compile of a function; landed with the word of the owner
+from the edit to its results, 10000 functions, all others reach `wrap`, instructions	instructions	exact		0.5 %	64_647_411	worse since 2026-12-23: 2.2 % more on 2026-12-23 with the list of the calls that waited: LLVM numbers each call and writes the size of each frame, 4 % more work in the compile of a function; landed with the word of the owner; 0.6 % more on 2026-12-23 with the small forms: three runs of the same code gave 0.49 %, 0.58 % and 0.65 % more, and `main` had 0.2 % of it before them
 the first edit with its tests, 10000 functions, all others reach `wrap`	ms	time		10 %		
 functions that the edit compiles, 10000 functions, all others reach `wrap`	count	exact		0 %	3	
 tests that the edit runs, 10000 functions, all others reach `wrap`	count	exact		0 %	3	

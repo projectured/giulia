@@ -337,8 +337,8 @@ const CHANGED_NUMBER_PROGRAM = """
 
 @testset "a write into a field that a run finds changes a number into the type of the field" begin
     runs = ["run_changes" => "", ("run_wrong_number" => text for text in ("open", "no field", "union", "nothing"))...]
-    @test find_differences(TEXT_FUNCTIONS * CHANGED_NUMBER_PROGRAM, runs) == []
-    results = run_calls(compile_program(TEXT_FUNCTIONS * CHANGED_NUMBER_PROGRAM), runs)
-    @test [result.text for result in results] ==
+    program = compile_program(TEXT_FUNCTIONS * CHANGED_NUMBER_PROGRAM)
+    @test find_differences(program, TEXT_FUNCTIONS * CHANGED_NUMBER_PROGRAM, runs) == []
+    @test [result.text for result in run_calls(program, runs)] ==
           ["865", "a number that does not fit", "a value without the field", "a number that does not fit", "a value without the field"]
 end

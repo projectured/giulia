@@ -48,8 +48,8 @@ const get_language_program = OncePerProcess(() -> compile_program(LANGUAGE_PROGR
 
 @testset "the language" begin
     calls = make_language_calls()
-    for copy_limit in (Compiler.COPY_LIMIT, 0)
-        @test find_differences(LANGUAGE_PROGRAM, calls; copy_limit) == []
+    for program in (get_language_program(), compile_program(LANGUAGE_PROGRAM; copy_limit = 0))
+        @test find_differences(program, LANGUAGE_PROGRAM, calls) == []
     end
 end
 
@@ -1384,7 +1384,7 @@ end
     calls = filter(call -> first(call) != "fail_deep_calls", make_language_calls())
     withenv("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1") do
         @test find_differences(text, ["count_in_loops" => ""]) == []
-        @test find_differences(LANGUAGE_PROGRAM, calls) == []
+        @test find_differences(get_language_program(), LANGUAGE_PROGRAM, calls) == []
     end
 end
 
@@ -1895,11 +1895,12 @@ end
     broken(method) = (Giulia.stopped, "`$method(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`")
     # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
     for copy_limit in (100, 0)
-        results = run_calls(compile_program(text; copy_limit), calls)
+        program = compile_program(text; copy_limit)
+        results = run_calls(program, calls)
         # The declaration of the method that runs is the active one: `sum_twice` reaches the C function before it calls `sum_sources`.
         @test [(result.outcome, result.text) for result in results] ==
               [(Giulia.passed, "6"), broken("sum_sources"), (Giulia.passed, "8"), (Giulia.passed, "12"), broken("sum_twice"), (Giulia.passed, "18")]
-        @test find_differences(text, calls; copy_limit) == []
+        @test find_differences(program, text, calls) == []
     end
     # The levels 1 and 0 have no check, and their code is that of a program without the declaration.
     plain = replace(text, "    declares(no_outside_effect)\n" => "")
@@ -2022,11 +2023,12 @@ end
     of_effect = (Giulia.stopped, "`read_inside(Source)` declares `no_outside_effect`, and its run called the C function `getppid`")
     # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
     for copy_limit in (100, 0)
-        results = run_calls(compile_program(text; copy_limit), calls)
+        program = compile_program(text; copy_limit)
+        results = run_calls(program, calls)
         @test [(result.outcome, result.text) for result in results] ==
               [passed(1); broken("read_same", functions...); passed(1); of_effect; passed(3, 4, 5, 6);
                passed(1); broken("read_nested", functions...); passed(2, 3, 4, 5, 6, 7)]
-        @test find_differences(text, calls; copy_limit) == []
+        @test find_differences(program, text, calls) == []
     end
     for safety_level in (1, 0)
         results = run_calls(compile_program(text; safety_level), calls)
@@ -2128,11 +2130,12 @@ end
     passed(text) = (Giulia.passed, text)
     broken = (Giulia.stopped, "`sum_caught(Source, Source)` declares `no_outside_effect`, and its run called the C function `getppid`")
     for copy_limit in (100, 0), safety_level in (2, 1, 0)
-        results = run_calls(compile_program(text; copy_limit, safety_level), calls)
+        program = compile_program(text; copy_limit, safety_level)
+        results = run_calls(program, calls)
         @test [(result.outcome, result.text) for result in results] ==
               [passed("3"), passed("12"), passed("1"), passed("10"), passed("5"), passed("7"), passed("1"),
                safety_level == 2 ? broken : passed("5"), passed("8"), passed("13")]
-        safety_level == 2 && @test find_differences(text, calls; copy_limit) == []
+        safety_level == 2 && @test find_differences(program, text, calls) == []
     end
     # Only the code of the level 2 keeps the declarations of a `try`.
     get_code(safety_level) = get_answer(ask_about(text; safety_level), Compiler.ASK_CODE, "run_effect(String)")
@@ -2689,9 +2692,10 @@ end
                 changed("count_other!(Action, Vector{Int}, Counter, Counter)", "writes", "other"), passed("8"), passed("1")]
     # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
     for copy_limit in (100, 0)
-        results = run_calls(compile_program(text; copy_limit), calls)
+        program = compile_program(text; copy_limit)
+        results = run_calls(program, calls)
         @test [(result.outcome, result.text) for result in results] == expected
-        @test find_differences(text, calls; copy_limit) == []
+        @test find_differences(program, text, calls) == []
     end
     # The levels 1 and 0 have no check, and their code is that of a program without the declarations.
     plain = replace(text, r"    declares\([a-zA-Z_., ]*\)\n" => "")

@@ -98,6 +98,13 @@ not count says so, and the command checks no budget there.
 A test that waits for another process or for an agent waits for an event, such as a file or a folder, and never with a loop that computes. Such a
 loop uses the budget, and the load of the machine decides if it is long enough.
 
+Two kinds of work make a test expensive for no reason:
+
+- **A run that reaches its time limit** uses all of this time, and one second of it is 0.5 to 0.7 % of the budget. So a loop without an end gets the shortest limit that the test can give,
+  such as 0.1 s, and one such run checks all that it can show.
+- **A second compilation of the same program.** `find_differences` in [LanguageRun.jl](../../test/LanguageRun.jl) also takes a compiled program. Values that change from one request to the next go
+  into a variable, so that all requests have one text. [SelfCompileTest.jl](../../test/SelfCompileTest.jl) takes the machine code of the compiler from the build of the server.
+
 A test file has no check of a time, because the load of the machine decides it. A time is a row of
 [run-measures.jl](../../test/run-measures.jl).
 
@@ -350,7 +357,7 @@ fault 18 was missed: get_thing_name(BoundProgram, Int), compiler/Edit.gl:59
 
 A random fault needs no build. The command compiles the changed functions once, and the process of a test gets their machine code in place of the real one. This
 process does one test file with one fault and ends, so a fault can not change the result of the next one. A server that a test starts as
-a process of its own does not have the fault.
+a process of its own does not have the fault. The command builds this server before the first fault, because a build in a process with a fault gets the fault.
 
 First, the command runs the test files without a fault. This also gives their limits: with a fault, a file can take five times as long and 10 s more, and two times the
 memory and 200 MB more. A fault that passes a limit, or ends its process, counts as found. Some faults change nothing that a program can
