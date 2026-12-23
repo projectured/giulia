@@ -2305,6 +2305,20 @@ adds the counts of two rounds, so it needs no search for a count.
 **The checks of this merge,** on 2026-12-23: 66 of 70 test files pass. `CloneTest` is over its limit without a new seed (18.9 %), `KeptAnswerTest` needs more than 3,700 MB in its old form, one count of the random
 round of `MergeTest` is too small by chance, and `HolderTest` gave another memory for a holder in this run. `GitBranchTest` did not run. The new calls in `test/TypeParameterFormTest.jl` agree with stock Julia.
 
+**The memory of a holder in `HolderTest`** goes up with each edit by code and falls after 128 MB of new values. The test read it one time, after the fifth edit, and with this branch the fall comes one edit earlier. The
+test now reads it after each of ten edits: it stays under 180 MB, and it falls under 50 MB again.
+
+**The merge of `510e8466`** (print-parts, holder-table, short-forms and `main`), on 2026-12-23, brought `==(x)` with one value, `!test` for a function, and a print that takes the parts of its texts. New calls with type
+parameters showed four faults that came before this merge. Each rule below is a decision of the assistant.
+
+- *A name with a `(` is a slot only when the `(` stands outside of braces* (`find_slot_byte`). `Held{Closure {1, run(String)}}(test)` counted as the call of a slot, and the run stopped with the text "there is no type -".
+- *The stored layout of a struct leaves out the type of LLVM when a field names a closure* (`lacks_closures`). The variables of a closure come from the check of the method around it, and this check can make a value of
+  the struct, so the answer about the struct must not wait for them. `ask_layout` adds them for each other method, and `get_layout!` adds them from the closures of the checker, as for a tuple. Before, the compiler
+  stopped with "the index 0 is outside".
+- *The rule for an element without a value reads the layouts of the checker.* A method that reads its own closure from an array, such as `tests = [x -> x < limit]` and then `tests[1](2)`, had no code and no error.
+  This fault is on `main` too. `run_arrays` in `test/ClosureTest.jl` tests it.
+- *The own check knows no result of an operation on a value such as `Box{T}` or a closure* (`has_hidden_value`), because a method of the program can take it. `!inner` counted as a `Bool`.
+
 **The form of `KeptAnswerTest`** at the last merge, from the session "Giulia coordinator" on 2026-12-23: `struct-conditions` gives it eight rounds of 10 edits, numbers 7501 to 7508, and a round starts with a program. The
 merge takes this form, and no search for other seeds comes before it. A call that selects its method takes `reads_only` from the set of its function there, so the run does not check the condition of a struct after it.
 

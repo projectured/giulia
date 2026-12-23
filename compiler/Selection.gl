@@ -173,7 +173,7 @@ function find_default_constructor(program::Program, name::Int)
     elseif !has_layout(program, name) || has_inner_method(program, name) || has_braces(program.names, name) && has_inner_method(program, get_type_family(program.names, name))
         return 0
     end
-    slot = get_slot!(program.names, name, ask_layout(program, name).field_types)
+    slot = get_slot!(program.names, name, ask_stored_layout(program, name).field_types)
     return make_selection_slot(program.names, NEW_SLOT_START, slot)
 end
 
@@ -227,7 +227,7 @@ function make_constructor_tree(program::Program, slot::Int)
     if !has_layout(program, name)
         return make_node(NODE_NONE, 0, Node[])
     end
-    layout = ask_layout(program, name)
+    layout = ask_stored_layout(program, name)
     is_general = takes_each_value(names, call)
     arguments = Node[]
     values = Node[]

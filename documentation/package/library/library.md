@@ -65,10 +65,8 @@ end
 - **Two names differ,** because a definition has no module: `LockedCondition` is `Threads.Condition`, and `Event` is `Base.Event`. A program that has a struct `Event` of its own keeps it beside the one of the library.
 - **An exception from outside** (`schedule(task, exception; error = true)`) ends the wait for a lock, for an event or for a timer. A task that waits for a condition takes its lock again before it gets the exception.
   A stop by a person does the same, and a lock that `lock(owned) do` took always goes back.
-- **A timer has a task of its own,** which sleeps until its time. So a run with an open timer is no run in which each task waits. `close(timer)` ends the waits for it with an `EOFError`, and lets the other tasks run, as in Julia.
+- **A timer has a task of its own,** which starts at its first time. The time counts from the moment when the program makes the timer, so late timers call their functions in the order of their times, as in Julia. So a run with an open timer is no run in which each task waits. `close(timer)` ends the waits for it with an `EOFError`, and lets the other tasks run, as in Julia.
   The function of a timer runs in one more task, and an exception in it is one line on the standard error.
-- **Two late timers can have another order than in Julia.** A program makes `Timer(f, 0.02)` and `Timer(g, 0.01)`, and then computes for 0.1 s without a wait. Julia calls `g` first, because its time came first. Giulia calls
-  `f` first, because the task of a timer starts to sleep at the first wait of the program, and then both times are over. Each function gets its call. The order is that of Julia as soon as the program waits before the times.
 - **A channel holds values of each type.** So `take!(channel)` has the type `Any`, and a program writes `take!(channel)::Int`. `Channel{T}` comes with the type parameters. A channel has no lock, because its functions stop
   only where they wait.
 - **What is missing:** the keyword `first` of `wait(condition)`, `trylock(action, owned)`, `lock` of a timer or of a channel, `Channel(f)` with the function of a task, `for value in channel`, `isfull`, and `push!`, `popfirst!`

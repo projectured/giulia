@@ -724,6 +724,10 @@ function measure_range_rest!(printer::Printer, parts::Vector{Node}, index::Int, 
         return size
     elseif is_one_piece(part)
         return 1 + measure_value!(printer, part) + measure_range_rest!(printer, parts, index + 1, rest)
+    elseif is_test_call(part)
+        # A `(` stands before the call and a `)` behind it.
+        rest_of_call = 1 + measure_range_rest!(printer, parts, index + 1, rest)
+        return 2 + ncodeunits(get_text(printer.names, part.name)) + measure_list_start!(printer, part.children, 1, rest_of_call)
     elseif part.kind == NODE_CALL
         name = get_printed_name(printer.names, part.name)
         return 1 + ncodeunits(name) + measure_list_start!(printer, part.children, 1, measure_range_rest!(printer, parts, index + 1, rest))
@@ -934,12 +938,12 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         # `-1` is a number, and `-(1)` is the minus before a number.
         value = node.children[1]
         print!(printer, "-")
-        print_value!(printer, value, takes_rest(value) || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT, rest)
+        print_value!(printer, value, takes_rest(value) || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || starts_with_comparison(value), rest)
     elseif is_operation(node)
         print_operation!(printer, node, rest)
     elseif node.name == NAME_NOT
         print!(printer, "!")
-        print_value!(printer, node.children[1], takes_rest(node.children[1]), rest)
+        print_value!(printer, node.children[1], takes_rest(node.children[1]) || starts_with_comparison(node.children[1]), rest)
     elseif node.name == NAME_ASYNC
         print_async!(printer, node.children[1], rest)
     elseif is_vector_type(printer.names, node.name)
@@ -1101,11 +1105,12 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
     right = node.children[2]
     if node.name == NAME_COLON
         for index in 1:(length(node.children) - 1)
-            print_value!(printer, node.children[index], takes_rest(node.children[index]), measure_range_rest!(printer, node.children, index, rest))
+            part = node.children[index]
+            print_value!(printer, part, takes_rest(part) || starts_with_comparison(part), measure_range_rest!(printer, node.children, index, rest))
             print!(printer, ":")
         end
         last = node.children[length(node.children)]
-        print_value!(printer, last, takes_rest(last), rest)
+        print_value!(printer, last, takes_rest(last) || starts_with_comparison(last), rest)
         return
     end
     print_value!(printer, node.children[1], needs_left_parentheses(printer, node, node.children[1]), 1 + ncodeunits(operator))
@@ -1307,9 +1312,22 @@ function find_escape_letter(byte::Int)
     return 0
 end
 
-# Whether a node has an operator between two values.
+# Whether a node has an operator between two values, or a `-` before one.
 function is_operation(node::Node)
-    return node.kind == NODE_CALL && get_rank(node.name) > 0
+    return node.kind == NODE_CALL && get_rank(node.name) > 0 && !is_test_call(node)
+end
+
+# Whether a node is the call of a comparison with one value, such as `==(x)`.
+function is_test_call(node::Node)
+    return node.kind == NODE_CALL && length(node.children) == 1 && is_comparison_name(node.name)
+end
+
+# Whether the text of a value starts with the sign of a comparison, as `==(x)` and `==(x).f`. Directly behind another sign, the two would be one sign.
+function starts_with_comparison(node::Node)::Bool
+    if node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_VALUE_CALL || node.kind == NODE_TYPED_VALUE
+        return starts_with_comparison(node.children[1])
+    end
+    return is_test_call(node)
 end
 
 # Whether a value goes on after its first part, so that it is in parentheses beside an operator: an operation, `x -> value` or `@async value`. An

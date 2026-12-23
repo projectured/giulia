@@ -557,7 +557,7 @@ function check_function_once!(checker::FunctionChecker)
     if !check_name_braces!(checker, tree)
         # The braces behind the name have the error.
     elseif has_layout(program, tree.name) && !calls_new(program.names, tree) &&
-       has_same_numbers(get_method_types(program, get_positional_slot(program.names, slot)), ask_layout(program, tree.name).field_types)
+       has_same_numbers(get_method_types(program, get_positional_slot(program.names, slot)), ask_stored_layout(program, tree.name).field_types)
         add_check_error!(checker, tree, combine_texts([get_method_text(checker), " has the types of the fields of ", name,
             "; this method makes the value with `new`"]))
     end
@@ -1006,7 +1006,7 @@ function is_memory_type(program::Program, type::Int, outer::Vector{Int})::Bool
 end
 
 # The layout of a struct that exists, of the type of a function, or of a tuple type. The checker has the layouts of the closures of its method. The layout of a
-# closure can change while the check runs, so a tuple keeps its layout only when the method has no closure.
+# closure can change while the check runs, so a tuple and a struct that names a closure keep their layouts only when the method has no closure.
 function get_layout!(checker::FunctionChecker, name::Int)
     for closure in checker.closures
         if closure.type == name
@@ -1019,17 +1019,80 @@ function get_layout!(checker::FunctionChecker, name::Int)
         end
     end
     layout = make_layout(false)
+    can_change = length(checker.closures) > 0
     if is_tuple_type(checker.program.names, name)
         layout = get_tuple_layout!(checker, name)
-        if length(checker.closures) > 0
-            return layout
-        end
-    else
+    elseif is_function_type(checker.program.names, name)
         layout = ask_layout(checker.program, name)
+        can_change = false
+    else
+        layout = ask_stored_layout(checker.program, name)
+        can_change = can_change && lacks_closures(layout)
+        if lacks_closures(layout)
+            add_checked_types!(checker, layout)
+        end
+    end
+    if can_change
+        return layout
     end
     push!(checker.layout_names, name)
     push!(checker.layouts, layout)
     return layout
+end
+
+# Whether an array can have an element of a type without a value, which `Vector{T}(undef, count)` makes. The first address in such an element is 0: a
+# text, a symbol, a type, an array, a struct that can change and a value of an open type are an address. A number is 0 instead, as each other element.
+function can_be_undefined(checker::FunctionChecker, type::Int)::Bool
+    names = checker.program.names
+    if type == NAME_STRING || type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_vector_type(names, type) || is_open_type(checker.program, type)
+        return !holds_nothing_first(checker, type)
+    elseif is_plain_or_address(names, type)
+        return false
+    end
+    return find_undefined_field(checker, type) != 0 || get_layout!(checker, type).is_mutable
+end
+
+# The place of the first field of a struct, or of the first part of a tuple, that is an address in an element without a value, or 0. A field of an open type is one,
+# also when it can be `nothing`, because only an element that is itself of such a type gets the value `nothing`.
+function find_undefined_field(checker::FunctionChecker, type::Int)
+    field_types = get_layout!(checker, type).field_types
+    for index in 1:length(field_types)
+        if is_open_type(checker.program, field_types[index]) || can_be_undefined(checker, field_types[index])
+            return index
+        end
+    end
+    return 0
+end
+
+# Whether each element of a new array is `nothing`. In Julia, an array keeps the values of a union in itself when no type of the union has an address,
+# and `Nothing` is the first one.
+function holds_nothing_first(checker::FunctionChecker, type::Int)
+    return is_union_type(checker.program.names, type) && has_number(get_member_types(checker.program.names, type), NAME_NOTHING_TYPE) && has_no_address(checker, type)
+end
+
+# Whether no value of a type is or holds an address of a value in Julia.
+function has_no_address(checker::FunctionChecker, type::Int)::Bool
+    names = checker.program.names
+    types = Int[]
+    if is_union_type(names, type)
+        types = get_member_types(names, type)
+    elseif type == NAME_STRING || type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_vector_type(names, type) || is_open_type(checker.program, type)
+        return false
+    elseif is_plain_or_address(names, type)
+        return true
+    else
+        layout = get_layout!(checker, type)
+        if layout.is_mutable
+            return false
+        end
+        types = layout.field_types
+    end
+    for member in types
+        if !has_no_address(checker, member)
+            return false
+        end
+    end
+    return true
 end
 
 # Check the statements of a block. Return whether a path reaches its end. The statements after one that no path leaves at its end never run.
@@ -2097,7 +2160,7 @@ function check_address!(checker::FunctionChecker, node::Node, user::String)
     type = find_value_type!(checker, node)
     if type == 0 || type == NAME_STRING || is_vector_type(program.names, type)
         return
-    elseif !is_plain_type(type) && has_layout(program, type) && ask_layout(program, type).is_mutable
+    elseif !is_plain_type(type) && has_layout(program, type) && ask_stored_layout(program, type).is_mutable
         return
     end
     add_check_error!(checker, node, combine_texts([user, " needs a text, an array or a struct that can change, ", describe_value(checker, node), " gives ",
@@ -2463,11 +2526,11 @@ end
 
 # Find the method for a call of the function `name` of the language with values of the types `types`: one of the program, or one that the language has as a
 # tree. The node then calls it, and the result is the type of the call. When only the types of the language are in the call, no method of the
-# program can win, so the compiler asks no question about them.
+# program can win, so the compiler asks no question about them. A comparison with one value, such as `==(x)`, is always a call of a method of the program.
 function find_method_type!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
     program = checker.program
     names = program.names
-    is_own = has_own_type(names, types)
+    is_own = has_own_type(names, types) || length(types) == 1 && is_comparison_name(name)
     if has_number(types, 0) && (is_own || has_open_value(checker, types))
         return 0
     elseif has_number(types, 0)
@@ -2746,9 +2809,19 @@ end
 # The type of an operation that the language computes itself, on values of the types `types`.
 function find_language_operation_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
     left = types[1]
-    if node.name == NAME_NOT
+    if node.name == NAME_NOT && left != 0 && (left == NAME_FUNCTION_TYPE || is_function_type(checker.program.names, left))
+        add_check_error!(checker, node, combine_texts(["there is no method ", get_text(checker.program.names, get_slot!(checker.program.names, NAME_NOT, types)),
+            "; the opposite of a function needs a method of the program, such as `function Base.:!(test::Function)`, or a closure `x -> !test(x)`"]))
+        return NAME_BOOL
+    elseif node.name == NAME_NOT
         check_found_type!(checker, node.children[1], left, NAME_BOOL, describe_operator(checker, node))
         return NAME_BOOL
+    elseif length(types) == 1 && is_comparison_name(node.name)
+        name = get_text(checker.program.names, node.name)
+        add_check_error!(checker, node, combine_texts(["there is no method ", get_text(checker.program.names, get_slot!(checker.program.names, node.name, types)),
+            "; the language compares two values, and `", name, "(value)` needs a method of the program, such as `function Base.:(", name, ")(value)`, or a closure `x -> x ",
+            name, " value`"]))
+        return 0
     elseif length(types) == 1
         return find_negation_type!(checker, node, left)
     end
@@ -3062,7 +3135,7 @@ function find_call_type!(checker::FunctionChecker, node::Node)
         # `Vector{T}(undef, count)`
         check_type_of!(checker, node.children[1], NAME_INT, "the count of a new array")
         return find_type!(checker, node.name, node)
-    elseif find_byte(get_text(checker.program.names, node.name), 40) != 0
+    elseif find_slot_byte(get_text(checker.program.names, node.name), 40) != 0
         return find_slot_call_type!(checker, node)
     end
     program = checker.program
@@ -3090,7 +3163,7 @@ function find_call_type!(checker::FunctionChecker, node::Node)
     if !has_error && !has_keyword && length(types) == 1 && has_layout(program, node.name) && !check_single_value!(checker, node, types[1])
         return 0
     elseif !has_keyword && has_layout(program, node.name) && uses_default_constructor(program, node.name, types) &&
-       (!is_open || fits_places(program, types, ask_layout(program, node.name).field_types))
+       (!is_open || fits_places(program, types, ask_stored_layout(program, node.name).field_types))
         return find_struct_type!(checker, node, node.name, types)
     elseif has_error
         check_unknown_call!(checker, node)
@@ -3496,8 +3569,9 @@ function check_text_parts!(checker::FunctionChecker, node::Node, user::String)
                 describe_value(checker, value), " gives ", get_text(checker.program.names, type)]))
         end
     end
-    if length(node.children) > checker.text_size
-        checker.text_size = length(node.children)
+    count = length(list_joined_parts(checker.program.names, node))
+    if count > checker.text_size
+        checker.text_size = count
     end
 end
 

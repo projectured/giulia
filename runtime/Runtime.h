@@ -443,7 +443,7 @@ typedef struct {
     char *(*wait_for_notice)(char **table, TaskList *condition);
     int64_t (*notify_tasks)(char **table, TaskList *condition, char *value, bool wakes_all, bool is_exception);
     // The functions of the clock use these three.
-    void (*sleep_task)(char **table, double seconds, char *value, const int64_t *types);
+    void (*sleep_task)(char **table, Task *waiter, double seconds, char *value, const int64_t *types);
     double (*read_time)(char **table);
     int64_t (*read_clock)(char **table);
     // `Base._wait2` and `errormonitor` use these two.
@@ -496,7 +496,8 @@ typedef struct {
 //   FAULT_TYPE                                         the address of the value, and the number of the type that it needs, below 0 for a condition
 //   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
 //   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
-//   FAULT_LANGUAGE_LIMIT                               nothing, because the machine has the text of the reason
+//   FAULT_LANGUAGE_LIMIT                               the address of a called value whose method depends on the types in a tuple, or 0 when the
+//                                                      machine has the text of the reason
 //   FAULT_NO_NUMBER, FAULT_OVERFLOW                    the same: the text of the exception is the reason
 //   FAULT_NOT_YET                                      the address of the text of the reason
 // The fault that a run gives has the number of the elements, of the parts or of the bytes in place of an address.
@@ -603,7 +604,7 @@ void yield_task(char **table);
 void wait_for_task(char **table, Task *task, const int64_t *types);
 char *wait_for_notice(char **table, TaskList *condition);
 int64_t notify_tasks(char **table, TaskList *condition, char *value, bool wakes_all, bool is_exception);
-void sleep_task(char **table, double seconds, char *value, const int64_t *types);
+void sleep_task(char **table, Task *waiter, double seconds, char *value, const int64_t *types);
 double read_time(char **table);
 int64_t read_clock(char **table);
 void add_waiter(char **table, Task *task, Task *waiter, const int64_t *types);

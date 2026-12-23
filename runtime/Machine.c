@@ -239,14 +239,11 @@ static const char *get_type_name(char **table, int64_t value) {
     return name ? name : "of an unknown type";
 }
 
-// Whether Julia has a method of a function of the language for a count of values that no entry has: `+` of three numbers, and `==(1)`, which gives a function.
+// Whether Julia has a method of a function of the language for a count of values that no entry has, such as `+` of three numbers.
 static bool has_julia_count(const char *type_name, int64_t count) {
     static const char *const many[] = {"typeof(+)", "typeof(*)", "typeof(&)", "typeof(|)", "typeof(xor)", "typeof(push!)"};
-    static const char *const one[] = {"typeof(==)", "typeof(!=)", "typeof(<)", "typeof(<=)", "typeof(>)", "typeof(>=)"};
     for (size_t index = 0; index < sizeof many / sizeof many[0]; index++)
         if (count > 2 && strcmp(type_name, many[index]) == 0) return true;
-    for (size_t index = 0; index < sizeof one / sizeof one[0]; index++)
-        if (count == 1 && strcmp(type_name, one[index]) == 0) return true;
     return false;
 }
 
@@ -452,6 +449,10 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
     if (kind == FAULT_CALL) {
         kind = write_call_reason(table, first, second);
         first = second = 0;
+    }
+    if (kind == FAULT_LANGUAGE_LIMIT && first) {
+        snprintf(fault_text, sizeof fault_text, "the call of a value of the type %s would select its method by the types in a tuple, which is not in the language yet", get_type_name(table, first));
+        first = 0;
     }
     if (is_exception(kind)) {
         leave_throws(table, kind, NULL);

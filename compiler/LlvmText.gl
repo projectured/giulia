@@ -2017,7 +2017,7 @@ function write_array_loop!(writer::LlvmWriter, node::Node)
     elements = add_value!(writer, ["load ptr, ptr ", values])
     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", index])
     element = add_value!(writer, ["load ", type, ", ptr ", address])
-    if can_be_undefined(writer.checker.program, element_type)
+    if can_be_undefined(writer.checker, element_type)
         note_node!(writer, node.children[1])
         write_defined_check!(writer, element, element_type)
     end
@@ -2349,7 +2349,7 @@ end
 
 # Write the check that an element of an array has a value (`can_be_undefined`).
 function write_defined_check!(writer::LlvmWriter, value::String, type::Int)
-    if can_be_undefined(writer.checker.program, type)
+    if can_be_undefined(writer.checker, type)
         write_address_check!(writer, value, type)
     end
 end
@@ -2363,7 +2363,7 @@ function write_address_check!(writer::LlvmWriter, value::String, type::Int)
     elseif type == NAME_SYMBOL
         write_check!(writer, ["icmp ne i64 ", value, ", 0"], FAULT_UNDEFINED, "0", "0")
     else
-        place = find_undefined_field(checker.program, type)
+        place = find_undefined_field(checker, type)
         field = add_value!(writer, ["extractvalue ", llvm_type, " ", value, ", ", make_number_text(place - 1)])
         layout = get_layout!(checker, type)
         write_address_check!(writer, field, layout.field_types[place])
@@ -2413,7 +2413,7 @@ function write_undefined_array!(writer::LlvmWriter, node::Node)
     count = write_value!(writer, node.children[1])
     element_type = get_element_type(checker.program.names, node.type)
     filler = "null"
-    if holds_nothing_first(checker.program, element_type)
+    if holds_nothing_first(checker, element_type)
         filler = write_empty_value!(writer, NAME_NOTHING_TYPE)
     end
     note_node!(writer, node)

@@ -985,8 +985,10 @@ Facts of the first land, 2026-12-23:
 
 - **Two programs of `TaskLibraryTest` were red on GitHub, and the test was wrong.** Their order or their upper bound came from the clock. On a slow machine, stock Julia itself gives another order. Such a program now looks at
   the clock before each wait and tries again with longer pauses, and an upper bound holds for one of five tries. All programs with a clock gave one result in both languages with eight busy processes on two cores.
-- **An open difference: two late timers.** When a program makes two timers and computes past both times without a wait, Giulia calls their functions in the order in which the program made them, and Julia in the order of the times.
-  The task of a timer starts to sleep at the first wait, and `sleep` knows no time that is over. The repair needs a sleep until a fixed time, which is a function inside the run process.
+- **Two late timers had another order than in Julia.** When a program made two timers and computed past both times without a wait, their functions ran in the order in which the program made them. The task of a timer started to
+  sleep at the first wait of the program. Now `Base._wait2(seconds, waiter)` puts this task into the list of the tasks that sleep when the program makes the timer. `time_late` in `TaskLibraryTest` compares it with stock Julia.
+- **The form is a proposal of the assistant.** `Base._wait2` of Julia takes more than one kind of thing to wait for, so a time is one more kind. It needs no new name, no new entry of the machine and no new helper, because `sleep_task`
+  takes the task that sleeps. Rejected: a sleep until a fixed time, because the tasks of the timers start one after the other, and each late one then wakes at once.
 - **A task that fails drops the place of its last call first,** so a sample of a profile reads no old frame.
 
 The checks of the whole part, on 2026-12-23, with the code of all branches before this one:

@@ -14,13 +14,15 @@ This guide says which command to run after a change, how the test command works,
 | a part of the compiler, the server or the run process, before a land | the short random comparison of the part, which GitHub runs when the land names it, such as `--compare proof` ([the table](#the-random-comparisons)) |
 | a test | `test/run-faults.jl` with `random 20` for the code that the test must guard ([The faults](#the-faults)). The report of the next night has more faults |
 | a task of `test/agent-tasks/`, or its program | `julia --project test/check-agent-tasks.jl <task>`, and then `test/run-agent-tasks.jl --agent solution <task>` ([The tasks for agents](#the-tasks-for-agents)) |
-| before a land | nothing more here: GitHub runs all test files ([the land on GitHub](#the-land-on-github)) |
+| the compiler, the server or the seed, before a land | `CloneTest` and `SeedTest`, and each other file of [the list of GitHub](#the-files-that-only-github-runs) whose part the branch changes |
+| before each other land | nothing more here: GitHub runs all test files ([the land on GitHub](#the-land-on-github)) |
 
 Run the smallest set of files that covers the change first.
 
 ## The test command
 
-`julia --project test/runtests.jl` runs them all, and `julia --project test/runtests.jl StoreTest BinderTest` runs two of the files.
+`julia --project test/runtests.jl` runs them all without [the files that only GitHub runs](#the-files-that-only-github-runs), and
+`julia --project test/runtests.jl StoreTest BinderTest` runs two of the files. With `--part 1/1`, the command runs all files.
 `Pkg.test()` runs the same file. The exit code is 1 when a file did not pass, and 2 when a name is no test file. The answer has one line for each
 file that passed, and under it a line for each test that this machine can not run. For each other one, it has the tests that did not pass:
 
@@ -57,14 +59,14 @@ memory limit. The command finds these files by the names in `load_helpers`: each
 
 ## The budget of all test files
 
-Each new test adds a little time, and no single test is the cause when all of them are slow. So all test files have a budget: an agent waits
+Each new test adds a little time, and no single test is the cause when all of them are slow. So the test files of a run without a name have a budget: an agent waits
 at most 60 s for them with 8 free cores. The budget counts instructions in user mode, because their count does not change with the work of other
 processes on the machine, and the clock does. `BUDGET` in [TestFiles.jl](../../test/TestFiles.jl) is the count that the files used in 60 s on
 the machine that measured it.
 
 The runner counts the instructions of a file with each thread and process that the file starts, such as a server. The first process of each
 job is a shell that stops itself. While it is stopped, the runner opens a counter of `perf_event_open` on it, and then lets it go on into the
-command of the file. The line of each file ends with its share of the budget. A run of all files adds the share of all of them to its last line:
+command of the file. The line of each file ends with its share of the budget. A run without a name adds the share of all its files to its last line:
 
 | The cost | What the command does |
 |---|---|
@@ -73,6 +75,7 @@ command of the file. The line of each file ends with its share of the budget. A 
 | all files: over the budget | The exit code is 1, and it names the five files with the largest cost. |
 | one file: over 13 % of the budget | This file did not pass. |
 | a run of chosen files, or of a part of all files | It shows the share of each file, and checks no sum. |
+| `--part 1/1` | It checks the same sum, without the files that only GitHub runs, and a second line has the share of all files with them. |
 
 A run of all files, or of a part of them, builds the server one time before the test files, and each file uses this build. The first line of the output has the time and the
 cost of the build. The first build in a folder costs much more than a later one, so the build belongs to no file and is not in the sum. A run of chosen
@@ -83,10 +86,30 @@ A second command can build the server in the same folder during a run, such as a
 [HolderTest.jl](../../test/HolderTest.jl) that a holder has the same open files before and after a fault can fail. To change the source at the same time, use
 another worktree.
 
-**The check of each day.** GitHub can not count instructions, and a complete run on this machine before each land makes the lands wait. So one job each day checks the
+### The files that only GitHub runs
+
+Seven files cost much, and each one tests a part that few branches change. A run without a name leaves them to GitHub, says so in its last line, and does not count them in the budget.
+GitHub runs all files at each land, so no check is lost. `FILES_ONLY_ON_GITHUB` in [TestFiles.jl](../../test/TestFiles.jl) names them, and only the owner adds a file there.
+
+| File | What it checks | Run it here by its name before a land |
+|---|---|---|
+| `CloneTest` | the seed in git starts a clone of this commit | when the branch changes the compiler, the server or the seed. Run `SeedTest` too. |
+| `KeptAnswerTest` | each kept answer and each record is equal to a new one, after random edits | when the branch changes an answer that is kept |
+| `ProofTest` | the server, a server with an empty store and stock Julia give the same outcome of each test, after random edits | when the branch changes what the store keeps. The land then names the comparison `proof` too. |
+| `CollectTest` | what `collect` deletes and what stays, and that a store that deletes gives the answers of a store that keeps all | when the branch changes `server/Collect.gl`, or adds a table or a file to the store |
+| `ManyAgentsTest` | agents at the same time lose no edit, and get the answers that each one gets alone | when the branch changes the holders, the locks or the queue of the requests |
+| `InstanceComparisonTest` | random requests with edits, crashes and kills leave the values from before or from after each request | when the branch changes the start of an instance or its requests |
+| `ReaderComparisonTest` | the reader accepts and refuses the same texts as the parser of Julia | when the branch changes the reader |
+
+Without this run, a fault costs more: a red branch leaves the queue of the lands, and all branches behind it start again.
+
+### The check of each day
+
+GitHub can not count instructions, and a complete run on this machine before each land makes the lands wait. So one job each day checks the
 budget of `main`: `test/check-budget.sh <folder>`, in a job with 4 cores and 8 GB. It runs all test files two times and takes the second run. The first run of new code also
 pays for the work of Julia to compile it, which was 24 points of the budget in one case. [check-budget.sh](../../test/check-budget.sh) keeps the shares of each run in
-`budget.tsv` in this folder. When all files need more than the limit, or a file did not pass, it writes a finding with the files that grew and the lands since the last run.
+`budget.tsv` in this folder. When the files of a run without a name need more than the limit, or a file did not pass, it writes a finding with the files that grew and the lands since the last run.
+It always gives two shares: the one that has the limit, and the one of all files with those that only GitHub runs. So a file that moves to GitHub is no gain of work.
 
 - **The session whose land added the most makes room,** in a commit of its own, before the next branch with more test work lands. It makes a test cheaper, or it moves random
   rounds from a test file to the [random comparison](#the-random-comparisons) of the part, or it asks the owner.
@@ -413,7 +436,7 @@ its kind, its limit, its step and its record.
 | `... record <measure>... --reason <text> --owner` | the same for a value that is worse than the record on `main` by more than 2 %, with the word of the owner |
 | `julia --project test/run-measures.jl record --new` | the record of each exact row that has none, such as a new row |
 
-The instructions of a request are the least of its runs, and a time is the median. The server still works after an answer: the process of a request ends,
+The instructions of a request and its time are the median of its runs. The server still works after an answer: the process of a request ends,
 and a holder searches for free memory after 100 ms without a request. So an exact run waits before each counted request until the server is quiet.
 
 The first edit of a program with 10,000 functions needs up to 19 s of processor time. So the parts that do not measure this edit start with a copy of one store that

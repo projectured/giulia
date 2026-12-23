@@ -25,7 +25,7 @@ const PRINT_PROGRAM = """
     end
 
     function read_source(source::Shown)
-        println("read ", source.count)
+        println("read \$(source.count)")
         return source.count
     end
 
@@ -119,9 +119,12 @@ const PRINT_PROGRAM = """
         end
         @test errors_of("function f(x::Int)\n requires(show_lines(1, x) == x)\n return x\nend") ==
               [("f(Int)", 2, "a `requires` only reads, show_lines(Int, Int) can have an effect outside of the program")]
-        # The text of a print is no value of the program. A text with a value in it is one.
+        # The text of a print is no value of the program, and a text with a value in it is none when the print takes it. Another text with a value is one.
         @test errors_of("function f(x::Int)\n declares(makes_nothing)\n println(x, \"a\", 1.5)\n print()\n return x\nend") == []
-        @test errors_of("function f(x::Int)\n declares(makes_nothing)\n println(\"\$x\")\n return x\nend") ==
+        for values in ("\"\$x\"", "\"a \$x b\", x", "string(x, \"a\")", "\"\$(string(x, \"\$x\"))\", \"\"")
+            @test (values, errors_of("function f(x::Int)\n declares(makes_nothing)\n println($values)\n return x\nend")) == (values, [])
+        end
+        @test errors_of("function f(x::Int)\n declares(makes_nothing)\n text = \"\$x\"\n println(text)\n return x\nend") ==
               [("f(Int)", 3, "this makes a value of the type `String`, and the method declares `makes_nothing`")]
         # A test that reaches a C function has the error of before, also when it prints first.
         @test errors_of("function test_f()\n println(1)\n return read_source(Parent(3)) == 3\nend") |> only |> last |> contains("read_source(Parent)")
@@ -425,8 +428,34 @@ const PRINT_PROGRAM = """
                 return count
             end
 
+            # The values of a line run in their order, and each one before the line comes out. An exception in a value leaves nothing of the line.
+            function get_shown(number::Int)::Int
+                println("value \$number")
+                number < 0 && error("no value")
+                return number
+            end
+
+            function add_number!(numbers::Vector{Int})::Int
+                push!(numbers, 1)
+                return length(numbers)
+            end
+
+            function show_parts()
+                numbers = Int[]
+                println("\$(length(numbers)) \$(add_number!(numbers)) \$(length(numbers))")
+                println("a ", "b \$(get_shown(1)) c", ' ', string("d", get_shown(2), "e \$(string(3, 'x'))"), "", true)
+                print("no line end", "\$("")", string())
+                println("\$(get_shown(4))")
+                try
+                    println("before \$(get_shown(5)) and \$(get_shown(-1)) behind")
+                catch
+                    println("no line")
+                end
+            end
+
             function start_values(arguments::Vector{String})::Int
                 show_values(length(arguments))
+                show_parts()
                 for index in 1:length(arguments)
                     println(index, ": ", arguments[index])
                 end

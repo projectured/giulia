@@ -2539,17 +2539,27 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
     end
 
     @testset "a report with values of open types and calls that select their method is the same as that of the server in Julia" begin
-        # Each case has a server of its own, because the cases differ in their programs.
-        function explain_case(ask, test, programs)
-            for program in programs
-                program isa Pair ? ask(first(program), "main", vcat(last(program))...) : ask("set", "main"; input = program)
-                ask("test", "main")
+        # Each case has a branch of its own with its edits. It comes from a branch with the first program of the case, which many cases share.
+        first_programs = unique(first(programs) for (_, programs, _) in OPEN_VALUE_CASES)
+        function explain_cases(ask)
+            for (index, program) in enumerate(first_programs)
+                ask("branch", "program-$index", "main")
+                ask("set", "program-$index"; input = program)
+                ask("test", "program-$index")
             end
-            return ask("explain", "main", test)
+            return map(enumerate(OPEN_VALUE_CASES)) do (index, (test, (program, edits...), _))
+                branch = "case-$index"
+                ask("branch", branch, "program-$(findfirst(==(program), first_programs))")
+                for edit in edits
+                    edit isa Pair ? ask(first(edit), branch, vcat(last(edit))...) : ask("set", branch; input = edit)
+                    ask("test", branch)
+                end
+                return ask("explain", branch, test)
+            end
         end
-        for (test, programs, expected) in OPEN_VALUE_CASES
-            julia_answer = with_server(server -> explain_case((arguments...; input = "") -> ask_server(server, arguments...; input).text, test, programs))
-            answer = mktempdir(folder -> with_new_server(send -> explain_case((arguments...; input = "") -> last(send(arguments...; input)), test, programs), folder))
+        julia_answers = with_server(server -> explain_cases((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        answers = mktempdir(folder -> with_new_server(send -> explain_cases((arguments...; input = "") -> last(send(arguments...; input))), folder))
+        for (answer, julia_answer, (_, _, expected)) in zip(answers, julia_answers, OPEN_VALUE_CASES)
             @test answer == julia_answer
             @test read_difference(answer) == expected
         end

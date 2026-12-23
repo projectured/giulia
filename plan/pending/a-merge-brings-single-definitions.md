@@ -1,11 +1,11 @@
 # A merge brings single definitions
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). It is the plan of stage 9 of
+> **Status (2026-12-23):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). It is the plan of stage 9 of
 > [the roadmap](the-roadmap.md). Step 1, the probe, is done ([section 9](#9-the-results-of-the-probe)). It found that a merge can start from a wrong
 > version after a `collect`, so the plan stopped by its own rule. The owner approved six corrections on 2026-12-22
 > ([section 9.5](#95-the-corrections)), and sections 2 to 7 have them. Step 2, the small merge, is done ([section 10](#10-what-step-2-built)), and so is
-> step 3, the answer and the options ([section 11](#11-what-step-3-built)), and step 4, the file `origins` in git ([section 12](#12-what-step-4-built)). Step 5
-> is the next one, and it waits for nothing. Step 6 also waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
+> step 3, the answer and the options ([section 11](#11-what-step-3-built)), and step 4, the file `origins` in git ([section 12](#12-what-step-4-built)). Step 5,
+> the proof and the measures, is in work ([section 13](#13-what-step-5-built)). Step 6 waits for it, and also waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
 
 ## 1. The goal
 
@@ -764,8 +764,8 @@ the rules from `merges`.
   has, and a new store gives the same answers.
 - `exchange` stays with the server in Julia, and `git-merges` tests small merges between two stores.
 
-**It found five faults of the server** on its first day. A repair of each one is in this branch, with a test that
-fails without it. The faults 1 and 4 can lose a change of an agent without a question, and fault 5 stores a wrong text.
+**It found seven faults.** The repair of each one has a test that fails without it. The faults 1, 4 and 6 can lose a change of an agent without a question, and fault 5 stores a
+wrong text. The repairs of the faults 1 to 5 are on `main` since 2026-12-23 (01edaa21), and those of the faults 6 and 7 since the evening of the same day.
 
 **1. A small merge could lose a method.** Alice deletes `f(Int)` and writes it again, so her method has a new number. `main` still has the old one.
 
@@ -778,9 +778,7 @@ Only a merge with the name of the method had the fault. A merge of the whole fun
 method of the other side with the same types (`add_double_methods!` in [MergeAnswer.gl](../../server/MergeAnswer.gl)). With `--replace`, the version of the source holds for both.
 
 - `missing` and `--with-used` do not count such a method as one that the target does not have. When the texts differ, it is in `differ`.
-- An open name can get its thing in the merge, and give two methods the same types only then. The method of the source then does not come and gets no entry (`list_sure_entries`),
-  so a later merge compares both. After a decision, the method of the text has an entry too, and the entry says that the merge compared both. Without it, the later merge asks the
-  same question again.
+- An open name can get its thing in the merge, and give two methods the same types only then. This is fault 6.
 - An entry that a server wrote before this repair stays. When a small merge of steps 2 to 4 met this case, the next full merge still deletes the method. The older programs of the store
   keep it.
 
@@ -811,4 +809,26 @@ it gives a field without a name its name back.
 A smaller fault of the same search: a function without a method could stay. The source deleted a function, and the merge of one group brought the delete of the methods in this
 group. The function stayed for a method in another group, but it got an entry. The next full merge then deleted this method and not the function. A function that stays for something outside the
 merge gets no entry now.
+
+**6. A small merge could lose a method that has an open name.** This is fault 1 in a rare form, and the repair of fault 1 did not see it. Alice deletes `f(Box)` and `struct Box`, and
+then she writes `f(Box)` again. No struct has the name `Box` in her program now, so the name is open. `bob` still has the struct and the old method.
+
+| | Before the repair | Now |
+|---|---|---|
+| `merge alice bob --only 'f(Box)'` | `bob` keeps the old method, and gets an entry for the new one. The answer says "bob … deleted it". | The new method comes, and its `Box` is the struct of `bob`. |
+| then `merge alice bob` | It deletes the method, and there was no question. | `f(Box)` stays. |
+
+The server compared the types of the two methods before the merge, and `Box` meant two things then. The compiler sees the pair, because it drops one of the two methods. So it now keeps
+each such pair (`double_methods` of a `BoundProgram`). When a merge did not look at the second method, the server starts it again with both (`list_unknown_doubles` in
+[MergeAnswer.gl](../../server/MergeAnswer.gl)). `merge_programs` returns the conflicts for this, and `check_merge` ends the request with them. The special rule for such an entry in
+`list_sure_entries` went away.
+
+**7. A small merge did not bring the thing of an open name in a condition.** `main` has `c(x::Int)` with `requires(size_of(x) > 0)`, and no `size_of`. Alice writes this function, so her
+condition uses it. `merge alice main --only 'c(Int)'` changed nothing, and said "main has a newer version". For a use in the body, the use came, and the answer had `size_of(Int)` in
+`missing`. The compiler has now one rule for both: when the target changed nothing, it takes the version of the source (`choose_side_part!` in [Merge.gl](../../compiler/Merge.gl)).
+Before, the name could later get another thing than in the source, also after a full merge.
+
+**The comparison was wrong and not the server** in some other cases. It now knows them: a question that is not necessary because a name is open in one version only
+([Limits of today](../../documentation/package/compiler/program.md#limits-of-today)), a union whose members stand in another order, and a deleted function that stays for a method in
+another group and has the new name of the source.
 

@@ -19,20 +19,24 @@ function find_tuple_type!(checker::FunctionChecker, node::Node)
     return make_tuple_type(checker.program.names, types)
 end
 
-# The layout of a tuple type from those of its parts. The checker has the layouts of the closures of its method, and no question gives them yet.
+# The layout of a tuple type from those of its parts.
 function get_tuple_layout!(checker::FunctionChecker, type::Int)::Layout
     names = checker.program.names
     layout = make_layout(false)
     layout.field_names = list_layout_names(names, type)
+    layout.field_types = get_part_types(names, type)
+    add_checked_types!(checker, layout)
+    return layout
+end
+
+# Find the type of LLVM of a layout from the types of its fields. The checker has the layouts of the closures of its method, and no question gives them yet.
+function add_checked_types!(checker::FunctionChecker, layout::Layout)
     types = String[]
-    parts = get_part_types(names, type)
-    for index in 1:length(parts)
-        push!(layout.field_types, parts[index])
-        push!(types, get_llvm_type!(checker, parts[index]))
-        layout.has_data = layout.has_data || has_data(checker, parts[index])
+    for type in layout.field_types
+        push!(types, get_llvm_type!(checker, type))
+        layout.has_data = layout.has_data || has_data(checker, type)
     end
     layout.fields_type = combine_texts(["{ ", join_texts(types, ", "), " }"])
-    return layout
 end
 
 # ------------------------------------------------------------------------------------------------------------------- the parts of a tuple

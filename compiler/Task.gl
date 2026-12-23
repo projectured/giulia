@@ -5,8 +5,9 @@
 # the value of the function of the task, or no value when this function gives none. Both have the type `Any`, as in Julia.
 #
 # `Base.isempty(condition)` says whether no task waits for a condition, and `Base._wait2(task, waiter)` lets the second task go on at the end of the first one,
-# as if it waited for it. The library needs both, and Julia has them with these names. `errormonitor(task)` writes the exception of the task to the standard
-# error, so it counts as an effect outside of the program.
+# as if it waited for it. The library needs both, and Julia has them with these names. `Base._wait2(seconds, waiter)` lets the task go on after a time, as if it
+# slept, and only the language has this form. `errormonitor(task)` writes the exception of the task to the standard error, so it counts as an effect outside of
+# the program.
 #
 # The functions of the clock are here too, because `sleep(seconds)` is a wait. `time()` gives the seconds since 1970, and `time_ns()` the nanoseconds of a
 # clock that nobody sets. What they give depends on the machine, so they count as an effect outside of the program.
@@ -84,7 +85,9 @@ function find_task_call_type!(checker::FunctionChecker, node::Node)::Int
         check_found_type!(checker, node.children[1], types[1], NAME_CONDITION, "Base.isempty")
         return NAME_BOOL
     elseif node.name == NAME_ADD_WAITER
-        check_found_type!(checker, node.children[1], types[1], NAME_TASK, "Base._wait2")
+        if !is_number_type(types[1])
+            check_found_type!(checker, node.children[1], types[1], NAME_TASK, "Base._wait2")
+        end
         check_found_type!(checker, node.children[2], types[2], NAME_TASK, "Base._wait2")
         return NAME_NOTHING_TYPE
     elseif node.name == NAME_ERRORMONITOR
@@ -245,6 +248,13 @@ function add_task_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         return values[1]
     elseif name == NAME_ADD_WAITER
         add_throw!(facts, checker, NAME_ERROR_EXCEPTION, node)
+        type = node.children[1].type
+        if is_number_type(type)
+            # The run process reads the clock, and refuses the same numbers as `sleep`.
+            add_step!(facts, STEP_EFFECT, 0, NAME_TIME_NS, node)
+            add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
+            add_throw!(facts, checker, NAME_INEXACT_ERROR, node)
+        end
         keep_in_task!(facts, values[2], node)
         return 0
     elseif is_waiting_name(name)
@@ -337,6 +347,16 @@ function write_given_part!(writer::LlvmWriter, node::Node, values::Vector{String
     return write_converted!(writer, values[2], node.children[2].type, NAME_ANY)
 end
 
+# The sleep of the task that runs, or of the task `waiter`, for the number of seconds that is the first value of a call.
+function write_sleep!(writer::LlvmWriter, node::Node, value::String, waiter::String)::String
+    type = node.children[1].type
+    seconds = write_number_conversion!(writer, value, type, NAME_FLOAT64)
+    given = write_converted!(writer, value, type, NAME_ANY)
+    note_node!(writer, node)
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_SLEEP), "(ptr %table, ptr ", waiter, ", double ", seconds, ", ptr ", given, ", ", write_task_types!(writer), ")"])
+    return "zeroinitializer"
+end
+
 # A call of a function of the tasks. All values come first, in the order of the text.
 function write_task_call!(writer::LlvmWriter, node::Node)::String
     values = String[]
@@ -350,12 +370,7 @@ function write_task_call!(writer::LlvmWriter, node::Node)::String
         add_line!(writer, ["call void ", use_helper!(writer, HELPER_YIELD_TASK), "(ptr %table)"])
         return "zeroinitializer"
     elseif node.name == NAME_SLEEP
-        type = node.children[1].type
-        seconds = write_number_conversion!(writer, values[1], type, NAME_FLOAT64)
-        given = write_converted!(writer, values[1], type, NAME_ANY)
-        note_node!(writer, node)
-        add_line!(writer, ["call void ", use_helper!(writer, HELPER_SLEEP), "(ptr %table, double ", seconds, ", ptr ", given, ", ", write_task_types!(writer), ")"])
-        return "zeroinitializer"
+        return write_sleep!(writer, node, values[1], "null")
     elseif node.name == NAME_TIME
         note_node!(writer, node)
         return add_value!(writer, ["call double ", use_helper!(writer, HELPER_READ_TIME), "(ptr %table)"])
@@ -365,6 +380,8 @@ function write_task_call!(writer::LlvmWriter, node::Node)::String
     elseif node.name == NAME_IS_EMPTY
         first = add_value!(writer, ["load ptr, ptr ", values[1]])
         return add_value!(writer, ["icmp eq ptr ", first, ", null"])
+    elseif node.name == NAME_ADD_WAITER && is_number_type(node.children[1].type)
+        return write_sleep!(writer, node, values[1], values[2])
     elseif node.name == NAME_ADD_WAITER
         note_node!(writer, node)
         add_line!(writer, ["call void ", use_helper!(writer, HELPER_ADD_WAITER), "(ptr %table, ptr ", values[1], ", ptr ", values[2], ", ", write_task_types!(writer), ")"])

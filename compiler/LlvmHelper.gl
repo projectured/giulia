@@ -107,8 +107,8 @@
 #   124    wait_for_notice(table, condition)             gives the value of the `notify` that ends the wait
 #   125    notify_tasks(table, condition, value, wakes_all, is_exception)   gives the number of the tasks that go on
 # The clock uses the next three:
-#   126    sleep_task(table, seconds, value, types)      lets the task that runs wait for a time; `value` is the number of the program, for the text of an
-#                                                        exception
+#   126    sleep_task(table, waiter, seconds, value, types)   lets the task that runs wait for a time, or `waiter` when it is not null; `value` is the number
+#                                                        of the program, for the text of an exception
 #   127    read_time(table)                              gives the seconds since 1970
 #   128    read_clock(table)                             gives the nanoseconds of a clock that nobody sets
 # `Base._wait2` and `errormonitor` use the next two:
@@ -174,7 +174,8 @@ const FAULT_NO_VALUE = 27                    # a use of the value of a call whos
 const FAULT_ARGUMENT = 28                    # an argument that Julia refuses: `ARGUMENT_STEP`, or `ARGUMENT_COUNT`, which only the machine gives
 const FAULT_UNDEFINED = 29                   # an element of an array that the program reads before its first write
 const FAULT_FIELD = 30                       # a value whose type has no field with the name of a use: the number of the type, and the address of the symbol
-const FAULT_LANGUAGE_LIMIT = 31              # what Julia allows and Giulia does not, when only the run finds it: 0 and 0, because the machine has the text
+const FAULT_LANGUAGE_LIMIT = 31              # what Julia allows and Giulia does not, when only the run finds it: 0, because the machine has the text, or
+                                             # the address of a called value whose method depends on the types in a tuple; and 0
 const FAULT_NULL_ADDRESS = 32                # `unsafe_string` of the null address
 const FAULT_WAIT = 33                        # each task waits for another one, so none can go on
 const FAULT_NOT_YET = 34                     # an exact code came to a place where Julia does something that the language does not have yet: the address of the text of the reason
@@ -552,7 +553,7 @@ end
 function write_task_helper(helper::Int)
     requires(helper >= HELPER_MAKE_TASK && helper <= HELPER_MONITOR_TASK)
     lists = ["ptr %function, ptr %types", "ptr %types", "ptr %task, ptr %value, i1 zeroext %is_exception, ptr %types", "", "ptr %task, ptr %types", "ptr %condition",
-             "ptr %condition, ptr %value, i1 zeroext %wakes_all, i1 zeroext %is_exception", "double %seconds, ptr %value, ptr %types", "", "",
+             "ptr %condition, ptr %value, i1 zeroext %wakes_all, i1 zeroext %is_exception", "ptr %waiter, double %seconds, ptr %value, ptr %types", "", "",
              "ptr %task, ptr %waiter, ptr %types", "ptr %task"]
     results = ["ptr", "ptr", "void", "void", "void", "ptr", "i64", "void", "double", "i64", "void", "void"]
     index = helper - HELPER_MAKE_TASK + 1

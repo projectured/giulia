@@ -549,6 +549,11 @@ end
 # What the merged program has for a named thing: for a method, the one with its types, which can have the number of the other side.
 function find_merged_thing!(merge::SmallMerge, bound::BoundProgram, number::Int)
     index = find_same_thing!(merge.source_bound, bound, number)
+    for pair in 1:div(length(bound.double_methods), 2)
+        if bound.double_methods[2 * pair - 1] == index
+            return bound.double_methods[2 * pair]
+        end
+    end
     before = get_stored_thing!(bound, index)
     if !is_live(load_thing!(bound, index)) && before.kind == NODE_FUNCTION
         double = find_slot_thing(bound, before.slot)

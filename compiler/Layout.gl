@@ -82,11 +82,56 @@ function compute_layout(program::Program, name::Int)
         for field in get_fields(tree)
             push!(layout.field_names, field.name)
             push!(layout.field_types, field.children[1].name)
-            push!(types, add_field_type!(program, layout, field, field.children[1].name))
+            if !names_closure(names, field.children[1].name)
+                push!(types, add_field_type!(program, layout, field, field.children[1].name))
+            elseif check_named_types!(program, layout, field, field.children[1].name)
+                add_closure_part!(program, layout, field.children[1].name)
+            end
         end
-        layout.fields_type = combine_texts(["{ ", join_texts(types, ", "), " }"])
+        if length(types) == length(layout.field_types)
+            layout.fields_type = combine_texts(["{ ", join_texts(types, ", "), " }"])
+        end
     end
     return write_layout(program, layout)
+end
+
+# Whether a type is that of a closure or has one in its braces, as in `Filter{Closure {1, f(Int)}}`.
+function names_closure(names::TextTable, type::Int)::Bool
+    if is_closure_type(names, type)
+        return true
+    elseif is_union_type(names, type)
+        for member in get_member_types(names, type)
+            if names_closure(names, member)
+                return true
+            end
+        end
+    elseif has_braces(names, type)
+        for part in get_type_arguments(names, type)
+            if names_closure(names, get_part_type(names, part))
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# A field whose type names a closure can hold a struct with an error, which is the obstacle of the layout.
+function add_closure_part!(program::Program, layout::Layout, type::Int)
+    names = program.names
+    if is_tuple_type(names, type)
+        for part in get_part_types(names, type)
+            add_closure_part!(program, layout, part)
+        end
+    elseif layout.obstacle == 0 && !is_plain_or_address(names, type) && !is_vector_type(names, type) && !is_function_type(names, type) && !is_open_type(program, type) &&
+           ask_tree_kind(program, type) != NODE_MUTABLE_STRUCT && !is_layout_valid(ask_stored_layout(program, type))
+        layout.obstacle = type
+    end
+end
+
+# Whether a field of a struct names a closure, so the stored layout has no type of LLVM. The variables of a closure come from the check of the method around it,
+# and this check can make a value of the struct. So the answer about the struct does not wait for them.
+function lacks_closures(layout::Layout)
+    return layout.fields_type == "" && length(layout.field_types) > 0
 end
 
 # The limit of each type parameter is a type. It can name another type parameter, which has its unknown type in the tree already.
@@ -234,61 +279,6 @@ function list_named_structs(names::TextTable, type::Int)
     found = Int[]
     add_named_structs!(found, names, type)
     return found
-end
-
-# Whether an array can have an element of a type without a value, which `Vector{T}(undef, count)` makes. The first address in such an element is 0: a
-# text, a symbol, a type, an array, a struct that can change and a value of an open type are an address. A number is 0 instead, as each other element.
-function can_be_undefined(program::Program, type::Int)::Bool
-    names = program.names
-    if type == NAME_STRING || type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_vector_type(names, type) || is_open_type(program, type)
-        return !holds_nothing_first(program, type)
-    elseif is_plain_or_address(names, type)
-        return false
-    end
-    return find_undefined_field(program, type) != 0 || ask_layout(program, type).is_mutable
-end
-
-# The place of the first field of a struct, or of the first part of a tuple, that is an address in an element without a value, or 0. A field of an open type is one,
-# also when it can be `nothing`, because only an element that is itself of such a type gets the value `nothing`.
-function find_undefined_field(program::Program, type::Int)
-    field_types = ask_layout(program, type).field_types
-    for index in 1:length(field_types)
-        if is_open_type(program, field_types[index]) || can_be_undefined(program, field_types[index])
-            return index
-        end
-    end
-    return 0
-end
-
-# Whether each element of a new array is `nothing`. In Julia, an array keeps the values of a union in itself when no type of the union has an address,
-# and `Nothing` is the first one.
-function holds_nothing_first(program::Program, type::Int)
-    return is_union_type(program.names, type) && has_number(get_member_types(program.names, type), NAME_NOTHING_TYPE) && has_no_address(program, type)
-end
-
-# Whether no value of a type is or holds an address of a value in Julia.
-function has_no_address(program::Program, type::Int)::Bool
-    names = program.names
-    types = Int[]
-    if is_union_type(names, type)
-        types = get_member_types(names, type)
-    elseif type == NAME_STRING || type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_vector_type(names, type) || is_open_type(program, type)
-        return false
-    elseif is_plain_or_address(names, type)
-        return true
-    else
-        layout = ask_layout(program, type)
-        if layout.is_mutable
-            return false
-        end
-        types = layout.field_types
-    end
-    for member in types
-        if !has_no_address(program, member)
-            return false
-        end
-    end
-    return true
 end
 
 function add_layout_error!(layout::Layout, node::Node, message::String)
@@ -450,6 +440,15 @@ function ask_layout(program::Program, name::Int)::Layout
     elseif is_tuple_type(program.names, name)
         return ask_tuple_layout(program, name)
     end
+    layout = ask_stored_layout(program, name)
+    if lacks_closures(layout)
+        add_part_types!(program, layout)
+    end
+    return layout
+end
+
+# The layout of a struct as its answer has it: with the names and the types of all fields, also when a field needs the variables of a closure (`lacks_closures`).
+function ask_stored_layout(program::Program, name::Int)
     return read_layout(program, ask(program, ASK_LAYOUT, name))
 end
 

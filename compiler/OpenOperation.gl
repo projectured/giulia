@@ -51,7 +51,7 @@ function find_open_operation(name::Int, count::Int)
         return OPERATION_WRITE
     elseif name == NAME_GETINDEX && count != 2 || name == NAME_SETINDEX || name == NAME_PUSH && count != 2 || name == NAME_CODEUNIT && count == 1 ||
            name == NAME_XOR && count != 2 || name == NAME_SYMBOL && count != 1 ||
-           count == 1 && (name == NAME_PLUS || name == NAME_TIMES || name == NAME_AMPERSAND || name == NAME_BAR)
+           count == 1 && (name == NAME_PLUS || name == NAME_TIMES || name == NAME_AMPERSAND || name == NAME_BAR || is_comparison_name(name))
         return OPERATION_OTHER_COUNT
     elseif count == 1
         return find_single_operation(name)
@@ -156,6 +156,13 @@ function can_have_methods(program::Program, types::Vector{Int})
         end
     end
     return false
+end
+
+# Whether a method of the program can take the values of a call of a function of the language. The language gives `==(x)` no meaning, so there a method can take
+# a value of each type.
+function can_select_method(program::Program, call::Int)
+    types = get_selecting_types(program.names, call)
+    return can_have_methods(program, types) || length(types) == 1 && is_comparison_name(find_function_name(program, call))
 end
 
 # The type of the result of an operation of the language on one value of an exact type, or 0 when it has none. `name` is the function.
@@ -515,7 +522,7 @@ function write_open_operation!(writer::LlvmWriter, call::Int, is_direct::Bool, k
     program = checker.program
     types = get_selecting_types(program.names, call)
     operation = find_call_operation(program, call)
-    has_method = can_have_methods(program, types)
+    has_method = can_select_method(program, call)
     methods = ""
     if has_method
         methods = make_number_text(add_slot!(checker, make_selection_slot(program.names, METHODS_SLOT_START, call)))

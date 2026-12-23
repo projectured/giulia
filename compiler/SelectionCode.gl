@@ -146,7 +146,7 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool, is_di
     end
     # The memory for the types lies in the start block, so LLVM knows its place in the frame.
     keys = ""
-    if !is_operation || can_have_methods(program, get_selecting_types(names, call))
+    if !is_operation || can_select_method(program, call)
         keys = write_key_memory!(writer, length(get_selecting_types(names, call)))
     end
     direct = DirectCalls(Int[], Int[], 0)
@@ -559,7 +559,9 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
         return write_slot_module(program, slot, checker, writer, "ptr", make_pointer_types(count + skipped), String[], is_traced)
     end
     block = add_slot!(checker, make_selection_slot(names, METHODS_SLOT_START, call))
+    # The memory for the types lies in the start block, so LLVM knows its place in the frame.
     keys = add_value!(writer, ["alloca [", make_number_text(count), " x i64]"])
+    write_tuple_limit!(writer, call, methods)
     pointers = UInt8[]
     append_text!(pointers, "(ptr %table")
     for index in 1:count
@@ -598,6 +600,38 @@ function compute_refused_code(program::Program, slot::Int, method::Int, is_trace
     add_line!(writer, ["unreachable"])
     count = length(get_slot_types(names, call)) + 1 - count_called_values(names, call)
     return write_slot_module(program, slot, checker, writer, "ptr", make_pointer_types(count), String[], is_traced)
+end
+
+# Stop the run when the call of a value has a tuple where a method needs one. The run process selects a method by the type number of a value, and all tuples have
+# one number. The checker refuses such a call of a function with a name or of a known struct, but it does not see which struct an open value holds.
+function write_tuple_limit!(writer::LlvmWriter, call::Int, methods::Vector{Int})
+    names = writer.checker.program.names
+    called_count = count_called_values(names, call)
+    is_limit = "false"
+    for place in (called_count + 1):length(get_slot_types(names, call))
+        forms = Int[]
+        for method in methods
+            for member in get_member_types(names, get_slot_types(names, method)[place])
+                if is_tuple_type(names, member) && !has_number(forms, get_form_type(names, member))
+                    push!(forms, get_form_type(names, member))
+                end
+            end
+        end
+        for form in forms
+            number = write_value_type_number!(writer, combine_texts(["%a", make_number_text(place + 1 - called_count)]))
+            is_tuple = add_value!(writer, ["icmp eq i64 ", number, ", ", get_type_number!(writer, form)])
+            is_limit = add_value!(writer, ["or i1 ", is_limit, ", ", is_tuple])
+        end
+    end
+    if is_limit != "false"
+        label = make_label_number!(writer)
+        add_line!(writer, ["br i1 ", is_limit, ", label %limit", label, ", label %selects", label])
+        add_label!(writer, "limit", label)
+        called = add_value!(writer, ["ptrtoint ptr %a1 to i64"])
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_LANGUAGE_LIMIT), ", i64 ", called, ", i64 0)"])
+        add_line!(writer, ["unreachable"])
+        add_label!(writer, "selects", label)
+    end
 end
 
 # The code of `called length(Any)`: it calls `select length(Any)`, which selects a method or lets the language compute the call.

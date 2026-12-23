@@ -310,14 +310,16 @@ function hide_missing_type(checker::FunctionChecker, type::Int)
     return type
 end
 
-# Whether a value of a call can have a type of the program that the check does not know. A method of the program can then take the call.
+# Whether a value of a call can have a type of the program that the check does not know, such as `T`, `Box{T}` or the type of a closure. A method of the program can
+# then take the call.
 function has_hidden_value(checker::FunctionChecker, node::Node)
     if !checker.has_unknown_types
         return false
     end
+    names = checker.program.names
     for child in node.children
         type = get_argument(child).type
-        if type == 0 || is_open_type(checker.program, type) && names_unknown_type(checker.program.names, type)
+        if type == 0 || names_unknown_type(names, type) && (is_open_type(checker.program, type) || is_own_type(names, type))
             return true
         end
     end

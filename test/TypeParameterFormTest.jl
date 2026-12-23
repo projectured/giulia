@@ -435,6 +435,129 @@ const OPERATION_CALLS = ["add_all([1, 2])", "add_all([1.5, 2.0])", "add_all(Any[
                          "is_equal(1, 1.0)", "is_equal(Slot{Int}(1, [1]), 2)", "set_at([1, 2], 1, 4.0)", "set_at([1, 2], 1, \"x\")", "set_at(Any[1, 2], 1.5, 3)", "set_at([1.5], 1, 3)",
                          "set_at([1.5], Money(1), 3)"]
 
+const TEST_FORMS = """
+    struct Money
+        amount::Int
+    end
+    struct Same{T} <: Function
+        value::T
+    end
+    function (same::Same{T})(other::S) where {T, S}
+        return other == same.value
+    end
+    function Base.:(==)(value::T) where {T}
+        return Same{T}(value)
+    end
+    struct Opposite{F<:Function} <: Function
+        test::F
+    end
+    function (opposite::Opposite{F})(value::T) where {F<:Function, T}
+        return !(opposite.test(value)::Bool)
+    end
+    function Base.:!(test::F) where {F<:Function}
+        return Opposite{F}(test)
+    end
+    function is_small(value::Int)
+        return value < 3
+    end
+    function describe(value::Bool)
+        if value
+            return "yes"
+        end
+        return "no"
+    end
+    function make_test(value::T) where {T}
+        return ==(value)
+    end
+    function has_same(value::T, other::S) where {T, S}
+        return describe((==(value))(other)::Bool)
+    end
+    function has_other(test::F, value::T)::String where {F<:Function, T}
+        return describe((!test)(value)::Bool)
+    end
+    function show_parts(value::T, other::S) where {T, S}
+        inner = "\$(string(value, "-", other))"
+        println("\$(string(value, "\$value", other)) and ", inner, "\$(other)")
+        return "\$value\$(string(other, "\$value\$other"))\$inner"
+    end
+    """
+const TEST_CALLS = ["describe((==(2))(2)::Bool)", "describe((==(2))(2.0)::Bool)", "describe((==(2))(\"x\")::Bool)", "describe(make_test(Money(1))(Money(1))::Bool)",
+                    "describe(make_test(\"x\")(\"x\")::Bool)", "has_same(2, 2)", "has_same(2.5, 2)", "has_same(Money(1), Money(2))", "describe((!is_small)(4)::Bool)",
+                    "describe((!is_small)(2)::Bool)", "has_other(is_small, 4)", "has_other(==(2), 2)", "has_other(!(==(2)), 2)", "has_other(value -> true, 2)", "has_other(is_small, \"x\")",
+                    "show_parts(1, 2)", "show_parts(\"a\", 2.5)", "show_parts(true, \"\")"]
+
+# A struct whose type parameter is the type of a closure: its layout holds the variables of the closure, which the check of the method around it finds.
+const CLOSURE_FORMS = """
+    struct Held{F}
+        test::F
+    end
+    function (held::Held{F})(value::Int)::Bool where {F}
+        return held.test(value)::Bool
+    end
+    struct Opposite{F<:Function}
+        test::F
+    end
+    function (opposite::Opposite{F})(value::Int)::Bool where {F<:Function}
+        return !(opposite.test(value)::Bool)
+    end
+    struct Pair{A, B}
+        first::A
+        second::B
+    end
+    mutable struct Counter{F}
+        test::F
+        count::Int
+    end
+    function make_opposite(test::F)::Opposite{F} where {F<:Function}
+        return Opposite{F}(test)
+    end
+    function describe(value::Bool)
+        if value
+            return "yes"
+        end
+        return "no"
+    end
+    function test_twice(test::F, value::T)::String where {F, T}
+        inner = Held(other::T -> test(other)::Bool)
+        return string(describe(inner(value)), describe(make_opposite(other::T -> test(other)::Bool)(value)))
+    end
+    function test_inner(limit::Int, value::Int)::String
+        return describe(Held(make_opposite(other::Int -> other < limit).test)(value))
+    end
+    function count_all(items::Vector{F}, value::Int)::String where {F}
+        count = 0
+        for item in items
+            if item(value)::Bool
+                count = count + 1
+            end
+        end
+        return string(count, " ", length(items))
+    end
+    function count_calls(counter::Counter{F}, value::Int)::Counter{F} where {F}
+        if counter.test(value)::Bool
+            counter.count = counter.count + 1
+        end
+        return counter
+    end
+    function read_pair(limit::Int, text::String)::String
+        pair = Pair(value::Int -> value + limit, Pair(() -> text, limit))
+        return string(pair.first(1)::Int, pair.second.first()::String, pair.second.second)
+    end
+    function read_array(limit::Int, text::String)::String
+        pairs = [Pair(() -> text, limit)]
+        push!(pairs, pairs[1])
+        for pair in pairs
+            text = string(text, pair.second)
+        end
+        return string(pairs[2].first()::String, length(pairs))
+    end
+    """
+const CLOSURE_CALLS = ["describe(Held(value::Int -> value < 3)(2))", "describe(Held{Function}(value::Int -> value < 3)(4))", "describe(make_opposite(value::Int -> value < 3)(2))",
+                       "test_twice(value::Int -> value < 3, 2)", "test_twice(value::Int -> value < ncodeunits(text), 3)", "test_inner(3, 2)", "test_inner(3, 4)",
+                       "count_all([Held(value::Int -> value < 3)], 2)", "count_all([value::Int -> value < ncodeunits(text)], 3)",
+                       "string(count_calls(Counter(value::Int -> value < 3, 4), 2).count)", "string(count_calls(count_calls(Counter(value::Int -> value < 3, 4), 2), 1).count)",
+                       "read_pair(3, text)", "read_array(3, text)"]
+
 "The program with one function for each call, and the name and the argument of each function."
 function make_form_program(definitions, calls)
     text, runs = FORM_PROGRAM * definitions, Pair{String,String}[]
@@ -448,7 +571,9 @@ end
 
 @testset "$name" for (name, definitions, calls) in (("type parameters in the types of tuples with names", NAMED_FORMS, NAMED_CALLS),
                                                     ("the call of a value and the read of a field in an exact code", VALUE_FORMS, VALUE_CALLS),
-                                                    ("operations with values of open types in an exact code", OPERATION_FORMS, OPERATION_CALLS))
+                                                    ("operations with values of open types in an exact code", OPERATION_FORMS, OPERATION_CALLS),
+                                                    ("the comparison with one value, the opposite of a function and the parts of a text in an exact code", TEST_FORMS, TEST_CALLS),
+                                                    ("structs whose type parameter is the type of a closure", CLOSURE_FORMS, CLOSURE_CALLS))
     text, runs = make_form_program(definitions, calls)
     @test find_errors(ask_about(text)) == []
     @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
@@ -477,6 +602,10 @@ end
                 "the selection of +(Box{#1}, #1) for a value of the type Any$NOT_IN_RUN",
             "function Base.:(==)(box::Box{T}, other::Box{T}) where {T}\n return true\nend\nfunction use(value, other)\n return value == other\nend" =>
                 "the selection of ==(Box{#1}, Box{#1}) for a value of the type Any$NOT_IN_RUN",
+            "function Base.:(<)(value::T) where {T}\n return x -> x\nend\nfunction use(value)\n test = <(value)\n return 1\nend" =>
+                "the selection of <(Any) for a value of the type Any$NOT_IN_RUN",
+            "function Base.:!(test::F) where {F<:Function}\n return 1\nend\nfunction use(test::Function)\n return !test\nend" =>
+                "the selection of !(Function) for a value of the type Function$NOT_IN_RUN",
             "function Base.push!(items::T, label::Label) where {T}\n return 1\nend\nfunction use(items::Vector{Label})\n return push!(items, Label(1))\nend" =>
                 "the call push!(Vector{Label}, Label) fits push!(Any, Label) and push!(Vector{Label}, Label), and none of them accepts fewer types; " *
                 "write a method for push!(Vector{Label}, Label), or make one of them narrower",
