@@ -147,7 +147,7 @@ function store_merge!(holder::Holder, branch::String, bound::BoundProgram, merge
     store = bound.program.store.store
     known = bound.program.store.program
     given = list_numbers(bound, bound.given_things)
-    for number in merged.numbers
+    for number in merged.given
         push!(given, number)
     end
     changes = list_changes(bound)
@@ -176,12 +176,13 @@ end
 struct MergedThings
     numbers::Vector{String}
     sides::Vector{Vector{String}}
+    given::Vector{String}                    # those that can change: the merge has the other ones only for their names
 end
 
 # The parts of some things, which have their numbers in the store. Those that the merge does not need are not in the list. For the things of `taken`, it looks as
 # if only the source changed them.
 function compare_things(bound::BoundProgram, source_bound::BoundProgram, bases::MergeBases, numbers::Vector{Int}, taken::NumberMap)
-    merged = MergedThings(String[], Vector{String}[])
+    merged = MergedThings(String[], Vector{String}[], String[])
     for number in numbers
         source = find_stored_thing!(source_bound, number)
         target = find_stored_thing!(bound, number)
@@ -197,8 +198,12 @@ function compare_things(bound::BoundProgram, source_bound::BoundProgram, bases::
         end
         hide_left_name!(sides, versions, is_live(load_thing!(source_bound, source)), is_live(load_thing!(bound, target)))
         # The merge also needs what the target does not have, because the source can use it.
+        name = get_text(bound.program.names, load_name!(bound.program, number))
         if is_needed(sides, versions)
-            push!(merged.numbers, get_text(bound.program.names, load_name!(bound.program, number)))
+            push!(merged.given, name)
+        end
+        if is_needed(sides, versions) || has_other_name(sides, versions)
+            push!(merged.numbers, name)
             push!(merged.sides, sides)
         end
     end
@@ -597,7 +602,7 @@ function add_fields!(things::DistinctNumbers, bound::BoundProgram, index::Int)
 end
 
 # Give the target the name and the small number of each thing that a listed one uses and that has no name there. So an error of a definition that comes says
-# the name of the thing that is missing.
+# the name of the thing that is missing. When the target has the thing under another name, the merge gets the name of the source and changes nothing, as `has_other_name` says.
 function add_used_names!(merged::MergedThings, bound::BoundProgram, source_bound::BoundProgram, things::DistinctNumbers)
     names = make_distinct_numbers()
     for number in things.numbers
@@ -607,17 +612,17 @@ function add_used_names!(merged::MergedThings, bound::BoundProgram, source_bound
     end
     for number in names.numbers
         source = list_versions(source_bound, find_stored_thing!(source_bound, number), false)
-        if find_value(things.is_listed, number) == 0 && source[PART_NAME] != "" && load_thing!(bound, find_stored_thing!(bound, number)).name == 0
+        target = list_versions(bound, find_stored_thing!(bound, number), false)
+        if find_value(things.is_listed, number) == 0 && source[PART_NAME] != "" && source[PART_NAME] != target[PART_NAME]
             sides = String[]
-            for part in 1:PART_COUNT
-                if part == PART_NAME || part == PART_SHORT_NUMBER
-                    push!(sides, source[part])
-                else
-                    push!(sides, "")
+            for is_base in [false, true]
+                for part in 1:PART_COUNT
+                    if (part == PART_NAME || part == PART_SHORT_NUMBER) && (!is_base || target[PART_NAME] != "")
+                        push!(sides, source[part])
+                    else
+                        push!(sides, "")     # the program from which the merge starts has nothing of a thing without a name in the target
+                    end
                 end
-            end
-            for part in 1:PART_COUNT
-                push!(sides, "")             # the program from which the merge starts has nothing of the thing
             end
             push!(merged.numbers, get_text(bound.program.names, load_name!(bound.program, number)))
             push!(merged.sides, sides)

@@ -292,6 +292,21 @@ end
         end
     end
 
+    @testset "a name that means two things" begin
+        with_commands() do ask, show, _
+            make_call(name) = make_function("f", "$name()")
+            make_value(name) = "function $name()\n    return 1\nend"
+            ask("set", "main"; input = join((make_call("g"), make_value("u"), make_value("v")), "\n")), foreach(name -> ask("branch", name, "main"), ("alice", "bob", "carol", "dan"))
+            # The open name `g` gets another function in each branch, because one agent renames a function and the other one writes a new one. The small merge does not
+            # bring the new name of the source, and it asks as a full merge does.
+            ask("rename", "alice", "u", "g"), ask("set", "bob"; input = make_value("g"))
+            @test find_conflicts(ask("merge", "alice", "bob", "--only", "f")) == find_conflicts(ask("merge", "alice", "bob")) == ["f(Int)"]
+            # Each agent gives the call a function, and one function then gets the open name in the target.
+            ask("set", "carol"; input = make_call("u")), ask("set", "dan"; input = make_call("v")), ask("rename", "dan", "u", "g")
+            @test find_conflicts(ask("merge", "carol", "dan", "--only", "f")) == find_conflicts(ask("merge", "carol", "dan")) == ["f(Int)"]
+        end
+    end
+
     @testset "an error in a condition of the merged definition" begin
         with_commands() do ask, show, _
             ask("branch", "alice", "main"), ask("set", "main"; input = "struct A\nend")

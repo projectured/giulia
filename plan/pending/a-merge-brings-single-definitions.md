@@ -748,8 +748,8 @@ third server has all four. Each merge must give the same answer and the same pro
 
 ## 13. What step 5 built
 
-In work since 2026-12-23. The new random comparison `program-merges` found three faults of the server on its first day. A repair of each one is in this branch, with a test that
-fails without it.
+In work since 2026-12-23. The new random comparison `program-merges` found five faults of the server on its first day. A repair of each one is in this branch, with a test that
+fails without it. The faults 1 and 4 can lose a change of an agent without a question.
 
 **1. A small merge could lose a method.** Alice deletes `f(Int)` and writes it again, so her method has a new number. `main` still has the old one.
 
@@ -774,3 +774,16 @@ definition calls. Nobody had asked the questions behind this answer, so its text
 
 **3. The server in Julia gave a definition a wrong place** when a load of a merge commit brought it back. It took an older place of the store in place of the one in the other
 parent (`add_former_places!` in [Load.jl](../../src/Load.jl)). Step 4 made this fault. The server in the language was right, and only the comparisons use the server in Julia.
+
+**4. A merge could take one side without a question,** also a full merge, in both servers. This fault is older than this plan. `f` calls `g`, and no function has this name yet.
+
+| Step | What occurs |
+|---|---|
+| Alice changes the call to `u()`, and Bob changes it to `v()`. | This is a conflict, because both changed one line. |
+| Bob then gives the function `u` the name `g`, and merges Alice. | The merge saw the call of Alice to the thing that has now the name `g`. So it looked as if the open name `g` got its thing, which is no edit. |
+| Before the repair | `f` calls `v()`. The change of Alice is lost, and there was no question. |
+| Now | The answer has the conflict of `f(Int)`. |
+
+The merge now gets each thing that has two names in the source and in the target (`has_other_name` in [EditAnswer.gl](../../server/EditAnswer.gl), `merge_things` in
+[Merge.jl](../../src/Merge.jl)). It changes nothing of such a thing, and it knows the old name.
+

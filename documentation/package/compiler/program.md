@@ -149,7 +149,9 @@ the full merge, and so are the answer and the decision of a conflict.
 - **A later merge starts from what came.** The new program notes that `wrap` was made from the program of `alice`. So the next merge of the two, or
   of another branch that took the same version, asks no question about `wrap` that an agent decided already. The same holds in the store of another clone, because the file
   `origins` says this in git ([git.md](../server/git.md#where-a-definition-came-from)).
-- **Small merges and then a full merge** give the program that one full merge gives with the same decisions, in any order.
+- **Small merges and then a full merge** give the program that one full merge gives with the same decisions, in any order. Only the questions can differ, because
+  an open name gets its thing as soon as one thing has the name. After a small merge brought this thing, a later merge can have one question less. Or it asks which of
+  two things the use means, when the source has another one.
 - **A definition that already has all edits of the source** changes nothing. The program stays when the source has no version of a named definition that is
   new since the start of its merge. Otherwise the server writes a program also when no part changed, because it notes the new start of the next merge.
 

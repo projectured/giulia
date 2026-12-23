@@ -1762,7 +1762,8 @@ end
 - **Why a text, and not a tree:** a part is stored, compared and merged as a content is.
 - **The merge** works on each part alone. Three rules make a condition a part of the definition, as the body is:
   1. A delete on one side and a new condition on the other side give a conflict of the content, as a delete and a new body do.
-  2. A condition where only open names got their things is no edit.
+  2. A condition where only open names got their things is no edit. The name that counts is the one of the source, also when the target gave the thing another name. Otherwise
+     a call that an agent changed from `g` to `u` looks as if the open name `g` got its thing, when the target has the function `u` under the name `g`.
   3. When the merged parts do not make a definition that the reader accepts, the definitions conflict, and the merged program keeps the definition of
      the target. This occurs when the name of the result of a `provides` of one side is a name in the body of the other side. A conflict shows the
      merged parts with the source version of each part in conflict, or the whole definition of the source for a conflict of the content.
