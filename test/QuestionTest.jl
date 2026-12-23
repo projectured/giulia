@@ -1130,6 +1130,9 @@ end
         function describe(shape::Circle)
             return 0
         end
+        function open_value(value)::Any
+            return value
+        end
         """ * join((texts[slot] for slot in slots), '\n'))
     yes, no, unknown, declared_yes = Compiler.FACT_YES, Compiler.FACT_NO, Compiler.FACT_UNKNOWN, Compiler.FACT_DECLARED_YES
     read_values(kind) = [Compiler.read_fact_value(get_answer(program, kind, slot)) for slot in slots]
@@ -1168,6 +1171,11 @@ end
     @test read_values(Compiler.ASK_SAME_RESULT)[6] == no
     @test find_cause("odd(Vector{Int}, Int)") == (Compiler.STEP_RUN_READ, "WeakRef")
     @test Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, "odd(Vector{Int}, Int)")).values[Compiler.FACT_READS_ONLY] == yes
+    # A field `value` that the run finds can be the one of a weak reference. The compiler can not say, and the declaration then gives a yes.
+    odd(line = "") = "function odd(values::Vector{Int}, count::Int)::Bool\n $line\n return open_value(values).value === nothing\nend"
+    @test edit("odd(Vector{Int}, Int)", odd())[1][6] == unknown
+    @test find_cause("odd(Vector{Int}, Int)") == (Compiler.STEP_OPEN_READ, "WeakRef")
+    @test edit("odd(Vector{Int}, Int)", odd("declares(same_result)"))[1][6] == declared_yes
 end
 
 @testset "a declaration of what a method changes counts where the compiler can not say" begin
@@ -1637,13 +1645,14 @@ const OPEN_SHAPES = """
     causes = Dict(
         "function select(shape::Shape)\n return describe(shape)\nend" => (Compiler.STEP_SELECT, "describe(Shape)"),
         # A call with a value of an open type selects its method, also when only one method fits.
-        "function make_place(value::Any)\n return Place(value)\nend" => (Compiler.STEP_SELECT, "Place(Any)"),
+        "function call_double(value::Any)\n return double(value)\nend" => (Compiler.STEP_SELECT, "double(Any)"),
         # A value of an exact type goes into a place of an open type: an argument, a field, a variable, a result, and an element.
         "function call_open(box::Box)\n return take(box)\nend" => (Compiler.STEP_BOX, "Box"),
         "function make_holder(count::Int)\n return Holder(count)\nend" => (Compiler.STEP_BOX, "Int"),
         "function set_field(place::Place)\n place.value = 1.5\nend" => (Compiler.STEP_BOX, "Float64"),
         "function set_element(items::Vector{Any})\n items[1] = true\nend" => (Compiler.STEP_BOX, "Bool"),
         "function add_element(items::Vector{Any})\n push!(items, 'a')\nend" => (Compiler.STEP_BOX, "Char"),
+        "function make_shapes(box::Box)\n return Shape[box]\nend" => (Compiler.STEP_BOX, "Box"),
         "function set_variable(count::Int)\n found = nothing\n if count > 1\n  found = count\n end\n return found === nothing\nend" => (Compiler.STEP_BOX, "Int"),
         "function set_argument(count::Int)\n if count > 1\n  count = nothing\n end\n return count === nothing\nend" => (Compiler.STEP_BOX, "Int"),
         "function give_open(count::Int)::Any\n return count\nend" => (Compiler.STEP_BOX, "Int"),
@@ -1683,6 +1692,9 @@ const OPEN_SHAPES = """
         # A scoped value of an open type is a place of an open type for the value of a `with`.
         "function set_open_level(count::Int)\n return with(read_level, OPEN_LEVEL => count)\nend" => (Compiler.STEP_BOX, "Int"),
         "function call_with_level(compute::Function)\n return with(compute, LEVEL => 1)\nend" => (Compiler.STEP_SELECT, "the call of a value"),
+        # The run finds a field by its name when the compiler does not know the struct of the object.
+        "function read_open_field(object::Any)\n return object.size\nend" => (Compiler.STEP_OPEN_USE, "field size"),
+        "function set_open_field(object::Any, count::Int)\n object.value = count\nend" => (Compiler.STEP_OPEN_USE, "field value"),
         # The run of a method also runs its conditions.
         "function check_open(count::Int)\n requires(is_open(count))\n return count\nend" => (Compiler.STEP_BOX, "Int"),
         "function use_select(shape::Shape)\n return select(shape) + 1\nend" => (Compiler.STEP_SELECT, "select(Shape)"),
@@ -1693,7 +1705,12 @@ const OPEN_SHAPES = """
         "function hold_text(text::String, place::Place)\n place.value = text\n place.value = place\n place.value = nothing\n return Holder([1])\nend",
         # After a test with `isa`, the type is known, and a value of an open type goes on as it is.
         "function measure(shape::Shape)\n if shape isa Box\n  return describe(shape)\n end\n return 0\nend",
+        # A union with one struct says which field the use means.
+        "function read_union_field(object::Union{Nothing,Box})\n return object.size\nend",
+        "function set_union_field(object::Union{Nothing,Place}, text::String)\n object.value = text\nend",
         "function pass_open(value::Any)::Any\n other = value\n return other\nend",
+        # A struct without a method of its own takes the value in the code of the caller.
+        "function make_place(value::Any)\n return Place(value)\nend",
         "function compare_exact(value::Any)\n return value === 1 || value === nothing || typeof(value) === Int\nend",
         # The compiler knows the code of a closure in a variable. A shared variable of an exact type lies in a box that is no box of a value.
         "function add_twice(count::Int)\n add = (value::Int) -> value + count\n return add(add(1))\nend",
@@ -1718,7 +1735,7 @@ const OPEN_SHAPES = """
         "function throw_text(count::Int)\n if count == 0\n  error(\"none\")\n end\n throw(ErrorException(\"some\"))\nend"]
     helpers = "function take(value::Any)\n return 1\nend\nfunction is_open(value::Any)\n return true\nend\nstruct Marker\nend\n" *
               "const LEVEL = ScopedValue(0)\nconst OPEN_LEVEL = ScopedValue{Union{Int, Nothing}}(nothing)\nfunction read_level()\n return LEVEL[]\nend\n" *
-              "function scale(count::Int; by::Any = nothing)\n return count\nend\n"
+              "function scale(count::Int; by::Any = nothing)\n return count\nend\nfunction double(count::Int)\n return count * 2\nend\n"
     program = ask_about(OPEN_SHAPES * helpers * join([collect(keys(causes)); exact], '\n'))
     get_value(slot) = Compiler.read_fact_value(get_answer(program, Compiler.ASK_EXACT_TYPES, slot))
     find_slot(text) = only(filter(startswith(match(r"function (\w+\()", text)[1]), filter(endswith(')'), get_slots(program))))

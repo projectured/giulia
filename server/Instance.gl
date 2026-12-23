@@ -1216,7 +1216,8 @@ end
 # --------------------------------------------------------------------------------------------------------------------------------- the code
 
 # The code of a request with the long number of its thing in the place of each name that means a thing, as the binder does for the text of a definition. The
-# code keeps its lines, so each error of the compiler has the line of the agent. When a name means more than one thing, `bound.fault` says it.
+# code keeps its lines, so each error of the compiler has the line of the agent. When a name means more than one thing, `bound.fault` says it. A use of a
+# field keeps its name, and the compiler gets the structs that have a field with this name.
 function bind_request_code!(bound::BoundProgram, state::InstanceState, code::String)
     names = bound.program.names
     variables = Int[]
@@ -1243,6 +1244,8 @@ function bind_request_code!(bound::BoundProgram, state::InstanceState, code::Str
                 push!(written, name)
                 push!(numbers, load_thing!(bound, index).number)
             end
+        elseif use.role == USE_FIELD
+            give_field_structs!(bound, get_used_name(names, use))
         end
     end
     bytes = UInt8[]
@@ -1270,6 +1273,19 @@ function bind_request_code!(bound::BoundProgram, state::InstanceState, code::Str
     return make_text(bytes)
 end
 
+# Add the slot of each struct of the program that a run of this store had. A variable of an open type can hold a value whose struct the code of a request does
+# not name. The field of this struct can have another name now, or the struct another abstract type above it.
+function list_struct_slots!(program::Program, slots::Vector{Int})
+    for number in take_numbers!(prepare_query!(program.store.store, QUERY_TYPE_SLOTS,
+                                               "SELECT slots.slot FROM slots JOIN texts ON texts.number = slots.slot WHERE texts.text LIKE 'type ~%'"))
+        slot = load_name!(program, number)
+        if has_layout(program, get_slot_type(program.names, slot)) && !has_number(slots, slot)
+            push!(slots, slot)
+        end
+    end
+    return slots
+end
+
 # The request `evaluate` for the instance: the table entries of each slot that the code reaches, the names of the types among them, and the code. The code of
 # the request is a block in the code file whose key is the number of its text for LLVM, so the same code with the same types of variables compiles one time.
 # The value has the number of the slot of its type, whose description the print reads.
@@ -1283,6 +1299,9 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
     starts = copy(used)
     add_held_functions!(starts, store, bound, state, request)
     reached = find_reached_slots(program, starts)
+    if has_field_slot(program.names, reached)
+        reached = find_reached_slots(program, list_struct_slots!(program, starts))
+    end
     use = use_code!(program, reached, String[])
     if use.fault != ""
         error(use.fault)
@@ -1310,7 +1329,8 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
         append_word!(bytes, use.numbers[index])
         append_word!(bytes, use.places[index])
     end
-    append_slot_names!(bytes, make_type_names(program, reached, use.numbers))
+    # A later request can find a field by its name in a value of each type of this one.
+    append_slot_names!(bytes, make_run_names(program, reached, use.numbers, true))
     can_keep = 0
     if can_keep_function(bound, state, request)
         can_keep = 1

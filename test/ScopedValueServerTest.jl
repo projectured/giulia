@@ -60,8 +60,9 @@ const SCOPED_PROGRAM = """
         answer = ask("set"; input = "const NAMES = ScopedValue{Union{Vector{String}, Nothing, Int}}(nothing)")
         @test count_runs(answer) == 0 && find_problems(answer) == ["test_first()"]
         answer = ask("set"; input = "const DEPTH = ScopedValue(1.5)")
-        @test find_messages_of(answer) == ["test_first()" => "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets Float64 and Int",
-                                           "test_with()" => "`+` needs two numbers of one type, it gets Float64 and Int", "test_with()" => "the scoped value DEPTH needs Float64, the value gives Int"]
+        @test contains(answer, "\"errors\": []") && find_problems(answer) == ["test_first()"]
+        answer = ask("set"; input = "const DEPTH = ScopedValue(\"a\")")
+        @test find_messages_of(answer) == ["test_with()" => "`+` needs two numbers, it gets String and Int", "test_with()" => "the scoped value DEPTH needs String, the value gives Int"]
         answer = ask("set"; input = "const DEPTH = 1")
         @test find_messages_of(answer) == ["read_depth()" => "DEPTH is no type", "test_with()" => "DEPTH is no scoped value"]
         # A call in a `with` is another call when the value of the `with` changed. The report compares what the calls with the same values give.

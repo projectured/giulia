@@ -14,7 +14,7 @@ const KIND_OPEN_TUPLE = 24                   # `Tuple`, the type of each tuple i
 const ELLIPSIS = 8230                        # the character at the end of a text that is too long
 
 # One of the two programs, with the functions that ran in the test, as texts in their order, and the data that their code reads: the slots `type X`,
-# `methods f(T)` and `has f(T)` that it reaches. Data marks no slot.
+# `methods f(T)` and `has f(T)` that it reaches. Data is no function, so it is not in `slots`, also when the run marked a type.
 struct TracedProgram
     bound::BoundProgram
     slots::Vector{String}
@@ -149,7 +149,8 @@ function make_traced_program(bound::BoundProgram, used::Vector{Int})
 end
 
 function is_data_slot(names::TextTable, slot::Int)
-    return is_type_slot(names, slot) || has_slot_start(names, slot, METHODS_SLOT_START) || has_slot_start(names, slot, HAS_SLOT_START)
+    return is_type_slot(names, slot) || has_slot_start(names, slot, METHODS_SLOT_START) || has_slot_start(names, slot, HAS_SLOT_START) ||
+        has_slot_start(names, slot, FIELD_SLOT_START)
 end
 
 function get_slot_name(program::TracedProgram, slot::String)
@@ -324,17 +325,16 @@ end
 function compare_runs(store::Store, test::String, result::TestResult, programs::Vector{TracedProgram})
     new_program = programs[length(programs)]
     start_writing!(store)
-    # A function that did not change can hold a copy of one that did. Then its normal code is another one, but not its traced code. A call that
-    # selects its method changes with its block of methods, and a function that asks `hasmethod` in the run changes with its block `has f(T)`.
-    # Then it needs its traced code in both tables.
+    # A function that did not change can hold a copy of one that did. Then its normal code is another one or reads other data, but not its traced code. A
+    # call that selects its method changes with its block of methods, a function that asks `hasmethod` in the run changes with its block `has f(T)`, and a
+    # function that finds a field by its name changes with the field. Then it needs its traced code in both tables.
     normal = String[]
     changed = String[]
     for slot in programs[1].slots
         if is_used_in_each(programs, slot)
-            is_same_selection = has_same_selection(programs, slot)
-            if has_same_code(programs, ASK_CODE, slot) && is_same_selection
+            if has_same_code(programs, ASK_CODE, slot) && reads_same_data(programs, ASK_CODE, slot)
                 push!(normal, slot)
-            elseif !has_same_code(programs, ASK_TRACED_CODE, slot) || !is_same_selection
+            elseif !has_same_code(programs, ASK_TRACED_CODE, slot) || !reads_same_data(programs, ASK_TRACED_CODE, slot)
                 push!(changed, slot)
             end
         end
@@ -433,18 +433,43 @@ function has_one_value(values::Vector{Int})
     return true
 end
 
-# Whether a slot reads the same blocks of a selection in each program: the block of methods of a slot `select f(T)`, and each block `has f(T)` of a
-# function that asks `hasmethod` in the run. Only a request that writes can call this.
-function has_same_selection(programs::Vector{TracedProgram}, slot::String)
+# Whether the code of a kind of a slot reads the same data in each program: the block of methods of a slot `select f(T)`, each block `has f(T)` of a
+# function that asks `hasmethod` in the run, and the field that a use finds by its name. The normal code of a function also has the uses of the functions
+# whose copies it holds. Only a request that writes can call this.
+function reads_same_data(programs::Vector{TracedProgram}, kind::Int, slot::String)
     if starts_with(slot, SELECT_SLOT_START)
         return has_same_code(programs, ASK_CODE, combine_texts([METHODS_SLOT_START, get_text_part(slot, ncodeunits(SELECT_SLOT_START) + 1, ncodeunits(slot))]))
     end
     for program in programs
         names = program.bound.program.names
-        for called in list_called_slots(program.bound, get_slot_name(program, slot))
-            if has_slot_start(names, called, HAS_SLOT_START) && !has_same_code(programs, ASK_CODE, get_text(names, called))
+        for called in read_code(program.bound.program, find_question_text!(program.bound.program, kind, get_slot_name(program, slot))).slots
+            if has_slot_start(names, called, HAS_SLOT_START) && !has_same_code(programs, ASK_CODE, get_text(names, called)) ||
+                    has_slot_start(names, called, FIELD_SLOT_START) && !finds_same_field(programs, names, called)
                 return false
             end
+        end
+    end
+    return true
+end
+
+# Whether the use of a field by its name finds the same in each type that the runs of all programs can have. A write also reads the description of a type.
+function finds_same_field(programs::Vector{TracedProgram}, names::TextTable, slot::Int)
+    for type_slot in programs[1].data
+        if starts_with(type_slot, TYPE_SLOT_START) && has_data(programs, type_slot)
+            type = get_slot_type(names, get_number!(names, type_slot))
+            if !has_same_code(programs, ASK_FIELD, get_text(names, make_field_question(names, get_inner_slot(names, slot), type))) ||
+                    !has_same_code(programs, ASK_CODE, type_slot)
+                return false
+            end
+        end
+    end
+    return true
+end
+
+function has_data(programs::Vector{TracedProgram}, slot::String)
+    for program in programs
+        if !has_text(program.data, slot)
+            return false
         end
     end
     return true
@@ -499,7 +524,7 @@ function find_code_place_of(places::NumberMap, use::CodeUse, slot::Int)
 end
 
 # Write what the request says about one program: the code of each slot that ran and of each type that its code reaches, the types, the functions with traced
-# code, and the names of the types for the print. Only a request that writes can call this.
+# code, and the names of the types and of the fields. Only a request that writes can call this.
 function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProgram}, traced_program::TracedProgram, traced::Vector{String}, normal_places::NumberMap,
                                normal_use::CodeUse, traced_places::NumberMap, traced_use::CodeUse, changed_places::NumberMap)
     bound = traced_program.bound
@@ -517,7 +542,8 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             append_word!(bytes, 0)
         end
     end
-    type_names = SlotNames(Int[], String[])
+    data = Int[]
+    data_numbers = Int[]
     functions = Int[]
     types = Int[]
     is_listed = make_number_map()
@@ -528,9 +554,9 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
         for word in [number, find_code_place_of(normal_places, normal_use, name), 0 - 1, 0]
             append_word!(bytes, word)
         end
+        push!(data, name)
+        push!(data_numbers, number)
         if is_type_slot(names, name)
-            push!(type_names.numbers, number)
-            push!(type_names.texts, get_julia_type_name(program, get_slot_type(names, name)))
             add_type!(types, is_listed, program, get_slot_type(names, name))
         end
     end
@@ -616,7 +642,7 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             end
         end
     end
-    append_slot_names!(bytes, type_names)
+    append_slot_names!(bytes, make_run_names(program, data, data_numbers, has_field_slot(names, data)))
 end
 
 # The number of the slot `type X` of a type. The 8 bytes before a value of an open type hold it.

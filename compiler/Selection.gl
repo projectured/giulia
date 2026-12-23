@@ -18,6 +18,12 @@ function compute_selection(program::Program, slot::Int)
         push!(texts, get_text(names, method))
         is_in_place = is_in_place && meets_language_method(program, method, types)
     end
+    if length(texts) == 0
+        constructor = find_changing_constructor(program, slot, types)
+        if constructor != 0
+            return get_text(names, constructor)
+        end
+    end
     if is_in_place
         push!(texts, get_text(names, make_selection_slot(names, LANGUAGE_SLOT_START, slot)))
     end
@@ -171,6 +177,19 @@ function find_default_constructor(program::Program, name::Int)
     end
     slot = get_slot!(program.names, name, ask_layout(program, name).field_types)
     return make_selection_slot(program.names, NEW_SLOT_START, slot)
+end
+
+# The default constructor of a struct for a call that no method fits, when it can change each value that does not fit into the type of its field, or 0. In
+# Julia, this is a method of its own, whose arguments have the type `Any`, so each other method wins.
+function find_changing_constructor(program::Program, slot::Int, types::Vector{Int})
+    constructor = find_default_constructor(program, find_function_name(program, slot))
+    if constructor == 0
+        return 0
+    end
+    if fits_places(program, types, get_slot_types(program.names, constructor))
+        return constructor
+    end
+    return 0
 end
 
 # The slot of a method as a person sees it. The default constructor `new Row(String, Int)` is `Row(String, Int)`, and the method of default values
@@ -337,10 +356,12 @@ const BOXED_SLOT_START = "boxed "
 const HAS_SLOT_START = "has "
 const CALLED_SLOT_START = "called "
 
+# Whether a slot stands behind a call with values of open types, or behind the use of a field that the run process finds by its name.
 function is_selection_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
     return starts_with(text, SELECT_SLOT_START) || starts_with(text, METHODS_SLOT_START) || starts_with(text, OPEN_SLOT_START) ||
-        starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, CALLED_SLOT_START)
+        starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, CALLED_SLOT_START) ||
+        starts_with(text, FIELD_SLOT_START)
 end
 
 # Whether the entry of a slot is a block with methods, which only the run process reads.
@@ -362,13 +383,20 @@ function make_selection_slot(names::TextTable, start::String, slot::Int)
     return get_number!(names, combine_texts([start, get_text(names, slot)]))
 end
 
-# The record of a test names each row that its calls and its `hasmethod` added to the table of selections: `selected f(M)`, with the type at
-# each place of the call `select f(T)` or `has f(T)` when it ran, and with the keywords of the call. The key of this name is the answer of
-# `ASK_SELECTION` for `f(M)`, so a new method changes it only where it wins.
+# The record of a test names what its run found, beside the functions that ran:
+#   - `selected f(M)` for each row that a call or a `hasmethod` added to the table of selections, with the type at each place of the call `select f(T)` or
+#     `has f(T)` when it ran, and with the keywords of the call. Its key is the answer of `ASK_SELECTION` for `f(M)`, so a new method changes it only where
+#     it wins.
+#   - `found size(Item)` for a field that the run found by its name in a value of a type. Its key is the answer of `ASK_FIELD` for `size(Item)`.
+#   - `type Box` for a type whose description the run read, for the abstract types above it, for its calls, or for a write into a field that it found. Its key is the code of this slot.
 const SELECTED_NAME_START = "selected "
+const FOUND_NAME_START = "found "
 
 function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
     call = get_text(names, get_inner_slot(names, select))
+    if has_slot_start(names, select, FIELD_SLOT_START)
+        return get_number!(names, combine_texts([FOUND_NAME_START, call, "(", get_text(names, get_slot_type(names, types[1])), ")"]))
+    end
     texts = [SELECTED_NAME_START, get_text_part(call, 1, find_slot_byte(call, 40))]
     for index in 1:length(types)
         if index > 1
@@ -386,13 +414,24 @@ function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
 end
 
 function is_selected_name(names::TextTable, name::Int)
-    return starts_with(get_text(names, name), SELECTED_NAME_START)
+    return has_slot_start(names, name, SELECTED_NAME_START) || has_slot_start(names, name, FOUND_NAME_START) || is_type_slot(names, name)
 end
 
-# The call `f(M)` of a name `selected f(M)`.
-function get_selected_call(names::TextTable, name::Int)
-    text = get_text(names, name)
-    return get_number!(names, get_text_part(text, ncodeunits(SELECTED_NAME_START) + 1, ncodeunits(text)))
+# The question whose answer is the key of a name in the record of a test, and the name of this question. The key of a slot is its code.
+function get_key_kind(names::TextTable, name::Int)
+    if has_slot_start(names, name, SELECTED_NAME_START)
+        return ASK_SELECTION
+    elseif has_slot_start(names, name, FOUND_NAME_START)
+        return ASK_FIELD
+    end
+    return ASK_CODE
+end
+
+function get_key_name(names::TextTable, name::Int)
+    if get_key_kind(names, name) == ASK_CODE
+        return name
+    end
+    return get_inner_slot(names, name)
 end
 
 function has_open_type(program::Program, types::Vector{Int})

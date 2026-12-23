@@ -4,7 +4,8 @@
 // their own.
 //
 // The entry of the slot `n` is the address at `table + 8n`, and the mark of the slot is the byte at
-// `table - n`. A function writes 1 into its mark when it starts. The marks lie in pages of their own,
+// `table - n`. A function writes 1 into its mark when it starts, and a read of the abstract types above a type
+// writes 1 into the mark of this type. The marks lie in pages of their own,
 // directly before the table. The first slot is 1, and the entry of the slot 0 holds the machine of
 // `Machine.c`.
 
@@ -30,7 +31,9 @@ typedef struct {
     char *marks;                        // the first page of the marks
     size_t marks_size;
     struct Text **names;                // the names of some slots, which the server gives: the name that Julia prints of a type, and for a
-                                        // block `methods f(T)` the names of the call and of its methods, which a selection that stops writes
+                                        // block `methods f(T)` the names of the call and of its methods, which a selection that stops writes,
+                                        // and for a slot `field X` the name of the field
+    struct Text **field_names;          // for the slot of a type the names of its fields, or NULL for a program without a slot `field X`
     // The code that reads the tables of the calls, or NULL without tables. In the code file of a store, the size of its code lies before each block, and the
     // table of its calls behind it. An executable has no tables, so its run process does not have this code.
     AddWaitingCalls *add_waiting_calls;
@@ -48,10 +51,12 @@ enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 
 // The entry of the slot of a type is its description. `compiler/Description.gl` writes it. The supertypes of the type follow the places: their
 // number and their type numbers. Then come how `===` compares two values, the number of the parts of a value that are no pointers, and the
-// place and the size of each part. Only `isa`, a call with values of open types, `===` and the walk over a tuple read what follows the places.
-// No value has the type of a description of the kind `DESCRIPTION_ABSTRACT`. `DESCRIPTION_TUPLE` is the kind of one description only, that of the
-// slot `type Tuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive.
-enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_TUPLE, DESCRIPTION_WEAK };
+// place and the size of each part. Only `isa`, a call with values of open types, a write into a field that the run finds, `===` and the walk over a
+// tuple read what follows the places. No value has the type of a description of the kind `DESCRIPTION_ABSTRACT` or `DESCRIPTION_UNION`. The second one
+// is a union or `Any`: it has the type numbers of its members in the place of the supertypes, and `Any` has a 0 there. `DESCRIPTION_TUPLE` is the kind
+// of one description only, that of the slot `type Tuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive.
+enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_TUPLE, DESCRIPTION_WEAK,
+                       DESCRIPTION_UNION };
 enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
 typedef struct {
     int64_t kind;
@@ -306,11 +311,21 @@ typedef struct {
     void *(*move_bytes)(void *target, const void *source, size_t count);
     // A text with values in it, `"$a: $b"` or `string(a, b)`, uses this one. It gives the text of the parts, and it changes them.
     Text *(*join_parts)(char **table, TextPart *parts, int64_t count, int64_t type);
-    // `Vector{T}(undef, count)` uses the last one. It gives an array with `count` elements of `size` bytes, or throws for a bad count. Each element is
+    // `Vector{T}(undef, count)` uses the next one. It gives an array with `count` elements of `size` bytes, or throws for a bad count. Each element is
     // 0, or `filler` when this is not NULL. An element whose first address is 0 has no value yet, and the code throws when it reads it.
     Array *(*make_undefined_array)(char **table, int64_t type, int64_t count, int64_t size, const char *filler);
+    // `rem` of two floats uses the next one.
+    double (*compute_float_rest)(char **table, double x, double y);
+    // The use of a field whose struct the compiler does not know, such as `item.size`, uses the last three. `slot` is the slot `field size` of the
+    // name, and `value` is a value of an open type. `find_field` gives the address of the field in the value, and `read_field` gives the value of
+    // the field as a value of an open type. `write_field` writes the value `new_value` of an open type. A value without the field throws a
+    // `FieldError`.
+    char *(*find_field)(char **table, int64_t slot, char *value);
+    char *(*read_field)(char **table, int64_t slot, char *value);
+    void (*write_field)(char **table, int64_t slot, char *value, char *new_value);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
+    Text **field_names;
     char *region;
     void (*leave)(void);
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
@@ -321,7 +336,7 @@ typedef struct {
 //   FAULT_INDEX, FAULT_TEXT_BOUNDS, FAULT_TEXT_INDEX   the index, and the address of the array, of the tuple or of the text
 //   FAULT_NUMBER                                       the number, and 1 when its type has as many bits as the other type, or 2 for a `Bool`
 //   FAULT_FLOAT                                        the bits of the float as a `Float64`, and two times the place of the other type after
-//                                                      `FIRST_TYPE`, and 1 more for a `Float32`
+//                                                      `FIRST_TYPE`, where `Bool` stands after the whole numbers, and 1 more for a `Float32`
 //   FAULT_SQRT                                         the bits of the float as a `Float64`, and 1 for a `Float32`
 //   FAULT_EXPONENT, FAULT_FLOAT_EXPONENT               the exponent
 //   FAULT_CODE_POINT, FAULT_CHARACTER                  the code point, or the bits of the character
@@ -331,6 +346,8 @@ typedef struct {
 //                                                      their types do not fit; the fault that a run gives is `FAULT_METHOD`
 //   FAULT_TYPE                                         the address of the value, and the number of the type that it needs
 //   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
+//   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
+//   FAULT_FIELD_LIMIT                                  nothing, because the machine has the text of the reason
 // The fault that a run gives has the number of the elements, of the parts or of the bytes in place of an address.
 // `FAULT_DECLARES` is a run that broke the declaration of a method. Its first number is the word of the declaration in the machine. For a
 // method that changed an argument which it declares to keep, the place of this argument times `DECLARATION_ARGUMENT_UNIT` times
@@ -342,7 +359,8 @@ typedef struct {
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
-             FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED };
+             FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
+             FAULT_FIELD, FAULT_FIELD_LIMIT };
 enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT };      // the step 0 of a loop, and a count of elements that is negative or too large
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
@@ -378,7 +396,8 @@ Program copy_program(const Program *program);
 void replace_code(Program *program, const char *code_path, int64_t slot_count);
 void grow_table(Program *program, int64_t slot_count);
 void read_entries(Program *program, int file, int64_t entry_count);
-void set_name(Program *program, int64_t slot, Text *name);
+bool has_name_place(int64_t place, int64_t slot_count);
+void set_name(Program *program, int64_t place, Text *name);
 void read_names(Program *program, int file);
 bool is_program_code(const Program *program, const char *address);
 bool has_code(Program *program, int64_t offset);

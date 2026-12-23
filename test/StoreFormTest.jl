@@ -118,6 +118,12 @@ collect_programs(ask) = Tuple(parse(Int, found[2]) for found in eachmatch(COUNTS
                     function test_share()
                         return share(Row(1)) == 1
                     end
+                    function find_width(value)
+                        return value.width
+                    end
+                    function test_width()
+                        return find_width(Row(1)) == 1
+                    end
                     const LIBC = "libc.so.6"
                     const LIBC_abs_is_pure = true
                     function is_even(x::Int)::Bool
@@ -146,7 +152,7 @@ collect_programs(ask) = Tuple(parse(Int, found[2]) for found in eachmatch(COUNTS
                 @test [send(command...) for command in commands] == old_answers
                 @test filter(startswith("code-"), readdir(folder)) == ["code-2"]
                 # The compiler and the tests did all work again. An edit works as before.
-                @test contains(last(send("test", "main")), "\"passed\": 6, \"problems\": []")
+                @test contains(last(send("test", "main")), "\"passed\": 7, \"problems\": []")
                 @test contains(last(send("explain", "other", "test_wrap()")), "\"passed_in\": 2")
                 @test contains(last(send("set", "main"; input = make_own("own"))), "\"errors\": []")
                 @test contains(last(send("merge", "main", "other")), "\"errors\": []") && contains(last(send("show", "other")), "function own(")

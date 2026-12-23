@@ -109,7 +109,7 @@ const COMPILER_PARTS = [
     "the things and the edits" => (["Thing", "Binder", "Edit", "Use", "Place", "WholeText", "Field"], ["StoreTest", "WholeTextTest", "BinderTest"]),
     "the merge and the load" => (["Merge", "Load"], ["LoadTest", "MergeTest"]),
     "the queries and the requests" => (["Query", "Request"], ["RequestTest", "QueryTest", "InstanceTest"]),
-    "the checker" => (["Type", "Subtype", "Selection", "Keyword", "LanguageMethod", "Condition", "Checker", "CFunction"], ["CheckerTest", "MutationTest", "CheckedProgramTest", "LanguageTest"]),
+    "the checker" => (["Type", "Subtype", "Selection", "OpenField", "Keyword", "LanguageMethod", "Condition", "Checker", "CFunction"], ["CheckerTest", "MutationTest", "CheckedProgramTest", "LanguageTest", "OpenFieldTest"]),
     "the closures" => (["Closure", "ClosureCheck"], ["ClosureTest", "CheckerTest"]),
     "the scoped values" => (["ScopedValue"], ["ScopedValueTest", "CheckerTest"]),
     "the tuples" => (["Tuple", "TupleCheck", "LlvmTuple"], ["TupleTest", "ReaderTest", "CheckerTest"]),
@@ -164,6 +164,14 @@ end
 
 stop_command(message) = (println(stderr, message); exit(2))
 
+const get_built_server = OncePerProcess(() -> @something build_test_server() stop_command("the server has no build"))
+
+"""
+The path of the server for a test file, or `nothing` when the file needs none or when its process builds the server of a copy of the project. A process with a
+fault in the compiler must not build the server of this project, because this server would get the fault.
+"""
+find_server(file, project) = project == PROJECT && loads_helper(get_test_path(file), "NewServerUse") ? get_built_server() : nothing
+
 """
 Run the test files with a fault until one of them finds it. Return the name of this file, how its process ended and its output, or `nothing`.
 `limits` has the limits of each file.
@@ -171,7 +179,7 @@ Run the test files with a fault until one of them finds it. Return the name of t
 function find_fault(fault, files, limits)
     project = fault.prepare()
     for file in files
-        job = make_test_job(file, joinpath(FOLDER, "report-$(fault.number)-$(basename(file))"), fault.code_path; project)
+        job = make_test_job(file, joinpath(FOLDER, "report-$(fault.number)-$(basename(file))"), fault.code_path; project, server = find_server(file, project))
         result = run_job(job; limits[file]...)
         isempty(result.fault) || return file, result.fault, result.output
     end
@@ -210,7 +218,7 @@ Run each test file without a fault. Return the limits of each file with one, and
 makes a file much slower or much larger is found too.
 """
 function find_limits(files)
-    results = run_jobs(result -> nothing, [make_test_job(file, joinpath(FOLDER, "report-$(basename(file))")) for file in files];
+    results = run_jobs(result -> nothing, [make_test_job(file, joinpath(FOLDER, "report-$(basename(file))"); server = find_server(file, PROJECT)) for file in files];
                        process_count = OPTIONS.processes, time_limit = OPTIONS.limit, memory_limit = OPTIONS.memory * 2^20)
     for (; job, fault, output) in filter(result -> !isempty(result.fault), results)
         show_output(output)
