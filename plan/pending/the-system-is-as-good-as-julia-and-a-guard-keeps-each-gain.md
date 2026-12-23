@@ -1437,8 +1437,15 @@ of a round fall much more: `GrownArray` 29 %, `MatrixProduct` 22 %, `Quicksort` 
 - **An edit of `server/Llvm.gl` makes the first start of a clone 60 % more work.** Its hash is a part of the key of each block, so the second round compiled the server again: 448 G instructions in place of 276 G.
   `CloneTest` found it. The two new constants are in `server/Build.gl` now.
 - **A measuring script must take away the variables of the tests.** `Setup.jl` sets `GIULIA_SEARCH_EACH` and two others. With them, `TextWork` needed 14 times its time.
-- **The records** of the exact run can have the native code or the code for each x86-64 processor. With native code, 8 rows get better and 7 get worse. The table already holds for one processor only, so native code
-  costs no comparison. **The owner decides.**
+- **The records** of the exact run can have the native code or the code for each x86-64 processor. The table already holds for one processor only, so native code costs no comparison. In the exact run of 4ddb9b7b,
+  which has `main` 7ac756d4, 13 rows get better and 4 get worse. **The owner decides** about the two rows above 2 %:
+
+| Row that gets worse | Record | Now | Change | Reason |
+|---|---|---|---|---|
+| the first build of the compiler, `set` and `build` | 127.35 G instructions | 135.40 G | +6.3 % | LLVM works more for the vectors of this processor |
+| from the start to the end of a file that only gives a number | 168,707 instructions | 177,047 | +4.9 % | 8 more functions of the C library for the buffer |
+| the size of `giulia` | 540,128 bytes | 549,232 | +1.7 % | the buffer and the table of the instruction sets, also in the small run process inside |
+| a build after an edit of one function | 1.130 G instructions | 1.144 G | +1.2 % | LLVM, as in the first row |
 
 ### 23.5 The probe of the read of a page
 
