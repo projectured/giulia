@@ -1657,7 +1657,6 @@ into `giulia`, and `giulia build` copies them to the start of each executable.
 - **Why:** a new feature of the server does not make each executable larger. The instances made each executable 26 kB larger, and an executable never
   starts an instance.
 - **Why inside `giulia`:** nothing beside `giulia` can go missing, and the places that copy or start `giulia` stay as they are.
-- **It has no names for a debugger,** because no user of an executable reads them, and they are 10 % of the file. **Rejected:** the names in each executable. An agent that needs them compiles the run process without `-s`.
 - **Rejected:** a second file beside `giulia`, which each place that copies `giulia` must copy too. **Rejected:** a `Makefile`, because a person then
   needs `make` too. **Rejected:** a compile of the small run process at the build, because then a build needs a C compiler
   ([decision 68](#68-an-executable-is-the-run-process-with-a-program-behind-its-end)).

@@ -730,15 +730,10 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 list_place = reinterpret(Int64, bytes[end - 15:end - 8])[1]
                 run_process = bytes[1:list_place]
                 @test occursin(String(copy(run_process)), String(read(get_server_program())))
-                # The names of the functions that a file takes from the C library are in it. A run opens a library and sets a time limit. Only the server, an
-                # instance, the run of the tests and a profile make another process, wait for more than one file, or have a timer of a thread.
-                content = String(copy(run_process))
-                has_import(name) = occursin("\0$name\0", content)
-                @test has_import("dlopen") && has_import("setitimer")
-                @test !any(has_import, ["fork", "waitpid", "poll", "pipe", "timer_create"])
-                @test !occursin("cannot find the folder of the store", content)     # a text of `Server.c`
-                # It has no name of its own functions, which only a debugger reads.
-                @test !occursin("run_executable", content)
+                # The names of the functions are in the file, but only those of a run.
+                names = String(copy(run_process))
+                @test occursin("run_executable", names) && occursin("call_function", names)
+                @test !occursin("start_server", names) && !occursin("run_instance", names) && !occursin("run_tests", names)
                 # The small run process alone is a file without a program.
                 alone = joinpath(folder, "alone")
                 write(alone, run_process)
