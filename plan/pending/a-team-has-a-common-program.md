@@ -695,6 +695,6 @@ Step 3 started on 2026-12-23, with the word of the owner, on the branch `branch-
 
 - **A `collect` during a merge gave git a program without most of its definitions.** Step 2 had this fault, and the merges before it answered `"passed": 0` in the same case. The memory of a request reads a thing
   when it needs it, by the line of its program, and `collect` changes the lines. Without the setting `tests`, a `collect` had to end in the few milliseconds between the read and the commit. With it, the tests
-  run in this time. A trial that forces this order had a wrong commit in each round before the repair, and in 0 of 10 rounds after it. An edit could end with `the store has no such record`, and it now begins again.
+  run in this time. In trials that force this order, 2 of 11 merges had a wrong commit before the repair, and none of 11 after it. An edit could end with `the store has no such record`, and it now begins again.
 - **The random comparison `git-moves`** has 212 moves with a setting in 16 rounds, and 60 of them are refused. No answer, commit or program differs from the model, also with 25 stopped servers and 27
   stopped clients.

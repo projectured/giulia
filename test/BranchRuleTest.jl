@@ -26,6 +26,7 @@ count_candidates(folder) = only(only(run_store_query(folder, "SELECT COUNT(*) FR
 const RULE_PROGRAM = """
 const LIMIT = 10
 const OTHER_LIMIT = 20
+const SAME_LIMIT = 10
 
 function wrap(x::Int)
     return rem(x, LIMIT)
@@ -54,10 +55,23 @@ end
                 @test contains(accept(send, "set", "main"; input = good), "\"tests\": {\"passed\": 1, \"problems\": []")
                 @test contains(refuse(send, "set", "main", "--from", "2"; input = "function test_new()\n    return false\nend"), refused("test_new()"))
                 @test contains(refuse(send, "bind", "main", "LIMIT", "OTHER_LIMIT"), refused("test_wrap()"))
+                accept(send, "bind", "main", "LIMIT", "SAME_LIMIT")
+                @test contains(refuse(send, "delete", "main", "wrap"), "\"tests\": [\"test_wrap()\"], \"errors_in\": [\"check_wrap()\", \"test_wrap()\"]}")
+                accept(send, "delete", "main", "OTHER_LIMIT")
+                # A `move` of a definition changes no result, so the setting refuses it only for an old fault with all-pass.
                 accept(send, "move", "main", "wrap", "other.gl")
                 # A rename can make a function a test. Its answer has the results of the tests, because they ran.
                 @test contains(refuse(send, "rename", "main", "check_wrap", "test_it"), refused("test_it()"))
                 @test contains(accept(send, "rename", "main", "check_wrap", "check_it"), "\"tests\": {\"passed\": 1")
+                # The code of an instance gets the edit of its request only when the tests hold, and otherwise the variables stay too.
+                accept(send, "start", "main", "work")
+                edit_in_code(text) = send("evaluate", "work", "count = 1\nset_text!(program, \"$(escape_string(text))\")\n0")
+                code, answer = edit_in_code(bad)
+                @test code == 1 && contains(answer, "\"outcome\": \"stopped\", \"reason\": \"the edit of the request did not take effect\", \"changed\": []")
+                @test contains(answer, "\"edit\": {\"program\": ") && contains(answer, refused("test_wrap()"))
+                code, answer = edit_in_code("const IN_CODE = 1")
+                @test code == 0 && contains(answer, "\"edit\": {\"program\": ") && contains(answer, "\"tests\": {\"passed\": 1,") && contains(last(send("show", "main")), "IN_CODE")
+                accept(send, "stop", "work")
                 # A merge that takes the program of the other branch, one of two edits, and one of a single definition.
                 accept(send, "branch", "agent", "main"), accept(send, "set", "agent"; input = bad)
                 @test contains(refuse(send, "merge", "agent", "main"), refused("test_wrap()")) && contains(refuse(send, "merge", "agent", "main", "--only", "wrap"), refused("test_wrap()"))
@@ -209,14 +223,6 @@ end
                 sleep(0.2)
                 Giulia.run_query!(database, "COMMIT"), Giulia.close_database!(database)
                 @test contains(last(fetch(late)), "\"refused\": {\"setting\": \"tests=all-pass\", \"tests\": [\"test_late()\"]")
-                # The code of an instance gets the edit of its request only when the tests hold, and otherwise the variables stay too.
-                accept(send, "start", "main", "work")
-                edit_in_code(text) = send("evaluate", "work", "count = 1\nset_text!(program, \"$(escape_string(text))\")\n0")
-                code, answer = edit_in_code("function test_code()\n    return false\nend")
-                @test code == 1 && contains(answer, "\"outcome\": \"stopped\", \"reason\": \"the edit of the request did not take effect\", \"changed\": []")
-                @test contains(answer, "\"edit\": {\"program\": ") && contains(answer, "\"refused\": {\"setting\": \"tests=all-pass\", \"tests\": [\"test_code()\"]")
-                code, answer = edit_in_code("function test_code()\n    return true\nend")
-                @test code == 0 && contains(answer, "\"edit\": {\"program\": ") && contains(answer, "\"tests\": {\"passed\": 3,")
                 # The server stops while the tests run. The branch has the program before, and the next request that moves it deletes the candidate.
                 rm(go)
                 text = last(send("show", "main"))
