@@ -1486,10 +1486,15 @@ Three copies of the compiler wrote another check into each `while` loop, and eac
    access to the page away.
 3. **The arrival.** The handler of `SIGSEGV` knows the address of the page. It gives the access back, and lets the thread continue at a piece of code in assembler. This code goes below the 128 bytes under the stack
    pointer that LLVM can use without a word, saves the flags and all registers, also those of the vectors, calls `arrive_at_check`, and goes back to the read.
-4. **A stop that must wait** does not close the page again by itself. The timer of the stop does it each millisecond, as it writes 0 into `checks_left` today. So a loop inside of a `disable_sigint` stays fast.
+   `arrive_at_check` can switch to another task, which then arrives too. So the address of the read and all registers go on the stack of the task, and never into a fixed place. The reserve of 128 kB below the
+   limit of the stack has room for them.
+4. **A stop that must wait** does not close the page again by itself. The timer of the stop does it each millisecond **until the stop is taken** (`is_stop_asked` is false), and not only until the first arrival, as it writes
+   0 into `checks_left` today. So a loop inside of a `disable_sigint` stays fast. The stop can also come while another task computes: `take_stop` then moves the first task to the front of the line, and this task gets
+   the exception at its next check. When it is in a `while` loop there, only the timer brings it to a check.
 5. **The search for free memory** reads the stack, and the saved registers lie there. So it finds each value that only a register has.
 6. **The tests with `GIULIA_SEARCH_EACH_CHECKS`** start a search at each n-th check, and a `while` loop counts no more. With this setting, the run process closes the page at a counted check, so a `while` loop still
    arrives and searches.
+7. **The traced run** (`runtime/TracedRun.c`) runs the same blocks in a process with a `SIGSEGV` handler of its own. So it needs an open page at the same place too.
 
 **The count has no other use in a test today.** The owner decided on 2026-12-23 that a task of `@async` gives way only when it waits, also in a test
 ([the plan of the tasks](a-program-has-tasks-files-and-processes.md)). Its step 5 brings turns of 10,000 checks for the tasks of `@spawn`. The starts of functions and the `for` loops still count there, so the order
@@ -1512,5 +1517,5 @@ So no test gets a turn from the count today, and a program with tasks does not n
 
 **Rejected: the read of a page only in executables.** Each function with a `while` loop then has two blocks, a build compiles them after the tests did, and the tests check another code than people run.
 
-**The end of the step:** `Fannkuch` needs at least 6 % less time and `Quicksort` at least 4 % less, no program of the measure gets slower by more than 1 %, and each test of a stop passes with an executable. When one of
-these does not hold, the count stays, and the plan gets the reason.
+**The end of the step:** `Fannkuch` needs at least 6 % less time and `Quicksort` at least 4 % less, no program of the measure gets slower by more than 1 %, and each test of a stop passes with an executable. The
+comparison `tasks`, `TaskTest` and `TaskLibraryTest` pass. One new test lets a stop arrive while another task computes and the first task is in a `while` loop without a call. When one of these does not hold, the count stays, and the plan gets the reason.
