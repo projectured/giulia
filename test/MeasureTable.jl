@@ -70,6 +70,7 @@ end
 format_table_number(::Nothing) = ""
 format_table_number(number::Real) = number == round(number) ? replace(string(round(Int, number)), r"(?<=\d)(?=(\d{3})+$)" => "_") : string(number)
 
+"Read a table from a file, or from a stream that has its text."
 function read_measure_table(path)
     configuration, rows, comments, has_head = "", MeasureRow[], String[], false
     for line in eachline(path)
@@ -112,13 +113,28 @@ function is_within_step(step::MeasureStep, reference, value)
     return abs(value - reference) <= max(abs(reference) * step.share / 100, step.least)
 end
 
+"How much worse than its record on `main` one land can make a row without the word of the owner, in %. Only the owner changes it."
+const LAND_SHARE = 2.0
+
+"How much worse a value is than a reference, in %."
+compute_loss(reference, value) = value <= reference ? 0.0 : reference == 0 ? Inf : 100 * (value - reference) / reference
+
+"""
+Whether a value needs the word of the owner to become the record of a row: it is worse than the record on `main` by more than the step and by more than
+`LAND_SHARE`, or by more than the step and over a limit that holds on `main`. The record on `main` counts, so the losses of one branch add up.
+"""
+function needs_owner_word(row::MeasureRow, main_record, value)
+    (value <= main_record || is_within_step(row.step, main_record, value)) && return false
+    return compute_loss(main_record, value) > LAND_SHARE || row.limit !== nothing && main_record <= row.limit < value
+end
+
 """
 The problems of a new value of a row in a run of a mode, `exact` or `times`, by the rules of section 7 of the plan. A smaller value is better. Each
 problem of an exact run stops a land: an exact row without a record, an exact value that is better or worse than its record by more than its step,
 and an exact value over the limit of a row that has no reason. An exact run judges no time, because its few runs under load do not give one, and it
-compares no record of another configuration. A run of the times judges each value by its limit.
+compares no record of another configuration. A run of the times judges each value by its limit. `main_record` is the record of the row on `main`.
 """
-function find_problems(row::MeasureRow, value; mode::String, is_same_configuration::Bool = true)
+function find_problems(row::MeasureRow, value; mode::String, is_same_configuration::Bool = true, main_record = row.record)
     mode in ("exact", "times") || error("the mode `$mode` is not `exact` or `times`")
     problems = String[]
     is_judged = mode == "times" || row.kind == :exact
@@ -133,7 +149,7 @@ function find_problems(row::MeasureRow, value; mode::String, is_same_configurati
                 push!(problems, "better than its record $(format_table_number(row.record)) by more than its step: write the new record with `record`")
             else
                 push!(problems, "worse than its record $(format_table_number(row.record)) by more than its step: correct the change, or write the record with " *
-                                "`record --reason` and the word of the owner")
+                                (needs_owner_word(row, main_record, value) ? "the word of the owner and `record --reason --owner`" : "`record --reason`"))
             end
         end
     end
@@ -141,17 +157,41 @@ function find_problems(row::MeasureRow, value; mode::String, is_same_configurati
 end
 
 """
-The row with the value of a result as its record. A worse value than the record by more than the step needs a reason, and a time row keeps no record,
-so for it only a reason changes.
+The row with the value of a result as its record. A worse value than the record by more than the step needs a reason, and also the word of the owner when
+`needs_owner_word` says so. A time row keeps no record, so for it only a reason changes.
 """
-function make_recorded_row(row::MeasureRow, value, reason)
+function make_recorded_row(row::MeasureRow, value, reason; main_record = row.record, has_owner_word = false)
     if row.kind == :time
         reason === nothing && error("`$(row.name)` is a time, so it has no record; give a reason with `--reason`")
         return MeasureRow(row.name, row.unit, row.kind, row.limit, row.step, nothing, reason)
     end
     is_worse = row.record !== nothing && value > row.record && !is_within_step(row.step, row.record, value)
-    is_worse && reason === nothing && error("`$(row.name)` is worse than its record by more than its step; a new record needs `--reason` and the word of the owner")
+    is_worse && reason === nothing && error("`$(row.name)` is worse than its record by more than its step; a new record needs `--reason`")
+    is_worse && !has_owner_word && needs_owner_word(row, main_record, value) &&
+        error("`$(row.name)` gets worse than on `main` by $(format_loss(compute_loss(main_record, value))). A loss of more than $(format_loss(LAND_SHARE)), or one " *
+              "over a limit that holds on `main`, needs the word of the owner, and then `--owner`")
     return MeasureRow(row.name, row.unit, row.kind, row.limit, row.step, value, something(reason, row.reason))
+end
+
+format_loss(share) = "$(round(share; digits = 2)) %"
+
+"The record on `main` of a row, or its own record when `main` has no record of it."
+function find_main_record(main_table::MeasureTable, row::MeasureRow)
+    index = find_row(main_table, row.name)
+    return index === nothing || main_table.rows[index].record === nothing ? row.record : main_table.rows[index].record
+end
+
+"One line for each record that is worse than the one on `main`, for the report of the land."
+function describe_worse_records(table::MeasureTable, main_table::MeasureTable)
+    lines = String[]
+    for row in table.rows
+        row.record === nothing && continue
+        main_record = find_main_record(main_table, row)
+        row.record > main_record || continue
+        push!(lines, "$(row.name): $(format_table_number(main_record)) -> $(format_table_number(row.record)) $(row.unit), " *
+                     "$(format_loss(compute_loss(main_record, row.record))) worse$(needs_owner_word(row, main_record, row.record) ? ", with the word of the owner" : "")")
+    end
+    return lines
 end
 
 # The history: one line for each result of each run, outside of git.

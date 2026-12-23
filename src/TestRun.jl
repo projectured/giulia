@@ -47,8 +47,9 @@ function describe_run_fault(checked::CheckedProgram, fault::RunFault)
         questions = use_questions!(checked)
         (; bound) = questions
         (; names) = questions.program
-        slot = Compiler.get_positional_slot(names, Compiler.get_number!(names, fault.slot))
-        definition = Compiler.show_definition(bound, Compiler.find_slot_thing(bound, slot))
+        code_slot = Compiler.get_number!(names, fault.slot)
+        slot = Compiler.get_positional_slot(names, code_slot)
+        definition = Compiler.show_definition(bound, Compiler.find_code_thing(bound, code_slot))
         Compiler.describe_method_fault(questions.program, definition, names.texts[slot], fault.kind, fault.place, fault.text)
     end
 end
@@ -68,14 +69,15 @@ end
 """
 The result of a test. `signal` is the signal of a crash, or 0. `used_slots` holds the function in each
 slot that ran for the test, also when the test did not end. `selections` names each method that a call with values of open types
-selected, as `selected f(M)`, and each field that the run found by its name, as `found size(Item)`. `fault` says why a test stopped. `was_stack_full` says that the test called too deep, also when a `catch`
-took the exception and the test passed.
+selected, as `selected f(M)`, and each field that the run found by its name, as `found size(Item)`. `fault` says why a test stopped.
+`depends_on_memory` says that the test called too deep, also when a `catch`
+took the exception and the test passed, or that a search for free memory made a `WeakRef` empty.
 """
 struct TestResult
     test::String
     outcome::TestOutcome
     signal::Int
-    was_stack_full::Bool
+    depends_on_memory::Bool
     used_slots::Set{String}
     selections::Set{String}
     fault::RunFault
@@ -106,13 +108,13 @@ function run_tests(runtime_path::String, store::Store, checked::CheckedProgram, 
     results = Dict{String,TestResult}()
     position = 1
     while position <= length(numbers)
-        test, outcome, signal, was_stack_full, kind, first_number, _, size, count, selection_size = numbers[position:position+9]
+        test, outcome, signal, depends_on_memory, kind, first_number, _, size, count, selection_size = numbers[position:position+9]
         used_slots = Set(slots[number] for number in numbers[position+10:position+9+count])
         position += 10 + count
         selections = read_selections(slots, numbers[position:position+selection_size-1])
         position += selection_size
         fault = read_run_fault(slots, kind, first_number, String(reinterpret(UInt8, numbers[position:position+cld(size, 8)-1])[1:size]))
-        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, was_stack_full == 1, used_slots, selections, fault)
+        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, depends_on_memory == 1, used_slots, selections, fault)
         position += cld(size, 8)
     end
     return [results[test] for test in tests]

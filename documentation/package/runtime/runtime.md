@@ -19,12 +19,17 @@ The first argument selects the form. [Main.c](../../../runtime/Main.c) reads it.
 | `giulia run-functions <code file>` | the tests of the compiler | runs functions that get a text and give a text, each in a copy of itself |
 | `giulia compare-test-runs <code file>` | a server, for `explain` | runs a test in two programs side by side ([fault-report.md](fault-report.md)) |
 | `giulia run-instance <code file>` | the server in the language | an instance, which keeps variables between its requests ([instance.md](instance.md)) |
-| `giulia runtime-version` | a server | prints the hash of the sources of the program |
+| `giulia runtime-version` | a server | prints the hash of the sources of the program and of the options of its build |
 
 A second program lies inside `giulia`: the small run process of an executable ([executable.md](executable.md)).
 
 Each form reads its request from its input as 64-bit numbers and texts, and writes its answers to its output in the same form. A text is the number
 of its bytes and then the bytes. The head of each C file gives the numbers of its request and of its answer.
+
+The code of a program can call a C function that writes to the standard output or reads the standard input. Such a call must not reach the
+answers or the request. So the forms that answer through the output move the answers to another file number before the first call:
+`take_answer_file` in [Process.c](../../../runtime/Process.c) gives the new number and points the standard output to `/dev/null`. The copy
+that runs a test closes the new number. A test and an instance also have an empty standard input. The text that a test writes is lost.
 
 ## The client
 
@@ -93,7 +98,8 @@ names the call and the methods. Without a winner, these are the first two method
 the compiler names them for exact types. A run process that prints for the person itself keeps these names beside its table, as the program shows them
 ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)). A new code file empties the table, because it can put another block at the address of an old one.
 
-`===` with two values of open types asks the process too: `is_same_value` compares the two values by the description of their type.
+`===` with two values of open types asks the process too: `is_same_value` compares the two values by the description of their type. All tuples have one type number in such a place, so
+the process reads the types of the parts in the tuple itself (`Tuple` and `find_next_part` in [Runtime.h](../../../runtime/Runtime.h)). `===`, `objectid`, the print and the search use this one walk over the parts.
 
 `hasmethod` with `typeof` of a value of an open type asks `has_method`, which reads the block `has f(T)` and the same table. When no method fits, it
 gives `false`, and the row gets the entry 0, so a call with these types stops as on a miss ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
@@ -109,7 +115,9 @@ The first use of a name with a type compares the names, and puts the place and t
 fields of the type, the slot of the use, and the description of the type. New names empty the table.
 
 A type without the field gives a `FieldError`. A mark before a name says that only Julia has the field, such as `size` of an array: the run then stops, and no `catch` takes this end.
-The same is so for a write into a struct that can not change, for a value that does not have the type of the field, and for a struct with more than one field of the name.
+The same is so for a write into a struct that can not change, for a value that does not have the type of the field, for a tuple, and for a struct with more than one field of the name.
+The variables that a closure uses are names of fields with this mark, because Julia keeps them so. A read of the value of a `WeakRef` ends the run when a method declares
+`same_result`, as the code of a method does when it knows the type.
 
 Each kind of run gets the names in the same way: a test, a traced run, `giulia run`, an instance, a seed, and an executable, which has them in its file. The names
 of an executable do not change.
@@ -150,9 +158,12 @@ of the copy lies in such memory too. A test that needs more than 1,048,576 numbe
 
 The store keeps the outcomes `passed` and `failed`. A kept result holds in each program in which the slots that ran
 have the same keys, and the calls with values of open types select the same methods ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). For a field that the run found by its
-name, the compiler finds the same field, place and type in the struct ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)). The other outcomes can come from the machine, so these tests run each time. A test that called a C
+name, the compiler finds the same field, place and type in the struct ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)). The other outcomes can come from the machine, so these tests run each time.
+Two kinds of tests run each time also when they passed, because their results depend on the memory that the code uses: a test whose stack was full, and a
+test in which a search made a [`WeakRef`](memory.md#weak-references) empty. A test that called a C
 function also runs each time. But the program can declare that the function depends only on its arguments, with a constant
-such as `const LIBC_strlen_is_pure = true`.
+such as `const LIBC_strlen_is_pure = true`. In the server in the language, a kept result also holds on another kind of processor, but not when C got or gave a float
+([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)).
 `giulia test <branch> --again` runs each test, also one with a kept result, and names each outcome that is not the kept one
 ([decision 136](../../design/architecture-decisions.md#136-an-agent-can-run-a-test-again-although-a-result-is-there)).
 
@@ -175,7 +186,7 @@ of JSON for each of these events:
 {"step": 2, "fault": "stopped", "reason": "…"}               the same, for a program that ended its run
 ```
 
-The state holds numbers, characters, symbols, `Bool` values and structs of them that can not change. The memory of a step is free after it.
+The state holds numbers, characters, symbols, `Bool` values and structs of them that can not change, and no tuple yet. The memory of a step is free after it.
 A float in the state is a number of JSON in the form of `string` of Julia. JSON has no number for `NaN`, `Inf` and `-Inf`, so they
 are the texts `"NaN"`, `"Inf"` and `"-Inf"`. A character in the state is a text of JSON with its `repr` of Julia, such as `"'a'"`, and so is a symbol, such as `":size"`.
 An address of C is a text too, such as `"Ptr{Int32}(0x00007f12a4c81010)"`.
@@ -206,7 +217,8 @@ The variables of the server in the language are in [server.md](../server/server.
 ## The build
 
 `sh runtime/compile.sh <path of giulia>` compiles the program with the C compiler of the machine. It writes the new file beside the old one and then
-gives it the name, so a process that runs the old file is safe. The server in Julia calls the script at its start, when the store has no `giulia`
+gives it the name, so a process that runs the old file is safe. The script also computes the version that `giulia runtime-version` prints: the
+hash of the files in `runtime/` and of the options that the command gives. So two C compilers give one version. The server in Julia calls the script at its start, when the store has no `giulia`
 with the hash of these sources. The server in the language is this program itself: at its start it copies its own file into the store, when the
 file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) has the steps.
 
@@ -217,7 +229,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [compile.sh](../../../runtime/compile.sh) | compiles `giulia`, with the small run process of an executable inside it |
 | [Main.c](../../../runtime/Main.c) | the start of `giulia` |
 | [Runtime.h](../../../runtime/Runtime.h) | what the C files share: the program table, the layout of a value, the description of a type, the outcomes, and the functions of each file |
-| [Process.c](../../../runtime/Process.c) | the helpers of each run process: reads, writes, the memory of C, and `fail`, which prints a line and ends the process with the exit code 100 |
+| [Process.c](../../../runtime/Process.c) | the helpers of each run process: reads, writes, the file number of the answers, the memory of C, and `fail`, which prints a line and ends the process with the exit code 100 |
 | [Client.c](../../../runtime/Client.c) | sends a command and prints the answer |
 | [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types, of the fields and of the blocks of methods beside it |
 | [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |

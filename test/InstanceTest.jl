@@ -116,6 +116,29 @@ const INSTANCE_PROGRAM = """
         end
         return total
     end
+    # Make `count` tuples with different lists of types: the digits of the index say which types the parts have.
+    function make_tuples(count::Int)
+        values = Any[]
+        push!(values, 1)
+        push!(values, "a")
+        push!(values, 1.5)
+        push!(values, UInt8(1))
+        push!(values, true)
+        push!(values, nothing)
+        push!(values, Point(1, 2))
+        push!(values, [1])
+        kept = Any[]
+        push!(kept, nothing)
+        size = 0
+        for index in 1:count
+            kept[1] = (values[rem(index, 8) + 1], values[rem(div(index, 8), 8) + 1], values[rem(div(index, 64), 8) + 1],
+                values[rem(div(index, 512), 8) + 1], values[rem(div(index, 4096), 8) + 1])
+            if kept[1] isa Tuple{Int,Any,Any,Any,Any}
+                size = size + 1
+            end
+        end
+        return size
+    end
     function make_wide()
         return Wide(Int32(-3), UInt8(7), UInt32(9), UInt64(11), true, "w")
     end
@@ -287,18 +310,18 @@ end
 
 """
 Start an instance. A run process with test points stops at the points that `points` names, in its second request, as `2,13`. `control` is
-the file that the instance gets as its control socket, or `nothing`.
+the file that the instance gets as its control socket, or `nothing`. The tests make the socket that listens, as the server does.
 """
 function start_instance(compiled::CompiledProgram; has_backup = true, memory_limit = 2^30, runtime = get_runtime_path(), points = "",
                         control = nothing, name = "a", branch = "main")
     path = joinpath(INSTANCE_FOLDER, "instance-$(INSTANCE_COUNT[] += 1)")
-    input, output = Pipe(), Pipe()
+    input, output, listener = Pipe(), Pipe(), listen_at(path)
     command = addenv(`$runtime run-instance $(compiled.code_path)`, "GIULIA_TEST_POINTS" => points)
-    process = run(command, input, output, stderr, (control === nothing ? () : (RawFD(control),))...; wait = false)
-    close(input.out)
-    close(output.in)
+    process = run(command, input, output, stderr, RawFD(listener), (control === nothing ? () : (RawFD(control),))...; wait = false)
+    foreach(close, (input.out, output.in))
+    close_descriptor(listener)
     # The program 1 of the code file 1, and the safety level 2, which only the server reads.
-    header = Int64[length(compiled.slot_numbers), length(compiled.offsets), memory_limit, has_backup, control === nothing ? -1 : 3, 1, 1, 2]
+    header = Int64[length(compiled.slot_numbers), length(compiled.offsets), memory_limit, has_backup, control === nothing ? -1 : 4, 3, 1, 1, 2]
     for (slot, offset) in compiled.offsets
         push!(header, compiled.slot_numbers[slot], offset)
     end
@@ -306,7 +329,7 @@ function start_instance(compiled::CompiledProgram; has_backup = true, memory_lim
     push!(header, length(type_slots))
     write(input, header)
     foreach(slot -> (write(input, Int64(compiled.slot_numbers[slot])); write_instance_text(input, get_type_name(compiled, slot))), type_slots)
-    foreach(text -> write_instance_text(input, text), (path, name, branch))
+    foreach(text -> write_instance_text(input, text), (name, branch))
     close(input)
     @test read(output, UInt8) == UInt8('r')
     close(output)
@@ -340,7 +363,7 @@ function make_control_pair()
 end
 
 """
-The file of a new socket that listens at a path, as the server makes one for a copy. Julia deletes the path of a socket that it closes, so this is no socket
+The file of a new socket that listens at a path, as the server makes one for an instance. Julia deletes the path of a socket that it closes, so this is no socket
 of Julia.
 """
 function listen_at(path)
@@ -472,7 +495,8 @@ function evaluate!(instance::TestInstance, code; time_limit = 10.0, names = inst
     message = IOBuffer()
     write(message, Int64[1, length(instance.compiled.slot_numbers), length(entries) ÷ 2, entries..., length(type_names)])
     foreach(((number, name),) -> (write(message, Int64(number)); write_instance_text(message, name)), type_names)
-    write(message, Int64[offset, round(Int, 1e6 * time_limit), layout.argument_size, length(answer.arguments)])
+    # The 1 says that a variable can keep a function after the request.
+    write(message, Int64[1, offset, round(Int, 1e6 * time_limit), layout.argument_size, length(answer.arguments)])
     for (index, variable) in enumerate(answer.arguments)
         write_instance_text(message, names[variable])
         write_instance_text(message, types[variable])
@@ -685,6 +709,20 @@ end
         stop_instance(instance)
     end
 
+    @testset "tuples with 10,000 different lists of types leave nothing behind" begin
+        # An update of the instance searches its memory, and the state names the memory after it. From some hundred values on, the searches use a page
+        # more than for 100 values, also when all tuples have the same types.
+        memory = map((100, 1000, 10000)) do count
+            instance = start_instance(compiled)
+            @test evaluate!(instance, "make_tuples($count)").text == string(div(count, 8))
+            @test first(update!(instance, 5)) == 0
+            memory = get_state(instance).memory
+            stop_instance(instance)
+            memory
+        end
+        @test memory[2] == memory[3] <= memory[1] + 65536
+    end
+
     @testset "a request that fails takes no effect" begin
         for has_backup in (true, false)
             instance = start_instance(compiled; has_backup)
@@ -879,6 +917,30 @@ end
         end
     end
 
+    @testset "the server gives an instance another place on the control socket, and the instance tells the server its branch there" begin
+        ends = make_control_pair()
+        instance = start_instance(compiled; control = ends[2], name = "first")
+        close_descriptor(ends[2])
+        evaluate!(instance, "table = make_table(2)")
+        get_place() = (state = get_state(instance); (state.name, state.origin))
+        send_place(text) = (message = [collect(reinterpret(UInt8, Int64[11, 0, 0, 0, 0])); codeunits(text)];
+                            @test ccall(:write, Cssize_t, (Cint, Ptr{UInt8}, Csize_t), ends[1], message, length(message)) == length(message))
+        # The instance reads the message before its next request on the same connection, and before each request that waits for it.
+        send_place("second\nfirst")
+        @test get_place() == ("second", "first")
+        # The backup that takes the place of the instance has the last of two messages.
+        foreach(send_place, ("third\nsecond", "fourth\n"))
+        @test evaluate!(instance, "push!(table.rows, 3)\nerror(\"no\")").outcome == Giulia.stopped
+        @test get_place() == ("fourth", "")
+        @test first(update!(instance, 5; branch = "work")) == 0
+        message = zeros(UInt8, 100)
+        @test ccall(:read, Cssize_t, (Cint, Ptr{UInt8}, Csize_t), ends[1], message, length(message)) == 44
+        @test (reinterpret(Int64, message[1:8])[1], String(message[41:44])) == (8, "work")
+        @test evaluate!(instance, "table.rows").text == "[1, 2]"
+        stop_instance(instance)
+        close_descriptor(ends[1])
+    end
+
     @testset "the print is the one of Julia" begin
         instance = start_instance(compiled)
         codes = ["5", "Int32(-5)", "UInt8(7)", "UInt32(9)", "UInt64(11)", "Int8(-5)", "Int16(-300)", "UInt16(7)", "[Int8(1), Int8(-128)]",
@@ -902,7 +964,12 @@ end
                  "[[:a], Symbol[]]", "Named(:x, 2)", "[Named(Symbol(\"a b\"), 1)]",
                  "C_NULL", "C_NULL + 255", "Ptr{Cint}(C_NULL)", "Ptr{Int}(C_NULL) - 1", "Ptr{Ptr{UInt8}}(C_NULL)", "Ptr{Link}(C_NULL)", "[C_NULL, C_NULL + 1]",
                  "Ptr{Cdouble}[]", "typeof(C_NULL)", "Link(Ptr{Link}(C_NULL), Cint(1))", "[Link(Ptr{Link}(C_NULL + 16), Cint(1))]", "Int(C_NULL + 7)",
-                 "values = Any[]\npush!(values, C_NULL)\nvalues", "typeof(Link(Ptr{Link}(C_NULL), Cint(1)).next)"]
+                 "values = Any[]\npush!(values, C_NULL)\nvalues", "typeof(Link(Ptr{Link}(C_NULL), Cint(1)).next)",
+                 "()", "(1,)", "(1, 2)", "(1, \"a\", 2.5, 'x', :y, true, nothing)", "(Int32(1), UInt8(2), 1.5f0)", "((1, 2), (\"a\",), ())", "(Point(1, 2), [1, 2])",
+                 "[(1, 2), (3, 4)]", "[(1, \"a\")]", "[(Int32(1), 2)]", "[((1, 2), Point(1, 2))]", "[(1,)]", "Tuple{Int,Int}[]", "[[(1, 2)], Tuple{Int,Int}[]]",
+                 "[()]", "[(UInt8(1), UInt8(2))]", "([UInt8(1)], Int[])", "a, b = 1, \"x\"", "c, d = 1, 2\nc, d = d, c", "(b, a, c, d)", "typeof((1, \"a\"))",
+                 "typeof((1, 2, 3, 4))", "typeof(())", "[typeof((1,))]", "values = Any[]\npush!(values, (1, \"a\"))\npush!(values, ())\nvalues",
+                 "values[1]", "objectid(values[1]) == objectid((1, \"a\"))", "values[1] === (1, \"a\")"]
         for code in codes
             answer = evaluate!(instance, code)
             @test (code, answer isa InstanceAnswer ? answer.text : answer) == (code, repr_in_julia(program_module, code))

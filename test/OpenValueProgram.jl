@@ -161,7 +161,56 @@ const NAMED_FIELD_PROGRAM = """
     end
     """
 
+# Tuples whose types the code knows, and the same tuples in places of open types.
+const TUPLE_TEST_PROGRAM = """
+    mutable struct Counter
+        total::Int
+    end
+    function split_number(number::Int)
+        return (div(number, 10), rem(number, 10))
+    end
+    function test_split()
+        high, low = split_number(47)
+        return high == 4 && low == 7
+    end
+    function make_items(text::String)
+        items = Any[]
+        push!(items, (UInt8(1), text, (2, 3.5)))
+        push!(items, ())
+        return items
+    end
+    function test_items()
+        return make_items("a")[1] === (UInt8(1), "a", (2, 3.5))
+    end
+    function add_first!(pairs::Vector{Tuple{Counter,Int}})
+        for (counter, number) in pairs
+            counter.total = counter.total + number
+        end
+        return length(pairs)
+    end
+    function test_first()
+        counter = Counter(1)
+        add_first!([(counter, 2)])
+        return counter.total == 3
+    end
+    function add_open!(items::Vector{Any}, number::Int)
+        pair = items[1]
+        if pair isa Tuple{Int,Counter}
+            pair[2].total = number
+        end
+        return nothing
+    end
+    function test_open()
+        counter = Counter(1)
+        items = Any[]
+        push!(items, (5, counter))
+        add_open!(items, 4)
+        return counter.total == 4
+    end
+    """
+
 change_shapes(edit) = (SHAPE_PROGRAM, replace(SHAPE_PROGRAM, edit))
+change_tuples(edit) = (TUPLE_TEST_PROGRAM, replace(TUPLE_TEST_PROGRAM, edit))
 
 """
 For each test: the test, its programs, and the first difference that the report gives: the call, the place, and the value before and now, as they
@@ -201,6 +250,14 @@ const OPEN_VALUE_CASES = [
     # A write into a field that the run finds by its name.
     ("test_put()", (NAMED_FIELD_PROGRAM, replace(NAMED_FIELD_PROGRAM, "holder.item = item" => "holder.item = item.size")),
      ("put_item!(Holder(1), Box(3, 4))", "holder.item", "Box(3, 4)", "3")),
+    # A part of a tuple in a result, and a tuple as an argument.
+    ("test_split()", change_tuples("rem(number, 10)" => "rem(number, 9)"), ("split_number(47)", "result[2]", "7", "2")),
+    ("test_first()", change_tuples("counter.total + number" => "number"), ("add_first!([(Counter(1), 2)])", "pairs[1][1].total", "3", "2")),
+    # A part of a tuple in a place of an open type, a tuple with another count of parts, and an object that such a tuple holds.
+    ("test_items()", change_tuples("(2, 3.5)))\n" => "(2, 4.5)))\n"), ("make_items(\\\"a\\\")", "result[1][3][2]", "3.5", "4.5")),
+    ("test_items()", change_tuples("text, (2, 3.5)))\n" => "text))\n"),
+     ("make_items(\\\"a\\\")", "result[1]", "(UInt8(1), \\\"a\\\", (2, 3.5))", "(UInt8(1), \\\"a\\\")")),
+    ("test_open()", change_tuples("total = number" => "total = number + 1"), ("add_open!([(5, Counter(1))], 4)", "items[1][2].total", "4", "5")),
     # A new method changes the call that selects, and the method that it selects calls a changed function.
     ("test_total()", (TRIPLE_PROGRAM, replace(TRIPLE_PROGRAM, "3 * number" => "4 * number") * "function area(dot::Dot)\n    return 0\nend\n"),
      ("triple(1)", "result", "3", "4")),

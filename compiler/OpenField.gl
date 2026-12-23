@@ -8,10 +8,10 @@
 # definition. The run process keeps the name of now of the field beside its table, for this slot.
 const FIELD_SLOT_START = "field "
 
-# Whether no value of a type has a field in Julia.
+# Whether no value of a type has a field with a name in Julia.
 function has_no_fields(names::TextTable, type::Int)
     return type == NAME_NOTHING_TYPE || type == NAME_CHAR || type == NAME_SYMBOL || type == NAME_BOOL || type == NAME_STRING || is_number_type(type) ||
-           is_address_type(names, type)
+           is_address_type(names, type) || is_tuple_type(names, type)
 end
 
 # The struct whose field a use means, from the type of its object: an exact type itself, and the one struct of a union, or 0 for an open use and for
@@ -118,7 +118,7 @@ function find_open_field_type(program::Program, field::Int, type::Int)
         end
     end
     name = get_text(program.names, field)
-    for struct_type in (NAME_EXCEPTION + 1):LAST_DEFINED_TYPE
+    for struct_type in FIRST_DEFINED_TYPE:LAST_DEFINED_TYPE
         for defined_field in get_fields(make_defined_type_tree(program.names, struct_type))
             if defined_field.name == field && describe_missing_field(struct_type, name) == "" && is_subtype(program, struct_type, type)
                 add_field_type_of!(types, FoundField(defined_field.children[1].name, field, 0))
@@ -176,6 +176,11 @@ function make_field_names(program::Program, type::Int)
             else
                 push!(texts, combine_texts([JULIA_FIELD_MARK, name]))
             end
+        end
+    elseif is_closure_type(names, type)
+        # In Julia, each variable from outside that a closure uses is a field of it.
+        for variable in ask_layout(program, type).field_names
+            push!(texts, combine_texts([JULIA_FIELD_MARK, ask_shown_name(program, variable)]))
         end
     end
     for name in list_julia_fields(names, type)

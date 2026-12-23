@@ -26,6 +26,7 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_type_method" => ["0", "1"],
     "fail_inner_method" => ["0", "1"],
     "fail_hasmethod" => ["0", "1"],
+    "fail_own_index" => ["1", "2", "3"],
     "run_open_argument" => ["", "héllo"],
     (name => ["", "error", "custom", "number"] for name in EXCEPTION_FUNCTIONS)...,
     (name => [FAULTS; FAULTS_WITH_MISSING_FIELD] for name in ["run_fault", "fail_fault", "fail_fault_again"])...,
@@ -62,6 +63,77 @@ end
     get_ends(results) = [(result.outcome, result.text) for result in results]
     each_value = withenv(() -> run_calls(program, calls), "GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")
     @test get_ends(each_value) == get_ends(run_calls(program, calls))
+end
+
+# The comparison above has these results of stock Julia. With a search at each new value or at each check of the code, each reference becomes empty at
+# another place, and each value moves many times.
+@testset "a search at each place gives the weak references of stock Julia" begin
+    program = compile_program(LANGUAGE_PROGRAM)
+    calls = [name => "" for (name, _) in make_language_calls() if startswith(name, "run_weak_")]
+    @test length(calls) == 6
+    expected = [result.text for result in run_calls(program, calls)]
+    each_value = withenv(() -> run_calls(program, calls), "GIULIA_SEARCH_EACH" => "1")
+    each_check = withenv(() -> run_calls(program, calls), "GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1")
+    few_moves = withenv(() -> run_calls(program, calls), "GIULIA_SEARCH_EACH" => "7", "GIULIA_MOVE_ALL" => nothing)
+    @test all(results -> [result.text for result in results] == expected, (each_value, each_check, few_moves))
+end
+
+# The declaration keeps `references`. In the tests, a search starts after each 100 values, so the references become empty while `sum_values` runs.
+@testset "a search makes a weak reference empty in a method that declares `reads_only`" begin
+    text = TEXT_FUNCTIONS * """
+        mutable struct Knot
+            number::Int
+        end
+        @noinline function make_reference(number::Int)
+            return WeakRef(Knot(number))
+        end
+        @noinline function count_empty(references::Vector{WeakRef})
+            count = 0
+            for reference in references
+                if reference.value === nothing
+                    count = count + 1
+                end
+            end
+            return count
+        end
+        @noinline function sum_values(references::Vector{WeakRef})
+            declares(reads_only)
+            sum = 0
+            for index in 1:1000
+                sum = sum + Knot(index).number
+            end
+            return sum
+        end
+        function run_reads(text::String)
+            references = [make_reference(1), make_reference(2)]
+            sum = sum_values(references)
+            GC.gc()
+            return make_number_text(sum + count_empty(references))
+        end
+        function run_empty(text::String)
+            references = [make_reference(1), make_reference(2)]
+            sum_values(references)
+            return make_number_text(count_empty(references))
+        end
+        # A declared argument also reaches the values behind its weak references, so this method can change `kept`.
+        function change!(references::Vector{WeakRef}, kept::Knot)
+            declares(writes, references, WeakRef.value)
+            knot = references[1].value
+            if knot isa Knot
+                knot.number = 5
+            end
+            references[1].value = nothing
+            return kept.number
+        end
+        function run_writes(text::String)
+            knot = Knot(1)
+            return make_number_text(change!([WeakRef(knot)], knot))
+        end
+        """
+    @test find_differences(text, ["run_reads" => "", "run_writes" => ""]) == []
+    # The method ends without a fault although its search made both references empty.
+    (result,) = run_calls(compile_program(text), ["run_empty" => ""])
+    @test (result.outcome, result.text) == (Giulia.passed, "2")
 end
 
 # Julia does what these programs ask for, and the language does not have it. No `catch` takes such an end.
@@ -165,6 +237,172 @@ const FIELD_LIMIT_PROGRAM = """
     @test all(result -> result.outcome == Giulia.stopped, results)
     results = run_calls(program, ["run_field" => "exception", "run_field" => "exception with a size", "run_field" => "good"])
     @test [result.text for result in results] == ["the language does not have the field i of BoundsError", "a catch", "11"]
+end
+
+# A field that the run finds can hold a tuple, a function or a `WeakRef`. In a field with a tuple type, the parts lie in the struct, and in a place of
+# an open type, they lie behind an address.
+const FOUND_VALUE_PROGRAM = """
+    mutable struct Knot
+        number::Int
+    end
+    mutable struct Shelf
+        size::Tuple{Int,Int}
+        parts::Tuple{UInt8,Any,Tuple{Knot,Float64}}
+        choice::Union{Nothing,Tuple{Int,Any},Int}
+        note::Any
+        action::Function
+    end
+    struct Crate
+        size::Int
+        parts::Tuple{}
+        choice::String
+        note::Tuple{Bool,Nothing,Int32}
+        action::Int
+    end
+    function make_shelf()
+        return Shelf((1, 2), (UInt8(3), "a", (Knot(4), 0.5)), nothing, nothing, make_number_text)
+    end
+    @noinline function get_size(value)
+        return value.size
+    end
+    @noinline function get_parts(value)
+        return value.parts
+    end
+    @noinline function get_choice(value)
+        return value.choice
+    end
+    @noinline function get_note(value)
+        return value.note
+    end
+    @noinline function get_action(value)
+        return value.action
+    end
+    @noinline function get_value(value)
+        return value.value
+    end
+    @noinline function get_number(value)
+        return value.number
+    end
+    function run_reads(text::String)
+        shelf, crate = make_shelf(), Crate(5, (), "b", (true, nothing, Int32(7)), 6)
+        parts = get_parts(shelf)
+        sum = 0
+        if get_size(shelf) === (1, 2) && get_size(crate) === 5
+            sum = sum + 1
+        end
+        if parts isa Tuple{UInt8,String,Tuple{Knot,Float64}}
+            parts[3][1].number = 40
+            sum = sum + 10 * parts[3][1].number
+        end
+        if get_parts(crate) === () && get_note(crate) === (true, nothing, Int32(7)) && get_choice(shelf) === nothing
+            sum = sum + 1000
+        end
+        return make_number_text(sum + shelf.parts[3][1].number)
+    end
+    @noinline function change!(value, place::String, new_value)
+        if place == "size"
+            value.size = new_value
+        elseif place == "parts"
+            value.parts = new_value
+        elseif place == "choice"
+            value.choice = new_value
+        elseif place == "note"
+            value.note = new_value
+        elseif place == "value"
+            value.value = new_value
+        else
+            value.action = new_value
+        end
+        return 0
+    end
+    function run_writes(text::String)
+        shelf, knot = make_shelf(), Knot(8)
+        change!(shelf, "size", (30, 40))
+        change!(shelf, "parts", (UInt8(5), (1, "c"), (knot, 2.5)))
+        change!(shelf, "choice", (6, knot))
+        change!(shelf, "note", (7, (8, "d")))
+        change!(shelf, "action", get_size)
+        GC.gc()
+        sum = shelf.size[1] + shelf.size[2]
+        choice = shelf.choice
+        if shelf.parts === (UInt8(5), (1, "c"), (knot, 2.5)) && shelf.note === (7, (8, "d")) && shelf.action === get_size
+            sum = sum + 100
+        end
+        if choice isa Tuple{Int,Knot} && choice[2] === knot
+            sum = sum + 1000
+        end
+        change!(shelf, "choice", 9)
+        shelf.choice === 9 && return make_number_text(sum + 10000)
+        return make_number_text(sum)
+    end
+    function run_taken_apart(text::String)
+        shelf, items = make_shelf(), Any[]
+        push!(items, shelf)
+        item = items[1]
+        item.note, number = (5, 6)
+        item.size, item.note = ((7, 8), number)
+        return make_number_text(shelf.size[1] * shelf.size[2] + shelf.note::Int)
+    end
+    function run_references(text::String)
+        knot, other = Knot(3), Knot(4)
+        reference = WeakRef(knot)
+        sum = get_number(get_value(reference))
+        change!(reference, "value", other)
+        GC.gc()
+        sum = sum + 10 * get_number(get_value(reference))
+        change!(reference, "value", nothing)
+        get_value(reference) === nothing && return make_number_text(sum + 100 * knot.number + 1000 * other.number)
+        return "not empty"
+    end
+    function run_functions(text::String)
+        actions = Any[]
+        push!(actions, make_number_text)
+        push!(actions, value -> 1)
+        push!(actions, () -> ncodeunits(text))
+        count = 0
+        for action in actions
+            try
+                get_size(action)
+            catch exception
+                if exception isa FieldError
+                    count = count + 1
+                end
+            end
+        end
+        return make_number_text(count)
+    end
+    """
+
+@testset "a field that a run finds holds a tuple, a function or a weak reference" begin
+    runs = ["run_reads" => "", "run_writes" => "", "run_taken_apart" => "", "run_references" => "", "run_functions" => "text"]
+    @test find_differences(TEXT_FUNCTIONS * FOUND_VALUE_PROGRAM, runs) == []
+    # What Julia does and the language does not: a tuple has no `typeof` in the place of an open type, so its `FieldError` ends the run, a captured variable is a field of
+    # a closure in Julia, and Julia converts the parts of a tuple.
+    ends = ["tuple" => "a value of Tuple{Int64, Tuple{String}} has no field size", "closure" => "the language does not have the field size of closure 1 of run_end(String)",
+            "part" => "the field size of Shelf is Tuple{Int64, Int64}, and the new value is Tuple{Int64, Int32}; the language does not convert it",
+            "count" => "the field choice of Shelf is Union{Nothing, Int64, Tuple{Int64, Any}}, and the new value is Tuple{Int64}; the language does not convert it"]
+    program = compile_program(TEXT_FUNCTIONS * FOUND_VALUE_PROGRAM * """
+        function run_end(text::String)
+            size = ncodeunits(text)
+            try
+                if text == "tuple"
+                    get_size((size, ("a",)))
+                elseif text == "closure"
+                    get_size(() -> size)
+                elseif text == "part"
+                    change!(make_shelf(), "size", (1, Int32(2)))
+                else
+                    change!(make_shelf(), "choice", (1,))
+                end
+            catch exception
+                return "a catch"
+            end
+            return "no end"
+        end
+        """)
+    results = run_calls(program, ["run_end" => first(pair) for pair in ends])
+    @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
+    @test all(result -> result.outcome == Giulia.stopped, results)
 end
 
 # Stock Julia warns that a full stack can damage its own state, so these programs run only here. Each way calls another function of the run process
@@ -735,7 +973,7 @@ end
     @test endswith(results[2].text, "with share = Share(Part(3), [\"a\", \"b\"], Part(1))")
 end
 
-@testset "a broken `provides` prints `nothing` and a struct without fields as stock Julia prints them" begin
+@testset "a broken `provides` prints `nothing`, a struct without fields and a weak reference as stock Julia prints them" begin
     text = """
     struct Mark
     end
@@ -750,6 +988,11 @@ end
         return nothing
     end
 
+    function make_reference(mark::Mark, count::Int)
+        provides(reference -> count < 2)
+        return [WeakRef(mark), WeakRef(nothing)]
+    end
+
     function run_mark(text::String)
         mark = make_mark(ncodeunits(text))
         return "made"
@@ -759,13 +1002,19 @@ end
         make_nothing(ncodeunits(text))
         return "made"
     end
+
+    function run_reference(text::String)
+        make_reference(Mark(), ncodeunits(text))
+        return "made"
+    end
     """
-    calls = ["run_mark" => "abc", "run_nothing" => "abc"]
+    calls = ["run_mark" => "abc", "run_nothing" => "abc", "run_reference" => "abc"]
     results = run_calls(compile_program(text), calls)
     program_module = define_in_julia(text)
     @test all(is_same.([run_in_julia(program_module, call...) for call in calls], results))
     @test endswith(results[1].text, "with mark = Mark()")
     @test endswith(results[2].text, "with result = nothing")
+    @test endswith(results[3].text, "with reference = WeakRef[WeakRef(Mark()), WeakRef(nothing)]")
 end
 
 # The limits of each type of a number, as texts in the language.
@@ -880,6 +1129,18 @@ end
         """)
     @test [(result.outcome, result.text) for result in run_calls(program, ["scale" => "\x03", "scale" => "\x04"])] ==
           [(Giulia.passed, "-8"), (Giulia.passed, "-16")]
+end
+
+@testset "a function that writes to the standard output" begin
+    program = compile_program("""
+        const LIBC = "libc.so.6"
+        function write_and_get(text::String)
+            ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
+            return text
+        end
+        """)
+    @test [(result.outcome, result.text) for result in run_calls(program, ["write_and_get" => "one\n", "write_and_get" => "two"])] ==
+          [(Giulia.passed, "one\n"), (Giulia.passed, "two")]
 end
 
 @testset "the messages of the faults of floats" begin
@@ -1303,11 +1564,48 @@ end
     end
 end
 
+@testset "the code of a function says that C gets or gives a float" begin
+    text = """
+        const LIBC = "libc.so.6"
+        struct Point
+            x::Float64
+            y::Float64
+        end
+        struct Shape
+            number::Int
+            corner::Point
+        end
+        struct Row
+            number::Int
+            next::Ptr{Row}
+        end
+        function use_value(value::TYPE)
+            return ccall((:use, LIBC), RESULT, (TYPE,), value)
+        end
+        function use_later(value::TYPE)
+            return use_value(value)
+        end
+        """
+    function has_line(type; result = "Int", slot = "use_value", settings...)
+        program = ask_about(replace(text, "TYPE" => type, "RESULT" => result); settings...)
+        return contains(get_answer(program, Compiler.ASK_CODE, "$slot($type)"), "\n  $(Compiler.C_FLOAT_LINE)\n")
+    end
+    @test filter(has_line, ["Int", "UInt8", "Float32", "Float64", "Ptr{UInt8}", "Ptr{Nothing}", "Ptr{Float64}", "Ptr{Ptr{Float32}}", "Ptr{Point}", "Ptr{Shape}", "Ptr{Row}"]) ==
+          ["Float32", "Float64", "Ptr{Float64}", "Ptr{Ptr{Float32}}", "Ptr{Point}", "Ptr{Shape}"]
+    @test has_line("Int"; result = "Float64") && has_line("Int"; result = "Ptr{Shape}") && !has_line("Int"; result = "Ptr{Row}")
+    # A function with a copy of the small one has the line too. A function that only calls it has none.
+    @test has_line("Float64"; slot = "use_later") && !has_line("Float64"; slot = "use_later", copy_limit = 0)
+end
+
 @testset "a search on request" begin
     program = TEXT_FUNCTIONS * """
         const LIBC = "libc.so.6"
         mutable struct Box
             value::Int
+        end
+        mutable struct Link
+            value::Int
+            next::Union{Link,Nothing}
         end
         # The program uses each value after each search. In the tests, each search moves each page that can move.
         function search_often(text::String)
@@ -1414,6 +1712,60 @@ end
             end
             return join_texts([make_number_text(grown), make_number_text(sum)], ",")
         end
+        # Makes a chain of links, then a reference to each link, and gives the chain without its first 1,000 links.
+        @noinline function make_chain!(references::Vector{WeakRef}, count::Int)
+            chain = nothing
+            for index in 1:count
+                chain = Link(index, chain)
+            end
+            link = chain
+            while link !== nothing
+                push!(references, WeakRef(link))
+                link = link.next
+                if length(references) == 1000
+                    chain = link
+                end
+            end
+            return chain
+        end
+        # The references have pages of their own, because the program makes them after the links. A copy of the process shares these pages, and not
+        # those of the links, because this process writes each link. A link does not move, because the correction of its reference would write into
+        # a shared page.
+        function search_references_beside_copy(text::String)
+            references = WeakRef[]
+            chain = make_chain!(references, 100000)
+            GC.gc()
+            ends = [Int32(0), Int32(0)]
+            ccall((:pipe, LIBC), Int32, (Ptr{UInt8},), ends)
+            process = ccall((:fork, LIBC), Int32, ())
+            if process == Int32(0)
+                ccall((:close, LIBC), Int32, (Int32,), ends[2])
+                byte = [UInt8(0)]
+                ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), ends[1], byte, 1)
+                ccall((:_exit, LIBC), Cvoid, (Int32,), Int32(0))
+            end
+            link = chain
+            while link !== nothing
+                link.value = link.value + 1
+                link = link.next
+            end
+            before = read_private_memory()
+            GC.gc()
+            grown = read_private_memory() - before
+            ccall((:close, LIBC), Int32, (Int32,), ends[2])
+            status = [Int32(0)]
+            ccall((:waitpid, LIBC), Int32, (Int32, Ptr{UInt8}, Int32), process, status, Int32(0))
+            count = 0
+            link = chain
+            for reference in references
+                value = reference.value
+                if value isa Link && link !== nothing && value === link
+                    count = count + value.value
+                    link = link.next
+                end
+            end
+            return join_texts([make_number_text(grown), make_number_text(count)], ",")
+        end
         # Makes 48 MB of short-lived boxes, and then one box that C keeps, so free pages lie below a page in use. A copy of the process shares
         # each page with it, and the search writes little memory of its own: it clears only the marks of the pages in use.
         function search_beside_copy_with_free_pages(text::String)
@@ -1492,6 +1844,12 @@ end
     grown, sum_of_boxes = parse.(Int, split(beside_copy.text, ","))
     @test grown < 2048
     @test sum_of_boxes == sum(1:100000)
+    # The process gets 976 kB of its own. When the links move, the correction of their references writes into the shared pages, and it gets 4,268 kB.
+    (references,) = run_calls(compile_program(program), ["search_references_beside_copy" => ""])
+    @test references.outcome == Giulia.passed
+    grown, sum_of_links = parse.(Int, split(references.text, ","))
+    @test grown < 2048
+    @test sum_of_links == sum(2:99001)
     # The free pages take 47 MB. The process gets 116 kB of its own. A clear of the marks of each page up to the last one in use gives it 840 kB.
     (with_free_pages,) = withenv("GIULIA_SEARCH_EACH" => nothing, "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing) do
         run_calls(compile_program(program), ["search_beside_copy_with_free_pages" => ""]; memory_limit = 2^28)
@@ -1750,6 +2108,12 @@ end
         mutable struct Opened <: Source
             number::Int
         end
+        mutable struct Watched <: Source
+            number::Int
+        end
+        mutable struct Found <: Source
+            number::Int
+        end
         function read_source(source::Fixed)
             return read_open(source) + source.number
         end
@@ -1761,6 +2125,25 @@ end
         end
         function read_source(source::Opened)
             return read_open(source) + source.number
+        end
+        function read_source(source::Watched)
+            reference = WeakRef(source)
+            reference.value = source
+            if reference.value === source
+                return source.number
+            end
+            return 0
+        end
+        # The run finds the field by its name, and only then it knows that it reads a weak reference.
+        function read_source(source::Found)
+            item = make_reference(source)
+            if item.value === source
+                return source.number
+            end
+            return 0
+        end
+        function make_reference(source::Found)::Any
+            return WeakRef(source)
         end
         # The number of a value of an open type comes from the run process.
         function read_open(source::Source)
@@ -1786,6 +2169,10 @@ end
                 return Counted(3)
             elseif kind == "opened"
                 return Opened(4)
+            elseif kind == "watched"
+                return Watched(5)
+            elseif kind == "found"
+                return Found(6)
             end
             return Fixed(1)
         end
@@ -1803,7 +2190,8 @@ end
             return make_number_text(read_same(Fixed(1)) + read_source(make_source(kind)))
         end
         """
-    kinds = ["fixed", "parent", "counted", "opened"]
+    kinds = ["fixed", "parent", "counted", "opened", "watched", "found"]
+    functions = ("getppid", "objectid", "objectid", "getproperty(WeakRef, :value)", "getproperty(WeakRef, :value)")
     calls = [name => kind for name in ("run_same", "run_inside", "run_nested", "run_after") for kind in kinds]
     passed(numbers...) = [(Giulia.passed, string(number)) for number in numbers]
     broken(method, functions...) = [(Giulia.stopped, "`$method(Source)` declares `same_result`, and its run called the function `$name`") for name in functions]
@@ -1812,13 +2200,13 @@ end
     for copy_limit in (100, 0)
         results = run_calls(compile_program(text; copy_limit), calls)
         @test [(result.outcome, result.text) for result in results] ==
-              [passed(1); broken("read_same", "getppid", "objectid", "objectid"); passed(1); of_effect; passed(3, 4);
-               passed(1); broken("read_nested", "getppid", "objectid", "objectid"); passed(2, 3, 4, 5)]
+              [passed(1); broken("read_same", functions...); passed(1); of_effect; passed(3, 4, 5, 6);
+               passed(1); broken("read_nested", functions...); passed(2, 3, 4, 5, 6, 7)]
         @test find_differences(text, calls; copy_limit) == []
     end
     for safety_level in (1, 0)
         results = run_calls(compile_program(text; safety_level), calls)
-        @test [(result.outcome, result.text) for result in results] == [passed(1, 2, 3, 4); passed(1, 2, 3, 4); passed(1, 2, 3, 4); passed(2, 3, 4, 5)]
+        @test [(result.outcome, result.text) for result in results] == [passed(1:6...); passed(1:6...); passed(1:6...); passed(2:7...)]
     end
 end
 

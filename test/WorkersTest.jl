@@ -100,7 +100,9 @@ const EXPECTED_ANSWERS = Dict(
             in give_error(x::Int64) at Failing.jl:3""",
     "Ending.jl" => "failed\n  in the test: an end\n  the test file ended its process",
     "Endless.jl" => "over the limit of 8 s\n  in the test: a loop\n  at: Endless.jl:3",
-    "Waiting.jl" => "over the limit of 8 s\n  in the test: a wait\n  at: Waiting.jl:3\nbefore the wait",
+    # A thread that has nothing to do can stay on the calls of the task that waits. Then the signal shows only the line that waits, and else the list of the
+    # tasks also shows the lines of the calls around it.
+    "Waiting.jl" => r"over the limit of 8 s\n  in the test: a wait\n  at: Waiting\.jl:3(, Waiting\.jl:6, Waiting\.jl:4)?\nbefore the wait",
     "Crashing.jl" => "ended with the signal 11\n  in the test: a crash\n  at: Crashing.jl:3",
     "Filling.jl" => "over the limit of 700 MB of memory\n  in the test: memory",
     "Copying.jl" => "2 checks")
@@ -173,6 +175,11 @@ read_group(path) = parse(Int, read(path * ".group", String))
         end
     end
 
+    @testset "the parts of the files have each file one time" begin
+        @test select_part(["a", "b", "c", "d", "e"], "2/3") == ["b", "e"] && select_part(TEST_FILES, "1/1") == TEST_FILES
+        @test sort!(reduce(vcat, [select_part(TEST_FILES, "$number/3") for number in 1:3])) == sort(TEST_FILES)
+    end
+
     @testset "the budget of all files, and the limit of one file" begin
         make_result(name, instructions) = JobResult(Job(name, `true`), "", String[], "", 1.0, 0, instructions)
         make_results(shares) = [make_result("File$index", round(Int, share * BUDGET)) for (index, share) in enumerate(shares)]
@@ -197,7 +204,8 @@ read_group(path) = parse(Int, read(path * ".group", String))
     @testset "a wrong option or file" begin
         read_errors(command) = (errors = IOBuffer(); run(pipeline(ignorestatus(command); stdout = devnull, stderr = errors)); String(take!(errors)))
         ask(arguments...) = read_errors(make_test_command(arguments...))
-        @test ask("--limit", "x") == ask("--unknown", 1) == ask("--limit") == "the options are --processes <number>, --limit <number>, --memory <number>\n"
+        @test ask("--limit", "x") == ask("--unknown", 1) == ask("--limit") ==
+              "the options are --processes <number>, --limit <number>, --memory <number>, --part <text>\n"
         @test startswith(read_errors(`$(make_julia_command()) $(joinpath(@__DIR__, "run-comparisons.jl")) unknown 1`), "say a kind, and the number of its rounds or `--night`. Without both, it is the short comparison. The kinds are again, agents, ")
         answer = ask("NoTest")
         @test startswith(answer, "there is no test file NoTest. The test files are ") && contains(answer, ", WorkersTest, ")

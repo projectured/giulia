@@ -18,7 +18,7 @@ Giulia has five things that are built. This guide says how to build each one, an
 2. The script compiles each C file of `runtime/`, links the small run process of an executable, puts its bytes into `giulia`, and links `giulia`.
 3. The script writes `giulia.new` and then gives it the name. So a process that runs the old file keeps it.
 
-`giulia runtime-version` prints the hash of the sources that made the file. [executable.md](../package/runtime/executable.md#the-small-run-process)
+`giulia runtime-version` prints the hash of the sources and of the options that made the file. Another C compiler gives the same version. [executable.md](../package/runtime/executable.md#the-small-run-process)
 says why `giulia` carries a second program.
 
 ## The server in the language, for the tests
@@ -43,8 +43,9 @@ When a change gives a new store other slot numbers, such as a type that a functi
 slots in another order. Start a clone with the old seed, and run `giulia write-seed server <folder>`. Start a second clone with this seed, run
 `giulia write-seed server seed` with its command, and put this seed into the commit of the change.
 
-When a change gives the files of the seed a new form, the run process of the commit can not read the old seed. When a change gives the store a new
-form, the new server refuses the store that the old seed makes. In both cases, start a clone with the seed of the build, in `build/seed/`, and run
+When a change gives the files of the seed a new form, or the description of a type in the machine code, the run process of the commit can not read
+the old seed. When a change gives the store a new form, the new server refuses the store that the old seed makes. In both cases, start a clone with
+the seed of the build, in `build/seed/`, and run
 `giulia write-seed server seed` with its command. Put the new seed into the commit of the change.
 
 The test "the seed in git starts a clone of this commit" in [CloneTest.jl](../../test/CloneTest.jl) fails for a commit that needs a new seed and has

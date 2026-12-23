@@ -29,7 +29,6 @@
 include("Workers.jl")
 include("TestFiles.jl")
 include("Setup.jl")
-load_helpers("CompilerFaults", "QuestionComparison")
 
 """
 A fault, with its number in the answer, its place, and the lines that it changes. `prepare` makes the project that has it and gives its folder, and
@@ -104,14 +103,14 @@ const COMPILER_PARTS = [
     "the things and the edits" => (["Thing", "Binder", "Edit", "Use", "Place", "WholeText", "Field"], ["StoreTest", "WholeTextTest", "BinderTest"]),
     "the merge and the load" => (["Merge", "Load"], ["LoadTest", "MergeTest"]),
     "the queries and the requests" => (["Query", "Request"], ["RequestTest", "QueryTest", "InstanceTest"]),
-    "the checker" => (["Type", "Subtype", "Selection", "Keyword", "Condition", "Checker", "CFunction"], ["CheckerTest", "MutationTest", "CheckedProgramTest", "LanguageTest"]),
-    "the questions and the facts" => (["Question", "Summary", "Cycle", "Description", "EmptyStore", "NoStore"], ["CheckedProgramTest", "QuestionTest", "MergeTest"]),
+    "the checker" => (["Type", "Subtype", "Selection", "OpenField", "Keyword", "LanguageMethod", "Condition", "Checker", "CFunction"], ["CheckerTest", "MutationTest", "CheckedProgramTest", "LanguageTest"]),
+    "the closures" => (["Closure", "ClosureCheck"], ["ClosureTest", "CheckerTest"]),
+    "the tuples" => (["Tuple", "TupleCheck", "LlvmTuple"], ["TupleTest", "ReaderTest", "CheckerTest"]),
+    "the questions and the facts" => (["Question", "Summary", "Cycle", "Description", "EmptyStore", "NoStore"], ["CheckedProgramTest", "KeptAnswerTest", "QuestionTest", "MergeTest"]),
     "the machine code" => (["Layout", "SelectionCode", "LlvmText", "LlvmHelper", "LlvmOperation", "CodeText"], ["CodeTest", "TestRunTest", "LanguageTest"])]
 
 "The functions in some files of the compiler."
 function find_names(files)
-    unknown = setdiff(files, CompilerInJulia.FILES)
-    isempty(unknown) || stop_command("the compiler has no file $(first(unknown)). Its files are $(join(CompilerInJulia.FILES, ", "))")
     sources = [read(joinpath(CompilerInJulia.FOLDER, "$file.gl"), String) for file in files]
     return filter(name -> any(source -> occursin(get_part_text(name), source), sources), Compiler.PART_NAMES)
 end
@@ -142,18 +141,17 @@ end
 function copy_project(number, path, text)
     project = mkpath(joinpath(FOLDER, "project-$number"))
     foreach(name -> cp(joinpath(PROJECT, name), joinpath(project, name)), filter(!=(".git"), readdir(PROJECT)))
+    # The compiled code of the packages belongs to the folder of the project.
+    rm(joinpath(project, "build", "depot"); recursive = true, force = true)
     chmod(joinpath(project, path), 0o644)
     write(joinpath(project, path), text)
     # A fault that has no build is a mistake in the list, and no test found it.
-    build = "import Giulia; Giulia.build_runtime(ARGS[1])"
-    result = run_job(Job("build", add_depot(project, `$(make_julia_command(project)) -e $build $(joinpath(project, "giulia"))`)); time_limit = 600, memory_limit = OPTIONS.memory * 2^20)
+    build = "include(ARGS[1]); import Giulia; Giulia.build_runtime(ARGS[2])"
+    result = run_job(Job("build", `$(make_julia_command(project)) -e $build $(joinpath(project, "test", "Depot.jl")) $(joinpath(project, "giulia"))`); time_limit = 600, memory_limit = OPTIONS.memory * 2^20)
     isempty(result.fault) && return project
     show_output(result.output)
     stop_command("the fault $number has no build")
 end
-
-# Julia keeps only some builds of a package in a depot, so each copy has a depot of its own in front of the others.
-add_depot(project, command) = project == PROJECT ? command : addenv(command, "JULIA_DEPOT_PATH" => join([joinpath(project, "depot"); DEPOT_PATH], ':'))
 
 # The faults and the tests.
 
@@ -166,8 +164,8 @@ Run the test files with a fault until one of them finds it. Return the name of t
 function find_fault(fault, files, limits)
     project = fault.prepare()
     for file in files
-        (; name, command) = make_test_job(file, joinpath(FOLDER, "report-$(fault.number)-$(basename(file))"), fault.code_path; project)
-        result = run_job(Job(name, add_depot(project, command)); limits[file]...)
+        job = make_test_job(file, joinpath(FOLDER, "report-$(fault.number)-$(basename(file))"), fault.code_path; project)
+        result = run_job(job; limits[file]...)
         isempty(result.fault) || return file, result.fault, result.output
     end
     return nothing
@@ -234,6 +232,10 @@ const COUNT = KIND in ("random", "report") && HAS_COUNT ? something(tryparse(Int
 KIND in ("random", "listed", "report") && COUNT > 0 && isempty(FILES) == (KIND == "report") ||
     stop_command("say `random <count>` or `listed <path>`, and the test files that must find the faults, or `report <count>`")
 check_names(FILES)
+const SOURCE_FILES = split(OPTIONS.in, ',')
+const UNKNOWN_FILES = setdiff(SOURCE_FILES, CompilerInJulia.FILES)
+isempty(UNKNOWN_FILES) || stop_command("the compiler has no file $(first(UNKNOWN_FILES)). Its files are $(join(CompilerInJulia.FILES, ", "))")
+const LISTED_FAULTS = KIND == "listed" ? filter(fault -> isempty(ONLY) || fault.number in ONLY, read_listed_faults(ARGUMENTS[2])) : Fault[]
 # A new file of the compiler needs its part.
 issetequal(CompilerInJulia.FILES, reduce(vcat, first(files) for (_, files) in COMPILER_PARTS)) || error("the parts of the compiler are not its files")
 
@@ -275,6 +277,8 @@ function test_faults(faults, files)
     return missed_count
 end
 
+# These helpers read the whole compiler, which costs more than all checks of the command. So a wrong command ends before them.
+load_helpers("CompilerFaults", "QuestionComparison")
 build_package()
 if KIND == "report"
     for (part, (source_files, test_files)) in COMPILER_PARTS
@@ -283,7 +287,5 @@ if KIND == "report"
         println("```\n")
     end
 else
-    faults = KIND == "random" ? make_random_faults(split(OPTIONS.in, ',')) :
-             filter(fault -> isempty(ONLY) || fault.number in ONLY, read_listed_faults(ARGUMENTS[2]))
-    exit(test_faults(faults, FILES) == 0 ? 0 : 1)
+    exit(test_faults(KIND == "random" ? make_random_faults(SOURCE_FILES) : LISTED_FAULTS, FILES) == 0 ? 0 : 1)
 end

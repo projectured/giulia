@@ -5,9 +5,10 @@ load_helpers("StockJulia")
 """
 Define a program in a new module of Julia. A definition comes after the types that it names. Julia can not define a field whose type comes later, as in two
 structs that name each other, or whose type has no definition, so such a field takes each value. To interpret saves the time of the compiler. Each function
-calls `start_call` with its slot when it starts.
+calls `start_call` with its slot when it starts. Without `converts_fields`, a default constructor takes only values of the types of the fields, as in the
+language.
 """
-function load_in_julia(program; is_interpreted = false, start_call = nothing)
+function load_in_julia(program; is_interpreted = false, start_call = nothing, converts_fields = true)
     julia_module = add_language_functions!(Module(:Program))
     is_interpreted && Core.eval(julia_module, :(Base.Experimental.@compiler_options compile = min optimize = 0 infer = false))
     loaded = Set{String}()
@@ -25,6 +26,7 @@ function load_in_julia(program; is_interpreted = false, start_call = nothing)
             pushfirst!(body.args, Expr(:call, start_call, get_slot(definition)))
         end
         is_type_definition(definition) && hide_types!(type -> !has_type(type, definition), expression, definition)
+        definition isa StructDefinition && !converts_fields && add_exact_constructor!(expression)
         Core.eval(julia_module, expression)
     end
     foreach(load, values(program.definitions))
@@ -39,6 +41,19 @@ function hide_types!(is_hidden, expression, definition)
     definition isa StructDefinition || return
     hidden = [Symbol(field.name) for field in definition.fields if is_hidden(field.type)]
     foreach(field -> Meta.isexpr(field, :(::)) && field.args[1] in hidden && (field.args[2] = :Any), part.args[3].args)
+end
+
+"""
+Give a struct a constructor that takes only values of the types of its fields. Julia then makes no default constructor, which converts a value, such as a `Bool`
+for a field `Int`.
+"""
+function add_exact_constructor!(expression)
+    part = only(filter(part -> Meta.isexpr(part, :struct), expression.args))
+    head, body = part.args[2], part.args[3]
+    any(member -> Meta.isexpr(member, (:function, :(=))), body.args) && return
+    fields = filter(member -> member isa Symbol || Meta.isexpr(member, :(::)), body.args)
+    names = [field isa Symbol ? field : field.args[1] for field in fields]
+    push!(body.args, Expr(:function, Expr(:call, Meta.isexpr(head, :<:) ? head.args[1] : head, fields...), Expr(:block, Expr(:call, :new, names...))))
 end
 
 "The types that the head of a definition names."

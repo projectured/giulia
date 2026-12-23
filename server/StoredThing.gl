@@ -48,7 +48,14 @@ function read_thing!(bound::BoundProgram, index::Int, stored::StoredThing)
     if link.program != 0
         stored.number = find_name_number!(program, thing.number)
     end
-    if stored.number == 0
+    if is_language_thing(thing)
+        # The store has only the methods of such a function.
+        stored.name = thing.name
+        stored.kind = thing.kind
+        stored.has_members = stored.number == 0
+        stored.has_users = true
+        return
+    elseif stored.number == 0
         stored.has_members = true
         stored.has_users = true
         return

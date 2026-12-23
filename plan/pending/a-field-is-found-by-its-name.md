@@ -132,7 +132,7 @@ finds the row:
 - **A use is bound as soon as the compiler knows the struct,** also after a test of the type: behind `item isa Label`, `item.size` holds the number.
 - **A use stays open when only one struct has the name today.** A struct that comes tomorrow can have it too.
 - **The result of an open use** has the type that all fields with this name give, when there is only one. Otherwise it is `Any`. As for a call that
-  selects its method, an agent can write the type: `item.size::Int`. Today the language does not have this form of `::`, so an agent writes the type of the result or tests the value with `isa`.
+  selects its method, an agent can write the type: `item.size::Int`. The run ends with a `TypeError` when the field has a value of another type.
 
 **Rejected:** each use must know its struct. About 15,000 places of the editor would need a change. **Rejected:** all fields with one name are one thing. A new name
 for the field of `Label` then also changes `Icon`.
@@ -324,6 +324,13 @@ The owner agreed to the four decisions and to the smaller points on 2026-12-22. 
 - `FieldError` is a type of the language, with the fields `type::DataType` and `field::Symbol`.
 - Until step 5, the answer to `rename` does not list the open uses.
 
+**The meetings with other work,** found by the merge with `main` on 2026-12-23. These are decisions of the assistant:
+
+- **Closures.** In Julia, each variable from outside that a closure uses is a field of it. The language does not have these fields, so a use that finds one ends the run without a `catch`.
+- **Tuples.** A field with a tuple type holds the parts in the struct. A read by a name gives the open tuple, and a write by a name compares the types of the parts and puts each part into its
+  place. A tuple itself has no field with a name. The run ends there without a `catch`, because the language has no `typeof` of a tuple in the place of an open type.
+- **`WeakRef`.** Its field `value` is found by its name too. So the fact "the same result each time" is unknown for a method with a use such as `item.value`, and the method can declare it. The run then ends at the read of a `WeakRef`.
+
 **The parts.** Each part ends with its test files green and one commit.
 
 - [x] **Part 1: the compiler finds the field.** *(done 2026-12-22)* An input gives the structs that have a field with a name. The binder gives it only for the names of open uses, so a program without
@@ -358,3 +365,5 @@ The owner agreed to the four decisions and to the smaller points on 2026-12-22. 
     found it in 1 of 8 rounds. The tests with fixed edits in `test/OpenValueProgram.jl` find it each time.
   - The stronger edits found a gap: after a new name or a merge, a struct can have two fields with one name, and the compiler and the run took the first one. The run now ends there, as the
     compiler gives an error when it knows the struct.
+  - Julia converts a `Bool` to the type of a field `Int`, and the default constructor of the language does not. A value that a use finds by its name can be such a `Bool`, so the
+    structs of the comparison `proof` have a constructor without the conversion in Julia.

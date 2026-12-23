@@ -70,18 +70,23 @@ function keep_branch_state!(server::Server, branch::String, known::BranchState, 
 end
 
 """
-Put an edited program of a branch into the store, and return its state. The program was made from the programs `origins`, and `known` is the state with
-the first one. Return `nothing` when the branch has another program now.
+Put an edited program of a branch into the store, and return its state and the answer that describes the edit. The program was made from the programs
+`origins`, and `known` is the state with the first one. Return `nothing` when the branch has another program now. The answer is made before the store
+changes, so a fault in it changes nothing.
 """
 function put_branch_state!(server::Server, branch::String, known::BranchState, origins::Vector{Int}, edited::EditedProgram)
     (; store) = server
     checked = make_checked_program(edited.program, known.checked)
+    answer = describe_edit(known.checked, checked, edited)
     @lock store.lock begin
         number = put_program!(store, branch, origins, edited)
         number === nothing && return nothing
-        number == known.number && return known
-        foreach(run -> run.branch == branch && notify(run.news), server.runs)
-        return keep_branch_state!(server, branch, known, number, checked)
+        state = known
+        if number != known.number
+            foreach(run -> run.branch == branch && notify(run.news), server.runs)
+            state = keep_branch_state!(server, branch, known, number, checked)
+        end
+        return (; state, answer = (; program = number, answer...))
     end
 end
 

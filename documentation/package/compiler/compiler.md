@@ -43,7 +43,7 @@ of `compiler/` too. A file of `compiler/` belongs to the compiler program and to
         │  Question.gl     which questions the edit reaches
         │  Layout.gl       the answers about structs
         │  Checker.gl      the answers about types, methods and errors
-        │  LlvmText.gl, LlvmOperation.gl, CFunction.gl, Description.gl
+        │  LlvmText.gl, LlvmOperation.gl, LlvmTuple.gl, CFunction.gl, Description.gl
         │  CodeText.gl     the whole text of a function for LLVM, with its copies
         ▼
  the text for LLVM, and its hash, which is the key of the machine code
@@ -77,9 +77,12 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [Subtype.gl](../../../compiler/Subtype.gl), [Selection.gl](../../../compiler/Selection.gl) | the open types, the boxes and the rule of the subtypes; the method that a call with exact types calls; the methods of a name with the default constructor of a struct; the methods that can fit a call with values of open types, and the names of the record of a test |
 | [OpenField.gl](../../../compiler/OpenField.gl) | the use of a field when the compiler does not know the struct of the object: the struct that a use means, the type of the result, and the names of the fields for a run process |
 | [Keyword.gl](../../../compiler/Keyword.gl) | the keywords of a call and of a method: the slots with keywords, their result types and their selection, the trees of the body and of the small codes, the answer about the definition, and the definition behind each of these slots |
-| [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types: `select`, the block `methods`, and the entries `open` and `boxed`; the block `has` of a `hasmethod` that the run process answers |
-| [Checker.gl](../../../compiler/Checker.gl) | the answer about the types of a function |
-| [LlvmHelper.gl](../../../compiler/LlvmHelper.gl), [LlvmText.gl](../../../compiler/LlvmText.gl), [LlvmOperation.gl](../../../compiler/LlvmOperation.gl), [CFunction.gl](../../../compiler/CFunction.gl) | the code that each function can use, such as the check of an index; the code of statements and calls; of operators and functions of the language; of C functions |
+| [LanguageMethod.gl](../../../compiler/LanguageMethod.gl) | the methods of the functions of the language: which calls are instructions, and the trees of the fallbacks, such as `a != b`, `a < b` of two structs and `==` of two arrays |
+| [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types: `select`, the block `methods`, and the entries `open`, `boxed` and `called`; the block `has` of a `hasmethod` that the run process answers |
+| [Closure.gl](../../../compiler/Closure.gl) | the closures in the text of a method: the variables that each one uses, its slot, the tree of its code, and the answer about it |
+| [Tuple.gl](../../../compiler/Tuple.gl) | the rules of a tuple type: its parts, its layout, the subtype, the type that two tuple types join to, and its name |
+| [Checker.gl](../../../compiler/Checker.gl), [ClosureCheck.gl](../../../compiler/ClosureCheck.gl), [TupleCheck.gl](../../../compiler/TupleCheck.gl) | the answer about the types of a function; the check of a closure at its place, of the call of a value, and of `value::Type`; the check of a tuple, of its parts, and of a value that is taken apart |
+| [LlvmHelper.gl](../../../compiler/LlvmHelper.gl), [LlvmText.gl](../../../compiler/LlvmText.gl), [LlvmOperation.gl](../../../compiler/LlvmOperation.gl), [LlvmTuple.gl](../../../compiler/LlvmTuple.gl), [CFunction.gl](../../../compiler/CFunction.gl) | the code that each function can use, such as the check of an index; the code of statements and calls; of operators and functions of the language; of tuples; of C functions |
 | [Description.gl](../../../compiler/Description.gl) | the description of a type: its kind, its size, the place of each pointer in it, the abstract types above it, how `===` compares two of its values, and the kind, the name and the fields that the print and `objectid` read |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function, with its copies |
 | [Request.gl](../../../compiler/Request.gl) | a request of an instance as a function: its reader, its check, its blocks in memory, and the slot of the type of its value |

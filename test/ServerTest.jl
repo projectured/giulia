@@ -1,6 +1,6 @@
-using Giulia: open_server, write_json
+using Giulia: get_branch_state!, open_server, write_json
 
-load_helpers("Example", "JuliaComparison", "NamedProgram", "OpenValueProgram", "RandomProgram", "ServerUse")
+load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "OpenValueProgram", "RandomProgram", "ServerUse")
 
 @testset "server" begin
     @testset "the commands give the table of the plan" begin
@@ -297,6 +297,14 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "OpenValueProgram", "
                 @test endswith(answer, "\"ran\": [\"test_caught()\", \"test_parser()\"]}\n")
             end
         end
+        with_server() do server
+            set_without_tests(server, "main", WEAK_REFERENCE_TESTS)
+            tests = ["[\"test_empty()\", \"test_held()\"]", "[\"test_empty()\"]", "[\"test_empty()\"]"]
+            for ran in tests
+                answer = ask_server(server, "test", "main").text
+                @test startswith(answer, "{\"passed\": 2, \"problems\": []") && endswith(answer, "\"ran\": $ran}\n")
+            end
+        end
     end
 
     @testset "a fault in the server is an answer, and the server then starts from the store" begin
@@ -310,6 +318,37 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "OpenValueProgram", "
             @test !answer.is_good && startswith(answer.text, """{"error": "a fault in the server: """)
             mv(server.runtime_path * ".away", server.runtime_path)
             @test ask_server(server, "test", "main").is_good
+        end
+    end
+
+    @testset "a fault in the answer of a request changes no branch" begin
+        make_good(value) = "function good()\n    return $value\nend\n"
+        mktempdir() do files
+            with_server() do server
+                git(files, "init", "-q", "-b", "main")
+                ask(arguments...; input = "") = ask_server(server, arguments...; input)
+                @test ask("set", "main"; input = "function bad()\n    return nothing_here()\nend\n" * make_good(1)).is_good
+                ask("branch", "newer", "main"), ask("branch", "other", "main")
+                @test ask("set", "newer"; input = make_good(2)).is_good && ask("set", "other"; input = "const LIMIT = 3\n").is_good
+                ask("save", "newer", files), commit_folder(files)
+                read_branches() = [ask("show", branch, "good").text for branch in ("main", "newer", "other")]
+                branches = read_branches()
+                requests = [("main", ["set", "main"], make_good(3)), ("main", ["load", files, "main"], ""), ("other", ["merge", "newer", "other"], ""),
+                            ("main", ["merge", "newer", "main"], "")]
+                for (branch, arguments, input) in requests
+                    # The answer walks to the error of a blocked function. Here the definition with the error does not exist. The states are new, and that of the
+                    # branch is the last one, so the check of a program that comes from it does not make the check of `bad` again.
+                    empty!(server.branches)
+                    for (; checked) in [get_branch_state!(server, name) for name in ("newer", branch)]
+                        slot = only(slot for (slot, check) in checked.checks if !isempty(check.errors))
+                        checked.checks[slot] = Giulia.FunctionCheck(nothing, [], [], "no slot", [], [])
+                    end
+                    answer = @test_logs (:error, r"^a request gave a fault in the server: ") ask(arguments...; input)
+                    @test !answer.is_good && startswith(answer.text, """{"error": "a fault in the server: """)
+                    @test read_branches() == branches
+                end
+                @test all(((_, arguments, input),) -> ask(arguments...; input).is_good, requests[3:4])
+            end
         end
     end
 

@@ -41,9 +41,10 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
                     set("< 100" => "< 50")                                                                   # at position 60
                     line, position = read_message(process, 60, 100)
                     @test line == """{"program": 3, "changed": ["wrap(Int)"]}"""
-                    @test read_position(readline(process)) == 0
+                    next_position = read_position(readline(process))            # a slow edit comes after the position went back to 0
+                    @test next_position == (position + 2 < 50 ? position + 2 : 0)
                     set(NEW_FIELD...)
-                    line, position = read_message(process, 0, 50)
+                    line, position = read_message(process, next_position, 50)
                     @test line == """{"program": 4, "refused": "$OTHER_STATE"}"""
                     next_position = read_position(readline(process))                                        # it continues
                     @test next_position == (position == 48 ? 0 : position + 2)
