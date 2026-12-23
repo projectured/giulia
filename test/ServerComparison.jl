@@ -35,9 +35,9 @@ function compare_servers(random, command_count; check_store = false, spoils_tabl
                 text = replace(text, new_files => old_files)
                 # The search for a program where the test passed has a limit of time, so a slow search can find another program in each server.
                 arguments[1] == "explain" && time > 2 && (counts[:slow_explain] = get(counts, :slow_explain, 0) + 1)
-                # With other settings, the compiler makes other code, so the counts of the compiled functions, of the tests that ran, of the blocks of code and of the results can differ.
+                # With other settings, the compiler makes other code, so the counts and the calls of an answer can differ.
                 if has_other_settings[]
-                    text, expected_text = remove_counts(text), remove_counts(expected.text)
+                    text, expected_text = remove_parts_of_settings(text), remove_parts_of_settings(expected.text)
                 else
                     expected_text = expected.text
                 end
@@ -309,8 +309,13 @@ function compare_with_new_stores(counts, folder, branches, seed, settings)
     return compared
 end
 
-"An answer without the counts and the names of the compiled functions and of the tests that ran, and without the counts of the blocks of code and of the results."
-remove_counts(text) = replace(text, r", \"compiled_count\": \d+, \"ran_count\": \d+" => "", r", \"compiled\": \[[^\]]*\], \"ran\": \[[^\]]*\]" => "", r", \"code\": \d+, \"results\": \d+" => "")
+"""
+An answer without the parts that depend on the settings of the compiler: the counts and the names of the compiled functions and of the tests that ran, the counts of the
+blocks of code and of the results, and the calls that waited at the end of a run. The call at the end of a function can be a jump, and then its function is in no list. A
+copy of the same function in its caller stays in the list.
+"""
+remove_parts_of_settings(text) = replace(text, r", \"compiled_count\": \d+, \"ran_count\": \d+" => "", r", \"compiled\": \[[^\]]*\], \"ran\": \[[^\]]*\]" => "", r", \"code\": \d+, \"results\": \d+" => "",
+                               r", \"calls\": \[(?:\{(?:\"(?:[^\"\\]|\\.)*\"|[^\"}])*\}(?:, )?)*\](?:, \"more_calls\": \d+)?" => "")
 
 "Names of one to three things of a program, each as an agent can write it."
 function choose_references(random, checked)

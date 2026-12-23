@@ -582,6 +582,15 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - *Four tests had the results from before this step.* A width that is an `Int` or `nothing` goes into `+` and `<` without an error now, so its callers compile and run. A struct without a method of its
       own changes a value in the code of the caller, so its first method changes this code, and a field type with an error does not block the caller. The run says that no method changes a `Box` into a
       `Shape`. For `wrap == 0`, Julia finds a wider type than the compiler, because it counts `missing`.
+    - *Two faults about an own `==` or `isless` with an error.* `a <= b` and `a != b` reach it through a tree of the language, and both servers said "a fault in the server". `find_select_obstacle` names
+      now the tree without a result, and the own method behind it. And the new server ran a test that reaches an own `==(Color, Color)` through the comparison of two arrays, though its compiler refused
+      this method. `can_select` in [ShowAnswer.gl](../../server/ShowAnswer.gl) counts these methods too. A test in [OperationServerTest.jl](../../test/OperationServerTest.jl) has ten such comparisons.
+    - *A comparison with a value that is no array and no tuple needs no tree.* `a == 1` compiles also when the tree of the arrays has an error, because `test_operation` gives a comparison to the tree only
+      for two arrays or two tuples.
+    - *Two more gaps of the random programs.* `(x)::S2(1)` is a test of the type `S2` in Julia and not a call, so the text has one more pair of brackets. And a call whose value nobody uses has no test of
+      a type.
+    - *One gap of the comparison `questions`.* It asks the machine code of each function about the steps of the fact `exact_types`, and it did not know `convert_value`. The fact was right.
+    - *`tryparse(Int, text) + 1` is no error now.* The program stops with a `MethodError` when the text has no number, as in Julia.
 - [ ] **Step 6: questions about types.** Section 9.
   *Done when* each function of section 9 has a test that compares with stock Julia, and the last two rows of section 10 come from the real server. *Needs* functions as values, step 3 of the plan of the calls, for
   `list_argument_types` and `nameof(f)`. `Type{T}` and `Val{key}` need its step 4.
