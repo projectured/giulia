@@ -245,13 +245,18 @@ function get_made_slots(checks::Dict{String,Check}, slots)
 end
 
 """
-A check without errors for a slot without a definition. Its called slots are those of its code. A slot with keywords, a method of default values or a
-default constructor whose answer is not valid is blocked by the definition that the compiler makes it from, which has the errors, or by the struct of a
-field with an error, and a method of the language by the definition that its body needs.
+A check without errors for a slot without a definition. Its called slots are those of its code. A slot with an obstacle has no code, so the called
+slots of a made tree come from the answer about it: `language !=(Color, Color)` calls `==(Color, Color)` also when this method has an error. A slot
+with keywords, a method of default values or a default constructor whose answer is not valid is blocked by the definition that the compiler makes it
+from, which has the errors, or by the struct of a field with an error, and a method of the language by the definition that its body needs.
 """
 function make_made_check(questions::Questions, slot::String)
-    called_slots = filter(!=(slot), last(get_llvm_text(questions, slot)))
-    return FunctionCheck(nothing, called_slots, [], find_made_obstacle(questions, slot), [], [])
+    called_slots = last(get_llvm_text(questions, slot))
+    obstacle = find_made_obstacle(questions, slot)
+    if obstacle !== nothing && has_made_tree(slot)
+        called_slots = [questions.program.names.texts[name] for name in read_answer(questions, slot).called_slots]
+    end
+    return FunctionCheck(nothing, filter(!=(slot), called_slots), [], obstacle, [], [])
 end
 
 """
