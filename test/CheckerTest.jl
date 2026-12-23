@@ -760,6 +760,16 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
               Set(["f()", "area(Box)"])
     end
 
+    @testset "a written exponent below 0 needs a value of a type of the language" begin
+        power = "struct Color\n red::Int\nend\nfunction Base.:^(a::Color, b::Int)\n return a\nend\n"
+        message = "Julia calls `inv` for a written exponent below 0, and `inv` is not in the language"
+        for (type, body, errors) in (("Color", "x ^ -1", [message]), ("Any", "x ^ -2", [message * "; write the type of the value, such as `(x::Float64) ^ -1`"]),
+                                     ("Any", "(x::Float64) ^ -2", []), ("Any", "x ^ 2", []), ("Color", "x ^ 2", []), ("Int", "x ^ -2", []))
+            check = check_program(make_program(power * "function f(x::$type)\n return $body\nend"))["f($type)"]
+            @test [error.message for error in check.errors] == errors
+        end
+    end
+
     @testset "a method that takes each value is an error for an array when Julia finds the call ambiguous" begin
         any_index = "function Base.getindex(items, color::Color)\n return 1\nend\n"
         own_index = "function Base.getindex(items::Vector{Int}, color::Color)\n return 2\nend\n"
