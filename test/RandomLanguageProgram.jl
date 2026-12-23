@@ -52,7 +52,7 @@ LanguageGenerator(random, structs, constants, functions, types, call_count, coun
 
 # The functions of the language that get own methods, with the numbers of their arguments. The object of the program is the first one.
 const OWN_FUNCTIONS = ["length" => 1:2, "getindex" => 1:3, "getindex" => 1:3, "setindex!" => 2:4, "setindex!" => 2:4, "isless" => 2:2, "isless" => 2:2, "isless" => 2:2,
-                       "div" => 2:2, "rem" => 2:2, "xor" => 2:2, "copy" => 1:2, "push!" => 2:3, "pop!" => 1:1, "sqrt" => 1:1, "round" => 1:1, "codeunit" => 2:2, "ncodeunits" => 1:1,
+                       "div" => 2:2, "rem" => 2:2, "xor" => 2:2, "copy" => 1:2, "push!" => 2:3, "pop!" => 1:1, "popfirst!" => 1:1, "sqrt" => 1:1, "round" => 1:1, "codeunit" => 2:2, "ncodeunits" => 1:1,
                        "Int" => 1:1, "UInt8" => 1:1, "Float64" => 1:1, "Bool" => 1:1, "Char" => 1:1, "String" => 1:1, "Symbol" => 1:1]
 
 write_own_name(name) = write_method_name(name, first.(OWN_FUNCTIONS))
@@ -772,7 +772,7 @@ function make_change(generator, variables)
     end
     kind = choose(generator, 1:6)
     kind <= 3 && return "push!($name, $(make_placed_value(generator, variables, get_element(type), 2)))"
-    kind == 4 && return "if length($name) > 0\npop!($name)\nend"
+    kind == 4 && return "if length($name) > 0\n$(choose(generator, ("pop!", "popfirst!")))($name)\nend"
     return "$name[$(make_index(generator, variables, name, 1))] = $(make_placed_value(generator, variables, get_element(type), 2))"
 end
 

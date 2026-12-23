@@ -30,11 +30,22 @@ function compute_selection(program::Program, slot::Int)
     return join_texts(texts, "\n")
 end
 
-# The methods that fit a slot of a call, where none accepts fewer types than another one.
+# The methods that fit a slot of a call, where none accepts fewer types than another one. A method with a type that the checker refuses, such as
+# `Vector{<:Item}`, is the one for each call with as many values when no method has exactly the types of the call. The call then has the method as its
+# obstacle, and does not run another method.
 function list_best_methods(program::Program, slot::Int)
-    fitting = list_fitting_methods(program, get_positional_slot(program.names, slot))
-    if has_keyword_part(program.names, slot)
+    names = program.names
+    call = get_positional_slot(names, slot)
+    fitting = list_fitting_methods(program, call)
+    refused = find_refused_method(program, call, fitting)
+    if refused != 0
+        push!(fitting, refused)
+    end
+    if has_keyword_part(names, slot)
         fitting = keep_keyword_methods(program, fitting)
+    end
+    if refused != 0 && has_number(fitting, refused)
+        return [refused]
     end
     best = Int[]
     for method in fitting
@@ -61,6 +72,56 @@ function list_fitting_methods(program::Program, call::Int)
         end
     end
     return fitting
+end
+
+# The first method that does not fit a call because the checker refuses one of its types, or 0 when a method that fits has exactly the types of the call.
+function find_refused_method(program::Program, call::Int, fitting::Vector{Int})
+    names = program.names
+    types = get_slot_types(names, call)
+    for method in fitting
+        if has_same_numbers(types, get_slot_types(names, method))
+            return 0
+        end
+    end
+    for method in list_call_methods(program, find_function_name(program, call), length(types))
+        if has_unchecked_type(names, method) && !has_number(fitting, method)
+            return method
+        end
+    end
+    return 0
+end
+
+# Whether the checker refuses a type in the slot of a method.
+function has_unchecked_type(names::TextTable, method::Int)
+    for type in get_slot_types(names, method)
+        if describe_unchecked_type(names, type) != ""
+            return true
+        end
+    end
+    return false
+end
+
+# The first method with an argument whose type has a name for a type in it, such as `Cell` of `const Cell = Box{Any}`, or 0. The checker refuses this name.
+function find_method_with_type_name(program::Program, methods::Vector{Int})
+    for method in methods
+        for type in get_slot_types(program.names, method)
+            if has_type_name(program, type)
+                return method
+            end
+        end
+    end
+    return 0
+end
+
+function has_type_name(program::Program, type::Int)
+    named = Int[]
+    collect_named_types!(named, program.names, type)
+    for name in named
+        if is_type_name(ask_tree(program, name))
+            return true
+        end
+    end
+    return false
 end
 
 function fits_types(program::Program, types::Vector{Int}, method_types::Vector{Int})
@@ -110,7 +171,7 @@ function find_default_constructor(program::Program, name::Int)
         return 0
     end
     for method in read_lines(program, ask(program, ASK_METHODS, name))
-        if calls_new(ask_tree(program, method))
+        if calls_new(program.names, ask_tree(program, method))
             return 0
         end
     end
@@ -132,21 +193,24 @@ function find_changing_constructor(program::Program, slot::Int, types::Vector{In
 end
 
 # The slot of a method as a person sees it. The default constructor `new Row(String, Int)` is `Row(String, Int)`, and the method of default values
-# `default f(Int)` is `f(Int)`, as in Julia. The method `language ==(Color, Color)` is `==(Color, Color)`.
+# `default f(Int)` is `f(Int)`, as in Julia. The method `language ==(Color, Color)` is `==(Color, Color)`, and `first DEPTH()` is `DEPTH[]`.
 function get_shown_method(names::TextTable, method::Int)
     if has_slot_start(names, method, NEW_SLOT_START) || has_slot_start(names, method, DEFAULT_SLOT_START) || has_slot_start(names, method, LANGUAGE_SLOT_START)
         return get_inner_slot(names, method)
+    elseif has_slot_start(names, method, FIRST_SLOT_START)
+        text = get_text(names, get_inner_slot(names, method))
+        return get_number!(names, combine_texts([get_text_part(text, 1, ncodeunits(text) - 2), "[]"]))
     end
     return method
 end
 
-# Whether a tree calls `new`.
-function calls_new(node::Node)::Bool
-    if node.kind == NODE_CALL && node.name == NAME_NEW
+# Whether a tree calls `new`, or `new{T}`.
+function calls_new(names::TextTable, node::Node)::Bool
+    if node.kind == NODE_CALL && is_name_of_new(names, node.name)
         return true
     end
     for child in node.children
-        if calls_new(child)
+        if calls_new(names, child)
             return true
         end
     end
@@ -283,7 +347,7 @@ end
 # it: the block `methods f(T)` with the methods that can fit, and the two entries `open f(M)` and `boxed f(M)` of each such method. A
 # `hasmethod` with `typeof` of a value of an open type reads the block `has f(T)`, which has the form of `methods f(T)` without the entries.
 #
-# The call of a value whose type the caller does not know calls an entry `called f(Any)` of the function `f`, or an entry `called Closure{1, f(Int)}(Any)`
+# The call of a value whose type the caller does not know calls an entry `called f(Any)` of the function `f`, or an entry `called Closure {1, f(Int)}(Any)`
 # of a closure. The description of the type of the value names them, one for each count of arguments. None of the six has a definition.
 const SELECT_SLOT_START = "select "
 const METHODS_SLOT_START = "methods "
@@ -383,8 +447,8 @@ function can_meet(program::Program, type::Int, other::Int)::Bool
     return false
 end
 
-# The methods of a function that can fit a call with values of open types, in the order of `ASK_METHODS`. For a call with keywords, each one is the
-# slot of the method for these keywords.
+# The methods of a function that can fit a call with values of open types, in the order of `ASK_METHODS`. A method with a type that the checker
+# refuses is one of them. For a call with keywords, each one is the slot of the method for these keywords.
 function find_possible_methods(program::Program, call::Int)::Vector{Int}
     names = program.names
     if has_keyword_part(names, call)
@@ -407,7 +471,7 @@ function find_possible_methods(program::Program, call::Int)::Vector{Int}
                 can_fit = can_fit && can_meet(program, types[index], method_types[index])
             end
         end
-        if can_fit
+        if can_fit || has_unchecked_type(names, method)
             push!(possible, method)
         end
     end

@@ -278,25 +278,26 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "RandomProg
                 answer = ask_server(server, arguments...; input)
                 return (answer.is_good, chomp(answer.text))
             end
-            @test first(ask("set", "main"; input = EXAMPLE))
+            # A sum of a text and a number is an error in the caller, and `==` of them is `false`.
+            @test first(ask("set", "main"; input = replace(EXAMPLE, "wrap(100) == 0" => "wrap(100) + 0 == 0")))
             @test ask("branch", "agent-a", "main") == (true, """{"branch": "agent-a", "program": 2}""")
             test_results = """"passed": 1, "problems": [], "blocked": [{"test": "test_advance()", "error_in": "advance(State)"}, """ *
                            """{"test": "test_second_step()", "error_in": "advance(State)"}, {"test": "test_wrap()", "error_in": "test_wrap()"}]"""
-            @test ask("set", "agent-a"; input = "function wrap(position::Int)\n    return position < 100\nend") ==
-                (true, """{"program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "Bool"}, """ *
+            @test ask("set", "agent-a"; input = "function wrap(position::Int)\n    return \"a\"\nend") ==
+                (true, """{"program": 3, "changes": [{"slot": "wrap(Int)", "change": "changed", "result": {"old": "Int", "new": "String"}, """ *
                        """"callers": ["advance(State)", "test_wrap()"]}], """ *
-                       """"errors": [{"slot": "advance(State)", "line": 2, "message": "field position needs Int, wrap(Int) gives Bool"}, """ *
-                       """{"slot": "test_wrap()", "line": 2, "message": "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets Bool and Int"}], "blocked_count": 2, """ *
+                       """"errors": [{"slot": "advance(State)", "line": 2, "message": "field position needs Int, wrap(Int) gives String"}, """ *
+                       """{"slot": "test_wrap()", "line": 2, "message": "`+` needs two numbers, it gets String and Int"}], "blocked_count": 2, """ *
                        """"tests": {$test_results, "compiled_count": 0, "ran_count": 0}}""")
             @test ask("test", "agent-a") == (false, """{$test_results, "compiled": [], "ran": []}""")
             @test ask("show", "agent-a", "advance(State)") ==
                 (true, """{"program": 3, "slot": "advance(State)", "group": "main.gl", "text": "function advance(state::State)\\n    return State(wrap(state.position + state.speed), state.speed)\\nend", """ *
                        """"result": null, "callers": ["test_advance()", "test_second_step()"], """ *
-                       """"errors": [{"line": 2, "message": "field position needs Int, wrap(Int) gives Bool"}], "blocked_by": null}""")
+                       """"errors": [{"line": 2, "message": "field position needs Int, wrap(Int) gives String"}], "blocked_by": null}""")
             @test ask("show", "main", "State") ==
                 (true, """{"program": 2, "slot": "State", "group": "main.gl", "text": "struct State\\n    position::Int\\n    speed::Int\\nend", "errors": [], "blocked_by": null}""")
             @test hide_numbers(last(ask("delete", "agent-a", "wrap"))) == string(
-                       """{"program": 4, "changes": [{"slot": "wrapₙ(Int)", "change": "removed", "result": {"old": "Bool", "new": null}, """,
+                       """{"program": 4, "changes": [{"slot": "wrapₙ(Int)", "change": "removed", "result": {"old": "String", "new": null}, """,
                        """"callers": ["advance(State)", "test_wrap()"]}], "errors": [{"slot": "advance(State)", "line": 2, "message": "wrapₙ was deleted"}, """,
                        """{"slot": "test_wrap()", "line": 2, "message": "wrapₙ was deleted"}], "blocked_count": 2, "tests": {$test_results, "compiled_count": 0, "ran_count": 0}}""")
             # Both branches change `wrap`. The merge stops, and its repeat gives the definition that holds.

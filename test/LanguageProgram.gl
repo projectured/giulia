@@ -391,6 +391,40 @@ function run_arrays(text::String)
                        describe(deep), describe(length(lists)), describe(length(other)), describe(lists[1])], "; ")
 end
 
+struct Mark
+    name::String
+    place::Int
+end
+
+# Each queue drops its first items while it gets new ones, so its items go to the start of their block and to larger blocks.
+function run_queues(text::String)
+    numbers = [1, 2, 3]
+    small = UInt8[]
+    marks = Mark[]
+    lists = [Int[], [1]]
+    empties = [Nothing_In_It(), Nothing_In_It()]
+    sum = popfirst!(numbers)
+    for index in 1:200
+        push!(numbers, index)
+        push!(small, UInt8(index))
+        push!(marks, Mark(describe(index), index))
+        push!(lists, [index])
+        push!(empties, Nothing_In_It())
+        if rem(index, 4) != 0
+            mark = popfirst!(marks)
+            sum = sum * 3 + popfirst!(numbers) * Int(popfirst!(small)) + ncodeunits(mark.name) * mark.place + length(popfirst!(lists))
+            popfirst!(empties)
+        end
+    end
+    other = copy(marks)
+    while length(marks) > 1
+        popfirst!(marks)
+    end
+    marks[1] = Mark("last", pop!(other).place)
+    return join_texts([describe(sum), describe(numbers), describe(length(small)), describe(marks[1].place), other[1].name, describe(length(other)),
+                       describe(lists[1]), describe(length(lists)), describe(length(empties))], "; ")
+end
+
 function run_large_arrays(text::String)
     numbers = Int[]
     small = UInt8[]
@@ -540,6 +574,14 @@ function fail_empty_array(text::String)
     values = [5]
     for index in 1:read_number(text)
         pop!(values)
+    end
+    return "complete"
+end
+
+function fail_empty_queue(text::String)
+    values = ["one"]
+    for index in 1:read_number(text)
+        popfirst!(values)
     end
     return "complete"
 end
@@ -2434,6 +2476,11 @@ function Base.push!(numbers::Vector{Int}, color::Color)
     push!(numbers, color.blue)
 end
 
+function Base.popfirst!(grid::Grid)
+    append_text!(grid.calls, "f")
+    return popfirst!(grid.numbers) + 1000
+end
+
 function Base.pop!(grid::Grid)
     return pop!(grid.numbers)
 end
@@ -2452,7 +2499,7 @@ function run_own_index(text::String)
     grid = Grid(2, [1, 2, 3, 4], UInt8[])
     other = copy(grid)
     push!(push!(grid, 5), 6)
-    numbers = [grid[], grid[2], grid[2, 1], length(grid), length(grid, 2), length(grid, 2; more = 7), pop!(grid)]
+    numbers = [grid[], grid[2], grid[2, 1], length(grid), length(grid, 2), length(grid, 2; more = 7), pop!(grid), popfirst!(grid)]
     grid[] = 10
     grid[2] = 20
     grid[2, 1] = 30
@@ -2936,6 +2983,9 @@ function cause_fault(text::String)::Any
     elseif text == "empty"
         empty = Int[]
         return pop!(empty)
+    elseif text == "queue"
+        empty = Int[]
+        return popfirst!(empty)
     elseif text == "zero"
         bytes = UInt8[]
         push!(bytes, UInt8(97))

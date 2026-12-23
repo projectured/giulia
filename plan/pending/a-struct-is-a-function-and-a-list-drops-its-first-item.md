@@ -1,7 +1,8 @@
 # A struct is a function, and a list drops its first item
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P6. The owner asked for a plan for the two gaps that
-> [part 5.2 of the library](the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found) found. No step is started.
+> [part 5.2 of the library](the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found) found. Step 1 is done on the branch `first-item`
+> ([what it found](#what-step-1-found)). Steps 2 and 3 are not started.
 
 ## 1. The goal
 
@@ -185,7 +186,7 @@ push!(…, d)      | -type | room 4 |  -1  |  -2  |  c   |  d   |    items at c,
 
 - **A room is never negative.** So the sign of the word before the items says if the array has a drop. The start of the block follows from the number.
 - **The other operations stay as they are.** An index, `length`, `push!`, `pop!`, `copy` and a loop read the address, the number and the room of the array, and all three are right after a drop.
-- **An item larger than 8 bytes** has other words before the last one. The drop clears them, so a dropped value does not stay alive. A small negative number is no address in the pages, so the search ignores it.
+- **An item larger than 8 bytes** has other words before the last one. The drop clears them when the item has a pointer, so a dropped value does not stay alive. A small negative number is no address in the pages, so the search ignores it.
 - **A full array with a drop.** When at least as many items were dropped as live, `push!` moves the items to the start of the block and takes no memory. Else it takes a new block with twice the room, as today. So a queue that
   keeps its length needs a fixed block, and each item moves about once.
 - **The run process** finds the block of an array at six places in [Machine.c](../../runtime/Machine.c): the growth in place, the room, the pages that do not move, the walk, the correction of a pointer, and the check of the tests.
@@ -195,6 +196,30 @@ push!(…, d)      | -type | room 4 |  -1  |  -2  |  c   |  d   |    items at c,
 - **A program can write `Base.popfirst!(queue::Queue)`** for its own struct, as for `pop!`.
 
 **The library.** Its own `popfirst!` goes away. `deleteat!(items, 1)` calls the one of the language. `deleteat!(items, 1:n)` calls it `n` times when fewer items go than stay, and else it moves those that stay, as today.
+
+### What step 1 found
+
+- **The code in the caller** is `write_popfirst!` of [LlvmOperation.gl](../../compiler/LlvmOperation.gl) and the helper `@drop_first` of [LlvmHelper.gl](../../compiler/LlvmHelper.gl). LLVM knows the size of an item, so only one of the
+  two ways stays in the code: the drop, or the call that moves the items (P6). This call is a new entry of the machine, `move_to_start`, because the code can hold no address of `memmove`.
+- **A run that compares two programs never uses the dropped places again.** The two runs can drop at different calls, and they must ask for the same memory at the same places. Such a run already gives a full array a new block each time.
+- **Only an item with a pointer needs a clear when it drops.** A dropped value must not stay alive. An item of 8 bytes needs none, because the number of the drops takes the place of the address itself.
+- **The growth in place needs a setting of its own in the tests,** because each setting with a search turns it off. The comparison `queues` has six settings: the five of `memory`, and one with only the check of the memory.
+- **Five faults on purpose** in a copy are all found: a drop that keeps the old value, a move that leaves the old places, a moved array that forgets its drop, a search that takes the first item as the block, and a growth
+  in place that forgets the drop. [LanguageTest.jl](../../test/LanguageTest.jl) finds the first two, with a run of 1 MB, and `queues` the others.
+- **`Base.popfirst!(queue::Queue)`** needed no code, because the operations of a struct are on `main`, and they hold for each function between `length` and `xor` in the list of the names.
+- **An item whose size is no multiple of 8 bytes could drop too,** when the first drop moves the items so that 8 bytes are free before them, and each later one moves only the start. It needs a second way in the code, so it is not built. P6 stays.
+
+| Measure | Limit | Result |
+|---|---|---|
+| 1: one `push!` and one `popfirst!`, for 10 / 100,000 items, against Julia | 1.5 times | `Int`: 1.22 / 1.34 times. 16 bytes with a pointer: 1.17 / 1.32 times. 32 bytes: 1.30 / 1.44 times. Each number is the largest of three runs |
+| 2: a program without `popfirst!` | the same code, no worse row | the language program has the same bytes, with 550 functions |
+| 3: a search with 1,000,000 small arrays, against `main` | 1.02 times | 15.09 against 15.14 ms |
+
+- **Stock Julia must run in a plain process for this measure.** In the process of the tests, the same text needs 3 times as long there, so the first numbers were too good for Giulia.
+- **The measure must compare two long calls.** The growth of the queue and the first search for free memory need 1 ns for each pair in Julia when a call has 10,000,000 pairs. A difference with a call without a pair has this time in it, or not, so the
+  ratio for 32 bytes and 100,000 items went from 1.24 to 2.20 between two runs. [drop-first-items-times.jl](../../probe/drop-first-items-times.jl) now takes the difference of 50,000,000 and 10,000,000 pairs, and three runs agree within 10 %.
+- **Two clears had no use, and they cost up to 0.4 ns for each pair.** The first form cleared the place of each dropped item, and all dropped places again when the items moved to the start of their block. Now only items with a pointer get a clear:
+  the place of the dropped item (`has_pointer` of [Description.gl](../../compiler/Description.gl)), and the old places of the live items after the move.
 
 ## 7. What an edit costs
 
@@ -211,7 +236,7 @@ These rows come from the real server when their step is done.
 
 The number of the steps is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
 
-- [ ] **Step 1: `popfirst!`.** Section 6, with a new seed.
+- [x] **Step 1: `popfirst!`.** Section 6, with a new seed.
   *Done when* 10,000 random series of `push!`, `pop!`, `popfirst!`, `copy` and writes give the arrays of stock Julia, for items of 1 to 32 bytes with and without pointers, and with a search at each check that moves each page it can; and
   measures 1 to 3 hold. *Needs* nothing that is open.
 - [ ] **Step 2: a struct that is a function.** Section 4: the parser, the reader, the printer, the store, the selection, the entry in the description, the facts, the record of a test, and a program with such a struct in an instance and in an

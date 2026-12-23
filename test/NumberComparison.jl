@@ -180,7 +180,9 @@ function list_number_cases()
         push!(cases, NumberCase([from], "return [Place_$to(a).value, $to[a][1]][2]"))
         push!(cases, NumberCase([from, to], "place = Place_$to(b)\nplace.value = a\nreturn place.value"))
         push!(cases, NumberCase([from, to], "items = $to[b]\nitems[1] = a\npush!(items, a)\nreturn items[2]"))
-        push!(cases, NumberCase([from], "place = Open_$to(a)\nvalue = place.value\nif value isa $to\nreturn value\nend\nreturn $(first(list_number_limits(to)))"))
+        for value in ("place = Open_$to(a)\nvalue = place.value", "value = with(() -> SCOPED_$to[], SCOPED_$to => a)")
+            push!(cases, NumberCase([from], "$value\nif value isa $to\nreturn value\nend\nreturn $(first(list_number_limits(to)))"))
+        end
     end
     for type in REAL_NUMBERS
         append!(cases, (NumberCase([type], "return $expression") for expression in ["-a"; "sqrt(a)"; "round(a)"; ["a ^ $exponent" for exponent in (0, 1, 2, 3, 5, -1, -2, -3)]]))
@@ -202,6 +204,8 @@ end
 struct Open_$type
     value::Union{Nothing,$type}
 end
+
+const SCOPED_$type = ScopedValue{Union{Nothing,$type}}(nothing)
 """ for type in NUMBERS)
 
 "The functions of a case, whose number is part of their names. With a whole number and a float, some floats are the one nearest to the whole number."
