@@ -274,6 +274,15 @@ const PIECES = [
     "x[]", "x[1, 2]", "x[1, 2] = 3", "x[] = 3", "f(x)[]", "x[1][]", "Int[] = 1", "x[1; 2]", "x[1, y = 2]", "x[1, 2,]", "getindex(x, 1)", "setindex!(x, 1, 2)", "isless(x, x)",
     " Base.length", " Base.:(==)", " Base.:+", " Base.:length", " Base.:(length)", " Base.:!", " Base.sin", " Base.Int", " Base.error", " Main.length", " Base.length.x", " Base . length", " Base.:(===)", " Base.:(", " Base.:",
     "x::Vector{Int}[1]", "x::f(x)", "f(x)::Int = 1", "x.y::Int = 1", "x::(Int) -> x", "x::Int < 2", "x::Int:3",
+    "[end - 1]", "[x[end] + end]", "[end][end]", "[end].y", "[end](1)", "[end]end", "[y -> end]", "[end end]", "(end)", "[(end)]", "[f(end - 1, end)]", "[:end]", "[\nend\n]",
+    "[1:2]", "Int[1, 2]", "Int[1]", "Int[1,]", "Int[1; 2]", "Int[a = 1]", "Int[end]", "Cint[x, x]", "Vector{Int}[[x], [x]]", "Vector{Int}[]", "Union{Int,Nothing}[x, x]", "Ptr{UInt8}[C_NULL]",
+    "f(x)[1, 2]", "x.y[1, 2]", "[1][1, 2]", "Vector{Int}(undef, 3)", "Vector{Int}(undef, 3).x", "Vector{Int}(undef)", "Vector{Int}(3, undef)", "Vector{Int}(undef, 3, 4)",
+    "Vector{Int}(undef, n = 3)", "Vector{Int}(undef; n = 3)", "Vector{Int}()", "Vector(undef, 3)", "Vector{Int} (undef, 3)", "undef", "f(undef)",
+    "for y in 1:2:3:4 end", "for y in (1:2:3) end", "for y in x[end]:-1:1 end", "for y = x:x:x end", "for y in 1:(2:3) end", "for y in (1:2):3 end", "for y in 1:2:\n3 end",
+    "\"\"\"a\"\"\"", "\"\"\"\n a\n  b\n \"\"\"", "\"\"\"\n a\n  b\"\"\"", "\"\"\"a \"b\" \\\"c\\\"\"\"\"", "\"\"\"\$x\"\"\"", "\"\"\"\n\"\"\"", "\"\"\"\"a\"\"\"", "\"\"\"a\\\nb\"\"\"", "\"\"\"a\"\"\"b",
+    "\"\\x4\"", "\"\\x\"", "\"\\xg\"", "\"\\xff\"", "\"\\x414\"", "\"\\u00e9\"", "\"\\ue9 e\"", "\"\\U1F600\"", "\"\\U110000\"", "\"\\ud800\"", "\"\\x00\"", "\"\\u0\"", "\"\\x1b[0m\"", "\"\\e\"", "\"\\101\"",
+    "'\\u41'", "'\\u00e9'", "'\\U1F600'", "'\\xff'", "'\\x00'", "'\\x4'", "'\\x414'", "'\\x41b'", "'\\ud800'", "'\\xc3\\xa9'", "'\\u'",
+    "Tuple{Int,Int}[(1, 2)]", "Tuple{Int,Int}[(1, 2), x]", "(1, 2)[end]", "Vector{Tuple{Int,Int}}(undef, 3)", "for (y, z) in 1:2:3 end",
     "with(x, A => 1)", " with(x, A => 1, B => x + 1)", "with(A => 1) do\n f(A[])\nend", " with(A => x) do f(x) end", "with(f, A => 1) do\nend", "with(A => 1) do y\n f(y)\nend", "with()", "with(x)", "with(x, 1)", "with", " = with",
     "with(x; A => 1)", "with(x, A => B => 1)", "with(x, A => 1, A => 2)", "with(x, A => y -> y)", "with(x, A => (1))", "with(x, (A => 1))", "with(x, A => 1, 2)", "with(x, A[] => 1)", "with(x, a = 1)", "with(x, A => x < 1 || x)",
     "with(x, A\n=> 1)", "with(x, A =>\n1)", "with(x, A => 1,)", "with(x, A = > 1)", "with(x, A=>1)", "with(() -> x, A => 1)[1]", "with(x, 1 => A)", "with(x, A => x ? 1 : 2)", "A[]", " A[]", "A[] + 1", "A => 1", " => 1", "[A => 1]", "f(A => 1)",
@@ -312,6 +321,23 @@ const PLACES = [
     "function f(x::Vector|)\nend", "function f(x::Int)\n return |\nend", "|", "function f(x::Int)\n x = Vector|\nend", "function f(x::Int)\n x.y| = 1\nend",
     "function f(x::Int)\n x = g(x, |)\nend", "function|(x::State, y::State)\n return x\nend",
     "|function f(x::Int)\n return x\nend", "struct A\n x::Int\n |function A(x::Int)\n  return new(x)\n end\nend"]
+
+# The parts of a text in quotes: letters, spaces and new lines, the signs after `\` that the language knows, and some that it does not know.
+const TEXT_PARTS = ["a", "word", "é", "😀", " ", "  ", "    ", "\t", "\n", "\n", "\n    ", "\n        ", "\n\t", "\n\n", "\\n", "\\t", "\\r", "\\\\", "\\\"", "\\\$",
+                    "\"", "\"\"", "'", "\\x41", "\\x9", "\\xff", "\\xc3\\xa9", "\\x7f", "\\u00e9", "\\u20ac", "\\u202e", "\\U1F600", "#", "end"]
+const REFUSED_TEXT_PARTS = ["\\e", "\\0", "\\101", "\\x", "\\u", "\\ud800", "\\U110000", "\\\n", "\\'", "\\x00"]
+
+const TEXT_VALUES = ["\$a", "\$(a)", "\$(a + 1)", "\$(\"\\x41\$a\")", "\$(\"\"\"a\"\"\")"]
+
+"A text in one or in three quotes, or a character, with random parts. The language refuses some of them, and Julia too. Only a text in one quote has values in it."
+function make_random_literal(random)
+    # A new line in a character is a form that only Julia takes.
+    rand(random) < 0.15 && return "'$(rand(random, filter(!contains('\n'), TEXT_PARTS)))'"
+    quotes = rand(random) < 0.7 ? "\"\"\"" : "\""
+    make_part() = rand(random) < 0.02 ? rand(random, REFUSED_TEXT_PARTS) : rand(random) < (quotes == "\"" ? 0.1 : 0.01) ? rand(random, TEXT_VALUES) : rand(random, TEXT_PARTS)
+    parts = [make_part() for _ in 1:rand(random, 0:12)]
+    return quotes * join(parts) * quotes
+end
 
 "The text of each definition of the compiler."
 function read_compiler_definitions()

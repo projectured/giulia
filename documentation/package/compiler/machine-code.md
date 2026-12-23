@@ -11,7 +11,8 @@ in a test, in a program that runs, in the server in the language and in an execu
 Each function gets the address of the **program table** as a hidden first argument:
 
 - The entry of slot `n` is the address of its function, at `table + 8n`.
-- The mark of slot `n` is the byte at `table - n`. A function writes 1 there when it starts.
+- The mark of slot `n` is the byte at `table - n`. A function writes 1 there when it starts. What reads the abstract types above the type of a value, such as
+  `value isa Shape`, writes 1 into the mark of the slot of this type.
 - A call loads the address from the entry of the slot.
 
 A block starts at a multiple of 64 bytes in the code file. The 8 bytes before it hold the size of its code, and
@@ -121,7 +122,7 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 110 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 111 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
@@ -137,6 +138,7 @@ and the 106th is the list of the scoped values ([Scoped values](#scoped-values))
 | `move_bytes` | for `popfirst!` of an array whose elements have a size that is no multiple of 8 bytes: each element goes to the place of the one before it. It is `memmove` of the C library |
 | `make_text` | gives a text with the bytes of an array |
 | `join_parts` | gives one text with the texts of some values ([A text from values](#a-text-from-values)) |
+| `make_undefined_array` | gives an array with a count of elements without a value ([below](#elements-without-a-value)) |
 | `compare` | says whether two rows of bytes are equal |
 | `find_c_function` | gives the address of a C function, or ends the run |
 | `start_call`, `end_call`, `note_write` | only in the code for a traced run ([fault-report.md](../runtime/fault-report.md)) |
@@ -348,11 +350,28 @@ of Julia 1.14. They do not call the machine:
 | `read_character` | `text[index]`: the check of the index, the end of the run for an index in the middle of a character, and the character at the index |
 | `next_character` | one step of `for character in text`: the character at a byte and its count of bytes |
 | `read_continued` | the bytes that continue a character, as `iterate_continued` of Julia reads them |
-| `is_character_start` | whether a byte starts a character, as `thisind` of Julia says |
+| `find_character_start` | the first byte of the character that holds a byte, as `thisind` of Julia says |
+| `find_last_character` | `text[end]`: the first byte of the last character, or 0 for an empty text, as `lastindex` of Julia says |
 
 `llvm.ctlz.i32` and `llvm.cttz.i32` count the bits, as `leading_ones` and `trailing_zeros` do in Julia. A character in the code of a
 function is an `i32` constant. The type of LLVM of a whole number and of a character comes from its count of bits. A chain of tests that
 gives a text for each type becomes a table of the addresses of the texts in LLVM, and a block has no section for such a table.
+
+## Elements without a value
+
+`Vector{T}(undef, count)` is an array whose bytes are 0. For a number, this is the value 0. A text, a symbol, a type, an array, a struct that can change and a value of an open type are an
+address, and the address 0 means that the element has no value. For a struct that can not change, the first field that is such an address tells it. An array of a union with
+`Nothing` and types that hold only numbers gets the address of `nothing` in each element instead.
+
+A read of an element whose type has such an address checks it: `values[index]`, `pop!`, `popfirst!` and each pass of a `for` over the array. An element of another type has no check. The check is
+one comparison and one jump that the processor predicts. It costs 2.1 % more bytes of machine code for the compiler itself, and 6.6 % more instructions for a program
+that does little else than to read structs from an array ([decision 153](../../design/architecture-decisions.md#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it)). A search for free memory, the print, the comparison of two runs and the
+content of an argument know the address 0 too.
+
+## A loop with a step
+
+`for i in first:step:last` counts its passes from 0 to the count of the last pass, which is `(last - first) ÷ step` as a number without a sign. The value of a pass is `first + pass * step`. So no
+addition goes over the largest `Int`, and the loop has the same head as one with the step 1.
 
 ## Symbols
 
@@ -497,8 +516,9 @@ and no fault that has a list lies there, but a full stack does. Then the outcome
 
 [WaitingCalls.c](../../../runtime/WaitingCalls.c) does the walk ([runtime.md](../runtime/runtime.md#the-calls-that-waited)).
 
-A function must not have a frame of a size that the program computes. Then LLVM needs a frame pointer, and the server refuses the block. So each `alloca` of the text
-stands at the start of the function, before the first call.
+A function must not have a frame of a size that the program computes. Then LLVM needs a frame pointer. The table then does not know the frame, or the server refuses the block. So each `alloca` of the text
+stands at the start of the function, before the first call. LLVM also needs a frame pointer for a frame with an alignment of its own, which it takes when it keeps a register of 32 or 64 bytes
+over a call. The attribute `"no-realign-stack"` of each function forbids this. LLVM then reads and writes such a register at an address without this alignment.
 
 ## The code for two machines
 

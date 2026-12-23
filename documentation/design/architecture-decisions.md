@@ -363,7 +363,7 @@ between two calls of `advance`.
   the programs.
 - **Cost:** the program stops when the server stops, because nobody then protects its code.
 - **No requests:** a program that runs follows its branch alone, so `giulia run` gets no command that runs code in it. The instances of
-  [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) are for that: processes that wait for the requests of an agent.
+  [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md) are for that: processes that wait for the requests of an agent.
 - **Shown by:** [ProgramRunTest.jl](../../test/ProgramRunTest.jl).
 
 ## 24. A program refuses an edit that changes a struct in its state
@@ -529,7 +529,7 @@ empty array, a broken condition, too much memory, and a missing C function end t
 
 ## 37. The code of a request runs in the instance, and a copy is the backup
 
-**Built in the server in the language**, by steps 4 and 5 of [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md)
+**Built in the server in the language**, by steps 4 and 5 of [the-tools-of-an-agent-are-functions.md](../../plan/done/the-tools-of-an-agent-are-functions.md)
 ([instance.md](../package/runtime/instance.md)). **The rule:
 the owner. The way: a proposal, after an idea of the owner.** An instance is a process in which an agent runs code, as in a
 REPL. A request takes effect completely, or not at all. The process makes a copy of itself before each request. The copy
@@ -578,7 +578,7 @@ changed function. The process then compares the result of the call and the place
 ## 39. A comment stands beside the tree
 
 **Built in [Note.gl](../../compiler/Note.gl). A proposal.** A tree holds only what the compiler needs. A list beside it holds the
-comments and the spelling of some numbers, such as `1_000`. Each entry has the number of a node.
+comments and the spelling of some numbers and texts, such as `1_000`, `"\x41"` and `"""…"""`. Each entry has the number of a node.
 
 - **Why:** the tree, the numbers of its nodes and the keys of the machine code are the same with and without comments. So a new comment
   compiles nothing, and no part of the compiler has to go over a comment.
@@ -588,8 +588,10 @@ comments and the spelling of some numbers, such as `1_000`. Each entry has the n
   with such a number.
 - **Rejected:** a place for a comment before an `else`. Of the 26,253 comments in lines of their own in the Julia sources of the projectured editor,
   3 stand there. They become the last lines of the block before it.
+- **A text in `"""…"""` is in the list without the spaces that its lines share.** The printer gives the lines the spaces of the new place. So the tree holds only the bytes of the
+  text, and `"a\nb"` and its long form have one key. A text in a place that must stay in one line, such as the head of an `if`, loses the long form.
 - **Limit:** empty lines in a function are lost. In the same sources, 569 of 8,160 functions have one.
-- **Shown by:** [PrinterTest.jl](../../test/PrinterTest.jl).
+- **Shown by:** [PrinterTest.jl](../../test/PrinterTest.jl), and [SmallFormTest.jl](../../test/SmallFormTest.jl) with 1,500 random texts.
 
 ## 40. The tree alone decides how the code looks
 
@@ -1111,7 +1113,7 @@ the file `hash` has the hash of all others.
 language. The server only writes their answers as JSON.
 
 - **Why:** of 10,492 steps in which agents read something, 31 % asked where a thing is used or defined. The compiler knows each use of each thing. So `uses` finds no comment, no other thing
-  with the same name, and no part of a longer word, which a search in files gives too. [The plan](../../plan/pending/the-tools-of-an-agent-are-functions.md) has the counts.
+  with the same name, and no part of a longer word, which a search in files gives too. [The plan](../../plan/done/the-tools-of-an-agent-are-functions.md) has the counts.
 - **Why in the compiler:** the code of an agent will call the same functions. With the server in Giulia, only the lines that write JSON change.
 - **The whole lines of a use,** and not only its place: an agent sees the arguments of a call, and needs no other request for them.
 - **The limit of 10,000 characters** is for the memory of the agent. The answer says how many entries it left out, so an agent never takes a part for the whole.
@@ -1299,7 +1301,7 @@ its part.
 
 ## 86. A request of an instance is a function
 
-**Built in the server in the language**, by steps 4 and 5 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md)
+**Built in the server in the language**, by steps 4 and 5 of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md)
 ([Request.gl](../../compiler/Request.gl), [instance.md](../package/runtime/instance.md)). **That an instance is like a REPL: the owner. The form: a
 proposal.** The arguments of the function are the variables of the instance. Its result is the value of the last expression, with each new variable.
 
@@ -1310,7 +1312,7 @@ proposal.** The arguments of the function are the variables of the instance. Its
 
 ## 87. The tools are a program of their own
 
-**Built** in step 6 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **Few commands and the same functions in
+**Built** in step 6 of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md). **Few commands and the same functions in
 code, and the merge into the program of an instance: the owner. The form: a proposal.** The functions of the tools are a program of Giulia in the
 folder `tools/`, which a store keeps as the branch `tools`. An instance runs a stored merge of the program of its branch with this program. Each tool
 sends the words of its command to the server, which answers it with the code of the command.
@@ -1325,7 +1327,7 @@ sends the words of its command to the server, which answers it with the code of 
 
 ## 88. An edit by code waits for the end of the code
 
-**Built** in step 6 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **That a request takes effect completely, or
+**Built** in step 6 of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md). **That a request takes effect completely, or
 not at all, and that an edit by code is merged as `set` merges it: the owner. The form: a proposal.** The copy of the holder holds the program that
 the code of a request changes in memory. When the code ends well, it stores one program and moves the branch, and then tells the instance to keep its
 new variables.
@@ -1890,6 +1892,21 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
 - **Shown by:** the test "a new method runs again only the tests whose selection it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of
   [NewServerTest.jl](../../test/NewServerTest.jl). Of two tests that call `area` through one function, only the one with a `Box` runs again after
   `area(box::Box)`, and a new server finds both results in the store.
+
+**A type whose abstract types the run read is such a name too,** as `type Box`. **A proposal** of 2026-12-23.
+
+- **What reads them:** `value isa Shape` for a value of an open type, and the check that a declaration such as `declares(throws, Shape)` names the type of an exception.
+  Both find the abstract types above the type of the value in its description, and write the mark of the slot of the type. The servers put a marked type beside the
+  names `selected f(M)`, because it is no function that ran: `used` in an answer does not have it.
+- **The key of such a name** is the code of the slot `type Box`, which is the description.
+- **Why:** the code of no function has the abstract types above `Box`. The code of `value isa Shape` is the same after `struct Box <: Shape` became `struct Box`, and so is
+  the code that makes the `Box`. Without the name, a kept result of the old program stayed valid.
+- **What needs no mark:** a call that selects its method has the key of its row. `===` and `objectid` read only parts of the description that also change the code
+  that makes the value.
+- **Rejected:** a row in the table of selections for each `isa`. An `isa` then costs a search in this table, in place of the write of one byte.
+- **Cost:** a test also runs again when another part of the description changes, such as a new field of `Box`. The test made a value of this type, so mostly its code changed too.
+- **Shown by:** the test "a new supertype runs again only the tests that read the supertypes of the struct" of [ServerTest.jl](../../test/ServerTest.jl) and of
+  [NewServerTest.jl](../../test/NewServerTest.jl), and the comparison `proof`, whose random edits change the abstract type above a struct.
 
 ## 108. `===` with two values of open types compares them by the descriptions of their types
 
@@ -2638,7 +2655,7 @@ end
 
 ## 124. The answer of a request shows at most 10,000 bytes of the print of its value
 
-**Built** in step 7 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) ([Print.c](../../runtime/Print.c),
+**Built** in step 7 of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md) ([Print.c](../../runtime/Print.c),
 [instance.md](../package/runtime/instance.md)). **The owner, on proposals of the assistant**, on 2026-12-20: the bound, and then the cut in the
 server, so that the names of decision 114 stay as they are. The print of a value stays the print of `repr` in Julia. The answer of `evaluate` shows the whole print when it has at most 10,000 bytes. A longer print shows its first 5,000 bytes, ` ⋯ n bytes ⋯ `
 and its last 4,950 bytes, with whole UTF-8 characters.
@@ -3180,6 +3197,9 @@ plan with it. The other points are proposals of the assistant in the work on the
   structs and abstract types of the program. The compiler asks no question for such a call, so no answer, no code and no record of a test gets a new part.
 - **A call with a value of a struct** selects from the own methods. When none fits, it takes the method of the language: `a === b` for `==`, and the fallbacks of Julia for the other
   comparisons. Such a method has a tree and a made slot, such as `language !=(Color, Color)`. So the first own `==` compiles the callers of `!=` again, as each new method that wins does.
+- **A struct below an abstract type of the language,** such as `Money <: Number`, gets the method of the language only where the one of Julia does the same. Julia has methods for two values below `Number`, `Real`,
+  `AbstractString` and `AbstractChar`, and most of them stop for a struct. The checker refuses such a comparison, and an own method where Julia finds no winner. **Rejected:** the fault of Julia when the program runs. The
+  types are known before, so an agent gets the error at the edit.
 - **The function belongs to the language, and its methods to the program.** The thing of `length` has its name as its number, and it is in no store. A method names it as its owner. So
   `rename` and `move` of `length` have nothing to change, and two branches that add methods of it have no conflict.
 - **A name such as `length` in a command** means the own methods of the program, because the function has no definition that a command could show.
@@ -3391,6 +3411,25 @@ end
   [QuestionTest.jl](../../test/QuestionTest.jl), "a run at level 2 ends when an exception leaves a method whose declaration does not name it" in
   [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia, and the tests of the same rule in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl). In [LanguageTest.jl](../../test/LanguageTest.jl) and in the comparisons `language` and
   `conditions`, each exception that ends a run must be in the list of the method.
+
+## 153. An element without a value is the address 0, and each read of an address checks it
+
+**Built in [Layout.gl](../../compiler/Layout.gl), [LlvmText.gl](../../compiler/LlvmText.gl) and [Machine.c](../../runtime/Machine.c)** by part 4.1 of
+[the language gets the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md#how-part-41-is-built). **The rule that a number is 0 and that another element throws
+an `UndefRefError`: approved by the owner with the design, 2026-12-22. The form in memory and the place of the check: proposals of the assistant.** `Vector{T}(undef, count)` gives an array with elements that
+have no value.
+
+- **Why the address 0:** the memory of a new array is 0 already, no value has this address, and a search for free memory skips it. So the array needs no list beside it.
+- **Why a check at the read:** the type of an array does not say whether an element has no value, so each read of an address from an array has the check, also in a program without `undef`. An
+  element that is a number has none.
+- **Cost:** 2.1 % more bytes of machine code for the sources of the compiler (1,204,049 to 1,228,881 bytes), and 1.8 % more instructions when the compiler
+  compiles a fixed source. The program `Bodies`, whose rounds read 10,000 structs from an array, needs 6.6 % more instructions. A time showed no difference outside its noise of about 3 %.
+- **What it changes in the facts:** a method that reads an address from an array can throw an `UndefRefError`, so the fact "throws nothing" is unknown for it, as it is for the index.
+- **Rejected:** a type of its own for an array that can have such elements. Julia has one type, so a call with the array selects the same method.
+- **Rejected:** a value of each type for the elements, such as an empty text. Julia throws, and a wrong value hides the fault.
+- **Rejected:** no check while no code of the program makes an array with `undef`. The first line with `undef` would then make each function that reads such an element compile again.
+- **Rejected:** the check at the end of the function that made the array. The array can leave the function before, and Julia permits it.
+- **Shown by:** [SmallFormTest.jl](../../test/SmallFormTest.jl), also with a search for free memory at each new value, [InstanceTest.jl](../../test/InstanceTest.jl) for the print, and the comparison `language`.
 
 ## 154. A method keeps a set of restrictions, and each caller can rely on it
 

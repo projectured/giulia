@@ -175,16 +175,20 @@ static const char *get_exception_name(int64_t kind) {
     case FAULT_DIVISION: return "DivideError";
     case FAULT_NUMBER: case FAULT_FLOAT: return "InexactError";
     case FAULT_SQRT: case FAULT_EXPONENT: return "DomainError";
-    case FAULT_EMPTY_ARRAY: case FAULT_SYMBOL: return "ArgumentError";
+    case FAULT_EMPTY_ARRAY: case FAULT_SYMBOL: case FAULT_ARGUMENT: return "ArgumentError";
     case FAULT_CODE_POINT: return "Base.CodePointError{UInt32}";
     case FAULT_CHARACTER: return "Base.InvalidCharError{Char}";
     case FAULT_METHOD: return "MethodError";
     case FAULT_TYPE: return "TypeError";
     case FAULT_STACK: return "StackOverflowError";
+    case FAULT_UNDEFINED: return "UndefRefError";
     case FAULT_REQUIRES: case FAULT_PROVIDES: return "ConditionError";
     default: return "";
     }
 }
+
+// Marks a type whose description a function of the machine read for the program, so a kept result of a test goes when the type gets another description.
+static void mark_type(char **table, int64_t type) { *((char *)table - type) = 1; }
 
 _Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t second);
 static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int64_t count);
@@ -200,6 +204,7 @@ static void leave_throws(char **table, int64_t kind, const char *exception) {
         const char *name = get_exception_name(kind);
         if (exception) {
             int64_t type = *(const int32_t *)(exception - HEADER_SIZE);
+            mark_type(table, type);
             if (is_accepted(table, type, declaration->types, declaration->count)) continue;
             name = machine->names[type] ? machine->names[type]->bytes : "";
         }
@@ -311,6 +316,10 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         break;
     case FAULT_SYMBOL: set_fault(sprintf(fault_text, "the text of a symbol has a byte 0")); break;
     case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` or `popfirst!` of an array without elements")); break;
+    case FAULT_ARGUMENT:
+        set_fault(sprintf(fault_text, first == ARGUMENT_STEP ? "the step of the loop is 0" : "the count of a new array is negative or too large"));
+        break;
+    case FAULT_UNDEFINED: set_fault(sprintf(fault_text, "the program reads an element of an array before its first write")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:
         print_result(table, second);
@@ -472,6 +481,8 @@ static const char SQRT_MESSAGE[] = "sqrt was called with a negative real argumen
                                    "argument. Try sqrt(Complex(x)).";
 static const char EMPTY_ARRAY_MESSAGE[] = "array must be non-empty";
 static const char SYMBOL_MESSAGE[] = "Symbol name may not contain \\0";
+static const char STEP_MESSAGE[] = "step cannot be zero";
+static const char COUNT_MESSAGE[] = "invalid GenericMemory size: the number of elements is either negative or too large for system address width";
 enum { EXPONENT_MESSAGE_ROOM = 500 };
 
 static void write_exponent_message(char *message, int64_t n) {
@@ -514,6 +525,10 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
     } else if (has_type_name(table, exception, "ArgumentError")) {
         if (has_text((const Text *)fields[0], EMPTY_ARRAY_MESSAGE)) end_run(table, FAULT_EMPTY_ARRAY, 0, 0);
         if (has_text((const Text *)fields[0], SYMBOL_MESSAGE)) end_run(table, FAULT_SYMBOL, 0, 0);
+        if (has_text((const Text *)fields[0], STEP_MESSAGE)) end_run(table, FAULT_ARGUMENT, ARGUMENT_STEP, 0);
+        if (has_text((const Text *)fields[0], COUNT_MESSAGE)) end_run(table, FAULT_ARGUMENT, ARGUMENT_COUNT, 0);
+    } else if (has_type_name(table, exception, "UndefRefError")) {
+        end_run(table, FAULT_UNDEFINED, 0, 0);
     } else if (has_type_name(table, exception, "MethodError")) {
         end_run(table, FAULT_METHOD, fields[0], 0);
     } else if (has_type_name(table, exception, "TypeError")) {
@@ -685,6 +700,22 @@ static Array *copy_array(char **table, const Array *array, int64_t size) {
     *copy = (Array){make_elements(table, get_type(array), array->count, size), array->count, array->count};
     if (array->count > 0) memcpy(copy->elements, array->elements, array->count * size);
     return copy;
+}
+
+// A larger array has no place in the addresses of a process, and its size does not fit into a number.
+static const int64_t MOST_ELEMENT_BYTES = (int64_t)1 << 62;
+
+static Array *make_undefined_array(char **table, int64_t type, int64_t count, int64_t size, const char *filler) {
+    if (count < 0 || (size > 0 && count > MOST_ELEMENT_BYTES / size)) stop(table, FAULT_ARGUMENT, ARGUMENT_COUNT, 0);
+    Array *array = (Array *)make_object(table, type, sizeof *array);
+    *array = (Array){0};
+    char *elements = make_elements(table, (int32_t)type, count, size);
+    // A page is clear before its first use, so only a run without pages can get memory with old bytes.
+    if (!has_pages(get_machine(table)) && count * size > 0) memset(elements, 0, count * size);
+    if (filler)
+        for (int64_t index = 0; index < count; index++) memcpy(elements + index * size, &filler, sizeof filler);
+    *array = (Array){elements, count, count};
+    return array;
 }
 
 // A zero byte is after the text, as C needs it.
@@ -946,7 +977,7 @@ static char *take_part(char **table, const Tuple *tuple, int64_t index) {
 // The places of the types in the list of `take_exception`: the types that the compiler defines after `Exception`, in their order, and the types of
 // the values in them.
 enum ExceptionType { ERROR_EXCEPTION, BOUNDS_ERROR, STRING_INDEX_ERROR, DIVIDE_ERROR, INEXACT_ERROR, DOMAIN_ERROR, ARGUMENT_ERROR, METHOD_ERROR,
-                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, CONDITION_ERROR, TYPE_ERROR, TEXT_TYPE,
+                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, CONDITION_ERROR, TYPE_ERROR, UNDEF_REF_ERROR, TEXT_TYPE,
                      INT_TYPE, FLOAT64_TYPE, FLOAT32_TYPE, NOTHING_TYPE };
 
 // Gives a value with one word or with two words. The words of the caller can be the only place that names a value, and the search for free
@@ -1012,7 +1043,8 @@ static char *make_float(char **table, const int64_t *types, int64_t bits, bool i
 
 // The exception of the last fault, with the type, the fields and the texts of Julia 1.14. Julia has no broken condition.
 static char *make_exception(char **table, const int64_t *types) {
-    static const char *const whole_types[] = {"Int64", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16"};     // as from `FIRST_TYPE` on
+    static const char *const types_of_floats[] = {"Int64", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", [12] = "Bool"};   // as from `FIRST_TYPE` on
+    static const char *const functions_of_numbers[] = {"trunc", "convert", "Bool"};
     int64_t first = thrown.first, second = thrown.second;
     switch ((enum FaultKind)thrown.kind) {
     case FAULT_INDEX:
@@ -1020,9 +1052,9 @@ static char *make_exception(char **table, const int64_t *types) {
     case FAULT_TEXT_INDEX: return make_two_words(table, types[STRING_INDEX_ERROR], second, first);
     case FAULT_DIVISION: return make_object(table, types[DIVIDE_ERROR], 0);
     case FAULT_NUMBER:
-        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, second ? "convert" : "trunc"), (int64_t)make_word(table, types[INT_TYPE], first));
+        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, functions_of_numbers[second]), (int64_t)make_word(table, types[INT_TYPE], first));
     case FAULT_FLOAT:
-        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, whole_types[second / 2]), (int64_t)make_float(table, types, first, second % 2));
+        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, types_of_floats[second / 2]), (int64_t)make_float(table, types, first, second % 2));
     case FAULT_SQRT: {
         int64_t number = (int64_t)make_float(table, types, first, second);
         return make_two_words(table, types[DOMAIN_ERROR], number, copy_message(table, types, SQRT_MESSAGE));
@@ -1035,6 +1067,8 @@ static char *make_exception(char **table, const int64_t *types) {
     }
     case FAULT_EMPTY_ARRAY: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, EMPTY_ARRAY_MESSAGE));
     case FAULT_SYMBOL: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, SYMBOL_MESSAGE));
+    case FAULT_ARGUMENT: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, first == ARGUMENT_STEP ? STEP_MESSAGE : COUNT_MESSAGE));
+    case FAULT_UNDEFINED: return make_object(table, types[UNDEF_REF_ERROR], 0);
     case FAULT_CODE_POINT: return make_half_word(table, types[CODE_POINT_ERROR], (uint32_t)first);
     case FAULT_CHARACTER: return make_half_word(table, types[INVALID_CHAR_ERROR], (uint32_t)first);
     case FAULT_METHOD: return make_word(table, types[METHOD_ERROR], copy_message(table, types, fault_text));
@@ -1734,6 +1768,7 @@ MAKE_ENTRY(take_exception, "\tmovq (%rdi), %rax\n\tmovq 256(%rax), %rax\n\ttestq
 MAKE_ENTRY(stop, "");
 MAKE_ENTRY(grow_array, "");
 MAKE_ENTRY(copy_array, "");
+MAKE_ENTRY(make_undefined_array, "");
 MAKE_ENTRY(make_text, "");
 MAKE_ENTRY(join_parts, "");
 MAKE_ENTRY(find_c_function, "");
@@ -1777,6 +1812,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .thrown_calls = &thrown_calls, .rethrow = enter_rethrow, .make_backtrace = enter_make_backtrace,
                      .scoped_values = &main_scoped_values, .set_scoped_value = enter_set_scoped_value, .leave_scoped_values = enter_leave_scoped_values,
                      .move_bytes = memmove,
+                     .make_undefined_array = enter_make_undefined_array,
                      .region = region, .leave = leave};
 }
 
