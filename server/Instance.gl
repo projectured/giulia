@@ -1327,13 +1327,15 @@ function bind_request_code!(bound::BoundProgram, state::InstanceState, code::Str
     return make_text(bytes)
 end
 
-# Add the slot of each struct of the program that a run of this store had. A variable of an open type can hold a value whose struct the code of a request does
-# not name. The field of this struct can have another name now, or the struct another abstract type above it.
+# Add the slot of each struct that a run of this store had. A variable of an open type can hold a value whose struct the code of a request does not name.
+# The field of a struct of the program can have another name now, or the struct another abstract type above it. The run process has the names of the fields
+# of a struct of the language only from such a request.
 function list_struct_slots!(program::Program, slots::Vector{Int})
     for number in take_numbers!(prepare_query!(program.store.store, QUERY_TYPE_SLOTS,
-                                               "SELECT slots.slot FROM slots JOIN texts ON texts.number = slots.slot WHERE texts.text LIKE 'type ~%'"))
+                                               "SELECT slots.slot FROM slots JOIN texts ON texts.number = slots.slot WHERE texts.text LIKE 'type %'"))
         slot = load_name!(program, number)
-        if has_layout(program, get_slot_type(program.names, slot)) && !has_number(slots, slot)
+        type = get_slot_type(program.names, slot)
+        if can_have_layout(program.names, type) && has_layout(program, type) && !has_number(slots, slot)
             push!(slots, slot)
         end
     end
@@ -1384,7 +1386,7 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
         append_word!(bytes, use.numbers[index])
         append_word!(bytes, use.places[index])
     end
-    # A later request can find a field by its name in a value of each type of this one.
+    # A later request can find a field by its name in a value of this one.
     append_slot_names!(bytes, make_run_names(program, reached, use.numbers, true))
     append_word!(bytes, length(kept))
     for slot in kept

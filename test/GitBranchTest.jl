@@ -85,6 +85,9 @@ end
                 @test read_commit_files(followed, "main")["origins"] == files["origins"]
                 ask("merge", "agent", "main")
                 @test read_commit_files(followed, "main") == read_saved_files(send, "main") && !haskey(read_commit_files(followed, "main"), "origins")
+                # A commit of another writer that changes only this file is a change of the program. The server does not write over it.
+                theirs = commit_other(followed, "$SETTING/origins" => files["origins"])
+                @test contains(ask("set", "main"; input = "const C = 2"), "has the commit $theirs of another writer") && read_tip(followed) == theirs
             end
         end
     end
