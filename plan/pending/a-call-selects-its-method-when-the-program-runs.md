@@ -2276,6 +2276,10 @@ base with its own seed, which is 7 % more for 6 % more functions. A seed of an o
 kinds gives 280 G instructions. So the branch `struct-conditions`, which lands before this one and adds the kind 46, takes the kinds 44 and 45 into its list and makes the seed for both (session "Giulia coordinator",
 2026-12-23). The order is `ASK_FRESH_RESULT`, `ASK_TYPE_NAMES`, `ASK_SIGNATURE`, `ASK_CHANGED_READS`, `LIST_GROUPS`. No other constant of the list changes in this branch.
 
+**The order of the last lands,** from the session "Giulia coordinator" on 2026-12-23: open-operations, tests-cost, function-restrictions, struct-conditions with the seed, and then this branch. The last merge is the
+commit of struct-conditions; the one of function-restrictions can come before it. At the last merge, `CheckedProgramTest` and `FaultsTest` go into `FILES_ONLY_ON_GITHUB` of `test/TestFiles.jl`, each one with a row
+in the testing guide, "The files that only GitHub runs". The coordinator gave this as a word of the owner; the request for the land names it, so that the owner can confirm it.
+
 **The seeds of `KeptAnswerTest`** are 3041 and 3053. With the random methods of this branch, the two rounds of the base (3031 and 3036) had only 6 functions that keep their set. Both compilers give the same count for
 the same 96 programs, so this is chance: the 50 programs of one round are nearly the same. After the last merge the counts are others again, and another pair of seeds can be necessary.
 
