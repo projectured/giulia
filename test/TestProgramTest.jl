@@ -6,10 +6,13 @@ const TEST_ROOT = dirname(@__DIR__)
 
 """
 A program of tests: its branch, the file in `test/` that names its files in their order, and how many new values are between two searches for free memory. A
-search reads the whole stack. The compiler makes many values, and a search after each 100 values would double the time of its tests.
+search reads the whole stack, so the program that fills the stack searches seldom. The compiler makes many values, and searches as often as the language
+program would double the time of its tests.
 """
 const TEST_PROGRAMS = [
-    (; branch = "tests", list = "groups", search_each = 1_000_000)]
+    (; branch = "tests", list = "groups", search_each = 1_000_000),
+    (; branch = "language-tests", list = "language-groups", search_each = 100),
+    (; branch = "full-stack-tests", list = "full-stack-groups", search_each = 1_000_000)]
 
 read_file(name) = read(joinpath(TEST_ROOT, name), String)
 

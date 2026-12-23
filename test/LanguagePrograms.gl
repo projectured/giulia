@@ -1,0 +1,195 @@
+# Copies of the programs of `test/LanguageTest.jl`: the characters, the symbols, the values of a function after a throw, and the floats of C. A change
+# of one of these programs there needs the same change here.
+
+const LETTER = 'é'
+struct Lettered
+    letter::Char
+    number::Int
+end
+function get_texts()
+    return ["", "a", "héllo", "aé€😀\n\t", String(copy([UInt8(128), UInt8(65), UInt8(195)])), String(copy([UInt8(226), UInt8(130)])),
+            String(copy([UInt8(240), UInt8(159), UInt8(152), UInt8(128), UInt8(192), UInt8(128), UInt8(237), UInt8(160), UInt8(128)])),
+            String(copy([UInt8(248), UInt8(255), UInt8(193), UInt8(191), UInt8(65), UInt8(244), UInt8(144), UInt8(128), UInt8(128), UInt8(226), UInt8(130),
+                         UInt8(65)]))]
+end
+function get_letters()
+    return ['a', 'b', 'A', '\n', '\t', '\r', '\\', '\'', ''', '"', '$', '\$', 'é', '€', '😀', LETTER, Char(0), Char(127), Char(128), Char(2047),
+            Char(2048), Char(55296), Char(65535), Char(65536), Char(1114111), Char(1114112), Char(2097151)]
+end
+function get_numbers()
+    return [0, 65, 127, 128, 2047, 2048, 55296, 65535, 65536, 1114111, 1114112, 2097151, 2097152, -1, 4294967296]
+end
+function get_characters(text::String)
+    characters = Char[]
+    for character in text
+        push!(characters, character)
+    end
+    return characters
+end
+function append_order!(bytes::Vector{UInt8}, left::Char, right::Char)
+    for flag in [left < right, left <= right, left > right, left >= right, left == right, left != right, left === right]
+        append_text!(bytes, describe(flag))
+    end
+    append_byte!(bytes, 32)
+end
+function compare_characters(text::String)
+    bytes = UInt8[]
+    letters = get_letters()
+    for values in get_texts()
+        characters = get_characters(values)
+        append_text!(bytes, describe(length(characters)))
+        append_byte!(bytes, 32)
+        for left in characters
+            for right in characters
+                append_order!(bytes, left, right)
+            end
+            for right in letters
+                append_order!(bytes, left, right)
+            end
+        end
+    end
+    for left in letters
+        for right in letters
+            append_order!(bytes, left, right)
+        end
+        append_text!(bytes, describe(Int(left)))
+        append_byte!(bytes, 32)
+    end
+    lettered = Lettered('x', 1)
+    append_text!(bytes, describe(lettered === Lettered('x', 1)))
+    append_text!(bytes, describe(lettered === Lettered('y', 1)))
+    append_text!(bytes, describe(lettered.letter == 'x'))
+    append_text!(bytes, describe(typeof(LETTER) === Char))
+    append_text!(bytes, describe(LETTER isa Char))
+    values = Any[]
+    push!(values, 'a')
+    push!(values, 97)
+    push!(values, LETTER)
+    for value in values
+        append_text!(bytes, describe(value === 'a'))
+        append_text!(bytes, describe(value isa Char))
+    end
+    return make_text(bytes)
+end
+function get_character(text::String)
+    return get_characters(get_texts()[Int(codeunit(text, 1))])[Int(codeunit(text, 2))]
+end
+function code_of(text::String)
+    character = get_character(text)
+    return join_texts([describe(Int(character)), describe(UInt32(character)), describe(Int32(character)), describe(Float64(character)),
+                       describe(Float32(character)), describe(Char(UInt32(character)) == character)], " ")
+end
+function small_code_of(text::String)
+    character = get_character(text)
+    if codeunit(text, 3) == UInt8(1)
+        return describe(UInt8(character))
+    elseif codeunit(text, 3) == UInt8(2)
+        return describe(Int8(character))
+    elseif codeunit(text, 3) == UInt8(3)
+        return describe(Int16(character))
+    end
+    return describe(UInt16(character))
+end
+function index_of(text::String)
+    return describe(Int(get_texts()[Int(codeunit(text, 1))][Int(codeunit(text, 2)) - 1]))
+end
+function make_character(text::String)
+    number = get_numbers()[Int(codeunit(text, 1))]
+    if codeunit(text, 2) == UInt8(1)
+        return describe(Int(Char(number)))
+    elseif codeunit(text, 2) == UInt8(2)
+        return describe(Int(Char(UInt8(number & 255))))
+    elseif codeunit(text, 2) == UInt8(3)
+        return describe(Int(Char(Float64(number) + 0.5)))
+    end
+    return describe(Int(Char(Float64(number))))
+end
+
+const KIND = :size
+struct Named
+    name::Symbol
+    number::Int
+end
+function get_symbol_texts()
+    return ["size", "", "a b", "+", "==", "é", "end", "true", String(copy([UInt8(255)])), "width"]
+end
+function get_symbols()
+    symbols = [:size, :width, KIND, :push!, :nothing, :Int, :x]
+    for text in get_symbol_texts()
+        push!(symbols, Symbol(text))
+    end
+    return symbols
+end
+function compare_symbols(text::String)
+    bytes = UInt8[]
+    symbols = get_symbols()
+    for left in symbols
+        for right in symbols
+            for flag in [left == right, left != right, left === right, left !== right, objectid(left) == objectid(right)]
+                append_text!(bytes, describe(flag))
+            end
+        end
+        append_byte!(bytes, 32)
+    end
+    named = Named(:size, 1)
+    append_text!(bytes, describe(named === Named(:size, 1)))
+    append_text!(bytes, describe(named === Named(Symbol("size"), 1)))
+    append_text!(bytes, describe(named === Named(:width, 1)))
+    append_text!(bytes, describe(named.name == KIND))
+    append_text!(bytes, describe(typeof(KIND) === Symbol))
+    append_text!(bytes, describe(KIND isa Symbol))
+    values = Any[]
+    push!(values, :size)
+    push!(values, "size")
+    push!(values, Symbol(get_symbol_texts()[1]))
+    push!(values, named)
+    for value in values
+        append_text!(bytes, describe(value === :size))
+        append_text!(bytes, describe(value isa Symbol))
+    end
+    return make_text(bytes)
+end
+function make_symbol(text::String)
+    return describe(Symbol(text) === :a)
+end
+
+struct Way
+    bytes::Vector{UInt8}
+    numbers::Vector{Int}
+    count::Int
+end
+function is_caught(way::Way)
+    try
+        return way.bytes[3] == UInt8(1)
+    catch exception
+        return exception isa BoundsError
+    end
+end
+function dig(way::Way, depth::Int)::Int
+    depth == 5 && error("the end")
+    return depth - dig(way, depth + 1)
+end
+function run_throws(text::String)
+    way = Way([UInt8(65), UInt8(66)], Int[], 1)
+    count = 0
+    for index in 1:3
+        try
+            dig(way, 1)
+        catch exception
+            count = count + 1
+        end
+    end
+    if count == 3 && is_caught(way)
+        return "good"
+    end
+    return "wrong"
+end
+
+const LIBC_ldexp_is_pure = true
+const LIBC_ldexpf_is_pure = true
+
+function scale(text::String)
+    x = ccall((:ldexp, LIBC), Float64, (Float64, Int32), 1.5, Int32(codeunit(text, 1)))
+    y = ccall((:ldexpf, LIBC), Float32, (Float32, Int32), -2.5f0, Int32(codeunit(text, 1)))
+    return make_number_text(round(Int, x) + round(Int, y))
+end

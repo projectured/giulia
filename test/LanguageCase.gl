@@ -1,0 +1,149 @@
+# The helpers of the tests of the language. A test compares what a function of a program gives with what the same function gave in stock Julia. A
+# helper that compares gives the first difference as a text, or "".
+
+# A call of a function that gets a text: the text that it gives, or the name of the type of its exception.
+struct LanguageCase
+    argument::String
+    text::String
+    exception::String
+end
+
+# The type of the exception of `Char(number)` for a number that is no code point. A program can not write its name.
+function get_code_point_exception_type()
+    try
+        Char(2097152)
+    catch exception
+        return typeof(exception)
+    end
+    return Nothing
+end
+
+# The type of the exception of `Int(character)` for a character that is no code point. A program can not write its name.
+function get_character_exception_type()
+    try
+        Int(make_text([UInt8(128)])[1])
+    catch exception
+        return typeof(exception)
+    end
+    return Nothing
+end
+
+# The name of the type of an exception, as stock Julia writes it.
+function get_exception_name(exception)::String
+    if exception isa ArgumentError
+        return "ArgumentError"
+    end
+    if exception isa BoundsError
+        return "BoundsError"
+    end
+    if exception isa Caught
+        return "Caught"
+    end
+    if exception isa ConditionError
+        return "ConditionError"
+    end
+    if exception isa DivideError
+        return "DivideError"
+    end
+    if exception isa DomainError
+        return "DomainError"
+    end
+    if exception isa ErrorException
+        return "ErrorException"
+    end
+    if exception isa InexactError
+        return "InexactError"
+    end
+    if exception isa Int
+        return "Int64"
+    end
+    if exception isa MethodError
+        return "MethodError"
+    end
+    if exception isa NotFound
+        return "NotFound"
+    end
+    if exception isa StackOverflowError
+        return "StackOverflowError"
+    end
+    if exception isa StringIndexError
+        return "StringIndexError"
+    end
+    if exception isa TypeError
+        return "TypeError"
+    end
+    if exception isa UndefKeywordError
+        return "UndefKeywordError"
+    end
+    if typeof(exception) === get_code_point_exception_type()
+        return "Base.CodePointError{UInt32}"
+    end
+    if typeof(exception) === get_character_exception_type()
+        return "Base.InvalidCharError{Char}"
+    end
+    return "another exception"
+end
+
+# What a call gives: its text, or the name of its exception in the form `throws BoundsError`.
+function describe_call(run, argument::String)::String
+    try
+        return run(argument)::String
+    catch exception
+        return combine_texts(["throws ", get_exception_name(exception)])
+    end
+end
+
+function find_wrong_case(run, cases::Vector{LanguageCase})::String
+    for language_case in cases
+        expected = language_case.text
+        if language_case.exception != ""
+            expected = combine_texts(["throws ", language_case.exception])
+        end
+        found = describe_call(run, language_case.argument)
+        if found != expected
+            return combine_texts(["the argument <", language_case.argument, "> gives <", found, ">, not <", expected, ">"])
+        end
+    end
+    return ""
+end
+
+# A function gets some bytes as its argument: first `start`, and then one more byte, which is `first` for the first call and grows by one. `expected` has
+# the result of each call, or the name of its exception, with `, ` between them.
+function find_wrong_row(run, start::Vector{Int}, first::Int, expected::String)::String
+    last_byte = first
+    place = 1
+    while place <= ncodeunits(expected)
+        next = place
+        while next <= ncodeunits(expected) && !has_text_at(expected, next, ", ")
+            next = next + 1
+        end
+        bytes = UInt8[]
+        for number in start
+            push!(bytes, UInt8(number))
+        end
+        push!(bytes, UInt8(last_byte))
+        found = describe_call(run, make_text(bytes))
+        word = get_text_part(expected, place, next - 1)
+        if found != word && found != combine_texts(["throws ", word])
+            return combine_texts(["the last byte ", make_number_text(last_byte), " gives <", found, ">, not <", word, ">"])
+        end
+        place = next + 2
+        last_byte = last_byte + 1
+    end
+    return ""
+end
+
+# The first text that is not "", or "".
+function get_first_wrong(texts::Vector{String})::String
+    for text in texts
+        if text != ""
+            return text
+        end
+    end
+    return ""
+end
+
+# Whether a long text has the length and the hash of the one that stock Julia gave.
+function is_long_text(text::String, length::Int, hash::UInt64)::Bool
+    return ncodeunits(text) == length && compute_text_hash(text) == hash
+end

@@ -181,6 +181,8 @@ A test file starts with the names of the helper files that it uses, for example
 | `Example.jl`, `LanguageText.jl`, `LanguageProgram.gl`, `Descriptions.gl` | the texts of programs, and pieces of text for each place of a definition |
 | `Reading.gl` | the helpers of the tests of the reader in Giulia: each one reads a text with the reader of the compiler ([below](#the-tests-in-giulia)) |
 | `Printing.gl`, `LanguageText.gl` | the helpers of the tests of the printer in Giulia: the print of a text, the check that a printed text reads as the same definitions, the lines that are too long; and copies of the texts of `LanguageText.jl` |
+| `LanguageCase.gl` | the helpers of the tests of the language in Giulia: each one compares what a function gives, or the name of its exception, with what stock Julia gave |
+| `LanguagePrograms.gl`, `NumberProgram.gl`, `FullStackProgram.gl` | copies of the programs of `LanguageTest.jl`, for the tests in Giulia |
 | `Checking.gl` | the helpers of the tests of the checker in Giulia: the check of each definition of a program and of each slot without a definition that it needs, as `check_program` of `src/Questions.jl` makes it, and the comparison with expected errors, types, messages and called slots |
 | `WindowProgram.gl` | a program that draws into a window of SDL2. Its function `show_window` opens the window on the screen. |
 | `AddressState.jl`, `OpenValueProgram.jl` | programs for the tests of both servers: a state with a symbol and addresses of C, and edits of values of open types and of addresses for a report |
@@ -214,20 +216,33 @@ The tests of the compiler move from Julia into Giulia, one file after the other,
 [step 4 of the plan that removes Julia](../../plan/pending/the-system-needs-no-julia.md#13-the-design-of-step-4). A test in Giulia is a function
 `test_…()` without arguments that gives a `Bool`, as in each program of Giulia.
 
-- [groups](../../test/groups) names the files of the program of the tests, in their order: the compiler in its form without a store, the helpers,
-  and the tests.
-- A file `<Name>Test.gl` holds the tests that take the place of `<Name>Test.jl`. A helper file has no `Test` in its name, such as `Reading.gl`.
-- [TestProgramTest.jl](../../test/TestProgramTest.jl) starts a server with an empty store, gives its branch `tests` this program, runs
-  `giulia test tests`, and checks that each test passed. For each test that does not pass, it prints the answer of `giulia explain`.
-- The program must have no error: `TestProgramTest.jl` checks that the field `errors` of the answer of the edit is empty, and prints the answer
-  when it is not. A test with an error can not run.
-- A new test goes into the file of its subject. A new file also needs its line in `groups`.
-- The language has no dictionaries and macros. A list of cases is an array of
-  a struct, such as `RequestCase(code, answer)`.
+There are three programs of tests. Each one has its own branch, and a file that names its files in their order:
+
+| Branch | List of its files | What it holds |
+|---|---|---|
+| `tests` | [groups](../../test/groups) | the compiler in its form without a store, the helpers, and the tests of the compiler |
+| `language-tests` | [language-groups](../../test/language-groups) | the programs that use each part of the language, and the results that stock Julia gave for their functions |
+| `full-stack-tests` | [full-stack-groups](../../test/full-stack-groups) | a program that fills the stack on each way that a program has, and goes on |
+
+- A file `<Name>Test.gl` holds the tests of one subject, and mostly takes the place of `<Name>Test.jl`. A helper file has no `Test` in its name, such as
+  `Reading.gl`.
+- [TestProgramTest.jl](../../test/TestProgramTest.jl) gives each program to its branch in a server with an empty store, runs `giulia test`, and checks that
+  each test passed. For each test that does not pass, it prints the answer of `giulia explain`. The three programs run at the same time.
+- The files of the compiler go into the branch in one edit, and then each other file goes in with an edit of its own. So a file of the tests uses only the files before it
+  in the list.
+- An edit must give no error: `TestProgramTest.jl` checks that the field `errors` of its answer is empty, and prints the answer when it is not. A test with an
+  error can not run.
+- The list `groups` names each file of the compiler in the order of `src/CompilerInJulia.jl`. `TestProgramTest.jl` checks this.
+- A new test goes into the file of its subject. A new file also needs its line in the list of its program.
+- A list of cases is an array of a struct, such as `RequestCase(code, answer)`, because the language has no dictionaries.
 - A test that checks a list of cases calls a helper that gives the first wrong case as a text, or `""`, and compares this text with `""`, as
   `find_wrong_request(cases) == ""`. Then `giulia explain` shows the wrong case in the result of this call.
-- Each test has 1 s of processor time, and the run process of the tests searches its memory often. A test with many texts gets split, as the
-  test of the printer for each place of `make_places`.
+- A test of the language gives the function as a value: `find_wrong_case(fail_index, [LanguageCase("4", "", "BoundsError")]) == ""`. A row of
+  `find_wrong_row` has the results for each value of the last byte of the argument.
+- Each test has 1 s of processor time. A test with many texts gets split, as the test of the printer for each place of `make_places`.
+- The program of the language searches for free memory after each 100 values, as the runs of the tests in Julia. The two other programs search after each
+  1,000,000 values: the compiler makes many values, and a search reads the whole stack.
+- A test that reaches a C function needs `declares(outside_effect)`.
 - A place that asked stock Julia holds the answer that Julia gave on the day of the move. The test in Julia beside it still asks Julia, until
   `comparison/` takes this check.
 
@@ -330,7 +345,6 @@ what it printed, and each other one names the file with what it printed. The sec
 | `scopes` | 20 programs with scoped values, exceptions and closures give the results of stock Julia, at the safety levels 1 and 2, with and without copies of small functions, and with a frequent or a rare search | a `with`, the read of a scoped value, the end of a `with` by an exception, `runtime/Machine.c` |
 | `library` | 1,250 calls of each function of the library give the same results in Giulia, in stock Julia with the same code, and with the function of stock Julia; and 10 programs as `language` call them too | `library/`, the calls of C functions |
 | `memory` | 20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value, with a search at each check of the code, and with the normal start, and the result of stock Julia | the search, the moves, the checks, the run process |
-| `queues` | 2,100 series of `push!`, `pop!`, `popfirst!`, `copy` and writes, for 21 types of an element with 0 to 40 bytes, in the settings of `memory`: each array holds what it holds in stock Julia | the arrays in the run process, the search |
 | `questions` | 150 edits, of which some make and break cycles of calls, some change a field of an argument and some give a method a declaration or a set of restrictions: each kept answer is equal to a new one, the rule of a set agrees with the facts of its method, and the code of a method with exact types selects no method and makes no box | the questions of the compiler, what an answer reads, the facts of a method, the sets of restrictions |
 | `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |
 | `merges` | 1,000 edits, merges and edits from older programs: each part has the version that the rules say | the merge, the binder |

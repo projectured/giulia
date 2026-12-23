@@ -1,0 +1,82 @@
+# A full stack is an exception on each way to it, and the program goes on. The program is `test/FullStackProgram.gl`.
+
+function test_full_stack_run_array()
+    return run_array("") == "good"
+end
+
+function test_full_stack_run_code()
+    return run_code("") == "good"
+end
+
+function test_full_stack_run_exception()
+    return run_exception("") == "good"
+end
+
+function test_full_stack_run_float()
+    return run_float("") == "good"
+end
+
+function test_full_stack_run_library()
+    declares(outside_effect)
+    return run_library("") == "good"
+end
+
+function test_full_stack_run_number()
+    return run_number("") == "good"
+end
+
+function test_full_stack_run_power()
+    return run_power("") == "good"
+end
+
+function test_full_stack_run_push()
+    return run_push("") == "good"
+end
+
+function test_full_stack_run_question()
+    return run_question("") == "good"
+end
+
+function test_full_stack_run_same()
+    return run_same("") == "good"
+end
+
+function test_full_stack_run_search()
+    return run_search("") == "good"
+end
+
+function test_full_stack_run_select()
+    return run_select("") == "good"
+end
+
+function test_full_stack_run_symbol()
+    return run_symbol("") == "good"
+end
+
+function test_full_stack_run_text()
+    return run_text("") == "good"
+end
+
+function test_full_stack_run_deep_same()
+    return run_deep_same("") == "good"
+end
+
+function test_full_stack_run_deep_number()
+    return run_deep_number("") == "good"
+end
+
+function test_full_stack_run_last_catch()
+    return run_last_catch("") == "good"
+end
+
+function test_full_stack_run_each_finally()
+    return run_each_finally("") == "good"
+end
+
+function test_full_stack_run_finally()
+    return run_finally("") == "good"
+end
+
+function test_full_stack_ends_the_measures_and_the_declarations_of_the_calls_that_it_leaves()
+    return run_digs("") == "good"
+end

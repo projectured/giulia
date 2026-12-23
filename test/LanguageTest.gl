@@ -1,0 +1,897 @@
+# The parts of the language, each with the result that stock Julia gave. The programs are `test/LanguageProgram.gl` and the copies in
+# `test/LanguagePrograms.gl`.
+
+function test_language_run_order_of_values()
+    return run_order_of_values("") == "1.2.3.4.5.6.7.8.9.10.11.12.13.14.15.16.17.18.19.20.21.[8 9 27 19]10/11/yes/13yes20971520"
+end
+
+function test_language_run_order_of_assignment()
+    return run_order_of_assignment("") == "3.1.2.4.5.[1 3]5~no~0"
+end
+
+function test_language_run_choices()
+    return run_choices("") == "1.2.4.yesyes1.2.4.yesyes1.2.3.4.yesyes1.2.3.4.?noyes1.3.4.5.6.yesyes1.3.4.5.6.7.nono1.3.4.5.?yesno1.3.4.5.7.nono"
+end
+
+function test_language_run_ranges()
+    return run_ranges("") == "-2-200-1-1000011002200922337203685477580592233720368547758069223372036854775807-9223372036854775808-9223372036854775807111213"
+end
+
+function test_language_run_hidden_variables()
+    return run_hidden_variables("") == "781782505650"
+end
+
+function test_language_run_jumps()
+    return run_jumps("") == "12 13 41 42 43 51 52 53 61 62 63 "
+end
+
+function test_language_run_returns()
+    return run_returns("") == "[5 -1 -1 -2 -5]"
+end
+
+function test_language_run_changed_arrays()
+    return run_changed_arrays("") == "[1 2 3 2 101 4 102 6 103 4 102 202 201 8 104 204 202 12 106 206 203][1 2 3 2 101 4 102 6 103 4 102 202 201 8 104 204 202 12 106 206 203 -1 -2 -3 1 2][1 2][9 9 9 9]"
+end
+
+function test_language_run_structs()
+    return run_structs("") == "42~yes~255; 77~yes~1; other; 250/-1/yes/-2147483648|<inside>|[1 2 3]; 250/-1/yes/-2147483648|<new>|[1 22]; 250/-1/yes/-2147483648|<inside>|[1 2 3]"
+end
+
+function test_language_run_arrays()
+    return run_arrays("") == "7917; 40/1600/no/-40; 40/1600/no/-40; yesnononoyesyesyesnonoyesyesnononoyesyesnononoyesyesnononoyesyesnononoyesyesnononoyesyesnononoyes; 41; [1000 2]; [1000 2]; [1 2 -1]; 42; 43; [1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40]"
+end
+
+function test_language_run_large_arrays()
+    return run_large_arrays("") == "2732923827100363136; [1 4 9 16 25 36 49 64 81 100 5]; 4893; 121"
+end
+
+function test_language_run_object_ids()
+    return run_object_ids("") == "yes yes yes yes yes yes yes yes yes yes yes yes yes yes yes yes yes 71687"
+end
+
+function test_language_run_texts()
+    return run_texts("") == "0yesnoyesnonoyesnoyesnoyesnoyesnoyesnoyes0yesnoyesnonoyesnoyesnoyesnoyesnoyesnoyes28noyesnoyesyesnonoyesnoyesnoyesnoyesnoyes5noyesnoyesnoyesyesnonoyesnoyesnoyesnoyes5noyesnoyesnoyesnoyesyesnonoyesnoyesnoyes4noyesnoyesnoyesnoyesnoyesyesnonoyesnoyes3noyesnoyesnoyesnoyesnoyesnoyesyesnonoyes3noyesnoyesnoyesnoyesnoyesnoyesnoyesyesnohéllo \"you\" \$name \\ \t end\r\n4255"
+end
+
+function test_language_run_constants()
+    return run_constants("") == "3,yes,,28,[10 -7]"
+end
+
+function test_language_run_wrapped_numbers()
+    return run_wrapped_numbers("") == "-9223372036854775808,1,9223372036854775806,44,254,16,-2147483648,4294967295,9223372036854775807*2+1"
+end
+
+function test_language_run_flags()
+    return run_flags("") == "no11yesyesnoyesnonoyesyesnoyesyes00noyesyesnoyesnononoyesno"
+end
+
+function test_language_fail_index()
+    return find_wrong_case(fail_index, [
+        LanguageCase("1", "1", ""),
+        LanguageCase("3", "3", ""),
+        LanguageCase("4", "", "BoundsError"),
+        LanguageCase("0", "", "BoundsError"),
+        LanguageCase("-1", "", "BoundsError"),
+        LanguageCase("9223372036854775807", "", "BoundsError")
+    ]) == ""
+end
+
+function test_language_fail_new_element()
+    return find_wrong_case(fail_new_element, [
+        LanguageCase("1", "yes", ""),
+        LanguageCase("2", "yes", ""),
+        LanguageCase("3", "", "BoundsError"),
+        LanguageCase("0", "", "BoundsError")
+    ]) == ""
+end
+
+function test_language_fail_byte()
+    return find_wrong_case(fail_byte, [
+        LanguageCase("1", "97", ""),
+        LanguageCase("3", "99", ""),
+        LanguageCase("4", "", "BoundsError"),
+        LanguageCase("0", "", "BoundsError"),
+        LanguageCase("-1", "", "BoundsError")
+    ]) == ""
+end
+
+function test_language_fail_empty_array()
+    return find_wrong_case(fail_empty_array, [
+        LanguageCase("0", "complete", ""),
+        LanguageCase("1", "complete", ""),
+        LanguageCase("2", "", "ArgumentError")
+    ]) == ""
+end
+
+function test_language_fail_error()
+    return find_wrong_case(fail_error, [
+        LanguageCase("", "no error", ""),
+        LanguageCase("a reason", "", "ErrorException"),
+        LanguageCase("héllo\n", "", "ErrorException")
+    ]) == ""
+end
+
+function test_language_fail_in_order()
+    return find_wrong_case(fail_in_order, [
+        LanguageCase("1", "", "ErrorException"),
+        LanguageCase("2", "", "ErrorException"),
+        LanguageCase("3", "", "ErrorException"),
+        LanguageCase("4", "", "ErrorException"),
+        LanguageCase("5", "", "BoundsError"),
+        LanguageCase("6", "", "BoundsError"),
+        LanguageCase("7", "", "ErrorException"),
+        LanguageCase("8", "yes", ""),
+        LanguageCase("9", "no", "")
+    ]) == ""
+end
+
+function test_language_run_deep_calls()
+    return run_deep_calls("") == "10000"
+end
+
+function test_language_fail_deep_calls()
+    return find_wrong_case(fail_deep_calls, [
+        LanguageCase("", "", "StackOverflowError")
+    ]) == ""
+end
+
+function test_language_run_selection()
+    return run_selection("") == "a shape, a round shape, the label x, a shape, a value, a value, a value / [10 12 0 0] / [3 1 2 12 1003]"
+end
+
+function test_language_run_open_values()
+    return run_open_values("") == "Int 5; String five; Bool yes; nothing; Box 6; the label on; another shape; another value; another value"
+end
+
+function test_language_run_open_argument()
+    return find_wrong_case(run_open_argument, [
+        LanguageCase("", "String ; String ; a value; the text ", ""),
+        LanguageCase("héllo", "String héllo; String héllo; a value; the text héllo", "")
+    ]) == ""
+end
+
+function test_language_run_nothing()
+    return run_nothing("") == "b, b, none, changed, b, yes"
+end
+
+function test_language_run_decided_tests()
+    return run_decided_tests("") == "., .., yes, ......, yes, 0, 3, -1, short"
+end
+
+function test_language_run_identity()
+    return run_identity("") == "yes no yes yes no yes / yes no yes yes no yes / yes no no no no no"
+end
+
+function test_language_run_open_arrays()
+    return run_open_arrays("") == "18 / 232 / Box other Label other 1 two nothing a shape"
+end
+
+function test_language_run_boxes()
+    return run_boxes("") == "1, 2, 3, in a slot, a text, yes, 40400"
+end
+
+function test_language_run_open_calls()
+    return run_open_calls("") == "6, a shape, 3, 12, a round shape, 2, 0, the label x, 2, 0, a shape, 2, a value, a value, a value, a shape, a round shape, the label y, the label in, 27, the label z, a value, a box and a shape, a shape and a box"
+end
+
+function test_language_fail_open_call()
+    return find_wrong_case(fail_open_call, [
+        LanguageCase("0", "5", ""),
+        LanguageCase("1", "", "MethodError"),
+        LanguageCase("2", "", "MethodError")
+    ]) == ""
+end
+
+function test_language_run_type_methods()
+    return run_type_methods("") == "9, 10, 48, 12, 48, 27, yes, 4, a shape, yes, 3, a shape"
+end
+
+function test_language_fail_type_method()
+    return find_wrong_case(fail_type_method, [
+        LanguageCase("0", "30", ""),
+        LanguageCase("1", "", "MethodError")
+    ]) == ""
+end
+
+function test_language_run_open_identity()
+    return run_open_identity("") == "110000000000000000000 110000000000000000000 001000000000000000000 000100000000000000000 000011000000000000000 000011000000000000000 000000100000000000000 000000010000000000000 000000001100000000000 000000001100000000000 000000000010000000000 000000000001100000000 000000000001100000000 000000000000010000000 000000000000001100000 000000000000001100000 000000000000000010000 000000000000000001100 000000000000000001100 000000000000000000010 000000000000000000001 "
+end
+
+function test_language_run_open_object_ids()
+    return run_open_object_ids("") == "1000000000000000 0100000000000000 0011000000000000 0011000000000000 0000100000000000 0000010000000000 0000001000000000 0000000100000000 0000000010000000 0000000001000000 0000000000100000 0000000000010000 0000000000001100 0000000000001100 0000000000000010 0000000000000001  yes yes yes yes yes yes yes yes yes yes yes yes"
+end
+
+function test_language_run_c_functions()
+    declares(outside_effect)
+    return run_c_functions("") == make_text([UInt8(65), UInt8(65), UInt8(65), UInt8(4), UInt8(44), UInt8(51), UInt8(44), UInt8(48), UInt8(44), UInt8(91), UInt8(45), UInt8(53), UInt8(32), UInt8(50), UInt8(93), UInt8(44), UInt8(45), UInt8(52), UInt8(44), UInt8(55), UInt8(50), UInt8(44), UInt8(57), UInt8(50), UInt8(50), UInt8(51), UInt8(51), UInt8(55), UInt8(50), UInt8(48), UInt8(51), UInt8(54), UInt8(56), UInt8(53), UInt8(52), UInt8(55), UInt8(55), UInt8(53), UInt8(56), UInt8(48), UInt8(55), UInt8(44), UInt8(121), UInt8(101), UInt8(115), UInt8(44), UInt8(50), UInt8(56), UInt8(44), UInt8(48), UInt8(44), UInt8(50), UInt8(49), UInt8(44), UInt8(110), UInt8(111), UInt8(44), UInt8(121), UInt8(101), UInt8(115)])
+end
+
+function test_language_run_c_calls_in_loops()
+    declares(outside_effect)
+    return run_c_calls_in_loops("") == "1300"
+end
+
+function test_language_run_addresses()
+    declares(outside_effect)
+    return run_addresses("") == "an address,null,2,5,0,1,yes,yes,yes,yes,yes,yes,yes,40,0*2+0,8,-8,9223372036854775804*2+0"
+end
+
+function test_language_run_address_places()
+    declares(outside_effect)
+    return run_address_places("") == "4,yes,104,yes,yes,yes,yes,no,no,yes,yes,yes,yes,yes,no"
+end
+
+function test_language_run_c_types()
+    return run_c_types("") == "yes yes yes yes yes yes yes yes yes yes yes yes yes yes"
+end
+
+function test_language_run_c_arrays()
+    declares(outside_effect)
+    return run_c_arrays("") == "yes,yes,257,16843009,72340172838076673,no,6"
+end
+
+function test_language_run_inner_methods()
+    return run_inner_methods("") == "0, , 0, b, 3, cd, 3, xyz"
+end
+
+function test_language_fail_inner_method()
+    return find_wrong_case(fail_inner_method, [
+        LanguageCase("0", "1", ""),
+        LanguageCase("1", "", "MethodError")
+    ]) == ""
+end
+
+function test_language_run_hasmethod()
+    return run_hasmethod("") == "yes yes yes no no no yes yes no no yes yes yes no yes yes no yes yes no no no yes yes no no no no yes no no no no yes no no no yes no no no yes no no no yes yes yes no yes no no no yes yes yes no"
+end
+
+function test_language_fail_hasmethod()
+    return find_wrong_case(fail_hasmethod, [
+        LanguageCase("0", "none", ""),
+        LanguageCase("1", "", "MethodError")
+    ]) == ""
+end
+
+function test_language_run_default_values()
+    return run_default_values("") == "[5 7 7 20 1 40 3 2] / -.-ab-.-cd.,*,,1,5,6,30 / yes no yes yes no"
+end
+
+function test_language_run_default_and_copy()
+    return run_default_and_copy("") == "[0 124 125 246 123]"
+end
+
+function test_language_run_keywords()
+    return run_keywords("") == "[5 7 2 6 6 3 13 5 1 10 16 1 20] / 0,6,3,4,<>,[],*,7,-"
+end
+
+function test_language_run_keyword_selection()
+    return run_keyword_selection("") == "any 7; any 2; any 4; MethodError; MethodError; any 2; any 4; MethodError; MethodError; symbol; any 4; MethodError; MethodError; box 3; box 4; MethodError; x 4; circle; TypeError,keyword,indent; MethodError; TypeError,keyword,indent; UndefKeywordError,depth; UndefKeywordError,depth; tag 4; UndefKeywordError,depth"
+end
+
+function test_language_run_open_keyword()
+    return is_long_text(run_open_keyword(""), 1119, UInt64(3278629364) << 32 | UInt64(2451026476))
+end
+
+function test_language_run_keyword_order()
+    return is_long_text(run_keyword_order(""), 2434, UInt64(1964888792) << 32 | UInt64(2794532925))
+end
+
+function test_language_run_keyword_defaults()
+    return is_long_text(run_keyword_defaults(""), 1967, UInt64(995000970) << 32 | UInt64(3303500779))
+end
+
+function test_language_fail_open_keyword()
+    return find_wrong_case(fail_open_keyword, [
+        LanguageCase("1", "box 1", ""),
+        LanguageCase("2", "", "TypeError"),
+        LanguageCase("3", "", "TypeError"),
+        LanguageCase("4", "", "TypeError"),
+        LanguageCase("5", "", "TypeError"),
+        LanguageCase("6", "", "TypeError")
+    ]) == ""
+end
+
+function test_language_fail_selected_keyword()
+    return find_wrong_case(fail_selected_keyword, [
+        LanguageCase("1", "any 1", ""),
+        LanguageCase("2", "any 1", ""),
+        LanguageCase("3", "any 1", ""),
+        LanguageCase("4", "box 1", ""),
+        LanguageCase("5", "", "TypeError"),
+        LanguageCase("6", "", "UndefKeywordError")
+    ]) == ""
+end
+
+function test_language_fail_missing_keyword()
+    return find_wrong_case(fail_missing_keyword, [
+        LanguageCase("1", "any 2", ""),
+        LanguageCase("2", "any 2", ""),
+        LanguageCase("3", "symbol", ""),
+        LanguageCase("4", "box 3", ""),
+        LanguageCase("5", "circle", ""),
+        LanguageCase("6", "", "UndefKeywordError")
+    ]) == ""
+end
+
+function test_language_fail_unknown_keyword()
+    return find_wrong_case(fail_unknown_keyword, [
+        LanguageCase("1", "", "MethodError"),
+        LanguageCase("2", "", "MethodError"),
+        LanguageCase("3", "", "MethodError"),
+        LanguageCase("4", "", "MethodError"),
+        LanguageCase("5", "", "MethodError"),
+        LanguageCase("6", "tag 3", "")
+    ]) == ""
+end
+
+function test_language_run_invoke()
+    return run_invoke("") == "[1001 3001 314 1 1 14 516 7 14 14 17 6 20 9] /  / any / number or symbol / any / a number / Int 1 / one of two / a number / one of two / String a / abc"
+end
+
+function test_language_run_open_invoke()
+    return is_long_text(run_open_invoke(""), 2215, UInt64(3225464549) << 32 | UInt64(3546816657))
+end
+
+function test_language_run_selecting_invoke()
+    return is_long_text(run_selecting_invoke(""), 1129, UInt64(3916163744) << 32 | UInt64(573317582))
+end
+
+function test_language_run_invoke_order()
+    return run_invoke_order("") == "a; b; c; TypeError,invoke,a text; a; b; c; TypeError,invoke,a text; a; b; c; TypeError,invoke,a text; a; b; c; 2; a; b; c; 2; a; b; c; 2"
+end
+
+function test_language_run_called_keywords()
+    return is_long_text(run_called_keywords(""), 1051, UInt64(2441516201) << 32 | UInt64(2328035999))
+end
+
+function test_language_fail_invoke()
+    return find_wrong_case(fail_invoke, [
+        LanguageCase("1", "", "TypeError"),
+        LanguageCase("2", "", "TypeError"),
+        LanguageCase("3", "", "TypeError"),
+        LanguageCase("4", "1", ""),
+        LanguageCase("5", "1", ""),
+        LanguageCase("6", "1", "")
+    ]) == ""
+end
+
+function test_language_fail_selecting_invoke()
+    return find_wrong_case(fail_selecting_invoke, [
+        LanguageCase("1", "", "MethodError"),
+        LanguageCase("2", "", "MethodError"),
+        LanguageCase("3", "", "MethodError"),
+        LanguageCase("4", "1", ""),
+        LanguageCase("5", "6", ""),
+        LanguageCase("6", "", "MethodError")
+    ]) == ""
+end
+
+function test_language_run_own_operators()
+    return run_own_operators("") == "12:11 2:-7 -7:-2 21:6 49:4 1:1 2:7 7:11 28:2 3:1 30:0 19:13 -3:-16 -2:7 / [3 6 2 7002 5 65 3 45] / no yes yes no yes no yes no no yes yes no yes yes yes no yes no no no yes / 7:2! / 7-2 / 2304491929325482803*2+0 / 2306108798127569492*2+0 / 2301339409586323456*2+0 / yes"
+end
+
+function test_language_run_own_keywords()
+    return run_own_keywords("") == "2; 3; 3; 2; MethodError; TypeError,keyword; TypeError,keyword; MethodError; TypeError,keyword; TypeError,keyword; MethodError; TypeError,keyword; TypeError,keyword; MethodError; TypeError,keyword; TypeError,keyword; MethodError; TypeError,keyword; TypeError,keyword; MethodError"
+end
+
+function test_language_run_equal_fallbacks()
+    return run_equal_fallbacks("") == "yes no yes no no yes yes no no no yes no yes no yes no yes yes no yes no yes yes yes no yes yes no yes no no yes no yes"
+end
+
+function test_language_run_order_fallbacks()
+    return run_order_fallbacks("") == "no yes no yes yes yes yes no yes yes no no no yes no no yes no yes yes no yes no yes no yes yes no no no no no yes yes no yes yes yes no yes yes no no no no no no no no no no no no yes no no yes yes yes yes yes yes no no no yes no yes yes no yes no yes no yes yes no no no no no yes yes no yes yes yes no yes yes no no no no no no no no no no no no yes no no yes yes yes yes yes yes no"
+end
+
+function test_language_run_own_index()
+    return run_own_index("") == "[1 2 3 6 13 19 6 8 9 20] / [10 20 4 20 5] / [1 2 3 4] / glllsnameg / x25 / x23 / 4.1.2.1.5.2.2.6.7.8.9. / yes / no"
+end
+
+function test_language_fail_own_index()
+    return find_wrong_case(fail_own_index, [
+        LanguageCase("1", "2", ""),
+        LanguageCase("2", "4", ""),
+        LanguageCase("3", "", "BoundsError")
+    ]) == ""
+end
+
+function test_language_run_catch()
+    return find_wrong_case(run_catch, [
+        LanguageCase("", "", ""),
+        LanguageCase("error", "a reason", ""),
+        LanguageCase("custom", "the key", ""),
+        LanguageCase("number", "other", "")
+    ]) == ""
+end
+
+function test_language_run_changed_in_try()
+    return find_wrong_case(run_changed_in_try, [
+        LanguageCase("", "2", ""),
+        LanguageCase("error", "11", ""),
+        LanguageCase("custom", "11", ""),
+        LanguageCase("number", "11", "")
+    ]) == ""
+end
+
+function test_language_run_finally()
+    return find_wrong_case(run_finally, [
+        LanguageCase("", "101", ""),
+        LanguageCase("error", "111", ""),
+        LanguageCase("custom", "111", ""),
+        LanguageCase("number", "111", "")
+    ]) == ""
+end
+
+function test_language_run_finally_return()
+    return find_wrong_case(run_finally_return, [
+        LanguageCase("", "101,", ""),
+        LanguageCase("error", "101,caught", ""),
+        LanguageCase("custom", "101,caught", ""),
+        LanguageCase("number", "101,caught", "")
+    ]) == ""
+end
+
+function test_language_run_finally_loop()
+    return find_wrong_case(run_finally_loop, [
+        LanguageCase("", "404", ""),
+        LanguageCase("error", "404", ""),
+        LanguageCase("custom", "404", ""),
+        LanguageCase("number", "404", "")
+    ]) == ""
+end
+
+function test_language_run_rethrow()
+    return find_wrong_case(run_rethrow, [
+        LanguageCase("", "none", ""),
+        LanguageCase("error", "a reason", ""),
+        LanguageCase("custom", "inner", ""),
+        LanguageCase("number", "outer other", "")
+    ]) == ""
+end
+
+function test_language_run_throw_in_finally()
+    return find_wrong_case(run_throw_in_finally, [
+        LanguageCase("", "", "ErrorException"),
+        LanguageCase("error", "", "ErrorException"),
+        LanguageCase("custom", "", "ErrorException"),
+        LanguageCase("number", "", "ErrorException")
+    ]) == ""
+end
+
+function test_language_run_without_catch()
+    return find_wrong_case(run_without_catch, [
+        LanguageCase("", "", ""),
+        LanguageCase("error", "", "ErrorException"),
+        LanguageCase("custom", "", "NotFound"),
+        LanguageCase("number", "", "Int64")
+    ]) == ""
+end
+
+function test_language_run_rethrow_after_throw()
+    return find_wrong_case(run_rethrow_after_throw, [
+        LanguageCase("", "none", ""),
+        LanguageCase("error", "", "ErrorException"),
+        LanguageCase("custom", "", "NotFound"),
+        LanguageCase("number", "", "Int64")
+    ]) == ""
+end
+
+function test_language_run_throw_again()
+    return find_wrong_case(run_throw_again, [
+        LanguageCase("", "none", ""),
+        LanguageCase("error", "", "ErrorException"),
+        LanguageCase("custom", "", "NotFound"),
+        LanguageCase("number", "", "Int64")
+    ]) == ""
+end
+
+function test_language_run_made_error()
+    return find_wrong_case(run_made_error, [
+        LanguageCase("", "none", ""),
+        LanguageCase("error", "", "ErrorException"),
+        LanguageCase("custom", "", "ErrorException"),
+        LanguageCase("number", "", "ErrorException")
+    ]) == ""
+end
+
+function test_language_run_wider_argument()
+    return run_wider_argument("") == "4 -5 12"
+end
+
+function test_language_run_catch_argument()
+    return find_wrong_case(run_catch_argument, [
+        LanguageCase("", "", ""),
+        LanguageCase("error", "a reason", ""),
+        LanguageCase("custom", "the key", ""),
+        LanguageCase("number", "other", "")
+    ]) == ""
+end
+
+function test_language_run_catch_scopes()
+    return find_wrong_case(run_catch_scopes, [
+        LanguageCase("", ": no exception", ""),
+        LanguageCase("error", "none: a reason", ""),
+        LanguageCase("custom", "other", ""),
+        LanguageCase("number", "none", "")
+    ]) == ""
+end
+
+function test_language_run_deep_catch()
+    return find_wrong_case(run_deep_catch, [
+        LanguageCase("", "10", ""),
+        LanguageCase("error", "110", ""),
+        LanguageCase("custom", "110", ""),
+        LanguageCase("number", "110", "")
+    ]) == ""
+end
+
+function test_language_run_methods_without_value()
+    return run_methods_without_value("") == "a box, 453, a box, a shape, 125, five5, a circle, there is no frame for this value"
+end
+
+function test_language_run_without_dead_code()
+    return find_wrong_case(run_without_dead_code, [
+        LanguageCase("", "start, ; finally", ""),
+        LanguageCase("error", "start, caught; finally", ""),
+        LanguageCase("custom", "start, caught; finally", ""),
+        LanguageCase("number", "7", "")
+    ]) == ""
+end
+
+function test_language_run_fault()
+    declares(outside_effect)
+    return find_wrong_case(run_fault, [
+        LanguageCase("text", "BoundsError,text", ""),
+        LanguageCase("chär", "StringIndexError,chär,4", ""),
+        LanguageCase("character", "BoundsError,character", ""),
+        LanguageCase("divide", "DivideError", ""),
+        LanguageCase("rem", "DivideError", ""),
+        LanguageCase("smallest", "DivideError", ""),
+        LanguageCase("sqrt", "DomainError,sqrt was called with a negative real argument but will only return a complex result if called with a complex argument. Try sqrt(Complex(x)).,-6", ""),
+        LanguageCase("root", "DomainError,sqrt was called with a negative real argument but will only return a complex result if called with a complex argument. Try sqrt(Complex(x)).,single,-6", ""),
+        LanguageCase("power", "DomainError,Cannot raise an integer x to a negative power -3.\nMake x or -3 a float by adding a zero decimal (e.g., 2.0^-3 or 2^-3.0 instead of 2^-3) or write 1/x^3, float(x)^-3, x^float(-3) or (x//1)^-3.,-3", ""),
+        LanguageCase("empty", "ArgumentError,array must be non-empty", ""),
+        LanguageCase("zero", "ArgumentError,Symbol name may not contain \\0", ""),
+        LanguageCase("point", "another", ""),
+        LanguageCase("bytes", "another", ""),
+        LanguageCase("missing", "ErrorException,could not load symbol \"missing_function\":\n/usr/lib/x86_64-linux-gnu/libc.so.6: undefined symbol: missing_function", ""),
+        LanguageCase("library", "ErrorException,could not load library \"libmissing.so\"\nlibmissing.so: cannot open shared object file: No such file or directory", ""),
+        LanguageCase("error", "ErrorException,a reason", ""),
+        LanguageCase("none", "no fault", ""),
+        LanguageCase("requires", "ConditionError,requires,nothing", ""),
+        LanguageCase("provides", "ConditionError,provides,7", ""),
+        LanguageCase("arguments", "ConditionError,provides,nothing", ""),
+        LanguageCase("name", "ConditionError,provides,name", ""),
+        LanguageCase("wheel", "ConditionError,provides,5", ""),
+        LanguageCase("bolt", "ConditionError,provides", ""),
+        LanguageCase("nothing", "ConditionError,provides,nothing", ""),
+        LanguageCase("small", "ConditionError,provides", ""),
+        LanguageCase("last", "ConditionError,provides,nothing", ""),
+        LanguageCase("index", "BoundsError,3", ""),
+        LanguageCase("write", "BoundsError,3", ""),
+        LanguageCase("Int8", "InexactError,trunc", ""),
+        LanguageCase("UInt8", "InexactError,trunc", ""),
+        LanguageCase("UInt64", "InexactError,convert", ""),
+        LanguageCase("UInt32", "InexactError,convert", ""),
+        LanguageCase("Int32", "InexactError,convert", ""),
+        LanguageCase("wide", "InexactError,trunc", ""),
+        LanguageCase("half", "InexactError,Int64", ""),
+        LanguageCase("single", "InexactError,UInt8", ""),
+        LanguageCase("round", "InexactError,Int32", ""),
+        LanguageCase("minus", "InexactError,trunc", ""),
+        LanguageCase("method", "MethodError", ""),
+        LanguageCase("two", "MethodError", "")
+    ]) == ""
+end
+
+function test_language_fail_fault()
+    declares(outside_effect)
+    return find_wrong_case(fail_fault, [
+        LanguageCase("text", "", "BoundsError"),
+        LanguageCase("chär", "", "StringIndexError"),
+        LanguageCase("character", "", "BoundsError"),
+        LanguageCase("divide", "", "DivideError"),
+        LanguageCase("rem", "", "DivideError"),
+        LanguageCase("smallest", "", "DivideError"),
+        LanguageCase("sqrt", "", "DomainError"),
+        LanguageCase("root", "", "DomainError"),
+        LanguageCase("power", "", "DomainError"),
+        LanguageCase("empty", "", "ArgumentError"),
+        LanguageCase("zero", "", "ArgumentError"),
+        LanguageCase("point", "", "Base.CodePointError{UInt32}"),
+        LanguageCase("bytes", "", "Base.InvalidCharError{Char}"),
+        LanguageCase("missing", "", "ErrorException"),
+        LanguageCase("library", "", "ErrorException"),
+        LanguageCase("error", "", "ErrorException"),
+        LanguageCase("none", "no fault", ""),
+        LanguageCase("requires", "", "ConditionError"),
+        LanguageCase("provides", "", "ConditionError"),
+        LanguageCase("arguments", "", "ConditionError"),
+        LanguageCase("name", "", "ConditionError"),
+        LanguageCase("wheel", "", "ConditionError"),
+        LanguageCase("bolt", "", "ConditionError"),
+        LanguageCase("nothing", "", "ConditionError"),
+        LanguageCase("small", "", "ConditionError"),
+        LanguageCase("last", "", "ConditionError"),
+        LanguageCase("index", "", "BoundsError"),
+        LanguageCase("write", "", "BoundsError"),
+        LanguageCase("Int8", "", "InexactError"),
+        LanguageCase("UInt8", "", "InexactError"),
+        LanguageCase("UInt64", "", "InexactError"),
+        LanguageCase("UInt32", "", "InexactError"),
+        LanguageCase("Int32", "", "InexactError"),
+        LanguageCase("wide", "", "InexactError"),
+        LanguageCase("half", "", "InexactError"),
+        LanguageCase("single", "", "InexactError"),
+        LanguageCase("round", "", "InexactError"),
+        LanguageCase("minus", "", "InexactError"),
+        LanguageCase("method", "", "MethodError"),
+        LanguageCase("two", "", "MethodError")
+    ]) == ""
+end
+
+function test_language_fail_fault_again()
+    declares(outside_effect)
+    return find_wrong_case(fail_fault_again, [
+        LanguageCase("text", "", "BoundsError"),
+        LanguageCase("chär", "", "StringIndexError"),
+        LanguageCase("character", "", "BoundsError"),
+        LanguageCase("divide", "", "DivideError"),
+        LanguageCase("rem", "", "DivideError"),
+        LanguageCase("smallest", "", "DivideError"),
+        LanguageCase("sqrt", "", "DomainError"),
+        LanguageCase("root", "", "DomainError"),
+        LanguageCase("power", "", "DomainError"),
+        LanguageCase("empty", "", "ArgumentError"),
+        LanguageCase("zero", "", "ArgumentError"),
+        LanguageCase("point", "", "Base.CodePointError{UInt32}"),
+        LanguageCase("bytes", "", "Base.InvalidCharError{Char}"),
+        LanguageCase("missing", "", "ErrorException"),
+        LanguageCase("library", "", "ErrorException"),
+        LanguageCase("error", "", "ErrorException"),
+        LanguageCase("none", "no fault", ""),
+        LanguageCase("requires", "", "ConditionError"),
+        LanguageCase("provides", "", "ConditionError"),
+        LanguageCase("arguments", "", "ConditionError"),
+        LanguageCase("name", "", "ConditionError"),
+        LanguageCase("wheel", "", "ConditionError"),
+        LanguageCase("bolt", "", "ConditionError"),
+        LanguageCase("nothing", "", "ConditionError"),
+        LanguageCase("small", "", "ConditionError"),
+        LanguageCase("last", "", "ConditionError"),
+        LanguageCase("index", "", "BoundsError"),
+        LanguageCase("write", "", "BoundsError"),
+        LanguageCase("Int8", "", "InexactError"),
+        LanguageCase("UInt8", "", "InexactError"),
+        LanguageCase("UInt64", "", "InexactError"),
+        LanguageCase("UInt32", "", "InexactError"),
+        LanguageCase("Int32", "", "InexactError"),
+        LanguageCase("wide", "", "InexactError"),
+        LanguageCase("half", "", "InexactError"),
+        LanguageCase("single", "", "InexactError"),
+        LanguageCase("round", "", "InexactError"),
+        LanguageCase("minus", "", "InexactError"),
+        LanguageCase("method", "", "MethodError"),
+        LanguageCase("two", "", "MethodError")
+    ]) == ""
+end
+
+function test_language_run_kept_calls()
+    declares(outside_effect)
+    return find_wrong_case(run_kept_calls, [
+        LanguageCase("text", "BoundsError,text", ""),
+        LanguageCase("chär", "StringIndexError,chär,4", ""),
+        LanguageCase("character", "BoundsError,character", ""),
+        LanguageCase("divide", "DivideError", ""),
+        LanguageCase("rem", "DivideError", ""),
+        LanguageCase("smallest", "DivideError", ""),
+        LanguageCase("sqrt", "DomainError,sqrt was called with a negative real argument but will only return a complex result if called with a complex argument. Try sqrt(Complex(x)).,-6", ""),
+        LanguageCase("root", "DomainError,sqrt was called with a negative real argument but will only return a complex result if called with a complex argument. Try sqrt(Complex(x)).,single,-6", ""),
+        LanguageCase("power", "DomainError,Cannot raise an integer x to a negative power -3.\nMake x or -3 a float by adding a zero decimal (e.g., 2.0^-3 or 2^-3.0 instead of 2^-3) or write 1/x^3, float(x)^-3, x^float(-3) or (x//1)^-3.,-3", ""),
+        LanguageCase("empty", "ArgumentError,array must be non-empty", ""),
+        LanguageCase("zero", "ArgumentError,Symbol name may not contain \\0", ""),
+        LanguageCase("point", "another", ""),
+        LanguageCase("bytes", "another", ""),
+        LanguageCase("missing", "ErrorException,could not load symbol \"missing_function\":\n/usr/lib/x86_64-linux-gnu/libc.so.6: undefined symbol: missing_function", ""),
+        LanguageCase("library", "ErrorException,could not load library \"libmissing.so\"\nlibmissing.so: cannot open shared object file: No such file or directory", ""),
+        LanguageCase("error", "ErrorException,a reason", ""),
+        LanguageCase("none", "no fault", ""),
+        LanguageCase("requires", "ConditionError,requires,nothing", ""),
+        LanguageCase("provides", "ConditionError,provides,7", ""),
+        LanguageCase("arguments", "ConditionError,provides,nothing", ""),
+        LanguageCase("name", "ConditionError,provides,name", ""),
+        LanguageCase("wheel", "ConditionError,provides,5", ""),
+        LanguageCase("bolt", "ConditionError,provides", ""),
+        LanguageCase("nothing", "ConditionError,provides,nothing", ""),
+        LanguageCase("small", "ConditionError,provides", ""),
+        LanguageCase("last", "ConditionError,provides,nothing", ""),
+        LanguageCase("index", "BoundsError,3", ""),
+        LanguageCase("write", "BoundsError,3", ""),
+        LanguageCase("Int8", "InexactError,trunc", ""),
+        LanguageCase("UInt8", "InexactError,trunc", ""),
+        LanguageCase("UInt64", "InexactError,convert", ""),
+        LanguageCase("UInt32", "InexactError,convert", ""),
+        LanguageCase("Int32", "InexactError,convert", ""),
+        LanguageCase("wide", "InexactError,trunc", ""),
+        LanguageCase("half", "InexactError,Int64", ""),
+        LanguageCase("single", "InexactError,UInt8", ""),
+        LanguageCase("round", "InexactError,Int32", ""),
+        LanguageCase("minus", "InexactError,trunc", ""),
+        LanguageCase("method", "MethodError", ""),
+        LanguageCase("two", "MethodError", "")
+    ]) == ""
+end
+
+function test_language_fail_caught()
+    declares(outside_effect)
+    return find_wrong_case(fail_caught, [
+        LanguageCase("text", "", "Caught"),
+        LanguageCase("chär", "", "Caught"),
+        LanguageCase("character", "", "Caught"),
+        LanguageCase("divide", "", "Caught"),
+        LanguageCase("rem", "", "Caught"),
+        LanguageCase("smallest", "", "Caught"),
+        LanguageCase("sqrt", "", "Caught"),
+        LanguageCase("root", "", "Caught"),
+        LanguageCase("power", "", "Caught"),
+        LanguageCase("empty", "", "Caught"),
+        LanguageCase("zero", "", "Caught"),
+        LanguageCase("point", "", "Caught"),
+        LanguageCase("bytes", "", "Caught"),
+        LanguageCase("missing", "", "Caught"),
+        LanguageCase("library", "", "Caught"),
+        LanguageCase("error", "", "Caught"),
+        LanguageCase("none", "no fault", ""),
+        LanguageCase("requires", "", "Caught"),
+        LanguageCase("provides", "", "Caught"),
+        LanguageCase("arguments", "", "Caught"),
+        LanguageCase("name", "", "Caught"),
+        LanguageCase("wheel", "", "Caught"),
+        LanguageCase("bolt", "", "Caught"),
+        LanguageCase("nothing", "", "Caught"),
+        LanguageCase("small", "", "Caught"),
+        LanguageCase("last", "", "Caught")
+    ]) == ""
+end
+
+function test_language_run_made_exception()
+    return find_wrong_case(run_made_exception, [
+        LanguageCase("string index", "StringIndexError,string index,3", ""),
+        LanguageCase("divide", "DivideError", ""),
+        LanguageCase("stack", "StackOverflowError", ""),
+        LanguageCase("domain", "DomainError,the domain,6", ""),
+        LanguageCase("argument", "ArgumentError,the argument", ""),
+        LanguageCase("keyword", "UndefKeywordError,factor", ""),
+        LanguageCase("error", "ErrorException,error", "")
+    ]) == ""
+end
+
+function test_language_fail_made_exception()
+    return find_wrong_case(fail_made_exception, [
+        LanguageCase("string index", "", "StringIndexError"),
+        LanguageCase("divide", "", "DivideError"),
+        LanguageCase("stack", "", "StackOverflowError"),
+        LanguageCase("domain", "", "DomainError"),
+        LanguageCase("argument", "", "ArgumentError"),
+        LanguageCase("keyword", "", "UndefKeywordError"),
+        LanguageCase("error", "", "ErrorException")
+    ]) == ""
+end
+
+function test_language_run_condition_identity()
+    declares(outside_effect)
+    return run_condition_identity("") == "one value,two values,one number"
+end
+
+function test_language_run_fault_in_loop()
+    return run_fault_in_loop("") == "17,3"
+end
+
+function test_language_run_weak_references()
+    return run_weak_references("") == "- - 3 - - 6 - - 9 - - 12 - - 15 - - 18 - - 21 - - 24 - - 27 - - 30; 10; - - 3 - - 6 - - 9 - - 12 - - 15 - - 18 - - - - - - - - - - - -; 6"
+end
+
+function test_language_run_weak_rings()
+    return run_weak_rings("") == "- - - - - 20 21 22 23 24 - - - - - 40 41 42 43 44 - - - - - 60 61 62 63 64; 23"
+end
+
+function test_language_run_weak_kinds()
+    return run_weak_kinds("") == "- - - - [2000 2001] name2000 2000 (2000); 4"
+end
+
+function test_language_run_weak_tuples()
+    return run_weak_tuples("") == "1 2 3 4 -; 1 - 1; 1; 2 - 2; 2; 3 - 3; 3; 4 - 4; 4"
+end
+
+function test_language_run_weak_changes()
+    return run_weak_changes("") == "- - - -; - 102 - 104; - 202 - 204; - 302 - 304; 6"
+end
+
+function test_language_run_weak_graph()
+    return run_weak_graph("") == "[0 198 40 0 196 40 0 201 40 0 187 40 0 201 40]"
+end
+
+# In the tests of the characters, each row has the results for one text, or for one text and one of its places.
+
+function test_character_compare_characters()
+    return is_long_text(compare_characters(""), 28339, UInt64(1083694921) << 32 | UInt64(2176747236))
+end
+
+function test_character_code_of()
+    return get_first_wrong([
+        find_wrong_row(code_of, [2], 1, "97 97 97 2318263092561051648*2+0 1120010240 yes"),
+        find_wrong_row(code_of, [3], 1, "104 104 104 2318509383165673472*2+0 1120927744 yes, 233 233 233 2321200987630469120*2+0 1130954752 yes, 108 108 108 2318650120654028800*2+0 1121452032 yes, 108 108 108 2318650120654028800*2+0 1121452032 yes, 111 111 111 2318755673770295296*2+0 1121845248 yes"),
+        find_wrong_row(code_of, [4], 1, "97 97 97 2318263092561051648*2+0 1120010240 yes, 233 233 233 2321200987630469120*2+0 1130954752 yes, 8364 8364 8364 2332911885977911296*2+0 1174581248 yes, 128512 128512 128512 2341783845302435840*2+0 1207631872 yes, 10 10 10 2310909558794485760*2+0 1092616192 yes, 9 9 9 2310628083817775104*2+0 1091567616 yes"),
+        find_wrong_row(code_of, [5], 1, "Base.InvalidCharError{Char}, 65 65 65 2317137192654209024*2+0 1115815936 yes, Base.InvalidCharError{Char}"),
+        find_wrong_row(code_of, [6], 1, "Base.InvalidCharError{Char}"),
+        find_wrong_row(code_of, [7], 1, "128512 128512 128512 2341783845302435840*2+0 1207631872 yes, 0 0 0 0*2+0 0 no, 55296 55296 55296 2338916318977196032*2+0 1196949504 yes"),
+        find_wrong_row(code_of, [8], 1, "Base.InvalidCharError{Char}, Base.InvalidCharError{Char}, 127 127 127 2319318623723716608*2+0 1123942400 no, 65 65 65 2317137192654209024*2+0 1115815936 yes, 1114112 1114112 1114112 2348767943162068992*2+0 1233649664 yes, Base.InvalidCharError{Char}, 65 65 65 2317137192654209024*2+0 1115815936 yes")
+    ]) == ""
+end
+
+function test_character_small_code_of()
+    return get_first_wrong([
+        find_wrong_row(small_code_of, [3, 1], 1, "104, 104, 104, 104"),
+        find_wrong_row(small_code_of, [3, 2], 1, "233, InexactError, 233, 233"),
+        find_wrong_row(small_code_of, [4, 1], 1, "97, 97, 97, 97"),
+        find_wrong_row(small_code_of, [4, 2], 1, "233, InexactError, 233, 233"),
+        find_wrong_row(small_code_of, [5, 1], 1, "Base.InvalidCharError{Char}, Base.InvalidCharError{Char}, Base.InvalidCharError{Char}, Base.InvalidCharError{Char}"),
+        find_wrong_row(small_code_of, [5, 2], 1, "65, 65, 65, 65"),
+        find_wrong_row(small_code_of, [8, 1], 1, "Base.InvalidCharError{Char}, Base.InvalidCharError{Char}, Base.InvalidCharError{Char}, Base.InvalidCharError{Char}"),
+        find_wrong_row(small_code_of, [8, 2], 1, "Base.InvalidCharError{Char}, Base.InvalidCharError{Char}, Base.InvalidCharError{Char}, Base.InvalidCharError{Char}")
+    ]) == ""
+end
+
+function test_character_index_of()
+    return get_first_wrong([
+        find_wrong_row(index_of, [1], 0, "BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError"),
+        find_wrong_row(index_of, [2], 0, "BoundsError, BoundsError, 97, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError"),
+        find_wrong_row(index_of, [3], 0, "BoundsError, BoundsError, 104, 233, StringIndexError, 108, 108, 111, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError"),
+        find_wrong_row(index_of, [4], 0, "BoundsError, BoundsError, 97, 233, StringIndexError, 8364, StringIndexError, StringIndexError, 128512, StringIndexError, StringIndexError, StringIndexError, 10, 9, BoundsError"),
+        find_wrong_row(index_of, [5], 0, "BoundsError, BoundsError, Base.InvalidCharError{Char}, 65, Base.InvalidCharError{Char}, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError"),
+        find_wrong_row(index_of, [6], 0, "BoundsError, BoundsError, Base.InvalidCharError{Char}, StringIndexError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError, BoundsError"),
+        find_wrong_row(index_of, [7], 0, "BoundsError, BoundsError, 128512, StringIndexError, StringIndexError, StringIndexError, 0, StringIndexError, 55296, StringIndexError, StringIndexError, BoundsError, BoundsError, BoundsError, BoundsError"),
+        find_wrong_row(index_of, [8], 0, "BoundsError, BoundsError, Base.InvalidCharError{Char}, Base.InvalidCharError{Char}, 127, StringIndexError, 65, 1114112, StringIndexError, StringIndexError, StringIndexError, Base.InvalidCharError{Char}, StringIndexError, 65, BoundsError")
+    ]) == ""
+end
+
+function test_character_make_character()
+    return get_first_wrong([
+        find_wrong_row(make_character, [1], 1, "0, 0, InexactError, 0"),
+        find_wrong_row(make_character, [2], 1, "65, 65, InexactError, 65"),
+        find_wrong_row(make_character, [3], 1, "127, 127, InexactError, 127"),
+        find_wrong_row(make_character, [4], 1, "128, 128, InexactError, 128"),
+        find_wrong_row(make_character, [5], 1, "2047, 255, InexactError, 2047"),
+        find_wrong_row(make_character, [6], 1, "2048, 0, InexactError, 2048"),
+        find_wrong_row(make_character, [7], 1, "55296, 0, InexactError, 55296"),
+        find_wrong_row(make_character, [8], 1, "65535, 255, InexactError, 65535"),
+        find_wrong_row(make_character, [9], 1, "65536, 0, InexactError, 65536"),
+        find_wrong_row(make_character, [10], 1, "1114111, 255, InexactError, 1114111"),
+        find_wrong_row(make_character, [11], 1, "1114112, 0, InexactError, 1114112"),
+        find_wrong_row(make_character, [12], 1, "2097151, 255, InexactError, 2097151"),
+        find_wrong_row(make_character, [13], 1, "Base.CodePointError{UInt32}, 0, InexactError, Base.CodePointError{UInt32}"),
+        find_wrong_row(make_character, [14], 1, "InexactError, 255, InexactError, InexactError"),
+        find_wrong_row(make_character, [15], 1, "InexactError, 0, InexactError, InexactError")
+    ]) == ""
+end
+
+function test_symbol_compare_symbols()
+    return is_long_text(compare_symbols(""), 3547, UInt64(1847458591) << 32 | UInt64(3317584499))
+end
+
+function test_symbol_make_symbol()
+    return find_wrong_case(make_symbol, [
+        LanguageCase("a", "yes", ""),
+        LanguageCase("b", "no", ""),
+        LanguageCase("", "no", ""),
+        LanguageCase(make_text([UInt8(97), UInt8(0)]), "", "ArgumentError"),
+        LanguageCase(make_text([UInt8(0)]), "", "ArgumentError")
+    ]) == ""
+end
+
+function test_language_values_are_the_same_after_each_throw()
+    return run_throws("") == "good"
+end
+
+function test_language_call_of_c_takes_and_gives_floats()
+    return scale(make_text([UInt8(3)])) == "-8" && scale(make_text([UInt8(4)])) == "-16"
+end

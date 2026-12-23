@@ -63,3 +63,4 @@ test/CheckerTest.gl
 test/CheckedProgramTest.gl
 test/QuestionTest.gl
 test/BinderTest.gl
+test/CodeTextTest.gl

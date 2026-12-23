@@ -442,6 +442,10 @@ give them `make_program(text)`, `check_program`, `make_checked_program` and `is_
   whole program of the branch `server`, so a test in this branch would need a new seed for each change of a test.
 - **A run:** until step 5, a Julia file of the suite starts a clone with an empty store, gives the branch `tests` the files of `test/groups` with the
   commands of `giulia`, runs `giulia test tests`, and checks that each test passed. Step 5 removes this file, as the other files in Julia.
+- **One program for each subject.** The owner decided on 2026-12-23 that the language tests and the full stack tests are programs of their own, each in a
+  branch of its own: `language-tests` and `full-stack-tests`, beside `tests`. The lists of their files are `test/language-groups` and
+  `test/full-stack-groups`. The reason: the program of the compiler alone needs most of the 30 s that a command has, and the language tests do not use the
+  compiler. The program of the full stack also has names that the program of the language defines in another form.
 - **The places that ask Julia** become a test with its expected result, and a line in `comparison/` that asks Julia again, as section 4 says.
 - **A part of a test file that starts a server** goes to step 5.
 
@@ -454,7 +458,7 @@ The number of parts is fixed. Each part ends with its tests green, the documents
 2. **Done on 2026-12-22 ([section 14](#part-2-the-printer-the-names-and-the-requests)).** `PrinterTest`, `NamesTest`, `RequestTest`, `SelfCompileTest` and `MutationTest`.
 3. **Done on 2026-12-22 ([section 14](#part-3-the-checker)).** `CheckerTest` and `CheckedProgramTest`, with the tables of types as arrays.
 4. **Done on 2026-12-22 ([section 14](#part-4-the-questions-and-the-binder)).** `QuestionTest`, `BinderTest` and `CodeTest`.
-5. `LanguageTest`, with the expected results of its 24 places that ask Julia.
+5. **Done on 2026-12-23 ([section 14](#part-5-the-language)).** `LanguageTest`, with the expected results of its 24 places that ask Julia.
 6. **`comparison/`** for the reader, the language, the names and the compiler: the places of parts 1 to 5 that asked Julia, and the comparisons of
    these four, with only the commands of `giulia`. If a comparison needs a command that `giulia` does not have, the part stops for a decision of the owner.
 7. **Measure 4** for 1,000 random faults in the compiler, with the tests in Julia beside the tests in Giulia. If it holds, the 12 files in Julia go away,
@@ -622,3 +626,38 @@ program runs, restrictions and more facts about a method. The 12 Julia files of 
   go to steps 5 and 6, as the ones before them.
 - **Four new test files of the compiler** came to `main`: `TupleTest.jl` (1,223 lines), `ClosureTest.jl` (1,157), `WaitingCallsTest.jl` (617) and `ScopedValueTest.jl` (545). They are not
   among the 12 files of section 13, so no part of step 4 moves them yet.
+
+### Part 5: the language
+
+Part 5 ran on 2026-12-23, after a second merge of `main`. The owner decided the split into three programs of tests. Each other choice below is a proposal
+of the assistant.
+
+| Program | Files | Tests | What it takes from `LanguageTest.jl` |
+|---|---|---|---|
+| `language-tests` | `LanguageTest.gl`, `NumberTest.gl` | 113 and 66 | "the language", "numbers", "floats", "a call of C takes and gives floats", "characters", "symbols", "the values of a function are the same after each throw" |
+| `full-stack-tests` | `FullStackTest.gl` | 20 | the two test sets about a full stack that the program survives |
+| `tests` | `CodeTextTest.gl` | 6 | "the code of a function says that C gets or gives a float", and the part of "the checks" that counts them in the text for LLVM |
+
+- **The expected results** come from a script that ran each call of these test sets in stock Julia with `run_in_julia` of `LanguageRun.jl`: 3,975 calls of
+  248 functions. A count of the calls in `LanguageTest.gl` and `NumberTest.gl` gives the same number. A result of more than 1,000 bytes has its length and its hash.
+  No result of Giulia differed from the one of Julia.
+- **A function as a value:** the closures of step 3 of plan B are on `main`, so one helper runs each function: `find_wrong_case(fail_index, [...])`. A trial without them
+  had a runner for each function and needed 8,725 lines. The three files now have 1,608 lines. The 3,300 calls for numbers and floats are rows, one text for all
+  values of the last byte of the argument.
+- **What a test can not see:** the reason of a run that ends, the print of an exception that no `catch` takes, the output of the program, the limits of a run,
+  and the settings of the memory. The test sets about them go to step 5: the prints and the messages of the faults, "a function that writes to the standard output", "the limits
+  of a run", "a search on request", "C functions", the weak references, and each set about a run at level 2 that ends. Five of them also compare the code at the levels 0 and
+  1. This comparison uses the program of its set, so it goes with it.
+- **What goes to part 6:** the two test sets about a program without its restrictions and without its `declares`, because they ask stock Julia. The calls of "the language" ran with two settings in Julia, with copies of small functions and without. The tests in Giulia run with
+  the first one. The search at each check of "the checks" is a setting too.
+- **The time of the run.** The first edit of `tests` in an empty store needed 26.4 and 27.6 s before this part, and 11.8 and 14.2 s without the settings of the memory of the tests: a search
+  after each 100 values, a check of the memory, and a move of each value. The tests of the compiler in Julia never had these checks. So `tests` and `full-stack-tests`
+  search after each 1,000,000 values, and `language-tests` after each 100, as before. `full-stack-tests` needs this too, because a search reads the whole stack: with a
+  search after each 100 values, three of its tests reach their limit of 1 s. The test in Julia has the same setting.
+- **An edit for each file.** `TestProgramTest.jl` gives the files of the compiler in one edit, and then each other file as a group of its own. An edit runs the tests that it
+  reaches, so each command is short: the longest one, with the compiler, needs 6.4 s of the 30 s of a command. An error also names its file. So a file of the tests uses only the
+  files before it in the list, and `make_lines` and `make_line_cases` went to other files for this.
+- **The three programs run at the same time,** each in a server with a store of its own. `TestProgramTest.jl` needs 28 to 30 s for the 732 tests with 4 cores on a machine with a load of 20 to 25, and
+  9.5 % of the budget of all test files. One file can use 13 %.
+- **The proof of the tests:** four wrong expected values in the three files of the language, and two in `CodeTextTest.gl`, failed in exactly their tests. `giulia explain` showed the
+  wrong case, for example `the argument <4> gives <throws BoundsError>, not <throws DivideError>`.
