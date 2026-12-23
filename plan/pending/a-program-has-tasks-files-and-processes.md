@@ -4,7 +4,8 @@
 > [section 18](#18-the-probe-of-step-1) has the numbers. The owner accepted its proposal on 2026-12-20: a check counts down a word of the thread. Part 1 of step 2, the checks,
 > is done and on `main` since 2026-12-20. The owner accepted one change of point 2 of section 6 with it: a function that calls no function has no check at
 > its start ([section 19](#19-the-checks-part-1-of-step-2)). Part 2 of step 2, the tasks on one thread, is done too: the owner approved its design on 2026-12-23
-> ([section 20](#20-the-tasks-on-one-thread-part-2-of-step-2)). Step 3, the deterministic tests, is next. It is the last of five language plans for the port of the projectured editor.
+> ([section 20](#20-the-tasks-on-one-thread-part-2-of-step-2)). Step 3, the deterministic tests, has a design that waits for the word of the owner
+> ([section 21](#21-the-deterministic-tests-step-3)). It is the last of five language plans for the port of the projectured editor.
 
 ## 1. The goal
 
@@ -355,6 +356,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     same day.
   - [x] **Part 2:** `@async`, locks, channels, timers and the stop of a task. [Section 20](#20-the-tasks-on-one-thread-part-2-of-step-2) has the design and its six parts. **Done on 2026-12-23.**
 - [ ] **Step 3: the deterministic tests.** Section 9, but for processes and sockets: the order, the clock, the random numbers, files as inputs, the temporary folder, and the word for a function of the library that is an input.
+  [Section 21](#21-the-deterministic-tests-step-3) has the design and its six parts.
   *Done when* the first part of the proof holds for tasks on one thread, and the rows of section 12 come from the real server.
   Reads and writes of files come in this step.
 - [ ] **Step 4: processes, sockets and watched files.** Section 7, and `@cfunction` of section 8.
@@ -1033,3 +1035,143 @@ braces, `Channel{T}(size::Int) where {T}`, and a method whose result is the para
 **The owner, on 2026-12-23.** Both are macros in Julia, and [the plan of the macros](the-macros-are-a-program-of-their-own.md) gives them. The editor has 4 uses of `@lock` and none of `@sync`, and
 `lock(owned) do … end` does the same work as `@lock`. One difference: a `return` in the `do` block leaves only the block. Until then, the reader refuses both with a message that names the other form.
 **Rejected:** a rule for each one in the parser, the printer and the checker, which goes away again when the macros come.
+
+## 21. The deterministic tests: step 3
+
+**Status: a design of the assistant from 2026-12-23. The owner approved the start of step 3 on that day, and not yet this design.** It builds [section 9](#9-a-test-is-deterministic) for tasks on one thread.
+
+```julia
+function test_save()
+    folder = mktempdir()                         # an empty folder of this test, with the same name in each run
+    path = joinpath(folder, "a.txt")
+    task = @async begin
+        sleep(10)                                # needs no real time: the clock of the test jumps
+        write(path, read("person.json", String)) # `person.json` is an input of the result
+    end
+    wait(task)
+    return filesize(path) == filesize("person.json")
+end
+```
+
+Today this test can not be written: the language has no files, and `sleep` needs `declares(outside_effect)`. After step 3 it needs no statement, it does not wait for the 10 seconds, and the store keeps its
+result until `person.json` has other bytes.
+
+### Three changes of the approved plan
+
+These three points differ from sections 4 and 9. They need the word of the owner.
+
+**1. A task of `@async` gives way only when it waits, also in a test.** Section 9 says that a task goes to the end of the line after 10,000 checks. Section 20 then took the order of stock Julia with one thread, where only
+a wait lets another task run. With turns, a test could show what no run of Julia can show:
+
+```julia
+for index in 1:20000                             # two tasks do this, and `compute_step` gives 1; Julia gives 40,000
+    before = total
+    total = before + compute_step(index)         # a turn that ends in this call loses the additions of the other task
+end
+```
+
+`@async` keeps a task on the thread of its maker, so in Julia this loop is right without a lock. The turns come with `@spawn` in step 5, for the tasks of `@spawn` only. There, Julia has no fixed order either.
+*What it costs:* `while !istaskdone(task) end` without a wait ends at the time limit of the test. In Julia with one thread it never ends.
+
+**2. `now()` and `Dates` are not in step 3.** The source of the editor names `Dates` in 80 places, and nearly all of them compute with dates or write them. Only `Dates.now`, with two uses, reads the clock. So `Dates` is a part of the library that stands
+on `time()`, and it needs nothing else of this plan. It gets a plan of its own when the port needs it.
+
+**3. Random numbers get only the forms that the editor uses:** `rand()`, `rand(n)`, `rand(1:6)`, `rand(values)`, the last two with a count, and `Random.seed!(number)`. The source of the editor has one use, a key from the system, which
+is the outside. Its tests have 11 uses of `rand` and 3 of `randn`. `randn`, `Xoshiro` and `shuffle` wait until a program needs them.
+
+### The word for an input is no new word
+
+Section 9 left open how a function of the library says that it is an input. **The proposal: nobody says it.** The run process does the work itself, so it knows each input.
+
+- **The language gets a few functions for files and random numbers,** each one an entry of the run process, as `sleep` and `time` are today. The library makes `open`, `read`, `readdir` and the others from them, as plain code. No
+  function of the library calls C for a file.
+- **The compiler already has a kind of step that fits:** `objectid` of a value that can change. It changes the memory of the run, gives another result each time, and is no effect outside. A read of the clock, a random number and
+  a read of a file get the same facts:
+
+| Step | `reads_only` | `no_outside_effect` | `same_result` | In a test |
+|---|---|---|---|---|
+| `time()`, `time_ns()`, `sleep`, and the new `rand()` | no | **yes**; the clock has a no today | no | the clock and the numbers of the test |
+| a read of a file, a question about a path, a list of a folder | no | yes | no | an input |
+| a write of a file | no | no, but one that a test can have | no | only in the temporary folder |
+| a `ccall` without the pure declaration | no | no | no | needs `declares(outside_effect)`, as today |
+
+- **A write has the value that a print has** ([decision 173](../../documentation/design/architecture-decisions.md#173-a-print-is-an-effect-of-a-method-and-not-of-a-test)): an effect of a method that a test can have, because the run process
+  holds it. The compiler can not know the folder, so the run decides. `FACT_ONLY_PRINTS` gets a name that fits both.
+- **A condition still can not read the clock or a file,** because it must only read.
+
+**Rejected:** a constant beside a `ccall`, as `LIBC_open_is_input = true`. A program could then call a C function an input that nobody records, and the store would keep a wrong result.
+
+### The clock
+
+- **It starts at 2026-01-01 00:00:00 UTC,** each read moves it by 1 µs, and it jumps to the first time in the list of the tasks that sleep when no task can run. `sleep`, `Timer` and `time_ns` use the same clock.
+- **The run process gets one word that says which clock it has.** `run-tests` and the traced run of a report set it for a test. `giulia run`, an instance and an executable have the real clock.
+- **A test with `declares(outside_effect)`** has the real clock and writes to each folder. It runs each time, and the answer has `"outside_count"`, the number of these tests. Today the store keeps the result of such a test when it calls no C function.
+- **When each task waits,** the answer lists the tasks, each one with the calls that wait. At most 20 tasks have their calls, and the others are a number.
+
+### Files
+
+| Part | Functions |
+|---|---|
+| whole files | `read(path, String)`, `read(path)`, `write(path, text)`, `write(path, bytes)`, `readlines`, `eachline` |
+| parts of a file | `open(path, mode)` and `open(path, mode) do file`, `read`, `readline`, `readuntil`, `write`, `print`, `println`, `eof`, `seek`, `position`, `truncate`, `flush`, `close` |
+| questions | `isfile`, `isdir`, `ispath`, `islink`, `filesize`, `mtime`, `stat`, `readdir`, `walkdir`, `realpath`, `pwd` |
+| changes | `mkdir`, `mkpath`, `rm`, `cp`, `mv`, `touch`, `chmod`, `symlink` |
+| temporary | `tempdir`, `tempname`, `mktempdir` |
+| names of paths | `joinpath`, `dirname`, `basename`, `splitext`, `splitdir`, `splitpath`, `abspath`, `normpath`, `relpath`, `isabspath` |
+
+- **An error is the exception of Julia,** `SystemError` or `IOError`, with its text.
+- **A file has the type `IOStream`.** The supertype `IO` is also a part of step 4 of [the plan of the values](the-language-gets-the-values-of-julia.md). The first of the two steps that comes to `main` adds it.
+- **A file that nobody closes stays open until the end of the run.** Julia closes it when the search for free memory finds it, and Giulia runs no code there.
+- **`homedir()` and `ENV`** read environment variables, which are the outside. They come with step 4.
+
+### Files as inputs of a test
+
+- **The record of a test gets one more kind of name,** beside `selected f(M)` and `type Box`: a question about a path. The key of such a name is the answer. So a result holds when each function has its code and each question has its answer:
+
+| Name in the record | Its key |
+|---|---|
+| `read person.json` | the hash of the bytes |
+| `kind person.json` | none, a file, a folder or a link |
+| `size person.json`, `time person.json` | the number |
+| `list examples` | the hash of the names |
+| `folder` | the folder of the agent, when the test asks for `pwd()` or `abspath` |
+
+- **A test reads a copy.** The first read of a file takes all its bytes into memory, and the hash is that of this copy. So the record holds exactly what the test could see, also when another process writes the file at this moment.
+- **The command sends the folder of the agent** with each request that can run a test. A relative path in a record belongs to the folder of the request that asks, so two agents with equal files share a result.
+- **One request reads each file once,** also when 100 tests used it. Part 4 measures the hash first, because 100 files of 100 KB must take at most 20 ms.
+- **`/proc`, `/sys`, `/dev`, a pipe and a socket** are the outside.
+
+### The temporary folder
+
+- **A test sees the folder `/tmp/giulia-test`,** and `mktempdir()` gives `/tmp/giulia-test/jl_1`, then `jl_2`. The real folder has another name in each run, and the run process puts it in the place of the first part of a path. So a test that
+  compares or prints such a path has the same result each time, and 20 tests at the same time do not meet.
+- **The time of a file there** comes from the clock of the test. So `mtime` gives the same number in each run.
+- **The run process makes the folder at the first use** and deletes it after the test, also after a crash.
+- **A write to another place ends the run,** at each safety level: ``the test `test_save()` has no effect outside of the program unless it declares `outside_effect`, and its run wrote the file /home/agent/a.txt``. A link that leaves the
+  folder counts as another place.
+- **A C function does not know the name `/tmp/giulia-test`.** A test that gives such a path to C has `declares(outside_effect)` for the C function already, and then its paths are the real ones.
+
+**Rejected:** a folder with a random name, as in Julia. The name would be in texts of the test, and the result would then depend on the run. **Rejected:** a file system of its own for each test, from the kernel. It needs a right that
+some systems do not give.
+
+### The random numbers
+
+- **They are those of Julia** for the same seed, and each task has its own numbers, which come from those of its maker. So a test compares them with stock Julia. The code is a copy from Julia, with its notice.
+- **A test starts as after `Random.seed!(0)`.** Each other run starts with numbers from the system.
+
+### The parts of step 3
+
+Each part ends with green tests, the documents up to date and one commit. Each part can come to `main` alone.
+
+- [ ] **Part 1: the clock of a test.** The clock, the jump, the facts of `time`, `time_ns` and `sleep`, the rule that a test with `declares(outside_effect)` runs each time, and the list of the tasks that wait.
+  *Done when* 1,000 tests that each call `sleep(10)` need at most 1 s in all.
+- [ ] **Part 2: files.** The functions of the language and the library. *Done when* each function above has a test that compares with stock Julia, also for the errors. A test with a file needs `declares(outside_effect)` until part 4.
+- [ ] **Part 3: the temporary folder.** *Done when* a test that writes and reads there needs no statement, and a test that writes to another place ends with the reason above.
+- [ ] **Part 4: files as inputs.** The copy, the record, the folder of the agent, and the look at the files before a kept result counts. *Done when* the rows of [section 12](#12-the-cost-of-an-edit) come from the real server.
+- [ ] **Part 5: the random numbers.** *Done when* 1,000 random calls give the numbers of stock Julia, also in tasks.
+- [ ] **Part 6: the proof.** 1,000 random programs with tasks, locks, channels, timers and files run 10 times each, half of them while other work takes all processors. Then measures 7 and 8 of [section 14](#14-the-proof-and-the-measures).
+
+**Not in step 3:** processes, sockets, watched files, `ENV`, `stdin` and `stderr` (step 4), turns, `@spawn` and `--threads` (step 5).
+
+**What it needs:** about 9 entries of the run process, 7 for files and 2 for random numbers, and no new kind of question if the keys of the inputs can come from the server alone. Part 4 checks this first. The names of the language are in the
+seed, so a part with new names needs a new seed only when [CloneTest.jl](../../test/CloneTest.jl) passes its limit.
