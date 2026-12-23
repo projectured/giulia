@@ -1398,13 +1398,13 @@ A probe in C with clang 23 sorts 5,000 numbers as [Quicksort.gl](../../measure/Q
 | none | 220.8 µs | | a loop without a call can not stop |
 | a count of the passes, as built | 257.7 µs | 17 % more | |
 | the same, and LLVM unrolls the scans 8 times | 246.4 µs | 12 % more | more code |
-| a read of a page in each pass; a stop takes the access to the page away | 241.6 µs | 9 % more | a signal handler; it does not count the turns of the tasks, which the tests need |
+| a read of a page in each pass; a stop takes the access to the page away | 241.6 µs | 9 % more | a signal handler |
 | one comparison for the bounds of the array and for the end of the block | 236.5 µs | 7 % more | the compiler must see that an index moves by one in each pass |
 
 In a loop that turns 2 to 7 numbers of an array around, as in [Fannkuch.gl](../../measure/Fannkuch.gl), the count needs 12 % more time than no check, and the read of a page 1 % more.
 
-**The proposal:** the read of a page in the code of an executable, and the count in the code of the tests. The two kinds of code already differ in the calls of open types
-([decision 161](../../documentation/design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)). First a probe in Giulia, with all programs of the measure.
+**The proposal:** the read of a page in place of the count, after a probe in Giulia with all programs of the measure. [Section 23.6](#236-the-design-of-the-read-of-a-page) has the design: one code for the tests and the
+executables.
 
 ### 23.4 The buffer and the native code, as built
 
