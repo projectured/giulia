@@ -368,8 +368,8 @@ A tuple has a known number of parts, and each part has its own type
   type stops the run when the value is a tuple.
 - **A keyword and a written type of an `invoke` take a tuple.** `add(1; pair = value)` with `pair::Tuple{Int,Int}`, and `invoke(use, Tuple{Tuple{Int,Int}}, value)`, test the count and each part when the
   program runs, and throw a `TypeError` for another value.
-- **Three small differences from Julia.** `a, b = "xy"` is refused, and Julia gives the two characters. A loop over `()` is refused, because it never runs. `Tuple{Union{Int,Nothing}}` is not below
-  `Union{Tuple{Int},Tuple{Nothing}}`.
+- **Four small differences from Julia.** `a, b = "xy"` is refused, and Julia gives the two characters. A loop over `()` is refused, because it never runs. `Tuple{Union{Int,Nothing}}` is not below
+  `Union{Tuple{Int},Tuple{Nothing}}`. A run that `throw((1, "a"))` ends has the exception `Tuple` in the answer, and Julia names the type `Tuple{Int64, String}`. A thrown tuple with names has the exception `NamedTuple`.
 
 ## Tuples with names
 
