@@ -419,8 +419,7 @@ end
 "Whether `===` compares two values of an exact type: the compiler compares no struct with a field of an open type."
 function has_identity(generator, type)
     is_tuple(type) && return all(part -> is_open(part) || has_identity(generator, part), get_parts(type))
-    owner = find_struct_of(generator, type)
-    return owner === nothing || owner.is_mutable || all(field -> is_exact(field) && has_identity(generator, field), owner.field_types)
+    return !has_open_field(generator, type)
 end
 
 "Questions about tuples whose types the compiler knows: `==`, `===`, `isa` and `typeof`."
@@ -857,10 +856,13 @@ function make_change(generator, variables)
     return "$name[$(make_index(generator, variables, name, 1))] = $(make_placed_value(generator, variables, get_element(type), 2))"
 end
 
-"An index of a tuple, as for an array. A written number or a constant outside of a tuple is an error of the compiler, so such an index stands in `Int(...)`."
+"""
+An index of a tuple, as for an array. A written number or a constant outside of a tuple is an error of the compiler, so such an index stands in `Int(...)`. The
+index of a tuple with names is an `Int`.
+"""
 function make_tuple_index(generator, variables, tuple, depth)
     index = make_index(generator, variables, tuple, depth)
-    return occursin(r"^[-()\dC]+$", index) ? "Int($index)" : index
+    return is_named_tuple(variables[tuple]) || occursin(r"^[-()\dC]+$", index) ? "Int($index)" : index
 end
 
 "An index that most often is in the array or in the text."

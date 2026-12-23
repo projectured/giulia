@@ -491,6 +491,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                                  "(; :a => 1)" => "`...` and `=>` in a tuple with names", "(x = 1, x = 2)" => "there are two parts with the name x", "(; a, a = 2)" => "there are two parts with the name a",
                                  "(_ = 1,)" => "`_` can not be a name", "(x = c,)" => "", "(x = y = 1,)" => "an assignment is a statement", "@NamedTuple{x::Int, x::Int}[]" => "there are two parts with the name x",
                                  "@NamedTuple{1}[]" => "write the type of a tuple with names as", "NamedTuple{(:x,),Tuple{Int}}[]" => "write the type of a tuple with names as", "@Other{x::Int}[]" => "",
+                                 "@ NamedTuple{x::Int}[]" => "this is not in the language", "@#= c =#NamedTuple{x::Int}[]" => "this is not in the language", "@NamedTuple {x::Int}[]" => "this is not in the language",
                                  "NamedTuple(b)" => "write a tuple with names as `(width = 3, height = 4)`", "@NamedTuple{x::Int}((1,))" => "write a tuple with names as `(width = 3, height = 4)`")
             message == "" || @test is_rejected(in_function("return $value"), 2, message)
         end

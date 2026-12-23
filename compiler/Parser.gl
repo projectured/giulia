@@ -1657,14 +1657,15 @@ function finish_named_tuple(parser::Parser, start::Token, parts::Vector{Node}, i
     return finish_node(parser, start, NODE_NAMED_TUPLE, 0, named)
 end
 
-# Whether `@NamedTuple{` is here.
+# Whether `@NamedTuple{` is here, with no space in it.
 function is_named_tuple_type_start(parser::Parser)
-    if !is_sign(parser.tokens[parser.place], NAME_AT) || parser.place + 2 > length(parser.tokens)
+    start = parser.tokens[parser.place]
+    if !is_sign(start, NAME_AT) || parser.place + 2 > length(parser.tokens)
         return false
     end
     name = parser.tokens[parser.place + 1]
     brace = parser.tokens[parser.place + 2]
-    return name.kind == TOKEN_NAME && name.name == NAME_NAMED_TUPLE && is_sign(brace, NAME_LEFT_BRACE) && brace.first == name.last + 1
+    return name.kind == TOKEN_NAME && name.name == NAME_NAMED_TUPLE && name.first == start.last + 1 && is_sign(brace, NAME_LEFT_BRACE) && brace.first == name.last + 1
 end
 
 # The type `@NamedTuple{width::Int, height::Int}`. Its parts are in a list of their own, because `NamedTuple{...}` without the `@` has other parts.
