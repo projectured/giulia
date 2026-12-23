@@ -384,3 +384,11 @@ The owner agreed to the four decisions and to the smaller points on 2026-12-22. 
   - Julia converts a `Bool` to the type of a field `Int`, and the default constructor of the language does not. A value that a use finds by its name can be such a `Bool`, so the
     structs of the comparison `proof` have a constructor without the conversion in Julia. The merge of `two-kinds-of-numbers` took this rule away
     (2026-12-23), because the default constructor now changes a number into the type of its field.
+- [x] **Part 6: the cost.** *(done 2026-12-23)* The exact measures of the merged branch compare with the records of `main`. 31 records are worse and two are better.
+  - The owner accepted the 17 records that are more than 2 % worse on 2026-12-23. Thirteen of them are sizes: the three new functions of the run process need about 5 kB, and each executable
+    has them. The compiler as a file needs 2.4 % more instructions for its own source, which is larger. An edit of an older program and the `set` before a build are 2.4 to 2.7 % worse,
+    and 1.0 to 1.7 % of this was on `main` before.
+  - The report of a failed test was 7 % worse, because it read the code of each function to find its data. It reads the code now only when a run asks `hasmethod` or finds a field by its
+    name, and is 11 % better than its record.
+  - An `evaluate` was 2 % worse, because it asked the store for the fields of each struct of the language that its code reaches. A request with an open use gives them now, as it does for
+    the structs of the program. So an `evaluate` without an open use asks nothing more.
