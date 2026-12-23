@@ -751,6 +751,8 @@ So the land adds 9.9 points to the budget. Most of `TestProgramTest` is one step
 compiler takes 8 s of it. An edit that ran 112 tests again without new code of the compiler took 1.6 s, so all 644 tests need less than 10 s. About 33 s are left for the machine code of the compiler, or
 about 6 points. The build of the server for the tests makes machine code of the same functions. The tests in Giulia do not use it yet.
 
+**The land:** the owner agreed on 2026-12-23 that this branch lands and goes to GitHub after the tests are back to at most 110 % of the budget. Before the land it takes the newest `main`, and the tests run again.
+
 #### What a branch does that changes one of these Julia files
 
 1. Keep the list of your changes: `git diff $(git merge-base origin/main HEAD) HEAD -- test/CheckerTest.jl`, and the same for each other file of the table above.
