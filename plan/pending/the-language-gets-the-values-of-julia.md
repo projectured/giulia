@@ -1241,7 +1241,8 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [ ] **Part 4.3: lists from a rule, `enumerate`, `zip` and `pairs`.** *Done when* 1,000 random lists give the elements and the type of stock Julia, but for the limit above. *Needs* part 3 of the type parameters, part 2 of
   [the closures](a-call-selects-its-method-when-the-program-runs.md#the-parts), and part 3 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4).
 - [ ] **Part 4.4: print.** *Done when* the print of 10,000 random values with own `show` methods equals that of stock Julia, and a new name repeats exactly the tests that printed it. *Needs* step 3 of
-  [the print of plain values](../done/a-program-prints-values-and-reads-numbers.md), step 2 of the operations, and part 2 of the closures.
+  [the print of plain values](../done/a-program-prints-values-and-reads-numbers.md), step 2 of the operations, and part 2 of the closures. [Its design](#the-design-of-part-44) is of
+  2026-12-23, and it waits for the owner.
 - [ ] **Part 4.5: the rest,** after the JSON editor: regular expressions with PCRE2, `f.(items)`, and matrices. If the report of the converter for the thin chain names one of them, it comes before.
 
 **Step 5: the library**
@@ -1254,6 +1255,163 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 **What the cells need** of their 15 functions: nine come with parts 5.1 and 5.2, `get` and `get!` with the dictionaries, and `print`, `show`, `repr` and `showerror` with part 4.4. The 47 checks of the cells with a print
 need part 4.4 too.
+
+### The design of part 4.4
+
+Written on 2026-12-23, before the code. It follows [Print](#print) above, which the owner approved, and the rule that **the owner decided on this day** for [the roadmap](the-roadmap.md): a plain part of the C code moves into
+Giulia when a step changes this part, and the print is first. So the default print of a value comes from functions in Giulia, and not from the machine. All other points are proposals of the assistant, and
+**they wait for the owner.** Two of them change what [Print](#print) says or leave a part of the rule open: [the place](#where-the-print-is) and [the text of a fault](#who-sees-which-print).
+
+#### What a program writes
+
+```julia
+struct Label
+    number::Int
+    name::String
+end
+
+function Base.show(io::IO, label::Label)
+    print(io, "label ", label.number)
+end
+
+struct NoLabel <: Exception
+    name::String
+end
+
+function Base.showerror(io::IO, exception::NoLabel)
+    print(io, "there is no label ", exception.name)
+end
+
+"$(Label(2, "a"))"                              # "label 2", as string(Label(2, "a"))
+repr([Label(2, "a")])                           # "Label[label 2]"
+sprint(showerror, NoLabel("b"))                 # "there is no label b"
+```
+
+| Function | What it does | Own methods |
+|---|---|---|
+| `show(io, x)` | writes the form for a programmer: `"a"`, `:size`, `Label(2, "a")` | yes |
+| `print(io, a, b, …)`, `println(io, a, b, …)` | writes a text, a character and a symbol as they are, and each other value with `show` | `print` of one value |
+| `string(…)`, `"$x"`, `print(…)`, `println(…)` | as today for plain values. Another value goes through `print(io, x)` into a buffer | no |
+| `repr(x)` | the text of `show` | no |
+| `showerror(io, x)` | the text of an exception, which is `show` for one without an own method | yes |
+| `write(io, text)` | the bytes of a text. Each function above ends here | yes, for an own type of `IO` |
+| `sprint(f, x)`, `take!(io)` | functions of the library, as [Print](#print) says | |
+
+- **Rule P1 of [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided) holds:** an own method takes a struct or an abstract type of the program at one place or more. So no edit changes the print of an `Int`.
+- **`return print(io, …)` is allowed** in a function that gives no value. Today it is an error, and 30 of the 63 own `show` methods of the editor have this form: `Base.show(io::IO, x::T) = print(io, …)`.
+
+#### The types, and the one function for bytes
+
+- **`IO` is an abstract type without fields that the compiler knows,** as `Exception`. So `mutable struct IOStream <: IO` of [plan E](a-program-has-tasks-files-and-processes.md) and an own type need nothing more.
+- **`write(io::IO, text::String)` is the one function that writes,** and it gives the count of the bytes. There is one method for each kind of `IO`: one of the language for `IOBuffer`, one of plan E for a file, and own ones. In
+  Julia, `print(io, text)` calls the same method, so an own type of `IO` works in both.
+- **`IOBuffer()`** is a struct of the language that holds a `Vector{UInt8}`. The machine gets one function that adds the bytes of a text to such an array, because a loop in Giulia needs a step for each byte.
+- **`print(io, a, b)` writes the plain values that stand side by side with one `write`.** Julia calls `write` for each value. The bytes are the same, and only an own type of `IO` sees the difference.
+- **`IOContext(io, :limit => true)` and `get(io, :limit, false)`** are as in Julia. The default print needs them itself: `Float32[1.5]` prints its number without `f0`, and a value that holds itself gets the mark of Julia. The editor
+  makes a context at 4 places and reads one at 6, mostly with keys of its own such as `:document_depth`.
+
+**Rejected:** `unsafe_write(io, address, count)` as the one function, as in Julia. An address comes only from C ([decision 128](../../documentation/design/architecture-decisions.md#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is)),
+so a program can not give the address of a text.
+
+#### Where the print is
+
+**The print is a set of functions of the language, in Giulia.** They are trees of the language, as `==` of two arrays is today ([decision 143](../../documentation/design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). A build, a run and a test
+get only those that they reach.
+
+- **For a value with an exact type,** the compiler writes the function from the type: `show(IO, Label)` writes the name, then `show` of each field. So a `Label` with a number does not reach the print of a symbol.
+- **For a value with an open type,** one function takes all values, as `==(Any, Any)` does: `select show(IO, Any)` first looks for an own method. When none fits, this function asks the machine for the kind of the value and for its
+  parts. So the count of the functions does not grow with the count of the structs.
+- **Their text is a file of ordinary Giulia code,** and the compiler carries it as a constant.
+
+**Rejected: the functions stand in the library.** Three points speak against it. A program without the library could not print a struct, and [Print](#print) says that it can. The library would need methods such as `show(io::IO, x::Int)`, which
+rule P1 refuses. And each program would keep its own copy of a print that must be the same everywhere. The size of an executable is the same in both places.
+
+**Rejected: one function for each struct also behind an open type.** The editor has 2,980 structs, and one `"$x"` with an open `x` would reach the function of each one.
+
+#### An exception in an own `show`
+
+- **It goes to the caller of `string`, `show` or `print`,** as in Julia, because a call of an own `show` is an ordinary call. So a `try`, a task and the facts of a method need no rule for it.
+- **`println(a, b)` writes nothing when the print of `b` throws.** The text goes out in one piece ([decision 173](../../documentation/design/architecture-decisions.md#173-a-print-is-an-effect-of-a-method-and-not-of-a-test)). Julia has written `a` then. `print(io, a, b)` into a buffer keeps `a`, as in Julia.
+- **An own `show` that prints itself again** fills the stack, and gives the `StackOverflowError` of Julia.
+- **The facts of a print** are those of the methods that it can reach. So `"$x"` with an open `x` has an effect outside of the program when one own `show` calls a C function, as each other call with an open type.
+
+#### A name in a text
+
+The run already keeps the names that the machine reads: `type Box` and `selected width(Label)` stand in the record of a test ([decision 107](../../documentation/design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). The name in a text gets the same form:
+
+- **The code asks the machine for the name of a type,** and the machine marks the slot of the type. No block of code holds a name, so a new name still compiles nothing.
+- **The record gets a row `name Label`,** and its key is the name of now. After `rename`, only the tests with this row run again. A test that printed a `Vector{Label}` has the row `name Vector{Label}`, whose key has the name of `Label` too.
+- **An own `show` that writes no name gives no row.** So `"label 2"` above does not depend on the name `Label`.
+- **`fieldnames` and `nameof`** take the same row when plan D brings them. The print of a struct has no names of fields.
+
+#### Who sees which print
+
+| Where | Which print |
+|---|---|
+| the value in an answer of `evaluate`, `explain`, a broken condition or an exception in a test | the plain print of the machine, in C, without an own `show`, as [Print](#print) says |
+| `string(x)`, `repr(x)`, `print(x)` in a program, a test or an `evaluate` | the print in Giulia, with own methods |
+| an executable that ends with an exception | **new:** `showerror`, with own methods, as in Julia |
+| an executable that breaks a condition with a value, such as ``… broke its `share <= 100`, with share = 500`` | **new:** the print in Giulia, with own methods |
+
+- **Why the last two change:** a person reads the text of an executable, and `throw(NoLabel("b"))` then says `labels: there is no label b`. Today it says `labels: NoLabel("b")`. Without this change, each executable must keep the print in C.
+- **When `showerror` throws itself,** the text has the name of the type of the exception, and says that its print failed.
+- **An executable that can throw a value of its own, or break a condition with a value that is not plain, holds the print of any value.** The other ones hold only what they print.
+
+#### What goes away in C, and what stays
+
+| Part | In an executable | In `giulia` |
+|---|---|---|
+| `Print.c`, 862 lines, but for the read and the print of one character | goes away | stays for the answers to an agent |
+| `SymbolText.h`, 513 lines of tables | goes away | stays |
+| `FloatText.c`, `NumberText.c`, the print of one character with `Printable.h` | stay. A float needs numbers with 128 bits, which Giulia does not have | stay |
+
+**So no C file goes away with this part,** and the plain values of Giulia have two prints: one in C for an agent, and one in Giulia for a program. The rule of the roadmap wants the C code to go away. This is possible in a step of its own, when
+`evaluate` and `explain` call the print in Giulia without own methods. It is not in this part, for three reasons: the print of a fault must work when the memory of the run is full, `explain` prints the values of two programs in one process, and
+the first `evaluate` of a store would compile about 80 functions more. Until then, one comparison holds the two prints equal: for each random value without an own `show`, the answer of `evaluate` is `repr` with `:limit`.
+
+#### The two ways, measured
+
+[print-in-giulia.sh](../../probe/print-in-giulia.sh) has a print in Giulia for the kinds of values that need the most code. Its symbols and texts are those of stock Julia for 8,448 random and hard ones. Way A is a print in C that calls
+an own `show`. Way B is this design.
+
+| An executable that prints | Bytes today and with way A. The numbers with "about" are an estimate | Bytes with way B | Functions that the program compiles, with A / with B |
+|---|---|---|---|
+| nothing | 225,371 | 187,643 | 1 / 1 |
+| a text | 225,691 | 187,963 | 3 / 3 |
+| a struct with a number | about 226,000 | 191,489 | 3 / 18 |
+| a struct with a number and a text | about 226,000 | 207,617 | 3 / 39 |
+| any value | about 226,000 | 221,121 | 3 / 78 |
+
+| Time for one value in a list | Way A, in C | Way B, in Giulia | Stock Julia |
+|---|---|---|---|
+| a number | 74 ns | 89 ns | 143 ns |
+| a text with 24 characters | 193 ns | 107 ns | 253 ns |
+| a symbol | 93 ns | 49 ns | 92 ns |
+| a struct with a number and a text | 143 ns | 119 ns | 542 ns |
+| a struct with two open fields | 110 ns | 133 ns | 499 ns |
+
+- **The print in C has 37.7 kB, and 33.0 kB of it are the tables for the names of symbols.** The estimate before this measure was 50 kB.
+- **The tables get smaller in Giulia:** 10.3 kB in place of 33.0 kB, and they also hold the characters that a print shows. One table has the classes of all characters, and `.+` is a dot before the operator `+`.
+- **The bytes of way B are a difference:** the file of the probe minus the print in C. The probe has no tuples, no names of types, no numbers such as `0x05` and no context. An estimate for them is 5 to 10 kB more for "any value", so this row can become as large as today.
+- **The machine had other work,** and a time changes by about a fifth from run to run. So the two ways are equally fast, but for a text and a symbol, where way B is faster.
+- **The time to compile:** a build with 58 new functions of the print needed 0.10 s in all. A store keeps the code of a function, so this is one time for each store.
+
+**Way A is less work:** an estimate is 550 lines of new code against 850. But the C code then calls Giulia in the middle of its work, so an exception, a search for free memory and a switch of the task can occur there, and each one needs a rule. In way B, all of this is an
+ordinary call.
+
+#### The steps
+
+1. **The types and the bytes:** `IO`, `IOBuffer()`, `write(io, text)`, `print(io, …)` and `println(io, …)` with plain values, own types of `IO`, and `return print(io, …)`. *Done when* each form has a test that compares with stock Julia.
+2. **`show` and the names:** own methods of `show` and `print`, the print of each kind of value for exact and for open types, `repr`, and `string`, `"$x"` and `print` with each value. *Done when* 10,000 random values with own `show` methods print as in stock
+   Julia, and a new name repeats exactly the tests that printed it.
+3. **`showerror` and the context:** `showerror` for the exceptions of the language and for own ones, also with the calls of `catch_backtrace()`; `IOContext` and `get`; `sprint` and `take!` in the library. *Done when* the 47 checks of the cells that need the print run.
+4. **The executables and the proof:** an executable without the print in C, with `showerror` at its end; the comparison of the two prints; own `show` methods in the random programs; the measures of the table above again, with the real functions. If a row is slower or larger than
+   today, the owner decides before the land, as the rule of the roadmap says.
+
+**Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it.
+
+**Not in this part:** `show(io, MIME"text/plain"(), x)`, which 6 methods of the editor have and which needs the type parameters; `println(stderr, …)` and files, which plan E brings; `IOBuffer(text)` to read from; the methods that Julia proposes in the text of a
+`MethodError`, where Giulia writes only the first line; and the places in files in the text of `catch_backtrace()`, because a function of Giulia has no file and no line.
 
 ### How part 4.1 is built
 
