@@ -196,6 +196,8 @@ The tests are [SaveTest.jl](../../../test/SaveTest.jl), [LoadTest.jl](../../../t
   entry about one of the two can name the other one. The texts are the same, but the next merge can start from another program.
 - **"Git has a program" means that `save` wrote it,** or that the server made its commit. When nobody commits the files of a `save`, a line names a program that no other store can get. The entry then waits in the other store,
   and a merge there starts from an older program.
+- **A commit that waits can be unknown to git.** The server prints a program for git when it starts to write the commit. When a save or a commit of the target comes before this, the line names an older
+  program of the source, and this file does not change later. A merge in another store then starts from the older program. So look at `waiting_commits` of the source before a small merge from it.
 - **A definition can look moved** when a store loads its small merge first and the branch of the source in a later command. The two programs then have two keys for its
   place.
 - The server in Julia does not know the file `origins`, and refuses a commit that has it.

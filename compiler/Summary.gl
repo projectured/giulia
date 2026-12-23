@@ -1238,15 +1238,15 @@ function add_field_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
 end
 
 # The run process gives the value of an open use in a box when the type of the field needs one, and a part of a tuple with names always. When all fields
-# that it can find have one type that is not open, the code reads the value at its place.
+# that it can find have one exact type, the code reads the value at its place. For `Tuple{Any,Int}`, the code gets a value of an open type and takes the parts out of it.
 function add_read_box!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     program = checker.program
     type = node.children[1].type
     if type == NAME_NAMED_TUPLE
         add_make!(facts, checker, NAME_GETFIELD, node)
-    elseif type != 0 && node.type != 0 && find_field_struct(program, type) == 0
+    elseif type != 0 && node.type != 0 && find_field_struct(program, type) == 0 && !is_exact_type(program, node.type)
         for field_type in list_open_field_types(program, node.name, type)
-            if find_boxed_type(checker, field_type, node.type) != 0
+            if find_boxed_type(checker, field_type, NAME_ANY) != 0
                 add_make_step!(facts, checker, STEP_MAKE_BOX, field_type, node)
             end
         end
