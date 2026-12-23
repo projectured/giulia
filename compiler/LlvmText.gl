@@ -1206,6 +1206,8 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
         # `write_conditions!` writes the conditions of the method, and a declaration has no code.
     elseif node.kind == NODE_VALUE_CALL
         keep_request_value!(writer, node, write_value_call!(writer, node))
+    elseif node.kind == NODE_CALL && node.name == NAME_WITH
+        keep_request_value!(writer, node, write_with!(writer, node))
     elseif node.kind == NODE_CLOSURE && node.target != 0
         value = write_closure!(writer, node)
         write_store_variable!(writer, node.target, write_converted!(writer, value, node.type, writer.checker.variable_types[node.target]))
@@ -1232,6 +1234,8 @@ function write_return!(writer::LlvmWriter, node::Node)
     if node.name == NAME_NOTHING && node.children[1].kind == NODE_VALUE_CALL
         # A short closure gives what its call gives, which can be no value.
         value = write_value_call!(writer, node.children[1])
+    elseif node.name == NAME_NOTHING && node.children[1].name == NAME_WITH && node.children[1].kind == NODE_CALL
+        value = write_with!(writer, node.children[1])
     else
         value = write_value!(writer, node.children[1])
     end
@@ -1865,6 +1869,8 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_name!(writer, node)
     elseif node.kind == NODE_FIELD
         return write_field!(writer, node)
+    elseif node.kind == NODE_EMPTY_ARRAY && node.target != 0
+        return write_scoped_read!(writer, node)
     elseif calls_method(node)
         return write_call!(writer, node)
     elseif node.kind == NODE_TUPLE
@@ -2187,10 +2193,16 @@ function write_value_call!(writer::LlvmWriter, node::Node)
         append_text!(values, ", ptr ")
         append_text!(values, write_converted!(writer, write_value!(writer, value), value.type, NAME_ANY))
     end
+    return write_open_call!(writer, node, called, make_text(values))
+end
+
+# The call of a value of an open type, whose code the run finds. `values` are the arguments in LLVM, each one with a `, ` before it. The function gives a null
+# address when it has no value.
+function write_open_call!(writer::LlvmWriter, node::Node, called::String, values::String)
     note_node!(writer, node)
     entry = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_FIND_ENTRY), "(ptr %table, ptr ", called, ", i64 ",
         make_number_text(length(node.children) - 1), ")"])
-    return add_value!(writer, ["call ptr ", entry, "(ptr %table, ptr ", called, make_text(values), ")"])
+    return add_value!(writer, ["call ptr ", entry, "(ptr %table, ptr ", called, values, ")"])
 end
 
 # `value::Type` gives the value, and throws a `TypeError` when it has another type.

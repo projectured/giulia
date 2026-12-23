@@ -230,9 +230,8 @@ function find_thing_answers!(bound::BoundProgram, index::Int)
     end
     if thing.kind == NODE_CONSTANT
         get_question!(program, ASK_CONSTANTS, thing.name)
-        # A name for a type can have an error.
-        find_answer!(program, get_question!(program, ASK_LAYOUT, thing.slot))
-    elseif thing.kind == NODE_FUNCTION
+    end
+    if thing.kind == NODE_FUNCTION
         find_answer!(program, get_question!(program, ASK_FUNCTION, thing.slot))
         find_answer!(program, get_question!(program, ASK_CODE, thing.slot))
     elseif thing.slot != 0

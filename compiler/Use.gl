@@ -119,6 +119,9 @@ function collect_uses(names::TextTable, tree::Node)
             add_type_uses!(uses, names, tree.children[2], parameters)
         end
         collect_block_uses!(uses, names, tree.children[3], collect_definition_variables(names, tree))
+    elseif tree.kind == NODE_CONSTANT
+        # The written type of a scoped value.
+        collect_block_uses!(uses, names, tree.children[1], Int[])
     end
     return uses
 end
