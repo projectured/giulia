@@ -49,7 +49,7 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     @test compare_statements(statements).different == 0
     @test compare_statements(filter(!contains("(a, b)"), statements)).accepted > 150
     statements = [replace(place, "@" => operator) for operator in ("+", "<", "!", "&", "===", "&&", ":") for place in ("x = @\n a", "x = f(@\n)", "x = f(; @)", "@ = a", "(@, x) = a",
-                  "x = @ -> a", "x = (@) -> a", "x = (@).a", "x = (@)[1]", "x = @ + @", "x = (@) + (@)", "x = a ? @ : b", "x = \"\$(@)\"", "x = \"\$@\"", "for @ in a\n end", "x = [@ a]")]
+                  "x = @ -> a", "x = (@) -> a", "x = (@).a", "x = (@)[1]", "x = @ + @", "x = (@) + (@)", "x = a ? @ : b", "x = \"\$(@)\"", "x = \"\$@\"", "for @ in a\n end", "x = [@ a]", "f(() -> (@ = a), b)", "f(() -> ((@, x) = a), b)")]
     @test compare_statements(statements).different == 0
     # The parser of Julia knows no rule of a scoped value with a type, of a keyword as a type, and of a variable with the name of `with`.
     @test compare_readers(["const DEPTH = ScopedValue(0::T)", "function f(x, y = 1, ::String)\n return x\nend"]) == (; accepted = 0, rejected = 2, stricter = 0, different = 0)
