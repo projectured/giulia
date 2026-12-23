@@ -270,28 +270,26 @@ function needs_tuple_test(program::Program, type::Int, method_type::Int)
     return !is_subtype(program, type, method_type) && (type == NAME_ANY || names_tuple(names, type)) && can_meet(program, type, method_type)
 end
 
-# Refuse a call that selects its method by the types of the parts of a tuple, which only the run knows. Return whether the call is not one.
-function check_tuple_selection!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
+# Refuse the slot of a call that selects its method by the types of the parts of a tuple, which only the run knows. A written type of an `invoke` selects
+# itself. Return whether the call is not one.
+function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
     program = checker.program
     names = program.names
+    types = get_selecting_types(names, call)
     if !has_run_tuple(program, types)
         return true
     end
-    for method in list_call_methods(program, name, length(types))
-        method_types = get_slot_types(names, method)
-        can_fit = length(method_types) == length(types)
-        place = 0
-        for index in 1:length(types)
-            can_fit = can_fit && can_meet(program, types[index], method_types[index])
-            if can_fit && place == 0 && needs_tuple_test(program, types[index], method_types[index])
-                place = index
+    written = list_written_places(names, call)
+    for method in find_possible_methods(program, call)
+        method_types = get_selecting_types(names, method)
+        for place in 1:length(types)
+            if !has_number(written, place) && needs_tuple_test(program, types[place], method_types[place])
+                add_check_error!(checker, node, combine_texts(["only the run knows whether ", get_text(names, get_positional_slot(names, get_shown_call(names, call))),
+                    " fits ", get_text(names, get_shown_method(names, get_positional_slot(names, method))),
+                    ", and a call selects no method by the types in a tuple yet; test value ", make_number_text(place), " with `isa ",
+                    get_text(names, method_types[place]), "` first"]))
+                return false
             end
-        end
-        if can_fit && place != 0
-            add_check_error!(checker, node, combine_texts(["only the run knows whether ", get_text(names, get_slot!(names, name, types)), " fits ",
-                get_text(names, get_shown_method(names, method)), ", and a call selects no method by the types in a tuple yet; test value ",
-                make_number_text(place), " with `isa ", get_text(names, method_types[place]), "` first"]))
-            return false
         end
     end
     return true

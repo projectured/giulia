@@ -234,7 +234,7 @@ function make_defined_type_tree(names::TextTable, name::Int)
         add_field!(children, names, "condition", NAME_INT)
     elseif name == NAME_TYPE_ERROR
         add_field!(children, names, "func", NAME_SYMBOL)
-        add_field!(children, names, "context", NAME_STRING)
+        add_field!(children, names, "context", make_union_type(names, [NAME_STRING, NAME_SYMBOL]))
         add_field!(children, names, "expected", NAME_DATA_TYPE)
         add_field!(children, names, "got", NAME_ANY)
     end
@@ -255,13 +255,16 @@ function count_shown_fields(type::Int, count::Int)
     return count
 end
 
-# Why a program can not use a field of an exception, or "". Three fields of Julia hold a tuple or a function, which the language does not
-# have. Here they hold what the reason of the exception needs: the index, the number, and the text of the reason.
+# Why a program can not use a field of an exception, or "". Some fields of Julia hold a tuple or a function, which the language does not
+# have. Here they hold what the reason of the exception needs: the index, the number, and the text of the reason. A `TypeError` of an `invoke` has
+# the types of all its values and all the values in Julia, and here the type and the value of the first place that does not fit.
 function describe_missing_field(type::Int, field::String)
     if type == NAME_BOUNDS_ERROR && field == "i" || (type == NAME_INEXACT_ERROR || type == NAME_METHOD_ERROR) && field == "args"
         return "is not in the language yet, because it is a tuple: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
     elseif type == NAME_METHOD_ERROR && (field == "f" || field == "world")
         return "is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it together with `args`"
+    elseif type == NAME_TYPE_ERROR && (field == "expected" || field == "got")
+        return "is not in the language yet, because it is a tuple for an `invoke`: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
     elseif type == NAME_CONDITION_ERROR && field == "condition"
         return "is not for a program: it names the broken condition for the reason of the run"
     elseif type == NAME_BACKTRACE
