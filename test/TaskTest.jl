@@ -770,7 +770,7 @@ const DEEP_TEXT = TASK_TEXT * """
     end
     function run_deep(text::String)
         tasks = Task[]
-        for index in 1:20
+        for index in 1:ncodeunits(text)
             push!(tasks, @async add_deep(3000))
         end
         yield()
@@ -1911,7 +1911,8 @@ end
     @testset "a search reads the values of many deep stacks" begin
         program = compile_program(DEEP_TEXT)
         withenv("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_CHECK_MEMORY" => "1") do
-            @test [result.text for result in run_calls(program, ["run_deep" => "", "run_deep" => ""])] == fill(string(20 * (3000 * 3001 ÷ 2 + 2 * 3000)), 2)
+            # The second run takes stacks that the first one used.
+            @test [result.text for result in run_calls(program, ["run_deep" => "a"^count for count in (20, 2)])] == [string(count * (3000 * 3001 ÷ 2 + 2 * 3000)) for count in (20, 2)]
         end
     end
 
