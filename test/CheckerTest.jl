@@ -1122,6 +1122,29 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                   "which calls more methods down to step0$types, where $effect")
     end
 
+    @testset "`condition` and `test` are sets of the language, and a method keeps their words without a promise" begin
+        head = "const LIBC = \"libc.so.6\"\nconst Pure = restrictions(condition, exact_types)\n"
+        method(kept, body, name = "f") = "function $name(items::Vector{Int}, count::Int)\n$(isempty(kept) ? "" : " keeps($kept)\n") $body\n return true\nend\n"
+        effect, change = "ccall((:getppid, LIBC), Int32, ())", "push!(items, count)"
+        endless = "while count > 0\n  count = count - 1\n end"
+        breaks = [("reads_only", change, "`push!` changes items"), ("ends", endless, "a `while` has no known last pass"),
+                  ("no_outside_effect", "print(count)", "`print` has an effect outside of the program")]
+        find_errors(kept, body) = get(find_check_errors(head * method(kept, body)), "f(Vector{Int}, Int)", [])
+        for (word, body, problem) in breaks, (kept, set) in (("condition", "condition"), ("Pure", "Pure"), ("exact_types, test", "test"))
+            has_word = set != "test" || word == "no_outside_effect"
+            @test find_errors(kept, body) == (has_word ? [(3, "`f(Vector{Int}, Int)` keeps `$word` of `$set`, and $problem")] : [])
+        end
+        # The step of a C function breaks two words of `condition`.
+        @test [line for (line, _) in find_errors("condition", effect)] == [3, 3] && length(find_errors("test", effect)) == 1
+        # A set in the text accepts no promise. A caller relies on it, and so does a call that selects its method.
+        promise = SHAPES * "function ask(shape::Shape)\n declares(no_outside_effect)\n return describe(shape)\nend\n"
+        @test length(find_check_errors(promise * "function f(shape::Shape)\n keeps(test)\n return ask(shape)\nend\n")["f(Shape)"]) == 1
+        user = "function f(shape::Shape)\n requires(describe(shape) > 0)\n return 1\nend\n"
+        @test length(find_check_errors(SHAPES * user)) == 1 && find_check_errors("keeps(describe, condition)\n" * SHAPES * user) == Dict()
+        # The two words are no names of sets, and a variable or a function can have such a name.
+        @test find_check_errors("function condition(test::Int)\n keeps(test, condition)\n return test\nend\nfunction f()\n return condition(1)\nend") == Dict()
+    end
+
     @testset "a method keeps `keeps_nothing` and `fresh_result` only when the compiler shows who has its objects" begin
         group = "mutable struct Group\n items::Vector{Int}\nend\n"
         method(name, word, body) = "function $name(group::Group, items::Vector{Int})\n$(isempty(word) ? "" : " keeps($word)\n")$body\nend\n"

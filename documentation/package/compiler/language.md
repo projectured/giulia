@@ -87,6 +87,28 @@ inner methods after the fields, as Julia reads them, and a method inside a struc
 
 A function whose name starts with `test_` and that has no argument is a test. A test must give a `Bool`.
 
+### The sets of the language
+
+`condition` and `test` are words of the language too, and each stands for more than one use of the other words:
+
+| Set | Its words | Who keeps it without a `keeps` |
+|---|---|---|
+| `condition` | `reads_only`, `no_outside_effect`, `ends` | the expression of each `requires`, `provides` and measure, and that of a `maintains`, which keeps `same_result` too |
+| `test` | `no_outside_effect` | each test without `declares(outside_effect)` |
+
+```julia
+function is_sorted(items::Vector{Int})
+    keeps(condition)
+    …
+end
+```
+
+Each condition can call this method, and an edit that breaks it gets its error here and not at the conditions. A set and the line of a function can name the two words too, as `restrictions(condition, exact_types)` and
+`keeps(area, condition)`. A program can not give one of the two names to a set of its own.
+
+- **A condition, a measure and a test accept a promise,** such as a `declares(reads_only)` in what they call, because the run checks it at level 2. A `keeps` in the text does not.
+- **A test can print,** because the run process takes its text. A method that keeps `test` can not, because its word is `no_outside_effect`.
+
 ### Type parameters: the text only
 
 The reader, the printer, the store, the merge and the queries know the forms of this table. The checker does not know them yet, so each definition with one has an
@@ -979,6 +1001,7 @@ default constructor of a struct with an error is blocked by the struct. A functi
 | ``a `keeps` stands only at the start of the body of a method, one time, after each `declares` and before each other statement, and outside of a function as the line of a function, `keeps(area, Algorithm)` `` | a `keeps` at another place, or a second one |
 | ``write the restrictions of a function as `keeps(area, Algorithm, ends)`: its name first, …`` | a `keeps` at the top level without a name, or without a restriction |
 | ``a `keeps` of a method with keywords is not in the language yet`` | a `keeps` in such a method |
+| `` `condition` is a set of the language, so it can not be the name of a set`` | a set of the program with the name `condition` or `test`; a word such as `ends` gets ``… is a restriction of the language, …`` |
 | ``there is no restriction and no set Algorithms`` | a name in a `keeps` or in a set that is no word of the language and no set of the program |
 | ``Algorithm holds itself`` | a set that holds a set with this set in it |
 | ``Algorithm is a set of restrictions, which has no value; name it in a `keeps` `` | the name of a set in an expression |

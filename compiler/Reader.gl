@@ -454,7 +454,11 @@ function check_definition_parts!(reading::Reading, node::Node)
     elseif node.kind == NODE_CONSTANT && is_julia_name(name)
         add_error!(reading, node.line, combine_texts(["a constant can not have the name ", name, ", because Julia uses it"]))
     elseif node.kind == NODE_CONSTANT && node.children[1].kind == NODE_RESTRICTIONS && is_restriction_word(name)
-        add_error!(reading, node.line, combine_texts(["`", name, "` is a restriction of the language, so it can not be the name of a set"]))
+        user = "restriction"
+        if find_restricted_fact(name) == 0
+            user = "set"
+        end
+        add_error!(reading, node.line, combine_texts(["`", name, "` is a ", user, " of the language, so it can not be the name of a set"]))
     elseif node.kind == NODE_FUNCTION_NAME
         check_function_set!(reading, node)
     end

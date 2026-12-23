@@ -554,7 +554,7 @@ what its struct holds, which is no fact of a method.
 **The proof.** The two old rules are in the compiler of `main`. So the old and the new compiler check the same random programs, and each method must have an error in both or in none, at the same line for the first one.
 The random comparisons get the two words.
 
-- [ ] **Part 1:** the two words, in a `keeps`, in the line of a function and in a set.
+- [x] **Part 1:** the two words, in a `keeps`, in the line of a function and in a set.
 - [ ] **Part 2:** the rule for an expression: conditions, measures and the condition of a struct.
 - [ ] **Part 3:** the rule for a test.
 - [ ] **Part 4:** the proof against the old rules, the random comparisons, the documents, and the measures.
