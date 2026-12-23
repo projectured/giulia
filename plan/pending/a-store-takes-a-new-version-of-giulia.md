@@ -297,12 +297,17 @@ The code starts on the branch `two-kinds-of-tables` when the small merge is on `
     number, also at the end of the list, because an older server can not load a question of a kind that it does not know.
   - **The function that makes the rows takes each thing out of the program again.** A function with 2,000 methods showed why: the start needs 280 ms, and 1,616 ms when the things stay, because
     each method then goes through a list of all methods with its name.
+  - **The restrictions came to `main` on 2026-12-23 with the part 8, `keeps`.** So `contents` has one more column, and no table that somebody made changed. The query for the side parts of a thing
+    stops at the last part that this server knows. Without this, a part of a newer server stops each request.
   - **The tests find 22 of 22 planted faults** that change a result, in the code of parts 1 and 2.
 - [ ] **Part 3: the comparison `forms`,** the documents, a new seed, and the measure of the time of part 2 with a program of 10,000 functions.
   - **`forms` is the comparison `store` with spoiled tables.** The server starts about 15 times in 300 commands. Each time, the test first drops a table, renames a column, writes wrong rows and
     another number. After the start, the four tables must be equal to those before and to a slow reading of all programs. The comparison goes on with this store, so the server in Julia
     checks each later answer. This is stronger than a copy of the store at the end, which section 4 names. 8 rounds with 118 starts on spoiled tables had no difference. They take 47.9 s
     with a load of 23, and the 8 rounds of `store` take 50.0 s.
+  - **The comparison `small-merges` found two faults of the small merge** in 2 of 28 rounds after the merge of `main` on 2026-12-23. Both come when a merge starts from two programs, of which only one has
+    a function, and plain commands show both. The name of a function that came with `--with-used` got a conflict that no text answered. And `--only far` said that the source has no `far`, although the source
+    deleted it. Both are repaired, with a test for each in [SmallMergeTest.jl](../../test/SmallMergeTest.jl). Then 50 rounds had no difference.
   - **Open: the new seed.** The server of the old seed makes a store without `kept`, which the new server refuses. A trial on 2026-12-22 made a seed of 2,066,933 bytes, 0.9 % more
     than before: a clone was ready in the round 2, and a second clone wrote the same bytes. Each land of another branch makes a seed old. So the seed comes in the last commit before the land, and
     `CloneTest`, `CloneErrorTest` and `SeedTest` of this branch pass only with it.

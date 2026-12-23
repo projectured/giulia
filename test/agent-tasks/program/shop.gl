@@ -1,0 +1,67 @@
+# The shop, and the steps of an order.
+
+mutable struct Shop
+    catalog::Catalog
+    customers::CustomerBook
+    stock::Stock
+    orders::Vector{Order}
+end
+
+function get_order(shop::Shop, number::Int)
+    for order in shop.orders
+        if order.number == number
+            return order
+        end
+    end
+    error(join_texts(["there is no order ", make_number_text(number)], ""))
+end
+
+function place_order!(shop::Shop, customer::String, day::Date)
+    order = make_order(length(shop.orders) + 1, get_customer(shop.customers, customer).code, day)
+    push!(shop.orders, order)
+    return order.number
+end
+
+# Put pieces of an item into an open order, and reserve them.
+function order_item!(shop::Shop, number::Int, code::String, count::Int)
+    order = get_order(shop, number)
+    item = get_item(shop.catalog, code)
+    reserve_stock!(shop.stock, code, count)
+    add_line!(order, item, count)
+end
+
+function pay_order!(shop::Shop, number::Int)
+    order = get_order(shop, number)
+    check_state(order, :open)
+    order.state = :paid
+end
+
+function send_order!(shop::Shop, number::Int)
+    order = get_order(shop, number)
+    check_state(order, :paid)
+    for line in order.lines
+        take_stock!(shop.stock, line.code, line.count)
+    end
+    order.state = :sent
+end
+
+function cancel_order!(shop::Shop, number::Int)
+    order = get_order(shop, number)
+    if order.state === :sent || order.state === :cancelled
+        error(join_texts(["the order ", make_number_text(number), " ", describe_state(order.state), ", and it can not be cancelled"], ""))
+    end
+    for line in order.lines
+        release_stock!(shop.stock, line.code, line.count)
+    end
+    order.state = :cancelled
+end
+
+function print_invoice(shop::Shop, number::Int)
+    order = get_order(shop, number)
+    return make_invoice(order, get_customer(shop.customers, order.customer), shop.catalog)
+end
+
+function print_reminder(shop::Shop, number::Int, today::Date)
+    order = get_order(shop, number)
+    return make_reminder(order, get_customer(shop.customers, order.customer), shop.catalog, today)
+end

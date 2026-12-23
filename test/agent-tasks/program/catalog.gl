@@ -1,0 +1,100 @@
+# The items that the shop sells.
+
+struct Item
+    code::String
+    name::String
+    category::Symbol
+    price::Int                               # cents, without tax
+    weight::Int                              # grams
+end
+
+mutable struct Catalog
+    items::Vector{Item}
+end
+
+# The place of an item in the catalog, or 0.
+function find_item_place(catalog::Catalog, code::String)
+    for index in 1:length(catalog.items)
+        if catalog.items[index].code == code
+            return index
+        end
+    end
+    return 0
+end
+
+function get_item(catalog::Catalog, code::String)
+    place = find_item_place(catalog, code)
+    if place == 0
+        error(join_texts(["there is no item ", code], ""))
+    end
+    return catalog.items[place]
+end
+
+# Read an item from a line such as `B-1;Old maps;book;18.00;650`.
+function read_item(line::String)
+    parts = split_text(line, ';')
+    if length(parts) != 5
+        error(join_texts(["the line `", line, "` is no item, it needs 5 parts"], ""))
+    end
+    return Item(parts[1], parts[2], Symbol(parts[3]), parse_money(parts[4]), parse_number(parts[5]))
+end
+
+function read_catalog(text::String)
+    catalog = Catalog(Item[])
+    for line in split_lines(text)
+        item = read_item(line)
+        if find_item_place(catalog, item.code) != 0
+            error(join_texts(["the catalog has two items ", item.code], ""))
+        end
+        push!(catalog.items, item)
+    end
+    return catalog
+end
+
+function has_symbol(symbols::Vector{Symbol}, symbol::Symbol)
+    for other in symbols
+        if other === symbol
+            return true
+        end
+    end
+    return false
+end
+
+# The categories of the items, in the order of the catalog.
+function list_categories(catalog::Catalog)
+    categories = Symbol[]
+    for item in catalog.items
+        if !has_symbol(categories, item.category)
+            push!(categories, item.category)
+        end
+    end
+    return categories
+end
+
+function get_category_name(category::Symbol)
+    if category === :book
+        return "Books"
+    elseif category === :food
+        return "Food"
+    elseif category === :tool
+        return "Tools"
+    end
+    return "Other"
+end
+
+function show_item(item::Item)
+    return join_texts([pad_right(item.code, 6), pad_right(item.name, 24), pad_left(format_money(item.price), 14)], "")
+end
+
+function make_price_list(catalog::Catalog)
+    lines = ["Price list"]
+    for category in list_categories(catalog)
+        push!(lines, get_category_name(category))
+        for item in catalog.items
+            if item.category === category
+                push!(lines, join_texts(["  ", show_item(item)], ""))
+            end
+        end
+    end
+    return join_texts(lines, "\n")
+end

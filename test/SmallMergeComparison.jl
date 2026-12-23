@@ -232,6 +232,7 @@ function run_random_steps!(change_stores, counts, random, step_count, send, send
         from, into = branches[source], branches[target]
         is_small = only !== nothing || "--known" in options
         words = only === nothing ? [options...] : ["--only"; make_reference.(only); options...]
+        is_small && push!(words, "--all")
         # A function that the source does not have must come from a program from which the merge starts.
         lacking = only === nothing ? Symbol[] : filter(only) do name
             haskey(programs[from].texts, name) && return false

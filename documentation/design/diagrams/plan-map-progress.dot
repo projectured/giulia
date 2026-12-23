@@ -21,7 +21,7 @@ digraph plan_map_progress {
   X [label="Executables\n4 of 5 done", group=X];
   K [label="Compiler\n6 of 8 done", group=K];
   N [label="No Julia\n3 of 6 done", group=N];
-  T [label="Tools of an agent\n6 of 7 done", group=T];
+  T [label="Tools of an agent\n7 of 7 done", group=T];
   L [label="Update of a live program\n1 of 7 done", group=L];
   V [label="Copy of a live program\n3 of 6 done", group=V];
   I [label="New version of\na store\n0 of 3 done", group=I];
@@ -40,6 +40,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  T7 [label="7 · comparison\nwith agents", group=T];
   H1 [label="1 · popfirst!", group=H];
   R1 [label="1 · set on\na method", group=R];
   J3 [label="3 · keywords,\ninvoke", group=J];
@@ -104,7 +105,6 @@ digraph plan_map_progress {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
-  T7 [label="7 · comparison\nwith agents\n(done on a branch)", group=T];
   PF1 [label="1 · probe\n(done on a branch)", group=PF];
   F8 [label="8 · fresh result\n(done on a branch)", group=F];
   D2 [label="2 · open uses\n(done on a branch)", group=D];
