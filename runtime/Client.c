@@ -79,6 +79,19 @@ static void make_build_path_whole(int argument_count, char **arguments) {
     }
 }
 
+// Whether the command says that there is an input: `set` always has one, `evaluate` when its code is `-`, and `merge` when an option after the two branches is
+// `-`. In each other command, `-` is a name or a text. An agent can have an input that never ends, so a command without an input does not read it.
+static bool has_input(int argument_count, char **arguments) {
+    if (argument_count == 0) return false;
+    if (strcmp(arguments[0], "set") == 0) return true;
+    if (strcmp(arguments[0], "evaluate") == 0) return argument_count > 2 && strcmp(arguments[2], "-") == 0;
+    if (strcmp(arguments[0], "merge") != 0) return false;
+    for (int index = 3; index < argument_count; index++) {
+        if (strcmp(arguments[index], "-") == 0) return true;
+    }
+    return false;
+}
+
 // Sends a part of the request. When the server closed the connection, its answer tells the reason.
 static void send_bytes(int connection, const void *bytes, size_t size) {
     while (size > 0) {
@@ -95,10 +108,6 @@ int run_client(int argument_count, char **arguments) {
     if (argument_count == 3 && (strcmp(arguments[0], "save") == 0 || strcmp(arguments[0], "write-seed") == 0)) arguments[2] = make_whole_path(arguments[2]);
     if (argument_count >= 4 && strcmp(arguments[0], "build") == 0) make_build_path_whole(argument_count, arguments);
     if (argument_count > 1 && strcmp(arguments[0], "load") == 0) arguments[1] = make_whole_path(arguments[1]);
-    // The input is read only when the command says that there is one: the last word is `-`, or the code of `evaluate` is `-` before `--time`. An agent
-    // can have an input that never ends.
-    bool has_input = argument_count > 0 && (strcmp(arguments[0], "set") == 0 || strcmp(arguments[argument_count - 1], "-") == 0 ||
-                                            (argument_count > 2 && strcmp(arguments[0], "evaluate") == 0 && strcmp(arguments[2], "-") == 0));
     Buffer request = {0};
     for (int index = 0; index < argument_count; index++) {
         size_t size = strlen(arguments[index]) + 1;
@@ -106,7 +115,7 @@ int run_client(int argument_count, char **arguments) {
         memcpy(request.bytes + request.size, arguments[index], size);
         request.size = request.capacity = request.size + size;
     }
-    if (has_input) read_all(&request, STDIN_FILENO);
+    if (has_input(argument_count, arguments)) read_all(&request, STDIN_FILENO);
     int connection = connect_to_server();
     int64_t header[2] = {request.size, argument_count};
     send_bytes(connection, header, sizeof header);

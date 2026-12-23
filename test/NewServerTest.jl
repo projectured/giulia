@@ -191,6 +191,36 @@ end
         end
     end
 
+    @testset "a command reads its input at each place of the `-`, and a command without an input does not wait for one" begin
+        make_wrap(value) = "function wrap(value::Int)\n    return value - $value\nend\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = make_wrap(1))) == 0
+                orders = [["-"], ["-", "--all"], ["--all", "-"], ["--known", "-", "--all"], ["-", "--only", "wrap", "--all"]]
+                foreach(name -> send("branch", name, "main"), ["alice"; string.("bob", eachindex(orders))])
+                @test first(send("set", "alice"; input = make_wrap(2))) == 0
+                for (index, words) in enumerate(orders)
+                    @test first(send("set", "bob$index"; input = make_wrap(3))) == 0
+                    # Without the words, both edits of `wrap` are a conflict.
+                    code, answer = send("merge", "alice", "bob$index", filter(!=("-"), words)...; input = make_wrap(4))
+                    @test (words, code, contains(answer, "\"conflicts\": [{\"slot\": \"wrap(Int)\"")) == (words, 1, true)
+                    code, answer = send("merge", "alice", "bob$index", words...; input = make_wrap(4))
+                    @test (words, code, contains(answer, "\"conflicts\"")) == (words, 0, false)
+                    @test contains(ask_text(send, "show", "bob$index"), "value - 4")
+                end
+                # In these commands, `-` is a text or a name, and the input of an agent can stay open.
+                number = match(r"^# program (\d+)", ask_text(send, "show", "main"))[1]
+                for words in (["list", "main", "-"], ["show", "main", "-"], ["delete", "main", "--from", number, "-"], ["merge", "-", "main"], ["evaluate", "-", "1"])
+                    client = open(ignorestatus(`$(joinpath(folder, "giulia")) $words`), "r+")
+                    with_time_limit(() -> wait(client), client, 10)
+                    @test (words, client.termsignal) == (words, 0)
+                    close(client)
+                end
+                @test contains(ask_text(send, "list", "main", "-"), "wrap(Int)")
+            end
+        end
+    end
+
     @testset "a result of a test holds until the code that ran changes" begin
         tests(answer) = match(r"\"tests\": (\{.*\})\}\n$", answer)[1]
         program = """
