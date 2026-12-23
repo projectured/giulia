@@ -735,6 +735,8 @@ function check_variable_name!(reading::Reading, name::Int, line::Int)
     end
 end
 
+const DEFAULT_FORM = "write the arguments with a default value after the others"
+
 # A name without a type is one with the type `Any`. An argument can be without a name. An argument of a function can have a default value, and
 # the arguments after the `;` are keywords.
 function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
@@ -752,6 +754,9 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
         typed = get_argument(node)
         if typed.kind == NODE_TYPED_NAME && typed.name == 0 && role == "argument" && node.kind != NODE_KEYWORD && length(typed.children) != 2
             check_type!(reading, typed.children[1])
+            if has_default
+                add_code_error!(reading, node, DEFAULT_FORM)
+            end
         elseif typed.kind != NODE_TYPED_NAME || typed.name == 0
             add_code_error!(reading, node, get_form_message(reading, node, combine_texts(["write each ", role, " as `name` or as `name::Type`"])))
             # The other checks then see a name with a type.
@@ -771,7 +776,7 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
             if node.kind != NODE_KEYWORD && length(typed.children) == 2
                 has_default = true
             elseif node.kind != NODE_KEYWORD && has_default
-                add_code_error!(reading, node, "write the arguments with a default value after the others")
+                add_code_error!(reading, node, DEFAULT_FORM)
             end
         end
     end
