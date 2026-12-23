@@ -219,8 +219,9 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------ the stops of a general code
 
-# Put a stop into the tree of a general code at each place that names a type parameter, because only the selection in the run finds its type. A closure that names one
-# stops as a whole, and so does the code of a method whose keywords or whose `declares` name one.
+# Only the selection in the run finds the types of the type parameters of a general code. The code asks the run process for the type at each place where `names_run_type` says
+# so, and this function puts a stop at each other place that names a type parameter. A closure that names one stops as a whole, and so does the code of a method whose
+# keywords or whose `declares` name one. When the written type of the result names one, the value of each `return` changes into it.
 function place_parameter_stops!(checker::FunctionChecker)
     program = checker.program
     names = program.names
@@ -249,7 +250,10 @@ function place_parameter_stops!(checker::FunctionChecker)
     plan = StopPlan(checker, Node[], Node[], 0)
     result = 0
     if method.children[2].kind != NODE_NONE && !has_slot_start(names, checker.slot, DEFAULT_SLOT_START)
-        result = find_used_parameter(names, method.children[2].name, parameters)
+        result = replace_parameters(names, method.children[2].name, parameters, list_unknown_types(names, parameters))
+        if !names_unknown_type(names, result)
+            result = 0
+        end
     end
     if !plan_parameter_stops!(plan, [block], result)
         block.children = [make_parameter_stop(names, block, parameters[1].name, " in a declaration")]
@@ -258,15 +262,15 @@ function place_parameter_stops!(checker::FunctionChecker)
     place_inner_stops!(plan, block)
 end
 
-# Plan the stops inside the last node of a path. `result` is a type parameter that the written result type of the method names, or 0. Return whether each use of a type
-# parameter has a stop.
+# Plan the stops inside the last node of a path. `result` is the written type of the result when it names a type parameter, or 0. Return whether each use of a type
+# parameter has its code or a stop.
 function plan_parameter_stops!(plan::StopPlan, path::Vector{Node}, result::Int)::Bool
     names = plan.checker.program.names
     node = path[length(path)]
     used = 0
     if node.kind == NODE_CLOSURE
         used = find_unknown_use(names, node)
-    elseif names_type_in_tree(node)
+    elseif names_type_in_tree(node) && !(length(path) > 1 && names_run_type(names, path[length(path) - 1], node))
         used = find_unknown_part(names, node.name)
     end
     if used != 0
@@ -279,9 +283,6 @@ function plan_parameter_stops!(plan::StopPlan, path::Vector{Node}, result::Int):
         return true
     elseif node.kind == NODE_CLOSURE
         return true
-    elseif node.kind == NODE_RETURN && length(node.children) > 0 && result != 0
-        push!(plan.nodes, node.children[1])
-        push!(plan.stops, make_parameter_stop(names, node.children[1], result, " in the type of the result"))
     end
     for child in node.children
         push!(path, child)
@@ -290,7 +291,30 @@ function plan_parameter_stops!(plan::StopPlan, path::Vector{Node}, result::Int):
         end
         pop!(path)
     end
+    if node.kind == NODE_RETURN && length(node.children) > 0 && result != 0
+        changed = make_node(NODE_TYPED_VALUE, 1, [node.children[1], make_node(NODE_NAME, result, Node[])])
+        changed.number = node.number
+        node.children[1] = changed
+    end
     return true
+end
+
+# Whether the code asks the run process for the type that a node names. `parent` is the node around it.
+function names_run_type(names::TextTable, parent::Node, node::Node)
+    if node.kind == NODE_NAME && (parent.kind == NODE_EMPTY_ARRAY || parent.kind == NODE_INDEX)
+        return parent.children[1] === node
+    elseif node.kind == NODE_NAME && (parent.kind == NODE_TYPED_VALUE || parent.kind == NODE_CALL && parent.name == NAME_ISA)
+        return parent.children[2] === node
+    elseif node.kind == NODE_NAME
+        return parent.kind == NODE_CALL && (parent.name == NAME_IDENTICAL || parent.name == NAME_NOT_IDENTICAL)
+    end
+    return node.kind == NODE_CALL && (is_name_of_new(names, node.name) || is_vector_type(names, node.name) || is_struct_name(names, node.name))
+end
+
+# Whether a type in braces can be that of a struct.
+function is_struct_name(names::TextTable, type::Int)
+    return has_braces(names, type) && !is_union_type(names, type) && !is_tuple_type(names, type) && !is_address_type(names, type) && get_type_family(names, type) != NAME_VECTOR &&
+           describe_unchecked_type(names, type) == ""
 end
 
 function make_parameter_stop(names::TextTable, node::Node, parameter::Int, place::String)
@@ -355,7 +379,7 @@ function make_error_stop(checker::FunctionChecker, node::Node, message::String)
     stop.number = node.number
     stop.target = STOP_NOT_YET
     if node.kind == NODE_TYPED_VALUE
-        if node.children[1].type != 0 && !can_meet(program, node.children[1].type, node.children[2].name)
+        if node.children[1].type != 0 && !can_meet(program, node.children[1].type, open_code_type(checker, node.children[2].name))
             make_type_stop!(stop, node.children[1], node.children[2].name)
         end
         return stop
@@ -639,7 +663,7 @@ function write_stop!(writer::LlvmWriter, node::Node)
     if node.target == STOP_TYPE
         fault = FAULT_TYPE
         first = add_value!(writer, ["ptrtoint ptr ", write_converted!(writer, value, type, NAME_ANY), " to i64"])
-        second = get_type_number!(writer, node.type)
+        second = write_type_number!(writer, node.type)
     elseif node.target != STOP_CALL
         first = add_value!(writer, ["ptrtoint ptr ", write_constant_text!(writer, get_text(writer.checker.program.names, node.name)), " to i64"])
     end

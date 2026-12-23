@@ -234,16 +234,15 @@ end
             return value
         end
         """
-    bodies = ("items = T[]", "other = value::T", "test = value isa T", "box = Box{T}(value)", "items = Vector{T}(undef, 2)", "action = other -> other isa T")
+    bodies = ("other = T(value)", "test = T == Int", "text2 = string(T)", "action = other -> other isa T")
     definitions = [["function use(value::T, text)::String where {T}\n if text == \"no\"\n  return \"before\"\n end\n $body\n return \"after\"\nend\n" => "" for body in bodies];
-                   "function use(value::T, text)::T where {T}\n if text == \"no\"\n  throw(ArgumentError(text))\n end\n return value\nend\n" => " in the type of the result";
                    "function use(value::T, text; other::Union{Nothing,T} = nothing) where {T}\n return text\nend\n" => " as the type of a keyword"]
     for (definition, place) in definitions
         text, runs = make_call_program(program * definition * "function use_text(value, text)\n result = use(value, text)\n if result isa String\n  return result\n end\n return \"another\"\nend\n",
                                        ["use_text(hide(1), \"no\")", "use_text(hide(1), \"yes\")"])
         @test (definition, find_errors(ask_about(text))) == (definition, [])
         before, after = run_calls(compile_program(text), runs)
-        contains(place, "keyword") || @test (definition, before.text) == (definition, isempty(place) ? "before" : "another")
+        contains(place, "keyword") || @test (definition, before.text) == (definition, "before")
         @test (definition, after.outcome, after.text) == (definition, Giulia.stopped, "the type T$place in a call that selects its method in the run$NOT_IN_RUN")
     end
 end
@@ -366,4 +365,182 @@ const ARRAY_CALLS = ["$name(hide($value))" for value in ARRAY_VALUES
 
 @testset "an array and its elements in a general code" begin
     @test find_call_differences(GENERAL_ARRAYS, ARRAY_CALLS) == []
+end
+
+# A general code makes values of types that name its type parameters, and tests values for such types. The text of a value has the name of its type.
+const MADE_TYPES = """
+    abstract type Item end
+    struct Label <: Item
+        size::Int
+    end
+    struct Tag <: Item
+        text::String
+    end
+    abstract type AbstractBox{T} end
+    struct Box{T} <: AbstractBox{T}
+        value::T
+    end
+    mutable struct Cell{T}
+        value::T
+        size::Int
+    end
+    struct Items{T<:Item}
+        values::Vector{T}
+        last::Union{Nothing,T}
+    end
+    struct Empty{T}
+    end
+    struct Nested{T,S}
+        box::Box{T}
+        cell::Cell{Vector{S}}
+        parts::Tuple{T,S}
+        other::Union{Nothing,AbstractBox{S}}
+    end
+    function hide(value::Any)::Any
+        return value
+    end
+    function make_empty(value::T, other) where {T}
+        return string(T[], Vector{T}[])
+    end
+    function make_array(value::T, other) where {T}
+        items = T[value, value]
+        push!(items, value)
+        return string(items, [items, T[]])
+    end
+    function make_undefined(value::T, other) where {T}
+        items = Vector{T}(undef, 2)
+        items[1] = value
+        items[2] = value
+        return string(items, length(Vector{Box{T}}(undef, 3)))
+    end
+    function collect_two(value::T, other) where {T}
+        return string(T[value, other])
+    end
+    function make_box(value::T, other) where {T}
+        box = Box{T}(value)
+        return string(box, Box{Vector{T}}(T[value]), Box{Union{Nothing,T}}(nothing), Box{Any}(box), Empty{T}())
+    end
+    function make_other_box(value::T, other) where {T}
+        return string(Box{T}(other))
+    end
+    function make_cell(value::T, other::S) where {T,S}
+        cell = Cell{Union{T,S}}(value, 3)
+        text = string(cell)
+        cell.value = other
+        cell.size = 4
+        return string(text, cell)
+    end
+    function make_nested(value::T, other::S) where {T,S}
+        return string(Nested{T,S}(Box{T}(value), Cell{Vector{S}}(S[other], 1), (value, other), Box{S}(other)), Nested{S,T}(Box{S}(other), Cell{Vector{T}}(T[], 1), (other, value), nothing))
+    end
+    function make_items(value::T, other) where {T<:Item}
+        return string(Items{T}(T[value], value), Items{T}(T[], nothing), Items{Item}(Item[value], nothing))
+    end
+    function make_items(value, other)
+        return "no item"
+    end
+    function test_types(value::T, other) where {T}
+        text = ""
+        if other isa T
+            text = "T "
+        end
+        if other isa Vector{T}
+            text = string(text, "array ")
+        end
+        if other isa Box{T}
+            text = string(text, "box ")
+        end
+        if other isa AbstractBox{T}
+            text = string(text, "abstract box ")
+        end
+        if other isa Union{Nothing,T}
+            text = string(text, "union ")
+        end
+        if other isa Tuple{T,T}
+            text = string(text, "tuple ")
+        end
+        if value isa T && Box{T}(value) isa Box{T}
+            text = string(text, "own")
+        end
+        return text
+    end
+    function test_exact(value::T, other) where {T}
+        text = ""
+        if 1 isa T
+            text = "Int "
+        end
+        if "x" isa T
+            text = string(text, "String ")
+        end
+        if (1, "x") isa Tuple{Int,T}
+            text = string(text, "tuple")
+        end
+        return text
+    end
+    function claim(value::T, other) where {T}
+        return string(other::T)
+    end
+    function claim_array(value::T, other) where {T}
+        return string(length(other::Vector{T}))
+    end
+    function change(value::T, other)::T where {T}
+        return other
+    end
+    function change_array(value::T, other)::Vector{T} where {T}
+        if other isa Vector{T}
+            return other
+        end
+        return T[other]
+    end
+    function change_union(value::T, other)::Union{Nothing,T} where {T}
+        if other === 1
+            return nothing
+        end
+        return other
+    end
+    function use_change(value, other)
+        return string(change(value, other))
+    end
+    function use_change_array(value, other)
+        return string(change_array(value, other))
+    end
+    function use_change_union(value, other)
+        result = change_union(value, other)
+        if result === nothing
+            return "nothing"
+        end
+        return string(result)
+    end
+    function compare_types(value::T, other::S) where {T,S}
+        text = ""
+        if T === S
+            text = "same "
+        end
+        if T === Int
+            text = string(text, "Int ")
+        end
+        if S !== String
+            text = string(text, "no String ")
+        end
+        if typeof(value) === T && Vector{T} !== Vector{S}
+            text = string(text, "types")
+        end
+        return text
+    end
+    function make_again(value::T, count::Int)::String where {T}
+        if count == 0
+            return string(value)
+        end
+        return make_again(hide(Box{T}(value)), count - 1)
+    end
+    """
+const MADE_VALUES = ["1", "2.5", "\"x\"", "nothing", "true", "'a'", ":name", "UInt8(7)", "Label(1)", "Tag(\"a\")", "[1]", "[2.5]", "Any[1, \"x\"]", "Item[Label(1)]", "[Label(2)]",
+                     "Box{Int}(1)", "Box{Any}(1)", "Box{Union{Nothing,Int}}(1)", "Cell{Int}(1, 2)", "(1, 2)", "(1, \"x\")", "(first = 1, second = \"x\")", "Empty{Int}()"]
+const MADE_FUNCTIONS = ("make_empty", "make_array", "make_undefined", "collect_two", "make_box", "make_other_box", "make_cell", "make_nested", "make_items", "test_types", "test_exact",
+                        "claim", "claim_array", "use_change", "use_change_array", "use_change_union", "compare_types")
+const MADE_CALLS = [["$name(hide($value), hide($other))" for value in MADE_VALUES for other in MADE_VALUES for name in MADE_FUNCTIONS];
+                    ["make_again(hide($value), 5)" for value in MADE_VALUES]]
+
+@testset "a general code makes and tests values of types that only the run knows" begin
+    @test find_call_differences(MADE_TYPES, MADE_CALLS) == []
 end

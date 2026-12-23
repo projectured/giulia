@@ -377,7 +377,8 @@ static const int64_t *skip_method(const int64_t *method, int64_t place_count) {
 }
 
 // Whether a call with some types fits a method of a block with forms. A union of the method can fit in more than one way, so the search tries them one after the other.
-static bool fits_method(char **table, const int64_t *method, const int64_t *types, int64_t count, TypeReads *reads) {
+// Unless it is NULL, `found` gets the type of each type parameter: the members of a union, one type, or nothing.
+static bool fits_method(char **table, const int64_t *method, const int64_t *types, int64_t count, TypeReads *reads, TypeSet *found) {
     int64_t parameter_count = *method++;
     const int64_t *parameters[PARAMETER_LIMIT];
     if (parameter_count > PARAMETER_LIMIT) stop_match(table, "a call that selects a method with more than 8 type parameters in the run");
@@ -393,6 +394,7 @@ static bool fits_method(char **table, const int64_t *method, const int64_t *type
         }
         // The limit of a type parameter names only those before it, and it can give them a type.
         for (int64_t place = parameter_count - 1; place >= 0 && fits; place--) fits = close_parameter(&match, &choices, place, parameters[place]);
+        if (fits && found) memcpy(found, match.equal, sizeof match.equal);
         if (fits) return true;
         while (choices.count > 0 && choices.taken[choices.count - 1] + 1 >= choices.ways[choices.count - 1]) choices.count--;
         if (choices.count == 0) return false;

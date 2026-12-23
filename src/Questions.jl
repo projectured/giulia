@@ -191,7 +191,7 @@ function write_slot_names(io::IO, names::Vector{Pair{Int,String}})
 end
 is_selection_slot(slot::String) =
     any(start -> startswith(slot, start), (Compiler.SELECT_SLOT_START, Compiler.METHODS_SLOT_START, Compiler.OPEN_SLOT_START, Compiler.BOXED_SLOT_START,
-                                          Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START))
+                                          Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START, Compiler.FORMS_SLOT_START))
 
 """
 The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran, and

@@ -1687,8 +1687,8 @@ function set_tested_type!(checker::FunctionChecker, value::Node, test::Int, is_t
         return
     end
     if is_true
-        set_now_type!(checker, value.target, narrow_type(checker.program, value.type, test))
-    else
+        set_now_type!(checker, value.target, narrow_type(checker.program, value.type, open_code_type(checker, test)))
+    elseif !is_run_type(checker, test)
         set_now_type!(checker, value.target, remove_type(checker.program, value.type, test))
     end
 end
@@ -1713,7 +1713,9 @@ function can_hold(checker::FunctionChecker, node::Node, is_true::Bool)::Bool
         elseif node.children[1].kind == NODE_NAME && node.children[1].name == NAME_NOTHING
             return can_have_tested_type(checker, node.children[2], NAME_NOTHING_TYPE, is_same)
         elseif runs_exact_code(checker) && get_named_type(checker, node.children[1]) != 0 && get_named_type(checker, node.children[2]) != 0
-            return is_same == (get_named_type(checker, node.children[1]) == get_named_type(checker, node.children[2]))
+            type = get_named_type(checker, node.children[1])
+            other = get_named_type(checker, node.children[2])
+            return is_run_type(checker, type) || is_run_type(checker, other) || is_same == (type == other)
         end
     end
     return true
@@ -1739,9 +1741,9 @@ function can_have_tested_type(checker::FunctionChecker, value::Node, test::Int, 
     if value.type == 0 || !can_have_values(checker, test)
         return true
     elseif is_true
-        return can_meet(checker.program, value.type, test)
+        return can_meet(checker.program, value.type, open_code_type(checker, test))
     end
-    return !is_subtype(checker.program, value.type, test)
+    return is_run_type(checker, test) || !is_subtype(checker.program, value.type, test)
 end
 
 # Whether no path reaches the end of a statement that has no block.
@@ -2460,14 +2462,14 @@ function find_typed_array_type!(checker::FunctionChecker, node::Node)
     end
     for value in node.children
         found = find_value_type!(checker, value)
-        if type != 0 && found != 0 && !(is_address_type(names, found) && is_address_type(names, type))
+        if type != 0 && found != 0 && !is_run_type(checker, type) && !(is_address_type(names, found) && is_address_type(names, type))
             check_placed_value!(checker, value, found, type, "this array")
         end
     end
     if type == 0
         return 0
     end
-    return get_vector_type(names, type)
+    return open_code_type(checker, get_vector_type(names, type))
 end
 
 # Whether the compiler makes the tree of the function for some keywords.
@@ -3135,7 +3137,13 @@ function find_call_type!(checker::FunctionChecker, node::Node)
     elseif is_vector_type(checker.program.names, node.name)
         # `Vector{T}(undef, count)`
         check_type_of!(checker, node.children[1], NAME_INT, "the count of a new array")
-        return find_type!(checker, node.name, node)
+        type = find_type!(checker, node.name, node)
+        if type == 0
+            return 0
+        end
+        return open_code_type(checker, type)
+    elseif is_run_struct(checker, node.name)
+        return find_run_struct_type!(checker, node, node.name)
     elseif find_slot_byte(get_text(checker.program.names, node.name), 40) != 0
         return find_slot_call_type!(checker, node)
     end
@@ -4061,24 +4069,35 @@ function find_struct_type!(checker::FunctionChecker, node::Node, name::Int, type
     return type
 end
 
+# The type of the value that `new(...)` or `new{T}(...)` makes in a method of a struct, or the name of another call.
+function find_new_name(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    if node.name == NAME_NEW && checker.tree.kind == NODE_FUNCTION
+        return find_call_name(names, checker.tree)
+    elseif node.name == NAME_NEW
+        return checker.tree.name
+    elseif is_name_of_new(names, node.name)
+        return make_braces_type(names, get_type_name(names, checker.tree.name), get_type_arguments(names, node.name))
+    end
+    return node.name
+end
+
 # `new(...)` in a method of a struct makes a value of the struct from its fields, and `new{T}(...)` a value of `Box{T}` in a method of `Box`.
 function find_new_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    names = program.names
+    if !checker.is_request && checker.tree.name != 0 && is_struct(ask_tree(program, checker.tree.name)) && is_run_type(checker, find_new_name(checker, node))
+        return find_run_struct_type!(checker, node, find_new_name(checker, node))
+    end
     types = Int[]
     for argument in node.children
         push!(types, find_value_type!(checker, argument))
     end
-    program = checker.program
-    names = program.names
-    type = checker.tree.name
-    if node.name == NAME_NEW && checker.tree.kind == NODE_FUNCTION
-        type = find_call_name(names, checker.tree)
-    end
-    if checker.is_request || type == 0 || !is_struct(ask_tree(program, type))
+    if checker.is_request || checker.tree.name == 0 || !is_struct(ask_tree(program, checker.tree.name))
         add_check_error!(checker, node, "`new` makes a value only in a method of a struct")
         return 0
-    elseif node.name != NAME_NEW
-        type = make_braces_type(names, get_type_name(names, type), get_type_arguments(names, node.name))
     end
+    type = find_new_name(checker, node)
     if leaves_part_open(program, type)
         add_check_error!(checker, node, combine_texts(["`new` needs a type for each type parameter of ", get_text(names, get_type_name(names, type)), ", as in `new{T}(value)`"]))
         return 0

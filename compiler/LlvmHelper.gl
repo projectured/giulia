@@ -346,7 +346,16 @@ const HELPER_IS_SUBTYPE = 93
 const HELPER_DRAW_NUMBER = 95                # the random numbers; the number 94 is empty
 const HELPER_FILL_ARRAY = 96
 const HELPER_SEED_NUMBERS = 97
-const HELPER_COUNT = 97
+const HELPER_MAKE_TYPE = 116                 # the types that only the run makes; the numbers 98 to 115 are empty
+const HELPER_MAKE_STRUCT = 117
+const HELPER_MAKE_RUN_ARRAY = 118
+const HELPER_COLLECT_VALUES = 119
+const HELPER_HOLDS_VALUE = 120
+const HELPER_COUNT = 120
+# The words of the machine for them: the first function, and the types that the last selection found for the type parameters of a method.
+const MAKE_TYPE_PLACE = 164
+const SELECTED_TYPES_PLACE = 168
+const HOLDS_VALUE_PLACE = 169
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -362,7 +371,9 @@ function get_helper_name(helper::Int)
              "@count_memory", "@check_effect", "@check_read", "@copy_c_text",
              "@make_task", "@get_current_task", "@schedule_task", "@yield_task", "@wait_for_task", "@wait_for_notice", "@notify_tasks", "@sleep_task",
              "@read_time", "@read_clock", "@add_waiter", "@monitor_task", "@compute_operation", "@test_operation", "@convert_value",
-             "@print_parts", "@touch_value", "@check_touched", "@parse_number", "@check_given", "@is_subtype", "", "@draw_number", "@fill_array", "@seed_numbers"]
+             "@print_parts", "@touch_value", "@check_touched", "@parse_number", "@check_given", "@is_subtype", "", "@draw_number", "@fill_array", "@seed_numbers",
+             "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "@make_type", "@make_struct", "@make_run_array", "@collect_values",
+             "@holds_value"]
     return names[helper]
 end
 
@@ -602,6 +613,21 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_SEED_NUMBERS
         return combine_texts(["define internal void @seed_numbers(ptr %table, i64 %seed) alwaysinline #0 {\n", read_machine(DRAW_NUMBER_PLACE + 2),
             "  call void %f(ptr %table, i64 %seed)\n  ret void\n}\n"])
+    elseif helper == HELPER_MAKE_TYPE
+        return combine_texts(["define internal i64 @make_type(ptr %table, ptr %form, ptr %types) alwaysinline #0 {\n", read_machine(MAKE_TYPE_PLACE),
+            "  %type = call i64 %f(ptr %table, ptr %form, ptr %types)\n  ret i64 %type\n}\n"])
+    elseif helper == HELPER_MAKE_STRUCT
+        return combine_texts(["define internal ptr @make_struct(ptr %table, i64 %type, ptr %values, ptr %types) alwaysinline #0 {\n", read_machine(MAKE_TYPE_PLACE + 1),
+            "  %object = call ptr %f(ptr %table, i64 %type, ptr %values, ptr %types)\n  ret ptr %object\n}\n"])
+    elseif helper == HELPER_MAKE_RUN_ARRAY
+        return combine_texts(["define internal ptr @make_run_array(ptr %table, i64 %type, i64 %count, ptr %filler) alwaysinline #0 {\n", read_machine(MAKE_TYPE_PLACE + 2),
+            "  %array = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %filler)\n  ret ptr %array\n}\n"])
+    elseif helper == HELPER_COLLECT_VALUES
+        return combine_texts(["define internal ptr @collect_values(ptr %table, i64 %type, ptr %values, i64 %count, ptr %types) alwaysinline #0 {\n", read_machine(MAKE_TYPE_PLACE + 3),
+            "  %array = call ptr %f(ptr %table, i64 %type, ptr %values, i64 %count, ptr %types)\n  ret ptr %array\n}\n"])
+    elseif helper == HELPER_HOLDS_VALUE
+        return combine_texts(["define internal i1 @holds_value(ptr %table, i64 %type, ptr %value) alwaysinline #0 {\n", read_machine(HOLDS_VALUE_PLACE),
+            "  %is_held = call i1 %f(ptr %table, i64 %type, ptr %value)\n  ret i1 %is_held\n}\n"])
     end
     return write_trace_helper(helper)
 end

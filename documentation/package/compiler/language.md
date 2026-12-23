@@ -120,8 +120,9 @@ A struct, an abstract type and a method can have type parameters. A call gives t
 - **The default constructor of `Box{Int}`** changes a number to the type of its field, as in `Box{Float64}(3)`. When the value has the type `Any`, the run changes it. `Box(3)` changes nothing, because the
   value gives the type.
 - **A call with values of open types** selects a method with type parameters when the program runs, with the rules of a call with exact types. The method then runs its
-  [general code](machine-code.md#the-exact-codes-and-the-general-code-of-a-method). This code does not have each form of the language yet: the run stops with "not in the language yet" where the method uses a type parameter as a type, as in
-  `T[]`, and where a form needs a value of an exact type, as `values[1]` with `values::Vector{T}` does.
+  [general code](machine-code.md#the-exact-codes-and-the-general-code-of-a-method). A type parameter can stand there as the type of an array, of a struct, of a test and of
+  the result, as in `T[]`, `Box{T}(value)` and `value isa T`. This code does not have each form of the language yet: the run stops with "not in the language yet" at each other use of a type parameter, as
+  in `T(value)` and in a closure, and where a form needs a value of an exact type.
 - **The operations of an exact code** are those of its types. `total + value` with `T = Any` selects its method when the program runs, as in each other method.
 
 ## The types

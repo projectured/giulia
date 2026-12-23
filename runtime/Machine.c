@@ -469,6 +469,7 @@ static RARE void list_waiting_tasks(const TaskLine *tasks, WaitingTasks *list) {
 static const char FULL_STACK_TYPE[] = "StackOverflowError", INTERRUPT_TYPE[] = "InterruptException";
 typedef struct { _Alignas(8) char header[HEADER_SIZE]; char data[8]; } EmptyException;
 static EmptyException full_stack_exception, interrupt_exception;
+static int64_t get_program_type(int64_t type);
 
 // Writes the fault of a run, which keeps the numbers that its reason needs: none for `error`, whose text is the reason, and the slot of the method with the
 // place of the condition for a broken condition, whose text is the value of the method or "". A broken condition of a struct has the value of the struct
@@ -589,7 +590,7 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         print_open_value(table, (const char *)&first, &printed_value, &size);
         fault.text = printed_value;
         fault.size = (int64_t)size;
-        fault.first = *(const int32_t *)((const char *)first - HEADER_SIZE);
+        fault.first = get_program_type(*(const int32_t *)((const char *)first - HEADER_SIZE));
         break;
     }
     }
@@ -1690,6 +1691,7 @@ static const int64_t FORMS_MARK = (int64_t)1 << 33;
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
     int64_t entry;                      // the slot of the entry, or 0 when no method fits; for the use of a field what `find_field_entry` gives
+    const int64_t *selected;            // the types that the selection found for the type parameters of the method, or NULL for a method without them
     int64_t key_place, count;           // the key of the row beside `methods`, in `selection_keys`
     int64_t read_count;                 // the types that the selection read, after the key: the type number and the address of the description of each one
 } Selection;
@@ -1914,7 +1916,10 @@ _Noreturn static void stop_full_record(char **table) {
     fail("cannot leave a run");
 }
 
+// The names of a selection with a type that the run made have no place in the record, whose test then runs at each request.
 static void add_to_record(char **table, int64_t select_slot, const int64_t *types, int64_t count) {
+    for (int64_t index = 0; index < count; index++)
+        if (types[index] > SLOT_LIMIT) return;
     int64_t used = selection_record[0];
     if (used + 2 + count > selection_record_size - 1) stop_full_record(table);
     int64_t *row = selection_record + 1 + used;
@@ -1926,18 +1931,20 @@ static void add_to_record(char **table, int64_t select_slot, const int64_t *type
 
 // The method that wins: it fits, and it accepts fewer types than each other method that fits. The block has the order of the methods. It
 // gives -1 when no method fits, and it ends the run when two fit and none of them wins. The text then names the first two methods that fit
-// and that no other method that fits beats, as the compiler names them for exact types.
-static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *types, int64_t count, int64_t *entry) {
+// and that no other method that fits beats, as the compiler names them for exact types. `winner` gets the word of the block after the entry of the method.
+static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *types, int64_t count, int64_t *entry, const int64_t **winner) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
     int64_t method_count = methods[0] & ~(LANGUAGE_MARK | FORMS_MARK);
     int64_t row_size = (method_count + 63) / 64;
     bool fits[method_count > 0 ? method_count : 1];
     int64_t entries[method_count > 0 ? method_count : 1];
+    const int64_t *words[method_count > 0 ? method_count : 1];
     const int64_t *word = methods + 3;
     for (int64_t method = 0; method < method_count; method++) {
         entries[method] = *word++;
+        words[method] = word;
         if (methods[0] & FORMS_MARK) {
-            fits[method] = fits_method(table, word, types, count, &selection_reads);
+            fits[method] = fits_method(table, word, types, count, &selection_reads, NULL);
             word = skip_method(word, count);
             continue;
         }
@@ -1960,6 +1967,7 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
         }
         if (wins) {
             *entry = entries[method];
+            *winner = words[method];
             return method;
         }
         if (loses) continue;
@@ -2124,45 +2132,52 @@ void clear_selections(void) {
 }
 
 // Puts a new row into the table, with the types that its selection read. Its key lies at the place that `make_key_room` gave.
-static void add_selection_row(const int64_t *methods, int64_t count, int64_t entry, const TypeReads *reads) {
+static Selection *add_selection_row(const int64_t *methods, int64_t count, int64_t entry, const int64_t *selected, const TypeReads *reads) {
     int64_t read_count = reads ? reads->count : 0;
     const int64_t *key = make_key_room(count + 2 * read_count);
     if (read_count) memcpy(selection_keys + selection_keys_count + count, reads->items, 2 * read_count * sizeof *reads->items);
     if (2 * (selection_count + 1) > selection_room) grow_selections();
-    *find_empty_row(methods, key, count) =
-        (Selection){.methods = methods, .entry = entry, .key_place = selection_keys_count, .count = count, .read_count = read_count};
+    Selection *row = find_empty_row(methods, key, count);
+    *row = (Selection){.methods = methods, .entry = entry, .selected = selected, .key_place = selection_keys_count, .count = count, .read_count = read_count};
     selection_keys_count += count + 2 * read_count;
     selection_count++;
+    return row;
 }
 
-// The slot of the entry of the method that wins for the types, or 0 when no method fits. A new row goes into the table and into the record of
+static const int64_t *keep_selected_types(char **table, const int64_t *method, const int64_t *types, int64_t count);
+
+// The row of a call, whose entry is that of the method that wins for the types. A new row goes into the table and into the record of
 // a test. `select` is the slot of `select f(T)` or of `has f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a
-// method is its place in the block.
-static int64_t find_entry(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
+// method is its place in the block, and nobody asks for its types.
+static const Selection *select_row(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count, bool keeps_types) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
     int64_t *key = make_key_room(count);
     for (int64_t index = 0; index < count; index++) key[index] = (int64_t)table[types[index]];
     if (selection_room) {
-        Selection *row = find_selection_row(table, methods, key, count);
-        if (row->methods) return row->entry;
+        const Selection *row = find_selection_row(table, methods, key, count);
+        if (row->methods) return row;
     }
     int64_t entry = 0;
+    const int64_t *winner = NULL, *selected = NULL;
     selection_reads.count = 0;
-    find_winner(table, methods_slot, types, count, &entry);
+    find_winner(table, methods_slot, types, count, &entry, &winner);
     if (selection_record) add_to_record(table, select_slot, types, count);
-    add_selection_row(methods, count, entry, &selection_reads);
-    return entry;
+    if (keeps_types && winner && methods[0] & FORMS_MARK && winner[0] > 0) selected = keep_selected_types(table, winner, types, count);
+    return add_selection_row(methods, count, entry, selected, &selection_reads);
 }
 
+// The entry of the method that wins for the types of the values of a call. The code of a method with type parameters reads the types that the selection found for them
+// before it does something else.
 static char *select_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
-    int64_t entry = find_entry(table, select_slot, methods_slot, types, count);
-    if (entry) return table[entry];
+    const Selection *row = select_row(table, select_slot, methods_slot, types, count, true);
+    get_machine(table)->selected_types = row->selected;
+    if (row->entry) return table[row->entry];
     if (((const int64_t *)table[methods_slot])[0] & LANGUAGE_MARK) return NULL;
     stop_selection(table, methods_slot, -1, -1);
 }
 
 static bool has_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
-    return find_entry(table, select_slot, methods_slot, types, count) != 0;
+    return select_row(table, select_slot, methods_slot, types, count, false)->entry != 0;
 }
 // ---------------------------------------------------------------------------------------------- the fields that a run finds by their names
 //
@@ -2222,7 +2237,7 @@ static const int64_t *find_field_part(char **table, int64_t slot, const char *va
     } else {
         entry = find_field_entry((const TypeDescription *)table[type], fields, name);
         if (selection_record) add_to_record(table, slot, &type, 1);
-        add_selection_row((const int64_t *)fields, 2, entry, NULL);
+        add_selection_row((const int64_t *)fields, 2, entry, NULL, NULL);
     }
     // The code of a use has the type of the fields of the structs, and a part of a tuple with names can have each type.
     if (entry == NO_FIELD && is_named_tuple(table, value))
@@ -2688,6 +2703,7 @@ static int64_t is_given(char **table, const TouchedValue *entry, const int64_t *
 }
 
 #include "OpenOperation.h"
+#include "MadeType.h"
 
 // An element that has no value yet ends the run, as an index of it does.
 void check_element(char **table, const Array *array, const char *element) {
@@ -2703,6 +2719,7 @@ _Static_assert(offsetof(Machine, copy_c_text) == 117 * sizeof(void *), "the code
 _Static_assert(offsetof(Machine, touched_values) == 136 * sizeof(void *) && offsetof(Machine, is_given) == 139 * sizeof(void *),
                "the code of a condition of a struct reads the wrong place");
 _Static_assert(offsetof(Machine, is_subtype) == 140 * sizeof(void *), "the test of a value for a type in braces reads the wrong place");
+_Static_assert(offsetof(Machine, make_type) == 163 * sizeof(void *), "the code of a method with type parameters reads the wrong place");
 MAKE_ENTRY(take_exception, "\tmovq (%rdi), %rax\n\tmovq 256(%rax), %rax\n\ttestq %rax, %rax\n\tje 1f\n\tret\n1:\n");
 MAKE_ENTRY(stop, "");
 MAKE_ENTRY(grow_array, "");
@@ -2762,6 +2779,11 @@ MAKE_ENTRY(count_memory, "");
 MAKE_ENTRY(touch_value, "");
 MAKE_ENTRY(is_given, "");
 MAKE_ENTRY(is_subtype, "");
+MAKE_ENTRY(make_type, "");
+MAKE_ENTRY(make_struct, "");
+MAKE_ENTRY(make_array, "");
+MAKE_ENTRY(collect_values, "");
+MAKE_ENTRY(holds_value, "");
 MAKE_OPEN_ENTRY(make_task, "");
 MAKE_OPEN_ENTRY(get_current_task, "");
 MAKE_OPEN_ENTRY(schedule_task, "");
@@ -2806,7 +2828,8 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_operation = enter_compute_operation, .test_operation = enter_test_operation, .convert_value = enter_convert_value,
                      .print_parts = enter_print_parts,
                      .touched_values = &main_touched_values, .touch_value = enter_touch_value, .is_given = enter_is_given,
-                     .is_subtype = enter_is_subtype,
+                     .is_subtype = enter_is_subtype, .make_type = enter_make_type, .make_struct = enter_make_struct, .make_array = enter_make_array,
+                     .collect_values = enter_collect_values, .holds_value = enter_holds_value,
                      .parse_number = enter_parse_number,
                      .draw_number = enter_draw_number, .fill_array = enter_fill_array, .seed_numbers = enter_seed_numbers,
                      .tasks = &main_tasks, .switch_task = switch_task, .region = region, .leave = leave};

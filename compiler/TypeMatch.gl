@@ -804,19 +804,24 @@ end
 
 # A type with a limit again at each place that `fill_open_parts` filled: `Box{<:Item}` for `Box{#1 {Item}}`, and `Item` for `#1 {Item}` itself. A type in braces is
 # no wider with a wider part, so each part that changes gets a limit: `Vector{<:Vector}` for `Vector{Vector{#1 {Any}}}`, and `Tuple{Any}` for `Tuple{#1 {Any}}`.
-function open_filled_type(names::TextTable, type::Int)::Int
-    if is_filled_part(names, type)
+function open_filled_type(names::TextTable, type::Int)
+    return open_type_parts(names, type, true)
+end
+
+# The same for each unknown type in a type, or only for the filled parts.
+function open_type_parts(names::TextTable, type::Int, is_filled::Bool)::Int
+    if is_filled_part(names, type) || !is_filled && is_unknown_type(names, type)
         # The limit can name an earlier type parameter, as in `Pair{S,T<:Vector{S}}`.
-        return open_filled_type(names, get_unknown_limit(names, type))
+        return open_type_parts(names, get_unknown_limit(names, type), is_filled)
     elseif !has_braces(names, type)
         return type
     end
     parts = Int[]
     for part in get_type_arguments(names, type)
         if is_limit(names, part)
-            push!(parts, make_limit(names, open_filled_type(names, get_limit_type(names, part))))
+            push!(parts, make_limit(names, open_type_parts(names, get_limit_type(names, part), is_filled)))
         else
-            opened = open_filled_type(names, part)
+            opened = open_type_parts(names, part, is_filled)
             if opened != part && !grows_with_parts(names, type)
                 opened = make_limit(names, opened)
             end

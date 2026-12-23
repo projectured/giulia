@@ -167,8 +167,22 @@ A method with type parameters has more than one code. The slot of each code is t
   open type there: `Vector` for `Vector{T}`, `Vector{<:Item}` for `Vector{T}` with `T<:Item`, and the limit of `T` for `T`. So each of these values is one pointer, and the operations with it are those of
   each value of an open type.
 
-A general code stops where it needs what it does not have yet: at a place that names a type parameter, such as `T[]`, and at a form that needs a value of an exact type. The run ends there with
-"not in the language yet" ([Stop.gl](../../../compiler/Stop.gl)). A program can hold such a code without an error, and a run that does not come to the place gives its result.
+The body of a general code can use a type parameter as a type. The code holds the form of the type, and the run process gives the number of the type for the types that the selection found
+([MadeType.gl](../../../compiler/MadeType.gl), [the types that only the run makes](../runtime/runtime.md#the-types-that-only-the-run-makes)):
+
+| In the body | What the run process does |
+| --- | --- |
+| `T[]`, `T[a, b]`, `Vector{T}(undef, count)` | makes the array, and changes each value to the type of an element |
+| `Box{T}(value)`, `new{T}(value)`, `new(value)` | makes the struct, and changes each value to the type of its field |
+| `value isa Box{T}`, `value::T` | tests the type of the value; the variable has the open type of `Box{T}` after the test |
+| `T === Int` | gives the address of the description of the type |
+| a written type of the result, as in `f(value::T)::T` | changes the value of each `return` |
+
+For the checker, each such value has its open type: a `T[]` with `T<:Item` is a `Vector{<:Item}`.
+
+A general code stops where it needs what it does not have yet: at each other place that names a type parameter, such as `T(value)`, at a closure that names one, and at a form that needs a value of an
+exact type. The run ends there with "not in the language yet" ([Stop.gl](../../../compiler/Stop.gl)). A program can hold such a code without an error, and a run that does not come to the place gives its
+result.
 
 ## The machine
 
@@ -760,5 +774,6 @@ A test that needs the exact calls of a program sets the limit to 0. [testing-gui
 | [CMemory.gl](../../../compiler/CMemory.gl) | the check and the code of `unsafe_load`, `unsafe_store!` and `unsafe_string`, and their slots |
 | [Description.gl](../../../compiler/Description.gl) | the description of a type as a constant for LLVM |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types, and the block of their methods |
+| [MadeType.gl](../../../compiler/MadeType.gl) | the types that a general code asks the run process for: the block `forms Box`, the form of a type, and the code that makes and tests a value of such a type |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function with its copies, and the text of each slot without a definition |
 | [Runtime.h](../../../runtime/Runtime.h), [Machine.c](../../../runtime/Machine.c), [OpenOperation.h](../../../runtime/OpenOperation.h) | the same layout of a value and the same machine, as the run process sees them |

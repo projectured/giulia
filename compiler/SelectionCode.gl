@@ -45,6 +45,8 @@ function compute_selection_code(program::Program, slot::Int)
         return compute_called_code(program, slot, false)
     elseif has_slot_start(names, slot, FIELD_SLOT_START)
         return write_code(program, [slot], "@f\$0 = constant i64 0, align 8\n")
+    elseif has_slot_start(names, slot, FORMS_SLOT_START)
+        return compute_forms_block(program, slot)
     end
     return compute_entry_code(program, slot, false)
 end
@@ -958,7 +960,7 @@ function add_method_forms!(checker::FunctionChecker, words::Vector{String}, meth
             stands_there = "1"
         end
         push!(words, stands_there)
-        add_form!(checker, words, match, parameter.children[1].name)
+        add_form!(checker, words, match, parameter.children[1].name, false)
     end
     for place in 1:length(types)
         accepted = signature.types[place]
@@ -966,21 +968,26 @@ function add_method_forms!(checker::FunctionChecker, words::Vector{String}, meth
             # As in a block without forms, each value of the call fits there.
             accepted = NAME_ANY
         end
-        add_form!(checker, words, match, accepted)
+        add_form!(checker, words, match, accepted, false)
     end
 end
 
-# Add the form of a type of a method, which can name its type parameters.
-function add_form!(checker::FunctionChecker, words::Vector{String}, match::TypeMatch, type::Int)
+# Add the form of a type of a method, which can name its type parameters. The form of a type that the run can make also has the slots that the run process needs for it.
+function add_form!(checker::FunctionChecker, words::Vector{String}, match::TypeMatch, type::Int, is_made::Bool)
     names = checker.program.names
     index = find_parameter(match, type)
     if is_limit(names, type)
         push!(words, make_number_text(FORM_LIMIT))
-        add_form!(checker, words, match, get_limit_type(names, type))
+        add_form!(checker, words, match, get_limit_type(names, type), is_made)
         return
     elseif index != 0
         push!(words, make_number_text(FORM_PARAMETER))
         push!(words, make_number_text(index - 1))
+        return
+    elseif is_filled_part(names, type)
+        # A type parameter that a type in the braces leaves open.
+        push!(words, make_number_text(FORM_LIMIT))
+        add_form!(checker, words, match, get_unknown_limit(names, type), is_made)
         return
     elseif !names_parameter(match, type)
         push!(words, make_number_text(FORM_TYPE))
@@ -997,20 +1004,34 @@ function add_form!(checker::FunctionChecker, words::Vector{String}, match::TypeM
         push!(words, make_number_text(FORM_NAMED_TUPLE))
         push!(words, add_type_word!(checker, widen_type(match, type)))
         parts = get_part_types(names, type)
+    elseif is_tuple_type(names, type) && is_made
+        push!(words, make_number_text(FORM_MADE_TUPLE))
+        push!(words, add_type_word!(checker, NAME_TUPLE))
     elseif is_tuple_type(names, type)
         push!(words, make_number_text(FORM_TUPLE))
     else
-        push!(words, make_number_text(FORM_BRACES))
         family = get_type_family(names, type)
-        if family == NAME_VECTOR
-            push!(words, "0")
+        words_of_family = ["0", "0"]
+        if family != NAME_VECTOR
+            words_of_family[1] = add_type_word!(checker, family)
+        end
+        if is_made && family != NAME_VECTOR
+            # A type can leave its last type parameters open, and the run process needs each part.
+            parts = get_type_arguments(names, fill_open_parts(checker.program, type))
+            words_of_family[2] = combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, FORMS_SLOT_START, family)))])
+        end
+        if is_made
+            push!(words, make_number_text(FORM_MADE))
+            push!(words, words_of_family[1])
+            push!(words, words_of_family[2])
         else
-            push!(words, add_type_word!(checker, family))
+            push!(words, make_number_text(FORM_BRACES))
+            push!(words, words_of_family[1])
         end
     end
     push!(words, make_number_text(length(parts)))
     for part in parts
-        add_form!(checker, words, match, part)
+        add_form!(checker, words, match, part, is_made)
     end
 end
 

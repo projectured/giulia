@@ -142,6 +142,27 @@ A block without the mark is that of a call without such methods.
 The entry of the method in the block is that of its [general code](../compiler/machine-code.md#the-exact-codes-and-the-general-code-of-a-method). A tuple in the place of an open type has its types in its value, and
 not in its type number. When only these types say whether a method fits, the run stops with "not in the language yet".
 
+### The types that only the run makes
+
+`Box{T}(value)` in the general code of a method makes a value of a type that no text of the program can name. `make_type` in [MadeType.h](../../../runtime/MadeType.h) gives the number of this type. It gets the
+form of the type, and the list of the types that the selection found for the type parameters. `select_method` leaves the address of this list in the machine, and the code of the method reads it before its
+first instruction.
+
+The process keeps a table of the types that it knows, by the name before the braces and the types in them. So a type of the program keeps its own number: the `Vector{T}` of a call with an `Int` is the
+`Vector{Int}` of the program. A type that the table does not have gets the next number above those of all slots, a description and a name. The description has the words that
+[Description.gl](../../../compiler/Description.gl) writes, so the search, the print, `===` and the selection work with such a type as with each other one. For a struct, the block `forms Box` says how each type
+with the name `Box` looks: the limits of the type parameters, the types above it, and the types of the fields.
+
+- **The table of the program has room** for 65,536 made types behind the slots. The system gives a page of this room only when the process writes it. The next type ends the run as a limit of the language.
+- **A type parameter outside of its limit** stops the run with "not in the language yet", where Julia throws a `TypeError`.
+- **A made type stays** until the process ends. Only a run whose program never changes can make one, as that of a test or of a call.
+- **A row in the record of a test** never has a made type, because the next process gives the number to another type. The next run makes this selection again.
+
+A run process that is compiled with `-DCHECK_MADE_TYPES` also builds each type of the program that it finds in the table, and stops when a word or the name is not that of the compiler. The random rounds
+`type-parameters` use it.
+
+### The other questions about a type
+
 `===` with two values of open types asks the process too: `is_same_value` compares the two values by the description of their type. All tuples have one type number in such a place, so
 the process reads the types of the parts in the tuple itself (`Tuple` and `find_next_part` in [Runtime.h](../../../runtime/Runtime.h)). `===`, `objectid`, the print and the search use this one walk over the parts.
 All tuples with names have another number, and the first part of each one is a symbol with its names, so this walk compares the names too.
@@ -343,6 +364,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
 | [TypeMatch.h](../../../runtime/TypeMatch.h) | the match of a call with a method with type parameters: a part of `Machine.c` in a file of its own |
 | [OpenOperation.h](../../../runtime/OpenOperation.h) | the operations of the language for values of open types, and `convert` for a place with a type |
+| [MadeType.h](../../../runtime/MadeType.h) | the types that only the run makes, with their descriptions and names, and the arrays and the structs of these types |
 | [Random.c](../../../runtime/Random.c) | the random numbers: the generator, the ranges, the seeds and the state of a new task, with the rules of Julia ([tasks.md](tasks.md#the-line)) |
 | [Task.c](../../../runtime/Task.c) | the tasks of a run: the line, the switch, the stacks, and the functions of the language for them ([tasks.md](tasks.md)) |
 | [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers, a text and the calls that waited, and the rows that each test added to the table of selections |

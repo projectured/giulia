@@ -323,7 +323,10 @@ function write_isa!(writer::LlvmWriter, node::Node)
     program = writer.checker.program
     value_node = node.children[1]
     value = write_value!(writer, value_node)
-    if !is_open_type(program, value_node.type)
+    if is_run_type(writer.checker, node.children[2].name)
+        note_node!(writer, node)
+        return write_run_type_test!(writer, value, value_node.type, node.children[2].name)
+    elseif !is_open_type(program, value_node.type)
         return write_known_type_test!(writer, value, value_node.type, node.children[2].name)
     end
     return write_type_test!(writer, value, node.children[2].name)

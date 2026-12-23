@@ -562,6 +562,68 @@ function compare_random_constructors(random, count)
     return differences, counts
 end
 
+# --------------------------------------------------------------------------------------------------------------- the types that the run makes
+
+"The run process that also builds each type of the program that it finds, and that stops when its description or its name is not that of the compiler."
+const get_type_check_runtime = OncePerProcess{String}() do
+    path = joinpath(mktempdir(), "giulia")
+    run(`sh $(joinpath(Giulia.RUNTIME_FOLDER, "compile.sh")) $path -DCHECK_MADE_TYPES`)
+    return path
+end
+
+"Values with their types, for the type parameters of a general code."
+const PARAMETER_VALUES = ["3" => "Int", "\"a\"" => "String", "Label(1)" => "Label", "2.5" => "Float64", "UInt8(7)" => "UInt8", "true" => "Bool", "'a'" => "Char", "nothing" => "Nothing",
+                          "[1]" => "Vector{Int}", "Any[1]" => "Vector{Any}", "Item[Label(1)]" => "Vector{Item}", "Box{Int}(3)" => "Box{Int}", "Box{Any}(3)" => "Box{Any}",
+                          "Slot{Int,String}(1, \"a\")" => "Slot{Int,String}", "Tray(Label(2))" => "Tray", "(1, \"a\")" => "Tuple{Int,String}", "(b = 1,)" => "@NamedTuple{b::Int}"]
+
+"The text of a random type that can name the type parameters `T` and `S`."
+function make_random_body_type(random, depth)
+    choice = rand(random, 1:14)
+    (depth <= 1 || choice <= 2) && return rand(random, ["T", "T", "S", "S", rand(random, PLAIN_TYPES)])
+    choice == 3 && return string("Union{Nothing,", make_random_body_type(random, depth - 1), "}")
+    choice == 4 && return string("Union{", make_random_body_type(random, depth - 1), ",", make_random_body_type(random, depth - 1), "}")
+    choice <= 6 && return string("Tuple{", join((make_random_body_type(random, depth - 1) for _ in 1:rand(random, 1:3)), ","), "}")
+    choice == 7 && return make_random_named_type(() -> make_random_body_type(random, depth - 1), random)
+    choice == 8 && return rand(random, ["ItemBox{T}", "ItemBox{<:T}", "ItemBox{S}"])
+    name, count = rand(random, TYPE_COUNTS)
+    return string(name, "{", join((string(rand(random, ["", "", "", "<:"]), make_random_body_type(random, depth - 1)) for _ in 1:count), ","), "}")
+end
+
+"""
+Let the run process make random types that a program also names, and compare its description of each one with that of the compiler. Return the differences, and the number of the
+types. A type that the compiler refuses, such as `ItemBox{Int}`, has no comparison.
+"""
+function compare_made_types(random, count)
+    text = string(TYPE_DEFINITIONS, "function hide(value::Any)::Any\n return value\nend\n")
+    types = String[]
+    for index in 1:count
+        type = make_random_body_type(random, 4)
+        (value, name), (other, other_name) = rand(random, PARAMETER_VALUES, 2)
+        push!(types, replace(type, r"\bT\b" => name, r"\bS\b" => other_name))
+        text *= """
+            function has_type_$index(value::Any)::Bool
+                return value isa $(types[index])
+            end
+            function has_made_type_$index(first::T, second::S, value)::Bool where {T,S}
+                return value isa $type
+            end
+            function run_$index(text::String)
+                if has_type_$index(hide(1)) == has_made_type_$index(hide($value), hide($other), hide(1))
+                    return "equal"
+                end
+                return "different"
+            end
+            """
+    end
+    refused = Set(parse(Int, match(r"_(\d+)\(", slot)[1]) for (slot, _, _) in find_errors(ask_about(text)))
+    # The definitions with an error leave the program.
+    kept = [index for index in 1:count if !(index in refused)]
+    foreach(index -> text = replace(text, Regex("function (has_type|has_made_type|run)_$index\\((?:.|\\n)*?\\nend\\n") => ""), refused)
+    results = run_calls(compile_program(text), ["run_$index" => "" for index in kept]; runtime_path = get_type_check_runtime())
+    differences = ["$(types[index]): $(result.text)" for (index, result) in zip(kept, results) if result.text != "equal"]
+    return differences, length(unique(types[kept]))
+end
+
 "The `::` before the type of an argument, and not one in the type of a tuple with names."
 const ARGUMENT_SIGN = r"(?<=[(]|, )::"
 count_arguments(head) = count(ARGUMENT_SIGN, head)
@@ -587,9 +649,11 @@ function compare_type_parameters(random, count)
     made_differences, made = compare_random_constructors(random, count)
     test_differences = compare_random_tests(random, count, count)
     run_differences, run_selections = compare_run_selections(random, count ÷ 5)
-    differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences])
+    run_type_differences, run_types = compare_made_types(random, count ÷ 3)
+    differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences; run_type_differences])
     foreach(println, differences)
     return (; different = length(differences), types = 10count, tested = count * count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
             no_winner = selections["a winner only in Julia"] + made["a winner only in Julia"], equal = equal_count, made = made["a method"],
-            made_by_default = made["the default constructor"], selected_in_run = run_selections["a call"])
+            made_by_default = made["the default constructor"], selected_in_run = run_selections["a call"],
+            made_in_run = run_types)
 end

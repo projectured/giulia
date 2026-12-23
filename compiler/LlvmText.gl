@@ -70,6 +70,7 @@ mutable struct LlvmWriter
     has_exception_types::Bool                # the constant with the types that `take_exception` needs is in the text
     has_language_types::Bool                 # and the one with the types that an operation on values of open types needs
     has_task_types::Bool                     # and the one with the types that the functions of the tasks need
+    made_types::Vector{Int}                  # the types with a type parameter of a general code whose form is in the text
     declaration_address::String              # when the run checks the declaration of the method: the address of the word of the machine, else ""
     outer_declaration::String                # and the value that the word had at the start of the method
     writes_check::WritesCheck
@@ -114,7 +115,7 @@ function list_call_nodes(checker::FunctionChecker)
 end
 
 function make_llvm_writer(checker::FunctionChecker, is_traced::Bool, layout::RequestLayout)
-    return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], String[], false, false, false, "", "",
+    return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], String[], false, false, false, Int[], "", "",
                       make_writes_check(), "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], 0, false, Int[], "", "", "", "", "", "", "", Int[], String[],
                       String[])
 end
@@ -1215,7 +1216,7 @@ end
 
 # A type as a value is the address of its description, which is the entry of its slot.
 function write_type_value!(writer::LlvmWriter, type::Int)::String
-    entry = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", get_type_number!(writer, type)])
+    entry = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", write_type_number!(writer, type)])
     return add_value!(writer, ["load ptr, ptr ", entry])
 end
 
@@ -2419,7 +2420,11 @@ end
 
 function write_array!(writer::LlvmWriter, node::Node)
     if node.kind == NODE_EMPTY_ARRAY
-        return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_ARRAY), "(ptr %table, i64 ", get_type_number!(writer, node.type), ", i64 0, i64 0)"])
+        note_node!(writer, node)
+        number = write_type_number!(writer, get_vector_type(writer.checker.program.names, node.children[1].name))
+        return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_ARRAY), "(ptr %table, i64 ", number, ", i64 0, i64 0)"])
+    elseif is_open_type(writer.checker.program, node.type)
+        return write_run_array!(writer, node)
     end
     values = String[]
     for element in node.children
@@ -2447,6 +2452,12 @@ end
 function write_undefined_array!(writer::LlvmWriter, node::Node)
     checker = writer.checker
     count = write_value!(writer, node.children[1])
+    if is_run_type(checker, node.name)
+        note_node!(writer, node)
+        number = write_type_number!(writer, node.name)
+        return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_RUN_ARRAY), "(ptr %table, i64 ", number, ", i64 ", count, ", ptr ",
+            write_empty_value!(writer, NAME_NOTHING_TYPE), ")"])
+    end
     element_type = get_element_type(checker.program.names, node.type)
     filler = "null"
     if holds_nothing_first(checker, element_type)
@@ -2463,7 +2474,9 @@ function write_call!(writer::LlvmWriter, node::Node)
     provides(result -> ncodeunits(result) > 0)
     checker = writer.checker
     types = Int[]
-    if node.target == 0
+    if makes_run_struct(checker, node)
+        return write_run_struct!(writer, node)
+    elseif node.target == 0
         types = get_layout!(checker, node.type).field_types
     else
         types = get_called_types(checker, checker.called_slots[node.target])
@@ -2601,15 +2614,23 @@ function write_typed_value!(writer::LlvmWriter, node::Node)
     type = node.children[1].type
     test = node.children[2].name
     value = write_value!(writer, node.children[1])
-    if !is_subtype(writer.checker.program, type, test)
+    if node.name == 1
+        note_node!(writer, node)
+        return write_run_conversion!(writer, value, node)
+    elseif !is_subtype(writer.checker.program, type, test)
         note_node!(writer, node)
         number = make_label_number!(writer)
-        is_good = write_known_type_test!(writer, value, type, test)
+        is_good = ""
+        if is_run_type(writer.checker, test)
+            is_good = write_run_type_test!(writer, value, type, test)
+        else
+            is_good = write_known_type_test!(writer, value, type, test)
+        end
         add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %wrong", number])
         add_label!(writer, "wrong", number)
         address = add_value!(writer, ["ptrtoint ptr ", write_converted!(writer, value, type, NAME_ANY), " to i64"])
         add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_TYPE), ", i64 ", address, ", i64 ",
-            get_type_number!(writer, test), ")"])
+            write_type_number!(writer, test), ")"])
         add_line!(writer, ["unreachable"])
         add_label!(writer, "fits", number)
     end

@@ -1,0 +1,244 @@
+# The types that only the run makes. The general code of `f(value::T) where {T}` makes a `Vector{T}` for the type that the selection found for `T`. The code has the form of
+# the type, and the run process gives the type number of this form for the types of the call: that of a type of the program, or that of a type that it makes
+# (`runtime/MadeType.h`). For the checker, a value of such a type has the open type of all values that it can be: `Vector{<:Item}` for `Vector{T}` with `T<:Item`.
+#
+# The block `forms Box` says how each type with the name `Box` looks, for a struct or an abstract type with type parameters. It is a list of numbers of 8 bytes: the kind of a
+# value of such a type, where `VALUE_OPEN` is an abstract type; a 1 when the program has a method of the call of such a value, and else a 0; the number of the type
+# parameters, and the form of the limit of each one; the number of the types above the type, and their forms; and the number of the fields, and the form of the type of
+# each one. In these forms, a type parameter is one of the type. Only the code that makes such a type reaches the block, so a program without general code has none.
+
+const FORMS_SLOT_START = "forms "
+
+# The kinds of a form of a type that the run can make, after those of `SelectionCode.gl`: a type in braces with the slot of its block, and a tuple with the number of `type Tuple`.
+const FORM_MADE = 8
+const FORM_MADE_TUPLE = 9
+
+function compute_forms_block(program::Program, slot::Int)
+    names = program.names
+    type = get_inner_slot(names, slot)
+    tree = ask_tree(program, type)
+    if !is_type_definition(tree) || !takes_type_parts(program, type)
+        return ""
+    end
+    parameters = list_type_parameters(program, type)
+    parts = list_unknown_types(names, parameters)
+    filled = make_braces_type(names, type, parts)
+    checker = make_slot_checker(program, slot)
+    match = make_match(program, MethodSignature(Int[], make_parameter_nodes(parts)), Int[])
+    kind = VALUE_STRUCT
+    if tree.kind == NODE_MUTABLE_STRUCT
+        kind = VALUE_MUTABLE_STRUCT
+    elseif tree.kind == NODE_ABSTRACT_TYPE
+        kind = VALUE_OPEN
+    end
+    has_call = "0"
+    if kind != VALUE_OPEN && length(list_called_calls(program, filled)) > 0
+        has_call = "1"
+    end
+    words = [make_number_text(kind), has_call, make_number_text(length(parts))]
+    for parameter in parameters
+        add_form!(checker, words, match, replace_parameters(names, parameter.children[1].name, parameters, parts), true)
+    end
+    supertypes = find_supertypes(program, filled)
+    push!(words, make_number_text(length(supertypes)))
+    for supertype in supertypes
+        add_form!(checker, words, match, supertype, true)
+    end
+    field_types = Int[]
+    if kind != VALUE_OPEN
+        field_types = list_field_types(tree)
+    end
+    push!(words, make_number_text(length(field_types)))
+    for field_type in field_types
+        add_form!(checker, words, match, replace_parameters(names, field_type, parameters, parts), true)
+    end
+    if program.needed != 0
+        return ""
+    end
+    slots = [slot]
+    for called in checker.called_slots
+        push!(slots, called)
+    end
+    return write_code(program, slots, combine_texts(["; how a type with the name ", get_text(names, type), " looks\n@f\$0 = constant ", write_words(words), ", align 8\n"]))
+end
+
+# Type parameters with the names of unknown types, so that a form can name them.
+function make_parameter_nodes(types::Vector{Int})
+    nodes = Node[]
+    for type in types
+        push!(nodes, make_node(NODE_TYPED_NAME, type, [make_node(NODE_NAME, NAME_ANY, Node[])]))
+    end
+    return nodes
+end
+
+# A list of numbers of 8 bytes as a constant of LLVM with its type.
+function write_words(words::Vector{String})
+    values = String[]
+    for word in words
+        push!(values, combine_texts(["i64 ", word]))
+    end
+    return write_list(values)
+end
+
+# ---------------------------------------------------------------------------------------------------------------------- the types of a general code
+
+# The type that the checker gives a value whose type names a type parameter of a general code: `Vector{<:Item}` for `Vector{#T {Item}}`.
+function open_unknown_type(names::TextTable, type::Int)
+    if names_unknown_type(names, type)
+        return open_type_parts(names, type, false)
+    end
+    return type
+end
+
+# The type of a value for the checker. The own check of a method keeps the unknown types.
+function open_code_type(checker::FunctionChecker, type::Int)
+    if checker.has_unknown_types
+        return type
+    end
+    return open_unknown_type(checker.program.names, type)
+end
+
+# Whether only the run knows a type in the code of a function. The own check of a method with type parameters names such types too, but it is no code.
+function is_run_type(checker::FunctionChecker, type::Int)
+    return !checker.has_unknown_types && names_unknown_type(checker.program.names, type)
+end
+
+# Whether a name is a type in braces of a struct that only the run knows, such as `Box{T}`.
+function is_run_struct(checker::FunctionChecker, name::Int)
+    return is_run_type(checker, name) && is_struct_name(checker.program.names, name)
+end
+
+# Whether a checked call makes a struct whose type only the run knows. Each other call that makes a struct has its exact type.
+function makes_run_struct(checker::FunctionChecker, node::Node)
+    return node.target == 0 && node.type != 0 && !checker.has_unknown_types && is_open_type(checker.program, node.type) && is_run_type(checker, find_new_name(checker, node))
+end
+
+# The type of `Box{T}(value)`, or of `new(value)` for such a struct. The run process changes each value into the type of its field, so the check only counts the values. A
+# method of the struct can take the call instead when the run knows the type.
+function find_run_struct_type!(checker::FunctionChecker, node::Node, name::Int)
+    program = checker.program
+    has_keyword = false
+    has_error = false
+    node.target = 0
+    for argument in node.children
+        has_keyword = has_keyword || argument.kind == NODE_KEYWORD
+        has_error = find_value_type!(checker, get_argument(argument)) == 0 || has_error
+    end
+    type = find_type!(checker, name, node)
+    if type == 0 || has_error
+        return 0
+    elseif is_abstract_type(program, name) || has_keyword || !is_name_of_new(program.names, node.name) && !uses_default_constructor(program, name, Int[])
+        add_check_error!(checker, node, combine_texts(["a method of ", show_unknown_types(get_text(program.names, name)), " in a call that selects its method in the run", NOT_IN_RUN_YET]))
+        return 0
+    end
+    layout = get_layout!(checker, name)
+    if length(node.children) != length(layout.field_names)
+        add_check_error!(checker, node, combine_texts([show_unknown_types(get_text(program.names, name)), " has ", make_number_text(length(layout.field_names)),
+            " fields, it gets ", make_number_text(length(node.children)), " values"]))
+        return 0
+    end
+    return open_code_type(checker, type)
+end
+
+# The unknown types of the code of a method with type parameters, in the order of the type parameters.
+function list_code_parameters(program::Program, slot::Int)
+    names = program.names
+    method = get_general_slot(names, get_positional_slot(names, slot))
+    if has_slot_start(names, slot, DEFAULT_SLOT_START)
+        method = find_default_method(program, method)
+    end
+    tree = ask_tree(program, method)
+    if tree.kind != NODE_FUNCTION
+        return Int[]
+    end
+    return list_unknown_types(names, get_type_parameters(tree))
+end
+
+# The number of a type for the code of a function: a constant, or for a type that names a type parameter of a general code the number that the run process gives.
+function write_type_number!(writer::LlvmWriter, type::Int)
+    program = writer.checker.program
+    if !names_unknown_type(program.names, type)
+        return get_type_number!(writer, type)
+    end
+    use_selected_types!(writer)
+    place = find_number_place(writer.made_types, type)
+    if place == 0
+        match = make_match(program, MethodSignature(Int[], make_parameter_nodes(list_code_parameters(program, writer.checker.slot))), Int[])
+        words = String[]
+        add_form!(writer.checker, words, match, type, true)
+        push!(writer.made_types, type)
+        place = length(writer.made_types)
+        append_text!(writer.constants, combine_texts([get_form_name(place), " = private unnamed_addr constant ", write_words(words), ", align 8\n"]))
+    end
+    return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MAKE_TYPE), "(ptr %table, ptr ", get_form_name(place), ", ptr %selected)"])
+end
+
+function get_form_name(place::Int)
+    return combine_texts(["@y\$0_", make_number_text(place)])
+end
+
+# Read the types that the selection of this call found for the type parameters. The code reads them before its other instructions, because the next selection writes others into the
+# same word of the machine. It clears the word, so a call without a selection finds no types there.
+function use_selected_types!(writer::LlvmWriter)
+    if length(writer.made_types) == 0
+        append_text!(writer.memories, combine_texts(["  %selecting = load ptr, ptr ", get_table_name(writer.is_traced), "\n  %selected_place = getelementptr ptr, ptr %selecting, i64 ",
+            make_number_text(SELECTED_TYPES_PLACE - 1), "\n  %selected = load ptr, ptr %selected_place\n  store ptr null, ptr %selected_place\n"]))
+    end
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ the uses of such a type
+
+# Whether a value has a type that only the run knows. The parts of a tuple have their own types, so the run process gets the whole value of one.
+function write_run_type_test!(writer::LlvmWriter, value::String, type::Int, test::Int)::String
+    program = writer.checker.program
+    if is_subtype(program, type, test)
+        return "true"
+    elseif !can_meet(program, type, open_code_type(writer.checker, test))
+        return "false"
+    end
+    number = write_type_number!(writer, test)
+    if is_open_type(program, type) || is_tuple_type(program.names, type)
+        return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_HOLDS_VALUE), "(ptr %table, i64 ", number, ", ptr ", write_converted!(writer, value, type, NAME_ANY), ")"])
+    end
+    return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_IS_SUBTYPE), "(ptr %table, i64 ", get_type_number!(writer, type), ", i64 ", number, ")"])
+end
+
+# The value of a `return` as a value of the written type of the result.
+function write_run_conversion!(writer::LlvmWriter, value::String, node::Node)
+    open = write_converted!(writer, value, node.children[1].type, NAME_ANY)
+    number = write_type_number!(writer, node.children[2].name)
+    changed = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_CONVERT_VALUE), "(ptr %table, i64 ", number, ", ptr ", open, ", ptr ", write_language_types!(writer), ")"])
+    return write_converted!(writer, changed, NAME_ANY, node.type)
+end
+
+# `T[a, b]`.
+function write_run_array!(writer::LlvmWriter, node::Node)
+    values = write_open_values!(writer, node.children)
+    note_node!(writer, node)
+    number = write_type_number!(writer, get_vector_type(writer.checker.program.names, node.name))
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COLLECT_VALUES), "(ptr %table, i64 ", number, ", ptr ", values, ", i64 ",
+        make_number_text(length(node.children)), ", ptr ", write_language_types!(writer), ")"])
+end
+
+# `Box{T}(value)` and `new{T}(value)`.
+function write_run_struct!(writer::LlvmWriter, node::Node)
+    values = write_open_values!(writer, node.children)
+    note_node!(writer, node)
+    number = write_type_number!(writer, find_new_name(writer.checker, node))
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_STRUCT), "(ptr %table, i64 ", number, ", ptr ", values, ", ptr ", write_language_types!(writer), ")"])
+end
+
+# A list with some values as values of open types. The code computes all values before it writes the first one, because one of them can use the same list.
+function write_open_values!(writer::LlvmWriter, nodes::Vector{Node})
+    values = String[]
+    for node in nodes
+        argument = get_argument(node)
+        push!(values, write_converted!(writer, write_value!(writer, argument), argument.type, NAME_ANY))
+    end
+    list = make_memory!(writer, combine_texts(["[", make_number_text(length(values)), " x ptr]"]))
+    for index in 1:length(values)
+        address = add_value!(writer, ["getelementptr ptr, ptr ", list, ", i64 ", make_number_text(index - 1)])
+        add_line!(writer, ["store ptr ", values[index], ", ptr ", address])
+    end
+    return list
+end

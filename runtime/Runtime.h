@@ -23,6 +23,7 @@ struct WaitingCalls;
 typedef void AddWaitingCalls(struct WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end);
 
 enum { SLOT_LIMIT = 1 << 24 };         // the most slots of a program
+enum { MADE_TYPE_LIMIT = 1 << 16 };    // the most types that one run can make; their numbers are above those of the slots
 
 typedef struct {
     int code_file;
@@ -550,6 +551,19 @@ typedef struct {
     int64_t (*draw_number)(char **table, int64_t first, int64_t last, const int64_t *types);
     void (*fill_array)(char **table, Array *array, const Array *values, int64_t first, int64_t last, const int64_t *types);
     void (*seed_numbers)(char **table, int64_t seed);
+    // The entries 146 to 163 are empty.
+    void *empty_entries[18];
+    // The code of a method with type parameters that compiles one time for each type uses the next six. `make_type` gives the number of the type of a form of
+    // `MadeType.h`, in which the type parameters have the types at `types`. `make_struct` gives a struct of a type from the values of its fields, which are values of open
+    // types, with the `types` of `convert_value`. `make_array` gives an array of a type with some elements without a value, and `collect_values` one with some values.
+    // `selected_types` has the types that the last selection of a method found for its type parameters, a 0 for one without a type, or it is NULL.
+    int64_t (*make_type)(char **table, const int64_t *form, const int64_t *types);
+    char *(*make_struct)(char **table, int64_t type, char *const *values, const int64_t *types);
+    Array *(*make_array)(char **table, int64_t type, int64_t count, const char *filler);
+    Array *(*collect_values)(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types);
+    // `holds_value` says whether a value is one of a type.
+    const int64_t *selected_types;
+    bool (*holds_value)(char **table, int64_t type, const char *value);
     // Only the process uses the rest.
     TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
     Text **names;                       // those of the program that runs, which the print reads
@@ -641,6 +655,9 @@ bool has_code(Program *program, int64_t offset);
 const char *get_code(Program *program, int64_t offset);
 
 void prepare_calls(size_t memory_size);
+// Lets each run of the process make types (`MadeType.h`), and says whether a run made one.
+void allow_made_types(void);
+bool has_made_types(void);
 void take_interrupts(void);
 void end_at_interrupt(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);

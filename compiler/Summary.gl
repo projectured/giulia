@@ -1056,6 +1056,11 @@ function add_type_test_step!(facts::LocalFacts, checker::FunctionChecker, type::
     program = checker.program
     if type == 0 || test == 0 || name != NAME_ISA && !can_meet(program, type, test)
         return
+    elseif is_run_type(checker, test)
+        if !is_subtype(program, type, test) && can_meet(program, type, open_code_type(checker, test))
+            add_open_step!(facts, STEP_OPEN_USE, name, node.number)
+        end
+        return
     end
     if is_open_type(program, type) && finds_open_part(program, test) || !is_open_type(program, type) && finds_known_part(program, type, test)
         add_open_step!(facts, STEP_OPEN_USE, name, node.number)
@@ -1639,6 +1644,8 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         if node.target != 0 && node.type != 0 && !is_shared_type(program.names, node.type)
             # Behind a test with `isa`, the read of a variable gives a value of the tested type.
             add_box!(facts, checker, get_held_type(checker, node.target), node.type, node)
+        elseif node.target == 0 && node.type == NAME_DATA_TYPE && is_run_type(checker, node.name)
+            add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
         end
         if !can_hold_object(program, node.type)
             return 0
@@ -1744,7 +1751,12 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return add_value_call_steps!(facts, checker, node)
     elseif kind == NODE_TYPED_VALUE
         value = add_value_steps!(facts, checker, node.children[1])
-        if !is_subtype(program, node.children[1].type, node.children[2].name)
+        if node.name == 1
+            value = place_value!(facts, checker, value, node.children[1].type, NAME_ANY, node)
+            add_run_change!(facts, checker, node)
+            add_make!(facts, checker, node.type, node)
+            return value
+        elseif !is_subtype(program, node.children[1].type, node.children[2].name)
             add_throw!(facts, checker, NAME_TYPE_ERROR, node)
             add_type_test_step!(facts, checker, node.children[1].type, node.children[2].name, NAME_DECLARE, node)
         end
@@ -1757,6 +1769,29 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return get_constant_value!(facts, node)
     end
     return 0
+end
+
+# The run process changes a value into a type that only the run knows, as `convert` of Julia does. It throws each exception that such a change can throw.
+function add_run_change!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    add_throw!(facts, checker, NAME_METHOD_ERROR, node)
+    add_throw!(facts, checker, NAME_INEXACT_ERROR, node)
+    add_throw!(facts, checker, NAME_CODE_POINT_ERROR, node)
+    add_throw!(facts, checker, NAME_INVALID_CHAR_ERROR, node)
+    add_open_step!(facts, STEP_OPEN_USE, get_number!(checker.program.names, "convert"), node.number)
+end
+
+# The code makes an array or a struct of a type that only the run knows. The run process changes each value into the type of its place.
+function add_run_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    add_make!(facts, checker, node.type, node)
+    value = add_new_value!(facts, 0, node)
+    for child in node.children
+        add_held_value!(facts, checker, get_argument(child), value, NAME_ANY, node)
+    end
+    if length(node.children) > 0
+        add_run_change!(facts, checker, node)
+    end
+    add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
+    return value
 end
 
 # A new array or a tuple holds the values of its elements or parts. A tuple is a part of its place, as a struct that can not change.
@@ -1774,6 +1809,11 @@ function add_part_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
             add_held_value!(facts, checker, part, value, part.type, node)
         end
         return value
+    elseif node.kind == NODE_TYPED_ARRAY && is_run_type(checker, node.name)
+        return add_run_value_steps!(facts, checker, node)
+    elseif is_open_type(checker.program, node.type)
+        # `T[]`
+        add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
     end
     add_make!(facts, checker, node.type, node)
     value = add_new_value!(facts, 0, node)
@@ -1904,8 +1944,13 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         # `Vector{T}(undef, count)`
         add_value_steps!(facts, checker, node.children[1])
         add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
-        add_make!(facts, checker, name, node)
+        if is_run_type(checker, name)
+            add_open_step!(facts, STEP_OPEN_USE, node.type, node.number)
+        end
+        add_make!(facts, checker, node.type, node)
         return add_new_value!(facts, 0, node)
+    elseif makes_run_struct(checker, node)
+        return add_run_value_steps!(facts, checker, node)
     elseif node.target == 0 && node.type != 0 && (is_name_of_new(program.names, name) || has_layout(program, name))
         # The call makes a value from its fields. A call of a struct with a target calls a method of the struct. A struct that can not change is a part of
         # its place, and needs no memory.

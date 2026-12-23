@@ -1,0 +1,795 @@
+// The types that only the run makes, which `Machine.c` includes. The general code of `f(value::T) where {T}` makes a `Vector{T}`, and no text of the program names a
+// `Vector{Label}`. The code gives the run process the form of the type (`TypeMatch.h`), and a list with the types that the selection found for the type parameters.
+//
+// The run process knows the types of the program by their descriptions, so it first looks for the type among them. Else it makes a description with a type number
+// above those of all slots. The description has the words that `compiler/Description.gl` writes for a type of the program, so each other part of the run process works with a
+// made type as with a type of the program. The numbers, the descriptions and the names of the made types stay until the process ends. Only a run whose program never
+// changes can make a type.
+//
+// A form for a type that the run can make has two more kinds:
+//
+// - FORM_MADE: the type number of the name before the braces, or 0 for `Vector`; the slot of the block `forms Box`, or 0 for `Vector`; the number of the forms in the
+//   braces; and these forms
+// - FORM_MADE_TUPLE: the type number of `Tuple`; the number of the parts, and their forms
+//
+// The block `forms Box` says how a type with the name `Box` looks. It is a list of words of 8 bytes: the kind of a value of such a type as an `enum ValueKind`, where
+// `VALUE_OPEN` is an abstract type; whether the program can call such a value; the number of the type parameters, and the form of the limit of each one; the number of the
+// types above the type, and their forms; and the number of the fields, and the form of the type of each one. `compiler/MadeType.gl` writes it.
+
+enum { FORM_MADE = 8, FORM_MADE_TUPLE };
+
+// A type in braces or a type of a field. As an open type it stands for each type below it, as `Item` in `Vector{<:Item}`.
+typedef struct {
+    int64_t is_open, type;
+} FormType;
+
+typedef struct {
+    int64_t count, room;
+    FormType *items;
+} FormTypes;
+
+// What the process knows about a type that it made. It writes the description when the types of all fields have their numbers.
+typedef struct {
+    int64_t kind;                       // an `enum ValueKind`
+    int64_t seed;                       // the first number of `objectid`: of a tuple the type number of `Tuple` or of `NamedTuple`
+    int64_t family;                     // the type number of the name before the braces, or 0 for `Vector`
+    int64_t forms_slot;                 // the slot of the block `forms Box`, or 0
+    const int64_t *limits;              // the forms of the limits of the type parameters in this block, or NULL
+    const JuliaPart *names;             // the part for Julia of a tuple type with the same names, or NULL
+    bool has_open_part;                 // of a tuple with names, as `has_parts_limit` says
+    FormTypes parts;                    // the types in the braces
+    FormTypes above;                    // the types above the type, or the members of a union
+    FormTypes fields;                   // the types of the fields or of the parts, or of the elements of an array
+} MadeType;
+
+static MadeType *made_types;            // the type with the number `SLOT_LIMIT + 1` has the place 0
+static int64_t made_count, ready_count, made_room;      // the types from `ready_count` on have no description yet
+
+// The table of the known types, by what stands in their braces. A place has a type number, or 0.
+static int64_t *known_types, known_room, known_count;
+
+static bool can_make_types;
+void allow_made_types(void) { can_make_types = true; }
+bool has_made_types(void) { return made_count > 0; }
+
+// What makes a type the same type: words that `write_type_key` gives. The kind is one of these.
+enum { KEY_BRACES = 1, KEY_UNION, KEY_TUPLE, KEY_NAMED_TUPLE };
+typedef struct {
+    int64_t count, room, *words;
+} TypeKey;
+
+static void add_word(TypeKey *list, int64_t word) {
+    if (list->count == list->room) {
+        list->room = 2 * list->room + 16;
+        list->words = reallocate(list->words, list->room * sizeof *list->words);
+    }
+    list->words[list->count++] = word;
+}
+
+static void add_form_type(FormTypes *list, bool is_open, int64_t type) {
+    if (list->count == list->room) {
+        list->room = 2 * list->room + 4;
+        list->items = reallocate(list->items, list->room * sizeof *list->items);
+    }
+    list->items[list->count++] = (FormType){is_open, type};
+}
+
+static bool is_made_type(int64_t type) { return type > SLOT_LIMIT; }
+static MadeType *get_made_type(int64_t type) { return &made_types[type - SLOT_LIMIT - 1]; }
+
+// The type that the server knows for a type of the run: a made type has the name before its braces.
+static int64_t get_program_type(int64_t type) { return is_made_type(type) ? get_made_type(type)->family : type; }
+
+// Whether a slot is that of a type. The server gives each type a name. A block of methods can have names too, with a line end between two, and the slot of a field has no description.
+static bool is_type_number(char **table, Text *const *names, int64_t slot) {
+    const Text *name = names[slot];
+    const int64_t *words = (const int64_t *)table[slot];
+    return name && words && words[0] >= DESCRIPTION_STRUCT && words[0] <= DESCRIPTION_TASK && !memchr(name->bytes, '\n', name->count);
+}
+
+// The words of a union do not depend on the order of its members.
+static void sort_words(int64_t *words, int64_t count) {
+    for (int64_t index = 1; index < count; index++) {
+        int64_t word = words[index], place = index;
+        for (; place > 0 && words[place - 1] > word; place--) words[place] = words[place - 1];
+        words[place] = word;
+    }
+}
+
+static void add_names_words(TypeKey *key, const JuliaPart *part, bool has_open_part) {
+    const Text *names = get_part_names(part);
+    add_word(key, has_open_part);
+    add_word(key, names->count);
+    for (int64_t place = 0; place < names->count; place += 8) {
+        int64_t word = 0;
+        memcpy(&word, names->bytes + place, names->count - place < 8 ? names->count - place : 8);
+        add_word(key, word);
+    }
+}
+
+// Writes what makes a made type the same type.
+static void write_made_key(const MadeType *type, TypeKey *key) {
+    key->count = 0;
+    const FormTypes *parts = type->kind == VALUE_TUPLE || type->kind == VALUE_NAMED_TUPLE || type->kind == VALUE_ARRAY ? &type->fields : &type->parts;
+    if (type->parts.count == 0 && type->kind == VALUE_OPEN) {
+        add_word(key, KEY_UNION);
+        for (int64_t index = 0; index < type->above.count; index++) add_word(key, type->above.items[index].type);
+        sort_words(key->words + 1, key->count - 1);
+        return;
+    }
+    add_word(key, type->kind == VALUE_TUPLE ? KEY_TUPLE : type->kind == VALUE_NAMED_TUPLE ? KEY_NAMED_TUPLE : KEY_BRACES);
+    if (type->kind == VALUE_NAMED_TUPLE) add_names_words(key, type->names, type->has_open_part);
+    else if (type->kind != VALUE_TUPLE) add_word(key, type->kind == VALUE_ARRAY ? 0 : type->family);
+    for (int64_t index = 0; index < parts->count; index++) {
+        add_word(key, type->kind == VALUE_TUPLE || type->kind == VALUE_NAMED_TUPLE ? 0 : parts->items[index].is_open);
+        add_word(key, parts->items[index].type);
+    }
+}
+
+// Writes the same for a type of the program. Returns whether it has such words: a type without braces has none.
+static bool write_program_key(const TypeDescription *description, TypeKey *key) {
+    key->count = 0;
+    const JuliaPart *part = find_julia_part(description);
+    const BracesPart *braces = find_braces_part(description);
+    const int64_t *above = description->places + description->place_count;
+    if (description->kind == DESCRIPTION_UNION) {
+        if (above[1] == 0) return false;
+        add_word(key, KEY_UNION);
+        for (int64_t index = 1; index <= above[0]; index++) add_word(key, above[index]);
+        sort_words(key->words + 1, key->count - 1);
+    } else if (description->kind == DESCRIPTION_ARRAY) {
+        add_word(key, KEY_BRACES);
+        add_word(key, 0);
+        add_word(key, 0);
+        add_word(key, part->count);
+    } else if (part->kind == VALUE_TUPLE || part->kind == VALUE_NAMED_TUPLE) {
+        add_word(key, part->kind == VALUE_TUPLE ? KEY_TUPLE : KEY_NAMED_TUPLE);
+        if (part->kind == VALUE_NAMED_TUPLE) add_names_words(key, part, has_parts_limit(part));
+        for (int64_t index = 0; index < part->count; index++) {
+            add_word(key, 0);
+            add_word(key, part->fields[2 * index + 1]);
+        }
+    } else if (braces) {
+        add_word(key, KEY_BRACES);
+        add_word(key, braces->family);
+        for (int64_t index = 0; index < braces->count; index++) {
+            add_word(key, braces->parts[index].is_limit);
+            add_word(key, braces->parts[index].type);
+        }
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static uint64_t hash_words(const TypeKey *key) {
+    uint64_t hash = key->count;
+    for (int64_t index = 0; index < key->count; index++) hash = (hash ^ (uint64_t)key->words[index]) * 0x9E3779B97F4A7C15u;
+    return hash ^ (hash >> 29);
+}
+
+// The place of the type with a key in the table of the known types, or the empty place for it.
+static int64_t *find_known_place(char **table, const TypeKey *key) {
+    static TypeKey other;
+    uint64_t index = hash_words(key) & (known_room - 1);
+    for (; known_types[index]; index = (index + 1) & (known_room - 1)) {
+        int64_t type = known_types[index];
+        if (is_made_type(type)) write_made_key(get_made_type(type), &other);
+        else write_program_key((const TypeDescription *)table[type], &other);
+        if (other.count == key->count && memcmp(other.words, key->words, key->count * sizeof *key->words) == 0) break;
+    }
+    return &known_types[index];
+}
+
+static void add_known_type(char **table, int64_t type, const TypeKey *key) {
+    if (2 * (known_count + 1) > known_room) {
+        int64_t *old = known_types, old_room = known_room;
+        static TypeKey other;
+        known_room = old_room ? 2 * old_room : 1024;
+        known_types = reallocate(NULL, known_room * sizeof *known_types);
+        memset(known_types, 0, known_room * sizeof *known_types);
+        for (int64_t index = 0; index < old_room; index++) {
+            if (!old[index]) continue;
+            if (is_made_type(old[index])) write_made_key(get_made_type(old[index]), &other);
+            else write_program_key((const TypeDescription *)table[old[index]], &other);
+            *find_known_place(table, &other) = old[index];
+        }
+        free(old);
+    }
+    int64_t *place = find_known_place(table, key);
+    if (*place) return;
+    *place = type;
+    known_count++;
+}
+
+// Puts the types of the program and those that the process made into the table.
+static void make_known_types(char **table) {
+    static TypeKey key;
+    const Machine *run = get_machine(table);
+    free(known_types);
+    known_types = NULL;
+    known_room = known_count = 0;
+    for (int64_t slot = 1; slot <= run->name_count; slot++)
+        if (is_type_number(table, run->names, slot) && write_program_key((const TypeDescription *)table[slot], &key)) add_known_type(table, slot, &key);
+    for (int64_t index = 0; index < made_count; index++) {
+        write_made_key(&made_types[index], &key);
+        add_known_type(table, SLOT_LIMIT + 1 + index, &key);
+    }
+    if (!known_room) add_known_type(table, 0, &key);
+}
+
+static void free_made_type(MadeType *type) {
+    free(type->parts.items);
+    free(type->above.items);
+    free(type->fields.items);
+}
+
+#ifdef CHECK_MADE_TYPES
+static void check_program_type(char **table, MadeType *type, int64_t number);
+#else
+static void check_program_type(char **table, MadeType *type, int64_t number) {
+    (void)table, (void)number;
+    free_made_type(type);
+}
+#endif
+
+// Gives a type its number, when the program and the process have no such type yet. The caller fills the fields of a new type.
+static int64_t find_or_add_type(char **table, MadeType *type, bool *is_new) {
+    static TypeKey key;
+    if (!known_types) make_known_types(table);
+    write_made_key(type, &key);
+    int64_t found = *find_known_place(table, &key);
+    *is_new = !found;
+    if (found) {
+        check_program_type(table, type, found);
+        return found;
+    }
+    if (!can_make_types) stop_match(table, "a type that no text of the program names, in a run whose program can change,");
+    if (made_count == MADE_TYPE_LIMIT) {
+        snprintf(fault_text, sizeof fault_text, "the run made more than %d types", MADE_TYPE_LIMIT);
+        stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
+    }
+    if (made_count == made_room) {
+        made_room = 2 * made_room + 16;
+        made_types = reallocate(made_types, made_room * sizeof *made_types);
+    }
+    made_types[made_count++] = *type;
+    add_known_type(table, SLOT_LIMIT + made_count, &key);
+    return SLOT_LIMIT + made_count;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------- from a form to a type
+
+static FormType read_form(char **table, const int64_t **form, const FormType *types);
+static const int64_t *skip_made_form(const int64_t *form);
+static void read_type_parts(char **table, MadeType *made, int64_t type);
+
+// A part in braces. `Vector{Vector{T}}` with an open `T` is `Vector{<:Vector{<:Item}}`, because a type in braces is no wider with a wider part.
+static bool add_form_part(char **table, FormTypes *parts, const int64_t **form, const FormType *types) {
+    bool is_limit = **form == FORM_LIMIT;
+    if (is_limit) ++*form;
+    FormType part = read_form(table, form, types);
+    add_form_type(parts, is_limit || part.is_open, part.type);
+    return part.is_open;
+}
+
+// Adds a type to the members of a union, each member one time. Returns `false` for `Any`, because a union with it is `Any`.
+static bool add_union_member(char **table, FormTypes *members, int64_t type) {
+    const int64_t *above = NULL;
+    FormTypes made = {0};
+    if (is_made_type(type)) {
+        if (get_made_type(type)->kind == VALUE_OPEN && get_made_type(type)->parts.count == 0) made = get_made_type(type)->above;
+    } else if (((const TypeDescription *)table[type])->kind == DESCRIPTION_UNION) {
+        const TypeDescription *description = (const TypeDescription *)table[type];
+        above = description->places + description->place_count;
+        if (above[1] == 0) return false;
+    }
+    for (int64_t index = 0; index < made.count; index++) add_union_member(table, members, made.items[index].type);
+    for (int64_t index = 1; above && index <= above[0]; index++) add_union_member(table, members, above[index]);
+    if (above || made.count) return true;
+    for (int64_t index = 0; index < members->count; index++)
+        if (members->items[index].type == type) return true;
+    add_form_type(members, false, type);
+    return true;
+}
+
+// The type with the members of a list, which this function frees.
+static int64_t find_union(char **table, FormTypes *members) {
+    if (members->count == 1) {
+        int64_t type = members->items[0].type;
+        free(members->items);
+        return type;
+    }
+    bool is_new;
+    return find_or_add_type(table, &(MadeType){.kind = VALUE_OPEN, .above = *members}, &is_new);
+}
+
+// A type with braces. A new one gets the types above it and those of its fields, which can name the type itself.
+static FormType find_braces_type(char **table, int64_t family, int64_t forms_slot, FormTypes *parts, bool is_open) {
+    bool leaves_open = false, is_new;
+    for (int64_t index = 0; index < parts->count; index++) leaves_open |= parts->items[index].is_open;
+    if (family == 0) {
+        MadeType type = {.kind = leaves_open ? VALUE_OPEN : VALUE_ARRAY};
+        *(leaves_open ? &type.parts : &type.fields) = *parts;
+        return (FormType){is_open, find_or_add_type(table, &type, &is_new)};
+    }
+    mark_type(table, forms_slot);
+    const int64_t *word = (const int64_t *)table[forms_slot];
+    int64_t kind = *word++;
+    bool can_be_called = *word++;
+    // The limits stand behind the number of the type parameters.
+    MadeType made = {.kind = leaves_open ? VALUE_OPEN : kind, .family = family, .forms_slot = forms_slot, .limits = word + 1, .parts = *parts};
+    int64_t type = find_or_add_type(table, &made, &is_new);
+    if (!is_new) return (FormType){is_open, type};
+    if (can_be_called) stop_match(table, "a struct with a method of its call, whose type only the run makes,");
+    // The list of the made types can move while the parts get their numbers, so they go to the type at the end.
+    read_type_parts(table, &made, type);
+    made_types[type - SLOT_LIMIT - 1] = made;
+    return (FormType){is_open, type};
+}
+
+// Reads the types above a type with braces and the types of its fields from the block of its name.
+static void read_type_parts(char **table, MadeType *made, int64_t type) {
+    const int64_t *word = made->limits;
+    for (int64_t index = 0; index < made->limits[-1]; index++) word = skip_made_form(word);
+    for (int64_t count = *word++; count > 0; count--) {
+        FormType above = read_form(table, &word, made->parts.items);
+        // The type `AbstractBox` with each part open is the name alone, which stands behind it in the list.
+        bool is_known = above.type == type;
+        for (int64_t index = 0; index < made->above.count; index++) is_known |= made->above.items[index].type == above.type;
+        if (!is_known) add_form_type(&made->above, false, above.type);
+    }
+    if (made->kind == VALUE_OPEN) return;
+    for (int64_t count = *word++; count > 0; count--) add_form_type(&made->fields, false, read_form(table, &word, made->parts.items).type);
+}
+
+// The type of a form, and the word after the form in `form`.
+static FormType read_form(char **table, const int64_t **form, const FormType *types) {
+    check_stack();
+    int64_t kind = *(*form)++;
+    if (kind == FORM_TYPE) {
+        mark_type(table, **form);
+        return (FormType){false, *(*form)++};
+    }
+    if (kind == FORM_PARAMETER) {
+        FormType type = types[*(*form)++];
+        if (!type.type) stop_match(table, "a type parameter that the call leaves without a type");
+        return type;
+    }
+    if (kind == FORM_ADDRESS) stop_match(table, "the type of an address with a type that only the run knows");
+    FormTypes parts = {0};
+    bool is_open = false, is_new;
+    if (kind == FORM_MADE) {
+        int64_t family = *(*form)++, forms_slot = *(*form)++;
+        for (int64_t count = *(*form)++; count > 0; count--) is_open |= add_form_part(table, &parts, form, types);
+        return find_braces_type(table, family, forms_slot, &parts, is_open);
+    }
+    if (kind == FORM_UNION) {
+        int64_t any_type = 0;
+        for (int64_t count = *(*form)++; count > 0; count--) {
+            FormType member = read_form(table, form, types);
+            is_open |= member.is_open;
+            if (!add_union_member(table, &parts, member.type)) any_type = member.type;
+        }
+        if (!any_type) return (FormType){is_open, find_union(table, &parts)};
+        free(parts.items);
+        return (FormType){false, any_type};
+    }
+    MadeType tuple = {.kind = kind == FORM_NAMED_TUPLE ? VALUE_NAMED_TUPLE : VALUE_TUPLE};
+    int64_t first = *(*form)++;
+    if (kind == FORM_NAMED_TUPLE) {
+        tuple.names = find_julia_part((const TypeDescription *)table[first]);
+        first = tuple.names->seed;
+        add_form_type(&tuple.above, false, first);
+    }
+    tuple.seed = first;
+    for (int64_t count = *(*form)++; count > 0; count--) {
+        FormType part = read_form(table, form, types);
+        is_open |= part.is_open;
+        add_form_type(&tuple.fields, false, part.type);
+    }
+    tuple.has_open_part = is_open;
+    return (FormType){is_open, find_or_add_type(table, &tuple, &is_new)};
+}
+
+// The word after a form, also after one of the two kinds that the run can make.
+static const int64_t *skip_made_form(const int64_t *form) {
+    if (*form == FORM_LIMIT) return skip_made_form(form + 1);
+    if (*form == FORM_TYPE || *form == FORM_PARAMETER || *form == FORM_ADDRESS) return skip_form(form);
+    int64_t kind = *form;
+    form += kind == FORM_MADE ? 3 : kind == FORM_UNION ? 1 : 2;
+    for (int64_t count = *form++; count > 0; count--) form = skip_made_form(form);
+    return form;
+}
+
+// ------------------------------------------------------------------------------------------------------------- the description of a made type
+
+static void write_made_description(char **table, int64_t type);
+
+static int64_t get_value_kind(char **table, int64_t type) {
+    return is_made_type(type) ? get_made_type(type)->kind : find_julia_part((const TypeDescription *)table[type])->kind;
+}
+
+// The bytes at whose multiples a value of a type can start in a struct.
+static int64_t find_alignment(char **table, int64_t type) {
+    const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
+    if (holds_address(part)) return 8;
+    if (part->kind == VALUE_NOTHING) return 1;
+    if (part->kind != VALUE_STRUCT && part->kind != VALUE_FUNCTION && !is_inline_tuple_kind(part->kind)) return ((const TypeDescription *)table[type])->size;
+    int64_t alignment = 1;
+    for (int64_t index = 0; index < part->count; index++) {
+        int64_t found = find_alignment(table, part->fields[2 * index + 1]);
+        if (found > alignment) alignment = found;
+    }
+    return alignment;
+}
+
+// Adds the pointers of a value at an offset, and its other parts, as `add_places!` and `add_parts!` of the compiler do. Returns the bytes that the value has there.
+static int64_t add_value_places(char **table, int64_t type, int64_t offset, TypeKey *places, TypeKey *parts) {
+    int64_t kind = get_value_kind(table, type);
+    if (kind == VALUE_OPEN || is_address_kind(kind)) {
+        add_word(places, offset);
+        return 8;
+    }
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    if (kind == VALUE_STRUCT || kind == VALUE_FUNCTION || is_inline_tuple_kind(kind)) {
+        for (int64_t index = 0; index < description->place_count; index++) add_word(places, offset + description->places[index]);
+        const int64_t *identity = find_identity(description);
+        for (int64_t index = 0; index < identity[1]; index++) {
+            add_word(parts, offset + identity[2 + 2 * index]);
+            add_word(parts, identity[3 + 2 * index]);
+        }
+    } else if (description->size > 0) {
+        add_word(parts, offset);
+        add_word(parts, description->size);
+    }
+    return description->size;
+}
+
+static bool lies_in_place(int64_t kind) { return kind != VALUE_OPEN && !is_address_kind(kind); }
+
+// Writes the descriptions of the types whose values lie in a value of the type, because its size needs theirs.
+static void write_inner_descriptions(char **table, const FormTypes *fields) {
+    for (int64_t index = 0; index < fields->count; index++) {
+        int64_t field = fields->items[index].type;
+        if (is_made_type(field) && !table[field] && lies_in_place(get_made_type(field)->kind)) write_made_description(table, field);
+    }
+}
+
+static void append_name(TypeKey *bytes, const char *text, size_t size) {
+    int64_t used = bytes->count;
+    if (used + (int64_t)size + 1 > bytes->room) {
+        bytes->room = 2 * (used + size + 1);
+        bytes->words = reallocate(bytes->words, bytes->room);
+    }
+    memcpy((char *)bytes->words + used, text, size);
+    bytes->count += size;
+}
+
+static bool is_name_letter(char letter) {
+    return (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z') || (letter >= '0' && letter <= '9') || letter == '_' || letter < 0;
+}
+
+// The next letter of the text that the compiler has for a type, from the name that Julia prints: the compiler writes `Int` for `Int64`, and no space after a comma.
+static int read_type_letter(const Text *name, int64_t *place) {
+    const char *letter = name->bytes + *place;
+    int64_t left = name->count - *place;
+    if (left >= 2 && *place >= 3 && memcmp(letter - 3, "Int64", 5) == 0 && (*place == 3 || !is_name_letter(letter[-4])) && (left == 2 || !is_name_letter(letter[2]))) {
+        *place += 2;
+        return read_type_letter(name, place);
+    }
+    if (left >= 1 && *place >= 1 && letter[0] == ' ' && letter[-1] == ',') {
+        ++*place;
+        return read_type_letter(name, place);
+    }
+    if (left == 0) return -1;
+    ++*place;
+    return (unsigned char)*letter;
+}
+
+static int compare_names(const void *first, const void *second) {
+    int64_t place = 0, other_place = 0;
+    while (true) {
+        int letter = read_type_letter(*(Text *const *)first, &place), other = read_type_letter(*(Text *const *)second, &other_place);
+        if (letter != other || letter < 0) return letter - other;
+    }
+}
+
+static void append_part_names(TypeKey *bytes, Text *const *names, const FormTypes *parts, int64_t count, bool is_union) {
+    const Text *texts[count + 1];
+    for (int64_t index = 0; index < count; index++) texts[index] = names[parts->items[index].type];
+    // As in the compiler, `Nothing` is the first member of a union, and the others have the order of their names.
+    int64_t first = 0;
+    for (int64_t index = 0; is_union && index < count; index++) {
+        if (!has_text(texts[index], "Nothing")) continue;
+        const Text *nothing = texts[index];
+        texts[index] = texts[0];
+        texts[0] = nothing;
+        first = 1;
+    }
+    if (is_union) qsort(texts + first, count - first, sizeof *texts, compare_names);
+    for (int64_t index = 0; index < count; index++) {
+        if (index > 0) append_name(bytes, ", ", 2);
+        if (!is_union && parts->items[index].is_open) append_name(bytes, "<:", 2);
+        append_name(bytes, texts[index]->bytes, texts[index]->count);
+    }
+}
+
+// The parts of a tuple with names, as Julia writes them: a part of the type `Any` has no type in the name.
+static void append_named_parts(TypeKey *bytes, Text *const *names, const MadeType *type) {
+    const Text *part_names = get_part_names(type->names);
+    const char *name = part_names->bytes, *end = name + part_names->count;
+    for (int64_t index = 0; index < type->fields.count; index++) {
+        const char *next = memchr(name, ',', end - name);
+        if (!next) next = end;
+        if (index > 0) append_name(bytes, ", ", 2);
+        append_name(bytes, name, next - name);
+        const Text *part = names[type->fields.items[index].type];
+        if (!has_text(part, "Any")) {
+            append_name(bytes, "::", 2);
+            append_name(bytes, part->bytes, part->count);
+        }
+        name = next + 1;
+    }
+}
+
+static Text *write_made_name(Text **names, const MadeType *type);
+
+static void name_made_parts(Text **names, const FormTypes *parts) {
+    for (int64_t index = 0; index < parts->count; index++)
+        if (!names[parts->items[index].type]) names[parts->items[index].type] = write_made_name(names, get_made_type(parts->items[index].type));
+}
+
+// The name that `get_julia_type_name` of the compiler gives a type.
+static Text *write_made_name(Text **names, const MadeType *type) {
+    check_stack();
+    bool is_union = type->kind == VALUE_OPEN && type->parts.count == 0, is_tuple = is_inline_tuple_kind(type->kind);
+    const FormTypes *parts = is_union ? &type->above : is_tuple || type->kind == VALUE_ARRAY ? &type->fields : &type->parts;
+    name_made_parts(names, parts);
+    TypeKey bytes = {0};
+    const Text *family = type->family ? names[type->family] : NULL;
+    if (type->kind == VALUE_NAMED_TUPLE) append_name(&bytes, "@NamedTuple{", 12);
+    else if (is_tuple) append_name(&bytes, "Tuple{", 6);
+    else if (is_union) append_name(&bytes, "Union{", 6);
+    else append_name(&bytes, family ? family->bytes : "Vector", family ? family->count : 6);
+    // As in the compiler, the type parameters at the end that are open for each type are not written, and `Box` alone has none.
+    int64_t count = parts->count;
+    while (type->kind == VALUE_OPEN && !is_union && count > 0 && parts->items[count - 1].is_open && has_text(names[parts->items[count - 1].type], "Any")) count--;
+    if (count > 0 || is_tuple) {
+        if (!is_tuple && !is_union) append_name(&bytes, "{", 1);
+        if (type->kind == VALUE_NAMED_TUPLE) append_named_parts(&bytes, names, type);
+        else append_part_names(&bytes, names, parts, count, is_union);
+        append_name(&bytes, "}", 1);
+    }
+    Text *name = allocate(1, sizeof *name + bytes.count + 1);
+    name->count = bytes.count;
+    memcpy(name->bytes, bytes.words, bytes.count);
+    free(bytes.words);
+    return name;
+}
+
+// The words of the description of a made type, in the order of `compute_description` of the compiler.
+static void write_description_words(char **table, int64_t number, const MadeType *type, TypeKey *words) {
+    static TypeKey places, parts;
+    places.count = parts.count = words->count = 0;
+    int64_t size = 0, alignment = 1, kind = DESCRIPTION_STRUCT, count = type->fields.count;
+    int64_t offsets[count > 0 ? count : 1];
+    if (type->kind == VALUE_OPEN) {
+        kind = type->parts.count == 0 ? DESCRIPTION_UNION : DESCRIPTION_ABSTRACT;
+    } else if (type->kind == VALUE_ARRAY) {
+        kind = DESCRIPTION_ARRAY;
+        size = add_value_places(table, type->fields.items[0].type, 0, &places, &parts);
+        parts.count = 0;
+    } else {
+        for (int64_t index = 0; index < count; index++) {
+            int64_t field = type->fields.items[index].type, field_alignment = lies_in_place(get_value_kind(table, field)) ? find_alignment(table, field) : 8;
+            if (field_alignment > alignment) alignment = field_alignment;
+            offsets[index] = (size + field_alignment - 1) / field_alignment * field_alignment;
+            size = offsets[index] + add_value_places(table, field, offsets[index], &places, &parts);
+        }
+        size = (size + alignment - 1) / alignment * alignment;
+        if (type->kind == VALUE_MUTABLE_STRUCT) parts.count = 0;
+    }
+    add_word(words, kind);
+    add_word(words, size);
+    add_word(words, 0);
+    add_word(words, places.count);
+    for (int64_t index = 0; index < places.count; index++) add_word(words, places.words[index]);
+    add_word(words, type->above.count);
+    for (int64_t index = 0; index < type->above.count; index++) add_word(words, type->above.items[index].type);
+    add_word(words, type->kind == VALUE_STRUCT || is_inline_tuple_kind(type->kind) ? IDENTITY_CONTENTS : IDENTITY_ADDRESS);
+    add_word(words, parts.count / 2);
+    for (int64_t index = 0; index < parts.count; index++) add_word(words, parts.words[index]);
+    add_word(words, type->kind);
+    add_word(words, number);
+    add_word(words, type->kind == VALUE_STRUCT ? number : is_inline_tuple_kind(type->kind) ? type->seed : 0);
+    if (type->kind == VALUE_ARRAY) {
+        add_word(words, type->fields.items[0].type);
+    } else if (type->kind == VALUE_OPEN) {
+        add_word(words, 0);
+    } else {
+        add_word(words, count);
+        for (int64_t index = 0; index < count; index++) {
+            add_word(words, offsets[index]);
+            add_word(words, type->fields.items[index].type);
+        }
+    }
+    if (type->kind == VALUE_NAMED_TUPLE) {
+        const Text *names = get_part_names(type->names);
+        add_word(words, type->names->fields[2 * type->names->count]);
+        add_word(words, type->has_open_part);
+        add_word(words, names->count);
+        for (int64_t place = 0; place <= names->count; place += 8) {
+            int64_t word = 0;
+            memcpy(&word, names->bytes + place, names->count - place < 8 ? names->count - place : 8);
+            add_word(words, word);
+        }
+    }
+    if (type->parts.count > 0) {
+        words->words[2] = 8 * words->count << 32;
+        add_word(words, type->family);
+        add_word(words, type->parts.count);
+        for (int64_t index = 0; index < type->parts.count; index++) {
+            add_word(words, type->parts.items[index].is_open);
+            add_word(words, type->parts.items[index].type);
+        }
+    }
+}
+
+static void write_made_description(char **table, int64_t type) {
+    check_stack();
+    write_inner_descriptions(table, &get_made_type(type)->fields);
+    TypeKey words = {0};
+    write_description_words(table, type, get_made_type(type), &words);
+    table[type] = (char *)words.words;
+}
+
+#ifdef CHECK_MADE_TYPES
+// Builds the description and the name of a type of the program too. A run stops when they are not those of the compiler.
+static void check_program_type(char **table, MadeType *type, int64_t number) {
+    static bool is_checked[SLOT_LIMIT + 1];
+    Machine *run = get_machine(table);
+    if (is_made_type(number) || is_checked[number]) {
+        free_made_type(type);
+        return;
+    }
+    is_checked[number] = true;
+    if (type->limits) read_type_parts(table, type, number);
+    TypeKey words = {0};
+    write_description_words(table, number, type, &words);
+    const int64_t *known = (const int64_t *)table[number];
+    char reason[500];
+    for (int64_t index = 0; index < words.count; index++) {
+        if (words.words[index] == known[index]) continue;
+        snprintf(reason, sizeof reason, "the type %s, whose word %lld is %lld and not the %lld of the compiler,", run->names[number]->bytes, (long long)index,
+                 (long long)words.words[index], (long long)known[index]);
+        stop_match(table, reason);
+    }
+    Text *name = write_made_name(run->names, type);
+    if (!has_text(run->names[number], name->bytes)) {
+        snprintf(reason, sizeof reason, "the type %s, which has the name %s for the run process,", run->names[number]->bytes, name->bytes);
+        stop_match(table, reason);
+    }
+    free(name);
+    free(words.words);
+    free_made_type(type);
+}
+#endif
+
+// Finds the types that the limits of a new type name with its own types, because a limit such as `Vector{T}` can be a new type too.
+static void add_limit_types(char **table, int64_t place) {
+    const int64_t *form = made_types[place].limits;
+    int64_t count = form ? made_types[place].parts.count : 0;
+    FormType types[count > 0 ? count : 1];
+    memcpy(types, made_types[place].parts.items, count * sizeof *types);
+    for (int64_t index = 0; index < count; index++) read_form(table, &form, types);
+}
+
+// Whether the types in the braces of a new type are below the limits of its type parameters.
+static bool fits_limits(char **table, const MadeType *type) {
+    const int64_t *form = type->limits;
+    for (int64_t index = 0; form && index < type->parts.count; index++) {
+        FormType limit = read_form(table, &form, type->parts.items);
+        if (!is_type_below(table, type->parts.items[index].type, limit.type, NULL)) return false;
+    }
+    return true;
+}
+
+// Takes away the new types, because the program can not have one of them.
+static void forget_new_types(char **table) {
+    Machine *run = get_machine(table);
+    while (made_count > ready_count) {
+        int64_t type = SLOT_LIMIT + made_count--;
+        free(table[type]);
+        free(run->names[type]);
+        table[type] = NULL;
+        run->names[type] = NULL;
+        if (run->field_names) run->field_names[type] = NULL;
+        free_made_type(&made_types[made_count]);
+    }
+    make_known_types(table);
+}
+
+// Gives each new type its name, its description and the names of its fields.
+static void complete_new_types(char **table) {
+    Machine *run = get_machine(table);
+    for (int64_t place = ready_count; place < made_count; place++) add_limit_types(table, place);
+    for (int64_t place = ready_count; place < made_count; place++) {
+        int64_t type = SLOT_LIMIT + 1 + place;
+        // The name of a type and the size of a struct can need those of a newer type.
+        if (!run->names[type]) run->names[type] = write_made_name(run->names, &made_types[place]);
+        if (!table[type]) write_made_description(table, type);
+        if (run->field_names) run->field_names[type] = run->field_names[made_types[place].forms_slot];
+    }
+    for (int64_t place = ready_count; place < made_count; place++) {
+        if (fits_limits(table, &made_types[place])) continue;
+        char reason[300];
+        snprintf(reason, sizeof reason, "the type %s, whose type parameter is outside of its limit,", run->names[SLOT_LIMIT + 1 + place]->bytes);
+        forget_new_types(table);
+        stop_match(table, reason);
+    }
+    ready_count = made_count;
+}
+
+// The number of the type of a form in which the type parameters have some types.
+static int64_t make_type(char **table, const int64_t *form, const int64_t *types) {
+    FormType filled[PARAMETER_LIMIT];
+    for (int64_t index = 0; index < PARAMETER_LIMIT; index++) filled[index] = (FormType){false, types[index]};
+    int64_t type = read_form(table, &form, filled).type;
+    if (ready_count < made_count) complete_new_types(table);
+    return type;
+}
+
+// The types that a selection found for the type parameters of the method that wins: 0 for one without a type. The code of the method reads the list as long as
+// it runs, so the list stays until the process ends. `method` is the word after the entry of the method.
+static const int64_t *keep_selected_types(char **table, const int64_t *method, const int64_t *types, int64_t count) {
+    TypeSet found[PARAMETER_LIMIT] = {0};
+    fits_method(table, method, types, count, NULL, found);
+    int64_t *selected = allocate(PARAMETER_LIMIT, sizeof *selected);
+    for (int64_t index = 0; index < method[0]; index++) {
+        FormTypes members = {0};
+        for (int64_t place = 0; place < found[index].count; place++) add_form_type(&members, false, found[index].types[place]);
+        if (members.count) selected[index] = find_union(table, &members);
+    }
+    if (ready_count < made_count) complete_new_types(table);
+    return selected;
+}
+
+// ------------------------------------------------------------------------------------------------------------------ the values of a made type
+
+// A struct of a type from the values of its fields, which it converts as `new` of Julia does.
+static char *make_struct(char **table, int64_t type, char *const *values, const int64_t *types) {
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    const JuliaPart *part = find_julia_part(description);
+    char *converted[part->count + 1];
+    mark_type(table, type);
+    for (int64_t index = 0; index < part->count; index++) converted[index] = convert_value(table, part->fields[2 * index + 1], values[index], types);
+    char *object = make_object(table, type, description->size);
+    for (int64_t index = 0; index < part->count; index++) write_open_value(table, part->fields[2 * index + 1], object + part->fields[2 * index], converted[index]);
+    return object;
+}
+
+// An array of a type with some elements that have no value yet. An element of a union with `Nothing` as its first member starts with `filler`.
+static Array *make_array(char **table, int64_t type, int64_t count, const char *filler) {
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    int64_t element = find_julia_part(description)->count;
+    const int64_t *above = ((const TypeDescription *)table[element])->places + ((const TypeDescription *)table[element])->place_count;
+    mark_type(table, type);
+    bool starts_with_filler = ((const TypeDescription *)table[element])->kind == DESCRIPTION_UNION && above[1] == get_type(filler);
+    return make_undefined_array(table, type, count, description->size, starts_with_filler ? filler : NULL);
+}
+
+// An array of a type with some values, which it converts as `Item[a, b]` of Julia does.
+static Array *collect_values(char **table, int64_t type, char *const *values, int64_t count, const int64_t *types) {
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    int64_t element = find_julia_part(description)->count;
+    char *converted[count + 1];
+    mark_type(table, type);
+    for (int64_t index = 0; index < count; index++) converted[index] = convert_value(table, element, values[index], types);
+    Array *array = make_undefined_array(table, type, count, description->size, NULL);
+    for (int64_t index = 0; index < count; index++) write_open_value(table, element, array->elements + index * description->size, converted[index]);
+    return array;
+}
+
+// Whether a value is one of a type that only the run knows.
+static bool holds_value(char **table, int64_t type, const char *value) { return can_hold_value(table, type, value); }

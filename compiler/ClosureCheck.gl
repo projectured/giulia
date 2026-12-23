@@ -495,7 +495,8 @@ end
 
 # ---------------------------------------------------------------------------------------------------------------------- the type of a value
 
-# The type of `value::Type`: the narrower one of the two types. Julia throws a `TypeError` when the value has another type.
+# The type of `value::Type`: the narrower one of the two types. Julia throws a `TypeError` when the value has another type. A value that changes into the type can have
+# each type, and the run process throws where Julia has no such change.
 function find_typed_value_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
@@ -504,6 +505,10 @@ function find_typed_value_type!(checker::FunctionChecker, node::Node)
     test = find_type!(checker, node.children[2].name, node.children[2])
     if type == 0 || test == 0
         return 0
+    end
+    test = open_code_type(checker, test)
+    if node.name == 1
+        return test
     elseif !can_meet(program, type, test)
         add_sure_error!(checker, node, combine_texts([describe_value(checker, node.children[1]), " gives ", get_text(names, type), ", which is never a ",
             get_text(names, test)]))
