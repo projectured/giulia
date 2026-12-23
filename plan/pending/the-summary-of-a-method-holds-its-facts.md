@@ -1905,7 +1905,7 @@ end                                      # `list.count <= length(list.items)`
 - A method can break the condition only between its own steps. Before it calls a method that can get a value of the struct, and at its end, the condition is true again.
 - A constructor call gives a value that keeps the condition, or the run ends there.
 - So each method can rely on the condition of each value that it gets, and a proof of stage 4 can use it. The method that breaks it is always the one that the run names.
-- **Rejected: the condition counts only at the end of a method.** Then a helper can get a broken value, and no method can rely on the condition. *This choice waits for the word of the owner.*
+- **Rejected: the condition counts only at the end of a method.** Then a helper can get a broken value, and no method can rely on the condition. **The owner decided this on 2026-12-23: "stop the run when a broken list is given".**
 
 **The condition is a definition of its own, as a method of a function of the language.** `maintains(List, list -> ...)` is the method `maintains(List)`, as `Base.length(stack::Stack)` is the method
 `length(Stack)` ([decision 143](../../documentation/design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). Its argument is the
@@ -1979,7 +1979,7 @@ make_list() = List(Int[], 0)                      # it makes a value
 - **The list of the callers of a condition is larger than the list of the steps.** `delete main maintains(List)` also names a method that gives an array of the list to a method that only reads, because the called slots
   come from the check of the body, before the facts.
 
-**The check at level 2 (part 4).** All points are proposals of the assistant, and the check before a call waits for the word of the owner, as the meaning of the condition does.
+**The check at level 2 (part 4).** All points are proposals of the assistant, but the check before a call is a decision of the owner (2026-12-23). *This check is not built yet.*
 
 - **The end of a method checks each value that the method touched,** before the `provides`. Before a call of a method whose arguments can hold a value of the struct, the run checks them too. A call that gets only a part, as
   `list.items`, does not. A call that makes a value of the struct checks it at once.
@@ -2022,6 +2022,30 @@ programs against the model.
 - **The answer of `ASK_FIELD` about an open type names these structs,** so a new condition starts the uses of its fields again, and no other method.
 - **A type with one struct, as `Union{Nothing, List}`, is no open use.** The code tests the value for this struct before it touches it.
 - **The tests:** 13 more steps in `StructCheckTest`, 7 in `QuestionTest`, a method with open uses in the random edits, and in the comparison `structs` a list that has the type `Any` in half of the functions.
+
+**What the random programs of part 4 found.** The comparison `structs` had differences, and all of them came from its model. The run was right each time.
+
+- **The run makes the text of a fault at its end,** after each `finally`, as stock Julia does for an exception that nobody takes. So the text shows the broken value as the `finally` left it.
+- **A call whose method the run selects makes the facts of its method unknown.** Then each array of a value that the method gives to another method counts as changed, and the value goes into the list also for a method
+  that only reads. This is one more check and never a wrong one, but the run can name another broken value first. A `catch` that calls `describe(exception)` is such a method.
+
+**The measures of part 4.** Each limit is a proposal of the assistant.
+
+- **Measure 1 holds:** the check of each definition of the compiler takes 0.66 s, the local facts 0.21 s and the summaries 0.85 s, the median of 3 rounds. This is 1.6 times the time of the check, and the limit is 3 times.
+- **Measure 4 holds:** the machine code of the 383 functions that the language tests of both branches have is the same text at each of the three levels.
+- **Measure 3 holds for a method that only reads or that makes a value, and does not hold for the smallest method that touches a value:**
+
+  | Program | Level 2 | Level 0 | Difference |
+  | --- | --- | --- | --- |
+  | `keeps-read`: 100,000,000 calls of a method that gives the array to a method that only reads | 0.173 s | 0.175 s | none |
+  | `keeps-made`: 200,000,000 calls of a method that makes a struct that can not change | 0.116 s | 0.116 s | none |
+  | `keeps-field`: 100,000,000 calls of a method that assigns a field | 0.674 s | 0.066 s | 6.1 ns more for each call |
+  | `keeps-array`: 100,000,000 calls of a method that changes an element of the array | 0.679 s | 0.081 s | 6.0 ns more for each call |
+  | `keeps-loop`: 100,000,000 assignments of a field in one loop | 0.233 s | 0.001 s | 2.3 ns more for each assignment |
+
+  A touched value goes into the list of the run, and the end of the method calls the condition. The condition of `keeps-made` is always true there, and the code generator can see it, so another program can pay the run of its
+  condition. The limit for this fact is a cost, as for the other facts: at most 10 ns for each call that touches a value, and the run of the
+  condition. The other facts have at most 3 ns, because their checks read one word.
 
 - **Found, and not corrected here:** the random merges showed a fault of `main`. When one branch makes an abstract type or a constant of a struct, and the other one adds a constructor, the merge has no conflict, and no
   text can hold its result. It is a task of its own, which does not touch the conditions of a struct.

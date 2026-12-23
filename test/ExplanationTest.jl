@@ -430,7 +430,9 @@ const LETTER_PROGRAM = """
         # The traced run of the good program checks the same values as the traced run of the other one, and none of them is broken.
         answer = explain_edits("test_add()", program, replace(program, "+ 1" => "+ 2"))
         @test contains(answer, "\"exception\": \"ConditionError\", \"reason\": \"$(reason("add!(List)", "[5, 7], 3"))\"")
-        @test contains(answer, "\"ended\": {\"exception\": \"ConditionError\", \"reason\": \"$(reason("add!(List)", "[5, 7], 3"))\", \"call\": \"add!(List([5], 1))\"")
+        # The check runs at the end of the method, so the call has the values from there, and no expression.
+        @test contains(answer, "\"ended\": {\"exception\": \"ConditionError\", \"reason\": \"$(reason("add!(List)", "[5, 7], 3"))\", " *
+                               "\"call\": \"add!(List([5, 7], 3))\", \"expression\": null")
         # The call of the struct has an expression.
         answer = explain_edits("test_add()", program, replace(program, "[5], 1" => "[5], 2"))
         @test contains(answer, "\"reason\": \"$(reason("test_add()", "[5], 2"))\", \"call\": \"test_add()\", \"expression\": \"List([5], 2)\"")

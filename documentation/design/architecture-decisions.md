@@ -3955,7 +3955,7 @@ end
 - **A step through a field that the run finds counts too,** as `value.count = 5` with `value::Any`: the code asks for each struct with a condition about `count` whether the value is one. **Rejected: no check for
   such a use.** Then a method with `Any` could break the condition, and a later proof could not use it.
 - **A call that gets an array and only reads it causes no check.** The facts of the called method say so. **Rejected: a check after each such call.** It costs a run of the condition for each read, and
-  it gives the fault to a method that changed nothing.
+  it gives the fault to a method that changed nothing. In a method with a call whose method the run selects, the facts say nothing, so there each call that gets an array of the value causes a check.
 - **A `catch` checks what the methods that the exception left have touched,** because the program can still use these values. So a `catch` around such a call can throw a `ConditionError`, and the facts of the
   method say so. An exception that leaves the program needs no check.
 - **A check is a test and no proof.** The compiler does not follow an array that another method gives as its result, nor one that a tuple in a variable, a closure or another struct holds.

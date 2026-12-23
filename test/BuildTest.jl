@@ -882,8 +882,8 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test build("2") == 0
                 path = joinpath(folder, "list")
                 @test run_file(`$path`) == (2, "", "")
-                @test run_file(`$path a`) == (1, "", in_list("add!(List)", "[Mark(1), Mark(2)], 5"))
-                @test run_file(`$path a b`) == (1, "", in_list("Closure {1, drop_later!(List)}()", "[Mark(1)], 2"))
+                @test run_file(`$path a`) == (1, "", in_list("add!(List)", "Mark[Mark(1), Mark(2)], 5"))
+                @test run_file(`$path a b`) == (1, "", in_list("closure 1 of drop_later!(List)()", "Mark[Mark(1)], 2"))
                 @test run_file(`$path a b c`) == (1, "", "list: `show_list(Vector{String})` broke `mark.number < 9` of `Mark`, with mark = Mark(9)\nlist: made from program 2 of main\n")
                 @test build("1") == 0 && run_file(`$path a`) == (5, "", "") && run_file(`$path a b c`) == (9, "", "")
             end

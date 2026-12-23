@@ -49,6 +49,16 @@ const STRUCT_START = """
     end
     """
 
+"What `describe(exception)` puts into the log, without a call whose method the run selects."
+const NAME_EXCEPTION = """
+    if exception isa ConditionError
+        push!(log, "condition")
+    elseif exception isa BoundsError
+        push!(log, "bounds")
+    else
+        push!(log, "error")
+    end"""
+
 mutable struct ModelList
     items::Vector{Int}
     count::Int
@@ -61,10 +71,13 @@ end
 
 const ModelValue = Union{ModelList,ModelStack}
 
-"An exception of the model: the text that the program writes into its log for it, and the reason of a run that it ends."
+"""
+An exception of the model: the text that the program writes into its log for it, and what gives the reason of a run that it ends. The run prints a value at its end, so the reason has what
+each `finally` did to the value.
+"""
 struct ModelFault <: Exception
     kind::String
-    reason::String
+    make_reason::Function
 end
 
 "A value that waits for its check. The depth is that of the call which touched it. `state` is `:waiting`, `:good`, or `:ended` when an exception ended its check."
@@ -99,9 +112,9 @@ describe_model_value(value::ModelStack) = ("stack.items[1] <= stack.limit` of `S
 
 "Check the condition of a value that a method made or left."
 function check_model_value(value::ModelValue, method)
-    value isa ModelStack && isempty(value.items) && throw(ModelFault("bounds", "the index 1 is outside, the number of elements is 0"))
+    value isa ModelStack && isempty(value.items) && throw(ModelFault("bounds", () -> "the index 1 is outside, the number of elements is 0"))
     is_good = value isa ModelList ? value.count <= length(value.items) : value.items[1] <= value.limit
-    is_good || throw(ModelFault("condition", "`$method` broke `$(describe_model_value(value))"))
+    is_good || throw(ModelFault("condition", () -> "`$method` broke `$(describe_model_value(value))"))
 end
 
 function touch_model_value!(call::ModelCall, value::ModelValue)
@@ -133,58 +146,80 @@ function catch_model_exception!(run::ModelRun, old, depth)
     check_model_entries!(run, old, depth)
 end
 
-"A function of the random program: its name, the types of its arguments, and what its body does in the model. The second list has the type `Any` in some functions, so the run finds its fields."
+"""
+A function of the random program: its name, the types of its arguments, and what its body does in the model. The second list has the type `Any` in some functions, so the run finds its
+fields. `is_open` says whether the function has a call whose method the run selects, or a call of such a function. The compiler then knows nothing about what the calls of the function
+change, so each array that the function gives to a method counts as an array that changes.
+"""
 struct ModelFunction
     name::String
     types::String
     actions::Vector{Function}
+    is_open::Base.RefValue{Bool}
 end
 
+"The end of a call by a `return`. The value is the one from before each `finally` on the way."
 struct ModelReturn <: Exception
+    value::Int
 end
 
 function run_model_function(model::ModelFunction, run::ModelRun, depth, first, second, stack)
     old = length(run.entries)
     call = ModelCall(run, "$(model.name)($(model.types))", depth, Dict{String,ModelValue}("a" => first, "b" => second, "s" => stack), Ref(0))
-    try
+    value = try
         foreach(action -> action(call), model.actions)
+        call.total[]
     catch exception
         exception isa ModelReturn || rethrow()
+        exception.value
     end
     check_model_entries!(run, old, 0)
-    return call.total[]
+    return value
 end
 
 mutable struct StructGenerator
     const random::MersenneTwister
     const functions::Vector{ModelFunction}
     call_count::Int                          # the calls that the function can still hold
+    is_open::Base.RefValue{Bool}             # as in the `ModelFunction` that the generator makes now
+    open_name::String                        # the argument of the function with the type `Any`, or ""
     place::Int                               # gives each variable and each line of the log a number of its own
 end
 
 choose(generator::StructGenerator, values) = rand(generator.random, values)
 make_place!(generator::StructGenerator) = generator.place += 1
 
+"What a function does with a variable that holds an array: it gives the array to a method, and one of its steps can change the array."
+mutable struct ArrayUse
+    is_given::Bool
+    is_changed::Bool
+end
+
 "The names that a statement can use: the lists, the stacks, and the arrays with what the method does with each one."
 struct StructNames
     lists::Vector{String}
     stacks::Vector{String}
-    arrays::Vector{Pair{String,Base.RefValue{Bool}}}
+    arrays::Vector{Pair{String,ArrayUse}}
 end
 
 copy_names(names::StructNames) = StructNames(copy(names.lists), copy(names.stacks), copy(names.arrays))
 
-"The start of a use of an array of a value: its text, and what gives the array in the model. A method touches the value at the read of the array when one of its steps can change this array."
-function choose_array(generator, names::StructNames, changes::Bool, arrays::Dict{String,Vector{Int}})
+"""
+The start of a use of an array of a value: its text, and what gives the array in the model. A method touches the value at the read of the array when one of its steps can change this array.
+`is_given` says whether the use gives the array to a method.
+"""
+function choose_array(generator, names::StructNames, changes::Bool, arrays::Dict{String,Vector{Int}}; is_given = true)
+    (; is_open) = generator
     if !isempty(names.arrays) && choose(generator, 1:2) == 1
-        name, is_changed = choose(generator, names.arrays)
-        changes && (is_changed[] = true)
+        name, use = choose(generator, names.arrays)
+        use.is_given |= is_given
+        use.is_changed |= changes
         return name, call -> arrays[name]
     end
     name = choose(generator, [names.lists; names.stacks])
     return "$name.items", function (call)
         value = call.variables[name]
-        changes && touch_model_value!(call, value)
+        (changes || is_given && is_open[]) && touch_model_value!(call, value)
         return value.items
     end
 end
@@ -226,16 +261,17 @@ function make_struct_statements!(generator::StructGenerator, names::StructNames,
             text, get_array = choose_array(generator, names, true, arrays)
             add!(call -> (items = get_array(call); number > 1 && !isempty(items) && pop!(items)), "pass_item!($text, $number)")
         elseif kind == 9
-            text, get_array = choose_array(generator, names, false, arrays)
             name, more = choose(generator, ("read_items" => 0, "pass_items" => 1, "length" => 0))
+            text, get_array = choose_array(generator, names, false, arrays; is_given = name != "length")
             add!(call -> call.total[] += length(get_array(call)) + more, "total = total + $name($text)")
         elseif kind == 10
-            name, is_changed, source = "items$(make_place!(generator))", Ref(false), choose(generator, [names.lists; names.stacks])
+            name, use, source = "items$(make_place!(generator))", ArrayUse(false, false), choose(generator, [names.lists; names.stacks])
+            (; is_open) = generator
             add!("$name = $source.items") do call
-                is_changed[] && touch_model_value!(call, call.variables[source])
+                (use.is_changed || use.is_given && is_open[]) && touch_model_value!(call, call.variables[source])
                 arrays[name] = call.variables[source].items
             end
-            push!(names.arrays, name => is_changed)
+            push!(names.arrays, name => use)
         elseif kind == 11
             other = choose(generator, [names.lists; names.stacks])
             is_new = choose(generator, 1:2) == 1
@@ -256,6 +292,7 @@ function make_struct_statements!(generator::StructGenerator, names::StructNames,
         elseif kind <= 14 && !isempty(generator.functions) && generator.call_count > 0
             generator.call_count -= 1
             called, second, stack = choose(generator, generator.functions), choose(generator, names.lists), choose(generator, names.stacks)
+            generator.is_open[] |= called.is_open[] || generator.open_name in (list, second)
             add!("total = total + $(called.name)(log, $list, $second, $stack)") do call
                 call.total[] += run_model_function(called, call.run, call.depth + 1, call.variables[list], call.variables[second], call.variables[stack])
             end
@@ -271,7 +308,10 @@ function make_struct_statements!(generator::StructGenerator, names::StructNames,
             has_finally = choose(generator, 1:3) == 1
             caught_text, caught_action = make_block()
             last_text, last_action = has_finally ? make_block(false) : ("", call -> nothing)
-            add!("try\n$text$(indent)catch exception\n$indent    push!(log, describe(exception))\n$caught_text$(has_finally ? "$(indent)finally\n$last_text" : "")$(indent)end") do call
+            selects = choose(generator, 1:2) == 1
+            selects && (generator.is_open[] = true)
+            name_exception = selects ? "$indent    push!(log, describe(exception))\n" : replace(NAME_EXCEPTION, r"^"m => "$indent    ") * "\n"
+            add!("try\n$text$(indent)catch exception\n$name_exception$caught_text$(has_finally ? "$(indent)finally\n$last_text" : "")$(indent)end") do call
                 old = length(call.run.entries)
                 try
                     try
@@ -287,9 +327,9 @@ function make_struct_statements!(generator::StructGenerator, names::StructNames,
                 end
             end
         elseif kind == 19
-            add!(call -> call.variables[list].count > number && throw(ModelFault("error", "fail")), "if $list.count > $number\n$indent    error(\"fail\")\n$(indent)end")
+            add!(call -> call.variables[list].count > number && throw(ModelFault("error", () -> "fail")), "if $list.count > $number\n$indent    error(\"fail\")\n$(indent)end")
         elseif kind == 20 && can_return
-            add!(call -> call.variables[list].count == number && throw(ModelReturn()), "if $list.count == $number\n$indent    return total\n$(indent)end")
+            add!(call -> call.variables[list].count == number && throw(ModelReturn(call.total[])), "if $list.count == $number\n$indent    return total\n$(indent)end")
         end
     end
     return map(line -> "$indent$line\n", lines), actions
@@ -297,13 +337,14 @@ end
 
 "The text of a random program without the functions of `Text.gl`, and what its function `run` does in the model."
 function make_struct_program(random)
-    generator = StructGenerator(random, ModelFunction[], 0, 0)
+    generator = StructGenerator(random, ModelFunction[], 0, Ref(false), "", 0)
     texts = String[]
     for index in 1:choose(generator, 1:5)
         generator.call_count = 2
-        lines, actions = make_struct_statements!(generator, StructNames(["a", "b"], ["s"], []), Dict{String,Vector{Int}}(), 1, true)
         type = choose(generator, ("List", "Any"))
-        push!(generator.functions, ModelFunction("f$index", "Vector{String}, List, $type, Stack", actions))
+        generator.is_open, generator.open_name = Ref(false), type == "Any" ? "b" : ""
+        lines, actions = make_struct_statements!(generator, StructNames(["a", "b"], ["s"], []), Dict{String,Vector{Int}}(), 1, true)
+        push!(generator.functions, ModelFunction("f$index", "Vector{String}, List, $type, Stack", actions, generator.is_open))
         push!(texts, "function f$index(log::Vector{String}, a::List, b::$type, s::Stack)::Int\n    total = 0\n$(join(lines))    return total\nend\n")
     end
     last_function = last(generator.functions)
@@ -322,7 +363,7 @@ function make_struct_program(random)
             return Giulia.passed, join([run.log; string(total)], "; ")
         catch exception
             exception isa ModelFault || rethrow()
-            return Giulia.stopped, exception.reason
+            return Giulia.stopped, exception.make_reason()
         end
     end
     return join([STRUCT_START; texts], "\n"), run_model
