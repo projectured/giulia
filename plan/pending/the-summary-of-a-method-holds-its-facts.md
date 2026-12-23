@@ -1993,5 +1993,17 @@ make_list() = List(Int[], 0)                      # it makes a value
 - **At level 1 and 0 there is no check,** and the code of a program without a `maintains` stays the same at each level. At level 2, a method that can break a condition has no copies in its callers, as a method with a
   record in its frame.
 
+- **A method and a `catch` check only the values that are newer than their own start.** Each entry has a number, and a method keeps the number of the newest entry at its start, as a `try` does in its handler. An
+  exception that goes through a `finally` leaves its values in the list while the `finally` runs. **Rejected:** only the addresses of the frames. Then it depends on the size of the frames whether a method that the
+  `finally` calls checks these values too. **Rejected:** a check at the start of the `finally`. It hides the first error of a run behind a `ConditionError`, also when nobody takes the exception.
+- **The run names a broken value one time.** The tests found that a loop can leave many equal entries of one value, and each outer `catch` got the same fault again. Now a throw takes note of the check that it ends, and
+  the equal entries that it leaves need no check.
+- **No second check in stock Julia.** The random programs have a model in stock Julia, which the generator makes together with the text. **Rejected:** a check that `add_condition_checks` writes into each program for
+  stock Julia. It needs the search for the steps a second time, and the source of the compiler has no `maintains` that would use it.
+
+**The tests of part 4.** [StructCheckTest.jl](../../test/StructCheckTest.jl) has 41 kinds of steps in one program, with and without copies, and with a search for free memory at each value and at each check of the code. It
+compares the runs below level 2 with stock Julia. `ExplanationTest`, `InstanceCommandTest` and `BuildTest` have the reason in a test run, in a traced run, in a request and in an executable. The comparison `structs` runs random
+programs against the model.
+
 - **Found, and not corrected here:** the random merges showed a fault of `main`. When one branch makes an abstract type or a constant of a struct, and the other one adds a constructor, the merge has no conflict, and no
   text can hold its result. It is a task of its own, which does not touch the conditions of a struct.

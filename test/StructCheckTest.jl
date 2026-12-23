@@ -1,6 +1,6 @@
 # Runs programs whose structs have conditions, at the safety level 2 and at the lower levels.
 
-load_helpers("LanguageRun", "LanguageText")
+load_helpers("LanguageRun", "LanguageText", "StructCheckComparison")
 
 const STRUCT_TEXT = TEXT_FUNCTIONS * """
     mutable struct List
@@ -505,4 +505,10 @@ end
     # The constant with a flag for each array that only goes to methods.
     get_flags(slot) = get_answer(questions, Compiler.ASK_CHANGED_READS, slot)
     @test [get_flags(slot) for slot in ("give_read(List)", "give_drop!(List)", "drop!(List)", "read_first(Vector{Int})")] == ["00", "11", "", ""]
+end
+
+# A small round. The comparison `structs` of `run-comparisons.jl` does the large rounds, with new seeds.
+@testset "random programs name the broken value that a model names" begin
+    counts = compare_struct_programs(MersenneTwister(1), 10)
+    @test counts.different == 0 && counts.named > 0 && counts.caught > 0
 end
