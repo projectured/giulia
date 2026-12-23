@@ -126,7 +126,7 @@ const PRINT_PROGRAM = """
         greeting = "struct Greeting\n word::String\nend\nfunction (greeting::Greeting)(name::String)\n println(greeting.word, \" \", name)\n return 1\nend\n"
         @test errors_of(greeting * "function test_f()\n return Greeting(\"Hello\")(\"you\") == 1\nend") == []
         @test errors_of(greeting * "function f(greeting::Greeting)\n declares(no_outside_effect)\n return greeting(\"you\")\nend") ==
-              [("f(Greeting)", 3, "(::Greeting)(String) can have an effect outside of the program, and the method declares `no_outside_effect`")]
+              [("f(Greeting)", 3, "::(Greeting, String) can have an effect outside of the program, and the method declares `no_outside_effect`")]
         # A statement that the test does not need gets a warning.
         declared = PRINT_PROGRAM * "function test_f()\n declares(outside_effect)\n println(1)\n return true\nend"
         @test find_errors(ask_about(declared)) == []
