@@ -116,6 +116,29 @@ const INSTANCE_PROGRAM = """
         end
         return total
     end
+    # Make `count` tuples with different lists of types: the digits of the index say which types the parts have.
+    function make_tuples(count::Int)
+        values = Any[]
+        push!(values, 1)
+        push!(values, "a")
+        push!(values, 1.5)
+        push!(values, UInt8(1))
+        push!(values, true)
+        push!(values, nothing)
+        push!(values, Point(1, 2))
+        push!(values, [1])
+        kept = Any[]
+        push!(kept, nothing)
+        size = 0
+        for index in 1:count
+            kept[1] = (values[rem(index, 8) + 1], values[rem(div(index, 8), 8) + 1], values[rem(div(index, 64), 8) + 1],
+                values[rem(div(index, 512), 8) + 1], values[rem(div(index, 4096), 8) + 1])
+            if kept[1] isa Tuple{Int,Any,Any,Any,Any}
+                size = size + 1
+            end
+        end
+        return size
+    end
     function make_wide()
         return Wide(Int32(-3), UInt8(7), UInt32(9), UInt64(11), true, "w")
     end
@@ -417,14 +440,7 @@ function add_needed_slots!(instance::TestInstance, slots)
 end
 
 "Put a block of code at the end of the code file, and return its offset."
-function add_code_block!(compiled::CompiledProgram, llvm_text)
-    return open(compiled.code_path, "a") do file
-        write(file, zeros(UInt8, mod(-position(file), 64)))
-        offset = position(file)
-        write(file, make_block(llvm_text))
-        offset
-    end
-end
+add_code_block!(compiled::CompiledProgram, llvm_text) = open(file -> append_block!(file, llvm_text), compiled.code_path, "a")
 
 write_instance_text(io, text) = (write(io, Int64(ncodeunits(text))); write(io, text))
 read_instance_text(io) = String(read(io, read(io, Int64)))
@@ -547,9 +563,9 @@ function stop_instance(instance::TestInstance)
     return io === nothing ? nothing : read(io, Int64)
 end
 
-"Compile the run process with its test points into a folder, and return its path."
-function build_test_point_runtime(folder)
-    path = joinpath(folder, "giulia")
+"The run process with its test points."
+const get_test_point_runtime = OncePerProcess{String}() do
+    path = joinpath(mktempdir(), "giulia")
     run(`sh $(joinpath(Giulia.RUNTIME_FOLDER, "compile.sh")) $path -DTEST_POINTS`)
     return path
 end
@@ -684,6 +700,20 @@ end
         @test evaluate!(instance, "name").text == "\"kept\""
         @test evaluate!(instance, "trees").text == repr_in_julia(program_module, "[make_tree()]")
         stop_instance(instance)
+    end
+
+    @testset "tuples with 10,000 different lists of types leave nothing behind" begin
+        # An update of the instance searches its memory, and the state names the memory after it. From some hundred values on, the searches use a page
+        # more than for 100 values, also when all tuples have the same types.
+        memory = map((100, 1000, 10000)) do count
+            instance = start_instance(compiled)
+            @test evaluate!(instance, "make_tuples($count)").text == string(div(count, 8))
+            @test first(update!(instance, 5)) == 0
+            memory = get_state(instance).memory
+            stop_instance(instance)
+            memory
+        end
+        @test memory[2] == memory[3] <= memory[1] + 65536
     end
 
     @testset "a request that fails takes no effect" begin
@@ -844,11 +874,9 @@ end
 
     @testset "a connection that closes during the code ends the instance, and its copy keeps the values from before the request" begin
         instance = start_instance(compiled)
-        evaluate!(instance, "values = make_values(10)\nlimit = 20000")
-        code = "fill_values!(values, 1)\nmake_short_lived(limit)"
-        duration = @elapsed evaluate!(instance, code)
-        evaluate!(instance, "fill_values!(values, 0)\nlimit = $(max(20000, round(Int, 20000 * 2 / duration)))")
-        request = @async evaluate!(instance, code)
+        # The code needs minutes, so it runs when the connection closes, also on a fast machine.
+        evaluate!(instance, "values = make_values(10)\nlimit = 1000000000")
+        request = @async evaluate!(instance, "fill_values!(values, 1)\nmake_short_lived(limit)")
         sleep(0.3)
         close(instance.connection)
         @test fetch(request) === nothing
@@ -927,7 +955,12 @@ end
                  "[[:a], Symbol[]]", "Named(:x, 2)", "[Named(Symbol(\"a b\"), 1)]",
                  "C_NULL", "C_NULL + 255", "Ptr{Cint}(C_NULL)", "Ptr{Int}(C_NULL) - 1", "Ptr{Ptr{UInt8}}(C_NULL)", "Ptr{Link}(C_NULL)", "[C_NULL, C_NULL + 1]",
                  "Ptr{Cdouble}[]", "typeof(C_NULL)", "Link(Ptr{Link}(C_NULL), Cint(1))", "[Link(Ptr{Link}(C_NULL + 16), Cint(1))]", "Int(C_NULL + 7)",
-                 "values = Any[]\npush!(values, C_NULL)\nvalues", "typeof(Link(Ptr{Link}(C_NULL), Cint(1)).next)"]
+                 "values = Any[]\npush!(values, C_NULL)\nvalues", "typeof(Link(Ptr{Link}(C_NULL), Cint(1)).next)",
+                 "()", "(1,)", "(1, 2)", "(1, \"a\", 2.5, 'x', :y, true, nothing)", "(Int32(1), UInt8(2), 1.5f0)", "((1, 2), (\"a\",), ())", "(Point(1, 2), [1, 2])",
+                 "[(1, 2), (3, 4)]", "[(1, \"a\")]", "[(Int32(1), 2)]", "[((1, 2), Point(1, 2))]", "[(1,)]", "Tuple{Int,Int}[]", "[[(1, 2)], Tuple{Int,Int}[]]",
+                 "[()]", "[(UInt8(1), UInt8(2))]", "([UInt8(1)], Int[])", "a, b = 1, \"x\"", "c, d = 1, 2\nc, d = d, c", "(b, a, c, d)", "typeof((1, \"a\"))",
+                 "typeof((1, 2, 3, 4))", "typeof(())", "[typeof((1,))]", "values = Any[]\npush!(values, (1, \"a\"))\npush!(values, ())\nvalues",
+                 "values[1]", "objectid(values[1]) == objectid((1, \"a\"))", "values[1] === (1, \"a\")"]
         for code in codes
             answer = evaluate!(instance, code)
             @test (code, answer isa InstanceAnswer ? answer.text : answer) == (code, repr_in_julia(program_module, code))
@@ -980,12 +1013,9 @@ end
                     "12" => (Giulia.passed, "1", nothing, nothing),
                     "13" => (Giulia.passed, "1", nothing, nothing),
                     "2,13" => (nothing, nothing, nothing, nothing)]
-        mktempdir() do folder
-            runtime = build_test_point_runtime(folder)
-            for (points, outcomes) in expected
-                found = (stop_at_points(compiled, runtime, points, succeeds)..., stop_at_points(compiled, runtime, points, fails)...)
-                @test (points, found) == (points, outcomes)
-            end
+        for (points, outcomes) in expected
+            found = (stop_at_points(compiled, get_test_point_runtime(), points, succeeds)..., stop_at_points(compiled, get_test_point_runtime(), points, fails)...)
+            @test (points, found) == (points, outcomes)
         end
     end
 
@@ -1002,12 +1032,9 @@ end
                     "16" => (kept, lost, ended),
                     "17" => (lost, dropped, ended),
                     "18" => (lost, dropped, ended)]
-        mktempdir() do folder
-            runtime = build_test_point_runtime(folder)
-            for (points, outcomes) in expected
-                found = Tuple(stop_edit_at_points(compiled, runtime, points, word) for word in (1, 0, nothing))
-                @test (points, found) == (points, outcomes)
-            end
+        for (points, outcomes) in expected
+            found = Tuple(stop_edit_at_points(compiled, get_test_point_runtime(), points, word) for word in (1, 0, nothing))
+            @test (points, found) == (points, outcomes)
         end
         # Without a backup, drop keeps the variables of the request.
         instance = start_instance(compiled; has_backup = false)
@@ -1033,11 +1060,8 @@ end
                     "23" => (0, "1", :gone),
                     "24" => (0, :gone, "1"),
                     "20,24" => (nothing, :gone, :gone)]
-        mktempdir() do folder
-            runtime = build_test_point_runtime(folder)
-            for (points, outcomes) in expected
-                @test (points, copy_at_points(compiled, runtime, points)) == (points, outcomes)
-            end
+        for (points, outcomes) in expected
+            @test (points, copy_at_points(compiled, get_test_point_runtime(), points)) == (points, outcomes)
         end
     end
 

@@ -18,7 +18,7 @@ function make_use(node::Node, role::Int)
 end
 
 # The variables of a definition: the arguments of a function, and each name that gets a value.
-function collect_definition_variables(tree::Node)
+function collect_definition_variables(names::TextTable, tree::Node)
     variables = Int[]
     if tree.kind == NODE_FUNCTION
         for argument in tree.children[1].children
@@ -26,32 +26,36 @@ function collect_definition_variables(tree::Node)
                 push!(variables, get_argument(argument).name)
             end
         end
-        collect_variables!(variables, tree.children[3])
+        collect_variables!(variables, names, tree.children[3])
     end
     return variables
 end
 
 # The variables of a closure: those that it sees around it, its arguments, and each other name that gets a value in it.
-function collect_closure_variables(node::Node, outer::Vector{Int})
+function collect_closure_variables(names::TextTable, node::Node, outer::Vector{Int})
     variables = copy(outer)
     for argument in node.children[1].children
         if get_argument(argument).name != 0
             push!(variables, get_argument(argument).name)
+        elseif has_part_names(argument)
+            for part in argument.children[3].children
+                push!(variables, part.name)
+            end
         end
     end
-    collect_variables!(variables, node.children[3])
+    collect_variables!(variables, names, node.children[3])
     return variables
 end
 
 # Add the variables of each closure in a node.
-function add_closure_variables!(variables::Vector{Int}, node::Node)
+function add_closure_variables!(variables::Vector{Int}, names::TextTable, node::Node)
     if node.kind == NODE_CLOSURE
-        for name in collect_closure_variables(node, Int[])
+        for name in collect_closure_variables(names, node, Int[])
             push!(variables, name)
         end
     end
     for child in node.children
-        add_closure_variables!(variables, child)
+        add_closure_variables!(variables, names, child)
     end
 end
 
@@ -95,7 +99,7 @@ function collect_uses(names::TextTable, tree::Node)
         if tree.children[2].kind != NODE_NONE
             add_type_uses!(uses, names, tree.children[2])
         end
-        collect_block_uses!(uses, names, tree.children[3], collect_definition_variables(tree))
+        collect_block_uses!(uses, names, tree.children[3], collect_definition_variables(names, tree))
     end
     return uses
 end
@@ -103,7 +107,7 @@ end
 # The uses of the conditions and of the declarations of a method, in the order of the text.
 function collect_side_uses(names::TextTable, tree::Node)
     uses = Use[]
-    variables = collect_definition_variables(tree)
+    variables = collect_definition_variables(names, tree)
     for statement in tree.children[3].children
         if is_condition(statement) || statement.kind == NODE_DECLARES
             collect_block_uses!(uses, names, statement, variables)
@@ -125,9 +129,9 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         add_type_uses!(uses, names, node.children[1])
         return
     elseif node.kind == NODE_NAME
-        if is_vector_type(names, node.name) || is_union_type(names, node.name) || is_address_type(names, node.name)
+        if is_vector_type(names, node.name) || is_union_type(names, node.name) || is_address_type(names, node.name) || is_tuple_type(names, node.name)
             add_type_uses!(uses, names, node)
-        elseif !has_number(variables, node.name) && !is_language_name(node.name)
+        elseif !has_number(variables, node.name) && !is_language_name(node.name) && !is_unused_name(names, node.name)
             push!(uses, make_use(node, USE_NAME))
         end
     elseif node.kind == NODE_FIELD
@@ -139,7 +143,7 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         if node.children[2].kind != NODE_NONE
             add_type_uses!(uses, names, node.children[2])
         end
-        collect_block_uses!(uses, names, node.children[3], collect_closure_variables(node, variables))
+        collect_block_uses!(uses, names, node.children[3], collect_closure_variables(names, node, variables))
         return
     elseif node.kind == NODE_TYPED_VALUE || node.kind == NODE_CALL && node.name == NAME_ISA
         collect_block_uses!(uses, names, node.children[1], variables)
@@ -155,14 +159,16 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         end
         return
     elseif node.kind == NODE_CALL && node.name == NAME_HASMETHOD && length(node.children) == 2 && node.children[2].kind == NODE_PARAMETERS
-        # The function of `hasmethod` is a name, and `Tuple{...}` holds types and calls of `typeof`.
+        # The function of `hasmethod` is a name.
         collect_block_uses!(uses, names, node.children[1], variables)
-        for member in node.children[2].children
-            if member.kind == NODE_NAME
-                add_type_uses!(uses, names, member)
-            else
-                collect_block_uses!(uses, names, member, variables)
-            end
+        collect_question_uses!(uses, names, node.children[2], variables)
+        return
+    elseif node.kind == NODE_INVOKE
+        # The `Tuple{...}` stands between the name of the function and the values of the call.
+        push!(uses, make_use(node.children[1], USE_CALL))
+        collect_question_uses!(uses, names, node.children[2], variables)
+        for value in node.children[1].children
+            collect_block_uses!(uses, names, value, variables)
         end
         return
     elseif node.kind == NODE_CALL && is_address_type(names, node.name)
@@ -188,6 +194,17 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
     end
     for child in node.children
         collect_block_uses!(uses, names, child, variables)
+    end
+end
+
+# The uses of the `Tuple{...}` of a `hasmethod` or an `invoke`, which holds types and calls of `typeof`.
+function collect_question_uses!(uses::Vector{Use}, names::TextTable, tuple::Node, variables::Vector{Int})
+    for member in tuple.children
+        if member.kind == NODE_NAME
+            add_type_uses!(uses, names, member)
+        else
+            collect_block_uses!(uses, names, member, variables)
+        end
     end
 end
 
