@@ -740,6 +740,17 @@ tests for the parts that the Giulia files have now: tuples with names, open fiel
 most of them in Giulia, and a script looked for each text of the new Julia lines in the Giulia files. `tests` has 644 tests now, `language-tests` 217 and `full-stack-tests` 24. `MadeValueTest.gl` and
 `KeptObjectTest.gl` are new files. No result of Giulia differed from the one of Julia.
 
+**The cost for the budget of the tests.** Each number is from the second run on the base 6827aca3, with 2 processes.
+
+| Test files | Before | After |
+|---|---|---|
+| the ten Julia files: `ReaderTest`, `PrinterTest`, `NamesTest`, `RequestTest`, `CheckerTest`, `CheckedProgramTest`, `QuestionTest`, `BinderTest`, `LanguageTest`, `FaultsTest` | 20.3 % | 18.5 % |
+| `TestProgramTest`, which `main` does not have | 0 | 11.7 % |
+
+So the land adds 9.9 points to the budget. Most of `TestProgramTest` is one step that no test asks for: the machine code of the compiler. The program `tests` needs 51 s of processor time. The check of the
+compiler takes 8 s of it. An edit that ran 112 tests again without new code of the compiler took 1.6 s, so all 644 tests need less than 10 s. About 33 s are left for the machine code of the compiler, or
+about 6 points. The build of the server for the tests makes machine code of the same functions. The tests in Giulia do not use it yet.
+
 #### What a branch does that changes one of these Julia files
 
 1. Keep the list of your changes: `git diff $(git merge-base origin/main HEAD) HEAD -- test/CheckerTest.jl`, and the same for each other file of the table above.
