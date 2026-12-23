@@ -163,6 +163,24 @@ end
                 @test length(history) == 10 && issorted(entry.program for entry in history) && allunique(entry.program for entry in history)
                 @test read_commit_files(followed, "main") == read_saved_files(send, "main")
             end
+            @test count_missed_faults(followed) == 0
+        end
+    end
+
+    # A shell can get the service manager of the user as its parent. So here `kill` only prints, and no signal goes to any process.
+    @testset "a fault stops only a process of its test" begin
+        mktempdir() do folder
+            script, faults = joinpath(folder, "stop"), joinpath(folder, "faults")
+            write(script, "kill() { echo \"kill \$*\"; }\n", STOP_PARENT, "stop_parent \$(basename \"\$(readlink /proc/\$PPID/exe)\")\necho \"parent \$PPID\"\n")
+            read_stops(command, mark) = readlines(addenv(command, "GIT_FAULTS" => mark))
+            # A shell that runs the script as its child, and one that ends before the script starts.
+            stopped, parent = read_stops(`sh -c "sh $script; exit"`, faults)
+            @test stopped == "kill -9 $(chopprefix(parent, "parent "))" && !isfile(faults * "-missed")
+            orphan = read_stops(`sh -c "(sleep 0.1; exec sh $script) & echo \$\$"`, faults)
+            @test length(orphan) == 2 && orphan[2] != "parent $(orphan[1])" && countlines(faults * "-missed") == 1
+            # The parent runs the right program for another test.
+            other = read_stops(`sh -c "GIT_FAULTS=$faults-other sh $script; exit"`, faults)
+            @test length(other) == 1 && countlines(faults * "-other-missed") == 1
         end
     end
 
