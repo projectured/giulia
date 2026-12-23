@@ -25,7 +25,7 @@ digraph plan_map_progress {
   I [label="New version of\na store\n1 of 3 done", group=I];
   O [label="Copy between two stores\n1 of 6 done", group=O];
   Q [label="Small merge\n4 of 6 done", group=Q];
-  U [label="Common program\nof a team\n2 of 6 done", group=U];
+  U [label="Common program\nof a team\n3 of 6 done", group=U];
   Z [label="Test results between\ntwo stores\n3 of 5 done", group=Z];
   F [label="Facts of a method\n8 of 12 done", group=F];
   FF [label="Facts of a method,\nsteps 9 to 12", group=FF];
@@ -38,6 +38,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  U3 [label="3 · what the tests\nmust show", group=U];
   R2 [label="2 · set on\na function", group=R];
   J5 [label="5 · operations with\nopen types", group=J];
   E2 [label="2 · tasks on\none thread", group=E];
@@ -110,10 +111,10 @@ digraph plan_map_progress {
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   F9 [label="9 · invariant\nof a struct\n(done on a branch)", group=FF];
-  U3 [label="3 · what the tests\nmust show\n(done on a branch)", group=U];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  R4 [label="4 · sets of\nconditions, tests\n(in work)", group=R];
   D3 [label="3 · names\nas values\n(in work)", group=D];
   E3 [label="3 · tests that\nrepeat exactly\n(in work)", group=E];
   Q5 [label="5 · proof\n(in work)", group=Q];
@@ -137,7 +138,6 @@ digraph plan_map_progress {
   WH2 [label="2 · release at the\nend of a call\n(can start now)", group=WH];
   PF3 [label="3 · memory\n(can start now)", group=PF];
   I2 [label="2 · server with\nnewer data\n(can start now)", group=I];
-  R4 [label="4 · sets of\nconditions, tests\n(can start now)", group=R];
   S1 [label="1 · probe\n(can start now)", group=S];
 
   // waits for a decision of the owner
