@@ -47,6 +47,10 @@ const USAGE = """
                                                 result than in the last program where the test passed
       giulia explain <branch> <method> --facts  give the facts of a method: whether it only reads its arguments, and
                                                 whether it has no effect outside of the program, each with its cause
+      giulia profile <branch> <function> [--time <seconds>] [--all]
+                                                run a test, or another function without arguments, again and again, and
+                                                give the methods and the calls that need its time; the runs stop after
+                                                1,000 samples of 1 ms, or after 10 s or the seconds of --time
       giulia run <branch> [<milliseconds>]      run the program until this command ends, and print each state and
                                                 each edit that it takes; the time is the pause between two steps
       giulia start <branch> <name> [--no-backup]
@@ -97,7 +101,7 @@ const USAGE = """
     When the branch has a newer program, the edit is merged into it. When another agent changed the same part of a
     definition, nothing changes, and the answer has the texts of both under "conflicts".
     The answers of set, delete, bind and merge also have the results of the tests.
-    With --safety <level>, test, explain, run, start and build run at a safety level: 2 checks each condition of a
+    With --safety <level>, test, explain, profile, run, start and build run at a safety level: 2 checks each condition of a
     method, 1 each one with the level 1, and 0 none. The level is 2 without it. A build below 2 runs the tests first.
     <thing> is a name, such as wrap, 'wrap(Int)' or State.speed. When more than one thing has the name, the answer
     lists them with their numbers, such as wrap₄₁₂. A definition with a number in the input of set is this thing,
@@ -171,6 +175,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         return answer_collect!(server)
     elseif command == "write-seed" && length(parameters) == 2
         throw(RequestException("only the server in the language writes a seed"))
+    elseif command == "profile" && length(parameters) >= 2
+        throw(RequestException("only the server in the language makes a profile"))
     elseif command == "build" && length(parameters) == 3
         throw(RequestException("only the server in the language builds an executable"))
     elseif command in ("start", "evaluate", "copy-instance", "exchange-instances", "update", "forget", "stop", "instances")

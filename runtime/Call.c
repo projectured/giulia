@@ -28,6 +28,13 @@ static struct {
     volatile enum Outcome outcome;
 } call;
 
+static void (*start_followed_run)(const Program *program), (*end_followed_run)(void);
+
+void follow_runs(void (*start)(const Program *program), void (*end)(void)) {
+    start_followed_run = start;
+    end_followed_run = end;
+}
+
 static void set_time_limit(int64_t microseconds) {
     struct itimerval limit = {.it_value = {microseconds / 1000000, microseconds % 1000000}};
     if (setitimer(ITIMER_PROF, &limit, NULL) < 0) fail("cannot set the time limit");
@@ -36,7 +43,9 @@ static void set_time_limit(int64_t microseconds) {
 // Runs on the stack of the call. The limit ends here, so no signal can come after the return.
 static void enter_function(void) {
     set_time_limit(call.time_limit);
+    if (start_followed_run) start_followed_run(call.program);
     call.code(call.table, call.function, call.result, call.arguments);
+    if (end_followed_run) end_followed_run();
     set_time_limit(0);
 }
 
@@ -47,6 +56,7 @@ bool was_stack_full(void) { return is_stack_full; }
 // Leaves the function. Its machine code holds nothing that a later call needs.
 _Noreturn static void end_run(enum Outcome outcome) {
     set_time_limit(0);
+    if (end_followed_run) end_followed_run();
     call.outcome = outcome;
     setcontext(&call.caller);
     fail("cannot leave a run");
@@ -90,6 +100,8 @@ void prepare_calls(size_t memory_size) {
     stack_t signal_stack = {.ss_sp = map_memory(SIGNAL_STACK_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE), .ss_size = SIGNAL_STACK_SIZE};
     struct sigaction full_stack = {.sa_sigaction = handle_full_stack, .sa_flags = SA_SIGINFO | SA_ONSTACK};
     struct sigaction time_limit = {.sa_handler = stop_at_time_limit, .sa_flags = SA_ONSTACK};
+    sigaddset(&full_stack.sa_mask, SAMPLE_SIGNAL);
+    sigaddset(&time_limit.sa_mask, SAMPLE_SIGNAL);
     if (sigaltstack(&signal_stack, NULL) < 0 || sigaction(SIGSEGV, &full_stack, NULL) < 0 || sigaction(SIGPROF, &time_limit, NULL) < 0)
         fail("cannot handle the signals");
     // The process that starts this one can block them.

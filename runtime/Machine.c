@@ -198,7 +198,7 @@ static bool is_tuple(char **table, const char *value) {
 }
 
 // Each function of the machine that the code calls keeps the stack pointer of its start here, where the return address lies.
-__attribute__((used)) static const char *const *entry_stack;
+__attribute__((visibility("hidden"))) const char *const *entry_stack;
 
 // The end of the calls that a throw leaves: the stack pointer of the function with the handler, or NULL for the start of the run.
 static const char *get_throw_end(const Handler *handler) { return handler ? handler->registers[2] : NULL; }
@@ -417,7 +417,7 @@ __asm__(".pushsection .text\n"
 #define MAKE_ENTRY(function, start) \
     static __typeof__(function) function __attribute__((used)); \
     __attribute__((visibility("hidden"))) extern __typeof__(function) enter_##function; \
-    __asm__(".pushsection .text\n.type enter_" #function ", @function\nenter_" #function ":\n" start \
+    __asm__(".pushsection giulia_entries,\"ax\",@progbits\n.type enter_" #function ", @function\nenter_" #function ":\n" start \
             "\tmovq %rsp, entry_stack(%rip)\n\tcmpq stack_limit(%rip), %rsp\n\tjae " #function "\n\tjmp read_limit_page\n.popsection\n")
 
 // A function of the machine that calls itself for the values in a value does this check before such a call.
@@ -628,6 +628,12 @@ typedef struct {
 
 static CFunction *c_functions;
 static int64_t c_function_count;
+static void *(*enter_c_function)(void *address);
+
+void follow_c_functions(void *(*enter)(void *address), int (*compare)(const void *bytes, const void *other, size_t count)) {
+    enter_c_function = enter;
+    machine.compare = compare;
+}
 
 // The process keeps each library that it opened, so a program that runs takes no new version of a library.
 static void *find_c_function(char **table, int64_t slot, const char *library, const char *name) {
@@ -643,6 +649,7 @@ static void *find_c_function(char **table, int64_t slot, const char *library, co
         memset(c_functions + c_function_count, 0, (2 * slot + 1 - c_function_count) * sizeof *c_functions);
         c_function_count = 2 * slot + 1;
     }
+    if (enter_c_function) address = enter_c_function(address);
     c_functions[slot] = (CFunction){library, address};
     return address;
 }
@@ -1643,6 +1650,7 @@ typedef struct {
 
 typedef struct {
     bool is_used;                       // the runs of `call_function` keep their values in pages
+    bool is_in_search;                  // for a sample of the run
     bool is_checked;                    // the setting `GIULIA_CHECK_MEMORY`: a check after each call, and a pattern in each free page
     int64_t values_between_searches;    // the setting `GIULIA_SEARCH_EACH`, or 0
     int64_t checks_between_searches;    // the setting `GIULIA_SEARCH_EACH_CHECKS`, or 0
@@ -2149,6 +2157,8 @@ static __attribute__((noinline)) void search_pages(char **table) {
     else memory.limit = room;
 }
 
+bool is_searching(void) { return memory.is_in_search; }
+
 // Clears 16 KB of the stack below the caller.
 static __attribute__((noinline)) void clear_stack(void) {
     char area[16 << 10];
@@ -2167,7 +2177,9 @@ static int64_t read_clock(void) {
 static __attribute__((noinline)) void search_memory(char **table) {
     int64_t start = memory.report_path ? read_clock() : 0;
     clear_stack();
+    memory.is_in_search = true;
     search_pages(table);
+    memory.is_in_search = false;
     if (memory.report_path) {
         int64_t time = read_clock() - start;
         memory.search_count++;

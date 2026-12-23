@@ -341,6 +341,9 @@ const char *get_code(Program *program, int64_t offset);
 void prepare_calls(size_t memory_size);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 bool was_stack_full(void);
+// Each run after this one calls `start` before its code starts, and `end` at each way out of the run. The handlers of the run let `SAMPLE_SIGNAL` wait.
+#define SAMPLE_SIGNAL SIGRTMIN
+void follow_runs(void (*start)(const Program *program), void (*end)(void));
 int64_t read_processor_time(void);
 
 Machine make_machine(size_t size, void (*leave)(void));
@@ -355,9 +358,20 @@ bool has_type_name(char **table, const char *value, const char *type_name);
 void set_stack_limit(const char *page, const char *limit);
 const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack);
 bool was_reference_emptied(void);
+// The stack pointer at the start of the last function of the machine that the code called, where the return address lies.
+extern const char *const *entry_stack;
+bool is_searching(void);
+// After this, the code gets the address that `enter` gives for a C function in place of that of the function, and calls `compare` in place of `memcmp`.
+void follow_c_functions(void *(*enter)(void *address), int (*compare)(const void *bytes, const void *other, size_t count));
 void start_run(Program *program, const char *stack_end);
 void prepare_walk(const Program *program, const char *start_code, const char *stack_end);
 AddWaitingCalls add_waiting_calls;
+// The calls that wait at a sample. The innermost call is the first one, with the number 0 when the run is in the code of its function. Of a deeper list, only
+// the first `SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS` calls and the last ones are here. `count` is the count of all calls.
+enum { SAMPLED_CALL_LIMIT = 1000, LAST_SAMPLED_CALLS = 100 };
+typedef struct { int32_t slot, call; } SampledCall;
+typedef struct { int64_t count; SampledCall calls[SAMPLED_CALL_LIMIT]; } SampledCalls;
+bool list_sampled_calls(SampledCalls *list, const char *instruction, bool is_waiting, const char *const *stack);
 void forget_frames(void);
 void keep_region(void);
 void search_kept_region(Program *program);

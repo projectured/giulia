@@ -116,9 +116,9 @@ end
 
 """
 Call functions of a program that get a text and give a text. `calls` holds names of functions with their arguments. An exception that ends a call
-must be one of those that the compiler finds for the function: this is the proof of the fact "throws nothing".
+must be one of those that the compiler finds for the function: this is the proof of the fact "throws nothing". `runtime_path` is the run process.
 """
-function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_limit = 2^30)
+function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_limit = 2^30, runtime_path = get_runtime_path())
     request = IOBuffer()
     write_number(number) = write(request, Int64(number))
     write_text(text) = (write_number(ncodeunits(text)); write(request, text))
@@ -140,7 +140,7 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         write_number(program.slot_numbers["$name(String)"])
         write_text(argument)
     end
-    answer = IOBuffer(read(pipeline(`$(get_runtime_path()) run-functions $(program.code_path)`; stdin = IOBuffer(take!(request)))))
+    answer = IOBuffer(read(pipeline(`$runtime_path run-functions $(program.code_path)`; stdin = IOBuffer(take!(request)))))
     slots = Dict(number => slot for (slot, number) in program.slot_numbers)
     # Only a run at level 2 checks a declaration, so the list that comes from one is not complete for a run at another level.
     is_complete = Compiler.get_safety_level(program.questions) == 2 ||
