@@ -39,7 +39,8 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   [decision 154](../../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)).
   So the checker and the uses see one definition, and a merge takes a new body, a new condition and a new declaration together.
 - **The field of a use** depends on the type of its object. So the compiler checks the function first, and then the binder writes the number of
-  the field. The number stays when the object gets another type, and then the use has an error.
+  the field. The number stays when the object gets another type, and then the use has an error. A use whose object can be of more than one struct keeps its name:
+  it is an *open use*. It gets its number when the compiler knows the struct of its object after a later edit.
 - **What an agent sees** has names. A name has its number, as in `wrap₄₁₂`, only when the name alone does not lead back to the same thing: more than one
   thing has it, a variable hides it, the object of a field has another type, or the thing is deleted. An agent can always write the number. No long number
   is in an answer.
@@ -144,7 +145,8 @@ the full merge, and so are the answer and the decision of a conflict.
 - **What a definition uses does not come,** but the answer names it. A name that means nothing in the target gives an error in the definition, as after a delete.
   The error has the name that the thing has in the source. `--with-used` brings these things too.
 - **A later merge starts from what came.** The new program notes that `wrap` was made from the program of `alice`. So the next merge of the two, or
-  of another branch that took the same version, asks no question about `wrap` that an agent decided already.
+  of another branch that took the same version, asks no question about `wrap` that an agent decided already. The same holds in the store of another clone, because the file
+  `origins` says this in git ([git.md](../server/git.md#where-a-definition-came-from)).
 - **Small merges and then a full merge** give the program that one full merge gives with the same decisions, in any order.
 - **A definition that already has all edits of the source** changes nothing. The program stays when the source has no version of a named definition that is
   new since the start of its merge. Otherwise the server writes a program also when no part changed, because it notes the new start of the next merge.
@@ -165,8 +167,8 @@ So a program takes a function of a library with `--only`, and later the newer ve
 ```
 $ giulia merge alice main --only wrap scale
 {"program": 9, "only": [{"definition": "scale(Int)", "result": "main has a newer version"}, {"definition": "wrap(Int)", "result": "from alice"}],
- "missing": [{"definition": "clamp_low(Int)", "used_by": ["wrap(Int)"]}], "with_used": 2, "differ": [{"definition": "LIMIT", "used_by": ["wrap(Int)"]}],
- "source_tests": ["test_wrap_at_zero()"], "still_open": 14, "changes": …}
+ "missing": [{"definition": "clamp_low(Int)", "used_by": ["wrap(Int)"]}], "differ": [{"definition": "LIMIT", "used_by": ["wrap(Int)"]}],
+ "source_tests": ["test_wrap_at_zero()"], "with_used": 2, "still_open": 14, "changes": …}
 ```
 
 | Field | What it says |
@@ -178,7 +180,7 @@ $ giulia merge alice main --only wrap scale
 | `source_tests` | the tests of the source that call a merged definition, also through others, and that the target does not have |
 | `new_methods`, `deleted` | only with `--known`: the new methods of functions that both programs have, and the definitions of the target that the source deleted. They did not come, and `--only` brings them. |
 | `still_open` | the number of definitions that a full merge would still change or ask about. A group or a field with a new name counts too. |
-| `left_out` | the number of entries that did not fit, when these lists have more than 10,000 characters |
+| `left_out` | how many entries of each list did not fit into the answer ([the limit of an answer](../../guide/command-reference.md#the-limit-of-an-answer)). `--all` gives all of them. |
 
 A field such as `State.speed` can be in `missing`, when the struct of the target does not have it. `--with-used` does not bring it, because both programs have
 the struct. `--only State` does. An answer with conflicts has none of these fields, because nothing changed.
@@ -196,7 +198,8 @@ the struct. `--only State` does. An answer with conflicts has none of these fiel
 - When both branches add a field with the same name to a struct, these are two fields, so the content of the struct is a conflict.
 - A decision about a conflict puts no constant in the place of a struct with the same name, because a name keeps its kind in an edit. An agent
   deletes the struct in the target first, and merges again.
-- The files for git do not say from which program a definition came. So after a small merge, a later merge in the store of another clone can ask a
-  question about this definition that an agent decided already.
+- The files for git say from which program a definition came only when git has this program or an older one of its branch
+  ([git.md](../server/git.md#where-a-definition-came-from)). So commit the source of a small merge too. Otherwise a later merge in the store of another clone can
+  ask a question about this definition that an agent decided already.
 - `set` can change the comment of a group, but only `set --whole` can remove it.
 - The comment of a definition can not start with a line such as `# group motion.gl`, because this line starts a group in the text of a program.

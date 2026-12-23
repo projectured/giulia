@@ -252,11 +252,13 @@ function declare_made_nothing(program, text)
 end
 
 # A call of a function of the machine that takes memory for a value, in a text for LLVM. A symbol is a number, so `make_symbol` is not here.
-const MEMORY_CALL = r"call [^\n]*@(make_object|make_array|allocate|add_element|copy_array|make_text|make_tuple|take_part|make_backtrace|fix_address|compute_object_number|compute_open_object_id)\("
+const MEMORY_CALL = r"call [^\n]*@(make_object|make_array|make_undefined_array|allocate|add_element|copy_array|make_text|join_parts|make_tuple|take_part|take_named_part|make_backtrace|fix_address|compute_object_number|compute_open_object_id)\("
+# This one takes memory only for a field whose value needs a box, which the code does not say. The run at level 2 checks a method that has it and makes nothing.
+const FIELD_CALL = r"call [^\n]*@read_field\("
 
 """
 Whether the code of a method takes memory. This includes the functions that LLVM copies into it. With `comes_back` it counts only the blocks from which the end of the
-function can be reached, and else each block that does not end in an exception.
+function can be reached, and else each block that does not end in an exception. Only then a use of a field that the run process finds counts too.
 """
 function takes_memory(text; comes_back)
     functions = Dict(match(r"@[^(]*", part).match => first(split(part, "\n}")) for part in split(text, r"^define "m)[2:end])
@@ -283,6 +285,7 @@ function takes_memory(text; comes_back)
         end
         for name in ending
             occursin(MEMORY_CALL, blocks[name]) && return true
+            !comes_back && occursin(FIELD_CALL, blocks[name]) && return true
             for called in eachmatch(r"call [^@\n]*(@f\$\d+)\(", blocks[name])
                 haskey(functions, called[1]) && !(called[1] in seen) && push!(pending, called[1])
                 push!(seen, called[1])

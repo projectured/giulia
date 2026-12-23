@@ -460,7 +460,7 @@ the owner does.
   the update.
   [The system needs no Julia](the-system-needs-no-julia.md), steps 3 to 6, come directly after step 6 and before this step, because
   the server can then run the tests of the compiler itself.
-  [The tools of an agent](the-tools-of-an-agent-are-functions.md), steps 2 to 7, come before this step, because the agents
+  [The tools of an agent](../done/the-tools-of-an-agent-are-functions.md), steps 2 to 7, come before this step, because the agents
   that change the compiler then have these tools.
   *Done when* rows 13 and 14 of section 3 hold for an edit of the real compiler, 8 agents change the
   compiler in 8 branches at the same time, and a compiler with a fault can not become the server.

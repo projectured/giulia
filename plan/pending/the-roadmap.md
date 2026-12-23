@@ -481,9 +481,9 @@ The owner took stage 3, the plain parts of the run process as a program of Giuli
   each move, and a member sees no branch that is not shared.
 - [ ] **Stage 9: a part of a program.** Section 5.9.
   *Plans:* [a merge brings single definitions](a-merge-brings-single-definitions.md), approved by the owner on 2026-12-22. Its probe is done: the
-  median definition misses 0 or 1 others, and the plan has six corrections, which the owner approved on 2026-12-22. Its steps 2 and 3 are done
-  too: a merge brings single definitions with `--only` and `--known`, and the answer names what is missing. So the sentence below holds inside one store. The
-  rest is git and another store.
+  median definition misses 0 or 1 others, and the plan has six corrections, which the owner approved on 2026-12-22. Its steps 2 to 4 are done
+  too: a merge brings single definitions with `--only` and `--known`, the answer names what is missing, and the file `origins` in git tells another clone where each
+  definition came from. So the sentence below holds inside one store, and between two clones. The rest is another store.
   *Done when* Bob takes two functions of Alice without the rest of her program, a take names each thing that is missing, a fix of a function of
   a library goes from a program into the branch of the library without another thing, and the next merge of the library into this program has
   no conflict.
@@ -499,7 +499,7 @@ The owner took stage 3, the plain parts of the run process as a program of Giuli
 | Stage | Needs |
 |---|---|
 | 1 | closures and dictionaries for the tests (plans B and C); the search and `try` for the reads in a holder (steps 2 and 3 of plan C) |
-| 2 | stage 1; steps 2 to 7 of [the tools of an agent](the-tools-of-an-agent-are-functions.md) |
+| 2 | stage 1; steps 2 to 7 of [the tools of an agent](../done/the-tools-of-an-agent-are-functions.md) |
 | 4 | plans B, C and E as far as stage 4 names them; the instances, which only the server in the language has |
 | 5 | stage 4 and step 6 of plan E, for steps 4 to 6 of its plan. Steps 1 to 3 need no other plan: the copy of an instance of an agent, and the change of places. |
 | 6 | stages 4 and 5; the plans of the language; the switch, the last step of the plan of the port |

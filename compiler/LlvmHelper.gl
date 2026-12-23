@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 109 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 117 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -67,7 +67,7 @@
 #                                                        open type; `type` is the number of the slot `type Tuple`
 #   101    find_part(table, tuple, index)                gives the address of a part in an open tuple
 #   102    take_part(table, tuple, index)                gives a part of an open tuple as a value of an open type
-# A `finally`, `rethrow()` and `catch_backtrace()` use these three:
+# A `finally`, `rethrow()` and `catch_backtrace()` use the next three:
 #   103    thrown_calls                                  the address of the list of the calls that waited at the last throw, up to the handler
 #   104    rethrow(table, exception, calls)              the same as `throw` with the kept list `calls` and the calls that wait for the function
 #   105    make_backtrace(table, calls, type, array_type)   gives the value of `catch_backtrace()` with these calls
@@ -78,8 +78,22 @@
 #   108    leave_scoped_values(table, count)             gives back what the last `count` calls of 107 replaced
 # `popfirst!` of an array whose elements have a size that is no multiple of 8 bytes uses the next one:
 #   109    move_bytes(target, source, count)             moves bytes, also to a place that has a part of them
+# A text with values in it and `string` use the next one:
+#   110    join_parts(table, parts, count, type)         gives one text with the texts of the `count` values at `parts`, as `string` of Julia
+#                                                        writes them. A part is its kind, `PART_TEXT` to `PART_BOOL`, and 8 bytes.
+# `Vector{T}(undef, count)` uses the next one:
+#   111    make_undefined_array(table, type, count, size, filler)   gives an array with `count` elements of a size, or throws for a bad count. Each
+#                                                        element is 0, or `filler` when this is not null
+# `rem` of two floats uses the next one:
+#   112    compute_float_rest(table, x, y)               the exact rest of a division of two `Float64`
+# The use of a field that the run process finds by its name uses the next three. `slot` is the slot `field X` of the name:
+#   113    find_field(table, slot, value)                gives the address of the field in a value of an open type, or throws a `FieldError`
+#   114    read_field(table, slot, value)                gives the value of the field, in a box when its type needs one
+#   115    write_field(table, slot, value, new_value)    writes a value of an open type into the field
+# The read of a part by its name uses the next one, where only the run knows the names or the name:
+#   116    take_named_part(table, tuple, name)           gives the part of an open tuple with the symbol `name`, as a value of an open type, or ends the run
 # The code of a method that declares that it makes no value uses the last one:
-#   110    count_memory(table)                           gives the bytes that the run took for its values until now
+#   117    count_memory(table)                           gives the bytes that the run took for its values until now
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -96,13 +110,13 @@ const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"no-realign
 const FAULT_ERROR = 1                        # `error(text)`
 const FAULT_INDEX = 2                        # an index outside of an array: the index, and the address of the array
 const FAULT_DIVISION = 3
-const FAULT_NUMBER = 4                       # the number that does not fit, and 1 when its type has as many bits as the other type
+const FAULT_NUMBER = 4                       # the number that does not fit, and 1 when its type has as many bits as the other type, or 2 for a `Bool`
 const FAULT_EMPTY_ARRAY = 5                  # `pop!` or `popfirst!` of an array without elements
 const FAULT_REQUIRES = 6                     # a `requires` that is false; the first number is the slot of the method and the place of the condition
 const FAULT_PROVIDES = 7                     # a `provides` that is false; the same, and the address of the value that the method gives
 const FAULT_C_FUNCTION = 9                   # a C function or its library that the system does not have
 const FAULT_FLOAT = 12                       # a float that is not whole or does not fit: its bits as a `Float64`, and two times the place of the
-                                             # other type after `FIRST_TYPE`, and 1 more for a `Float32`
+                                             # other type after `FIRST_TYPE`, where `Bool` stands after the whole numbers, and 1 more for a `Float32`
 const FAULT_SQRT = 13                        # `sqrt` of a negative number: its bits as a `Float64`, and 1 for a `Float32`
 const FAULT_EXPONENT = 14                    # a negative exponent of a whole number that is not 1 or -1
 const FAULT_CODE_POINT = 15                  # `Char(n)` of a number that is no code point
@@ -121,7 +135,15 @@ const FAULT_CALL = 25                        # the call of a value that takes no
                                              # the values, or this number below 0 when a value has another type than the function takes
 const FAULT_TYPE = 26                        # `value::Type` of a value of another type: the address of the value, and the number of the type
 const FAULT_NO_VALUE = 27                    # a use of the value of a call whose function gives none
-const FAULT_KIND_COUNT = 27
+const FAULT_ARGUMENT = 28                    # an argument that Julia refuses: `ARGUMENT_STEP`, or `ARGUMENT_COUNT`, which only the machine gives
+const FAULT_UNDEFINED = 29                   # an element of an array that the program reads before its first write
+const FAULT_FIELD = 30                       # a value whose type has no field with the name of a use: the number of the type, and the address of the symbol
+const FAULT_FIELD_LIMIT = 31                 # the use of a field that Julia allows and Giulia does not: 0 and 0, because the machine has the text
+const FAULT_KIND_COUNT = 31
+
+# The first number of `FAULT_ARGUMENT`. `runtime/Runtime.h` has the same numbers.
+const ARGUMENT_STEP = 1                      # the step 0 of a loop
+const ARGUMENT_COUNT = 2                     # a count of elements that is negative or too large
 
 # The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 # number of a broken declaration, which is the word of the machine, is the slot of the method, and the number of the fact times this number.
@@ -158,7 +180,7 @@ const HELPER_ALLOCATE = 4
 const HELPER_MAKE_OBJECT = 5
 const HELPER_MAKE_ARRAY = 6
 const HELPER_ADD_ELEMENT = 7
-const HELPER_REMOVE_ELEMENT = 8
+const HELPER_GET_LAST_PLACE = 8
 const HELPER_COPY_ARRAY = 9
 const HELPER_MAKE_TEXT = 10
 const HELPER_EQUAL_TEXTS = 11
@@ -188,7 +210,7 @@ const HELPER_READ_CODE_POINT = 34
 const HELPER_READ_CHARACTER = 35
 const HELPER_NEXT_CHARACTER = 36
 const HELPER_READ_CONTINUED = 37
-const HELPER_IS_CHARACTER_START = 38
+const HELPER_FIND_CHARACTER_START = 38
 const HELPER_COUNT_LEADING_ZEROS = 39         # instructions of the processor, which LLVM declares
 const HELPER_COUNT_TRAILING_ZEROS = 40
 const HELPER_MAKE_SYMBOL = 41
@@ -211,19 +233,29 @@ const HELPER_READ_SCOPED_VALUE = 57
 const HELPER_SET_SCOPED_VALUE = 58
 const HELPER_LEAVE_SCOPED_VALUES = 59
 const HELPER_DROP_FIRST = 60
-const HELPER_COUNT_MEMORY = 61
-const HELPER_COUNT = 61
+const HELPER_JOIN_PARTS = 61
+const HELPER_FIND_LAST_CHARACTER = 62
+const HELPER_MAKE_UNDEFINED_ARRAY = 63
+const HELPER_FLOAT_REST = 64
+const HELPER_FIND_FIELD = 65
+const HELPER_READ_FIELD = 66
+const HELPER_WRITE_FIELD = 67
+const HELPER_TAKE_NAMED_PART = 68
+const HELPER_COUNT_MEMORY = 69
+const HELPER_COUNT = 69
 
 function get_helper_name(helper::Int)
-    names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
+    names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
              "@equal_texts", "@shift_left", "@shift_right", "@start_call", "@end_call", "@note_write", "@fix_address", "@free_address", "@search",
              "@note_c_address", "@compute_object_number", "@compute_text_hash", "@mix_object_id", "@has_supertype", "@select_method",
              "@is_same_value", "@has_method", "@compute_float_power", "@compute_single_power", "@compute_whole_power", "@llvm.sqrt.f64", "@llvm.sqrt.f32",
-             "@make_character", "@read_code_point", "@read_character", "@next_character", "@read_continued", "@is_character_start", "@llvm.ctlz.i32",
+             "@make_character", "@read_code_point", "@read_character", "@next_character", "@read_continued", "@find_character_start", "@llvm.ctlz.i32",
              "@llvm.cttz.i32", "@make_symbol", "@count_down",
              "@compute_open_object_id", "@compute_content", "@throw", "@take_exception", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp",
              "@find_entry", "@make_tuple", "@find_part", "@take_part", "@llvm.memcpy.inline.p0.p0.i64", "@keep_calls", "@rethrow", "@make_backtrace",
-             "@read_scoped_value", "@set_scoped_value", "@leave_scoped_values", "@drop_first", "@count_memory"]
+             "@read_scoped_value", "@set_scoped_value", "@leave_scoped_values", "@drop_first", "@join_parts", "@find_last_character",
+             "@make_undefined_array", "@compute_float_rest", "@find_field", "@read_field", "@write_field", "@take_named_part",
+             "@count_memory"]
     return names[helper]
 end
 
@@ -233,7 +265,7 @@ function get_needed_helpers(helper::Int)
     provides(result -> !has_number(result, helper))
     if helper == HELPER_CHECK
         return [HELPER_STOP]
-    elseif helper == HELPER_CHECK_INDEX || helper == HELPER_REMOVE_ELEMENT
+    elseif helper == HELPER_CHECK_INDEX || helper == HELPER_GET_LAST_PLACE
         return [HELPER_CHECK, HELPER_STOP]
     elseif helper == HELPER_MAKE_OBJECT
         return [HELPER_ALLOCATE]
@@ -244,11 +276,13 @@ function get_needed_helpers(helper::Int)
     elseif helper == HELPER_READ_CODE_POINT
         return [HELPER_CHECK, HELPER_STOP, HELPER_COUNT_LEADING_ZEROS, HELPER_COUNT_TRAILING_ZEROS]
     elseif helper == HELPER_READ_CHARACTER
-        return [HELPER_CHECK_INDEX, HELPER_CHECK, HELPER_STOP, HELPER_IS_CHARACTER_START, HELPER_READ_CONTINUED]
+        return [HELPER_CHECK_INDEX, HELPER_CHECK, HELPER_STOP, HELPER_FIND_CHARACTER_START, HELPER_READ_CONTINUED]
     elseif helper == HELPER_NEXT_CHARACTER
         return [HELPER_READ_CONTINUED]
     elseif helper == HELPER_FIND_ENTRY
         return [HELPER_STOP]
+    elseif helper == HELPER_FIND_LAST_CHARACTER
+        return [HELPER_FIND_CHARACTER_START]
     elseif helper == HELPER_KEEP_CALLS
         return [HELPER_COPY_BYTES]
     end
@@ -270,8 +304,8 @@ function write_helper(helper::Int)::String
         return write_make_array_helper()
     elseif helper == HELPER_ADD_ELEMENT
         return write_add_element_helper()
-    elseif helper == HELPER_REMOVE_ELEMENT
-        return write_remove_element_helper()
+    elseif helper == HELPER_GET_LAST_PLACE
+        return write_last_place_helper()
     elseif helper == HELPER_COPY_ARRAY
         return write_copy_array_helper()
     elseif helper == HELPER_MAKE_TEXT
@@ -331,7 +365,7 @@ function write_helper(helper::Int)::String
         return write_next_character_helper()
     elseif helper == HELPER_READ_CONTINUED
         return write_read_continued_helper()
-    elseif helper == HELPER_IS_CHARACTER_START
+    elseif helper == HELPER_FIND_CHARACTER_START
         return write_character_start_helper()
     elseif helper == HELPER_COUNT_LEADING_ZEROS
         return "declare i32 @llvm.ctlz.i32(i32, i1)\n"
@@ -362,6 +396,11 @@ function write_helper(helper::Int)::String
         return "declare i32 @llvm.eh.sjlj.setjmp(ptr)\n"
     elseif helper == HELPER_FIND_ENTRY
         return write_find_entry_helper()
+    elseif helper == HELPER_FIND_LAST_CHARACTER
+        return write_last_character_helper()
+    elseif helper == HELPER_MAKE_UNDEFINED_ARRAY
+        return combine_texts(["define internal ptr @make_undefined_array(ptr %table, i64 %type, i64 %count, i64 %size, ptr %filler) alwaysinline #0 {\n",
+            read_machine(111), "  %array = call ptr %f(ptr %table, i64 %type, i64 %count, i64 %size, ptr %filler)\n  ret ptr %array\n}\n"])
     elseif helper == HELPER_MAKE_TUPLE
         return combine_texts(["define internal ptr @make_tuple(ptr %table, i64 %type, i64 %count, ptr %values) alwaysinline #0 {\n", read_machine(100),
             "  %tuple = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %values)\n  ret ptr %tuple\n}\n"])
@@ -392,17 +431,37 @@ function write_helper(helper::Int)::String
             read_machine(SCOPED_VALUES_PLACE + 2), "  call void %f(ptr %table, i64 %count)\n  ret void\n}\n"])
     elseif helper == HELPER_DROP_FIRST
         return write_drop_first_helper()
+    elseif helper == HELPER_JOIN_PARTS
+        return combine_texts(["define internal ptr @join_parts(ptr %table, ptr %parts, i64 %count, i64 %type) alwaysinline #0 {\n", read_machine(110),
+            "  %text = call ptr %f(ptr %table, ptr %parts, i64 %count, i64 %type)\n  ret ptr %text\n}\n"])
+    elseif helper == HELPER_FLOAT_REST
+        return combine_texts(["define internal double @compute_float_rest(ptr %table, double %x, double %y) alwaysinline #0 {\n", read_machine(112),
+            "  %rest = call double %f(ptr %table, double %x, double %y)\n  ret double %rest\n}\n"])
+    elseif helper == HELPER_FIND_FIELD
+        return write_field_helper("@find_field", 113)
+    elseif helper == HELPER_READ_FIELD
+        return write_field_helper("@read_field", 114)
+    elseif helper == HELPER_WRITE_FIELD
+        return combine_texts(["define internal void @write_field(ptr %table, i64 %slot, ptr %value, ptr %new_value) alwaysinline #0 {\n", read_machine(115),
+            "  call void %f(ptr %table, i64 %slot, ptr %value, ptr %new_value)\n  ret void\n}\n"])
+    elseif helper == HELPER_TAKE_NAMED_PART
+        return combine_texts(["define internal ptr @take_named_part(ptr %table, ptr %tuple, i64 %name) alwaysinline #0 {\n", read_machine(116),
+            "  %part = call ptr %f(ptr %table, ptr %tuple, i64 %name)\n  ret ptr %part\n}\n"])
     elseif helper == HELPER_COUNT_MEMORY
-        return combine_texts(["define internal i64 @count_memory(ptr %table) alwaysinline #0 {\n", read_machine(110),
+        return combine_texts(["define internal i64 @count_memory(ptr %table) alwaysinline #0 {\n", read_machine(117),
             "  %count = call i64 %f(ptr %table)\n  ret i64 %count\n}\n"])
     end
     return write_trace_helper(helper)
 end
 
-# Whether the type with a number has an abstract type above it. The entry of its slot is its description, whose supertypes follow its places.
+# Whether the type with a number has an abstract type above it. The entry of its slot is its description, whose supertypes follow its places. The mark of
+# the type says that a test read them: no code of a function has the supertypes, so only this mark tells a server that another supertype can change the result.
 function write_supertype_helper()
     return "define internal i1 @has_supertype(ptr %table, i64 %type, i64 %supertype) alwaysinline #0 {
 start:
+  %mark_place = sub i64 0, %type
+  %mark = getelementptr i8, ptr %table, i64 %mark_place
+  store i8 1, ptr %mark
   %entry = getelementptr ptr, ptr %table, i64 %type
   %description = load ptr, ptr %entry
   %place_count_address = getelementptr i64, ptr %description, i64 3
@@ -628,15 +687,14 @@ free:
 "])
 end
 
-# Take the last element out of an array. Its value stays in the memory until the next change of the array. Return its place.
-function write_remove_element_helper()
-    return combine_texts(["define internal i64 @remove_element(ptr %table, ptr %array) alwaysinline #0 {
+# The place of the last element of an array, counted from 0. An array without elements ends the run.
+function write_last_place_helper()
+    return combine_texts(["define internal i64 @get_last_place(ptr %table, ptr %array) alwaysinline #0 {
   %count_address = getelementptr i64, ptr %array, i64 1
   %count = load i64, ptr %count_address
   %is_good = icmp ne i64 %count, 0
   call void @check(ptr %table, i1 %is_good, i64 ", make_number_text(FAULT_EMPTY_ARRAY), ", i64 0, i64 0)
   %place = sub i64 %count, 1
-  store i64 %place, ptr %count_address
   ret i64 %place
 }
 "])
@@ -872,7 +930,8 @@ long:
   %is_inner = icmp ult i32 %lead, -1073741824
   br i1 %is_inner, label %inner, label %continued
 inner:
-  %is_start = call i1 @is_character_start(ptr %bytes, i64 %place)
+  %first_place = call i64 @find_character_start(ptr %bytes, i64 %place)
+  %is_start = icmp eq i64 %first_place, %place
   %text_address = ptrtoint ptr %text to i64
   call void @check(ptr %table, i1 %is_start, i64 ", make_number_text(FAULT_TEXT_INDEX), ", i64 %index, i64 %text_address)
   ret i32 %lead
@@ -968,50 +1027,79 @@ end:
 "
 end
 
-# Whether the byte at `place`, from 0, which continues a character, starts a character, as `thisind` of Julia says: no byte before it
-# starts a character that reaches it.
+# The place of the first byte of the character that has the byte at `place`, which continues a character, as `thisind` of Julia. The places start
+# at 0. It is `place` itself when no byte before it starts a character that reaches it.
 function write_character_start_helper()
-    return "define internal i1 @is_character_start(ptr %bytes, i64 %place) alwaysinline #0 {
+    return "define internal i64 @find_character_start(ptr %bytes, i64 %place) alwaysinline #0 {
 start:
   %has_1 = icmp ugt i64 %place, 0
-  br i1 %has_1, label %check_1, label %yes
+  br i1 %has_1, label %check_1, label %alone
 check_1:
   %place_1 = sub i64 %place, 1
   %address_1 = getelementptr i8, ptr %bytes, i64 %place_1
   %byte_1 = load i8, ptr %address_1
   %moved_1 = sub i8 %byte_1, -64
   %is_lead_1 = icmp ult i8 %moved_1, 56
-  br i1 %is_lead_1, label %no, label %more_1
+  br i1 %is_lead_1, label %found_1, label %more_1
 more_1:
   %top_1 = and i8 %byte_1, -64
   %is_inner_1 = icmp eq i8 %top_1, -128
   %has_2 = icmp ugt i64 %place, 1
   %goes_2 = and i1 %is_inner_1, %has_2
-  br i1 %goes_2, label %check_2, label %yes
+  br i1 %goes_2, label %check_2, label %alone
 check_2:
   %place_2 = sub i64 %place, 2
   %address_2 = getelementptr i8, ptr %bytes, i64 %place_2
   %byte_2 = load i8, ptr %address_2
   %moved_2 = sub i8 %byte_2, -32
   %is_lead_2 = icmp ult i8 %moved_2, 24
-  br i1 %is_lead_2, label %no, label %more_2
+  br i1 %is_lead_2, label %found_2, label %more_2
 more_2:
   %top_2 = and i8 %byte_2, -64
   %is_inner_2 = icmp eq i8 %top_2, -128
   %has_3 = icmp ugt i64 %place, 2
   %goes_3 = and i1 %is_inner_2, %has_3
-  br i1 %goes_3, label %check_3, label %yes
+  br i1 %goes_3, label %check_3, label %alone
 check_3:
   %place_3 = sub i64 %place, 3
   %address_3 = getelementptr i8, ptr %bytes, i64 %place_3
   %byte_3 = load i8, ptr %address_3
   %moved_3 = sub i8 %byte_3, -16
   %is_lead_3 = icmp ult i8 %moved_3, 8
-  br i1 %is_lead_3, label %no, label %yes
-yes:
-  ret i1 true
-no:
-  ret i1 false
+  br i1 %is_lead_3, label %found_3, label %alone
+alone:
+  ret i64 %place
+found_1:
+  ret i64 %place_1
+found_2:
+  ret i64 %place_2
+found_3:
+  ret i64 %place_3
+}
+"
+end
+
+# The index of the first byte of the last character of a text, as `lastindex` of Julia, or 0 for the empty text.
+function write_last_character_helper()
+    return "define internal i64 @find_last_character(ptr %text) alwaysinline #0 {
+start:
+  %count = load i64, ptr %text
+  %is_empty = icmp eq i64 %count, 0
+  br i1 %is_empty, label %single, label %read
+read:
+  %bytes = getelementptr i8, ptr %text, i64 8
+  %place = sub i64 %count, 1
+  %address = getelementptr i8, ptr %bytes, i64 %place
+  %byte = load i8, ptr %address
+  %top = and i8 %byte, -64
+  %is_inner = icmp eq i8 %top, -128
+  br i1 %is_inner, label %inner, label %single
+single:
+  ret i64 %count
+inner:
+  %first_place = call i64 @find_character_start(ptr %bytes, i64 %place)
+  %index = add i64 %first_place, 1
+  ret i64 %index
 }
 "
 end
@@ -1057,6 +1145,11 @@ end
 function write_address_helper(name::String, place::Int)
     return combine_texts(["define internal void ", name, "(ptr %table, ptr %value) alwaysinline #0 {\n", read_machine(place),
         "  call void %f(ptr %table, ptr %value)\n  ret void\n}\n"])
+end
+
+function write_field_helper(name::String, place::Int)
+    return combine_texts(["define internal ptr ", name, "(ptr %table, i64 %slot, ptr %value) alwaysinline #0 {\n", read_machine(place),
+        "  %found = call ptr %f(ptr %table, i64 %slot, ptr %value)\n  ret ptr %found\n}\n"])
 end
 
 function write_trace_helper(helper::Int)

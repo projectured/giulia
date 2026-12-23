@@ -103,12 +103,14 @@ function collect_answers(questions)
         is_current = Compiler.get_question_state(program, number) == Compiler.STATE_VALID && (question.is_in_circle || all(program.questions[question.reads[index]].answer == question.reads[index + 1] for index in 1:2:length(question.reads)))
         answers[key] = (answer, is_current, question.is_in_circle, Set(map(describe_read, reads)))
         append!(waiting, reads)
-        question.kind == Compiler.ASK_CODE || continue
+        question.kind in (Compiler.ASK_CODE, Compiler.ASK_DIRECT_CODE) || continue
         for slot in Compiler.read_code(program, answer).slots
             Giulia.is_c_slot(program.names.texts[slot]) && continue
-            called = Compiler.get_question!(program, Compiler.ASK_CODE, slot)
-            Compiler.find_answer!(program, called)
-            push!(waiting, called)
+            for kind in (startswith(program.names.texts[slot], "select ") ? (Compiler.ASK_CODE, Compiler.ASK_DIRECT_CODE) : (Compiler.ASK_CODE,))
+                called = Compiler.get_question!(program, kind, slot)
+                Compiler.find_answer!(program, called)
+                push!(waiting, called)
+            end
         end
     end
     return answers
@@ -173,7 +175,7 @@ end
 
 """
 The steps in the machine code of a function whose cost depends on a type that only the run knows: a call that selects its method, a value that gets a
-box, and a question to the run about a type or about the parts of a tuple. A value that the code throws, and one that a `with` gives a scoped value of an
+box, a field that the run finds by its name, and a question to the run about a type or about the parts of a tuple. A value that the code throws, and one that a `with` gives a scoped value of an
 exact type, is in a box each time, so this box is no such step. A path that ends in a fault has none. The slots of a method with default values also name the calls of these values, and the code of the
 method does not make them.
 """
@@ -185,8 +187,8 @@ function list_open_steps(program, slot)
     # The last label before a place names its block. In these blocks the code makes the value that a fault shows.
     labels = collect(eachmatch(r"^\w+:$"m, code.text))
     ends_in_fault(offset) = (place = searchsortedlast(labels, offset; by = label -> label isa Int ? label : label.offset);
-                             place > 0 && occursin(r"^(no_part|wrong|fits_not)\d+:", labels[place].match))
-    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|find_part|take_part)\b", code.text)
+                             place > 0 && occursin(r"^(no_part|no_field|wrong|fits_not)\d+:", labels[place].match))
+    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|find_part|take_part|take_named_part|find_field|read_field|write_field)\b", code.text)
     append!(steps, (found.match for found in questions if !ends_in_fault(found.offset)))
     for found in eachmatch(r"(%\w+) = call ptr @make_object\(ptr %table, i64 \$(\d+)", code.text)
         # The rest of the function that makes the box: the text also has the copies of small functions, and each one has its own values.
@@ -196,7 +198,7 @@ function list_open_steps(program, slot)
         given === nothing || is_open_result(program, slots[parse(Int, given[1])+1]) || continue
         type_slot = slots[parse(Int, found[2])+1]
         ends_in_fault(found.offset) && continue
-        type_slot == Compiler.TYPE_SLOT_START * "Tuple" && (push!(steps, "a box of a tuple"); continue)
+        type_slot in Compiler.TYPE_SLOT_START .* ("Tuple", "NamedTuple") && (push!(steps, "a box of a tuple"); continue)
         type = Compiler.get_number!(program.names, chopprefix(type_slot, Compiler.TYPE_SLOT_START))
         Compiler.needs_box(program, type) && push!(steps, "a box of $type_slot")
     end

@@ -381,11 +381,13 @@ function end_edited_request!(store::Store, holder::Holder, connection::Int, bran
     edit = holder.edit
     edited = edit.programs[1]
     stored = make_refused_edit(Answer(false, edit.fault))
+    room = get_change_room(ANSWER_LIMIT, true)
     word = INSTANCE_DROP
     is_there = false
     try
         if edit.fault == ""
-            stored = store_edit!(store, holder, branch, edited, edit.base, edit.chance, edit.last_number)
+            start_move!(store, branch, "evaluate")
+            stored = store_edit!(store, holder, branch, edited, edit.base, edit.chance, edit.last_number, room)
         end
         if stored.refusal.is_good
             word = INSTANCE_KEEP
@@ -396,9 +398,11 @@ function end_edited_request!(store::Store, holder::Holder, connection::Int, bran
         is_there = send_instance_request(connection, message) && length(read_instance_answer(connection)) > 0
     end
     if !stored.refusal.is_good
+        end_move_lock!(store)
         return RequestEnd(false, is_there, stored.refusal)
     end
-    return RequestEnd(true, is_there, end_change_answer(stored.answer, stored.programs[1], true))
+    finish_move!(store, stored.number, stored.programs[1])
+    return RequestEnd(true, is_there, end_change_answer(stored.answer, stored.programs[1], true, room))
 end
 
 # The definitions that the branch of an instance has in another version than the program of the instance, as `compare` gives them. An instance keeps its
@@ -605,8 +609,12 @@ function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, bound
         return
     elseif is_tuple_type(old.names, old_type)
         parts = get_part_types(old.names, old_type)
+        part_names = list_layout_names(old.names, old_type)
         for index in 1:length(parts)
             part_way = combine_texts([way, "[", make_number_text(index), "]"])
+            if is_named_tuple_type(old.names, old_type)
+                part_way = combine_texts([way, ".", get_text(old.names, part_names[index])])
+            end
             find_old_values!(found, walked, bound, new, functions, variable, get_text(old.names, parts[index]), part_way)
         end
         return
@@ -638,9 +646,9 @@ function find_layout!(program::Program, type::Int)
     return ask_layout(program, type)
 end
 
-# Whether each function can be in a place of an open type: `Function`, or `Any`.
+# Whether each function can be in a place of an open type: `Function`, or `Any`. A tuple of the type `NamedTuple` can have it as a part.
 function is_place_of_functions(program::Program, type::Int)
-    return !is_union_type(program.names, type) && is_subtype(program, NAME_FUNCTION_TYPE, type)
+    return type == NAME_NAMED_TUPLE || !is_union_type(program.names, type) && is_subtype(program, NAME_FUNCTION_TYPE, type)
 end
 
 # Whether no value may have the type of a function of the program of an instance in a newer program. A function with a name is old when it has no method
@@ -809,7 +817,7 @@ function can_type_hold_function(walked::Vector{Int}, bound::BoundProgram, type::
 end
 
 # The types that a value in a place of an open type can have and that can hold a struct: the members of a union, or each struct of the program
-# below an abstract type or `Any`.
+# below an abstract type or `Any`. A tuple of the type `NamedTuple` can have each struct as a part.
 function list_types_below!(bound::BoundProgram, type::Int)
     program = bound.program
     if is_union_type(program.names, type)
@@ -818,7 +826,7 @@ function list_types_below!(bound::BoundProgram, type::Int)
     below = Int[]
     for index in 1:load_things!(bound)
         thing = bound.things[index]
-        if is_struct_thing(thing) && is_subtype(program, thing.number, type)
+        if is_struct_thing(thing) && (type == NAME_NAMED_TUPLE || is_subtype(program, thing.number, type))
             push!(below, thing.number)
         end
     end
@@ -1215,7 +1223,8 @@ end
 # --------------------------------------------------------------------------------------------------------------------------------- the code
 
 # The code of a request with the long number of its thing in the place of each name that means a thing, as the binder does for the text of a definition. The
-# code keeps its lines, so each error of the compiler has the line of the agent. When a name means more than one thing, `bound.fault` says it.
+# code keeps its lines, so each error of the compiler has the line of the agent. When a name means more than one thing, `bound.fault` says it. A use of a
+# field keeps its name, and the compiler gets the structs that have a field with this name.
 function bind_request_code!(bound::BoundProgram, state::InstanceState, code::String)
     names = bound.program.names
     variables = Int[]
@@ -1242,21 +1251,46 @@ function bind_request_code!(bound::BoundProgram, state::InstanceState, code::Str
                 push!(written, name)
                 push!(numbers, load_thing!(bound, index).number)
             end
+        elseif use.role == USE_FIELD
+            give_field_structs!(bound, get_used_name(names, use))
         end
     end
     bytes = UInt8[]
     place = 1
-    for token in read_tokens(code, names).tokens
-        if token.kind == TOKEN_NAME && find_number_place(written, token.name) != 0
+    tokens = Token[]
+    list_name_tokens!(tokens, read_tokens(code, names))
+    for token in tokens
+        if find_number_place(written, token.name) != 0
             append_text!(bytes, get_text_part(code, place, token.first - 1))
+            # The `$name` of a text has its number in parentheses.
+            is_after_dollar = token.first > 1 && get_byte(code, token.first - 1) == 36
+            if is_after_dollar
+                append_text!(bytes, "(")
+            end
             append_text!(bytes, "var\"")
             append_text!(bytes, get_text(names, numbers[find_number_place(written, token.name)]))
             append_text!(bytes, "\"")
+            if is_after_dollar
+                append_text!(bytes, ")")
+            end
             place = token.last + 1
         end
     end
     append_text!(bytes, get_text_part(code, place, ncodeunits(code)))
     return make_text(bytes)
+end
+
+# Add the slot of each struct of the program that a run of this store had. A variable of an open type can hold a value whose struct the code of a request does
+# not name. The field of this struct can have another name now, or the struct another abstract type above it.
+function list_struct_slots!(program::Program, slots::Vector{Int})
+    for number in take_numbers!(prepare_query!(program.store.store, QUERY_TYPE_SLOTS,
+                                               "SELECT slots.slot FROM slots JOIN texts ON texts.number = slots.slot WHERE texts.text LIKE 'type ~%'"))
+        slot = load_name!(program, number)
+        if has_layout(program, get_slot_type(program.names, slot)) && !has_number(slots, slot)
+            push!(slots, slot)
+        end
+    end
+    return slots
 end
 
 # The request `evaluate` for the instance: the table entries of each slot that the code reaches, the names of the types among them, and the code. The code of
@@ -1271,7 +1305,10 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
     end
     starts = copy(used)
     add_held_functions!(starts, store, bound, state, request)
-    reached = find_reached_slots(program, starts)
+    reached = find_reached_slots(program, ASK_CODE, starts)
+    if has_field_slot(program.names, reached)
+        reached = find_reached_slots(program, ASK_CODE, list_struct_slots!(program, starts))
+    end
     use = use_code!(program, reached, String[])
     if use.fault != ""
         error(use.fault)
@@ -1299,7 +1336,8 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
         append_word!(bytes, use.numbers[index])
         append_word!(bytes, use.places[index])
     end
-    append_slot_names!(bytes, make_type_names(program, reached, use.numbers))
+    # A later request can find a field by its name in a value of each type of this one.
+    append_slot_names!(bytes, make_run_names(program, reached, use.numbers, true))
     can_keep = 0
     if can_keep_function(bound, state, request)
         can_keep = 1

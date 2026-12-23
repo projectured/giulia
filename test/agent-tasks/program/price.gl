@@ -1,0 +1,100 @@
+# The price of an order: the net amount after the discounts, the tax and the shipping.
+
+const FREE_SHIPPING = 10000                  # the net amount from which the shipping is free
+
+const HOME_COUNTRY = "AT"
+
+# The discount for many pieces of one item.
+function get_count_percent(count::Int)
+    if count >= 50
+        return 10
+    elseif count >= 10
+        return 5
+    end
+    return 0
+end
+
+# The discount for the level of a customer.
+function get_level_percent(level::Int)
+    if level == 3
+        return 5
+    elseif level == 2
+        return 3
+    end
+    return 0
+end
+
+function compute_line_total(line::OrderLine)
+    return line.count * line.price
+end
+
+# The amount of a line after both discounts. The discount for the level counts on what is left after the discount for the count.
+function compute_line_net(line::OrderLine, customer::Customer)
+    total = compute_line_total(line)
+    rest = total - compute_part(total, get_count_percent(line.count))
+    return rest - compute_part(rest, get_level_percent(customer.level))
+end
+
+# The sum of the lines before the discounts.
+function compute_subtotal(order::Order)
+    total = 0
+    for line in order.lines
+        total = total + compute_line_total(line)
+    end
+    return total
+end
+
+function compute_net(order::Order, customer::Customer)
+    net = 0
+    for line in order.lines
+        net = net + compute_line_net(line, customer)
+    end
+    return net
+end
+
+function compute_discount(order::Order, customer::Customer)
+    return compute_subtotal(order) - compute_net(order, customer)
+end
+
+function get_tax_percent(category::Symbol)
+    if category === :book || category === :food
+        return 10
+    end
+    return 20
+end
+
+function compute_tax(order::Order, customer::Customer, catalog::Catalog)
+    tax = 0
+    for line in order.lines
+        item = get_item(catalog, line.code)
+        tax = tax + compute_part(compute_line_net(line, customer), get_tax_percent(item.category))
+    end
+    return tax
+end
+
+function get_shipping_price(weight::Int)
+    if weight <= 1000
+        return 490
+    elseif weight <= 5000
+        return 790
+    elseif weight <= 20000
+        return 1490
+    end
+    return 2990
+end
+
+# The shipping is free from `FREE_SHIPPING` on. To another country, it costs two times as much.
+function compute_shipping(order::Order, customer::Customer, catalog::Catalog)
+    if compute_net(order, customer) >= FREE_SHIPPING
+        return 0
+    end
+    price = get_shipping_price(compute_weight(order, catalog))
+    if customer.country !== Symbol(HOME_COUNTRY)
+        return 2 * price
+    end
+    return price
+end
+
+function compute_total(order::Order, customer::Customer, catalog::Catalog)
+    return compute_net(order, customer) + compute_tax(order, customer, catalog) + compute_shipping(order, customer, catalog)
+end

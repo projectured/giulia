@@ -1879,6 +1879,7 @@ end
              ("read_byte(text::String, i::Int)", "Int(codeunit(text, i))", ["BoundsError"], step_throw),
              ("take!(values::Vector{Int})", "pop!(values)", ["ArgumentError"], step_throw),
              ("take_first!(values::Vector{Int})", "popfirst!(values)", ["ArgumentError"], step_throw),
+             ("take_name!(names::Vector{String})", "popfirst!(names)", ["ArgumentError", "UndefRefError"], step_throw),
              ("divide(a::Int, b::Int)", "div(a, b) + rem(a, b)", ["DivideError"], step_throw),
              # A written divisor throws only for 0, and for -1 with the smallest number.
              ("halve(a::Int)", "div(a, 2) + rem(a, -1)", String[], 0),
@@ -1898,6 +1899,12 @@ end
              # The checker knows that a tuple has a part with a written number.
              ("read_second(pair::Tuple{Int,Int})", "pair[2]", String[], 0),
              ("read_part(pair::Tuple{Int,Int}, i::Int)", "pair[i]", ["BoundsError"], step_throw),
+             ("read_width(size::@NamedTuple{width::Int,height::Int})", "size.width + size[2]", String[], 0),
+             ("read_named_part(size::@NamedTuple{width::Int,height::Int}, i::Int)", "size[i]", ["BoundsError"], step_throw),
+             ("read_height(size::@NamedTuple{width::Int,height::Int})", "getfield(size, :height)", String[], 0),
+             # The run finds the part, and Julia throws for a name that no part has.
+             ("read_chosen_part(size::@NamedTuple{width::Int,height::Int}, name::Symbol)", "getfield(size, name)", ["FieldError"], step_throw),
+             ("read_option(options::NamedTuple)", "options.width === 1", ["FieldError"], step_throw),
              # `typeof` of a value that can be a tuple has no result yet when the type of the tuple is open.
              ("is_number(value)", "typeof(value) === Int", ["ErrorException"], step_throw),
              ("is_box(kind::Kind)", "typeof(kind) === Box", String[], 0),
@@ -1919,7 +1926,7 @@ end
               ("add_pair(pair::Tuple{Int,Int})", " a, b = pair\n return a + b", String[], 0),
               ("add_two(values::Vector{Int})", " a, b = values\n return a + b", ["BoundsError"], step_throw),
               ("add_pairs(pairs::Vector{Tuple{Int,Int}})", " total = 0\n for (a, b) in pairs\n  total = total + a * b\n end\n return total", String[], 0),
-              ("add_rows(rows::Vector{Vector{Int}})", " total = 0\n for (a, b) in rows\n  total = total + a * b\n end\n return total", ["BoundsError"], step_throw),
+              ("add_rows(rows::Vector{Vector{Int}})", " total = 0\n for (a, b) in rows\n  total = total + a * b\n end\n return total", ["BoundsError", "UndefRefError"], step_throw),
               # A `catch` takes each exception of its `try`, and none of its own block.
               ("catch_all(values::Vector{Int})", " try\n  return pop!(values) + read(values, 1)\n catch\n  return 0\n end", String[], 0),
               ("catch_and_divide(a::Int)", " try\n  return div(1, a)\n catch\n  return Int(UInt8(a))\n end", ["InexactError"], step_throw),
@@ -2120,6 +2127,9 @@ end
         function describe(shape::Circle)
             return 0
         end
+        function open_value(value)::Any
+            return value
+        end
         """ * join((texts[slot] for slot in slots), '\n'))
     yes, no, unknown, declared_yes = Compiler.FACT_YES, Compiler.FACT_NO, Compiler.FACT_UNKNOWN, Compiler.FACT_DECLARED_YES
     read_values(kind) = [Compiler.read_fact_value(get_answer(program, kind, slot)) for slot in slots]
@@ -2158,6 +2168,11 @@ end
     @test read_values(Compiler.ASK_SAME_RESULT)[6] == no
     @test find_cause("odd(Vector{Int}, Int)") == (Compiler.STEP_RUN_READ, "WeakRef")
     @test Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, "odd(Vector{Int}, Int)")).values[Compiler.FACT_READS_ONLY] == yes
+    # A field `value` that the run finds can be the one of a weak reference. The compiler can not say, and the declaration then gives a yes.
+    odd(line = "") = "function odd(values::Vector{Int}, count::Int)::Bool\n $line\n return open_value(values).value === nothing\nend"
+    @test edit("odd(Vector{Int}, Int)", odd())[1][6] == unknown
+    @test find_cause("odd(Vector{Int}, Int)") == (Compiler.STEP_OPEN_READ, "WeakRef")
+    @test edit("odd(Vector{Int}, Int)", odd("declares(same_result)"))[1][6] == declared_yes
 end
 
 @testset "a declaration of what a method changes counts where the compiler can not say" begin
@@ -2661,13 +2676,14 @@ const OPEN_SHAPES = """
     causes = Dict(
         "function select(shape::Shape)\n return describe(shape)\nend" => (Compiler.STEP_SELECT, "describe(Shape)"),
         # A call with a value of an open type selects its method, also when only one method fits.
-        "function make_place(value::Any)\n return Place(value)\nend" => (Compiler.STEP_SELECT, "Place(Any)"),
+        "function call_double(value::Any)\n return double(value)\nend" => (Compiler.STEP_SELECT, "double(Any)"),
         # A value of an exact type goes into a place of an open type: an argument, a field, a variable, a result, and an element.
         "function call_open(box::Box)\n return take(box)\nend" => (Compiler.STEP_BOX, "Box"),
         "function make_holder(count::Int)\n return Holder(count)\nend" => (Compiler.STEP_BOX, "Int"),
         "function set_field(place::Place)\n place.value = 1.5\nend" => (Compiler.STEP_BOX, "Float64"),
         "function set_element(items::Vector{Any})\n items[1] = true\nend" => (Compiler.STEP_BOX, "Bool"),
         "function add_element(items::Vector{Any})\n push!(items, 'a')\nend" => (Compiler.STEP_BOX, "Char"),
+        "function make_shapes(box::Box)\n return Shape[box]\nend" => (Compiler.STEP_BOX, "Box"),
         "function set_variable(count::Int)\n found = nothing\n if count > 1\n  found = count\n end\n return found === nothing\nend" => (Compiler.STEP_BOX, "Int"),
         "function set_argument(count::Int)\n if count > 1\n  count = nothing\n end\n return count === nothing\nend" => (Compiler.STEP_BOX, "Int"),
         "function give_open(count::Int)::Any\n return count\nend" => (Compiler.STEP_BOX, "Int"),
@@ -2701,9 +2717,15 @@ const OPEN_SHAPES = """
         "function compare_pairs(pair::Tuple{Int,Any}, other::Tuple{Int,Any})\n return pair === other\nend" => (Compiler.STEP_OPEN_USE, "==="),
         "function compare_open_pair(value::Any, pair::Tuple{Int,Any})\n return value === pair\nend" => (Compiler.STEP_OPEN_USE, "==="),
         "function get_pair_number(pair::Tuple{Int,Any})\n return objectid(pair)\nend" => (Compiler.STEP_OPEN_USE, "objectid"),
+        "function list_open(text::String, count::Int)\n return Any[text, count]\nend" => (Compiler.STEP_BOX, "Int"),
+        "function make_shapes(box::Box)\n return Shape[box]\nend" => (Compiler.STEP_BOX, "Box"),
+        "function list_union(count::Int)\n return Union{Float64,Nothing}[nothing, 1.5]\nend" => (Compiler.STEP_BOX, "Float64"),
         # A scoped value of an open type is a place of an open type for the value of a `with`.
         "function set_open_level(count::Int)\n return with(read_level, OPEN_LEVEL => count)\nend" => (Compiler.STEP_BOX, "Int"),
         "function call_with_level(compute::Function)\n return with(compute, LEVEL => 1)\nend" => (Compiler.STEP_SELECT, "the call of a value"),
+        # The run finds a field by its name when the compiler does not know the struct of the object.
+        "function read_open_field(object::Any)\n return object.size\nend" => (Compiler.STEP_OPEN_USE, "field size"),
+        "function set_open_field(object::Any, count::Int)\n object.value = count\nend" => (Compiler.STEP_OPEN_USE, "field value"),
         # The run of a method also runs its conditions.
         "function check_open(count::Int)\n requires(is_open(count))\n return count\nend" => (Compiler.STEP_BOX, "Int"),
         "function use_select(shape::Shape)\n return select(shape) + 1\nend" => (Compiler.STEP_SELECT, "select(Shape)"),
@@ -2714,7 +2736,12 @@ const OPEN_SHAPES = """
         "function hold_text(text::String, place::Place)\n place.value = text\n place.value = place\n place.value = nothing\n return Holder([1])\nend",
         # After a test with `isa`, the type is known, and a value of an open type goes on as it is.
         "function measure(shape::Shape)\n if shape isa Box\n  return describe(shape)\n end\n return 0\nend",
+        # A union with one struct says which field the use means.
+        "function read_union_field(object::Union{Nothing,Box})\n return object.size\nend",
+        "function set_union_field(object::Union{Nothing,Place}, text::String)\n object.value = text\nend",
         "function pass_open(value::Any)::Any\n other = value\n return other\nend",
+        # A struct without a method of its own takes the value in the code of the caller.
+        "function make_place(value::Any)\n return Place(value)\nend",
         "function compare_exact(value::Any)\n return value === 1 || value === nothing || typeof(value) === Int\nend",
         # The compiler knows the code of a closure in a variable. A shared variable of an exact type lies in a box that is no box of a value.
         "function add_twice(count::Int)\n add = (value::Int) -> value + count\n return add(add(1))\nend",
@@ -2732,10 +2759,14 @@ const OPEN_SHAPES = """
         # The value of a `with` is in a box each time, as an exception. So this cost depends on no type of the run when the scoped value has an exact type.
         "function set_level(count::Int)\n return with(() -> read_level() + count, LEVEL => count + 1)\nend",
         "function read_open_level()\n return OPEN_LEVEL[]\nend",
+        # The compiler knows the last part of a tuple. An element without a value needs no box.
+        "function take_last(pair::Tuple{Int,String}, counts::Vector{Int})\n return ncodeunits(pair[end]) + counts[end - 1]\nend",
+        "function list_down(count::Int)\n counts = Int[count, true]\n for index in count:-2:1\n  push!(counts, index)\n end\n return counts\nend",
+        "function make_places(count::Int)\n places = Vector{Any}(undef, count)\n return places[count]\nend",
         "function throw_text(count::Int)\n if count == 0\n  error(\"none\")\n end\n throw(ErrorException(\"some\"))\nend"]
     helpers = "function take(value::Any)\n return 1\nend\nfunction is_open(value::Any)\n return true\nend\nstruct Marker\nend\n" *
               "const LEVEL = ScopedValue(0)\nconst OPEN_LEVEL = ScopedValue{Union{Int, Nothing}}(nothing)\nfunction read_level()\n return LEVEL[]\nend\n" *
-              "function scale(count::Int; by::Any = nothing)\n return count\nend\n"
+              "function scale(count::Int; by::Any = nothing)\n return count\nend\nfunction double(count::Int)\n return count * 2\nend\n"
     program = ask_about(OPEN_SHAPES * helpers * join([collect(keys(causes)); exact], '\n'))
     get_value(slot) = Compiler.read_fact_value(get_answer(program, Compiler.ASK_EXACT_TYPES, slot))
     find_slot(text) = only(filter(startswith(match(r"function (\w+\()", text)[1]), filter(endswith(')'), get_slots(program))))

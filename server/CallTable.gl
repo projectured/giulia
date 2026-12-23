@@ -64,7 +64,7 @@ const LINE_SET_PLACE = 2
 # Add the table of the calls of a block. `sections` have their places in the block, and `chains` is the list with the chains of the calls.
 function append_call_table!(bytes::Vector{UInt8}, object::Vector{UInt8}, sections::Vector{ObjectSection}, chains::Vector{Int})
     starts = Int[]
-    frames = drop_pop_rows(drop_equal_rows(read_frame_rows!(starts, object, sections)))
+    frames = drop_pop_rows(drop_equal_rows(read_frame_rows!(starts, object, sections), false))
     append_packed_number!(bytes, length(frames.places))
     place = 0
     for index in 1:length(frames.places)
@@ -79,7 +79,7 @@ function append_call_table!(bytes::Vector{UInt8}, object::Vector{UInt8}, section
         end
     end
     read_call_rows!(calls, object, sections)
-    calls = drop_equal_rows(calls)
+    calls = drop_equal_rows(calls, true)
     append_packed_number!(bytes, length(calls.places))
     place = 0
     for index in 1:length(calls.places)
@@ -107,13 +107,14 @@ function append_packed_number!(bytes::Vector{UInt8}, number::Int)
     push!(bytes, UInt8(rest))
 end
 
-# The rows whose value differs from the one before. Of the rows with one place, the last one holds.
-function drop_equal_rows(rows::TableRows)
+# The rows whose value differs from the one before. Of the rows with one place, the last one holds. With `has_starts`, a row with the value 0 is the start of
+# the code of a function, and each of them stays.
+function drop_equal_rows(rows::TableRows, has_starts::Bool)
     kept = TableRows(Int[], Int[])
     value = 0 - 1
     for index in 1:length(rows.places)
         is_last = index == length(rows.places) || rows.places[index + 1] != rows.places[index]
-        if is_last && rows.values[index] != value
+        if is_last && (rows.values[index] != value || has_starts && value == 0)
             value = rows.values[index]
             add_row!(kept, rows.places[index], value)
         end
@@ -215,7 +216,7 @@ function read_function_frames!(rows::TableRows, reader::DebugReader, last::Int, 
             error(combine_texts(["the frames of the machine code have the unknown instruction ", make_number_text(code)]))
         end
     end
-    # A function with an `alloca` that LLVM can not count into its frame has a frame pointer.
+    # A function has a frame pointer with an `alloca` outside its first block, or with a frame that has an alignment of its own. The compiler writes none of both.
     if !is_known
         error("the machine code has a frame pointer")
     end

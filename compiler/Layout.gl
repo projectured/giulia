@@ -126,12 +126,13 @@ function add_field_type!(program::Program, layout::Layout, field::Node, type::In
             return ""
         end
     end
+    message = describe_named_tuple_fault(program, type)
     if is_address_type(names, type)
         message = describe_address_fault(program, type)
-        if message != ""
-            add_layout_error!(layout, field, message)
-            return ""
-        end
+    end
+    if message != ""
+        add_layout_error!(layout, field, message)
+        return ""
     end
     return add_part_type!(program, layout, type)
 end
@@ -162,6 +163,61 @@ function list_named_structs(names::TextTable, type::Int)
     found = Int[]
     add_named_structs!(found, names, type)
     return found
+end
+
+# Whether an array can have an element of a type without a value, which `Vector{T}(undef, count)` makes. The first address in such an element is 0: a
+# text, a symbol, a type, an array, a struct that can change and a value of an open type are an address. A number is 0 instead, as each other element.
+function can_be_undefined(program::Program, type::Int)::Bool
+    names = program.names
+    if type == NAME_STRING || type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_vector_type(names, type) || is_open_type(program, type)
+        return !holds_nothing_first(program, type)
+    elseif is_plain_or_address(names, type)
+        return false
+    end
+    return find_undefined_field(program, type) != 0 || ask_layout(program, type).is_mutable
+end
+
+# The place of the first field of a struct, or of the first part of a tuple, that is an address in an element without a value, or 0. A field of an open type is one,
+# also when it can be `nothing`, because only an element that is itself of such a type gets the value `nothing`.
+function find_undefined_field(program::Program, type::Int)
+    field_types = ask_layout(program, type).field_types
+    for index in 1:length(field_types)
+        if is_open_type(program, field_types[index]) || can_be_undefined(program, field_types[index])
+            return index
+        end
+    end
+    return 0
+end
+
+# Whether each element of a new array is `nothing`. In Julia, an array keeps the values of a union in itself when no type of the union has an address,
+# and `Nothing` is the first one.
+function holds_nothing_first(program::Program, type::Int)
+    return is_union_type(program.names, type) && has_number(get_member_types(program.names, type), NAME_NOTHING_TYPE) && has_no_address(program, type)
+end
+
+# Whether no value of a type is or holds an address of a value in Julia.
+function has_no_address(program::Program, type::Int)::Bool
+    names = program.names
+    types = Int[]
+    if is_union_type(names, type)
+        types = get_member_types(names, type)
+    elseif type == NAME_STRING || type == NAME_SYMBOL || type == NAME_DATA_TYPE || is_vector_type(names, type) || is_open_type(program, type)
+        return false
+    elseif is_plain_or_address(names, type)
+        return true
+    else
+        layout = ask_layout(program, type)
+        if layout.is_mutable
+            return false
+        end
+        types = layout.field_types
+    end
+    for member in types
+        if !has_no_address(program, member)
+            return false
+        end
+    end
+    return true
 end
 
 function add_layout_error!(layout::Layout, node::Node, message::String)

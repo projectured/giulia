@@ -34,7 +34,8 @@ This is the server that agents use. The Julia package has a second one, which se
 | a holder | keeps the newest program of one branch in memory, and answers the reads of the branch | [Holder.gl](../../../server/Holder.gl) |
 | a request that is no such read | a copy of the server or of a holder. It opens the store, answers, and ends. | [Command.gl](../../../server/Command.gl) |
 | a compile process | a copy of a request that compiles a share of the functions | [Code.gl](../../../server/Code.gl) |
-| a test process | a copy of a request that starts `giulia run-tests` | [TestRun.gl](../../../server/TestRun.gl) |
+| a test process | a copy of a request that starts `giulia run-tests` | [AnswerList.gl](../../../server/AnswerList.gl) | the limit of an answer, and how its lists share the room ([decision 133](../../design/architecture-decisions.md#133-the-lists-of-an-answer-share-its-room)) |
+| [TestRun.gl](../../../server/TestRun.gl) |
 | an instance | `giulia run-instance`, with the variables of an agent | [Instance.gl](../../../server/Instance.gl), [instance.md](../runtime/instance.md) |
 
 Each request that is no read of a holder has a process of its own
@@ -51,6 +52,8 @@ A process can end at each place of its work
   fault. The command then ends with `the server gave only a part of the answer` and the exit code 100.
 - **An edit is in the store as a whole, or not at all.** The process writes it in one transaction before it sends its answer. So an edit can be in the store
   although its agent got a fault, and `show` tells which program the branch has.
+- **A git that writes commits runs to its end.** Each other process of a request ends with the server. This one gets no signal, so it leaves no lock file
+  ([git.md](git.md#a-move-and-its-commit)).
 - **One process at most does a request.** A holder writes a mark into the file of the fault before it makes the copy for a request, and it tells the server the number of the
   copy after it. When the holder ends between the two, the server gives the agent the fault, and the copy ends its work without a watch.
 
@@ -86,8 +89,8 @@ this program, and reads from the store only what the holder does not have.
   the server ends the holder with the signal 9, and the next request makes a new one.
 - **A holder waits for no agent.** A copy answers a read whose arguments did not come with its first 1,056 bytes. And a copy sends the rest of an
   answer when the agent takes no byte for 100 ms.
-- **`test` and `explain` run in a copy,** because they run code of the program, which can take long.
-- **Which commands go to a holder.** `show`, `test`, `uses`, `list`, `compare`, `explain`, `save`, each edit, `start`, `merge` for its target, and
+- **`test`, `explain` and `profile` run in a copy,** because they run code of the program, which can take long.
+- **Which commands go to a holder.** `show`, `test`, `uses`, `list`, `compare`, `explain`, `profile`, `save`, each edit, `start`, `merge` for its target, and
   `evaluate`, `copy-instance`, `update` and `exchange-instances` for the branch of their instance, which is the copy for `exchange-instances`. Each other command goes to a copy of the server: `branch`, `delete-branch`, `run`,
   `load`, `collect`, `forget`, `stop`, `instances`, `write-seed` and `build`.
 - **After an edit.** The copy of an edit that wrote the new program of its branch makes a copy of itself as the next holder, and the server ends the
@@ -135,9 +138,11 @@ this program, and reads from the store only what the holder does not have.
 | `merge` | reads the programs behind both branches with one query of SQLite, finds the last common programs of each definition, and merges the things that changed since them. With `--only`, it merges the things of the named definitions, and with `--known` those that both programs have. The answer of these two says what they left out. | [MergeAnswer.gl](../../../server/MergeAnswer.gl), [MergeReport.gl](../../../server/MergeReport.gl), [OriginGraph.gl](../../../server/OriginGraph.gl) |
 | `run` | The request stays with its client. It waits with `poll` for the client and for a change of the file `news`, and sends each new program of the branch. A request that adds or moves a branch writes one byte into `news` after its commit. A copy of the request makes each message, so a fault in it gives a refused line, and the program runs on. A run holds a shared lock of a file for its branch in `runs/`, so `delete-branch` refuses while a program runs with the branch ([decision 79](../../design/architecture-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)). | [ProgramRun.gl](../../../server/ProgramRun.gl) |
 | `explain` | makes the traced code of the functions that changed, and runs `giulia compare-test-runs` | [Explanation.gl](../../../server/Explanation.gl) |
+| `profile` | compiles what the function reaches, runs `giulia run-profile`, and gives the lists of the calls their names | [Profile.gl](../../../server/Profile.gl) |
 | `explain --facts` | reads the summary of each method that the name gives, and follows the cause of a fact through the summaries of the called methods | [FactsAnswer.gl](../../../server/FactsAnswer.gl) |
 | `start`, `evaluate`, `update` | A copy of the holder starts `giulia run-instance` with `CLONE_PARENT`, so the server is its parent. The server keeps a row of the instance in the table of the holders, which does not count in their number. The instance runs a merge of the program of its branch with the branch `tools`, which the store keeps as a program on no branch: `start` and `update` find it or store it, and the first request of `start` sets the variable `program`. `evaluate` asks the instance for the types of its variables, compiles the request with the program of the instance, and sends the code on the same connection. During the code, the copy answers the questions of the tools: a read in a copy of itself, and an edit in its memory (`RequestEdit` in [OpenProgram.gl](../../../server/OpenProgram.gl)), which each later read of the request sees. When the code ended well, the copy stores the edit as `set` does, with `store_edit!` of [EditAnswer.gl](../../../server/EditAnswer.gl), and tells the instance to keep or to drop its new variables ([instance.md](../runtime/instance.md#code-that-reads-and-changes-the-program)). | [Instance.gl](../../../server/Instance.gl), [Tools.gl](../../../server/Tools.gl) |
 | `save` | reads the folder, and writes only the files that changed. A lock of the file `saves` in the store lets one save at a time write. | [SaveAnswer.gl](../../../server/SaveAnswer.gl) |
+| `branch-settings`, `branches` | write and read the settings of a branch. `branches` also counts the kept results of the tests, and runs none. | [BranchSetting.gl](../../../server/BranchSetting.gl), [git.md](git.md#a-git-branch-that-follows) |
 | `load` | runs `git rev-parse` and `git rev-list`, and reads the objects through one process of `git cat-file --batch`. Each new commit gets its program in a copy of the request, in a transaction of its own. So the memory of the commit goes back at the end of the copy. | [LoadAnswer.gl](../../../server/LoadAnswer.gl) |
 | `collect` | deletes what no branch needs, and writes a new code file when a block went away | [Collect.gl](../../../server/Collect.gl), [store.md](store.md#what-collect-deletes) |
 | `write-seed`, `build` | write the code of a server, or of one function with all that it reaches, into files | [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl) |
@@ -200,6 +205,8 @@ The keeper is a copy of the server that holds the store open. It waits for a cha
 and brings the log into the database. A loss of power can take the changes of this time away. When the keeper ends, the requests go on, and the
 last process that closes the store brings the log into the database.
 
+At the start of the server, a copy of the keeper makes the commits that wait for each git branch ([git.md](git.md#a-move-and-its-commit)), and then ends.
+
 ## The variables of the environment
 
 | Variable | Default | What it does |
@@ -218,7 +225,7 @@ last process that closes the store brings the log into the database.
 | File | What it does |
 | --- | --- |
 | [System.gl](../../../server/System.gl) | the calls of the system: files, processes, sockets and times |
-| [Sha256.gl](../../../server/Sha256.gl), [Json.gl](../../../server/Json.gl), [NumberMap.gl](../../../server/NumberMap.gl), [Sort.gl](../../../server/Sort.gl) | the hash function SHA-256; an answer as JSON; a table from a number to a number; the order of some texts |
+| [Sha256.gl](../../../server/Sha256.gl), [Sha1.gl](../../../server/Sha1.gl), [Json.gl](../../../server/Json.gl), [NumberMap.gl](../../../server/NumberMap.gl), [Sort.gl](../../../server/Sort.gl) | the hash functions SHA-256 and SHA-1; an answer as JSON; a table from a number to a number; the order of some texts |
 | [Database.gl](../../../server/Database.gl) | a thin layer over the SQLite library |
 | [Store.gl](../../../server/Store.gl) | the tables of a store, and the texts in it |
 | [ProgramStore.gl](../../../server/ProgramStore.gl) | a program in the store, as the compiler uses it, and the lines of the programs and the checks |
@@ -234,8 +241,10 @@ last process that closes the store brings the log into the database.
 | [EditAnswer.gl](../../../server/EditAnswer.gl), [MergeAnswer.gl](../../../server/MergeAnswer.gl), [MergeReport.gl](../../../server/MergeReport.gl), [QueryAnswer.gl](../../../server/QueryAnswer.gl) | the edits of a branch; `merge`; `uses`, `list` and `compare` |
 | [ProgramRun.gl](../../../server/ProgramRun.gl), [Explanation.gl](../../../server/Explanation.gl) | the programs that run; `explain` |
 | [FactsAnswer.gl](../../../server/FactsAnswer.gl) | `explain --facts`: the facts of a method, each with its cause |
-| [SaveAnswer.gl](../../../server/SaveAnswer.gl), [LoadAnswer.gl](../../../server/LoadAnswer.gl) | the files of a program in a folder of git; the programs of the commits of a repository |
-| [Collect.gl](../../../server/Collect.gl) | `collect` |
+| [Profile.gl](../../../server/Profile.gl) | `profile`: the methods that need the time of a function ([profile.md](../runtime/profile.md)) |
+| [SaveAnswer.gl](../../../server/SaveAnswer.gl), [SavedOrigins.gl](../../../server/SavedOrigins.gl), [LoadAnswer.gl](../../../server/LoadAnswer.gl) | the files of a program in a folder of git; its file `origins`; the programs of the commits of a repository |
+| [BranchMove.gl](../../../server/BranchMove.gl), [GitBranch.gl](../../../server/GitBranch.gl), [BranchSetting.gl](../../../server/BranchSetting.gl) | the lock and the list of the moves of a branch; the commits of the git branch that follows; `branch-settings` and `branches` |
+| [Collect.gl](../../../server/Collect.gl), [ComputedTables.gl](../../../server/ComputedTables.gl) | `collect`; the computed tables of a store, in a new store and after another version of Giulia |
 | [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl) | the seed; an executable |
 | [BranchAnswer.gl](../../../server/BranchAnswer.gl) | `branch` and `delete-branch` |
 | [Keeper.gl](../../../server/Keeper.gl), [Server.gl](../../../server/Server.gl), [Holder.gl](../../../server/Holder.gl), [Instance.gl](../../../server/Instance.gl) | the keeper; the loop of the server; the holders; the instances |
@@ -251,6 +260,7 @@ last process that closes the store brings the log into the database.
 | [NewServerTest.jl](../../../test/NewServerTest.jl) | each command, the facts of a method with their causes, the faults of each kind of process, and the files of a store |
 | [HolderTest.jl](../../../test/HolderTest.jl) | the path of each command through a holder, the pause and the number of the holders, the end of a holder at each place, and an answer that the command gets in parts |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands of the instances, and the code that reads and changes the program |
+| [GitBranchTest.jl](../../../test/GitBranchTest.jl) | a git branch that follows: the commits of 16 agents, another writer, faults of git, and kills of git and of the server |
 | [BuildTest.jl](../../../test/BuildTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; the seed; the start of a clone; a clone whose server has an error |
 
 The random comparison `kills` ends the processes of a holder at each place. The random comparisons `servers`, `store` and `exchange` compare this server with the server in Julia

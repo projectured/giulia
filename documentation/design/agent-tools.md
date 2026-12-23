@@ -4,7 +4,7 @@
 
 This document says how an agent reads, changes and tries a program of Giulia, how the tools fit together, and why they have their form. It
 names the parts that are built and the parts that are planned. [command-reference.md](../guide/command-reference.md) has the form of each command
-and of its answer. [The plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) has the steps of the parts that are not built.
+and of its answer. [The plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md) says how each part was tested and measured, and compares the tools with text files.
 
 ## The cycle of an agent
 
@@ -16,8 +16,9 @@ An agent repeats a few steps. Each step is one command, and no step needs a file
 | 2 | change the code | `set`, `set --whole`, `rename`, `move`, `delete`, `bind` | built |
 | 3 | know whether the change is good | the answer of the edit, which has the results of the tests | built |
 | 4 | find why a test fails | `explain` | built |
-| 5 | try code on values that took long to make | `start`, `evaluate`, `copy-instance`, `exchange-instances`, `update`, `forget`, `stop`, `instances` | built in the server in the language |
-| 6 | change many definitions with code | the functions of the tools, called from code in an instance | built in the server in the language |
+| 5 | find why a program is slow | `profile` | built in the server in the language |
+| 6 | try code on values that took long to make | `start`, `evaluate`, `copy-instance`, `exchange-instances`, `update`, `forget`, `stop`, `instances` | built in the server in the language |
+| 7 | change many definitions with code | the functions of the tools, called from code in an instance | built in the server in the language |
 
 `merge` brings the work of a branch into another one, and `compare` shows what changed. `save` writes the program into git, and `load` reads it back.
 
@@ -53,8 +54,8 @@ size of a file, which do not exist in Giulia. Section 10.1 of the plan has the c
 - **A query reads the things, and not texts** ([decision 74](architecture-decisions.md#74-a-query-reads-the-things-and-not-files)). Each use points to its
   thing, so `uses` finds no comment, no other thing with the same name and no part of a longer word.
 - **A line in an answer is the line that `show` prints.** So an agent finds it again in the text that it changes.
-- **An answer is short.** The entries of `uses`, `list` and `compare` have at most 10,000 characters together, and the answer says how many entries it left
-  out. `compare` gives only the changed lines of a definition. `show` has no limit, because an agent that changes a cut text and sends it back loses the
+- **An answer is short.** The entries of an answer have at most 10,000 characters together, and the answer says how many entries it left
+  out ([decision 133](architecture-decisions.md#133-the-lists-of-an-answer-share-its-room)). `compare` gives only the changed lines of a definition. `show` has no limit, because an agent that changes a cut text and sends it back loses the
   rest.
 - **A group limits a query.** A group is what a file is in git, so `--in motion.gl` asks what an agent asked of one file before.
 
@@ -98,7 +99,7 @@ results into its answer ([decision 76](architecture-decisions.md#76-an-edit-runs
   stops it. It counts what compiled and what ran, and `giulia test` gives their names.
 - **An agent that does not believe a result** runs the test again with `giulia test <branch> --again <test>`. The answer names under `changed` each outcome that is
   not the kept one ([decision 136](architecture-decisions.md#136-an-agent-can-run-a-test-again-although-a-result-is-there)).
-- **`rename` and `move` run no test,** because they change no result. A new name can make a function a test, such as `test_wrap` for `check_wrap`. Then
+- **`rename` and `move` run no test,** because they change no code. A new name of a field can change what an open use of a field finds, and it can make a function a test, such as `test_wrap` for `check_wrap`. Then
   `giulia test` runs it.
 - **A test that fails** gets its cause from `explain`: the first call that gives another value than in the last program where the test passed
   ([fault-report.md](../package/runtime/fault-report.md)).
@@ -200,6 +201,7 @@ end
 
 | Part | Compiler | Server in Julia | Server in the language |
 | --- | --- | --- | --- |
+| the limit of an answer | | [AnswerList.jl](../../src/AnswerList.jl) | [AnswerList.gl](../../server/AnswerList.gl) |
 | the queries | [Query.gl](../../compiler/Query.gl) | [Query.jl](../../src/Query.jl) | [QueryAnswer.gl](../../server/QueryAnswer.gl) |
 | the text of a program or a group | [WholeText.gl](../../compiler/WholeText.gl), [SavedText.gl](../../compiler/SavedText.gl) | [Commands.jl](../../src/Commands.jl) | [ShowAnswer.gl](../../server/ShowAnswer.gl) |
 | the edits | [Binder.gl](../../compiler/Binder.gl), [Edit.gl](../../compiler/Edit.gl), [WholeText.gl](../../compiler/WholeText.gl) | [Commands.jl](../../src/Commands.jl), [Edit.jl](../../src/Edit.jl) | [EditAnswer.gl](../../server/EditAnswer.gl), [MergeAnswer.gl](../../server/MergeAnswer.gl) |

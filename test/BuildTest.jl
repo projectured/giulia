@@ -239,8 +239,9 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test contains(answer, "\"file\": \"$path\"") && contains(answer, "\"libraries\": [\"libc.so.6\"]")
                 # Four functions of the program, four of the C library, the descriptions of `Vector{UInt8}` and `String`, whose values the
                 # program makes, the description of `UInt8`, which the description of `Vector{UInt8}` names for the print, and the description
-                # of `Vector{String}`, the type of the arguments.
-                @test read_number_field(answer, "functions") == 4 + 4 + 4
+                # of `Vector{String}`, the type of the arguments. The descriptions of `String` and `UInt8` name the types above them, which are
+                # `AbstractString`, `Unsigned`, `Integer`, `Real` and `Number`.
+                @test read_number_field(answer, "functions") == 4 + 4 + 4 + 5
                 @test read_number_field(answer, "size") == filesize(path)
                 notes = joinpath(folder, "notes.txt")
                 write(notes, NOTES)
@@ -255,8 +256,28 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
-    @testset "the arguments of an executable know their types as values of an open type" begin
+    @testset "an executable knows the types of its arguments as values of an open type, and finds a field by its name" begin
         program = """
+            struct Label
+                size::Int
+            end
+            struct Row
+                width::Int
+                size::Int
+            end
+            function add_sizes(last::String)::Int
+                values = Any[]
+                push!(values, Label(3))
+                push!(values, Row(100, 20))
+                if last == "text"
+                    push!(values, last)
+                end
+                count = 0
+                for value in values
+                    count = count + value.size
+                end
+                return count
+            end
             function get_kind(value::String)::Int
                 return 1
             end
@@ -267,6 +288,9 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 return 100
             end
             function count_kinds(arguments::Vector{String})::Int
+                if length(arguments) == 2
+                    return add_sizes(arguments[2])
+                end
                 values = Any[]
                 push!(values, arguments)
                 push!(values, arguments[1])
@@ -282,7 +306,14 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test first(send("set", "main"; input = program)) == 0
                 path = joinpath(folder, "count-kinds")
                 @test first(send("build", "main", "count_kinds(Vector{String})", path)) == 0
-                @test run(ignorestatus(`$path one`)).exitcode == 11
+                @test run_file(`$path one`) == (11, "", "")
+                @test run_file(`$path one sizes`) == (23, "", "")
+                code, output, errors = run_file(`$path one text`)
+                @test (code, output) == (1, "") && startswith(errors, "count-kinds: a value of String has no field size\n")
+                # The call has code of its own in an executable, and `collect` keeps it too.
+                @test first(send("collect")) == 0
+                code, answer = send("build", "main", "count_kinds(Vector{String})", path)
+                @test code == 0 && read_number_field(answer, "compiled") == 0
             end
         end
     end
@@ -817,7 +848,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test first(send("set", "main"; input = COUNT_WORDS)) == 0
                 paths = [joinpath(folder, "count-words-$number") for number in 1:3]
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[1])
-                @test code == 0 && read_number_field(answer, "compiled") == 4 + 4 + 4
+                @test code == 0 && read_number_field(answer, "compiled") == 4 + 4 + 4 + 5
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[2])
                 @test code == 0 && read_number_field(answer, "compiled") == 0
                 @test read(paths[1]) == read(paths[2])
@@ -854,7 +885,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 # A call that selects its method when the program runs can reach a method with an error too.
                 @test first(send("set", "main"; input = """
                     function find_size(value::Int)::Int
-                        return value + true
+                        return value + :a
                     end
 
                     function find_size(value::String)::Int
@@ -870,7 +901,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     end
                     """)) == 0
                 code, answer = send("build", "main", "show_size(Vector{String})", path)
-                @test code == 1 && contains(answer, "show_size(Vector{String}) reaches errors") && contains(answer, "find_size(Int), line 2: `+` needs two numbers of one type")
+                @test code == 1 && contains(answer, "show_size(Vector{String}) reaches errors") && contains(answer, "find_size(Int), line 2: `+` needs two numbers, it gets")
                 @test !ispath(path)
             end
         end
@@ -951,11 +982,52 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    # Each run makes 1,700 blocks of 100 kB, which take two pages each, so 223 MB together, and keeps the first ones. With almost nothing alive, a search starts
+    # after each 67 MB. With 1 MB alive, it is the same. With 9 MB alive, the first search gives up, and the next one would start at 268 MB. Each kept block has
+    # a number of its own, so the exit code says that no search changed one of them.
+    @testset "the limit of a search follows the values that live" begin
+        program = """
+            function run_blocks(arguments::Vector{String})::Int
+                kept = 10 * (Int(codeunit(arguments[1], 1)) - 48)
+                block = UInt8[]
+                for index in 1:100000
+                    push!(block, UInt8(1))
+                end
+                blocks = Vector{UInt8}[]
+                for index in 1:1700
+                    made = copy(block)
+                    made[100000] = UInt8(rem(index, 100))
+                    if index <= kept
+                        push!(blocks, made)
+                    end
+                end
+                for index in 1:length(blocks)
+                    if blocks[index][1] != UInt8(1) || blocks[index][100000] != UInt8(rem(index, 100))
+                        return 1
+                    end
+                end
+                return length(blocks)
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path, report = joinpath(folder, "blocks"), joinpath(folder, "searches")
+                @test first(send("build", "main", "run_blocks(Vector{String})", path)) == 0
+                normal_start = (name => nothing for name in ("GIULIA_SEARCH_EACH", "GIULIA_SEARCH_EACH_CHECKS", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY"))
+                for tens in (0, 1, 9)
+                    @test run_file(addenv(`$path $tens`, normal_start..., "GIULIA_SEARCH_REPORT" => report)) == (10 * tens, "", "")
+                end
+                @test [match(r"^searches (\d+) ", line)[1] for line in eachline(report)] == ["3", "3", "0"]
+            end
+        end
+    end
+
     @testset "collect keeps the general code of each function of a branch, and the code that calls a start function" begin
         mktempdir() do folder
             with_new_server(folder) do send
-                # A program without tests has only general code: 4 functions, 4 C functions, the descriptions of 4 types and the code that calls the
-                # start function.
+                # A program without tests has only general code: 4 functions, 4 C functions, the descriptions of 4 types and of the 5 types above them,
+                # and the code that calls the start function.
                 @test first(send("set", "main"; input = COUNT_WORDS)) == 0
                 paths = [joinpath(folder, "count-words-$number") for number in 1:2]
                 @test first(send("build", "main", "count_words(Vector{String})", paths[1])) == 0
@@ -965,12 +1037,12 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 code, answer = send("collect")
                 count_code(part) = parse(Int, match(Regex("\"$part\": \\{[^}]*\"code\": (\\d+)"), answer)[1])
                 # Only the old code of is_space goes away. The C functions and the types are slots without a thing, and their code stays too.
-                @test code == 0 && (count_code("deleted"), count_code("kept")) == (1, 4 + 4 + 4 + 1)
+                @test code == 0 && (count_code("deleted"), count_code("kept")) == (1, 4 + 4 + 4 + 5 + 1)
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[2])
                 @test code == 0 && read_number_field(answer, "compiled") == 0
                 @test read(paths[1]) == read(paths[2])
                 code, answer = send("collect")
-                @test code == 0 && (count_code("deleted"), count_code("kept")) == (0, 4 + 4 + 4 + 1)
+                @test code == 0 && (count_code("deleted"), count_code("kept")) == (0, 4 + 4 + 4 + 5 + 1)
             end
         end
     end
@@ -978,7 +1050,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
     @testset "a file of a random program gives what the code of the tests gives, and a build with kept code gives the bytes of a new one" begin
         counts = compare_executables(MersenneTwister(31), 2)
         @test counts.different == 0 && counts.calls + counts.memory == 2 * 3 * 2
-        builds = compare_kept_builds(MersenneTwister(32), 6)
+        builds = compare_kept_builds(MersenneTwister(43), 6)
         @test builds.different == 0 && builds.built + builds.refused == 6
     end
 

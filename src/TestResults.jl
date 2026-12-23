@@ -1,5 +1,5 @@
 # Keeps the results of tests. A result depends on the machine code of the functions that ran, on the methods that its calls with values
-# of open types selected, and on the run process. So a result holds in each program that has the same keys in the slots that ran and
+# of open types selected, on the fields that it found by their names, on the descriptions of types that the run read, and on the run process. So a result holds in each program that has the same keys in the slots that ran and
 # in the names of these selections. The store keeps the names of both with each run.
 
 # Only the code decides whether a test passes or fails. The other outcomes can come from the
@@ -22,7 +22,8 @@ end
 
 """
 The key of each name of a run in a checked program, or `nothing` when the program has no slot of one of them. A slot has the key of its
-code. A selection `selected f(M)` has the key of the methods that the call `f(M)` selects in the program.
+code. A selection `selected f(M)` has the key of the methods that the call `f(M)` selects in the program, a field `found size(Item)` that of the
+field that the compiler finds, and a type `type Box` that of its description.
 """
 function find_used_keys(checked::CheckedProgram, names)
     all(name -> is_selected_name(name) || haskey(checked.keys, name), names) || return nothing
@@ -30,15 +31,15 @@ function find_used_keys(checked::CheckedProgram, names)
     return String[is_selected_name(name) ? selection_keys[name] : checked.keys[name] for name in names]
 end
 
-"The key of each of some names `selected f(M)` in a checked program."
+"The key of each of some selections in a checked program."
 compute_selection_keys(checked::CheckedProgram, names) = isempty(names) ? Dict{String,String}() : @lock COMPILER_LOCK begin
     (; program) = use_questions!(checked)
     Dict{String,String}(name => compute_selection_key(program, name) for name in names)
 end
 
 function compute_selection_key(program::Compiler.Program, name::AbstractString)
-    call = Compiler.get_number!(program.names, String(chopprefix(name, Compiler.SELECTED_NAME_START)))
-    number = Compiler.get_question!(program, Compiler.ASK_SELECTION, call)
+    row = Compiler.get_number!(program.names, String(name))
+    number = Compiler.get_question!(program, Compiler.get_key_kind(program.names, row), Compiler.get_key_name(program.names, row))
     Compiler.find_answer!(program, number)
     return bytes2hex(sha256(string(name, '\n', program.answers.texts[program.questions[number].answer])))
 end

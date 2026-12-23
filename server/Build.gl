@@ -48,7 +48,7 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     tests = make_json_writer()
     is_tested = get_request_level(level) < 2
     if is_tested
-        tests = find_test_answer(bound, make_test_request(true, level)).value
+        tests = find_test_answer(bound, make_test_request(true, level, ANSWER_LIMIT)).value
     end
     use_safety_level!(bound, level)
     executable = make_executable(bound, branch, number, function_text)
@@ -110,7 +110,7 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
             push!(starts, slot)
         end
     end
-    reached = find_reached_slots(program, starts)
+    reached = find_reached_slots(program, ASK_DIRECT_CODE, starts)
     image = make_code_image(program, reached, [signature], get_general_target(program.store.store))
     if image.fault != ""
         return refuse_executable(image.fault)

@@ -39,7 +39,9 @@ A build below level 2 runs the tests at its level first, and its answer has thei
 the file also when a test does not pass, as an edit is stored then. The tests then check the form of code that people run.
 
 The file has the code of each x86-64 processor, and the calls go through the program table, as in a test
-([decision 67](../../design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)). The store keeps this code, also after `collect`, so a second build compiles
+([decision 67](../../design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)). One kind of code differs from that of a test: a call with a
+value of an open type finds its method without the run process
+([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)). The store keeps this code, also after `collect`, so a second build compiles
 only the functions that changed. The blocks keep the numbers of their slots, and the table has empty places for the other slots. After the entries of the
 table, the file holds the name of each type that the code reaches, for the print of a value. The file holds no time and no
 path, so one program gives the same bytes. The answer gives the program, the count of the functions and of those that the build compiled, the size, and
@@ -55,7 +57,7 @@ The small run process comes from [compile.sh](../../../runtime/compile.sh), with
 ([decision 99](../../design/architecture-decisions.md#99-an-executable-carries-only-the-code-of-a-run)):
 
 1. It compiles each C file of `runtime/` with `-ffunction-sections -fdata-sections`.
-2. It links the small run process from `ExecutableMain.c` and each other file but `Main.c`, with `-Wl,--gc-sections` and without `-rdynamic`. The linker
+2. It links the small run process from `ExecutableMain.c` and each other file but `Main.c`, `Samples.c` and `ProfileRun.c`, with `-Wl,--gc-sections` and without `-rdynamic`. The linker
    keeps only the code that `run_executable` reaches: 114,472 bytes on 2026-12-22. The tables of `show` of a `Symbol` in `SymbolText.h` take 26,896
    bytes of them, and they have no pointers, because each pointer needs 24 more bytes for its correction at the start. The row "the small run process that `giulia` carries" of [run-measures.jl](../../../test/run-measures.jl) has
    the size.

@@ -34,15 +34,26 @@ make_deep_test(depth) = """
     end
     """
 
+@testset "the names of the types for the print need only their slots" begin
+    # An explanation names the types of old data too, so a struct can be gone from the program.
+    slots = ["type Box", "type Union{Box,Nothing}", "type Vector{Union{Box,Int}}", "f(Int)"]
+    @test Giulia.find_type_names(slots) == Dict(slots[1] => "Box", slots[2] => "Union{Box, Nothing}", slots[3] => "Vector{Union{Box, Int64}}")
+end
+
 @testset "run process" begin
     @testset "the file stays when its sources are the same" begin
         mktempdir() do folder
             path = cp(get_runtime_path(), joinpath(folder, "giulia"))
             number = stat(path).inode
             @test build_runtime(path) == path && stat(path).inode == number
+            # This C compiler gives the finished run process as each file, so nothing is compiled here. The next test compiles the sources.
+            compiler = joinpath(mkdir(joinpath(folder, "compiler")), "cc")
+            write(compiler, "#!/bin/sh\nwhile [ \"\$1\" != -o ]; do shift; done\nexec cp $(get_runtime_path()) \"\$2\"\n")
+            chmod(compiler, 0o700)
             for other in ("#!/bin/sh\necho another version\n", "#!/bin/sh\nexit 1\n")
                 write(path, other)
-                @test readchomp(`$(build_runtime(path)) runtime-version`) == Giulia.compute_runtime_version()
+                withenv(() -> build_runtime(path), "PATH" => "$(dirname(compiler)):$(ENV["PATH"])")
+                @test readchomp(`$path runtime-version`) == Giulia.compute_runtime_version()
             end
         end
     end

@@ -2,7 +2,7 @@
 # instances.
 
 """
-Read a value of JSON from a text, from the place `place` on: an object, a list, a text, a whole number, `true`, `false` or `null`. Return the value and the
+Read a value of JSON from a text, from the place `place` on: an object, a list, a text, a number, `true`, `false` or `null`. Return the value and the
 place after it.
 """
 function read_json_value(text, place = 1)
@@ -35,7 +35,7 @@ function read_json_value(text, place = 1)
                     print(bytes, Char(parse(Int, text[place+2:place+5]; base = 16)))
                     place += 6
                 else
-                    print(bytes, get(Dict('n' => '\n', 't' => '\t'), escape, escape))
+                    print(bytes, get(Dict('n' => '\n', 't' => '\t', 'r' => '\r', 'b' => '\b', 'f' => '\f'), escape, escape))
                     place += 2
                 end
             else
@@ -47,7 +47,7 @@ function read_json_value(text, place = 1)
     end
     last = something(findnext(in(",]} \n"), text, place), ncodeunits(text) + 1)
     word = text[place:prevind(text, last)]
-    return (word == "true" ? true : word == "false" ? false : word == "null" ? nothing : parse(Int, word)), last
+    return (word == "true" ? true : word == "false" ? false : word == "null" ? nothing : @something tryparse(Int, word) parse(Float64, word)), last
 end
 
 "The answer of a command as JSON, with its exit code as `code`."
