@@ -173,6 +173,7 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `make_text` | gives a text with the bytes of an array |
 | `join_parts` | gives one text with the texts of some values ([A text from values](#a-text-from-values)) |
 | `print_parts` | gives the text of some values to the output of the process ([A text from values](#a-text-from-values)) |
+| `append_text` | adds the bytes of a text to an array of bytes, for `write` into an `IOBuffer` ([A text from values](#a-text-from-values)) |
 | `parse_number` | writes the number in a text to the frame of the caller. Without such a number it throws the exception of `parse`, or says so to a `tryparse` ([A number from a text](#a-number-from-a-text)) |
 | `make_undefined_array` | gives an array with a count of elements without a value ([below](#elements-without-a-value)) |
 | `compare` | says whether two rows of bytes are equal |
@@ -503,6 +504,8 @@ of the machine, which computes the size, takes the memory and writes the bytes.
   [FloatText.c](../../../runtime/FloatText.c) for a float, as the print of an answer does.
 - **A `print` or a `println` writes the same row** and calls `print_parts`, with a word that says if a new line follows. The entry makes the text in memory of the C library, so a print
   makes no value and starts no search. It gives the whole text in one call to the function that `set_output` of the process named. A process without this function drops the text.
+- **A `print` with an `IO` as its first value** has no code of its own. The checker makes it a call of `write(io, text)`, where `text` is the text of the other values. The method of the language for an `IOBuffer` calls the entry
+  `append_text`, which adds all bytes in one step.
 
 ## A number from a text
 

@@ -815,6 +815,10 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
         add_for_steps!(facts, checker, statement)
     elseif kind == NODE_TRY
         add_try_steps!(facts, checker, statement)
+    elseif kind == NODE_RETURN && returns_nothing(statement)
+        if length(statement.children) > 0
+            add_value_steps!(facts, checker, statement.children[1])
+        end
     elseif kind == NODE_RETURN
         if length(statement.children) > 0
             value = add_value_steps!(facts, checker, statement.children[1])
@@ -1797,8 +1801,17 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     elseif name == NAME_AND || name == NAME_OR
         return add_choice_steps!(facts, checker, node)
     elseif name == NAME_STRING
-        # `String(copy(bytes))` makes the text directly from `bytes`.
-        add_value_steps!(facts, checker, node.children[1].children[1])
+        bytes = node.children[1]
+        if bytes.name == NAME_COPY
+            # `String(copy(bytes))` makes the text directly from `bytes`.
+            add_value_steps!(facts, checker, bytes.children[1])
+        else
+            # The array that another call gives is empty after it.
+            array = add_value_steps!(facts, checker, bytes)
+            if array != 0
+                add_step!(facts, STEP_STORE, array, 0, node)
+            end
+        end
         add_make!(facts, checker, NAME_STRING, node)
         return add_new_value!(facts, 0, node)
     elseif (name >= FIRST_SIGN && name <= LAST_SIGN) || is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || is_address_type(program.names, name)
@@ -1931,6 +1944,18 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         return value
     elseif name == NAME_STRING_CALL
         return add_joined_text_steps!(facts, checker, node)
+    elseif name == NAME_DROP
+        add_value_steps!(facts, checker, node.children[1])
+        return 0
+    elseif name == NAME_APPEND_TEXT
+        array = add_value_steps!(facts, checker, node.children[1])
+        add_value_steps!(facts, checker, node.children[2])
+        if array != 0
+            # The array gets more memory when it has no room for the bytes.
+            add_make!(facts, checker, node.children[1].type, node)
+            add_step!(facts, STEP_STORE, array, 0, node)
+        end
+        return 0
     elseif calls_first_value(name)
         # The call runs after the values of the pairs of a `with`. Each method that reads such a value says so in its own facts.
         for index in 2:length(node.children)

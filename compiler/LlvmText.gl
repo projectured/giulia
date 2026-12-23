@@ -1344,7 +1344,10 @@ end
 # The function computes its value, then leaves each `try` around the `return` with its `finally`, and then gives the value. When the value is that of a
 # call which gave none, the function gives none either.
 function write_return!(writer::LlvmWriter, node::Node)
-    if length(node.children) == 0
+    if returns_nothing(node)
+        if length(node.children) > 0
+            write_passed_value!(writer, node.children[1])
+        end
         leave_handlers!(writer, 0)
         write_end!(writer, NAME_NOTHING, "")
         return

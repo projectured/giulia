@@ -155,9 +155,12 @@ function is_made_in_place(names::TextTable, method::Int)
     return has_slot_start(names, method, NEW_SLOT_START) && !has_keyword_part(names, method)
 end
 
-# The methods of a name: those of `ASK_METHODS`, and the default constructor of a struct.
+# The methods of a name: those of `ASK_METHODS`, those that the language has of it as code, and the default constructor of a struct.
 function list_methods(program::Program, name::Int)
     methods = read_lines(program, ask(program, ASK_METHODS, name))
+    for method in list_language_methods(program.names, name)
+        push!(methods, method)
+    end
     constructor = find_default_constructor(program, name)
     if constructor != 0
         push!(methods, constructor)
@@ -250,7 +253,7 @@ end
 const DEFAULT_SLOT_START = "default "
 
 # The methods that a call with `count` values can call: those of `ASK_METHODS` with as many arguments, a method of default values for each
-# one with more arguments whose arguments after the first `count` all have a default value, and the default constructor of a struct. Only the
+# one with more arguments whose arguments after the first `count` all have a default value, those of the language, and the default constructor of a struct. Only the
 # trees of the methods with more arguments are read, so an edit of another method changes no selection.
 function list_call_methods(program::Program, name::Int, count::Int)
     names = program.names
@@ -261,6 +264,11 @@ function list_call_methods(program::Program, name::Int, count::Int)
             push!(methods, method)
         elseif length(types) > count && count_required_arguments(ask_tree(program, method)) <= count
             push!(methods, make_selection_slot(names, DEFAULT_SLOT_START, get_slot!(names, name, copy_first_types(types, count))))
+        end
+    end
+    for method in list_language_methods(names, name)
+        if length(get_slot_types(names, method)) == count
+            push!(methods, method)
         end
     end
     constructor = find_default_constructor(program, name)

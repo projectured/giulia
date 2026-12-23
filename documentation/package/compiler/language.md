@@ -95,6 +95,8 @@ error that names the plan, and nothing that uses it can run. The other definitio
 | `ErrorException` | the exception of `error(text)`, with the field `msg::String`, and of a C function that the system does not have |
 | `BoundsError`, `StringIndexError`, `DivideError`, `InexactError`, `DomainError`, `ArgumentError`, `MethodError`, `FieldError`, `TypeError`, `UndefKeywordError`, `UndefRefError`, `OverflowError` | the exceptions of Julia, with their fields ([below](#the-exceptions-of-the-faults)) |
 | `WeakRef` | a reference that does not keep its value, with the field `value::Any`, which can change. After a search for free memory, the field is `nothing` when nothing else holds the value ([memory.md](../runtime/memory.md#weak-references)). |
+| `IO` | an abstract type: each value that takes bytes. A program can have own types below it ([below](#an-output)). |
+| `IOBuffer` | an `IO` that keeps the bytes in memory |
 | `Task` | a task, with the fields `state`, which is `:runnable`, `:done` or `:failed`, `result` and `exception`. A program can read them and not change them ([below](#tasks)). `result` and `exception` are `nothing` until the task ends. In stock Julia they show before that a value that `schedule` or `notify` gave to the wait of the task. |
 | `Base.Condition` | a list of tasks that wait. The name has the `Base.`, so a program can have a struct `Condition` of its own. |
 | `TaskFailedException` | the exception of a wait for a task that failed, with the field `task::Task` |
@@ -135,7 +137,7 @@ place of an open type is an address also, and a number there gets a box
 | a loop | `for name in first:last`, `for name in first:step:last`, `for name in values`, `for character in text`, `while condition` |
 | the measure of a `while` | `declares(ends, measure = high - low)` as the first statement of its body: an expression of the variables that have a value there, which gives an `Int` and follows the rule of a condition. The method then ends by this measure, as far as this loop goes. A `while` in a closure takes a measure too. At the safety level 2, the run ends when the measure at the start of a pass is not smaller than at the start of the pass before, with the reason ``… declares `ends` for a `while`, and its measure `high - low` is not smaller than at the pass before``, and when it is below 0, with ``… is less than 0``. The statement is a part of the content of the method. A request has no facts, so its run does not check the measure of a loop in its own text ([decision 139](../../design/architecture-decisions.md#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). |
 | the end of a pass or of a loop | `continue`, `break` |
-| the end of a function | `return value`, or a plain `return` in a function that gives no value |
+| the end of a function | `return value`, or a plain `return` in a function that gives no value. `return print(…)` and `return println(…)` are the print and then a plain `return`. |
 | an exception | `try` … `catch exception` … `finally` … `end`, with `catch` or `finally` or both. The name after `catch` is optional, and its type is `Any`. A `try` is a statement and gives no value. |
 | a throw | `throw(value)` with a value of each type, `rethrow()` in a `catch`, `error(text)` |
 | a call | each call can be a statement, such as `push!(values, 1)` |
@@ -165,6 +167,7 @@ place of an open type is an address also, and a number there gets a box
 | a text | `codeunit`, `ncodeunits`, `==`, `String(copy(bytes))`, `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
 | a text from values | `"$name of $(count + 1)"` and `string(a, b, …)` ([below](#a-text-from-values)) |
 | a print | `print(a, b, …)` and `println(a, b, …)`, which give no value ([below](#a-print)) |
+| an output of the program | `IOBuffer()`, `write(io, text)`, `print(io, a, b, …)`, `println(io, a, b, …)`, `Base.take!(io)` ([below](#an-output)) |
 | a number from a text | `parse(Int, text)` and `tryparse(Int, text)` ([below](#a-number-from-a-text)) |
 | an error | `error(text)` throws an `ErrorException` with the text |
 | the calls that waited at a throw | `catch_backtrace()` in a `catch` |
@@ -299,7 +302,46 @@ texts. `println()` writes only the new line. A call gives no value, so it is a s
 - A print changes no memory of the run, throws nothing and ends.
 - **A print gives no other [task](#tasks) a turn.** This is the order of stock Julia with its output in a file. With a terminal or a pipe, a print of stock Julia lets the tasks
   that can run go on, so a program that needs one order says it with `wait` or `yield`. The text of one call stays whole in both.
-- `println(stderr, …)` and `print(io, …)` are not in the language yet.
+- `println(stderr, …)` is not in the language yet.
+
+## An output
+
+An `IO` is a value that takes bytes. `IOBuffer()` keeps them in memory, and a program can write own types of `IO`
+([decision 181](../../design/architecture-decisions.md#181-one-function-writes-the-bytes-and-its-methods-are-code-of-the-language)):
+
+```julia
+mutable struct LetterCount <: IO
+    count::Int
+end
+
+function Base.write(io::LetterCount, byte::UInt8)
+    io.count = io.count + 1
+    return 1
+end
+
+function show_size(io::IO, name::String, size::Int)
+    return println(io, name, ": ", size)
+end
+
+function make_line(name::String, size::Int)
+    io = IOBuffer()
+    show_size(io, name, size)
+    return String(Base.take!(io))
+end
+```
+
+| Call | What it does |
+| --- | --- |
+| `write(io, text)`, `write(io, byte)`, `write(io, bytes)` | writes a `String`, a `UInt8` or a `Vector{UInt8}`, and gives the count of the bytes |
+| `print(io, a, b, …)`, `println(io, a, b, …)` | writes the texts of the values, which are those of [a print](#a-print). It gives no value. |
+| `Base.take!(io)` | gives the bytes of an `IOBuffer` as a `Vector{UInt8}`, and the buffer is empty after it |
+| `String(Base.take!(io))` | gives the text. `String` of the array that a call gives empties this array, as in Julia. |
+
+- **An own type of `IO` needs one method,** `Base.write(io::LetterCount, byte::UInt8)`. A text and an array then go to it byte for byte. With a method for a `String`, a text goes to it as a whole. A method for a value of another
+  type, such as `Base.write(io::IO, label::Label)`, is possible too.
+- **A `print(io, …)` is one call of `write(io, text)`** with the text of all its values. Julia calls `write` for each value. The bytes are the same, and only an own method of `write` sees the difference.
+- **A write into a buffer is a change of this value,** as `push!` is, and no effect outside of the program. The facts of a print into another `IO` are those of the method of `write` that it calls.
+- **The bytes that went out before an exception stay** in the output.
 
 ## A number from a text
 
@@ -354,7 +396,7 @@ end
 | an index | `getindex(object, parts...)` for `object[parts...]`, and `setindex!(object, value, parts...)` for `object[parts...] = value`. A program writes only the brackets. |
 | an operator | `+`, `-`, `*`, `/`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `!`, `&`, `\|`, `<<`, `>>>`, with as many arguments as the operator |
 | a comparison with one value | `==`, `!=`, `<`, `<=`, `>`, `>=` with one argument, for a call such as `==(x)` |
-| a function | `length`, `push!`, `pop!`, `popfirst!`, `copy`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify` |
+| a function | `length`, `push!`, `pop!`, `popfirst!`, `copy`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, `write` |
 | a change of a type | the name of a type of numbers, `Bool`, `Char`, `Symbol`, `String` |
 
 - **A method needs a type of the program.** At one place or more, it takes only structs and abstract types of the program. So no edit changes what
@@ -931,6 +973,9 @@ default constructor of a struct with an error is blocked by the struct. A functi
 | ``` `println` takes numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, shape gives Shape``` | the same for a `print` or a `println` |
 | `` `println` has an effect outside of the program, and the method declares `no_outside_effect` `` | a print in a method that declares `no_outside_effect` or `same_result`; a call of a method that prints gets the error of a call of a method with an effect |
 | ``a `requires` only reads, `println` has an effect outside of the program`` | a print in a condition |
+| `` `print` gives no value, and another path or the type of the result needs one`` | `return print(…)` in a function that gives a value |
+| `` `IOBuffer` takes no value yet; write `IOBuffer()` and then `write(io, text)` `` | a value in `IOBuffer(…)` |
+| ``the field data of IOBuffer is not for a program: `Base.take!(io)` gives the bytes`` | `io.data` |
 | `` `parse` needs a type of numbers first, such as `parse(Int, x)` `` | another type, such as `Bool`, a variable or a value as the first value of `parse` or `tryparse` |
 | ``a character has the form `'a'`, with one letter, with one of …`` | another form of character, such as `''`, `'ab'`, `'\0'`, `'\e'` or `'\ud800'` |
 | ``write an index as `values[index]`, …`` | another form of index, such as `values[1:2]` and `values[begin]` |
@@ -1133,7 +1178,9 @@ Each of them has a plan:
   value in `"""…"""` are refused, and Julia reads them. A program writes `"$(a)é"`.
 - `string` takes no keyword, such as `base`, and a program can write no method of it, of `print`, `println`, `parse` or `tryparse`.
 - `parse` and `tryparse` take no `base` and no `Bool`, and their type is written, not a variable.
-- `print` and `println` take only plain values, and write only to the standard output. `x = println(a)` is refused, where Julia gives `nothing`.
+- `print` and `println` take only plain values. `x = println(a)` is refused, where Julia gives `nothing`.
+- `IOBuffer` takes no value, no `read` and no `seek`. A write of a byte into an own type of `IO` without a method for it throws a `MethodError`, where Julia throws an `ErrorException`.
+- For an own type of `IO` with a method for a `String` and none for a byte, `print(io, 'a', 1.5)` calls this method. Julia writes a character and a float byte for byte, so it throws there.
 - An inner method in another group than its struct stands alone in the text of its group. The language reads this text, and Julia does not.
   Only a `move` or a merge puts an inner method there, because a new method of a struct goes into the group of the struct.
 - A method inside a struct that does not call `new` is a method of the struct as one outside of it, so the struct keeps its default constructor.

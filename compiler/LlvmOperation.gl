@@ -732,6 +732,11 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_joined_text!(writer, node)
     elseif is_print_name(node.name)
         return write_print!(writer, node)
+    elseif node.name == NAME_DROP
+        write_passed_value!(writer, node.children[1])
+        return "zeroinitializer"
+    elseif node.name == NAME_APPEND_TEXT
+        return write_append_text!(writer, node)
     elseif is_parse_name(node.name)
         return write_parse!(writer, node)
     elseif node.name == NAME_REINTERPRET
@@ -1125,12 +1130,31 @@ function write_copy!(writer::LlvmWriter, node::Node)
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COPY_ARRAY), "(ptr %table, ptr ", array, ", i64 ", get_size(type), ")"])
 end
 
-# `String(copy(bytes))` makes the text directly from `bytes`, because nothing else can see the copy.
+# `String(copy(bytes))` makes the text directly from `bytes`, because nothing else can see the copy. The array that another call gives is empty after it, as in
+# Julia.
 function write_new_text!(writer::LlvmWriter, node::Node)
     bytes = node.children[1]
-    array = write_value!(writer, bytes.children[1])
-    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_TEXT), "(ptr %table, ptr ", array, ", i64 ",
+    is_copy = bytes.name == NAME_COPY
+    if is_copy
+        bytes = bytes.children[1]
+    end
+    array = write_value!(writer, bytes)
+    text = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_TEXT), "(ptr %table, ptr ", array, ", i64 ",
         get_type_number!(writer, NAME_STRING), ")"])
+    if !is_copy
+        write_count!(writer, array, "0")
+        note_write!(writer, bytes.type, array, "0")
+    end
+    return text
+end
+
+# Add the bytes of a text to an array of bytes.
+function write_append_text!(writer::LlvmWriter, node::Node)
+    array = write_value!(writer, node.children[1])
+    text = write_value!(writer, node.children[2])
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_APPEND_TEXT), "(ptr %table, ptr ", array, ", ptr ", text, ")"])
+    note_write!(writer, node.children[1].type, array, "-1")
+    return "zeroinitializer"
 end
 
 # The kinds of the parts of a text that the run process joins. `runtime/Runtime.h` has the same numbers.

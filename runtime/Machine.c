@@ -830,6 +830,13 @@ static Text *make_text(char **table, const Array *bytes, int64_t type) {
     return text;
 }
 
+// Adds the bytes of a text to the end of an array of bytes, which gets more room as at a `push!`.
+static void append_text(char **table, Array *array, const Text *text) {
+    while (array->room - array->count < text->count) grow_array(table, array, 1);
+    if (text->count > 0) memcpy(array->elements + array->count, text->bytes, text->count);
+    array->count += text->count;
+}
+
 static void write_pair(char *bytes, uint32_t pair) {
     static const char pairs[] = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869"
                                 "707172737475767778798081828384858687888990919293949596979899";
@@ -2332,6 +2339,7 @@ MAKE_ENTRY(make_undefined_array, "");
 MAKE_ENTRY(make_text, "");
 MAKE_ENTRY(join_parts, "");
 MAKE_ENTRY(print_parts, "");
+MAKE_ENTRY(append_text, "");
 MAKE_ENTRY(parse_number, "");
 MAKE_ENTRY(copy_c_text, "");
 MAKE_OPEN_ENTRY(find_c_function, "");
@@ -2420,6 +2428,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .add_waiter = enter_add_waiter, .monitor_task = enter_monitor_task,
                      .compute_operation = enter_compute_operation, .test_operation = enter_test_operation, .convert_value = enter_convert_value,
                      .print_parts = enter_print_parts,
+                     .append_text = enter_append_text,
                      .parse_number = enter_parse_number,
                      .tasks = &main_tasks, .switch_task = switch_task, .region = region, .leave = leave};
 }

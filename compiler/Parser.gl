@@ -1331,13 +1331,15 @@ function find_module_function(names::TextTable, node::Node)
         return NAME_IS_EMPTY
     elseif owner == "Base" && field == "_wait2"
         return NAME_ADD_WAITER
+    elseif owner == "Base" && field == "take!"
+        return NAME_TAKE
     end
     return 0
 end
 
 # Whether a function of the language has the name of its module before its own, as `GC.gc` has.
 function has_module_name(name::Int)
-    return name == NAME_GC || name == NAME_IS_EMPTY || name == NAME_ADD_WAITER
+    return name == NAME_GC || name == NAME_IS_EMPTY || name == NAME_ADD_WAITER || name == NAME_TAKE
 end
 
 # Whether a field is `Base.Condition`, whose type is one of the language. A program can have a struct `Condition` of its own.

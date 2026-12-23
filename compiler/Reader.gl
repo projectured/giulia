@@ -492,7 +492,7 @@ function get_method_name(names::TextTable, name::Int)
     return combine_texts(["Base.", get_text(names, name)])
 end
 
-const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol` and `String`"
+const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, `write`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol` and `String`"
 
 # A method of a function of the language accepts only structs and abstract types of the program, or functions, at one place or more. So no edit changes what a
 # call means whose values are all of types of the language, such as `1 + 2` or `values[1]`. A comparison with one value, such as `==(x)`, has no meaning in the
@@ -613,7 +613,13 @@ function takes_methods(name::Int)
         return name == NAME_NOT || name == NAME_DECLARE || is_operator(name) && name != NAME_IDENTICAL && name != NAME_NOT_IDENTICAL && name != NAME_ISA && name != NAME_AND && name != NAME_OR
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
-           name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_ISLESS || is_wait_name(name)
+           name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_ISLESS || is_wait_name(name) || name == NAME_WRITE
+end
+
+# Whether the methods that the language has of a function stand in a list beside those of the program, as `write(IOBuffer, String)`. A call of such a function
+# selects one of all these methods, as the call of a function of the program does. `LanguageText.gl` has their text.
+function is_listed_name(name::Int)
+    return name == NAME_WRITE || name == NAME_TAKE
 end
 
 # Whether a name is an operator that is a function, such as `+`. `&&`, `===` and `::` are none.
@@ -1110,11 +1116,25 @@ function check_statements_from!(reader::PathReader, block::Node, first::Int, ass
     return can_continue
 end
 
+# `return print(io, name)` is the print and then the end of the function, which gives no value. In Julia, it gives the `nothing` of the print.
+function check_returned_print!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    call = node.children[1]
+    name = get_text(reader.reading.names, call.name)
+    check_call!(reader, call, assigned)
+    if call.kind != NODE_CALL
+        add_code_error!(reader.reading, call, combine_texts(["give the variable ", name, " another name, because `return ", name, "(…)` is the print of the language"]))
+    elseif reader.gives_value
+        add_code_error!(reader.reading, call, combine_texts(["`", name, "` gives no value, and another path or the type of the result needs one"]))
+    end
+end
+
 function check_statement!(reader::PathReader, node::Node, assigned::Vector{Bool})::Bool
     if node.kind == NODE_ASSIGNMENT
         check_assignment_paths!(reader, node, assigned)
     elseif node.kind == NODE_RETURN
-        if length(node.children) > 0
+        if length(node.children) > 0 && returns_nothing(node)
+            check_returned_print!(reader, node, assigned)
+        elseif length(node.children) > 0
             check_expression!(reader, node.children[1], assigned)
         elseif reader.gives_value
             add_error!(reader.reading, node.line, "`return` needs a value, because another path gives one")
@@ -1780,6 +1800,10 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
         add_code_error!(reader.reading, node, SCOPED_VALUE_FORM)
     elseif node.name == NAME_NAMED_TUPLE
         add_code_error!(reader.reading, node, NAMED_TUPLES_ARE)
+    elseif node.name == NAME_IO_BUFFER
+        if length(node.children) > 0
+            add_code_error!(reader.reading, node, "`IOBuffer` takes no value yet; write `IOBuffer()` and then `write(io, text)`")
+        end
     elseif takes_methods(node.name)
         # A method of the program can take other values, so the checker counts them. It knows their types.
         if length(node.children) == 0

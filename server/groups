@@ -21,6 +21,7 @@ compiler/Selection.gl
 compiler/OpenField.gl
 compiler/Keyword.gl
 compiler/Closure.gl
+compiler/LanguageText.gl
 compiler/LanguageMethod.gl
 compiler/Checker.gl
 compiler/ClosureCheck.gl

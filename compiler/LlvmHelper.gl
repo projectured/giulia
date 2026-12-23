@@ -126,6 +126,8 @@
 # `print` and `println` use the next one:
 #   136    print_parts(table, parts, count, has_line_end)   gives the texts of the `count` values at `parts` to the output of the process, with a line
 #                                                        end after them when `has_line_end` is 1. It ends the run when `active_declaration` is above 0
+# `write` into an `IOBuffer` uses the next one:
+#   137    append_text(table, array, text)               adds the bytes of a text to the end of an array of bytes
 # `parse` and `tryparse` use the last one:
 #   139    parse_number(table, text, kind, bits, can_miss, word)   writes the number in a text to `word`, as a number of a `PART_` kind with `bits` bits.
 #                                                        It gives 1, and 0 for a text without such a number when `can_miss` is 1. Else it ends the run
@@ -308,7 +310,8 @@ const HELPER_COMPUTE_OPERATION = 85           # the operations on values of open
 const HELPER_TEST_OPERATION = 86
 const HELPER_CONVERT_VALUE = 87
 const HELPER_PRINT_PARTS = 88
-const HELPER_PARSE_NUMBER = 91               # the numbers 89 and 90 are empty
+const HELPER_APPEND_TEXT = 89
+const HELPER_PARSE_NUMBER = 91               # the number 90 is empty
 const HELPER_COUNT = 91
 
 function get_helper_name(helper::Int)
@@ -325,7 +328,7 @@ function get_helper_name(helper::Int)
              "@count_memory", "@check_effect", "@check_read", "@copy_c_text",
              "@make_task", "@get_current_task", "@schedule_task", "@yield_task", "@wait_for_task", "@wait_for_notice", "@notify_tasks", "@sleep_task",
              "@read_time", "@read_clock", "@add_waiter", "@monitor_task", "@compute_operation", "@test_operation", "@convert_value",
-             "@print_parts", "", "", "@parse_number"]
+             "@print_parts", "@append_text", "", "@parse_number"]
     return names[helper]
 end
 
@@ -541,6 +544,9 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_PRINT_PARTS
         return combine_texts(["define internal void @print_parts(ptr %table, ptr %parts, i64 %count, i64 %has_line_end) alwaysinline #0 {\n", read_machine(136),
             "  call void %f(ptr %table, ptr %parts, i64 %count, i64 %has_line_end)\n  ret void\n}\n"])
+    elseif helper == HELPER_APPEND_TEXT
+        return combine_texts(["define internal void @append_text(ptr %table, ptr %array, ptr %text) alwaysinline #0 {\n", read_machine(137),
+            "  call void %f(ptr %table, ptr %array, ptr %text)\n  ret void\n}\n"])
     elseif helper == HELPER_PARSE_NUMBER
         return combine_texts(["define internal i1 @parse_number(ptr %table, ptr %text, i64 %kind, i64 %bits, i1 %can_miss, ptr %word) alwaysinline #0 {\n", read_machine(139),
             "  %is_found = call i1 %f(ptr %table, ptr %text, i64 %kind, i64 %bits, i1 zeroext %can_miss, ptr %word)\n  ret i1 %is_found\n}\n"])

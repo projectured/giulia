@@ -4167,6 +4167,25 @@ of a method of the library, and the rule for the own methods of an operation get
   [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl) and [PrinterTest.jl](../../test/PrinterTest.jl); the edits in [OperationServerTest.jl](../../test/OperationServerTest.jl); and the comparisons `operations` and `language`,
   which have own comparisons with one value and own operations on functions.
 
+## 181. One function writes the bytes, and its methods are code of the language
+
+**Built** in step 1 of [the design of part 4.4](../../plan/pending/the-language-gets-the-values-of-julia.md#the-design-of-part-44) ([LanguageText.gl](../../compiler/LanguageText.gl), [Checker.gl](../../compiler/Checker.gl),
+[Selection.gl](../../compiler/Selection.gl)). **The owner** approved the design on 2026-12-23, with the rule that the print belongs to the language and not to the library. The other points are proposals of the assistant.
+[language.md](../package/compiler/language.md#an-output) has the forms.
+
+- **`write(io, text)` is the one function that writes the bytes of a print.** `print(io, a, b)` and `println(io, a, b)` are one call of it, with the text of all their values. So an own type of `IO` needs a method of `write` and nothing more.
+- **The methods of the language for `write` stand beside those of the program.** A call selects one of all, by the rule of each other call, and an own method wins when it takes fewer types. The slot of a method of the language is
+  `language write(IOBuffer, String)`, so the record of a test names it. A program can write methods with a type of its own, as for [an operation](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs).
+- **Their code is a text in Giulia,** which the compiler carries as a constant. The compiler reads and checks a method when a program reaches it, as each other method. So a new method of the language needs no rule in the checker, in the facts and
+  in the machine code.
+- **A type with a method for a byte takes each text,** because the method of the language for an `IO` goes byte for byte, as in Julia.
+- **An `IOBuffer` is a struct with an array of bytes.** Only the code of the language reads its field. A program gets the bytes with `Base.take!`. The name has the `Base.`, so a library can have a function `take!` for its own types.
+- **`return print(…)` is a print and then the end of the function.** The editor has this form in many methods of `show`. A print still gives no value, so `x = print(…)` is an error.
+- **Rejected:** a call of `write` for each value of a print, as in Julia. It costs a call and a copy for each value, and only an own method of `write` sees the difference.
+- **Rejected:** an address and a count as the values of the one function, as `unsafe_write` in Julia. An address comes only from C ([decision 128](#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is)).
+- **Cost:** `IO`, `IOBuffer` and `write` are names of the language, so a program can not have a struct or a function with such a name. The checker does not assume that the first value of `write` is an `IO`, because a path can stand there later.
+- **Shown by:** [WriteTest.jl](../../test/WriteTest.jl), which compares each form with stock Julia, and has the errors, the facts, the tests that an edit repeats and the answer of `explain`.
+
 ## Open decisions
 
 | Question | Used now |

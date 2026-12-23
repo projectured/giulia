@@ -1404,12 +1404,23 @@ ordinary call.
 
 #### The steps
 
-1. **The types and the bytes:** `IO`, `IOBuffer()`, `write(io, text)`, `print(io, …)` and `println(io, …)` with plain values, own types of `IO`, and `return print(io, …)`. *Done when* each form has a test that compares with stock Julia.
+1. **The types and the bytes:** `IO`, `IOBuffer()`, `write(io, text)`, `print(io, …)` and `println(io, …)` with plain values, own types of `IO`, and `return print(io, …)`. *Done when* each form has a test that compares with stock Julia. **Done** on 2026-12-23
+   ([decision 181](../../documentation/design/architecture-decisions.md#181-one-function-writes-the-bytes-and-its-methods-are-code-of-the-language)). Facts of the work:
+   - **The code of the language is a constant** in the file `LanguageText.gl`, between `"""`. So the design needs no generated file and no step of the build.
+   - **`Base.take!(io)` came with this step,** because a test needs the bytes. It is a function of the language with its `Base.`, so step 3 can still bring `take!` in the library.
+   - **`print(io, …)` becomes a call of `write` in the checker.** A name that only the compiler has, `%drop`, stands before this call, because a print gives no value.
+   - **The machine has the entry `append_text`** in the place 137, which was empty, and the helper has the empty number 89. The reserved numbers stay free.
+   - **Open for step 2:** a write of a byte without a method for it throws a `MethodError`. Julia throws an `ErrorException` with the name of the type, such as `Closed does not support byte I/O`. This needs the name of a type in a text.
+   - **A known difference:** an own type of `IO` with a method for a `String` and none for a byte takes `print(io, 'a')`. Julia writes a character byte for byte and throws.
 2. **`show` and the names:** own methods of `show` and `print`, the print of each kind of value for exact and for open types, `repr`, and `string`, `"$x"` and `print` with each value. *Done when* 10,000 random values with own `show` methods print as in stock
    Julia, and a new name repeats exactly the tests that printed it.
 3. **`showerror` and the context:** `showerror` for the exceptions of the language and for own ones, also with the calls of `catch_backtrace()`; `IOContext` and `get`; `sprint` and `take!` in the library. *Done when* the 47 checks of the cells that need the print run.
 4. **The executables and the proof:** an executable without the print in C, with `showerror` at its end; the comparison of the two prints; own `show` methods in the random programs; the measures of the table above again, with the real functions. If a row is slower or larger than
    today, the owner decides before the land, as the rule of the roadmap says.
+   - **The buffer for the output of an executable** (branch `buffer-and-native`, which lands on its own) sets these rules for this step. A print gives its text to `take_output`, and never writes to the file 1 itself, so the order of
+     the texts stays. `showerror` prints into a buffer in memory.
+     The C code calls `finish_output(false)` before `showerror`, and again before it writes the text to the standard error output, because `showerror` itself can print. A second call at the same end is safe. In a handler of a signal, only
+     `finish_output(true)` is right, and only when the process ends there.
 
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it.
 
