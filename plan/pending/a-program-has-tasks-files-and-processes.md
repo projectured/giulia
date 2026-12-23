@@ -985,21 +985,21 @@ The checks of the whole part, on 2026-12-23, with the code of all branches befor
 
 - All 65 test files pass. `TaskTest` needs 3.5 % of the budget of the test files, and `TaskLibraryTest` 1.1 %.
 - The comparisons `questions`, `conditions`, `instances` and `programs` show no difference in 8, 8, 8 and 24 rounds. In `servers`, the seeds 71003 and 71005 differ, and they differ in the same way without the tasks.
-- The exact measures against the state before the tasks (`instance-faults` 31b742a8):
+- The exact measures against the state before the tasks (`instance-faults` a4136812). They are the records of the table of the measures:
 
 | The number | Before | With the tasks | More |
 | --- | --- | --- | --- |
-| the size of `giulia` | 422,600 bytes | 459,200 bytes | 8.7 % |
-| the file of a program that only gives a number | 168,027 bytes | 180,315 bytes | 7.3 % |
-| the same with `--small` | 151,643 bytes | 159,835 bytes | 5.4 % |
-| the start and the end of this file | 161,574 instructions | 166,875 instructions | 3.3 % |
-| the compiler as a file | 1,863,329 bytes | 1,923,105 bytes | 3.2 % |
-| the first build of the compiler | 117.6 billion instructions | 120.4 billion instructions | 2.3 % |
-| a build without an edit | 974 million instructions | 997 million instructions | 2.3 % |
+| the size of `giulia` | 435,808 bytes | 476,504 bytes | 9.3 % |
+| the file of a program that only gives a number | 172,123 bytes | 188,507 bytes | 9.5 % |
+| the same with `--small` | 155,739 bytes | 168,027 bytes | 7.9 % |
+| the start and the end of this file | 163,604 instructions | 168,707 instructions | 3.1 % |
+| the compiler as a file | 1,872,737 bytes | 1,936,417 bytes | 3.4 % |
+| the first build of the compiler | 117.9 billion instructions | 120.7 billion instructions | 2.4 % |
+| a build without an edit | 976 million instructions | 1,001 million instructions | 2.6 % |
 | the memory that a new instance has alone | 184 kB | 188 kB | 2.2 % |
 
 - **`giulia` does not export the names of the functions of the tasks,** because the server calls none of them. This makes the file one page smaller, and a `ccall` of a program does not find such a function.
-- **The start needs 5,301 more instructions,** because the run process uses 8 more functions of the C library, for a sleep, the timer and Ctrl-C, and the system finds each one at the start.
+- **The start needs 5,103 more instructions,** because the run process uses 8 more functions of the C library, for a sleep, the timer and Ctrl-C, and the system finds each one at the start.
 
 **Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the fixed order with turns and the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,
 whose five uses in the editor become scoped values.
