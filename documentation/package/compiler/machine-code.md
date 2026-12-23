@@ -419,7 +419,8 @@ and no print, `objectid` or report shows it, because two stores give one method 
 ## Scoped values
 
 The machine has a list with one address for each slot of the program, and the scoped value `DEPTH` has the place of its slot `first DEPTH()` in it. The address names a value in the form of a value of an
-open type, and 0 says that no `with` waits. The list is mapped without memory behind it, so only the pages of the few slots of scoped values use memory.
+open type, and 0 says that no `with` waits. The list has room for the 2^24 slots that a program can have (`SLOT_LIMIT` of [Runtime.h](../../../runtime/Runtime.h)), so it never
+moves. The first `with` maps it without memory behind it, so only the pages of the few slots of scoped values use memory.
 
 ```text
 DEPTH[]                       the address at its place: 0 calls the function `first DEPTH()`, and another one gives the value behind it
@@ -427,7 +428,7 @@ with(f, DEPTH => 1)           set_scoped_value(table, slot, a box with 1), the c
 ```
 
 The function `first DEPTH()` gives the first value. The compiler makes it from the definition of the constant (`make_first_tree` of [ScopedValue.gl](../../../compiler/ScopedValue.gl)). So a read of the first
-value marks this slot, and an edit of the first value gives a program that runs a new function. A read in a `with` takes less than 1 ns, and so does a read of the first value.
+value marks this slot, and an edit of the first value gives a program that runs a new function. A read in a `with` takes less than 1 ns, and a read of the first value about 1 ns.
 
 `set_scoped_value` writes the slot, the address from before and the place of its frame in the stack into the list of the changes. The end of a `with` takes the last changes back. **An exception** jumps over
 this end. So before the run continues at a handler, the machine takes back each change whose place is below the stack pointer of the handler (`leave_scopes` of

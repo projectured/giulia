@@ -49,7 +49,7 @@ The search (`search_memory`) first clears 16 KB of the stack below its frame. It
 old address there would keep a dead value alive.
 
 1. It reads each word of the stack of the run, from its own frame to the start of the run, and the registers that the callers keep. In an instance,
-   it also reads the words of the variables. The values of the scoped values, and those that a `with` replaced, count as such words. A word counts
+   it also reads the words of the variables. The value of each `with` that waits counts as such a word. A word counts
    when it points into a value, with the 8 bytes before the value, or exactly to its end. In a page that got values after the last search, the values
    lie one after the other, so the search walks from the start of the page to the word. In another page, only a value with a mark of the last search
    counts, because a value without one was dead then.

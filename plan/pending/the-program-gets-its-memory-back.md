@@ -1275,12 +1275,15 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
     What the work found:
     - **A copy of the first value in the code of a reader was the first form, and it broke "repeats only the tests that read it".** A test whose `with` always sets the value ran again, because the code of its
       reader changed. Now no code holds a copy. This costs about 0.6 ns for each read of a first value.
-    - **Measure 7 holds:** a read in a `with` takes 0.24 to 0.66 ns, a read of the first value 0.85 ns, and a `with` with one value about 6 ns. Stock Julia needs about 18 to 22 ns, 7 ns and 16 ns
+    - **Measure 7 holds:** a read in a `with` takes 0.24 to 0.66 ns, a read of the first value 0.85 to 1.19 ns, and a `with` with one value about 6 ns. Stock Julia needs about 18 to 22 ns, 7 ns and 16 to 22 ns
       ([scoped-value-measures.jl](../../probe/scoped-value-measures.jl)).
     - **The comparison `scopes`** has random programs with nested `with`s, exceptions and closures, at two safety levels, with a frequent and a rare search.
-      80 rounds with 1,600 programs and 4,800 calls gave no difference from stock Julia. The random edits of the comparison `questions` have scoped values too.
-    - **Three rules of the run process were broken by hand,** one at a time: the list goes back after an exception, the search marks the values of the list, and the search marks the values that a `with` replaced.
-      The tests found each one. The first memory test did not find the last two, because the closure of the `with` still held the value, so the test makes the value in a function of its own.
+      134 rounds with 2,680 programs and 8,040 calls gave no difference from stock Julia. The random edits of the comparison `questions` have scoped values too.
+    - **Five lines of the run process were broken by hand,** one at a time: the list goes back at a handler, at the end of a run in an instance, before the next run of an instance without a backup, and by each
+      pair of a `with`, and the search marks the value of each `with` that waits. The two test files find each one. The first memory test did not find the last one, because the closure of the `with` still held the
+      value, so the test makes the value in a function of its own.
+    - **The list has room for the 2^24 slots that a program can have,** so it never moves, and a program in a file has now the limit that an instance had before. A list that grows needs more code
+      in the small run process, and then more executables pass the end of a page of 4,096 bytes. With the fixed room, 7 of the 10 programs of the measures keep their size, and 3 are one page larger.
     - **The report of a fault** compares the values that a `with` gave, so it names the method whose `with` changed. An edit of a first value is named as the call `first DEPTH()`.
     - **A program that runs, an instance and an executable** need no rule of their own. A program takes an edit of a first value and of its type between two steps.
     - **A fact of a method:** the array or the struct of a scoped value can also be an argument of the method, and the compiler does not know whether it is. So the fact "reads only" of a method that changes such a

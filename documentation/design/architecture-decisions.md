@@ -3288,12 +3288,13 @@ end
   sets the value.
 - **The compiler knows `with`, and its pairs are a part of the call.** So a `with` needs no `Pair` and no type parameter, and the compiler checks each value.
   **Rejected: a scoped value as a value,** which a program can give to a function. Then nobody knows from the text which scoped values a method reads.
-- **The run has a list with one address for each slot.** A read is one load and one test. The list needs memory only for the pages with a scoped value. **Rejected: a number for each scoped value,** which the
+- **The run has a list with one address for each slot.** A read is one load and one test. The list has room for the 2^24 slots that a program can have, and it needs memory only for the pages with a scoped
+  value. **Rejected: a list that grows,** because it needs more code in the run process of each executable. **Rejected: a number for each scoped value,** which the
   run gives when it first loads code that names it. Then the run process has a second table of names.
 - **The end of a `with` is no `finally`.** Each change keeps its place in the stack, and an exception takes back each change below its handler, as for the records of the measures
   ([decision 152](#152-a-method-declares-which-exceptions-can-leave-it-and-the-run-ends-where-another-one-is-thrown)). **Rejected: a handler for each `with`.** Each variable around it then lives in the frame, and
   its method has no copies.
-- **What it costs:** less than 1 ns for a read, in a `with` or without one, and about 6 ns for a `with` with one value, which stock Julia needs 7 to 22 ns and 16 ns for. A function without a scoped value has the same code as before.
+- **What it costs:** less than 1 ns for a read in a `with`, about 1 ns for a read of the first value, and about 6 ns for a `with` with one value. Stock Julia needs 18 to 22 ns, 7 ns and 16 to 22 ns. A function without a scoped value has the same code as before.
 - **What differs from stock Julia:** `ScopedValue{Float64}(1)`, two pairs with one name, and a `with` without a pair are errors.
 - **Shown by:** [ScopedValueTest.jl](../../test/ScopedValueTest.jl) with stock Julia, [ScopedValueServerTest.jl](../../test/ScopedValueServerTest.jl) with both servers, the comparison `scopes` with random programs
   ([ScopedComparison.jl](../../test/ScopedComparison.jl)), and [scoped-value-measures.jl](../../probe/scoped-value-measures.jl).
