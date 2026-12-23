@@ -1190,6 +1190,8 @@ Each part ends with green tests, the documents up to date and one commit. Each p
 - **Two older faults of `giulia explain` are repaired with it,** because the test of the clock found them. When a changed test reached a task for the first time, the server in the language ended with `the index 1 is outside`: it did not
   follow the description of the type of a closure to its code. When a changed test reached a call such as `+(Any, Int)` for the first time, both servers said `the run called a function that the test did not call before`: a call that
   selects its method had code only when both programs have it.
+- **A small merge does not follow a function that is only a value to its methods.** The repair of `giulia explain` made `list_called_slots` follow the type of such a function, and the merge uses the same function. For `apply(total, 1)`, the
+  merge then named only `total(Int)` as missing, and not `total` with each method. `SmallMergeTest` found it, and `list_reached_slots` in [MergeReport.gl](../../server/MergeReport.gl) now stops at a type.
 - **The code of a test says that it declares the effect.** A test passed at the safety level 0 with its own clock, and then got `declares(outside_effect)`. Its machine code stayed equal, so the server showed the kept result and did not
   run it. The text of the code now has the line `; a test with the clocks of the system`, so the two forms have two keys. Rejected: a look at the declaration of each test before the store is asked, because it costs 5,000 instructions
   for each test of the program after each edit.
