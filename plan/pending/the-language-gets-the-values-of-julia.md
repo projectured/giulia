@@ -1524,11 +1524,18 @@ The numbers of `main` are those of 1bd54ab4. The branch does not have 114 commit
 | a struct with a number and a text | 143 ns | 111 ns |
 | a struct with two open fields | 110 ns | 131 ns |
 
-**Two rows are not better than today.** The owner decides about them before the land:
+**Two rows are not better than today. The owner accepted both** on 2026-12-24 ("yes, accept the larger file and the slower print"). Each other row of the exact measures that is more than 2 % worse needs a question of its own:
 
 - **A file that throws a value whose type only the run knows has 25 kB more, and about 29 kB after the merge.** It holds the texts of all exceptions of the language, also of those that the program can not make. A build that finds out which types a program makes could leave the
   others out, for each call with a value of an open type. This is no part of this step.
 - **A struct with two open fields needs about a fifth more time.**
+
+**The random comparisons with the rounds of GitHub,** in the night to 2026-12-24 on 261cd9c1: `executables` 8 rounds, `prints` 24 (4,800 values, 1,920 of them in both prints), `programs` 24, `language` 16, `agents` 16, `proof` 8, `collect` 24, `store` 8 and
+`builds` 24 (259 files) have no difference. `servers` had one, and it is no fault of this step:
+
+- **The server in Julia kept too much code at a `collect`.** A function with an error has no code, and the server in Julia still kept the blocks for the calls in it, such as those of `value < limit` with a value of an open type. The server in the language deletes them. The
+  fault is on `main` too, since the operations have values of open types. The repair is in `src/Collect.jl`, with a test in `CollectTest`, and then 24 rounds of `servers` have no difference.
+- **`CloneTest` passes, but it uses 15.7 % of the budget** with the old seed in git, and one file can use 13 %. GitHub does not count this. A new seed comes with the merge.
 
 **For the merge with the type parameters** ([the plan](a-call-selects-its-method-when-the-program-runs.md)): a method that a slot of its own calls, as `f(M)`, gets its code with `find_run_code(program, method)`. A type that only the run makes has a number above
 `SLOT_LIMIT` and its name in `names[type]`, so `record_slot_name` of `Machine.c`, which writes the number of a type as a slot, needs a form for such a type. The one that merges second does this.
