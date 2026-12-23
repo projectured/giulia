@@ -120,6 +120,7 @@ static int64_t read_open_value(const SideInput *input, const char *place, const 
 }
 
 // Whether the program did not write an element of an array yet: the address in it is 0. In an element that is a struct or a tuple, each address is 0 then.
+// The result of a function that gave no value is the address 0 too.
 static bool is_undefined(const SideInput *input, int64_t type, const char *value) {
     switch (input->types[type].kind) {
     case TYPE_TEXT: case TYPE_ARRAY: case TYPE_MUTABLE_STRUCT: case TYPE_SYMBOL: case TYPE_DATA_TYPE: case TYPE_OPEN: case TYPE_OPEN_TUPLE: return !*(char *const *)value;
@@ -264,10 +265,6 @@ static bool compare_value(int64_t type_number, int64_t other_number, const char 
         // Two values of an open type are the same when they have one type and the same value of this type.
         case TYPE_OPEN: {
             const char *open_value, *open_other;
-            if (!*(char **)value || !*(char **)other) {
-                is_same = *(char **)value == *(char **)other;           // the result of a function that gave no value
-                break;
-            }
             int64_t value_type = read_open_value(before->input, value, &open_value);
             int64_t other_value_type = read_open_value(now->input, other, &open_other);
             return compare_value(value_type, other_value_type, open_value, open_other);
@@ -650,10 +647,6 @@ static void add_value(Description *description, const SideInput *input, int64_t 
     case TYPE_OPEN_TUPLE: add_open_tuple(description, input, *(Tuple **)value, room); break;
     case TYPE_OPEN: {
         const char *open_value;
-        if (!*(char **)value) {
-            add_format(description, "no value");                    // the result of a function that gave none
-            break;
-        }
         int64_t open_type = read_open_value(input, value, &open_value);
         add_value(description, input, open_type, open_value, room);
         break;
@@ -667,9 +660,15 @@ static void add_value(Description *description, const SideInput *input, int64_t 
     }
 }
 
+// The value of a call. Its address is 0 when the function gave none, and an address 0 inside of a value is an element that the program did not write.
+static void add_result(Description *description, const SideInput *input, int64_t type, const char *value) {
+    if (input->types[type].kind == TYPE_OPEN && !*(char **)value) add_format(description, "no value");
+    else add_value(description, input, type, value, VALUE_ROOM);
+}
+
 void describe_value(Description *description, const SideInput *input, int64_t type, const char *value) {
     *description = (Description){0};
-    add_value(description, input, type, value, VALUE_ROOM);
+    add_result(description, input, type, value);
 }
 
 void describe_arguments(Description *description, const SideInput *input, const Call *call, int64_t room) {
@@ -694,7 +693,6 @@ static bool is_holder(const SideInput *input, int64_t number) {
 static void add_visit(Visit *visits, int64_t *count, const SideInput *input, int64_t type, const char *value, int64_t parent, Step step) {
     if (!is_holder(input, type) || is_undefined(input, type, value) || *count == VISIT_LIMIT) return;
     if (input->types[type].kind == TYPE_OPEN) {
-        if (!*(char **)value) return;
         type = read_open_value(input, value, &value);
         if (!is_holder(input, type)) return;
     }
@@ -825,13 +823,20 @@ void describe_difference(const Side *side, Description *place, Description *old_
         describe_length(new_value, now->input, other, array);
         return;
     }
-    if (difference.type == difference.other_type && before->input->types[difference.type].kind == TYPE_TEXT) {
+    bool is_text = difference.type == difference.other_type && before->input->types[difference.type].kind == TYPE_TEXT;
+    if (is_text && *(Text **)difference.value && *(Text **)difference.other) {
         const Text *text = *(Text **)difference.value, *other_text = *(Text **)difference.other;
         describe_bytes(text->bytes, text->count, other_text->bytes, other_text->count, true, place, old_value, new_value);
         return;
     }
-    add_value(old_value, before->input, difference.type, difference.value, VALUE_ROOM);
-    add_value(new_value, now->input, difference.other_type, difference.other, VALUE_ROOM);
+    bool is_whole = !difference.object && difference.step_count == 0;
+    if (is_whole) {
+        add_result(old_value, before->input, difference.type, difference.value);
+        add_result(new_value, now->input, difference.other_type, difference.other);
+    } else {
+        add_value(old_value, before->input, difference.type, difference.value, VALUE_ROOM);
+        add_value(new_value, now->input, difference.other_type, difference.other, VALUE_ROOM);
+    }
     // A change through one name shows through each other name of the same object.
     if (is_same_description(old_value, new_value)) add_format(new_value, " in another object");
 }
