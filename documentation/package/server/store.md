@@ -175,7 +175,7 @@ origins:   program | origin | definition
 | --- | --- |
 | programs | the program of each branch, the program of each instance, each program that git has, each program in the table `kept`, and each program from which a merge of two of these can start, in the graph of each definition. The changes of a program that goes are joined with those of the next one. |
 | contents | those of these programs |
-| machine code | the code of each function in the program of a branch or of an instance, and of each C function and the description of each type that it needs, for each machine; the code that calls a test or the start function of an executable; and all code that a process can call |
+| machine code | the code of each function in the program of a branch or of an instance, and of each C function and the description of each type that it needs, for each machine; the code that calls a test or the start function of an executable; after a build, the direct code of each call with a value of an open type; and all code that a process can call |
 | results | each result that holds for a test of a branch |
 
 The number of a program is never used for another one. The number of a slot goes only with all computed tables, and then all machine code goes too.

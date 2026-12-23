@@ -232,7 +232,7 @@ end
 
     @testset "1,000 reads take no more memory of a holder than its next search" begin
         with_holders(; searches_seldom = true) do send, server, folder
-            # The reads take about 290 MB. After 256 MB the machine searches by itself, and it keeps the free pages for the run. The holder must give them back.
+            # The reads take about 290 MB. The machine searches by itself after 64 to 256 MB, and it keeps the free pages for the run. The holder must give them back.
             send("set", "main"; input = EXAMPLE * join("function work_$index(x::Int)\n    return x + $index\nend\n" for index in 1:1300)), send("show", "main")
             @test wait_until(() -> has_one_holder(server))
             holder = only(list_holders(server))

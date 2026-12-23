@@ -48,7 +48,7 @@ const get_language_program = OncePerProcess(() -> compile_program(LANGUAGE_PROGR
 
 @testset "the language" begin
     calls = make_language_calls()
-    for program in (get_language_program(), compile_program(LANGUAGE_PROGRAM; copy_limit = 0))
+    for program in (get_language_program(), compile_program(LANGUAGE_PROGRAM; copy_limit = 0), compile_program(LANGUAGE_PROGRAM; is_direct = true))
         @test find_differences(program, LANGUAGE_PROGRAM, calls) == []
     end
 end
@@ -597,6 +597,227 @@ end
     @test result.outcome == Giulia.stopped
     @test result.text == "the call measure(Any) fits measure(Union{Ball,Box}) and measure(Union{Ball,Cube}) with the types of its values, " *
                          "and none of them accepts fewer types"
+end
+
+# Each function has another form of the call with a value of an open type: one method for all values, a type without a method, two places, a union, a default
+# method, an abstract type at a place, two methods without a winner, results of more than one type, methods that never come back, no result, a keyword,
+# and an `invoke` with a written type.
+const DIRECT_PROGRAM = """
+    abstract type Shape end
+    abstract type Round <: Shape end
+    struct Circle <: Round
+        radius::Int
+    end
+    struct Oval <: Round
+        width::Int
+        height::Int
+    end
+    struct Square <: Shape
+        side::Float64
+    end
+    struct Dot <: Shape
+    end
+    mutable struct Counter <: Shape
+        count::Int
+    end
+
+    function count_all(shape::Shape)
+        return 1
+    end
+
+    function measure(shape::Circle)
+        return shape.radius
+    end
+    function measure(shape::Oval)
+        return shape.width * shape.height
+    end
+    function measure(shape::Counter)
+        return shape.count
+    end
+
+    function meet(first::Shape, second::Shape)
+        return 1
+    end
+    function meet(first::Circle, second::Circle)
+        return first.radius * second.radius
+    end
+    function meet(first::Square, second::Shape)
+        return 2
+    end
+    function meet(first::Square, second::Dot)
+        return 3
+    end
+
+    function group(shape::Union{Circle,Dot})
+        return 1
+    end
+    function group(shape::Union{Square,Oval})
+        return 2
+    end
+    function group(shape)
+        return 3
+    end
+
+    function bend(shape::Round)
+        return 1
+    end
+    function bend(shape::Circle)
+        return 2
+    end
+    function bend(shape::Shape)
+        return 3
+    end
+
+    function join(first::Circle, second::Shape)
+        return 1
+    end
+    function join(first::Shape, second::Circle)
+        return 2
+    end
+    function join(first::Dot, second::Dot)
+        return 3
+    end
+
+    function change(shape::Circle)
+        return shape.radius
+    end
+    function change(shape::Square)
+        return shape
+    end
+    function change(shape::Dot)
+        return nothing
+    end
+    function change(shape::Oval)
+        return shape.width < shape.height
+    end
+
+    function check(shape::Circle)
+        return shape.radius
+    end
+    function check(shape::Dot)
+        error("a dot")
+    end
+    function check(shape::Shape)
+        error("no circle")
+    end
+
+    function raise!(shape::Counter)
+        shape.count = shape.count + 1
+        return
+    end
+    function raise!(shape::Shape)
+        return
+    end
+
+    function scale(shape::Circle; times::Int = 2)
+        return shape.radius * times
+    end
+    function scale(shape::Shape; times::Int = 4)
+        return times
+    end
+    function scale(shape::Dot)
+        return 0
+    end
+
+    function get_shape(text::String, place::Int)::Shape
+        shapes = Shape[]
+        push!(shapes, Circle(3))
+        push!(shapes, Oval(4, 5))
+        push!(shapes, Square(2.5))
+        push!(shapes, Dot())
+        push!(shapes, Counter(7))
+        return shapes[Int(codeunit(text, place)) - 48]
+    end
+
+    function run_count_all(text::String)
+        return make_number_text(count_all(get_shape(text, 1)))
+    end
+
+    function run_measure(text::String)
+        return make_number_text(measure(get_shape(text, 1)))
+    end
+
+    function run_group(text::String)
+        return make_number_text(group(get_shape(text, 1)))
+    end
+
+    function run_bend(text::String)
+        return make_number_text(bend(get_shape(text, 1)))
+    end
+
+    function run_check(text::String)
+        return make_number_text(check(get_shape(text, 1)))
+    end
+
+    function run_meet(text::String)
+        return make_number_text(meet(get_shape(text, 1), get_shape(text, 2)))
+    end
+
+    function run_join(text::String)
+        return make_number_text(join(get_shape(text, 1), get_shape(text, 2)))
+    end
+
+    function run_change(text::String)
+        value = change(get_shape(text, 1))
+        if value isa Int
+            return make_number_text(value)
+        elseif value isa Bool
+            return "a Bool"
+        elseif value === nothing
+            return "nothing"
+        end
+        return "a square"
+    end
+
+    function run_raise(text::String)
+        shape = get_shape(text, 1)
+        raise!(shape)
+        if shape isa Counter
+            return make_number_text(shape.count)
+        end
+        return "no counter"
+    end
+
+    function run_scale(text::String)
+        shape = get_shape(text, 1)
+        return combine_texts([make_number_text(scale(shape)), " ", make_number_text(scale(shape; times = 5))])
+    end
+
+    function run_written(text::String)
+        first = get_shape(text, 1)
+        return make_number_text(invoke(meet, Tuple{typeof(first), Shape}, first, get_shape(text, 2)))
+    end
+    """
+
+@testset "direct code gives the results of stock Julia for each form of a call with a value of an open type" begin
+    calls = ["run_$name" => "$place" for name in ("count_all", "measure", "group", "bend", "check", "change", "raise", "scale") for place in 1:5]
+    append!(calls, ["run_$name" => "$first$second" for name in ("meet", "join", "written") for first in 1:5 for second in 1:5])
+    for (copy_limit, is_direct) in ((Compiler.COPY_LIMIT, false), (0, true), (Compiler.COPY_LIMIT, true))
+        @test find_differences(TEXT_FUNCTIONS * DIRECT_PROGRAM, calls; copy_limit, is_direct) == []
+    end
+end
+
+# The lists of types that direct code tests, and the method for the values that they leave. With "", the run process selects the method for them.
+@testset "direct code tests a list of types only when one method surely wins for it" begin
+    program = ask_about(TEXT_FUNCTIONS * DIRECT_PROGRAM)
+    function describe_calls(slot)
+        direct = Compiler.find_direct_calls(program, Compiler.get_number!(program.names, slot))
+        get_text(number) = number == 0 ? "" : program.names.texts[number]
+        return Dict(get_text(tested) => get_text(method) for (tested, method) in zip(direct.slots, direct.methods)), get_text(direct.last_method)
+    end
+    take_alone(slots...) = Dict(slot => slot for slot in slots)
+    @test describe_calls("count_all(Shape)") == (Dict(), "count_all(Shape)")
+    @test describe_calls("measure(Shape)") == (take_alone("measure(Circle)", "measure(Oval)", "measure(Counter)"), "")
+    @test describe_calls("meet(Shape, Shape)") == (Dict("meet(Circle, Circle)" => "meet(Circle, Circle)", "meet(Square, Dot)" => "meet(Square, Dot)"), "")
+    @test describe_calls("bend(Shape)") == (take_alone("bend(Circle)"), "")
+    @test describe_calls("join(Shape, Shape)") == (take_alone("join(Dot, Dot)"), "")
+    @test describe_calls("raise!(Shape)") == (take_alone("raise!(Counter)"), "raise!(Shape)")
+    @test describe_calls("scale(Shape; times::Int)") == (take_alone("scale(Circle; times::Int)"), "scale(Shape; times::Int)")
+    @test describe_calls("meet(Shape, ::Shape)") == (Dict("meet(Square, ::Shape)" => "meet(Square, Shape)"), "meet(Shape, Shape)")
+    tested, last_method = describe_calls("group(Shape)")
+    @test sort!(collect(keys(tested))) == ["group(Circle)", "group(Dot)", "group(Oval)", "group(Square)"]
+    @test last_method == "group(Any)"
+    @test all(tested["group($type)"] == tested["group($other)"] for (type, other) in (("Circle", "Dot"), ("Oval", "Square")))
 end
 
 @testset "a broken condition ends the run, as in stock Julia" begin

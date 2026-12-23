@@ -1307,9 +1307,9 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
     end
     starts = copy(used)
     add_held_functions!(starts, store, bound, state, request)
-    reached = find_reached_slots(program, starts)
+    reached = find_reached_slots(program, ASK_CODE, starts)
     if has_field_slot(program.names, reached)
-        reached = find_reached_slots(program, list_struct_slots!(program, starts))
+        reached = find_reached_slots(program, ASK_CODE, list_struct_slots!(program, starts))
     end
     use = use_code!(program, reached, String[])
     if use.fault != ""

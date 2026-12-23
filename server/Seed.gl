@@ -93,7 +93,7 @@ end
 # The code of the functions in some slots, which must have each slot that they call, and of the code that calls a function of each signature, for a target.
 function make_code_image(program::Program, reached::Vector{Int}, signatures::Vector{String}, target::CodeTarget)
     store = program.store.store
-    use = use_code_for!(program, ASK_CODE, reached, signatures, target)
+    use = use_code_for!(program, ASK_DIRECT_CODE, reached, signatures, target)
     if use.fault != ""
         return CodeImage(UInt8[], Int[], Int[], Int[], Int[], 0, Int[], use.fault)
     end
@@ -158,7 +158,7 @@ function make_seed(bound::BoundProgram)
         return Seed("", "", SeedSource("", "", "", String[]), describe_faults(bound, "the program has errors", faults))
     end
     state_type = entries.state_type
-    reached = find_reached_slots(program, [entries.first_slot, entries.advance_slot])
+    reached = find_reached_slots(program, ASK_DIRECT_CODE, [entries.first_slot, entries.advance_slot])
     image = make_code_image(program, reached, [combine_texts([state_type, "\n", state_type]), state_type], get_general_target(store))
     if image.fault != ""
         return Seed("", "", SeedSource("", "", "", String[]), image.fault)

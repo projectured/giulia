@@ -36,9 +36,22 @@ that its variables reach live in each next run ([instance.md](instance.md)). A s
 
 ## When a search starts
 
- In `allocate`, so only where the program makes a value: when the run took 256 MB of pages since the last search, or as many
-as were alive after it when this is more, and when no free page is left. In a region smaller than 1 GB, a quarter of the region takes the place of the
-256 MB, so a move finds free pages. A run that needs less than 256 MB has no search. A program can also start a search with `GC.gc()`, as in Julia.
+ In `allocate`, so only where the program makes a value: when the run took a limit of bytes since the last search, and when no free page
+is left. The limit follows the values that live after the last search (`compute_search_size`,
+[decision 162](../../design/architecture-decisions.md#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb)):
+
+| Bytes that live after the last search | The next search starts after |
+|---|---|
+| up to 2 MB, and before the first search | 64 MB |
+| 2 MB to 8 MB | 32 times as many |
+| 8 MB to 256 MB | 256 MB |
+| more | as many as live |
+
+In a small region, a quarter of the region is the largest limit, so a move finds free pages. A run that needs less than 64 MB has no search.
+
+The first search after 64 MB is for the runs with few live values. It gives up as soon as it finds that more than 2 MB live, 1/32 of the new bytes: it then changes
+nothing, and the next search starts when the run took 256 MB. That one goes to its end. So a run with many live values does not pay for an early search that would
+give almost nothing back. A program can also start a search with `GC.gc()`, as in Julia.
 In a traced run and in the compiler in the process of Julia, `GC.gc()` does nothing, because nothing becomes free during these runs
 ([decision 95](../../design/architecture-decisions.md#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system)). With a setting of the tests, a
 search also starts at a check of the code ([the settings of the tests](#the-settings-of-the-tests)).
@@ -160,7 +173,7 @@ line to this file at its end:
 searches 14 longest_ns 1873201
 ```
 
-The line has the count of the searches of the process, and the time of the longest one. The time goes from the start of `search_memory` to its end. The
+The line has the count of the searches of the process, without those that gave up, and the time of the longest one of all. The time goes from the start of `search_memory` to its end. The
 output, the error output and the exit code stay as they are, and a run that breaks writes the line too. When the process can not write the file, it
 says so on the error output. A program that starts another executable gives it the variable, so the file then has a line for each of them. Without the
 variable, the process reads no clock and writes nothing. The group `programs` of [run-measures.jl](../../../test/run-measures.jl) reads the report for

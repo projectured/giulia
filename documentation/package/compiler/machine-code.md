@@ -74,6 +74,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
   at each place, and calls the entry `open width(M)` or `boxed width(M)` that the run process gives, with each argument as one pointer. The block
   `methods width(Item)` lists the methods that can fit, the types that each accepts, and which one accepts fewer types than which other one
   ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)).
+  The code of an executable and of the server compares the type of the value itself, and calls the method without the run process
+  ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)).
   `hasmethod(width, Tuple{typeof(item)})` gives the run process the type at each place in memory at the start of the function, and the block
   `has width(Item)`. This block has the form of `methods width(Item)`, with the place of each method in place of its entry ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
 - **`invoke`.** `invoke(width, Tuple{Item}, label)` calls the slot `width(Item)`, as a direct call. The code computes all values, and then it tests each value of an
@@ -207,7 +209,8 @@ enter_grow_array:
 ```
 
 So a function of the machine never stops in the middle of its work, and a call of it costs three instructions more: one write, one comparison and one jump. The functions of the machine call
-each other without the entry. `compare` and `move_bytes` need no entry, because `memcmp` and `memmove` of the C library use no stack. The process of a traced run sets no limit.
+each other without the entry. `compare` and `move_bytes` need no entry, because `memcmp` and `memmove` of the C library use no stack. Only a process that takes samples gives them one, and
+one to each C function ([profile.md](../runtime/profile.md#a-sample-outside-of-the-code)). The process of a traced run sets no limit.
 
 ## The checks
 

@@ -1038,7 +1038,7 @@ arguments of the command line. The function gives the exit code.
 **Built in [Build.gl](../../server/Build.gl)** by step 2 of the same plan. **The owner.** A call goes through the program table, as in a test. LLVM makes the code again for each x86-64 processor, from the same text.
 
 - **Why:** the tests check the form of code that people run, and a second build compiles only what changed.
-- **Rejected:** direct calls. Each proof must then cover two forms of code.
+- **Rejected:** direct calls. Each proof must then cover two forms of code. [Decision 161](#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process) makes one exception.
 - **Cost:** the compiler needs 5 to 6 % fewer cycles of the processor with direct calls, and 9 to 10 % fewer when LLVM also sees the whole program and no function has a mark. The small program of
   [call-speed.c](../../probe/call-speed.c) needs 9.8 to 10.3 ms with direct calls and 12.1 to 12.3 ms with the table.
 - **Shown by:** [direct-calls.jl](../../probe/direct-calls.jl), for the cost, and [BuildTest.jl](../../test/BuildTest.jl): a second build after an edit of one
@@ -1382,7 +1382,7 @@ the size of each value in a page and the place of each pointer in it.
 
 ## 91. A run keeps its values in pages, and a search frees each page without a live value
 
-**Built for the runs of `call_function`. The pages, the roots on the stack, the clear of a page and the limit of 256 MB: proposals** in
+**Built for the runs of `call_function`. The pages, the roots on the stack, the clear of a page and a limit of bytes between two searches: proposals** in
 [section 5 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#5-the-search-for-free-memory), which the owner approved. The owner put the
 search first on 2026-12-18. **The other points: proposals** in [section 16](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2).
 A run of a test, of a program that runs or of the server in the language keeps its values in pages of 64 KB. A search marks each value that the run
@@ -1413,7 +1413,7 @@ can reach, and frees each page without a marked value.
 - **Rejected:** a new value in a free place between the live values of a page. A word of the stack could then not find its value by the marks.
   [Decision 92](#92-a-search-moves-the-values-of-each-nearly-empty-page) moves the live values out of a nearly empty page in place of this.
 - **Rejected:** a search in a traced run or in the compiler in the process of Julia, for the reasons above.
-- **Cost:** a run that takes less than 256 MB has no search. A page that a run uses again costs a clear: 8 ms for 256 MB, as step 1 of the plan measured.
+- **Cost:** a run that takes less than 64 MB has no search ([decision 162](#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb)). A page that a run uses again costs a clear: 8 ms for 256 MB, as step 1 of the plan measured.
   With a search after each 100 values and the check after each call, the 31 test files took 93.9 s in 2 processes. Before the pages, with the check
   only, they took 91.9 s.
 - **Shown by:** the test "the limits of a run" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a function makes 20 MB of short-lived values
@@ -1434,8 +1434,8 @@ an old value hold its new address. Then the search corrects each pointer of each
 - **Why the frees come first:** a free page then takes the moved values, and a dead page never moves.
 - **Why less than half of a page:** a page that is more than half alive gives back less than half a page for a copy of more than half a page.
 - **Why a write only where a pointer changes:** a page with no moved value then stays clean, so a copy of the process shares it.
-- **Why a quarter of a region smaller than 1 GB:** with the limit of 256 MB, a small region is full before its first search, so no page is free for
-  the moves.
+- **Why at most a quarter of the region:** with the limits of [decision 162](#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb) alone, a small region is full before its first
+  search, so no page is free for the moves.
 - **Rejected:** a move of each live value at each search, as a copy of the whole memory. It writes each live page at each search.
 - **Rejected:** a list of the pages that point to a moved value. The search walks the marked values in any case.
 - **Cost:** with each page moved at each search, the 31 test files took 98.5 s in 2 processes, against 93.9 s without the moves. A program with few
@@ -1540,8 +1540,8 @@ of part 4 of [the plan of the memory](../../plan/pending/the-program-gets-its-me
 [GR-JULIA-PROGRAMS](../requirement/accepted-requirements.md#gr-julia-programs), which the owner gave on the same day. The pages for the next search:
 [section 5 of the plan](../../plan/pending/the-program-gets-its-memory-back.md#5-the-search-for-free-memory), which the owner approved. The other points:
 proposals.** `GC.gc()` and `GC.gc(full)` start a search in a run with pages. After each search, the machine gives back to the system each free page that
-the run wrote, beyond as many as the run can take until the next search. These are as many bytes as are alive, and at least 256 MB, or a quarter of
-a smaller region. Each search first clears 16 KB of the stack below its frame.
+the run wrote, beyond as many as the run can take until the next search. [Decision 162](#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb) says how many
+bytes these are. Each search first clears 16 KB of the stack below its frame.
 
 - **Why `GC.gc()`:** a holder waits inside one call, so its run does not end. It needs a search between two reads, when it holds the least data.
 - **Why the give-back during the run:** the end of a run gives pages back, and a holder does not reach it. Without the give-back, a program that held
@@ -1550,7 +1550,7 @@ a smaller region. Each search first clears 16 KB of the stack below its frame.
   name that the compiler knows. Each other name of the module, such as `GC.enable`, stays rejected. `full` changes nothing, because Giulia has one kind
   of search. A use of the value of the call is rejected, as for `push!`, while Julia gives `nothing`.
 - **Why the pages for the bytes until the next search:** a run with more live data than 256 MB takes as many bytes as are alive before its next
-  search. With pages for only 256 MB, it gave pages back at each search and took them again from the system. `SeedTest`, whose clone starts a server,
+  search. With pages for only 256 MB, such a run gave pages back at each search and took them again from the system. `SeedTest`, whose clone starts a server,
   then went over its limit of 60 s two times in a run of all files. With this rule it took 53.2 s, and 58.2 s on `main`.
 - **Why the clear of the stack:** the frames of a search lie where a function that returned had its frames. A word that the search does not write keeps
   its old value, and an old address there keeps a dead value alive.
@@ -3635,6 +3635,66 @@ end
 - **Shown by:** [ScopedValueTest.jl](../../test/ScopedValueTest.jl) with stock Julia, [ScopedValueServerTest.jl](../../test/ScopedValueServerTest.jl) with both servers, the comparison `scopes` with random programs
   ([ScopedComparison.jl](../../test/ScopedComparison.jl)), and [scoped-value-measures.jl](../../probe/scoped-value-measures.jl).
 
+## 161. An executable calls the methods of a value of an open type without the run process
+
+**Built in [SelectionCode.gl](../../compiler/SelectionCode.gl)** by a round of step 7 of
+[the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md). **The owner** asked for the direct calls on 2026-12-22, and approved
+the exception to [decision 67](#67-an-executable-has-the-same-form-of-code-as-the-tests) on 2026-12-23: the slot `select f(T)` has a second form of code, *direct code*, for a run that
+records no selection.
+
+```julia
+abstract type Shape end                       # with the structs Circle, Square and Tag
+
+area(shape::Circle) = …                       # the direct code of `area(shape)` with `shape::Shape`:
+area(shape::Square) = …                       #   a Circle or a Square → call its method; each other type → ask the run process
+name(shape::Tag) = …                          # the direct code of `name(shape)`:
+name(shape::Shape) = …                        #   a Tag → call its method; each other type → call `name(Shape)`
+```
+
+- **The rule:** direct code tests only exact types that a method names, and only when one method surely wins for them: it takes all values of these types, and it accepts fewer types
+  than each other method that can fit. So it never selects another method than the run process ([decision 106](#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)).
+  When one method surely wins for all values that the tests leave, the code calls it at the end. Else it asks the run process, which also finds the faults.
+- **A keyword and a written type of an `invoke` get no test,** because their values select no method. The code gives a keyword to the method that wins, and a method must take each value
+  of the written type to win.
+- **The tests keep the call of the run process.** The record of a test names the method for each list of types
+  ([decision 107](#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)), so a new method runs again only the tests whose selection it changes. Direct
+  code records nothing. So the edits and the tests of an agent cost what they cost before.
+- **Who uses it:** an executable, and the server, which is an executable of the compiler. `giulia run`, an instance and the report of a fault keep the code of the tests, because they take a new
+  program while they run, or they need the record.
+- **Rejected:** direct code in the tests too. A method that takes all types then has one row for all of them, so a new method runs more tests again than it changes. And each new method makes a new
+  code of each call that it can fit.
+- **Cost:** two forms of one kind of code. The random programs of the comparisons `language` and `memory` run with both forms, and `executables` compares each executable with the code of the tests.
+- **Shown by:** "direct code gives the results of stock Julia for each form of a call with a value of an open type" and "direct code tests a list of types only when one method surely wins for it" in
+  [LanguageTest.jl](../../test/LanguageTest.jl), and [open-call-limit.jl](../../probe/open-call-limit.jl) for the largest count of tests.
+
+## 162. The next search starts after 32 times the bytes that live, from 64 MB to 256 MB
+
+**Built in [Machine.c](../../runtime/Machine.c)** by round 3 of
+[the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md). **The owner** asked for a limit that follows the memory in use on 2026-12-22. **The
+numbers, and the search that gives up, are a proposal.** After a search, `compute_search_size` gives the bytes that the run can take until the next one:
+
+- 32 times the bytes that live, but at least 64 MB and at most 256 MB.
+- In a small region, at most a quarter of the region ([decision 92](#92-a-search-moves-the-values-of-each-nearly-empty-page)).
+- When more bytes live than this, as many as live, so all searches together cost about as much as the new values.
+
+The first search of a run starts after 64 MB. Before it, the machine does not know how many bytes live. So the first search **gives up** when it finds that more than 2 MB live, which is 1/32 of the
+new bytes. It then changes no value, and the next one starts when the run took 256 MB. That one goes to its end.
+
+- **Why it follows the live values:** a search costs time for the values that live, and almost nothing for the dead ones. A program with few live values can search often. It then uses the same pages
+  again, and needs 67 MB in place of 262 MB. The compiler has 80 MB and more of live values, and with 64 MB for each program it needed 31 % more instructions.
+- **Why the first search can give up:** a run that takes 64 to 256 MB has no search with one limit of 256 MB. In a build of the compiler almost all of these bytes live. Without this rule, a build
+  without an edit needed 2 % more instructions with a first search after 64 MB, and 7 % more with a first search after 128 MB. With the search that gives up, it needs 0.1 % more.
+- **Why only before the first search that ends:** each search starts with a clear of the marks. After a search that ended, the marks say which values of the older pages were alive, so
+  a search that gives up would lose this
+  ([decision 91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)).
+- **Why not less than 64 MB:** with at least 8 MB, small programs need 10 MB, and two programs of the measure are 14 to 20 % faster, because their pages stay in the cache of the processor. But three
+  programs then need 3 to 13 % more instructions.
+- **Rejected:** one limit of 128 MB for each program. A small program then needs two times the memory that it needs now, and the build of the compiler gets its search at the worst time.
+- **Rejected:** a second early search at 128 MB, which gives up when more than 4 MB live. The compiler has many small values, and a search follows each of them, so
+  the build then needed 3.5 % more instructions.
+- **Cost:** the marks of at most 2 MB of live values, one time for each run that takes more than 64 MB. The searches with a setting of the tests, `GC.gc()` and the search without a free page never give up.
+- **Shown by:** "the limit of a search follows the values that live" in [BuildTest.jl](../../test/BuildTest.jl), which counts the searches of three runs and checks their values.
+
 ## 163. The file `origins` in git says where a definition came from
 
 **Built** in step 4 of [the plan of the small merge](../../plan/pending/a-merge-brings-single-definitions.md) ([SavedOrigins.gl](../../server/SavedOrigins.gl),
@@ -3735,6 +3795,30 @@ end
   types, and each place with each pair of types. On 2026-12-23, each case gave the bits, the type and the exception of stock Julia for 10,000 random pairs. Eight faults that were put into the
   compiler were all found. The random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) mix the types of numbers in operations and places, and the rules that refuse a program are
   in [CheckerTest.jl](../../test/CheckerTest.jl).
+
+## 166. A profile is a walk over the calls that wait, after each millisecond
+
+**Built** in step 2 of [the plan of the profile](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md) ([Samples.c](../../runtime/Samples.c), [ProfileRun.c](../../runtime/ProfileRun.c), [Profile.gl](../../server/Profile.gl)).
+**The owner** chose a command of `giulia` for each program, and approved the entries of the C functions, on 2026-12-23. `giulia profile <branch> <function>` names the methods that need the time, and the calls that lead to them
+([profile.md](../package/runtime/profile.md)).
+
+```text
+own of a method    = the time of the samples in which it is the innermost method of the program
+with_calls         = the time of the samples in which it is in the list
+```
+
+- **The run process makes a sample with the table of the calls,** as it makes the list of a fault. So the code of a program is the same with and without a profile. **Rejected: frame pointers in the code,** because each call then costs more in each
+  run. **Rejected: code that counts its own calls,** because it changes what it measures, most of all in small functions.
+- **A C function gets an entry of the run process,** which keeps the stack pointer. The code gets the address of each C function from the machine, so the machine can give the address of the entry, and only a process with a
+  profile does. It writes each entry when the program calls the function for the first time. **Rejected: 2,048 entries in the file `giulia`,** because they need 64 KB there. **Rejected: a word that the code writes before each call of C,** because each program then pays for it. **Rejected: a search through the stack for an address in the code.** An old address can lie
+  in the frame of the C function, and the list then names a function that ended. Nothing in the list shows it.
+- **The clock is the processor time of the thread.** **Rejected: a clock on the wall,** whose signal also comes while the program waits, and can end a wait of a C function too early.
+- **A sample counts for the time since the last one,** also over the end of a run. **Rejected: 1 for each sample.** A late signal, and the end of each short run, would then lose time, and a function of less than 1 ms would have no sample.
+- **The function runs again in a new copy of the process** until there are 1,000 samples. **Rejected: one run,** because a function of 5 ms then has 5 samples.
+- **The answer folds a recursion.** Without this, each depth of a recursion has a list of its own, and no list is frequent.
+- **The profile stores nothing** but the code that it compiled. **Rejected: a history of profiles.** The exact measures keep the numbers that must stay good ([decision 126](#126-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)).
+- **Shown by:** [ProfileTest.jl](../../test/ProfileTest.jl), whose run process compares the list of a sample with the calls and the returns after each instruction, and [profile.jl](../../probe/profile.jl), which does it for the whole language program,
+  compares the shares with `perf`, and measures the cost. The plan has the numbers.
 
 ## 171. A small build leaves out the names for a debugger
 

@@ -313,15 +313,15 @@ function find_request_branch(arguments::Vector{String})
     return branch
 end
 
-# The reads that the holder of a branch answers itself. `test` and `explain` run code of the program, which can take long, so a copy of the holder answers
-# them, and no other request waits for them.
+# The reads that the holder of a branch answers itself. `test`, `explain` and `profile` run code of the program, which can take long, so a copy of the holder
+# answers them, and no other request waits for them.
 function is_holder_read(command::String)
     return command == "show" || command == "uses" || command == "list" || command == "compare" || command == "save"
 end
 
 # The reads and the edits of one branch. `run` keeps its process while its program runs, so a copy of the server answers it.
 function is_held_command(command::String)
-    for held in ["show", "test", "uses", "list", "compare", "explain", "save", "set", "rename", "delete", "move", "bind", "start"]
+    for held in ["show", "test", "uses", "list", "compare", "explain", "profile", "save", "set", "rename", "delete", "move", "bind", "start"]
         if command == held
             return true
         end
