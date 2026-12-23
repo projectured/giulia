@@ -8,7 +8,7 @@ load_helpers("LanguageRun")
 const OPEN_VALUES = ["7", "-3", "true", "UInt8(200)", "Int32(5)", "UInt32(9)", "reinterpret(UInt64, -2)", "Int8(-7)", "Int16(4)", "UInt16(6)", "2.5", "-0.0", "1.5f0",
     "'b'", "\"ab\"", ":ab", "nothing", "Int", "C_NULL", "[1, 2]", "make_items()", "make_colors()", "[1.0, 2.0]", "[\"a\", \"b\"]", "(1, 2)", "(1.0, 2)", "(size = 1, name = \"a\")",
     "make_color(1)", "make_color(2)", "Money(3)", "Coin(3)", "Tag(3)", "Letter(3)", "Word(3)", "Pen(3)", "add_one", "make_adder(3)", "DivideError()", "WeakRef(nothing)",
-    "make_pairs()", "make_pairs()[2]", "current_task()", "Base.Condition()", "String[]"]
+    "make_pairs()", "make_pairs()[2]", "current_task()", "Base.Condition()", "String[]", "Whole(3)"]
 
 "The conditions, the places with a type, the constructors, and the calls of a function of the language as a value."
 const PLACE_ACTIONS = ["choose(a)", "count_while(a)", "take_and(a, a)", "take_and(true, a)", "take_or(a, a)", "take_or(false, a)",
@@ -71,6 +71,9 @@ const OPEN_PROGRAM = """
     # A struct below each abstract type of Julia for which Julia has methods of its own, and one below `Any`.
     struct Money <: Real
         cents::Int
+    end
+    struct Whole <: Signed
+        count::Int
     end
     struct Coin <: Number
         cents::Int

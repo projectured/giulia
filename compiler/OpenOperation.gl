@@ -486,7 +486,7 @@ function write_language_types!(writer::LlvmWriter)
         for type in FIRST_TYPE:NAME_BOOL
             push!(types, type)
         end
-        for type in [NAME_NUMBER, NAME_REAL, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR, NAME_STRING]
+        for type in [NAME_NUMBER, NAME_REAL, NAME_ABSTRACT_STRING, NAME_ABSTRACT_CHAR, NAME_STRING, NAME_INTEGER]
             push!(types, type)
         end
         numbers = String[]
