@@ -1754,6 +1754,7 @@ function check_question_types!(reader::PathReader, node::Node, form::String, ass
     end
     function_name = node.children[1]
     check_used_name!(reader.reading, function_name.name, function_name.line)
+    check_condition_name!(reader.reading, function_name.name, function_name.line)
     if find_variable(reader, function_name.name) != 0 || is_language_name(function_name.name)
         add_code_error!(reader.reading, function_name, combine_texts([form, "; a function as a value is not in the language"]))
         return false

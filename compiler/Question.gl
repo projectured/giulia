@@ -47,8 +47,10 @@ const ASK_DIRECT_CODE = 40                   # as `ASK_CODE` of a slot `select f
 const ASK_MAKES_NOTHING = 41                 # the fact that a call of the method in a slot makes no value in the memory of the program
 const ASK_KEEPS_NOTHING = 42                 # the fact that nothing keeps an object of an argument after a call, and who keeps what
 const ASK_FRESH_RESULT = 43                  # the fact that the result of a call of the method in a slot is new, and that nothing else holds it
+const ASK_TYPE_NAMES = 44                    # an input without a question yet: the constants that are names for types
+const ASK_SIGNATURE = 45                     # without a question yet: the types of the arguments of a method and its type parameters
 const ASK_CHANGED_READS = 46                 # for each array of a struct that the function in a slot gives to a method: whether this method can change it
-const KIND_COUNT = 46                        # 44 and 45 have no question yet
+const KIND_COUNT = 46
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
