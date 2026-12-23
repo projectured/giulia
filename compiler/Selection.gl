@@ -425,7 +425,10 @@ const FOUND_NAME_START = "found "
 
 function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
     call = get_text(names, get_inner_slot(names, select))
-    if has_slot_start(names, select, FIELD_SLOT_START)
+    if get_text(names, select) == VALUE_FIELD_SLOT
+        # The slot names no field, so all names of the type count.
+        return make_found_name(names, "", types[1])
+    elseif has_slot_start(names, select, FIELD_SLOT_START)
         return make_found_name(names, call, types[1])
     end
     texts = [SELECTED_NAME_START, get_text_part(call, 1, find_slot_byte(call, 40))]

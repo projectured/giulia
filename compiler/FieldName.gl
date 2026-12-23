@@ -9,7 +9,6 @@
 
 # The slot of a name that is a value in the code. It names no field, and it says that the run process needs the names of the fields. In the record of a test, the
 # row of such a slot has the name that the run looked for, or no name for `fieldnames` and `fieldcount`, which read all names.
-const VALUE_FIELD_NAME = "()"
 const VALUE_FIELD_SLOT = "field ()"
 
 # The use of a field that a call with a symbol in its text stands for, such as `label.size` for `getfield(label, :size)`. For a name that is a value, the node has the

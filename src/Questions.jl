@@ -195,10 +195,11 @@ is_selection_slot(slot::String) =
 """
 The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran, and
 with the keywords of the call, or `found size(Item)` for a field that the run found by its name. `select` is the slot `select f(T)` of a call, `has f(T)` of a `hasmethod`, or
-`field size`.
+`field size`. The slot of a name that is a value names no field, so its name is `found (Item)`, for all names of the fields.
 """
 function make_selected_name(select::String, type_slots)
     call = select[findfirst(' ', select)+1:end]
+    select == Compiler.VALUE_FIELD_SLOT && return make_found_name("", only(type_slots))
     startswith(select, Compiler.FIELD_SLOT_START) && return make_found_name(call, only(type_slots))
     keywords = Compiler.find_slot_byte(call, Int(';'))
     return string(Compiler.SELECTED_NAME_START, call[1:Compiler.find_slot_byte(call, Int('('))], join((chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots), ", "),

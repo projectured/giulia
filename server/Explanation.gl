@@ -552,9 +552,11 @@ end
 # Whether the use of a field by its name finds the same in each of some types in all programs.
 function finds_same_field(programs::Vector{TracedProgram}, field::String, types::Vector{String})
     names = programs[1].bound.program.names
-    slot = get_inner_slot(names, get_number!(names, field))
+    slot = get_number!(names, field)
     for type in types
-        if !has_same_code(programs, ASK_FIELD, get_text(names, make_field_question(names, slot, get_slot_type(names, get_number!(names, type)))))
+        # The name in the record of a test holds the question.
+        name = make_selected_name(names, slot, [get_number!(names, type)])
+        if !has_same_code(programs, ASK_FIELD, get_text(names, get_key_name(names, name)))
             return false
         end
     end
