@@ -3612,7 +3612,7 @@ assistant** in the work: the points below. [language.md](../package/compiler/lan
 - **Rejected:** a new type for each such union, as another type than in Julia. A value of the one would then not fit a place of the other, and the message would not say why.
 - **Cost:** a method has one code for each list of types that a call gives, so more code to make and to keep. A call above 5 types inside each other stops the run. A call with a value of an open type waits for
   part 3, with the general code.
-- **Shown by:** [TypeParameterTest.jl](../../test/TypeParameterTest.jl), which compares random types, selections, constructors and equal methods with stock Julia, [StopTest.jl](../../test/StopTest.jl) for the
+- **Shown by:** [TypeParameterTest.jl](../../test/TypeParameterTest.jl) and the random comparison `type-parameters`, which compare random types, selections, constructors and equal methods with stock Julia, [StopTest.jl](../../test/StopTest.jl) for the
   stops and the warnings, [TypeParameterServerTest.jl](../../test/TypeParameterServerTest.jl) for the answers of both servers, and the random programs of
   [RandomTypeParameter.jl](../../test/RandomTypeParameter.jl).
 

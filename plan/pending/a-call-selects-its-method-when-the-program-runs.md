@@ -2302,9 +2302,12 @@ Julia, and the three programs below are among them. Both servers give the same a
 - **An unknown type meets a tuple type when its limit does.** Without this rule, `h((1, x))` with `x::T` had a wrong error. The random programs found this fault too.
 - **The random programs have type parameters:** structs with one or two of them, methods whose first value selects among up to four, functions that give a `T`, and methods of a type in braces. Their calls give
   such a method only values of exact types, because the others wait for part 3. The edits for the binder, the merges, the queries and the servers have methods of types in braces and calls of such types.
+- **The random rules have a kind of their own,** `type-parameters` of `run-comparisons.jl`, as each other random comparison has. So the comparison of the night also covers them. The number of its rounds is a
+  first guess until a run gives the time of one round.
 
 **The checks of step 2.5 so far, on 2026-12-23:** 40,000 random methods with a small set of types, of which 711 have an equal method, and 13 rounds of random subtypes and selections with the types above the
-numbers have no difference to stock Julia. The random programs did not run against Julia yet.
+numbers have no difference to stock Julia. 120 random programs with 720 calls and 888 selections
+gave the results of stock Julia. The second group of the test files and the other random comparisons did not run on this state yet.
 
 **What a call without exact types does until part 3:** a call that can reach a method with type parameters by a value of an open type has this method as its obstacle, with a message that names part 3.
 

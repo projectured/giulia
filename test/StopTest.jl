@@ -378,6 +378,15 @@ end
             end
             return deepen(() -> compute, count - 1) + 1
         end
+        struct Level{T}
+            number::Int
+        end
+        function Level{T}(number::Int, count::Int) where {T}
+            if count == 0
+                return Level{T}(number)
+            end
+            return Level{T}(Level{Box{T}}(number + 1, count - 1).number)
+        end
         function use_grow(text::String)
             return make_number_text(grow(1, length_of(text)))
         end
@@ -387,14 +396,18 @@ end
         function use_closure(text::String)
             return make_number_text(deepen(1, length_of(text)))
         end
+        function use_level(text::String)
+            return make_number_text(Level{Int}(0, length_of(text)).number)
+        end
         function length_of(text::String)
             return ncodeunits(text)
         end
         """
     @test find_errors(ask_about(text)) == []
-    @test find_differences(text, [("use_grow", "abcd"), ("use_free", "abcd"), ("use_closure", "ab")]) == []
+    @test find_differences(text, [("use_grow", "abcd"), ("use_free", "abcd"), ("use_closure", "ab"), ("use_level", "abcd")]) == []
     types = ["use_grow" => ("grow(T, Int)", "Box{Box{Box{Box{Box{Int}}}}}"), "use_free" => ("grow_free(T, Int)", "Vector{Vector{Vector{Vector{Vector{Int}}}}}"),
-             "use_closure" => ("deepen(T, Int)", "Closure {1, deepen(Any, Int) where {Closure {1, deepen(Any, Int) where {Closure {1, deepen(Any, Int) where {Int}}}}}}")]
+             "use_closure" => ("deepen(T, Int)", "Closure {1, deepen(Any, Int) where {Closure {1, deepen(Any, Int) where {Closure {1, deepen(Any, Int) where {Int}}}}}}"),
+             "use_level" => ("Level{T}(Int, Int)", "Box{Box{Box{Box{Box{Int}}}}}")]
     results = run_calls(compile_program(text), [(name, "abcdefgh") for (name, _) in types])
     @test [(result.outcome, first(split(result.text, ", which has more than 5 types inside each other, is not in the language yet"))) for result in results] ==
         [(Giulia.stopped, "a call of $method with T = $type") for (_, (method, type)) in types]
