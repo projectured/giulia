@@ -590,8 +590,8 @@ __attribute__((used, visibility("hidden"))) _Noreturn void start_task(TaskRecord
 __attribute__((used, visibility("hidden"))) _Noreturn void fail_task(TaskRecord *record) {
     char **table = record->table;
     Task *task = record->task;
+    entry_stack = get_base(record);     // the exception left the calls of the task
     note_task_failure(table, task);
-    entry_stack = get_base(record);
     task->state = get_named_symbol(table, "failed");
     task->has_failed = true;
     if (task->is_monitored) write_task_failure(table, task);

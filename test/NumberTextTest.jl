@@ -179,7 +179,7 @@ end
     end
 
     @testset "the towers of Hanoi are the program of stock Julia, line by line" begin
-        text = read(joinpath(@__DIR__, "HanoiProgram.gl"), String)
+        text = read(joinpath(@__DIR__, "..", "example", "hanoi.gl"), String)
         mktempdir() do folder
             with_new_server(folder) do send
                 @test ask_json(send, "set", "main"; input = text)["errors"] == []

@@ -67,6 +67,8 @@ end
   A stop by a person does the same, and a lock that `lock(owned) do` took always goes back.
 - **A timer has a task of its own,** which sleeps until its time. So a run with an open timer is no run in which each task waits. `close(timer)` ends the waits for it with an `EOFError`, and lets the other tasks run, as in Julia.
   The function of a timer runs in one more task, and an exception in it is one line on the standard error.
+- **Two late timers can have another order than in Julia.** A program makes `Timer(f, 0.02)` and `Timer(g, 0.01)`, and then computes for 0.1 s without a wait. Julia calls `g` first, because its time came first. Giulia calls
+  `f` first, because the task of a timer starts to sleep at the first wait of the program, and then both times are over. Each function gets its call. The order is that of Julia as soon as the program waits before the times.
 - **A channel holds values of each type.** So `take!(channel)` has the type `Any`, and a program writes `take!(channel)::Int`. `Channel{T}` comes with the type parameters. A channel has no lock, because its functions stop
   only where they wait.
 - **What is missing:** the keyword `first` of `wait(condition)`, `trylock(action, owned)`, `lock` of a timer or of a channel, `Channel(f)` with the function of a task, `for value in channel`, `isfull`, and `push!`, `popfirst!`
@@ -120,7 +122,7 @@ Each kind of call of a text or of a number gets the same random arguments in thr
 again and compares the files, and merges the library into a program that has a `max` of its own.
 
 [TaskLibraryTest.jl](../../../test/TaskLibraryTest.jl) compares both groups of the tasks. A random program has up to 12 tasks with two locks, two conditions and two events, or with four channels. Each task takes its next action from one list, so a task that
-runs too early changes each action after it. The three ways of the table above must give one log. The programs with timers have times that lie 60 ms apart.
+runs too early changes each action after it. The three ways of the table above must give one log. A program with timers looks at the clock before each wait, and tries again with longer pauses when the machine was too slow for its order.
 
 ## Limits of today
 
