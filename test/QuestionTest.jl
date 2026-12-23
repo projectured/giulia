@@ -1678,6 +1678,7 @@ const OPEN_SHAPES = """
         "function compare_open_pair(value::Any, pair::Tuple{Int,Any})\n return value === pair\nend" => (Compiler.STEP_OPEN_USE, "==="),
         "function get_pair_number(pair::Tuple{Int,Any})\n return objectid(pair)\nend" => (Compiler.STEP_OPEN_USE, "objectid"),
         "function list_open(text::String, count::Int)\n return Any[text, count]\nend" => (Compiler.STEP_BOX, "Int"),
+        "function make_shapes(box::Box)\n return Shape[box]\nend" => (Compiler.STEP_BOX, "Box"),
         "function list_union(count::Int)\n return Union{Float64,Nothing}[nothing, 1.5]\nend" => (Compiler.STEP_BOX, "Float64"),
         # A scoped value of an open type is a place of an open type for the value of a `with`.
         "function set_open_level(count::Int)\n return with(read_level, OPEN_LEVEL => count)\nend" => (Compiler.STEP_BOX, "Int"),
