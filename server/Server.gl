@@ -329,10 +329,10 @@ function is_held_command(command::String)
     return false
 end
 
-const SEARCH_RESERVE = "GIULIA_SEARCH_RESERVE"    # the setting with the megabytes of free memory that the machine must have, so that a request searches late
+const SEARCH_RESERVE = "GIULIA_SEARCH_RESERVE"    # the setting with the megabytes of memory that must be free, so that a request searches late
 
-# Let the process of a request search for free memory late, because all its memory goes back to the system at its end. The run process reads the free memory of
-# the machine only when a search is due, so a small request pays nothing.
+# Let the process of a request search for free memory late, because all its memory goes back to the system at its end. The run process reads the free
+# memory only when a search is due, so a small request pays nothing.
 function delay_searches()
     ccall((:delay_searches, RUNTIME), Cvoid, (Int,), 1048576 * read_setting(SEARCH_RESERVE, 8192))
 end

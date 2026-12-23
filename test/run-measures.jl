@@ -27,8 +27,9 @@ using Statistics: median
 # The measures are those of a normal run, without the checks and the many searches of the memory that `Setup.jl` sets for the tests.
 foreach(name -> delete!(ENV, name), ("GIULIA_CHECK_MEMORY", "GIULIA_SEARCH_EACH", "GIULIA_SEARCH_EACH_CHECKS", "GIULIA_MOVE_ALL"))
 
-# A request searches late when the machine has free memory. Here it always does, so a number does not depend on the other work of the machine.
-ENV["GIULIA_SEARCH_RESERVE"] = "0"
+# A request searches for free memory late when enough memory is free. Here it never does, so no number depends on the other work of the machine, and the servers
+# of the parts that run at the same time stay in the memory of the job.
+ENV["GIULIA_SEARCH_RESERVE"] = "100000000"
 
 const PROJECT = dirname(@__DIR__)
 const TABLE_PATH = joinpath(PROJECT, "measure", "record.tsv")

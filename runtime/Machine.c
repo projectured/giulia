@@ -2476,7 +2476,8 @@ typedef struct {
     int64_t taken;                      // the bytes that the runs of the process took for values until now, but for those in the room of the machine
     int64_t limit;                      // the bytes, or the values, after which the next search starts; 0 while a search works, for a sample of the run
     int64_t kept_limit;                 // the limit that a delay replaced, or 0
-    int64_t delay_reserve;              // the bytes of free memory that the machine must have for a delay (`delay_searches`), or -1 without delays
+    int64_t (*read_free_memory)(void);  // in a process whose searches wait (`delay_searches`), or NULL
+    int64_t delay_reserve;              // and the bytes that this function must give, so that a search waits
     bool is_searched;                   // a search ended since the region was empty, so its pages have marks
     int64_t live_values;                // the values that the last search marked
     char **work;                        // the marked values whose pointers the search did not follow yet
@@ -2976,42 +2977,65 @@ static int64_t read_count(const char *text) {
     return count;
 }
 
-// The free memory of the machine in bytes, with the memory of files that the system can take back. 0 when the system does not say it.
-static int64_t read_free_memory(void) {
-    char text[512];
-    int file = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
-    if (file < 0) return 0;
-    ssize_t size = read(file, text, sizeof text - 1);
-    close(file);
+// Reads the start of a small file of the system as a text. Without the file, the text is empty.
+static void read_system_file(const char *path, char *text, size_t room) {
+    int file = open(path, O_RDONLY | O_CLOEXEC);
+    ssize_t size = file < 0 ? 0 : read(file, text, room - 1);
+    if (file >= 0) close(file);
     text[size > 0 ? size : 0] = '\0';
-    const char *place = strstr(text, "MemAvailable:");
+}
+
+// The bytes of memory that this process can still take: the free memory of the machine, with the memory of files that the system can take back, or less when
+// the control group of the process, or a group above it, has a limit. 0 when the system does not say it.
+static int64_t read_free_memory(void) {
+    static const char NAME[] = "MemAvailable:";
+    char text[512], groups[4200], path[4300];
+    read_system_file("/proc/meminfo", text, sizeof text);
+    const char *place = strstr(text, NAME);
     if (place == NULL) return 0;
-    place += strlen("MemAvailable:");
-    while (*place == ' ') place++;
-    return read_count(place) * 1024;
+    place += strlen(NAME);
+    int64_t free = read_count(place + strspn(place, " ")) * 1024;
+    read_system_file("/proc/self/cgroup", groups, sizeof groups);
+    const char *group = strstr(groups, "0::/");
+    if (group == NULL) return free;
+    group += strlen("0::");
+    for (int length = strcspn(group, "\n"); length >= 0; length--) {
+        if (length > 0 && group[length] != '/' && group[length] != '\n') continue;
+        snprintf(path, sizeof path, "/sys/fs/cgroup%.*s/memory.max", length, group);
+        read_system_file(path, text, sizeof text);
+        if (*text < '0' || *text > '9') continue;       // `max`, or no file
+        int64_t rest = read_count(text);
+        snprintf(path, sizeof path, "/sys/fs/cgroup%.*s/memory.current", length, group);
+        read_system_file(path, text, sizeof text);
+        rest -= read_count(text);
+        if (rest < free) free = rest > 0 ? rest : 0;
+    }
+    return free;
 }
 
-// The limit in place of `limit` for a process that `delay_searches` prepared: a quarter of the region, when the machine has enough free memory now.
-static int64_t compute_late_limit(int64_t limit) {
-    int64_t late = memory.size / 4;
-    return memory.delay_reserve >= 0 && limit < late && read_free_memory() >= memory.delay_reserve ? late : limit;
-}
+static bool has_delay_reserve(void) { return memory.read_free_memory != NULL && memory.read_free_memory() >= memory.delay_reserve; }
 
-// Whether a search that is due waits for the late limit.
+// Whether a search that is due waits, in a process that `delay_searches` prepared. It waits for `LARGEST_SEARCH_SIZE` more bytes, and then the free memory
+// decides again, because other processes take memory at the same time. The last limit is a quarter of the region.
 static bool delay_search(void) {
-    int64_t limit = compute_late_limit(memory.limit);
-    if (limit > memory.limit) memory.kept_limit = memory.limit;
-    memory.limit = limit;
-    return memory.since < limit;
+    int64_t last = memory.size / 4;
+    if (memory.limit >= last || memory.since >= last || !has_delay_reserve()) return false;
+    if (!memory.kept_limit) memory.kept_limit = memory.limit;
+    memory.limit = memory.since + LARGEST_SEARCH_SIZE < last ? memory.since + LARGEST_SEARCH_SIZE : last;
+    return true;
 }
 
 // For a process that ends soon, whose memory then goes back to the system: from now on, a search that is due waits until the run took a quarter of the
-// region, when the machine has at least `reserve` bytes of free memory at that time. The pages that a search frees stay for the run until then.
-void delay_searches(int64_t reserve) { memory.delay_reserve = reserve; }
+// region, as long as the process can still take `reserve` bytes of memory. The pages that a search frees stay for the run until then. Only this function names
+// `read_free_memory`, so the run process of an executable does not have it.
+void delay_searches(int64_t reserve) {
+    memory.delay_reserve = reserve;
+    memory.read_free_memory = read_free_memory;
+}
 
 // The searches start at their usual limits again.
 void end_search_delay(void) {
-    memory.delay_reserve = -1;
+    memory.read_free_memory = NULL;
     if (memory.kept_limit) memory.limit = memory.kept_limit;
     memory.kept_limit = 0;
 }
@@ -3079,13 +3103,12 @@ static __attribute__((noinline)) bool search_pages(char **table, int64_t most_li
         for (int64_t page = 0; page < memory.page_count; page++)
             if (memory.pages[page].is_emptied) memory.pages[page].live = 0;
     }
-    int64_t size = compute_search_size(free_pages()), limit = compute_late_limit(size);
-    give_back_pages(limit);
+    int64_t size = compute_search_size(free_pages()), last = memory.size / 4;
+    give_back_pages(size < last && has_delay_reserve() ? last : size);
     for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].is_fixed = memory.pages[page].is_target = false;
-    memory.since = 0;
-    memory.kept_limit = limit > size ? size : 0;
+    memory.since = memory.kept_limit = 0;
     if (memory.values_between_searches) memory.limit = memory.live_values > memory.values_between_searches ? memory.live_values : memory.values_between_searches;
-    else memory.limit = limit;
+    else memory.limit = size;
     return true;
 }
 
@@ -3317,7 +3340,7 @@ void prepare_pages(size_t size, void (*leave)(void)) {
     memory = (Memory){.is_used = true, .is_checked = checked != NULL, .values_between_searches = read_count(each),
                       .checks_between_searches = read_count(getenv("GIULIA_SEARCH_EACH_CHECKS")),
                       .move_below = getenv("GIULIA_MOVE_ALL") ? PAGE_SIZE + 1 : PAGE_SIZE / 2, .region = machine.region,
-                      .report_path = getenv("GIULIA_SEARCH_REPORT"), .delay_reserve = -1,
+                      .report_path = getenv("GIULIA_SEARCH_REPORT"),
                               .size = size, .page_room = size / PAGE_SIZE};
     memory.pages = map_memory(memory.page_room * sizeof *memory.pages + 1, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     memory.marks = map_memory(size / 64 + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);

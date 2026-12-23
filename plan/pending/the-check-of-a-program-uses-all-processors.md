@@ -112,9 +112,11 @@ A holder, an instance, a test, a program and an executable keep the limits of de
 **What step 1 built** ([decision 187](../../documentation/design/architecture-decisions.md#187-a-request-of-the-server-searches-for-free-memory-late)):
 
 - The server calls `delay_searches` at the start of the process of a request, and `end_search_delay` in a process that lives long: the next holder, and the request of `giulia run`.
-- The run process reads the free memory of the machine at the moment when a search is due, and not at the start of the request. So a small request pays nothing.
+- The run process reads the free memory at the moment when a search is due, and not at the start of the request. So a small request pays nothing.
+- The limits of the control groups count too, such as that of a job or of a container. In a job of 4 GB, a request had the usual limits, and the 527 checks of three test files passed.
+- A search waits in steps of 256 MB, and each step reads the free memory again. So ten requests that all see 8 GB take at most 2.5 GB before they look again.
 - The pages that a late search frees stay for the run. Without this, the kernel needed 21 % of the time in place of 8 %, and the gain was 17 % in place of 28 %.
-- A new setting, `GIULIA_SEARCH_RESERVE`, has the 8 GB of P2 in megabytes. The test and the measures need it: 0 is always late, and a very large number is never late.
+- A new setting, `GIULIA_SEARCH_RESERVE`, has the 8 GB of P2 in megabytes. The test and the measures need it: 0 is always late, and a very large number is never late. The exact rows run with the usual limits, so measure 3 guards the small edits, and the probe measures the late search.
 - Large pages of the system (`MADV_HUGEPAGE`) gave no gain in a probe, so they are not built.
 
 ## 5. The divided check

@@ -7,7 +7,7 @@
 # about 1,950 functions. The copies do not call each other. `--build` also measures the build of an executable from the program.
 #
 # `--memory` adds the largest memory of the server and all processes under it. A page that processes share counts one time. A reader looks 10 times in a
-# second, and a process waits while the system counts its pages, so the times of such a run are too long. `GIULIA_SEARCH_RESERVE` says from which free memory of the machine on a request searches late: 0 is always, and 100000000 is never.
+# second, and a process waits while the system counts its pages, so the times of such a run are too long. `GIULIA_SEARCH_RESERVE` says how many megabytes must be free, so that a request searches late: 0 is always, and 100000000 is never.
 
 include(joinpath(dirname(@__DIR__), "test", "Setup.jl"))
 load_helpers("NewServerUse", "CompilerExecutable")
