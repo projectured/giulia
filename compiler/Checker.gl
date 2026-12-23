@@ -3293,8 +3293,9 @@ function check_text_parts!(checker::FunctionChecker, node::Node, user::String)
                 describe_value(checker, value), " gives ", get_text(checker.program.names, type)]))
         end
     end
-    if length(node.children) > checker.text_size
-        checker.text_size = length(node.children)
+    count = length(list_joined_parts(checker.program.names, node))
+    if count > checker.text_size
+        checker.text_size = count
     end
 end
 

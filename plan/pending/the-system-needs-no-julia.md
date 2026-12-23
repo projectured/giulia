@@ -760,6 +760,7 @@ checks in Giulia, one time. Each merge has its own commit:
 |---|---|
 | `short-forms` 9aa7cf3b, which holds `main` 6bd8dff7 | operations with values of open types, operators as values, comparisons with one value, tasks and waits, the boxes of written numbers |
 | `function-restrictions` 85db3838 | the line of a function with its set, a call that selects its method, default values that break a word |
+| `print-parts` 510e8466 | none: its new checks compare the output of a program with stock Julia, so they stay in `PrintTest.jl` |
 
 - **The copies of the texts had a gap.** The merge before had missed the pieces of text of a tuple with names: `LanguageText.gl` had 1,037 of the 1,372 pieces, and 38 of the 39 places. Now it has all,
   and a test set of `PrinterTest.jl` compares the two files. The comparison with the parser of Julia had all pieces the whole time, so no check was lost.
