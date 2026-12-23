@@ -40,7 +40,7 @@ end
 
 # A checker without a tree. Its `called_slots` give the numbers of the slots in the text.
 function make_slot_checker(program::Program, slot::Int)
-    return make_checker(program, slot, make_node(NODE_NONE, 0, Node[]), false, Int[])
+    return make_checker(program, slot, make_node(NODE_NONE, 0, Node[]), false, false, Int[])
 end
 
 # A writer of the code of a slot. Traced code tells the machine the start and the end of its call.

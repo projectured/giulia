@@ -213,7 +213,7 @@ function find_shared_type(program::Program, type::Int, other::Int)::Int
     elseif is_unknown_type(names, other)
         return find_unknown_share(program, other, type)
     elseif !is_abstract_type(program, type) || !is_abstract_type(program, other)
-        return 0
+        return find_filled_share(program, type, other)
     end
     shared = find_lower_share(program, type, other)
     if shared == 0

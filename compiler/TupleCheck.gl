@@ -48,9 +48,9 @@ function find_part_type!(checker::FunctionChecker, node::Node, types::Vector{Int
         add_check_error!(checker, node, "`()` has no part")
         return 0
     elseif index.kind != NODE_INTEGER
-        return find_common_type(parts)
+        return find_chosen_type(checker, parts)
     elseif index.name < 1 || index.name > length(parts)
-        add_check_error!(checker, node, combine_texts([describe_value(checker, node.children[1]), " gives ", get_text(names, types[1]), ", which has no part ",
+        add_sure_error!(checker, node, combine_texts([describe_value(checker, node.children[1]), " gives ", get_text(names, types[1]), ", which has no part ",
             make_number_text(index.name)]))
         return 0
     end
@@ -71,7 +71,7 @@ end
 # The type of the variable of a `for` over the values of a node.
 function find_loop_type!(checker::FunctionChecker, values::Node)
     names = checker.program.names
-    type = find_value_type!(checker, values)
+    type = get_checked_type(checker, values, find_value_type!(checker, values))
     if type == 0 || !is_tuple_type(names, type)
         return find_element_of_type!(checker, values, type, "`for`", true)
     end
@@ -80,7 +80,7 @@ function find_loop_type!(checker::FunctionChecker, values::Node)
         add_check_error!(checker, values, "`()` has no part, so this loop never runs")
         return 0
     end
-    return find_common_type(parts)
+    return find_chosen_type(checker, parts)
 end
 
 # ---------------------------------------------------------------------------------------------------------------- a value that is taken apart
@@ -118,7 +118,7 @@ end
 function check_taken_apart!(checker::FunctionChecker, node::Node)
     places = node.children[1].children
     source = node.children[2]
-    type = find_value_type!(checker, source)
+    type = get_checked_type(checker, source, find_value_type!(checker, source))
     types = find_taken_types!(checker, node, describe_value(checker, source), type, length(places))
     has_values = source.kind == NODE_TUPLE
     for index in 1:length(places)
@@ -126,7 +126,7 @@ function check_taken_apart!(checker::FunctionChecker, node::Node)
         if place.kind != NODE_NAME && has_values
             check_place_value!(checker, node, place, types[index], index)
         elseif place.kind == NODE_NAME && !is_unused_name(checker.program.names, place.name)
-            place.target = assign_variable!(checker, node, place.name, types[index], index)
+            place.target = assign_variable!(checker, node, place.name, hide_missing_type(checker, types[index]), index)
         end
     end
     if !has_values

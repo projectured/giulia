@@ -203,14 +203,6 @@ function has_limit(names::TextTable, parts::Vector{Int})
     return false
 end
 
-# Why the compiler does not check a method: it has type parameters. Else "".
-function describe_unchecked_definition(tree::Node)
-    if !has_type_parameters(tree)
-        return ""
-    end
-    return combine_texts(["a method with type parameters", NOT_CHECKED_YET])
-end
-
 # Whether a definition is a constant that is a name for a type, such as `const Cell = ReactiveCell{Any}`.
 function is_type_name(tree::Node)
     return tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_NAME

@@ -377,7 +377,7 @@ end
 
 # Check the types of a request. The result type of the checker is the type of its value, or `nothing`.
 function check_request(program::Program, request::RequestReading)
-    return check_tree(program, request.tree.name, request.tree, true)
+    return check_tree(program, request.tree.name, request.tree, true, false)
 end
 
 function check_request_once!(checker::FunctionChecker)

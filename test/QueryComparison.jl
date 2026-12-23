@@ -131,7 +131,10 @@ function compare_uses(checked)
         slot = get_thing_slot(program, method)
         # A type without a thing has no exact name, so the name of a method can mean more than one.
         found = Set(entry.slot for use in ask_query(find_uses, checked, [exact(method)]).uses if use.thing == shown(method) for entry in use.definitions)
-        reaches(user, part) = (check = checked.checks[get_thing_slot(program, user)]; check isa FunctionCheck && (part in check.called_slots || part in check.value_slots))
+        function reaches(user, part)
+            check = checked.checks[get_thing_slot(program, user)]
+            return check isa FunctionCheck && any(called -> replace(called, r"\) where \{.*\}$" => ")") == part, [check.called_slots; check.value_slots])
+        end
         calls(user) = reaches(user, slot)
         callers = Set(shown(user) for user in definitions if calls(user))
         shown_callers = describe_thing(checked, method).callers
