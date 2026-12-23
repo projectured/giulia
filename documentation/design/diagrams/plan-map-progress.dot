@@ -13,7 +13,7 @@ digraph plan_map_progress {
   D [label="D · fields by name\n2 of 6 done", group=D];
   J [label="Operations\n4 of 7 done", group=J];
   E [label="E · tasks and files\n1 of 7 done", group=E];
-  W [label="Window, C libraries\n2 of 4 done", group=W];
+  W [label="Window, C libraries\n3 of 4 done", group=W];
   PR [label="Print of plain values\n2 of 4 done", group=PR];
   H [label="Struct as a function,\nfirst item of a list\n1 of 3 done", group=H];
   P [label="Port of the editor\n0 of 6 done", group=P];
@@ -28,7 +28,7 @@ digraph plan_map_progress {
   Q [label="Small merge\n4 of 6 done", group=Q];
   U [label="Common program\nof a team\n2 of 6 done", group=U];
   Z [label="Test results between\ntwo stores\n3 of 5 done", group=Z];
-  F [label="Facts of a method\n6 of 12 done", group=F];
+  F [label="Facts of a method\n8 of 12 done", group=F];
   FF [label="Facts of a method,\nsteps 9 to 12", group=FF];
   R [label="Restrictions\n1 of 4 done", group=R];
   WH [label="Memory without\na search\n1 of 6 done", group=WH];
@@ -39,6 +39,9 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  W3 [label="3 · memory of C", group=W];
+  F7 [label="7 · allocation", group=F];
+  F8 [label="8 · fresh result", group=F];
   PF1 [label="1 · probe", group=PF];
   PF2 [label="2 · time", group=PF];
   Q4 [label="4 · git", group=Q];
@@ -108,9 +111,6 @@ digraph plan_map_progress {
   E2 [label="2 · tasks on\none thread\n(done on a branch)", group=E];
   H2 [label="2 · a struct\nas a function\n(done on a branch)", group=H];
   R2 [label="2 · set on\na function\n(done on a branch)", group=R];
-  F8 [label="8 · fresh result\n(done on a branch)", group=F];
-  F7 [label="7 · allocation\n(done on a branch)", group=F];
-  W3 [label="3 · memory of C\n(done on a branch)", group=W];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
@@ -135,6 +135,7 @@ digraph plan_map_progress {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  WH2 [label="2 · release at the\nend of a call\n(can start now)", group=WH];
   PF3 [label="3 · memory\n(can start now)", group=PF];
   I2 [label="2 · server with\nnewer data\n(can start now)", group=I];
   D3 [label="3 · names\nas values\n(can start now)", group=D];
@@ -205,7 +206,6 @@ digraph plan_map_progress {
   F11 [label="11 · no shared\nstate", group=FF];
   F12 [label="12 · proof", group=FF];
   R3 [label="3 · function as\nan argument", group=R];
-  WH2 [label="2 · release at the\nend of a call", group=WH];
   WH3 [label="3 · arenas", group=WH];
   WH4 [label="4 · wrappers", group=WH];
   WH5 [label="5 · two\nrestrictions", group=WH];
