@@ -419,8 +419,10 @@ end
 #     it wins.
 #   - `found size(Item)` for a field that the run found by its name in a value of a type. Its key is the answer of `ASK_FIELD` for `size(Item)`.
 #   - `type Box` for a type whose description the run read, for the abstract types above it, for its calls, or for a write into a field that it found. Its key is the code of this slot.
+#   - `name Box` for a type or a function whose name is in a text of the run. Its key is the name of now.
 const SELECTED_NAME_START = "selected "
 const FOUND_NAME_START = "found "
+const SHOWN_NAME_START = "name "
 
 function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
     call = get_text(names, get_inner_slot(names, select))
@@ -444,7 +446,8 @@ function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
 end
 
 function is_selected_name(names::TextTable, name::Int)
-    return has_slot_start(names, name, SELECTED_NAME_START) || has_slot_start(names, name, FOUND_NAME_START) || is_type_slot(names, name)
+    return has_slot_start(names, name, SELECTED_NAME_START) || has_slot_start(names, name, FOUND_NAME_START) || has_slot_start(names, name, SHOWN_NAME_START) ||
+           is_type_slot(names, name)
 end
 
 # The question whose answer is the key of a name in the record of a test, and the name of this question. The key of a slot is its code.
@@ -453,6 +456,8 @@ function get_key_kind(names::TextTable, name::Int)
         return ASK_SELECTION
     elseif has_slot_start(names, name, FOUND_NAME_START)
         return ASK_FIELD
+    elseif has_slot_start(names, name, SHOWN_NAME_START)
+        return ASK_NAME
     end
     return ASK_CODE
 end

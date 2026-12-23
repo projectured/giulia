@@ -163,19 +163,36 @@ function run_tests(runtime_path::String, store::Store, checked::CheckedProgram, 
     return [results[test] for test in tests]
 end
 
-"The names of the types and of the fields for a run process that runs code of a checked program, each with its number in the request."
-function find_run_names(checked::CheckedProgram, slot_numbers::Dict{String,Int})
-    types = Pair{Int,String}[slot_numbers[slot] => name for (slot, name) in find_type_names(keys(slot_numbers))]
-    return @lock COMPILER_LOCK [types; find_field_names(use_questions!(checked).program, slot_numbers)]
+"The rows `name X` for the name of the type of a slot, which is in a text of the run of a test: one for each thing in the name."
+function list_shown_names(slot::String)
+    return @lock COMPILER_LOCK begin
+        program = Compiler.make_program()
+        String[program.names.texts[row] for row in Compiler.list_shown_names(program, Compiler.get_number!(program.names, slot))]
+    end
 end
 
-"The names of the selections of a test, from the numbers of each row: its slot, the number of the types, and the types."
+"The names of the types and of the fields for a run process that runs code of a checked program, each with its number in the request."
+function find_run_names(checked::CheckedProgram, slot_numbers::Dict{String,Int})
+    return @lock COMPILER_LOCK begin
+        (; program) = use_questions!(checked)
+        [Pair{Int,String}[slot_numbers[slot] => name for (slot, name) in find_type_names(program, keys(slot_numbers))]; find_field_names(program, slot_numbers)]
+    end
+end
+
+"""
+The names of the selections of a test, from the numbers of each row: its slot, the number of the types, and the types. The slot of a type stands for the name of
+this type in a text of the run.
+"""
 function read_selections(slots::Dict{Int,String}, numbers::Vector{Int})
     selections = Set{String}()
     place = 1
     while place <= length(numbers)
         select, count = numbers[place], numbers[place+1]
-        push!(selections, make_selected_name(slots[select], [slots[type] for type in numbers[place+2:place+1+count]]))
+        if is_type_slot(slots[select])
+            union!(selections, list_shown_names(slots[select]))
+        else
+            push!(selections, make_selected_name(slots[select], [slots[type] for type in numbers[place+2:place+1+count]]))
+        end
         place += 2 + count
     end
     return selections

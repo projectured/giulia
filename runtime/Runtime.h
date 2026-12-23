@@ -5,7 +5,7 @@
 //
 // The entry of the slot `n` is the address at `table + 8n`, and the mark of the slot is the byte at
 // `table - n`. A function writes 1 into its mark when it starts, and a read of the abstract types above a type
-// writes 1 into the mark of this type. A name of a type in a text of the run adds `TYPE_NAME_MARK` to it. The marks lie in pages of their own,
+// writes 1 into the mark of this type. The marks lie in pages of their own,
 // directly before the table. The first slot is 1, and the entry of the slot 0 holds the machine of
 // `Machine.c`.
 
@@ -23,7 +23,6 @@ struct WaitingCalls;
 typedef void AddWaitingCalls(struct WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end);
 
 enum { SLOT_LIMIT = 1 << 24 };         // the most slots of a program
-enum { TYPE_NAME_MARK = 2 };           // what a text with the name of a type adds to the mark of the type
 
 typedef struct {
     int code_file;

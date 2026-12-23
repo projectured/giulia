@@ -127,10 +127,94 @@ const SHOWN_PROGRAM = string(SHOWN_TYPES, """
     """, (string("function run_", index, "(text::String)\n    value = ", value, "\n    other = hide(", value,
                  ")\n    return string(repr(value), \"\\n\", value, \"\\n\", repr(other), \"\\n\", other)\nend\n\n") for (index, value) in enumerate(SHOWN_VALUES))...)
 
+# Some tests write the name of a type or of a function into a text, and some do not.
+const NAMED_PROGRAM = """
+    struct Point
+        x::Int
+    end
+
+    struct Label
+        name::String
+    end
+
+    function Base.show(io::IO, label::Label)
+        print(io, "<", label.name, ">")
+    end
+
+    function get_size(point::Point)
+        return point.x
+    end
+
+    function hide(value::Any)::Any
+        return value
+    end
+
+    function test_exact()
+        return string(Point(1)) == "Point(1)"
+    end
+
+    function test_open()
+        return repr(hide([Point(1)])) == "Point[Point(1)]"
+    end
+
+    function test_field()
+        return ncodeunits(repr(Point(1))) == 8 && Point(3).x == 3
+    end
+
+    function test_own_method()
+        return string(hide(Label("a")), Label("b")) == "<a><b>"
+    end
+
+    function test_function()
+        return string(hide(get_size)) == "get_size"
+    end
+
+    function test_no_name()
+        return get_size(Point(2)) == 2
+    end
+    """
+
 @testset "show" begin
     @testset "the print of each kind of value is that of Julia" begin
         differences = find_differences(SHOWN_PROGRAM, ["run_$index" => "" for index in eachindex(SHOWN_VALUES)]; is_interpreted = true)
         foreach(difference -> println(difference), differences)
         @test isempty(differences)
+    end
+
+    @testset "a new name repeats exactly the tests that wrote it into a text" begin
+        with_server() do server
+            run_tests() = (answer = ask_server(server, "test", "main"; input = "").text; (parse(Int, match(r"\"passed\": (\d+)", answer)[1]), read_list(answer, "ran")))
+            rename(from, to) = ask_server(server, "rename", "main", from, to; input = "")
+            @test set_without_tests(server, "main", NAMED_PROGRAM)
+            @test run_tests() == (6, Set(["test_$name()" for name in ("exact", "open", "field", "own_method", "function", "no_name")]))
+            rename("Point", "Place")
+            # `ncodeunits` of the new text is the same number.
+            @test run_tests() == (4, Set(["test_exact()", "test_open()", "test_field()"]))
+            rename("Label", "Name")
+            @test run_tests() == (4, Set{String}())
+            rename("Place", "Point")
+            @test run_tests() == (6, Set{String}())
+            rename("get_size", "find_size")
+            @test run_tests() == (5, Set(["test_function()"]))
+        end
+    end
+
+    @testset "the server in the language keeps the results by the names too" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                ask(arguments...; input = "") = ask_json(send, arguments...; input)
+                run_tests() = (answer = ask("test", "main"); (answer["passed"], Set(answer["ran"])))
+                @test ask("set", "main"; input = NAMED_PROGRAM)["errors"] == []
+                @test first(run_tests()) == 6                    # the server ran them at the edit
+                ask("rename", "main", "Point", "Place")
+                @test run_tests() == (4, Set(["test_exact()", "test_open()", "test_field()"]))
+                ask("rename", "main", "Label", "Name")
+                @test run_tests() == (4, Set{String}())
+                ask("rename", "main", "Place", "Point")
+                @test run_tests() == (6, Set{String}())
+                ask("rename", "main", "get_size", "find_size")
+                @test run_tests() == (5, Set(["test_function()"]))
+            end
+        end
     end
 end

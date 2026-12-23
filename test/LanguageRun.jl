@@ -237,7 +237,7 @@ const NUMBER_MESSAGES = ("input string is empty", "premature end of integer", "i
 
 "The start of the reason that the language gives for an exception of stock Julia."
 function describe_in_julia(exception, program_module::Module)
-    exception isa ErrorException && return exception.msg
+    exception isa ErrorException && return replace(exception.msg, "$program_module." => "")
     exception isa Union{ConditionError,DeclarationError} && return exception.reason
     exception isa BoundsError && return "the index "
     exception isa FieldError && exception.type <: NamedTuple && return "no part of the tuple has the name $(exception.field), "

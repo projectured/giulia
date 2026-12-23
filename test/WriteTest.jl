@@ -325,10 +325,13 @@ const WHOLE_TEXT = """
                 return "written"
             end
             """
+        calls = ["run_closed" => "", "run_closed" => "a"]
         for copy_limit in (100, 0)
-            first, second = run_calls(compile_program(text; copy_limit), ["run_closed" => "", "run_closed" => "a"])
-            @test (first.outcome, first.text) == (Giulia.stopped, "no method fits the call write(IO, UInt8) with the types of its values")
+            program = compile_program(text; copy_limit)
+            first, second = run_calls(program, calls)
+            @test (first.outcome, first.text) == (Giulia.stopped, "Closed does not support byte I/O")
             @test (second.outcome, second.text) == (Giulia.passed, "written")
+            @test find_differences(program, text, calls) == []
         end
     end
 
@@ -341,8 +344,10 @@ const WHOLE_TEXT = """
         end
         @test_throws "line 2: `IOBuffer(name)`: `IOBuffer` takes no value yet; write `IOBuffer()` and then `write(io, text)`" errors_of("z = IOBuffer(name)")
         @test errors_of("z = io.data") == [(2, "the field data of IOBuffer is not for a program: `Base.take!(io)` gives the bytes")]
-        @test errors_of("print(io, [x])") == [(2, "`print` takes numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, the value gives Vector{Int}")]
-        @test errors_of("print(open, 1, y)") == [(2, "`print` needs a value of an exact type, y gives Any; test it with `isa` first")]
+        for statement in ("print(io, [x])", "print(open, 1, y)", "show(io, y)", "show(open, [x])", "print(y)", "z = repr(y)")
+            @test (statement, errors_of(statement)) == (statement, [])
+        end
+        @test errors_of("show(x, y)") == [(2, "`show` needs an `IO` first, as in `show(io, value)`, x gives Int")]
         @test_throws "line 2: `print(io, x)`: this call gives no value" errors_of("z = print(io, x)")
         @test only(errors_of("write(io, x)")) |> last |> contains("write(IOBuffer, Int)")
         @test only(errors_of("z = String(name)")) |> last |> contains("String(copy(bytes))")

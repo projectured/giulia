@@ -22,9 +22,6 @@ enum ValueForm {
     FORM_POINTER
 };
 
-// Marks a type whose name is in a text of the run. So a kept result of a test goes when the type gets another name.
-static void mark_type_name(char **table, int64_t type) { *((char *)table - type) |= TYPE_NAME_MARK; }
-
 static bool is_implicit_type(char **table, int64_t type) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     switch ((enum ValueKind)part->kind) {
@@ -133,15 +130,15 @@ static Text *copy_to_text(char **table, int64_t text_type, const char *bytes, in
 static void name_part(char **table, TextPart *part, int64_t type) {
     Text *const *names = get_machine(table)->names;
     if (!names || !names[type]) fail("a text needs a type that has no name in the program");
-    mark_type_name(table, type);
+    record_type_name(table, type);
     *part = (TextPart){PART_TEXT, (int64_t)names[type]};
 }
 
-static void mark_tuple_names(char **table, const Tuple *tuple) {
+static void record_tuple_names(char **table, const Tuple *tuple) {
     TuplePart part = {.tuple = tuple};
     while (find_next_part(table, &part)) {
-        if (part.description->kind == DESCRIPTION_TUPLE) mark_tuple_names(table, *(const Tuple *const *)part.value);
-        else mark_type_name(table, part.type);
+        if (part.description->kind == DESCRIPTION_TUPLE) record_tuple_names(table, *(const Tuple *const *)part.value);
+        else record_type_name(table, part.type);
     }
 }
 
@@ -160,7 +157,7 @@ static void name_value_part(char **table, TextPart *part, int64_t text_type) {
     int64_t type = get_type(value);
     if (is_tuple(table, value)) {
         char *name = make_type_name(table, value);
-        mark_tuple_names(table, (const Tuple *)value);
+        record_tuple_names(table, (const Tuple *)value);
         *part = (TextPart){PART_TEXT, (int64_t)copy_to_text(table, text_type, name, (int64_t)strlen(name))};
         free(name);
         return;

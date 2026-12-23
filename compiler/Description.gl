@@ -379,7 +379,49 @@ function get_value_kind(program::Program, type::Int)
     return VALUE_STRUCT
 end
 
-# The name of a type as Julia prints it, with the names of the store. The server gives it to a run process with `show_names`.
+# The name of a type as Julia prints it, with the names of now, for a run process.
+function get_shown_type_name(program::Program, type::Int)
+    name = get_julia_type_name(program, type)
+    if find_byte(name, THING_MARK) == 0
+        return name
+    end
+    names = program.names
+    bytes = UInt8[]
+    index = 1
+    while index <= ncodeunits(name)
+        shown = ""
+        if has_thing_number(name, index)
+            shown = ask_shown_name(program, get_number!(names, get_text_part(name, index, index + THING_NUMBER_SIZE - 1)))
+        end
+        if shown == ""
+            push!(bytes, codeunit(name, index))
+            index = index + 1
+        else
+            append_text!(bytes, shown)
+            index = index + THING_NUMBER_SIZE
+        end
+    end
+    return make_text(bytes)
+end
+
+# The rows `name X` for the name of the type of a slot, which is in a text of the run of a test: one for each thing in the name.
+function list_shown_names(program::Program, slot::Int)
+    rows = Int[]
+    names = program.names
+    name = get_julia_type_name(program, get_slot_type(names, slot))
+    index = 1
+    while index <= ncodeunits(name)
+        if has_thing_number(name, index)
+            add_number!(rows, get_number!(names, combine_texts([SHOWN_NAME_START, get_text_part(name, index, index + THING_NUMBER_SIZE - 1)])))
+            index = index + THING_NUMBER_SIZE
+        else
+            index = index + 1
+        end
+    end
+    return rows
+end
+
+# The name of a type as Julia prints it, with the names of the store.
 function get_julia_type_name(program::Program, type::Int)::String
     names = program.names
     if type == NAME_INT

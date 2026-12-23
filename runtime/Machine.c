@@ -203,7 +203,7 @@ static const char *get_exception_name(int64_t kind) {
 }
 
 // Marks a type whose description a function of the machine read for the program, so a kept result of a test goes when the type gets another description.
-static void mark_type(char **table, int64_t type) { *((char *)table - type) |= 1; }
+static void mark_type(char **table, int64_t type) { *((char *)table - type) = 1; }
 
 _Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t second);
 static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int64_t count);
@@ -1868,6 +1868,18 @@ static void add_selection_row(const int64_t *methods, const int64_t *key, int64_
     *find_selection_row(methods, key, count) = (Selection){.methods = methods, .entry = entry, .key_place = selection_keys_count, .count = count};
     selection_keys_count += count;
     selection_count++;
+}
+
+// Puts the type whose name is in a text of a test into the record, one time, as the row of its slot without types. So a kept result of the test goes when the
+// type gets another name. The row in the table has the address of the name as its methods.
+static void record_type_name(char **table, int64_t type) {
+    if (!selection_record) return;
+    const int64_t *name = (const int64_t *)get_machine(table)->names[type];
+    int64_t *key = make_key_room(1);
+    key[0] = type;
+    if (selection_room && find_selection_row(name, key, 1)->methods) return;
+    add_to_record(table, type, key, 0);
+    add_selection_row(name, key, 1, 0);
 }
 
 // The slot of the entry of the method that wins for the types, or 0 when no method fits. A new row goes into the table and into the record of

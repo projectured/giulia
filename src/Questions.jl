@@ -154,17 +154,11 @@ is_c_slot(slot::String) = startswith(slot, Compiler.C_SLOT_START) || slot in MEM
 is_type_slot(slot::String) = startswith(slot, Compiler.TYPE_SLOT_START)
 
 """
-The name that Julia prints of the type of each slot `type X` among some slots. A name needs only the text of its type, and it holds the long numbers
-of things as the slot does. It takes the lock of the compiler, so a caller must not hold the lock of the store.
+The name of now that Julia prints of the type of each slot `type X` among some slots of a program. The caller holds the lock of the compiler.
 """
-function find_type_names(slots)
-    types = filter(is_type_slot, collect(String, slots))
-    return @lock COMPILER_LOCK begin
-        program = Compiler.make_program()
-        Dict{String,String}(slot => Compiler.get_julia_type_name(program, Compiler.get_number!(program.names, chopprefix(slot, Compiler.TYPE_SLOT_START)))
-                            for slot in types)
-    end
-end
+find_type_names(program::Compiler.Program, slots) =
+    Dict{String,String}(slot => Compiler.get_shown_type_name(program, Compiler.get_number!(program.names, chopprefix(slot, Compiler.TYPE_SLOT_START)))
+                        for slot in filter(is_type_slot, collect(String, slots)))
 
 """
 The names that a run process needs to find a field by its name, each with its number in the request: the name of now of the field of each slot
@@ -206,9 +200,10 @@ function make_selected_name(select::String, type_slots)
 end
 
 """
-Whether a name in the record of a test is no function that ran: `selected f(M)`, `found size(Item)`, or `type Box` for a type whose description the run read.
+Whether a name in the record of a test is no function that ran: `selected f(M)`, `found size(Item)`, `type Box` for a type whose description the run read, or
+`name Box` for a type or a function whose name is in a text of the run.
 """
-is_selected_name(name::AbstractString) = startswith(name, Compiler.SELECTED_NAME_START) || startswith(name, Compiler.FOUND_NAME_START) || startswith(name, Compiler.TYPE_SLOT_START)
+is_selected_name(name::AbstractString) = any(start -> startswith(name, start), (Compiler.SELECTED_NAME_START, Compiler.FOUND_NAME_START, Compiler.SHOWN_NAME_START, Compiler.TYPE_SLOT_START))
 
 """
 Whether a slot has no definition: a C function, the description of a type, a slot behind a call with values of open types, the default

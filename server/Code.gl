@@ -80,9 +80,8 @@ struct SlotNames
     texts::Vector{String}
 end
 
-# The names of the types and of the fields among some slots. The name of a type holds the long numbers of the things, as the store does, so the server
-# that shows a text of the run shows the names of now. The run gets the names of the fields of each type when it can come to a slot `field X`. With
-# `keeps_values`, a later run can find a field in a value of this one. Then this run gets the names too, but not those of the structs of the language:
+# The names of the types and of the fields among some slots. Each one is the name of now, because a print of the program writes it into a text. The run gets the
+# names of the fields of each type when it can come to a slot `field X`. With `keeps_values`, a later run can find a field in a value of this one. Then this run gets the names too, but not those of the structs of the language:
 # they need a question for each struct, and the request of the later run gives them.
 function make_run_names(program::Program, reached::Vector{Int}, slot_numbers::Vector{Int}, keeps_values::Bool)
     numbers = Int[]
@@ -93,7 +92,7 @@ function make_run_names(program::Program, reached::Vector{Int}, slot_numbers::Ve
         if is_type_slot(program.names, reached[index])
             push!(types, index)
             push!(numbers, slot_numbers[index])
-            push!(texts, get_julia_type_name(program, get_slot_type(program.names, reached[index])))
+            push!(texts, get_shown_type_name(program, get_slot_type(program.names, reached[index])))
         elseif has_slot_start(program.names, reached[index], FIELD_SLOT_START)
             finds_fields = true
             push!(numbers, slot_numbers[index])
