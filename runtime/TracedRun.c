@@ -45,6 +45,7 @@ typedef struct {
     int64_t old_time_limit, new_time_limit;
     int64_t has_no_result;              // whether the new program gave no result in a normal run
     int64_t can_print;                  // whether the test can print, so that the new program runs to its end for the text
+    int64_t has_outside_effect[2];      // whether the test declares an effect outside of the program in each program, and so has the clocks of the system
 } RequestHeader;
 
 enum Difference { NO_DIFFERENCE, CALL_DIFFERS, RUN_DIFFERS };
@@ -317,6 +318,7 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
 static void start_side_tasks(Side *side) {
     Machine machine = {.scoped_values = &side->scoped_values, .touched_values = &side->touched_values, .tasks = &side->tasks};
     side->tasks.table = side->outer.table;
+    use_test_clock(!header.has_outside_effect[side - sides]);
     start_tasks(&machine, &(CallStack){.page = side->stack, .end = side->stack + STACK_LIMIT_SIZE + STACK_SIZE});
 }
 

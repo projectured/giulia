@@ -1,6 +1,6 @@
 # Random programs with tasks, compared with stock Julia, and the reports of random edits of such programs.
 #
-# Each function writes lines into one log: the number of a statement, a value, and the scoped value there. A task that goes on too early or too late changes
+# Each function writes lines into one log: the number of a statement, a value, which can be a random number, and the scoped value there. A task that goes on too early or too late changes
 # the order of the lines. Each function calls only functions before it, and each loop has at most 3 passes. The first task gives values and turns to the
 # others for some time, and then it stops those that still wait. It never waits, so each run ends.
 
@@ -183,7 +183,7 @@ function make_task_functions(random; has_exceptions = true)
         "function f$index(world::World, x::Int)::Int\n    total = x\n$(body)    note!(world, $(make_place!(generator)), total)\n    return total\nend\n"
     end
     starts = ["    push!(world.tasks, @async f$(choose(generator, 1:length(functions)))(world, ncodeunits(text) + $number))\n" for number in 0:choose(generator, 1:4)]
-    run = "function run(text::String)\n    world = make_world()\n$(join(starts))    return finish!(world, $has_exceptions)\nend\n"
+    run = "function run(text::String)\n    Random.seed!(ncodeunits(text))\n    world = make_world()\n$(join(starts))    return finish!(world, $has_exceptions)\nend\n"
     return [functions; run]
 end
 
@@ -207,7 +207,7 @@ function make_task_statements(generator, names, depth, can_leave, is_in_loop, is
     # A closure starts with no loop and no `catch` around it.
     make_block() = "$(inside(true, false, false))$indent    return $(number())\n"
     for _ in 1:choose(generator, depth < 3 ? (2:7) : (1:3))
-        kind = choose(generator, 1:36)
+        kind = choose(generator, 1:39)
         is_deep = depth >= 5
         if kind <= 3
             push!(lines, "note!(world, $(place()), $(number()))")
@@ -271,6 +271,14 @@ function make_task_statements(generator, names, depth, can_leave, is_in_loop, is
         elseif kind == 36 && (can_leave || is_in_loop)
             leaves = [can_leave ? ["return total", "return DEPTH[]"] : String[]; is_in_loop ? ["break", "continue"] : String[]]
             push!(lines, "if $(number()) < $(number())\n$indent    $(choose(generator, leaves))\n$(indent)end")
+        elseif kind == 37
+            push!(lines, choose(generator, ("total = total + rand(-5:5)", "Random.seed!($(number()))")))
+        elseif kind >= 38
+            # Each task has its own numbers. The bits of a float say more than its text.
+            count = choose(generator, 1:12)
+            value = choose(generator, ("rand(1:$(choose(generator, (6, 1000, typemax(Int)))))", "rand([$(join((number() for _ in 1:choose(generator, 1:4)), ", "))])", "reinterpret(Int, rand())",
+                                       "reinterpret(Int, rand($count)[$count])", "rand(-3:3, $count)[$count]"))
+            push!(lines, "note!(world, $(place()), $value)")
         end
     end
     return join("$indent$line\n" for line in lines)

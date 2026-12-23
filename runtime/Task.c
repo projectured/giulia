@@ -22,6 +22,38 @@ volatile bool is_switching, is_stop_asked;
 
 static Machine *get_machine(char **table) { return (Machine *)table[0]; }
 
+// ----------------------------------------------------------------------------------------------------------------------- the clock of a run
+
+// A test has a clock of its own, so nothing that it reads there depends on the machine. The clock starts at 2026-01-01 00:00:00 UTC, each read moves it by
+// 1 µs, and it jumps to the time of the next task that sleeps when no task can run. Each other run has the clocks of the system.
+static const int64_t TEST_START = 1767225600 * INT64_C(1000000000), TEST_STEP = 1000;
+static bool has_test_clock;
+
+// Says which clock the next runs have.
+void use_test_clock(bool is_test) { has_test_clock = is_test; }
+
+// The nanoseconds of the clock that the waits use: since 1970 in a test, and of a clock that nobody sets in each other run.
+static int64_t read_run_clock(TaskLine *tasks) {
+    if (!tasks->test_time) return read_steady_time();
+    int64_t now = tasks->test_time;
+    if (now < INT64_MAX - TEST_STEP) tasks->test_time = now + TEST_STEP;
+    return now;
+}
+
+// The state of the random numbers of the task that runs. The first task of a run gets it from the system at its first use.
+static RandomState *find_random_state(TaskLine *tasks) {
+    if (tasks->current != &tasks->first_record) return &tasks->current->task->random;
+    const uint64_t *words = tasks->random.words;
+    if (!(words[0] | words[1] | words[2] | words[3])) start_random_state(&tasks->random);
+    return &tasks->random;
+}
+
+// Lets the run wait until a time of this clock. The last time never comes, so a test waits for it until its limit.
+static void wait_for_time(TaskLine *tasks, int64_t time) {
+    if (!tasks->test_time || time == INT64_MAX) sleep_in_run(time);
+    else if (time > tasks->test_time) tasks->test_time = time;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------- the switch
 
 // Saves the registers that a function keeps for its caller on the stack, writes the stack pointer to `place`, and continues at the stack pointer `next`,
@@ -218,6 +250,9 @@ void start_tasks(Machine *machine, const CallStack *stack) {
     give_back_records(tasks);
     tasks->first = tasks->last = NULL;
     tasks->sleeping = (TaskList){0};
+    tasks->test_time = has_test_clock ? TEST_START : 0;
+    if (has_test_clock) seed_random_state(&tasks->random, 0);
+    else if (!has_run_before()) tasks->random = (RandomState){0};
     tasks->first_record = (TaskRecord){.stack = *stack};
     tasks->current = &tasks->first_record;
     machine->scoped_values->changes = machine->scoped_values->first_changes;
@@ -326,7 +361,7 @@ static void add_sleeper(TaskLine *tasks, Task *task) {
 // Each task whose time came goes to the end of the line.
 static void wake_sleepers(TaskLine *tasks) {
     if (!tasks->sleeping.first) return;
-    int64_t now = read_steady_time();
+    int64_t now = read_run_clock(tasks);
     while (tasks->sleeping.first && tasks->sleeping.first->record->wake_time <= now) add_to_line(tasks, take_first(&tasks->sleeping));
 }
 
@@ -338,7 +373,7 @@ static void continue_line(char **table) {
     wake_sleepers(tasks);
     while (!tasks->first) {
         if (!tasks->sleeping.first) stop_in_run(table, FAULT_WAIT, 0, 0);
-        sleep_in_run(tasks->sleeping.first->record->wake_time);
+        wait_for_time(tasks, tasks->sleeping.first->record->wake_time);
         if (is_stop_asked) take_stop(table);
         wake_sleepers(tasks);
     }
@@ -452,6 +487,7 @@ Task *make_task(char **table, char *function, const int64_t *types) {
     task->code = function;
     task->active_declaration = machine->active_declaration;
     task->active_writes_declaration = machine->active_writes_declaration;
+    split_random_state(&task->random, find_random_state(machine->tasks));
     if (machine->scoped_values->change_count > 0) copy_scopes(table, add_record(table, task));
     return task;
 }
@@ -539,18 +575,17 @@ void monitor_task(char **table, Task *task) {
     task->is_monitored = true;
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------- the clock
+// -------------------------------------------------------------------------------------------------------------------- the functions of the clock
 
 // `sleep(seconds)`, and with a waiter `Base._wait2(seconds, waiter)`: the waiter goes on after this time, as if it slept. A time after the last one of the clock
 // never comes.
 void sleep_task(char **table, Task *waiter, double seconds, char *value, const int64_t *types) {
     const char *name = waiter ? "Base._wait2" : "sleep";
-    check_outside_effect(table, name);
     check_task_use(table, name, !waiter);
     TaskLine *tasks = get_machine(table)->tasks;
     tasks->types = types;
     if (!(seconds >= 0) || seconds * 1000 >= 0x1p64) throw_sleep_error(table, seconds, value);
-    int64_t now = read_steady_time();
+    int64_t now = read_run_clock(tasks);
     double pause = seconds * 1e9;
     int64_t wake_time = pause >= (double)(INT64_MAX - now) ? INT64_MAX : now + (int64_t)pause + 1;       // 1 for the part of a nanosecond
     if (waiter) {
@@ -566,16 +601,64 @@ void sleep_task(char **table, Task *waiter, double seconds, char *value, const i
 
 // `time()`, with the microseconds that Julia gives.
 double read_time(char **table) {
-    check_outside_effect(table, "time");
+    check_task_use(table, "time", true);
+    TaskLine *tasks = get_machine(table)->tasks;
     struct timeval now;
-    gettimeofday(&now, NULL);
+    if (tasks->test_time) {
+        int64_t time = read_run_clock(tasks) / 1000;
+        now = (struct timeval){time / 1000000, time % 1000000};
+    } else {
+        gettimeofday(&now, NULL);
+    }
     return (double)now.tv_sec + (double)now.tv_usec * 1e-6;
 }
 
 // `time_ns()`.
 int64_t read_clock(char **table) {
-    check_outside_effect(table, "time_ns");
-    return read_steady_time();
+    check_task_use(table, "time_ns", true);
+    return read_run_clock(get_machine(table)->tasks);
+}
+
+// -------------------------------------------------------------------------------------------------------------------- the random numbers
+
+// `rand(first:last)`, and the 64 bits of `rand()`.
+int64_t draw_number(char **table, int64_t first, int64_t last, const int64_t *types) {
+    check_task_use(table, "rand", true);
+    TaskLine *tasks = get_machine(table)->tasks;
+    tasks->types = types;
+    if (last < first) throw_argument_error(table, "collection must be non-empty");
+    return (int64_t)((uint64_t)first + draw_below(find_random_state(tasks), (uint64_t)last - (uint64_t)first + 1));
+}
+
+// `rand(count)`, `rand(first:last, count)` and `rand(values, count)`. The array is new, and its elements are 0.
+void fill_array(char **table, Array *array, const Array *values, int64_t first, int64_t last, const int64_t *types) {
+    check_task_use(table, "rand", true);
+    TaskLine *tasks = get_machine(table)->tasks;
+    tasks->types = types;
+    RandomState *state = find_random_state(tasks);
+    if (!values && has_floats(table, array)) {
+        draw_floats(state, (double *)array->elements, array->count);
+        return;
+    }
+    uint64_t count = values ? (uint64_t)values->count : (uint64_t)last - (uint64_t)first + 1;
+    if (values ? count == 0 : last < first) throw_argument_error(table, "collection must be non-empty");
+    int64_t size = find_element_size(table, array);
+    for (int64_t index = 0; index < array->count; index++) {
+        uint64_t number = draw_below(state, count);
+        if (!values) {
+            ((int64_t *)array->elements)[index] = (int64_t)((uint64_t)first + number);
+            continue;
+        }
+        const char *element = values->elements + number * size;
+        check_element(table, values, element);
+        memcpy(array->elements + index * size, element, size);
+    }
+}
+
+// `Random.seed!(seed)`.
+void seed_numbers(char **table, int64_t seed) {
+    check_task_use(table, "Random.seed!", false);
+    seed_random_state(find_random_state(get_machine(table)->tasks), seed);
 }
 
 // ------------------------------------------------------------------------------------------------------------------- the start and the end

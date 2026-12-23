@@ -21,6 +21,7 @@ typedef struct {
     int64_t slot, caller_offset;        // the function, and the code that calls a function without arguments with its type of result
     int64_t time_limit;                 // in microseconds, of processor time for the runs, and of time until the last run starts
     int64_t sample_count;               // no more run starts after so many samples
+    int64_t has_test_clock;             // whether the function is a test that declares no effect outside of the program
 } RequestHeader;
 
 typedef struct {
@@ -44,6 +45,7 @@ static Program program;
 _Noreturn static void run_copy(SharedFault *shared, void *result, int64_t time_limit) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);   // the copy ends with the run process
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
+    use_test_clock(header.has_test_clock);
     enum Outcome outcome = call_function(&program, header.caller_offset, header.slot, result, NULL, time_limit);
     const Fault *fault = get_fault();
     if (outcome == STOPPED || outcome == STACK_FULL) shared->calls = fault->calls;

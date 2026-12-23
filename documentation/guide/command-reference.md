@@ -90,6 +90,12 @@ $ giulia build main 'count_words(Vector{String})' count-words --small
 Both files run the same code, and each run ends with the same lines. The option can stand at each place after the command.
 Do not use the command `strip` for this: it removes the program from the file. Only the server in the language builds an executable.
 
+## The tests that run each time
+
+`giulia test` runs only the tests without a kept result. A test that declares `outside_effect` has the clock of the machine and can reach what the store does not see, so it runs each time. The answer has the number of these tests
+after `passed`, when it is not 0: `{"passed": 31, "outside_count": 2, "problems": [], …}`. Each other test has a clock of its own
+([decision 180](../design/architecture-decisions.md#180-a-test-has-a-clock-of-its-own)).
+
 ## A test runs again
 
 `giulia test` runs only the tests without a kept result. An agent that does not believe a result asks for a new run:
@@ -203,7 +209,7 @@ half is complete, and the others share the rest. A list that is not complete has
 | In place of | The answer has | In |
 | --- | --- | --- |
 | `callers` | `caller_count` | a change of a function whose result type changed |
-| `used`, `calls` | `used_count`, `call_count` | a problem of a test |
+| `used`, `calls`, `tasks` | `used_count`, `call_count`, `task_count` | a problem of a test |
 | `compiled`, `ran` | `compiled_count`, `ran_count` | the answer of `test` |
 
 The edits of the code of an instance have the limit too. `evaluate` has no `--all`, and `test --all` and `compare --all` give the rest. A text that an agent

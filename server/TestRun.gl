@@ -96,8 +96,8 @@ end
 # The result of a test. `used` has each slot whose function ran, also when the test did not end. `selections` has the name `selected f(M)` of each method
 # that a call with values of open types selected, and the slot `type Box` of each type whose description the run read. `signal` is that of a crash, and
 # `fault` says why a test stopped. `depends_on_memory` says that the test called too deep, also when a `catch` took the exception and the test passed, or
-# that a search for free memory made a `WeakRef` empty. `calls` has the calls that waited when a fault or a full stack ended the test. The slots are names
-# in the memory.
+# that a search for free memory made a `WeakRef` empty. `calls` has the calls that waited when a fault or a full stack ended the test, and `tasks` those of each
+# task when each one waits for another one. The slots are names in the memory.
 struct TestResult
     test::Int
     outcome::Int
@@ -107,6 +107,7 @@ struct TestResult
     selections::Vector{Int}
     fault::RunFault
     calls::WaitingCalls
+    tasks::WaitingTasks
 end
 
 # What a request asks of the tests. `has_lists` gives the names of the compiled functions and of the tests that ran, and not only their number. `level` is the
@@ -265,6 +266,7 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
     append_slot_names!(bytes, make_run_names(program, reached, use.numbers, false))
     for test in tests
         append_word!(bytes, find_value(numbers, test))
+        append_word!(bytes, Int(declares_outside_effect(program, test)))
     end
     ending = run_program([read_link("/proc/self/exe"), "run-tests", make_code_path(use.file)], bytes)
     if ending.code != 0
@@ -292,10 +294,13 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
             push!(selections, type)
         end
         calls = read_waiting_calls(slots, words, start)
-        start = start + 1 + 2 * length(calls.slots)
+        start = start + count_call_numbers(calls)
+        tasks = read_waiting_tasks(slots, words, start)
+        start = start + count_task_numbers(tasks)
         text = read_memory(get_text_address(ending.output) + 8 * (start - 1), size)
         fault = read_run_fault(slots, words[place + 4], words[place + 5], text)
-        push!(results, TestResult(find_value(slots, words[place]), words[place + 1], words[place + 2], words[place + 3] == 1, used, selections, fault, calls))
+        push!(results, TestResult(find_value(slots, words[place]), words[place + 1], words[place + 2], words[place + 3] == 1, used, selections, fault, calls,
+            tasks))
         place = start + div(size + 7, 8)
     end
     return results
@@ -327,10 +332,11 @@ end
 
 # Only the code decides whether a test passes or fails. The other outcomes can come from the machine. A test whose stack was full depends on the size of the
 # frames in its code, and on a function that could not start, which has no mark. A test in which a search made a `WeakRef` empty depends on when the search
-# started, and so on the memory that its code uses. `depends_on_memory` says both. A C function can also read what the store does not see, such as a file or a
-# clock, unless the program declares that its result depends only on its arguments.
+# started, and so on the memory that its code uses. `depends_on_memory` says both. A test that declares an effect outside of the program has the clocks of the
+# system, so it runs each time. A C function can also read what the store does not see, such as a file, unless the program declares that its result depends only
+# on its arguments.
 function is_kept(program::Program, result::TestResult)
-    if result.outcome != OUTCOME_PASSED && result.outcome != OUTCOME_FAILED || result.depends_on_memory
+    if result.outcome != OUTCOME_PASSED && result.outcome != OUTCOME_FAILED || result.depends_on_memory || declares_outside_effect(program, result.test)
         return false
     end
     for slot in result.used
@@ -349,7 +355,7 @@ end
 # The kept result of a test, or a result with the outcome -1.
 function find_kept_result(program::Program, test::Int)
     store = program.store.store
-    none = TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault(), make_waiting_calls(0))
+    none = TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0))
     key = find_question_answer!(program, ASK_CODE, test)
     if key == 0
         return none
@@ -371,7 +377,7 @@ function find_kept_result(program::Program, test::Int)
                     push!(used, name)
                 end
             end
-            return TestResult(test, outcome, 0, false, used, selections, make_no_fault(), make_waiting_calls(0))
+            return TestResult(test, outcome, 0, false, used, selections, make_no_fault(), make_waiting_calls(0), make_waiting_tasks(0))
         end
     end
     return none
@@ -654,11 +660,26 @@ function count_passed(report::TestReport)
     return count
 end
 
+# How many tests of a report declare an effect outside of the program. The store keeps no result of them, so each one ran.
+function count_outside_tests(program::Program, report::TestReport)
+    count = 0
+    for test in report.ran
+        if declares_outside_effect(program, test)
+            count = count + 1
+        end
+    end
+    return count
+end
+
 function write_test_report!(writer::JsonWriter, bound::BoundProgram, request::TestRequest, report::TestReport)
     problems = list_problems(bound, report, AnswerRoom(request.limit, 3))
     shown = share_room([list_test_changes(bound, report.changes), problems, list_blocked_tests(bound, report)], request.limit)
     open_object!(writer)
     write_number_field!(writer, "passed", count_passed(report))
+    outside_count = count_outside_tests(bound.program, report)
+    if outside_count > 0
+        write_number_field!(writer, "outside_count", outside_count)
+    end
     if request.is_again
         write_shown_list!(writer, shown[1])
     end
@@ -689,8 +710,8 @@ function write_names_or_count!(writer::JsonWriter, name::String, names::Vector{S
     return room - size
 end
 
-# The tests that did not pass, in the order of the names. The short form of a problem has the numbers of the functions that the test used and of the calls that
-# waited, and not their names.
+# The tests that did not pass, in the order of the names. The short form of a problem has the numbers of the functions that the test used, of the calls that
+# waited and of the tasks, and not their names.
 function list_problems(bound::BoundProgram, report::TestReport, room::AnswerRoom)
     problems = TestResult[]
     names = String[]
@@ -729,10 +750,14 @@ function describe_problem(bound::BoundProgram, problem::TestResult, name::String
     end
     if has_names
         write_waiting_calls!(entry, bound, problem.calls)
+        write_waiting_tasks!(entry, bound, problem.tasks)
         write_texts_field!(entry, "used", show_sorted_names(bound, problem.used))
     else
         if problem.calls.count > 0
             write_number_field!(entry, "call_count", problem.calls.count)
+        end
+        if problem.tasks.count > 0
+            write_number_field!(entry, "task_count", problem.tasks.count)
         end
         write_number_field!(entry, "used_count", length(problem.used))
     end
