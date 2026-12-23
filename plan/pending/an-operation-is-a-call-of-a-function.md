@@ -540,6 +540,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - *A written exponent below 0 with a value of an open type, such as `x ^ -1`,* is an error. Julia calls `inv` there, and the type of the result depends on the sign of the exponent.
     - *After the error "calls itself and has no written result type", an operation asks no result type.* The question whether a method or the language takes a call has its own function,
       `has_possible_method`. With the result type of `select …`, a second error depended on the order of the questions. The plan of the functions of a struct found this fault for `push!`.
+    - *The tree `language ==(Any, Any)` reads its two arrays with a written type,* `select length(::Any)` and `select getindex(::Any, Int)`. Without it, an own `length` that gives no value took the code of
+      each open `==` away. Random programs found it.
     - *A measure of the time takes the memory settings of the tests away first.* [Setup.jl](../../test/Setup.jl) sets a search for free memory after each 100 values, a move of all values, and a check of each
       value. With them, `a + b` of two `Int` seemed to need 40 ns, because each result is a new box. The names are `GIULIA_CHECK_MEMORY`, `GIULIA_SEARCH_EACH`, `GIULIA_SEARCH_EACH_CHECKS` and
       `GIULIA_MOVE_ALL`, and [run-measures.jl](../../test/run-measures.jl) deletes them at its start.

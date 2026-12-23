@@ -11,3 +11,36 @@ load_helpers("OperationComparison")
     @test different == 0
     @test limited > 0
 end
+
+# Julia compares two arrays by their own size and elements, so a method `length` or `getindex` of the program for one of its types has no part in it.
+@testset "a comparison of two arrays or tuples calls no `length` and no `getindex` of the program" begin
+    text = """
+        struct Box
+            size::Int
+        end
+        function Base.length(box::Box, count::Int = 1)
+            count > 0 || error("no box")
+            return
+        end
+        function Base.getindex(box::Box, index::Int)
+            return
+        end
+        function Base.getindex(box::Any, index::Box)
+            return "none"
+        end
+        function Base.:(==)(box::Box, other::Box)
+            return box.size == other.size + 1
+        end
+        function is_equal(value::Any, other::Any)::Bool
+            return value == other
+        end
+        function run(argument::String)
+            boxes, numbers = [Box(2), Box(3)], [1, 2]
+            return string(is_equal(boxes, [Box(1), Box(2)]), is_equal(boxes, [Box(1), Box(3)]), is_equal(boxes, [Box(1)]), is_equal(numbers, [1.0, 2.0]),
+                          is_equal((Box(2), argument), (Box(1), argument)), is_equal((1, argument), (1, "other")))
+        end
+        """
+    for is_direct in (false, true)
+        @test find_differences(text, ["run" => "a"]; is_direct) == []
+    end
+end

@@ -600,7 +600,8 @@ which the owner approved.** The printer makes each line end and each space. The 
 
 - **A line has at most 100 characters.** A statement that is longer goes on below the place where its list or its operation starts. When
   this place is right of column 51, the next line starts 8 spaces after the statement. A first value without a place for a new line, such as `a.b` or
-  `Int[]`, stays in the line of its bracket, so the value before the bracket is broken when both do not fit.
+  `Int[]`, stays in the line of its bracket, so the value before the bracket is broken when both do not fit. The names in `a, b = value` stay together, so a value whose
+  first line is too long there starts a new line behind the `=`.
 - **Longer lines stay** for a comment, whose lines belong to its writer, and for a name or a text that is too long. A long text with line ends
   in it keeps them as line ends.
 - **A comment behind code starts in column 46.** It does not depend on the lines around it, so a change of one line changes no other one.
@@ -3702,7 +3703,7 @@ end
 - **A use of a field by its name makes a value only when the run needs a box for it:** the run process gives the value of the field as a value of an open type, so a number in the field gets a
   box, and an array does not. A new value for such a field gets its box too, and so does a number of an open type that
   changes for a place with a type ([decision 172](#172-the-run-process-computes-an-operation-with-open-types)). A part of a tuple with names that the run finds by its name always counts, because the tuple goes to the run process
-  as a value of an open type.
+  as a value of an open type. A field with a tuple type such as `Tuple{Any,Int}` always counts too, because the code takes the parts out of a value of an open type.
 - **A closure needs no memory, but each variable that it shares with its method does:** the variable lies in a box ([decision 20](#20-a-closure-is-named-by-its-place)). A closure
   is a struct that can not change, so it only needs a box in a place of the type `Function`. A closure that puts an argument into a shared variable lets the box
   keep it, and nothing more when the box goes away with the call. For the call of a value whose code the run finds, both facts are unknown.
@@ -3928,6 +3929,32 @@ with_calls         = the time of the samples in which it is in the list
 - **Shown by:** [ProfileTest.jl](../../test/ProfileTest.jl), whose run process compares the list of a sample with the calls and the returns after each instruction, and [profile.jl](../../probe/profile.jl), which does it for the whole language program,
   compares the shares with `perf`, and measures the cost. The plan has the numbers.
 
+## 168. The call of a struct is a call of a function of the language, with the struct as its first value
+
+**Built** in step 2 of [the plan of the two gaps](../../plan/pending/a-struct-is-a-function-and-a-list-drops-its-first-item.md) ([Parser.gl](../../compiler/Parser.gl), [Reader.gl](../../compiler/Reader.gl),
+[ClosureCheck.gl](../../compiler/ClosureCheck.gl), [Description.gl](../../compiler/Description.gl), [SelectionCode.gl](../../compiler/SelectionCode.gl)). **The owner** approved the plan with the form `(limit::AtLeast)(value)` on
+2026-12-22. The model below is a proposal of the assistant in the work on the step. [language.md](../package/compiler/language.md#a-struct-that-is-a-function) has the rules.
+
+- **`limit(5)` calls the function `::`, and `limit` is its first value.** Its slot is `::(AtLeast, Int)`. `function (limit::AtLeast)(value::Int)` is a method of `::`, as `function Base.length(stack::Stack)` is one of `length`
+  ([decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). Julia has the same model: the called value is the first type in the signature of each method. So the
+  selection, the default values, the keywords, the conditions, the facts, the copies of small methods, git and a merge need no rule for it.
+- **A person sees `(::AtLeast)(Int)`,** in each answer and in each command. `::` is no name that a program can write.
+- **The first type is one struct or one abstract type of the program.** So no edit changes what the call of a closure or of a function with a name means. Julia refuses `Any` and `Function` there too.
+- **The description of a struct with such a method has a list of calls,** as that of a closure ([decision 142](#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)). A struct without one has the same
+  description as before, so a program without this form has the same code.
+- **An edit of such a method** checks this method, and compiles it with its entry `called ::(AtLeast, Any)`. The first method of a struct also compiles the description of this struct, and of no other one.
+- **An error in such a method** blocks each function whose code has the description of the struct. No question leads from a description back to its callers. So the server in the language finds them in the answers about
+  all functions of the program, but only while a method of the call of a struct can not run ([ShowAnswer.gl](../../server/ShowAnswer.gl)). In a program with 10,000 functions, an edit
+  that gives such a method an error takes 135 ms, and 60 ms for a plain function. **Rejected:** a question for each description that a body uses. It
+  adds work to each check of each program.
+- **An instance** keeps the structs that a variable can hold in a place of an open type, beside the types of functions, because an update can change the calls of a value that is there already
+  ([instance.md](../package/runtime/instance.md#an-update)).
+- **Rejected:** a slot `value AtLeast(Int)` with one list of methods for each struct. The call of a `Shape` must then find the methods of each struct below `Shape`, a type parameter of the struct has no place in the slot, and each part of the selection gets
+  a second form. **Rejected:** the text `(::AtLeast)(Int)` as the slot in the compiler. Each function that reads a slot searches its first parenthesis.
+- **Cost:** a new method of `::` asks again for each selection of a call of a struct, and for the list of calls of each struct. Their answers stay, so nothing else compiles.
+- **Shown by:** [StructFunctionTest.jl](../../test/StructFunctionTest.jl), which compares a program with stock Julia; [OperationServerTest.jl](../../test/OperationServerTest.jl) for the commands in both servers and for the cost of an edit;
+  [LoadTest.jl](../../test/LoadTest.jl) and [MergeTest.jl](../../test/MergeTest.jl) for git and two branches; and the random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl).
+
 ## 170. A summary says whether the result of a call is new, and whether only the caller has it
 
 **Built in [Summary.gl](../../compiler/Summary.gl) and [FactsAnswer.gl](../../server/FactsAnswer.gl)** by step 8 of
@@ -3993,7 +4020,7 @@ giulia build main 'give_zero()' zero --small      135,259 bytes
 
 ## 172. The run process computes an operation with open types
 
-**Built** in step 5 of [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md#6-operations-with-open-types) ([OpenOperation.gl](../../compiler/OpenOperation.gl),
+**Built** in step 5 of [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md#6-an-operation-with-a-value-of-an-open-type) ([OpenOperation.gl](../../compiler/OpenOperation.gl),
 [SelectionCode.gl](../../compiler/SelectionCode.gl), [Checker.gl](../../compiler/Checker.gl), [OpenOperation.h](../../runtime/OpenOperation.h)). **The owner** approved section 6 of the plan with its
 corrections. The other points are proposals of the assistant in the work on the step. [language.md](../package/compiler/language.md#operations-with-open-types) has the rules.
 
@@ -4013,7 +4040,7 @@ corrections. The other points are proposals of the assistant in the work on the 
 - **Rejected:** a slot of code for each list of exact types that a run meets. It is faster for a loop, and it makes a compilation in the middle of a run.
 - **Rejected:** the operations as trees in the language, with a test for each pair of types. The tree of `+` has 100 pairs, and each edit of the language text would compile it again.
 - **Cost:** a wrong type shows only when the test runs, and an operation with open types needs a call. The plan has the measures.
-- **Shown by:** the comparison `operations` with [OperationComparison.jl](../../test/OperationComparison.jl), which gives each operation each pair of 39 values and compares the result, its type and
+- **Shown by:** the comparison `operations` with [OperationComparison.jl](../../test/OperationComparison.jl), which gives each operation each pair of 41 values and compares the result, its type and
   its exception with stock Julia, by [OpenOperationTest.jl](../../test/OpenOperationTest.jl) with a part of these pairs, and by the
   random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl), which use operations with open types.
 

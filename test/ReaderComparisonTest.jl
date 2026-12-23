@@ -39,6 +39,12 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     statements = [replace(place, "@" => operator) for operator in ("+", "<", "!", "&", "===", "&&", ":") for place in ("x = @\n a", "x = f(@\n)", "x = f(; @)", "@ = a", "(@, x) = a",
                   "x = @ -> a", "x = (@) -> a", "x = (@).a", "x = (@)[1]", "x = @ + @", "x = (@) + (@)", "x = a ? @ : b", "x = \"\$(@)\"", "x = \"\$@\"", "for @ in a\n end", "x = [@ a]")]
     @test compare_statements(statements).different == 0
+    # The parser of Julia knows no rule of a scoped value with a type, of a keyword as a type, and of a variable with the name of `with`.
+    @test compare_readers(["const DEPTH = ScopedValue(0::T)", "function f(x, y = 1, ::String)\n return x\nend"]) == (; accepted = 0, rejected = 2, stricter = 0, different = 0)
+    @test compare_readers(["function f(x)\n if x == $value$text\n  return 1\n end\n return 2\nend" for value in ("true", "false", "1") for text in ("\"\"", "\"a\"", "\"\"\"a\"\"\"")]) ==
+          (; accepted = 0, rejected = 9, stricter = 0, different = 0)
+    rules = ["function f(x)\n return !where(x)\nend", "struct Box\n value:: # the value\n return end", "function walk(with)\n return with(() -> walk(1), DEPTH => 2)\nend", "function f(x)\n declares(g(x))\n return x\nend"]
+    @test compare_readers(rules) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)
     result = compare_readers(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 400

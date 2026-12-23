@@ -84,7 +84,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
   3. The table of selections gives the entry of the own method that wins. When no method wins, it gives a null address, because a bit in the number of the methods of the block
      `methods +(Any, Int)` says that the language has the operation too.
   4. The run process gets the values again with the mark that no method takes them. It computes the operation, or it ends the run with the exception of Julia.
-  5. For a comparison of two arrays, two tuples or two values without an own method, the slot calls a tree of the language, such as `language ==(Any, Any)`.
+  5. For a comparison of two arrays, two tuples or two values without an own method, the slot calls a tree of the language, such as `language ==(Any, Any)`. This tree reads the parts with
+     the slots `select length(::Any)` and `select getindex(::Any, Int)`. No method of the program for one of its types takes a written `Any`, and Julia calls none here either.
 
   A slot has only the ways that its types can reach. An operation with a written exponent has the slot `select ^(Any, ::Int)`, because Julia computes `x ^ 2` in another way than `x ^ n`
   ([decision 172](../../design/architecture-decisions.md#172-the-run-process-computes-an-operation-with-open-types)).
@@ -105,7 +106,10 @@ machine. So a block has the same bytes in each process, and its key can be the h
   The entry of a closure is `called Closure {1, f(Int)}(Any)`, which tests the types that the closure writes, and calls its code. The entry of a function is
   `called width(Any)`. With one method for this number of arguments it tests the types and calls the method, and else it selects as `select width(Any)` does. The entry
   `called length(Any)` of a function of the language calls `select length(Any)`. A new
-  closure adds a description, and no list of all closures changes ([decision 142](../../design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)).
+  closure adds a description, and no list of all closures changes. A struct with a method of its call has such a list too, and its entry is `called ::(AtLeast, Any)` ([decision 142](../../design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)).
+- **A struct that is a function.** `function (limit::AtLeast)(value::Int)` is a method of the function `::` of the language, in the slot `::(AtLeast, Int)`, and the struct is its first argument. An answer shows the slot
+  as `(::AtLeast)(Int)`. The call `limit(5)` calls this slot, or holds a copy of its code, and the call of a `shape::Shape` calls `select ::(Shape, Int)`
+  ([decision 168](../../design/architecture-decisions.md#168-the-call-of-a-struct-is-a-call-of-a-function-of-the-language-with-the-struct-as-its-first-value)).
 - **The default constructor.** The slot `new Row(String, Int)` has the code of `function Row(text::String, count::Int) return new(text, count) end`,
   which the compiler makes from the fields of `Row`. When the compiler selects it for a call, the code of the caller makes the value in place
   ([decision 109](../../design/architecture-decisions.md#109-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).

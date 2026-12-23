@@ -2351,6 +2351,11 @@ function find_open_method_type!(checker::FunctionChecker, node::Node, name::Int,
     if name == NAME_POWER && node.children[2].target == 1
         # The mark says that the exponent stands in the text as a number.
         slot = get_number!(names, combine_texts(["^(", get_text(names, types[1]), ", ", WRITTEN_TYPE_START, get_text(names, types[2]), ")"]))
+    elseif name == NAME_LENGTH && has_slot_start(names, checker.slot, LANGUAGE_SLOT_START)
+        # The tree of `==` counts and reads two arrays or two tuples as the language does. No method for a type of the program takes a written `Any`.
+        slot = get_number!(names, "length(::Any)")
+    elseif name == NAME_GETINDEX && has_slot_start(names, checker.slot, LANGUAGE_SLOT_START)
+        slot = get_number!(names, "getindex(::Any, Int)")
     end
     is_in_place = find_language_method(names, name, types) == LANGUAGE_IN_PLACE && !has_open_place(program, name, types)
     if (is_in_place || name == NAME_BOOL || name == NAME_STRING || find_open_operation(name, length(types)) == OPERATION_OTHER_COUNT) &&

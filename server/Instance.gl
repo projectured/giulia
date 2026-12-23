@@ -44,7 +44,15 @@ struct InstanceState
     origin::String                           # the name of the instance that this one is a copy of, or ""
     names::Vector{String}
     types::Vector{String}
-    function_types::Vector{Int}              # the numbers of the slots of the types of functions that its code reached: a variable can hold only such a function
+    kept_types::Vector{KeptType}
+end
+
+# A type that a variable of an instance can have in a place of an open type: the type of a function, or a struct of the program. The code that makes a value of an
+# open type reaches the type of the value, so a place can hold only such a function or struct. `has_calls` says whether the description of the type in the process
+# has calls: for a struct, the program had a method of its call when code of a request last reached the type.
+struct KeptType
+    slot::Int                                # the number of the slot of the type
+    has_calls::Bool
 end
 
 # The bytes of an answer of an instance, and the place of the next part, counted from 0.
@@ -720,9 +728,9 @@ end
 # The types of the functions that a variable of an instance can hold.
 function find_held_functions(old::Program, state::InstanceState, new::Program)
     functions = HeldFunctions(Int[], Int[])
-    for number in state.function_types
-        type = get_slot_type(old.names, find_slot_of_number(old, number))
-        if has_function(old, type)
+    for kept in state.kept_types
+        type = get_slot_type(old.names, find_slot_of_number(old, kept.slot))
+        if is_function_type(old.names, type) && has_function(old, type)
             push!(functions.types, type)
             if is_old_function(old, type, new)
                 push!(functions.old_types, type)
@@ -732,19 +740,33 @@ function find_held_functions(old::Program, state::InstanceState, new::Program)
     return functions
 end
 
-# Add the types of the functions that the variables of a request can hold to the slots that it reaches. An older request made such a value, and the code of
-# this request says nothing about it. So the instance also gets the code that these functions have in the program of now.
-function add_held_functions!(slots::Vector{Int}, store::Store, bound::BoundProgram, state::InstanceState, request::RequestAnswer)
+# Add the types of the functions and of the structs with methods of their call that the variables of a request can hold to the slots that it reaches. An older
+# request made such a value, and the code of this request says nothing about it. So the instance also gets the code that their calls have in the program of now.
+function add_held_types!(slots::Vector{Int}, store::Store, bound::BoundProgram, state::InstanceState, request::RequestAnswer)
     program = bound.program
-    if length(state.function_types) == 0 || !can_hold_function(bound, state, request)
+    held = Int[]
+    for kept in state.kept_types
+        slot = find_slot_of_number(program, kept.slot)
+        type = get_slot_type(program.names, slot)
+        if !has_number(slots, slot) && has_current_calls(program, type, kept.has_calls)
+            push!(held, slot)
+        end
+    end
+    if length(held) == 0
+        return
+    end
+    places = make_open_places()
+    for index in request.arguments
+        add_open_places!(places, bound, get_number!(program.names, state.types[index]))
+    end
+    if !places.has_function && length(places.types) == 0
         return
     end
     obstacles = find_obstacles(bound, list_faults(bound))
-    for number in state.function_types
-        slot = find_slot_of_number(program, number)
+    for slot in held
         type = get_slot_type(program.names, slot)
-        if has_function(program, type) && !has_number(slots, slot)
-            reason = find_function_obstacle(program, obstacles, type)
+        if can_places_hold(places, program, type)
+            reason = find_call_obstacle(program, obstacles, type)
             if reason != ""
                 refuse_request(store, show_names(bound, combine_texts(["a variable of the request can hold ", show_function_types(get_text(program.names, type)), ", and ", reason])))
             end
@@ -753,12 +775,30 @@ function add_held_functions!(slots::Vector{Int}, store::Store, bound::BoundProgr
     end
 end
 
-# Why a function can not run, or "". Each of its methods must run.
-function find_function_obstacle(program::Program, obstacles::Obstacles, type::Int)
-    if is_closure_type(program.names, type)
-        return find_run_obstacle(program, obstacles, get_closure_method(program.names, type))
+# Whether the description of a kept type has calls in the program of now, or has the ones of an older program in the process, which must go away. `has_calls` says
+# the second.
+function has_current_calls(program::Program, type::Int, has_calls::Bool)
+    if is_function_type(program.names, type)
+        return has_function(program, type)
     end
-    for method in list_methods(program, get_named_function(program.names, type))
+    return has_layout(program, type) && (has_calls || length(list_called_calls(program, type)) > 0)
+end
+
+# Why the call of a value of a type can not run, or "". Each method that the call can reach must run.
+function find_call_obstacle(program::Program, obstacles::Obstacles, type::Int)
+    methods = Int[]
+    if is_closure_type(program.names, type)
+        methods = [get_closure_method(program.names, type)]
+    elseif is_function_type(program.names, type)
+        methods = list_methods(program, get_named_function(program.names, type))
+    else
+        for call in list_called_calls(program, type)
+            for method in find_possible_methods(program, call)
+                add_number!(methods, method)
+            end
+        end
+    end
+    for method in methods
         reason = find_run_obstacle(program, obstacles, method)
         if reason != ""
             return reason
@@ -767,41 +807,71 @@ function find_function_obstacle(program::Program, obstacles::Obstacles, type::In
     return ""
 end
 
-# Whether a variable that a request uses can hold a function in a place of an open type.
-function can_hold_function(bound::BoundProgram, state::InstanceState, request::RequestAnswer)
-    walked = Int[]
-    for index in request.arguments
-        if can_type_hold_function(walked, bound, get_number!(bound.program.names, state.types[index]))
+# The places of open types that values can have, such as the elements of a `Vector{Any}`. A closure can hold each value, so a walk ends at a place of functions.
+mutable struct OpenPlaces
+    walked::Vector{Int}                      # each type that the walk went into
+    types::Vector{Int}
+    has_function::Bool                       # whether a function can be in one of the places
+end
+
+function make_open_places()
+    return OpenPlaces(Int[], Int[], false)
+end
+
+# Whether one of the places can hold a value of the type of a function or of a struct.
+function can_places_hold(places::OpenPlaces, program::Program, type::Int)
+    if places.has_function
+        return true
+    end
+    for place in places.types
+        if is_subtype(program, type, place)
             return true
         end
     end
     return false
 end
 
-# Whether a function can stay in a place of an open type after a request: in a variable that it uses, or in one that it gives back.
-function can_keep_function(bound::BoundProgram, state::InstanceState, request::RequestAnswer)
-    walked = Int[]
+# The slots of the types of functions and structs that can stay in a place of an open type after a request: in a variable that it uses, or in one that it gives
+# back. `reached` has the slots that the code of the request reaches.
+function list_kept_types(bound::BoundProgram, state::InstanceState, request::RequestAnswer, reached::Vector{Int})
+    program = bound.program
+    places = make_open_places()
     for type in request.result_types
-        if can_type_hold_function(walked, bound, type)
-            return true
+        add_open_places!(places, bound, type)
+    end
+    for index in request.arguments
+        add_open_places!(places, bound, get_number!(program.names, state.types[index]))
+    end
+    kept = Int[]
+    if !places.has_function && length(places.types) == 0
+        return kept
+    end
+    for slot in reached
+        if is_type_slot(program.names, slot)
+            type = get_slot_type(program.names, slot)
+            if (is_function_type(program.names, type) || is_own_type(program.names, type) && has_layout(program, type)) && can_places_hold(places, program, type)
+                push!(kept, slot)
+            end
         end
     end
-    return can_hold_function(bound, state, request)
+    return kept
 end
 
-# The same for a value of a type. `walked` has each type that the walk went into.
-function can_type_hold_function(walked::Vector{Int}, bound::BoundProgram, type::Int)::Bool
+# Add the places of open types that a value of a type can have.
+function add_open_places!(places::OpenPlaces, bound::BoundProgram, type::Int)
     program = bound.program
-    if has_number(walked, type)
-        return false
+    if places.has_function || has_number(places.walked, type)
+        return
     end
-    push!(walked, type)
+    push!(places.walked, type)
     parts = Int[]
     if is_vector_type(program.names, type)
         parts = [get_element_type(program.names, type)]
     elseif is_open_type(program, type)
+        push!(places.types, type)
         if is_place_of_functions(program, type)
-            return true
+            places.has_function = true
+            return
         end
         parts = list_types_below!(bound, type)
     elseif is_tuple_type(program.names, type)
@@ -810,11 +880,8 @@ function can_type_hold_function(walked::Vector{Int}, bound::BoundProgram, type::
         parts = find_layout!(program, type).field_types
     end
     for part in parts
-        if can_type_hold_function(walked, bound, part)
-            return true
-        end
+        add_open_places!(places, bound, part)
     end
-    return false
 end
 
 # The types that a value in a place of an open type can have and that can hold a struct: the members of a union, or each struct of the program
@@ -1281,13 +1348,15 @@ function bind_request_code!(bound::BoundProgram, state::InstanceState, code::Str
     return make_text(bytes)
 end
 
-# Add the slot of each struct of the program that a run of this store had. A variable of an open type can hold a value whose struct the code of a request does
-# not name. The field of this struct can have another name now, or the struct another abstract type above it.
+# Add the slot of each struct that a run of this store had. A variable of an open type can hold a value whose struct the code of a request does not name.
+# The field of a struct of the program can have another name now, or the struct another abstract type above it. The run process has the names of the fields
+# of a struct of the language only from such a request.
 function list_struct_slots!(program::Program, slots::Vector{Int})
     for number in take_numbers!(prepare_query!(program.store.store, QUERY_TYPE_SLOTS,
-                                               "SELECT slots.slot FROM slots JOIN texts ON texts.number = slots.slot WHERE texts.text LIKE 'type ~%'"))
+                                               "SELECT slots.slot FROM slots JOIN texts ON texts.number = slots.slot WHERE texts.text LIKE 'type %'"))
         slot = load_name!(program, number)
-        if has_layout(program, get_slot_type(program.names, slot)) && !has_number(slots, slot)
+        type = get_slot_type(program.names, slot)
+        if can_have_layout(program.names, type) && has_layout(program, type) && !has_number(slots, slot)
             push!(slots, slot)
         end
     end
@@ -1305,8 +1374,9 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
         push!(used, code.slots[index])
     end
     starts = copy(used)
-    add_held_functions!(starts, store, bound, state, request)
+    add_held_types!(starts, store, bound, state, request)
     reached = find_reached_slots(program, ASK_CODE, starts)
+    kept = list_kept_types(bound, state, request, reached)
     if has_field_slot(program.names, reached)
         reached = find_reached_slots(program, ASK_CODE, list_struct_slots!(program, starts))
     end
@@ -1337,13 +1407,13 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
         append_word!(bytes, use.numbers[index])
         append_word!(bytes, use.places[index])
     end
-    # A later request can find a field by its name in a value of each type of this one.
+    # A later request can find a field by its name in a value of this one.
     append_slot_names!(bytes, make_run_names(program, reached, use.numbers, true))
-    can_keep = 0
-    if can_keep_function(bound, state, request)
-        can_keep = 1
+    append_word!(bytes, length(kept))
+    for slot in kept
+        append_word!(bytes, find_slot_number(use, reached, slot))
     end
-    for word in [can_keep, place, time_limit, layout.argument_size, length(request.arguments)]
+    for word in [place, time_limit, layout.argument_size, length(request.arguments)]
         append_word!(bytes, word)
     end
     for index in 1:length(request.arguments)
@@ -1522,11 +1592,12 @@ function read_instance_state(answer::Vector{UInt8})
         push!(names, take_instance_text!(reader))
         push!(types, take_instance_text!(reader))
     end
-    function_types = Int[]
+    kept_types = KeptType[]
     for index in 1:take_instance_number!(reader)
-        push!(function_types, take_instance_number!(reader))
+        slot = take_instance_number!(reader)
+        push!(kept_types, KeptType(slot, take_instance_number!(reader) == 1))
     end
-    return InstanceState(process, memory, program, code_file, age, has_backup, safety_level, name, branch, origin, names, types, function_types)
+    return InstanceState(process, memory, program, code_file, age, has_backup, safety_level, name, branch, origin, names, types, kept_types)
 end
 
 # Send a request to an instance and read its answer. Return no bytes when the instance ended before its whole answer.

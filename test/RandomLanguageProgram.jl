@@ -57,9 +57,9 @@ LanguageGenerator(random, structs, constants, functions, types, call_count, coun
 # The functions of the language that get own methods, with the numbers of their arguments. The object of the program is the first one.
 const OWN_FUNCTIONS = ["length" => 1:2, "getindex" => 1:3, "getindex" => 1:3, "setindex!" => 2:4, "setindex!" => 2:4, "isless" => 2:2, "isless" => 2:2, "isless" => 2:2,
                        "div" => 2:2, "rem" => 2:2, "xor" => 2:2, "copy" => 1:2, "push!" => 2:3, "pop!" => 1:1, "popfirst!" => 1:1, "sqrt" => 1:1, "round" => 1:1, "codeunit" => 2:2, "ncodeunits" => 1:1,
-                       "Int" => 1:1, "UInt8" => 1:1, "Float64" => 1:1, "Bool" => 1:1, "Char" => 1:1, "String" => 1:1, "Symbol" => 1:1]
+                       "Int" => 1:1, "UInt8" => 1:1, "Float64" => 1:1, "Bool" => 1:1, "Char" => 1:1, "String" => 1:1, "Symbol" => 1:1, fill("::" => 1:3, 10)...]
 
-write_own_name(name) = write_method_name(name, first.(OWN_FUNCTIONS))
+write_own_head(name, arguments) = write_method_head(name, first.(OWN_FUNCTIONS), arguments)
 
 is_array(type) = startswith(type, "Vector{")
 # An open type: `Any`, an abstract type, `NamedTuple`, or a union. A value of such a type is one pointer, and a call with it selects its method when the program runs.
@@ -68,7 +68,8 @@ is_union(type) = startswith(type, "Union{")
 is_open(type) = type == "Any" || type == "NamedTuple" || is_abstract(type) || is_union(type)
 # A tuple type can have names of its parts, as `@NamedTuple{a::Int,b}`, where `b` has the type `Any`.
 is_named_tuple(type) = startswith(type, "@NamedTuple{")
-is_tuple(type) = startswith(type, "Tuple{") || is_named_tuple(type)
+is_plain_tuple(type) = startswith(type, "Tuple{")
+is_tuple(type) = is_plain_tuple(type) || is_named_tuple(type)
 get_parts(type) = is_named_tuple(type) ? [contains(part, "::") ? last(split(part, "::"; limit = 2)) : "Any" for part in split_top_level(type[13:end-1])] : split_top_level(type[7:end-1])
 get_part_names(type) = [first(split(part, "::"; limit = 2)) for part in split_top_level(type[13:end-1])]
 # Whether each value of a type has this type. The value `(1, "a")` of `Tuple{Int,Any}` has the type `Tuple{Int,String}`, and a value of `@NamedTuple{a}` has this type.
@@ -98,6 +99,9 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     parts = make_abstract_types!(generator)
     has_tuples = has_chance(generator, 0.6)
     has_tuples && foreach(_ -> add_tuple_type!(generator), 1:choose(generator, 1:3))
+    # In some programs the first field of each struct has a tuple type or the wider one of it, so a use by its name finds values that lie in memory in two ways.
+    tuples = has_tuples && has_chance(generator, 0.4) ? list_two_layouts(choose(generator, filter(is_tuple, types))) : String[]
+    append!(types, tuples)
     # These random numbers come from a generator of their own, so a program without names of parts is the same with this choice and without it.
     own_random = MersenneTwister(rand(copy(random), UInt32))
     has_names = rand(own_random) < 0.4
@@ -105,12 +109,18 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     # The operations with open types have random numbers of their own too.
     generator = copy_with_open_types(generator, own_random)
     has_names && rand(own_random) < 0.7 && append!(types, ["NamedTuple", "NamedTuple", "Vector{NamedTuple}", "Union{Nothing,NamedTuple}"][1:rand(own_random, 1:4)])
+    # The wider type can have the part `NamedTuple` in the place of a tuple with names.
+    if has_names && rand(own_random) < 0.4
+        tuples = ["Tuple{$(rand(own_random, filter(is_named_tuple, types))),Int}", "Tuple{NamedTuple,Int}"]
+        append!(types, ["NamedTuple"; tuples])
+    end
     for index in 1:struct_count
         name, is_mutable = "S$index", rand(random) < 0.5
         field_types = [choose(generator, types) for _ in 1:rand(random, 0:4)]
         # Two structs often have a first field of one type, so a use can find it by its name in a value of both.
         first_types = [first(owner.field_types) for owner in generator.structs if !isempty(owner.field_types)]
         isempty(field_types) || isempty(first_types) || rand(random) < 0.5 && (field_types[1] = last(first_types))
+        isempty(field_types) || isempty(tuples) || (field_types[1] = choose(generator, tuples))
         rand(random) < 0.3 && push!(field_types, "Vector{$name}")
         supertypes = isempty(generator.abstracts) || !has_chance(generator, 0.6) ? String[] :
                      generator.abstracts[choose(generator, sort!(collect(keys(generator.abstracts))))]
@@ -286,6 +296,13 @@ function make_named_helpers(type)
     return "function new_$tag($arguments)::$type\n    return $(write_named_parts(names, names))\nend\n\n" *
            "function loose_$tag($(join(names, ", ")))::NamedTuple\n    return (; $(join(names, ", ")))\nend\n"
 end
+
+"A tuple type, and the one with `Any` as its first part, whose values lie in memory in another way."
+list_two_layouts(type) = type == "Tuple{}" ? [type] : [type, "Tuple{$(join(["Any"; get_parts(type)[2:end]], ","))}"]
+
+"Whether a type has each value of another one, for two tuple types with a part `Any` in one of them, for `Any`, for `NamedTuple` and for two equal types."
+has_values_of(type, other) = type == other || type == "Any" || type == "NamedTuple" && is_named_tuple(other) || is_plain_tuple(type) && is_plain_tuple(other) &&
+                             length(get_parts(type)) == length(get_parts(other)) && all(splat(has_values_of), zip(get_parts(type), get_parts(other)))
 
 write_tuple(values) = length(values) == 1 ? "($(only(values)),)" : "($(join(values, ", ")))"
 
@@ -621,7 +638,8 @@ function make_operation(generator::LanguageGenerator)
     free_count = is_called || name == "getindex" ? count - 1 : name == "setindex!" ? count - 2 : 0
     default_count = free_count > 0 && has_chance(generator, 0.25) ? choose(generator, 1:free_count) : 0
     result_type = is_comparison_name(name) ? "Bool" : name == "setindex!" || is_called && has_chance(generator, 0.15) ? "" : choose(generator, generator.types)
-    return LanguageFunction(name, argument_types, default_count, is_called && has_chance(generator, 0.2) ? make_keywords(generator) : LanguageKeyword[], result_type)
+    # The call of a value takes no keyword.
+    return LanguageFunction(name, argument_types, default_count, is_called && name != "::" && has_chance(generator, 0.2) ? make_keywords(generator) : LanguageKeyword[], result_type)
 end
 
 "The text of a new function. A default value uses the arguments and the keywords before it."
@@ -639,7 +657,7 @@ function make_function_text(generator, callee)
     can_always_fail = !occursin(r"^    return "m, body) || occursin("error(", body) && occursin(r" isa | [=!]== ", body)
     written = generator.converts_result || result_type != "" && can_always_fail ? "::$result_type" : ""
     push!(generator.functions, callee)
-    return "function $(write_own_name(name))($text)$written\n$(body)end\n"
+    return "function $(write_own_head(name, text))$written\n$(body)end\n"
 end
 
 """
@@ -677,7 +695,7 @@ function make_new_text(generator, index)
     text = make_arguments_text(before, callee, variables)
     body, _ = make_statements(before, variables, callee.result_type, 1, true, false)
     generator.count = before.count
-    return "function $(write_own_name(callee.name))($text)$(callee.result_type == "" ? "" : "::$(callee.result_type)")\n$(body)end\n"
+    return "function $(write_own_head(callee.name, text))$(callee.result_type == "" ? "" : "::$(callee.result_type)")\n$(body)end\n"
 end
 
 "A function that calls another one and describes its result, and also its arguments, because the call can change them."
@@ -780,7 +798,7 @@ function make_statements(generator, variables, result_type, depth, must_return, 
         elseif kind == 13 && generator.call_count > 0 && !isempty(generator.functions)
             # An operator and brackets give a value, so they are no statement of their own. `make_change` has the other ones.
             callee = choose(generator, generator.functions)
-            is_operator_name(callee.name) || callee.name in ("getindex", "setindex!") || push!(lines, "$indent$(remove_type_test(make_call(generator, variables, callee, 2)))\n")
+            is_operator_name(callee.name) || callee.name in ("getindex", "setindex!") || push!(lines, "$indent$(make_call(generator, variables, callee, 2; is_statement = true))\n")
         elseif kind == 14 && has_chance(generator, 0.1)
             push!(lines, "$(indent)error($(make_value(generator, variables, "String", 1)))\n")
             return join(lines), false
@@ -918,7 +936,8 @@ end
 
 """
 The uses of a field by its name in a variable of an open type, such as `v1.x2`, each with the type of the field. Each value that the variable can hold is a struct
-that has the field with this type, so also a variable that a test narrowed has it. For a write, each of these structs can change.
+that has the field with this type or with a type whose values this type has, so also a variable that a test narrowed has it. For a write, each of these structs can
+change, and their fields have one type.
 """
 function list_open_fields(generator, variables; is_write = false)
     uses = Tuple{String,String}[]
@@ -927,7 +946,9 @@ function list_open_fields(generator, variables; is_write = false)
         owners = [find_struct_of(generator, member) for member in list_types_below(generator, type)]
         (isempty(owners) || any(isnothing, owners) || is_write && !all(owner -> owner.is_mutable, owners)) && continue
         for place in 1:minimum(owner -> length(owner.field_types), owners)
-            allequal(owner -> owner.field_types[place], owners) && push!(uses, ("$name.x$place", first(owners).field_types[place]))
+            field_types = unique(owner.field_types[place] for owner in owners)
+            is_write && length(field_types) > 1 && continue
+            foreach(type -> all(other -> has_values_of(type, other), field_types) && push!(uses, ("$name.x$place", type)), field_types)
         end
     end
     return sort!(uses)
@@ -986,14 +1007,20 @@ end
 A call that gives the arguments without a default value and some of the others, each keyword without a default value and some of the others,
 in a random order. The keywords come after a `;` or after a `,`.
 """
-function make_call(generator, variables, callee, depth)
+function make_call(generator, variables, callee, depth; is_statement = false)
     startswith(callee.name, 'h') && return make_selecting_call(generator, variables, callee, depth)
     generator.call_count -= 1
     count = length(callee.argument_types) - choose(generator, 0:callee.default_count)
     values = [make_value(generator, variables, argument, depth - 1) for argument in callee.argument_types[1:count]]
+    # The program finds the method of a struct in a place of the type `Any` when it runs.
+    if callee.name == "::" && callee.result_type != "" && is_exact(callee.result_type) && !is_tuple(callee.result_type) && has_chance(generator, 0.4)
+        call = write_call("::", ["as_$(make_tag("Any"))($(first(values)))"; values[2:end]])
+        return is_statement ? call : "($call::$(callee.result_type))"
+    end
     given = make_given_keywords(generator, variables, callee, depth)
     if isempty(given) && (is_operator_name(callee.name) || any(==(callee.name) ∘ first, OWN_FUNCTIONS)) && callee.result_type != ""
-        return write_open((values...) -> write_call(callee.name, values), generator, callee.name, callee.result_type, values...)
+        text = write_open((values...) -> write_call(callee.name, values), generator, callee.name, callee.result_type, values...)
+        return is_statement ? remove_type_test(text) : text
     end
     isempty(given) && return write_call(callee.name, values)
     separator = has_chance(generator, 0.7) ? "; " : isempty(values) ? "" : ", "

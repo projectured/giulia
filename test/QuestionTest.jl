@@ -3479,6 +3479,12 @@ const MEMORY_OF_PLACES = """
         end
         return 0
     end
+    function makes_box_of_compared_pair(pair::Tuple{Int,Any}, value)
+        return pair == value
+    end
+    function makes_box_of_added_part(pair::Tuple{Int,Any}, value)
+        return (pair[1] + value) isa Int
+    end
     function makes_symbol(text::String)
         return Symbol(text) === :name
     end
@@ -3488,6 +3494,20 @@ const MEMORY_OF_PLACES = """
         catch exception
             return 0
         end
+    end
+    struct Near
+        pair::Tuple{Int,Any}
+        place::Tuple{Int,Int}
+    end
+    struct Far
+        pair::Tuple{Int,Any}
+        place::Tuple{Int,Int}
+    end
+    function makes_box_of_found_pair(value)
+        return value.pair[1]
+    end
+    function reads_found_place(value)
+        return value.place[1]
     end
     function reads_symbol(name::Symbol)
         return name === :name
@@ -3525,7 +3545,7 @@ const MEMORY_OF_PLACES = """
     program = ask_about(MEMORY_OF_PLACES)
     @test find_memory_differences(program) == []
     slots = filter(slot -> occursin(r"^(makes|reads|finds)_", slot), get_slots(program))
-    @test length(slots) == 25
+    @test length(slots) == 29
     for slot in slots
         expected = startswith(slot, "makes_") ? Compiler.FACT_NO : Compiler.FACT_YES
         @test (slot, Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot))) == (slot, expected)

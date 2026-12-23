@@ -478,7 +478,7 @@ end
 
 # The name of a function in the definition of a method: `Base.length` and `Base.:(==)` for a function of the language, as in Julia.
 function get_method_name(names::TextTable, name::Int)
-    if !takes_methods(name)
+    if !takes_methods(name) || name == NAME_DECLARE
         return get_printed_name(names, name)
     elseif name >= FIRST_SIGN && name <= LAST_SIGN
         return combine_texts(["Base.:(", get_text(names, name), ")"])
@@ -491,6 +491,10 @@ const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, 
 # A method of a function of the language accepts only structs and abstract types of the program at one place or more. So no edit changes what a
 # call means whose values are all of types of the language, such as `1 + 2` or `values[1]`.
 function check_language_method!(reading::Reading, node::Node)
+    if node.name == NAME_DECLARE
+        check_value_method!(reading, node)
+        return
+    end
     names = reading.names
     parameters = get_type_parameters(node)
     has_own_place = false
@@ -517,6 +521,29 @@ function check_language_method!(reading::Reading, node::Node)
     elseif node.name == NAME_SETINDEX && count == 1
         add_error!(reading, node.line, "a method of `Base.setindex!` has the object, the new value and then the parts of the index")
     end
+end
+
+# A method of the call of a value belongs to one struct or to one abstract type of the program. So no edit changes what a call of another value means, and
+# a closure and a function with a name keep the meaning of their call. Julia takes no union and no type parameter there.
+function check_value_method!(reading::Reading, node::Node)
+    called = node.children[1].children[1]
+    type = make_node(NODE_NONE, 0, Node[])
+    if called.kind == NODE_TYPED_NAME
+        type = called.children[1]
+    end
+    if type.kind != NODE_NAME && type.kind != NODE_PARAMETERS || type.name == NAME_UNION || !is_written_own_type(reading.names, type, Node[]) ||
+       has_named_node(get_type_parameters(node), type.name)
+        add_error!(reading, node.line, "a method of the call of a value needs a struct or an abstract type of the program as the type of the value")
+    end
+end
+
+function has_named_node(nodes::Vector{Node}, name::Int)
+    for node in nodes
+        if node.name == name
+            return true
+        end
+    end
+    return false
 end
 
 # Whether a written type is a struct or an abstract type of the program, also with braces, or a union of such types. A type parameter is one when its limit
@@ -565,27 +592,27 @@ function is_operator_count(name::Int, count::Int)
     return count == 2 || name == NAME_MINUS && count == 1
 end
 
-# Whether a program can write methods of a function of the language: of an operator, of a type that changes a value into it, and of each function
-# that computes a value from its arguments.
+# Whether a program can write methods of a function of the language: of an operator, of a type that changes a value into it, of each function
+# that computes a value from its arguments, and of `::`, the function that the call of a value calls. The value is the first argument of `::`.
 function takes_methods(name::Int)
     if name > LAST_SIGN
         return false
     elseif name >= FIRST_SIGN
-        return name == NAME_NOT || is_operator(name) && name != NAME_IDENTICAL && name != NAME_NOT_IDENTICAL && name != NAME_ISA && name != NAME_AND && name != NAME_OR
+        return name == NAME_NOT || name == NAME_DECLARE || is_operator(name) && name != NAME_IDENTICAL && name != NAME_NOT_IDENTICAL && name != NAME_ISA && name != NAME_AND && name != NAME_OR
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
            name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_ISLESS
 end
 
-# Whether a name is an operator that is a function, such as `+`. `&&` and `===` are none.
+# Whether a name is an operator that is a function, such as `+`. `&&`, `===` and `::` are none.
 function is_method_operator(name::Int)
-    return name >= FIRST_SIGN && takes_methods(name)
+    return name >= FIRST_SIGN && takes_methods(name) && name != NAME_DECLARE
 end
 
 # Whether a function of the language is a value, as in `map(length, items)`. A type is a value too, but no function, and the text `object[index]` is the only
-# call of `getindex`.
+# call of `getindex`, as `limit(5)` is of `::`.
 function is_value_function(name::Int)
-    return name >= FIRST_FUNCTION && takes_methods(name) && name != NAME_GETINDEX && name != NAME_SETINDEX
+    return name >= FIRST_FUNCTION && takes_methods(name) && name != NAME_GETINDEX && name != NAME_SETINDEX && name != NAME_DECLARE
 end
 
 # Without a written supertype, it is `Any`, so `<: Any` is the same definition.
@@ -722,6 +749,8 @@ function check_variable_name!(reading::Reading, name::Int, line::Int)
     end
 end
 
+const DEFAULT_FORM = "write the arguments with a default value after the others"
+
 # A name without a type is one with the type `Any`. An argument can be without a name. An argument of a function can have a default value, and
 # the arguments after the `;` are keywords.
 function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
@@ -739,6 +768,9 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
         typed = get_argument(node)
         if typed.kind == NODE_TYPED_NAME && typed.name == 0 && role == "argument" && node.kind != NODE_KEYWORD && length(typed.children) != 2
             check_type!(reading, typed.children[1])
+            if has_default
+                add_code_error!(reading, node, DEFAULT_FORM)
+            end
         elseif typed.kind != NODE_TYPED_NAME || typed.name == 0
             add_code_error!(reading, node, get_form_message(reading, node, combine_texts(["write each ", role, " as `name` or as `name::Type`"])))
             # The other checks then see a name with a type.
@@ -755,7 +787,7 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
             if node.kind != NODE_KEYWORD && length(typed.children) == 2
                 has_default = true
             elseif node.kind != NODE_KEYWORD && has_default
-                add_code_error!(reading, node, "write the arguments with a default value after the others")
+                add_code_error!(reading, node, DEFAULT_FORM)
             end
         end
     end

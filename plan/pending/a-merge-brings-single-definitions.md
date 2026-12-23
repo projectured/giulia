@@ -695,6 +695,17 @@ The owner approved both on 2026-12-23.
 | `servers`, `store` | 16 rounds each. The seeds 7007 and 7014 show a difference, and `servers` shows the same two with the code of `main`. |
 | 23 planted faults in the new code | the tests find each one |
 
+**The checks after the merge with these branches,** on 2026-12-23, with the new seed:
+
+| Check | Result |
+|---|---|
+| the seed | 3,447 functions in 3,198,826 bytes, 1.25 % more than the seed of `git-branch-follows`. A clone that starts from it writes an equal seed. |
+| 25 test files that the step reaches, `FaultsTest` and `GitBranchTest` alone | They pass, 26,318 checks. |
+| `git-merges`, `small-merges`, `git-moves` | 24, 32 and 32 rounds, no difference |
+| `merges`, `exchange`, `loads`, `collect` | 16, 24, 24 and 12 rounds, no difference |
+| `servers`, `store`, `forms` | 12, 12 and 6 rounds, no difference |
+| 29 planted faults in the new code, also in the part of the git branch that follows | The tests find each one. At first they missed one: no test had a commit of another writer that changes only the file `origins`. `GitBranchTest` has this case now. |
+
 **Row 12 and the branch `two-kinds-of-tables`.** That branch repairs two cases of a merge that starts from two programs. Its test of the function `far` expects one conflict,
 `far(Int)`, after a merge with `--known`. With row 12 the answer names two, `far` and `far(Int)`. A full merge in place of the one with `--known` gives the same two, with and
 without row 12. A text or a deletion for `far` answers both, and the merged program is the same. So the test expects `["far", "far(Int)"]` after the merge of the two branches.
