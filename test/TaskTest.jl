@@ -1817,7 +1817,7 @@ const FORM_TEXT = """
         exact = schedule(Task(CountBytes(text)))
         first = schedule(Task(steps[1]))
         second = schedule(Task(steps[2]))
-        return string(fetch(first), " ", fetch(second), " ", fetch(exact)::Int)
+        return string(fetch(first)::Int, " ", fetch(second)::String, " ", fetch(exact)::Int)
     end
     function run_named_parts(text::String)
         task = @async return (count = ncodeunits(text), text = text, half = ncodeunits(text) / 2)
