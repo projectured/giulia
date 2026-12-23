@@ -81,23 +81,28 @@ struct SlotNames
 end
 
 # The names of the types and of the fields among some slots. The name of a type holds the long numbers of the things, as the store does, so the server
-# that shows a text of the run shows the names of now. `finds_fields` says whether the run can come to a slot `field X`, and only then it gets the names
-# of the fields.
-function make_run_names(program::Program, reached::Vector{Int}, slot_numbers::Vector{Int}, finds_fields::Bool)
+# that shows a text of the run shows the names of now. The run gets the names of the fields of each type when it can come to a slot `field X`, or when
+# `keeps_values` says that a later run can.
+function make_run_names(program::Program, reached::Vector{Int}, slot_numbers::Vector{Int}, keeps_values::Bool)
     numbers = Int[]
     texts = String[]
+    types = Int[]
+    finds_fields = keeps_values
     for index in 1:length(reached)
         if is_type_slot(program.names, reached[index])
-            type = get_slot_type(program.names, reached[index])
+            push!(types, index)
             push!(numbers, slot_numbers[index])
-            push!(texts, get_julia_type_name(program, type))
-            if finds_fields
-                push!(numbers, 0 - slot_numbers[index])
-                push!(texts, make_field_names(program, type))
-            end
+            push!(texts, get_julia_type_name(program, get_slot_type(program.names, reached[index])))
         elseif has_slot_start(program.names, reached[index], FIELD_SLOT_START)
+            finds_fields = true
             push!(numbers, slot_numbers[index])
             push!(texts, find_slot_field_name(program, reached[index]))
+        end
+    end
+    if finds_fields
+        for index in types
+            push!(numbers, 0 - slot_numbers[index])
+            push!(texts, make_field_names(program, get_slot_type(program.names, reached[index])))
         end
     end
     return SlotNames(numbers, texts)
@@ -107,7 +112,7 @@ end
 # for the person itself, such as the run of a program or an executable.
 function make_shown_names(bound::BoundProgram, reached::Vector{Int}, slot_numbers::Vector{Int})
     program = bound.program
-    names = make_run_names(program, reached, slot_numbers, has_field_slot(program.names, reached))
+    names = make_run_names(program, reached, slot_numbers, false)
     for index in 1:length(reached)
         if has_slot_start(program.names, reached[index], METHODS_SLOT_START)
             push!(names.numbers, slot_numbers[index])
