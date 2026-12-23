@@ -232,6 +232,9 @@ at another place. With a closure, each place brings one more code of `findfirst`
 - **`Function` can not be the type of the value in `function (f::Function)(y)`,** also with the second addition. Julia refuses it, and it would change each call of a closure.
 - **A method `getindex(::Function, ::Int)` stops the tasks of stock Julia,** because Julia has a struct below `Function` that it reads with an index. So no test has it.
 - **An edit of a comparison with one value** is measured in [OperationServerTest.jl](../../test/OperationServerTest.jl): a new method `==(value::Int)` runs the two of three tests that called `==` with an `Int`.
+- **Julia refuses `for index in 1:<(x)`,** and the reader accepted it. The random comparison `reader` found it at the land. Julia takes `:<` and `:>` for a wrong `<:` and `>:`, and reads `:==` as `:=` and `=`. The reader now
+  refuses the three forms, and it accepts them with a space behind the `:`. The first test of the forms had ranges behind `return`, where the language has none, so it showed nothing. A check of 4,032 texts with other pairs of signs
+  found no difference.
 - **Not built, because it needs the type parameters:** `library/function.gl` with `Fix2` and `ComposedFunction`, the last two rows of [section 7](#7-what-an-edit-costs) and measure 5.
 - **The sign `∘` between two values is open.** The reader refuses each operator that the language does not have. [The library is a program](the-language-gets-the-values-of-julia.md#the-library-is-a-program) says that `a ÷ b`, `a % b`,
   `f ∘ g` and `x |> f` are calls of functions with these names, but no step of a plan has this syntax. It needs no type parameters.

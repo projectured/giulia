@@ -251,6 +251,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("if b\nreturn\nend\nreturn 1"), 3, "`return` needs a value")
         @test is_rejected(in_function("for i = 1:3\nend\nreturn 1"), 2, "write a loop as")
         @test is_rejected(in_function("for i in 1:3, j in 1:2\nend\nreturn 1"), 2, "write a loop as")
+        @testset "the comparison $sign behind the `:` of a range" for sign in ("<", ">")
+            @test is_rejected(in_function("for i in 1:$sign(a)\nend\nreturn 1"), 2, "write the value after the `:` of a range in parentheses, as `1:($sign(x))`")
+            @test is_rejected(in_function("for i in 1:2:$sign(a)\nend\nreturn 1"), 2, "write the value after the `:` of a range in parentheses")
+        end
         for statement in ("global x", "local x", "let\nend", "begin\nend", "@show a", "const x = 1")
             @test any(error -> error.line == 2, find_read_errors(in_function("$statement\nreturn 1")))
         end
