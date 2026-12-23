@@ -285,6 +285,14 @@ also need a new seed.
 
   The random programs of the comparisons print too: `executables` compares the output of a file with that of stock Julia, `instances` the field `output`, and `conditions` the
   declarations that a print breaks.
+  `questions` counts the functions that only print.
+
+  Facts of the work:
+
+  - A run of the other 49 test files on 2026-12-23 passed, but for `KeptAnswerTest`. It found no wrong answer. A print gives two facts a new value, so the seed 25 has too few functions with
+    a declared fact, and none of the seeds 25 to 35 has enough of each kind. The work before this step on `main` changes the same random programs, so the seed comes after the last merge.
+  - The word of a test is below 0 at level 2, so each check for a C function and for a write of the memory of C must ask whether the word is "not 0". A branch that asks for "at least 1"
+    merges without a conflict, and then no such call stops a test. `PrintTest` has a test for this.
 - [ ] **Step 4: `parse` and `tryparse`, and the proof.** Section 5.4.
   *Done when* 10,000 random texts for each type, half of them wrong, give the number, the exception with the same `msg`, or the `nothing` of stock Julia; and the program of section 1 comes into
   the repository as `test/HanoiProgram.gl`. Its executable gives the output of stock Julia for 1 to 10 disks. The report of the step has the measures of section 7.

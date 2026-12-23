@@ -131,11 +131,11 @@ end
 
 """
 Whether the two values of a function are against the order of the two facts: a function that gives the same result each time has no effect outside of
-the program.
+the program. A function that only prints has the same no in both facts.
 """
 function is_unordered((no_outside_effect, same_result))
     is_yes(value) = value in (Compiler.FACT_YES, Compiler.FACT_DECLARED_YES)
-    is_no(value) = value in (Compiler.FACT_NO, Compiler.FACT_DECLARED_NO)
+    is_no(value) = value in (Compiler.FACT_NO, Compiler.FACT_DECLARED_NO, Compiler.FACT_ONLY_PRINTS)
     return is_yes(same_result) && !is_yes(no_outside_effect) || is_no(no_outside_effect) && !is_no(same_result)
 end
 
@@ -386,8 +386,8 @@ end
 Make random edits of a program, of the compiler and of its setting. After each edit, compare each answer and its record with those
 of an empty program. Return how many answers were compared, and how many edits gave a difference. Return also what the edits gave the facts
 to do: the edits that changed the cycles of calls, and as sums over the edits the functions, those in a cycle, those that can change an
-argument, those with an effect outside of the program, those about which nothing is known, and those whose declaration gives the fact "no effect
-outside of the program" its value, a yes or a no. For the fact "reads only", return the functions that can change a field, and those whose
+argument, those with an effect outside of the program, those that only print, those about which nothing is known, and those whose declaration gives
+the fact "no effect outside of the program" its value, a yes or a no. For the fact "reads only", return the functions that can change a field, and those whose
 declaration gives the fact its value: `reads_only` a yes, and `writes` a no. For the fact "ends", return the functions that end, those that
 are not known to end, those that end by a measure, and those of them that end by the measure of a loop. For the fact "the same result each time",
 return the functions that can give another result, those whose declaration gives a yes, and those whose value does not follow from the fact "no effect
@@ -399,7 +399,7 @@ function compare_questions(random, edit_count)
     questions, answers, different, limit = Giulia.Questions(), 0, 0, ""
     cycles, cycle_edits, functions, in_cycles, changes, effects, unknown = "", 0, 0, 0, 0, 0, 0
     declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends = 0, 0, 0, 0, 0, 0, 0, 0, 0
-    other_results, declared_same, unordered, throw_nothing, declared_nothing, declared_throws = 0, 0, 0, 0, 0, 0
+    other_results, declared_same, unordered, throw_nothing, declared_nothing, declared_throws, prints = 0, 0, 0, 0, 0, 0, 0
     set_counts = Dict(:kept => 0, :broken => 0, :exact => 0, :open => 0)
     programs = make_programs(random)
     set_copy_limit!(questions, limit)        # new questions take the settings of the environment, and a test file can have one
@@ -448,6 +448,7 @@ function compare_questions(random, edit_count)
             in_cycles += count(!isempty, split(cycles, '\n'))
             changes += count(==(Compiler.FACT_NO), facts.reads_only)
             effects += count(==(Compiler.FACT_NO), facts.no_outside_effect)
+            prints += count(==(Compiler.FACT_ONLY_PRINTS), facts.no_outside_effect)
             unknown += count(==(Compiler.FACT_UNKNOWN), facts.reads_only)
             declared_yes += count(==(Compiler.FACT_DECLARED_YES), facts.no_outside_effect)
             declared_no += count(==(Compiler.FACT_DECLARED_NO), facts.no_outside_effect)
@@ -480,7 +481,7 @@ function compare_questions(random, edit_count)
         # The next random edits start from the same compiler. After a fault, the memory of the questions is not complete, so new questions get the change.
         foreach(index -> switch_compiler!(Giulia.Questions(), index), findall(IS_CHANGED))
     end
-    return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, unknown, declared_yes, declared_no, field_changes,
+    return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, prints, unknown, declared_yes, declared_no, field_changes,
             declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends, other_results, declared_same, unordered,
             throw_nothing, declared_nothing, declared_throws, kept = set_counts[:kept], broken = set_counts[:broken], exact = set_counts[:exact], open_steps = set_counts[:open])
 end
