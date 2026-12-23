@@ -119,6 +119,10 @@ const PRINT_PROGRAM = """
         end
         @test errors_of("function f(x::Int)\n requires(show_lines(1, x) == x)\n return x\nend") ==
               [("f(Int)", 2, "a `requires` only reads, show_lines(Int, Int) can have an effect outside of the program")]
+        # The text of a print is no value of the program. A text with a value in it is one.
+        @test errors_of("function f(x::Int)\n declares(makes_nothing)\n println(x, \"a\", 1.5)\n print()\n return x\nend") == []
+        @test errors_of("function f(x::Int)\n declares(makes_nothing)\n println(\"\$x\")\n return x\nend") ==
+              [("f(Int)", 3, "this makes a value of the type `String`, and the method declares `makes_nothing`")]
         # A test that reaches a C function has the error of before, also when it prints first.
         @test errors_of("function test_f()\n println(1)\n return read_source(Parent(3)) == 3\nend") |> only |> last |> contains("read_source(Parent)")
         @test errors_of("function test_f()\n println(1)\n return show_lines(1, 2) == 2\nend") == []
@@ -136,6 +140,13 @@ const PRINT_PROGRAM = """
 
     @testset "at level 2, a print in a call that selects its method breaks the declaration of a method, and not that of a test" begin
         text = PRINT_PROGRAM * TEXT_FUNCTIONS * """
+            function read_small(source::Source)
+                declares(makes_nothing)
+                return read_source(source)
+            end
+            function run_small(text::String)
+                return make_number_text(read_small(make_source(ncodeunits(text))))
+            end
             function run_quiet(text::String)
                 return make_number_text(read_quietly(make_source(ncodeunits(text))))
             end
@@ -149,18 +160,19 @@ const PRINT_PROGRAM = """
                 return make_number_text(read_quietly(Fixed(1)) + read_source(make_source(ncodeunits(text))))
             end
             """
-        calls = [name => text for name in ("run_quiet", "run_same", "run_free", "run_after") for text in ("a", "ab", "abc")]
+        calls = [name => text for name in ("run_quiet", "run_same", "run_free", "run_after", "run_small") for text in ("a", "ab", "abc")]
         passed(numbers...) = [(Giulia.passed, string(number)) for number in numbers]
         broken(method, declared, name) = (Giulia.stopped, "`$method(Source)` declares `$declared`, and its run called the function `$name`")
         for copy_limit in (100, 0)
             program = compile_program(text; copy_limit)
             @test [(result.outcome, result.text) for result in run_calls(program, calls)] ==
                   [passed(1); broken("read_quietly", "no_outside_effect", "println"); broken("read_quietly", "no_outside_effect", "getppid");
-                   passed(1); broken("read_same", "same_result", "println"); broken("read_same", "same_result", "getppid"); passed(1, 2, 3); passed(2, 3, 4)]
+                   passed(1); broken("read_same", "same_result", "println"); broken("read_same", "same_result", "getppid"); passed(1, 2, 3); passed(2, 3, 4);
+                   passed(1, 2, 3)]
             @test find_differences(program, text, calls) == []
         end
         for safety_level in (1, 0)
-            @test [(result.outcome, result.text) for result in run_calls(compile_program(text; safety_level), calls)] == [passed(1, 2, 3); passed(1, 2, 3); passed(1, 2, 3); passed(2, 3, 4)]
+            @test [(result.outcome, result.text) for result in run_calls(compile_program(text; safety_level), calls)] == [passed(1, 2, 3); passed(1, 2, 3); passed(1, 2, 3); passed(2, 3, 4); passed(1, 2, 3)]
         end
     end
 
