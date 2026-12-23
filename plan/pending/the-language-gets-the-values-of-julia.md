@@ -797,6 +797,38 @@ What the last step showed:
 - **The exact measures of the land.** 29 rows are worse than on `main`, and the owner accepted each group. The compiler itself: up to 9.9 %, because it has 96 functions more. The small run process, `giulia` and each executable: 5 to 7 %, because the
   run process has the code for a tuple in a place of an open type. The seed: 5.1 %. All other rows: up to 3.0 %. The same source, that of `2bb1785`, costs the compiler 0.3 % more.
 
+#### How part 6.3 is built
+
+Written on 2026-12-23 by the assistant, inside the approved design. Each point is a decision of the assistant, and [decision 164](../../documentation/design/architecture-decisions.md) has the main ones.
+
+**What stock Julia showed first.** A named tuple type does not grow with its parts, as a tuple type does: `@NamedTuple{a::Int}` is not below `@NamedTuple{a::Any}`, although `Tuple{Int}` is below `Tuple{Any}`. And
+`convert(@NamedTuple{a::Any}, (a = 1,))` gives a value that keeps the written type: it prints as `@NamedTuple{a}((1,))`, and it is not `===` to `(a = 1,)`. The approved design does not name this. So these points follow Julia:
+
+- **The type has the form of Julia,** `NamedTuple{:width,:height,Tuple{Int,Int}}`: the names as symbols, and one tuple type. The rules for what stands in braces already read such a text, so an edit of a struct
+  that a part names, a type parameter and a use need no rule of their own.
+- **A literal whose types only the run knows has a limit,** `NamedTuple{:a,<:Tuple{Any}}` for `(a = item,)` with `item::Any`. A written `@NamedTuple{a::Any}` has no limit, so it is exact, and `typeof` of its value is a constant. No
+  text of a program can write the form with the limit.
+- **A place that converts in Julia converts here:** a field, an element, a result with a written type. A value goes there when its names are the same, in the same order, and each part fits. An argument of a method converts
+  nothing, as in Julia.
+- **In a place of an open type** the first word is the number of a second slot, `type NamedTuple`. The first part of the form is the list of the names, as one symbol such as `width,height`. So the table of the symbols keeps each list one time, and
+  the search, the move, `===` and the number of the content need no code of their own. A part whose written type is open has the number of this open type, and its value is a pointer.
+- **`NamedTuple` without braces is an open type.** All its values have the type number of `type NamedTuple`, so `isa`, a method `f(options::NamedTuple)` and a `Union` with it work as for a struct. `options.width` and
+  `getfield(options, name)` find the name in the run.
+- **Two named tuples with different names join to `NamedTuple`,** as two functions join to `Function`.
+- **A name that is not there** is an error of the edit when the compiler knows the names, and else a `FieldError` in the run, as in Julia.
+
+**Refused, with a message:** `(; options...)` and `(; name => value)`, which need the keywords from a value (part 6 of step 3); `(; width, height) = size`, as the design says; `size[:width]`, because `getfield` does it; and a method that would be
+selected by the types in a named tuple which only the run knows, until part 6.2.
+
+The steps of part 6.3:
+
+- [ ] The rules of the types and the text: the parser, the reader, the printer, and the uses of a type, compared with the parser of Julia.
+- [ ] The checker and the code for a named tuple whose types the code knows, compared with stock Julia.
+- [ ] The form in a place of an open type, the type `NamedTuple`, and the print.
+- [ ] `getfield` with a name that is a value, and `FieldError`.
+- [ ] The requests of an instance, the facts of a method, the comparison of two runs, and the values of an instance after an edit of a struct, in both servers.
+- [ ] The random programs, the documents, the seed and the exact measures.
+
 ### Part 7: the proof of the step
 
 3,000 random programs with all values of this step give the result of stock Julia, with equal bits for floats. The decisions of the parts go into
