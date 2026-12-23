@@ -405,6 +405,9 @@ is_condition_type(value) = value == :(Base.Condition)
 
 const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>>]
 
+"The operators that are a value of the language, as in `reduce(+, items)`."
+const VALUE_OPERATORS = filter(!in((:(===), :!==, :isa)), OPERATORS)
+
 # Julia reads these words after the `$` of a text as variables, and the language refuses them.
 const WORDS = (:baremodule, :begin, :break, :catch, :const, :continue, :do, :else, :elseif, :end, :export, :finally, :for, :function, :global, :if, :import, :let,
                :local, :macro, :module, :quote, :return, :struct, :try, :using, :while, :in, :isa, :where)
@@ -425,6 +428,7 @@ function describe_value(value)
     # In the tree of Julia, `end` stands only in an index.
     value === :end && return "(end)"
     value in (:Vector, :Type, :Val) && return describe_name(value)
+    value in VALUE_OPERATORS && return string(value)
     value isa Symbol && return get(C_TYPES, value, describe_variable(value))
     check(value isa Expr)
     (; head, args) = value

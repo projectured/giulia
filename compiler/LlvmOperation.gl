@@ -441,9 +441,11 @@ function write_exact_identity!(writer::LlvmWriter, left::String, right::String, 
     return result
 end
 
-# `&&` and `||` compute their second value only when the first one does not decide.
+# `&&` and `||` compute their second value only when the first one does not decide. The result has an open type when the second value has one.
 function write_choice!(writer::LlvmWriter, node::Node)
-    left = write_value!(writer, node.children[1])
+    checker = writer.checker
+    left = write_test!(writer, node.children[1])
+    is_open = is_open_type(checker.program, node.type)
     number = make_label_number!(writer)
     left_label = writer.label
     if node.name == NAME_AND
@@ -453,10 +455,15 @@ function write_choice!(writer::LlvmWriter, node::Node)
     end
     add_label!(writer, "right", number)
     right = write_value!(writer, node.children[2])
+    if is_open
+        right = write_converted!(writer, right, node.children[2].type, node.type)
+        # The left value decides, so it is known.
+        left = write_box!(writer, get_flag_text(node.name == NAME_OR), NAME_BOOL)
+    end
     right_label = writer.label
     add_line!(writer, ["br label %end", number])
     add_label!(writer, "end", number)
-    return add_value!(writer, ["phi i1 [ ", left, ", %", left_label, " ], [ ", right, ", %", right_label, " ]"])
+    return add_value!(writer, ["phi ", get_llvm_type!(checker, node.type), " [ ", left, ", %", left_label, " ], [ ", right, ", %", right_label, " ]"])
 end
 
 # A shift works on 64 bits, and the rest of the bits goes away after it. A negative distance shifts to the other side. A shift of a `Bool` gives an `Int`.

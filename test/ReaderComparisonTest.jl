@@ -42,6 +42,14 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     compare_statements(statements) = compare_readers("function f(x, a, b)\n $statement\n return x\nend" for statement in statements)
     @test compare_statements(same_line) == (; accepted = length(same_line), rejected = 0, stricter = 0, different = 0)
     @test compare_statements(later_line) == (; accepted = 0, rejected = length(later_line), stricter = 0, different = 0)
+    # An operator alone is a value.
+    places = ["x = @", "x = @ # c", "x = f(@, a)", "x = f(a, @)", "x = f(a; b = @)", "x = [@, a]", "x = (@, a)", "x = (@)", "x = (@)(a, b)", "x = y -> @", "return @", "@", "a < b && return @"]
+    statements = [replace(place, "@" => operator) for place in places for operator in JuliaReader.VALUE_OPERATORS]
+    @test compare_statements(statements).different == 0
+    @test compare_statements(filter(!contains("(a, b)"), statements)).accepted > 150
+    statements = [replace(place, "@" => operator) for operator in ("+", "<", "!", "&", "===", "&&", ":") for place in ("x = @\n a", "x = f(@\n)", "x = f(; @)", "@ = a", "(@, x) = a",
+                  "x = @ -> a", "x = (@) -> a", "x = (@).a", "x = (@)[1]", "x = @ + @", "x = (@) + (@)", "x = a ? @ : b", "x = \"\$(@)\"", "x = \"\$@\"", "for @ in a\n end", "x = [@ a]")]
+    @test compare_statements(statements).different == 0
     # The parser of Julia knows no rule of a scoped value with a type, of a keyword as a type, and of a variable with the name of `with`.
     @test compare_readers(["const DEPTH = ScopedValue(0::T)", "function f(x, y = 1, ::String)\n return x\nend"]) == (; accepted = 0, rejected = 2, stricter = 0, different = 0)
     @test compare_readers(["function f(x)\n if x == $value$text\n  return 1\n end\n return 2\nend" for value in ("true", "false", "1") for text in ("\"\"", "\"a\"", "\"\"\"a\"\"\"")]) ==

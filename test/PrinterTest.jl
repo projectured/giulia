@@ -253,7 +253,8 @@ const PRINTED_FORMS = replace(raw"""
     """, "@@@" => "\"\"\"")
 
 # The printer gives these back as they are, or in the form after the `=>`.
-const EXPRESSIONS = ["f(a; b = 1)", "f(a, b = 1)" => "f(a; b = 1)", "f(a; b)", "f(a; b = b)" => "f(a; b)", "f(; b = 1, c = d)",
+const EXPRESSIONS = ["f(+, a)", "f((-), (*))" => "f(-, *)", "(+)" => "+", "(+).a", "(+)[1]", "(+) === f", "a == (==)", "!(+)", "-(!)", "[+, -]", "[(-)]" => "[-]", "(+, 1)", "x -> +",
+    "f(a; b = >>>)", "(+)::Function", "(+)(a, b)" => "a + b", "(-)(a)" => "-a", "(!)(a)" => "!a", "f(<)(a)", "f(a; b = 1)", "f(a, b = 1)" => "f(a; b = 1)", "f(a; b)", "f(a; b = b)" => "f(a; b)", "f(; b = 1, c = d)",
     "(a + b) * c", "a + b * c", "a - (b - c)", "a - b - c", "a + b - c", "(a || b) || c", "a || b || c", "a || (b || c)" => "a || b || c", "a || (b || c) || d", "a || ((b || c) || d)" => "a || (b || c) || d",
     "a && b || c && d", "a && (b || c)", "(a == b) == c", "a == (b == c)", "a + 1 == b * 2", "a == b && !c", "!(a && b)", "!(a == b)", "!a.b", "(!a).b", "!!a", "!f(a)", "(a + b).c",
     "(a + b)[c]", "f(a).b[c].d", "A(1).b", "(-1).a", "(5).a", "(true).a", "(\"a\").b", "-1 + -2", "a - -1", "(a & 1) == 0", "a & b & c", "a & (b & c)", "(a | b) & c", "a | (b & c)", "(a << 1) + b",
@@ -305,6 +306,9 @@ end
     @test print_text("function f(a::Int)\n if a == 1 # one\n else return 2 # two\n end # three\n return 0\nend") ==
           "function f(a::Int)\n    if a == 1                                # one\n    else\n        return 2                             # two\n        # three\n    end\n    return 0\nend\n"
     @test print_text("# only\nconst A = 1\n# two\nconst B = 2") == "# only\nconst A = 1\n\n# two\nconst B = 2\n"
+    # A comment stands behind the last statement before it in its line. One that starts in the last line of another comment belongs to the same statement.
+    @test print_text("function f(a)\n a = 1 #= one =# #= and\n more =# ; a = 2; a = 3 # three\n # four\n a = 4 #= 4 =#; return a #= last =# end") ==
+          "function f(a)\n    a = 1                                    # one and more\n    a = 2\n    a = 3                                    # three\n    # four\n    a = 4                                    # 4\n    return a                                 # last\nend\n"
     @test print_text("function g(a::Int, b = 2;c::Int=3, d)\n return a\nend") == "function g(a::Int, b = 2; c::Int = 3, d)\n    return a\nend\n"
     # The names of C mean the types of the language, and `Cvoid` behind an address is `Nothing`, so the printed text has these types.
     @test print_text("function f(x::Cint, y::Ptr{Cvoid})\n return Cdouble(x) + g(Ptr{Csize_t}(y), Clong[], typeof(x) === Cint)\nend") ==
