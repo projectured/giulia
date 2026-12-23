@@ -6,6 +6,10 @@
 function find_restricted_fact(word::String)
     if word == EXACT_TYPES_WORD
         return FACT_EXACT_TYPES
+    elseif word == KEEPS_NOTHING_WORD
+        return FACT_KEEPS_NOTHING
+    elseif word == FRESH_RESULT_WORD
+        return FACT_FRESH_RESULT
     end
     fact = find_declared_fact(word)
     if fact != 0 && get_declared_value(word) != FACT_YES
@@ -141,20 +145,16 @@ function find_function_facts(program::Program, name::Int)
     return facts
 end
 
-# The facts that a call such as `select area(Shape)` keeps, each as a bit: those of the set of its function, because each method that the run can select
-# keeps them. There are two exceptions. The call itself is the step that breaks `exact_types`. And it throws an exception when no method fits, or when two fit
-# and none of them accepts fewer types.
+# The facts that a call such as `select area(Shape)` keeps, each as a bit: those of the set of its function that hold for the call too, because each method
+# that the run can select keeps them. The other facts do not go to the call. It is the step that breaks `exact_types`. It throws an exception when no method
+# fits, or when two fit and none of them accepts fewer types. It can put its result into a box, which is a new value. And a caller that asks who holds an
+# object needs the objects, which no word says.
 function find_selected_facts(program::Program, slot::Int)
-    selected = 0
-    if has_slot_start(program.names, slot, SELECT_SLOT_START)
-        facts = find_function_facts(program, find_function_name(program, get_inner_slot(program.names, slot)))
-        for fact in 1:FACT_COUNT
-            if has_fact(facts, fact) && fact != FACT_EXACT_TYPES && fact != FACT_THROWS_NOTHING
-                selected = selected | get_fact_bit(fact)
-            end
-        end
+    if !has_slot_start(program.names, slot, SELECT_SLOT_START)
+        return 0
     end
-    return selected
+    passed = get_fact_bit(FACT_READS_ONLY) | get_fact_bit(FACT_NO_OUTSIDE_EFFECT) | get_fact_bit(FACT_ENDS) | get_fact_bit(FACT_SAME_RESULT)
+    return find_function_facts(program, find_function_name(program, get_inner_slot(program.names, slot))) & passed
 end
 
 # Whether the line of a function has a set. A function without a set costs one input. The name of a function that the compiler makes has a space, as in
@@ -199,6 +199,12 @@ function get_restriction_word(fact::Int)
         return THROWS_NOTHING_WORD
     elseif fact == FACT_EXACT_TYPES
         return EXACT_TYPES_WORD
+    elseif fact == FACT_MAKES_NOTHING
+        return MAKES_NOTHING_WORD
+    elseif fact == FACT_KEEPS_NOTHING
+        return KEEPS_NOTHING_WORD
+    elseif fact == FACT_FRESH_RESULT
+        return FRESH_RESULT_WORD
     end
     return NO_OUTSIDE_EFFECT_WORD
 end
@@ -372,11 +378,11 @@ function describe_restriction_break(checker::FunctionChecker, fact::Int)
         end
     elseif value == FACT_DECLARED_YES && fact == FACT_ENDS
         problem = "this call ends only by the measures of the cycle of calls, which are a promise"
-    elseif is_call_step(step.kind)
+    elseif has_method_step(step.kind)
         problem = combine_texts([describe_called_break(checker, summary, fact), describe_way(names, parts, fact)])
     elseif step.kind == STEP_STORE && fact == FACT_READS_ONLY
         problem = combine_texts([describe_write(checker, node), " changes ", describe_changed_objects(checker, summary.causes[fact])])
-    elseif step.kind == STEP_THROW
+    elseif step.kind != NO_CAUSE_STEP && parts[1].is_about_method
         problem = combine_texts(["this ", parts[1].text])
     elseif step.kind != NO_CAUSE_STEP
         problem = parts[1].text
@@ -451,6 +457,16 @@ function describe_called_break(checker::FunctionChecker, summary::Summary, fact:
         return "this call has a step whose cost depends on a type that only the run knows"
     elseif fact == FACT_EXACT_TYPES
         return "the compiler can not say whether this call has a step whose cost depends on a type that only the run knows"
+    elseif value == FACT_ONLY_PRINTS
+        return combine_texts(["this call", describe_no(FACT_NO_OUTSIDE_EFFECT, true)])
+    elseif fact == FACT_KEEPS_NOTHING && value == FACT_NO
+        return "this call can put an object of an argument into the result, into another argument, into C or into a task"
+    elseif fact == FACT_KEEPS_NOTHING
+        return "the compiler can not say who holds an object of an argument after this call"
+    elseif fact == FACT_FRESH_RESULT && value == FACT_NO
+        return "after this call, the result can be a value that existed before, or another value can hold it"
+    elseif fact == FACT_FRESH_RESULT
+        return "the compiler can not say whether the result is fresh after this call"
     elseif value == FACT_NO
         return combine_texts(["this call", describe_no(fact, true)])
     end
@@ -460,6 +476,8 @@ end
 function describe_possible_no(fact::Int)
     if fact == FACT_SAME_RESULT
         return " gives the same result each time"
+    elseif fact == FACT_MAKES_NOTHING
+        return " makes a value"
     end
     return " has an effect outside of the program"
 end
@@ -468,6 +486,7 @@ end
 function describe_changed_objects(checker::FunctionChecker, step::Int)
     program = checker.program
     facts = make_local_facts(length(checker.argument_types), length(checker.variables))
+    set_argument_objects!(facts, program, checker.argument_types)
     add_all_steps!(facts, checker)
     summaries = read_called_summaries!(facts, program)
     if program.needed != 0 || step < 1 || step > length(facts.kinds)
@@ -477,9 +496,9 @@ function describe_changed_objects(checker::FunctionChecker, step::Int)
     solve_local_facts!(solution, facts, summaries)
     objects = 0
     if facts.kinds[step] == STEP_STORE
-        objects = solution.values[facts.targets[step]]
+        objects = get_changing(solution, solution.values[facts.targets[step]])
     elseif facts.kinds[step] == STEP_CALL
-        objects = compute_called_objects(solution, facts, step, summaries[facts.places[step]].changed)
+        objects = compute_changed_objects(solution, facts, step, summaries[facts.places[step]].changed)
     end
     objects = objects & solution.arguments
     if objects == 0

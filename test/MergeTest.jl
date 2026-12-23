@@ -324,6 +324,14 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             @test describe(() -> merge_branch!(store, "b", "a")) == []
             @test contains(show(store, "a"), "(a::Color, b::Color)") && contains(show(store, "a"), "(a::Order, b::Order)")
         end
+        with_program(start) do store, edit
+            # The same holds for the methods of the call of two structs, and a new name of a struct reaches the method of the other branch.
+            edit("a", "set"; input = "function (color::Color)(factor::Int)\n    return color.red * factor\nend\n")
+            edit("a", "rename", "Order", "Request")
+            edit("b", "set"; input = "function (order::Order)(factor::Int)\n    return order.count * factor\nend\n")
+            @test describe(() -> merge_branch!(store, "b", "a")) == []
+            @test contains(show(store, "a"), "function (color::Color)(factor::Int)") && contains(show(store, "a"), "function (order::Request)(factor::Int)")
+        end
         with_program(start * compare("Color", "a.red == b.red")) do store, edit
             edit("a", "set"; input = compare("Color", "b.red == a.red"))
             edit("b", "delete", "==(Color, Color)")
@@ -432,6 +440,15 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
             @test [(conflict.slot, conflict.part, conflict.from === nothing) for conflict in describe(() -> merge_branch!(store, "main", "b"))] == [("State", "content", true)]
             merge_branch!(store, "main", "b"; resolutions = Resolutions("", ["State"]))
             @test !contains(show(store, "b"), "struct State")
+        end
+    end
+
+    @testset "an edit of an open name, and another name for its thing in the target" begin
+        make_call(name) = "function f(x::Int)\n    return $name()\nend"
+        with_program(make_call("g") * "\nfunction u()\n    return 1\nend\nfunction v()\n    return 2\nend") do store, edit
+            # Each branch gives the call a function of its own. One of them then gets the open name in the target, and the edit of the source stays an edit.
+            edit("a", "set"; input = make_call("u")), edit("b", "set"; input = make_call("v")), edit("b", "rename", "u", "g")
+            @test describe(() -> merge_branch!(store, "a", "b")) == [(slot = "f(Int)", part = "content", from = make_call("g"), into = make_call("v"))]
         end
     end
 

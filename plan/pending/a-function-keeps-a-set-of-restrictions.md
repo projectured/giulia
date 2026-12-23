@@ -420,12 +420,16 @@ Written on 2026-12-23, before the code. The points are decisions of the assistan
 place. The error names what brought the word: "`no_outside_effect` of `Algorithm`, which the function `area` keeps". An error in the line itself stands at the line, and it is the obstacle of each
 method. A method with keywords has the set of its function too.
 
-**A call that selects its method.** The summary of the slot `select area(Shape)` is unknown today. Now each word of the set of `area` is a yes in it, with two exceptions:
+**A call that selects its method.** The summary of the slot `select area(Shape)` is unknown today. Now four words of the set of `area` are a yes in it: `no_outside_effect`,
+`reads_only`, `same_result` and `ends`. The other words are none:
 
 - **`exact_types`:** the call itself is the step that breaks it (section 7).
 - **`throws_nothing`:** the selection can find no method that fits, or two without a winner, and this is an exception
   ([decision 106](../../documentation/design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). Section 7 did not say this. A method that
   needs the word tests the value with `isa` first.
+- **`makes_nothing`, `keeps_nothing` and `fresh_result`:** steps 6 to 8 of the facts brought these words after the design. The call can put its result into a box, which is a new value. The two
+  others are facts about objects: a caller needs to know which objects the result and the arguments hold, and a word does not say it. So a method that needs one of the three tests the value
+  with `isa` first. A later step can pass on `keeps_nothing` and `fresh_result` for a function that also keeps `reads_only`.
 
 **The cycles.** When the set of `area` has `ends`, a caller has a call of `select area(Shape)` in the graph, and this slot calls each method of `area`. A new method changes the answer of this slot alone,
 so each caller keeps its answer. Without `ends` in the set, the call is unknown for `ends` in any case, so the graph stays as it is and costs nothing.

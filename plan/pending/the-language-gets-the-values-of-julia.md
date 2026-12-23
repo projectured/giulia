@@ -334,7 +334,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   Parts 1 to 4 are done on 2026-12-20. The two rows that need tuples, `f(items...)` and `draw(text; options...)`, are parts 5 and 6. They wait for parts 6.2 and 6.3 of step 2.
   *Done when* each row of the table of section 6 comes from the real server, and each rule has a test that compares with stock Julia.
 - [ ] **Step 4: texts, lists from a rule, and print.** The other rows of section 4. [Section 15](#15-the-design-of-steps-4-and-5) has its design and its five parts. Part 4.1 needs nothing that is open.
-  [Another plan](a-program-prints-values-and-reads-numbers.md) brings a part of these rows earlier: `"$name"`, `string`, `print` and `println` for plain values, and `parse`.
+  [Another plan](../done/a-program-prints-values-and-reads-numbers.md) brings a part of these rows earlier: `"$name"`, `string`, `print` and `println` for plain values, and `parse`.
   *Done when* each row has a test that compares with stock Julia. The regular expressions, `f.(items)` and the matrices are part 4.5, after the JSON editor.
 - [ ] **Step 5: the library.** The branch `library` with each function that the thin chain of the port needs, so the 157 names that it uses. [Section 15](#15-the-design-of-steps-4-and-5) has its design and its three
   parts. Part 5.1 is done on 2026-12-22 ([what it found](#what-part-51-found)).
@@ -701,7 +701,7 @@ that runs for days collects them without an end. **Rejected:** a box for each pa
 - [ ] **Part 6.2: tuples of each length.** `Tuple`, `Tuple{Vararg{Item}}`, `NTuple{N,Int} where {N}`, `(steps..., step)`, a tuple type that selects a method, `typeof` of a tuple whose types only the run knows, and the
   fields of `BoundsError`, `InexactError` and `MethodError` that hold a tuple. *Done when* each rule has a test that compares with stock Julia. *Needs* part 6.1, and part 3 of the type parameters, which
   selects a method by the form of a type.
-- [ ] **Part 6.3: named tuples.** Built on 2026-12-23 ([how it is built](#how-part-63-is-built)). The seed and the exact measures are open. *Done when* each rule above has a test that compares with
+- [x] **Part 6.3: named tuples.** Done on 2026-12-23 ([how it is built](#how-part-63-is-built)). *Done when* each rule above has a test that compares with
   stock Julia. *Needs* part 6.1.
 
 #### How part 6.1 is built
@@ -855,14 +855,24 @@ The steps of part 6.3:
   - **A variable of the type `NamedTuple` can hold each struct and each function,** so an update of the instance walks from it as from `Any`.
   - **A request did not find the variable of a short keyword,** as in `draw(text; scale)`, and so not that of `(; scale)`. One line repaired both.
   - **The description of a tuple with names says whether only the run knows the type of a part.** The instance prints a variable from the description of its type, and `(a = item,)` prints without a type in Julia.
-- [ ] The random programs, the documents, the seed and the exact measures. The random programs are done on 2026-12-23: 40 % of the programs have types of tuples with names, half of them with a part of an open type, and the
+  - **A field of two structs can have tuple types of two layouts,** such as `Tuple{@NamedTuple{a::Int},Int}` and `Tuple{NamedTuple,Int}`. A use gives the second type, which is no open type, and the code read each value in its
+    layout, so the run ended with signal 11. The repair of `open-fields` (870e9253) reads such a value through the run process, because `is_exact_type` asks each part. Two types of tuples with names never contain one another, so
+    a field with two of them gives `Any`, which had no fault.
+- [x] The random programs, the documents, the seed and the exact measures. Done on 2026-12-23. 40 % of the programs have types of tuples with names, half of them with a part of an open type, and the
   type `NamedTuple`. The random numbers for them come from a generator of their own, so each other program of a seed stays the same.
   - They found one fault: `invoke(f, Tuple{typeof(options)}, options)` with `options::NamedTuple` was refused, although it works with `options::Any`.
-  - The seed of `KeptAnswerTest.jl` no longer reaches each kind of question, and all answers are right. It has the seed 2425, one of 80 that were tried. A merge that changes the programs of a seed can need another one.
+  - The seed of `KeptAnswerTest.jl` no longer reaches each kind of question, and all answers are right. It has the seed 3027, and about one of 40 seeds covers each case. A merge that changes the programs of a seed can need another one.
   - The short comparisons with other programs found two faults in the test tools, which each program can meet: the check of a set of restrictions wrote `same_result` beside a declared `outside_effect`, which the checker
     refuses, and a name that is not clear can stand in a condition of a method.
   - **The size of the run process goes in pages of 4 KB.** Its code ended 481 bytes above a page boundary, so the named tuples added 8 KB to each executable. The functions that print or find such a tuple run seldom, so they have
     the mark `RARE`, and `make_tuple` makes no copy of the types. Now an executable has 4 KB more than on `open-fields` (2.6 %), and the small run process 3.2 % more. 1.3 KB of the page are free.
+  - **The seed** has 3,308 functions in 3,049,581 bytes.
+  - **The cost against `open-fields` 0e5bd68b.** The compiler has 2.6 % more functions, its file is 2.0 % larger, and it needs 2.9 % more instructions for its own source, which is larger too, and 0.5 % more for the source of 2bb1785.
+    The first build of the compiler needs 2.5 % more, and a build without an edit 2.1 % more. The owner accepted these losses, and those of the executables, before the land. `set --whole`
+    needs 0.8 % more, and the other cycles of an edit are inside their steps.
+  - **A `load` into an empty store needs 1.95 % more, and the code of the server is not the cause.** A profile of both versions gives the server code 0.1 % more. The search of the memory does 0.6 of the 0.7 thousand million more
+    instructions.
+  - **A process of the comparison `questions` needs up to 4.9 GB** after five rounds, so a runner of GitHub has two of them.
 
 ### Part 7: the proof of the step
 
@@ -1231,7 +1241,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [ ] **Part 4.3: lists from a rule, `enumerate`, `zip` and `pairs`.** *Done when* 1,000 random lists give the elements and the type of stock Julia, but for the limit above. *Needs* part 3 of the type parameters, part 2 of
   [the closures](a-call-selects-its-method-when-the-program-runs.md#the-parts), and part 3 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4).
 - [ ] **Part 4.4: print.** *Done when* the print of 10,000 random values with own `show` methods equals that of stock Julia, and a new name repeats exactly the tests that printed it. *Needs* step 3 of
-  [the print of plain values](a-program-prints-values-and-reads-numbers.md), step 2 of the operations, and part 2 of the closures.
+  [the print of plain values](../done/a-program-prints-values-and-reads-numbers.md), step 2 of the operations, and part 2 of the closures.
 - [ ] **Part 4.5: the rest,** after the JSON editor: regular expressions with PCRE2, `f.(items)`, and matrices. If the report of the converter for the thin chain names one of them, it comes before.
 
 **Step 5: the library**

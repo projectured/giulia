@@ -76,7 +76,8 @@ struct CallGraph
     targets::Vector{Int}
 end
 
-# The cycles of calls of the program: each set of methods that reach each other through calls, and each method that calls itself. A cycle has
+# The cycles of calls of the program: each set of methods that reach each other through calls, and each method that calls itself. The start of a task
+# counts as a call here, because the facts of the method read those of the function of the task. A cycle has
 # its methods in the order of their texts, one in each line. An empty line is between two cycles, which are in the order of their texts. A method
 # in no cycle is not in the answer, so the answer changes only when a cycle comes, goes, grows or gets smaller.
 function compute_cycles(program::Program)
@@ -371,7 +372,7 @@ function compute_cycle_facts(program::Program, slot::Int)
     called = Int[]                           # the methods outside of the cycle that its methods call
     for facts in all_facts
         for step in 1:length(facts.kinds)
-            if is_call_step(facts.kinds[step])
+            if has_method_step(facts.kinds[step])
                 if get_slot_place(places, facts.slots[step]) == 0
                     push!(called, facts.slots[step])
                     set_slot_place!(places, facts.slots[step], length(members) + length(called))
@@ -393,7 +394,12 @@ function compute_cycle_facts(program::Program, slot::Int)
     end
     # When the measures cut each cycle of calls, the methods start as methods that end, and each one stays so until a step of its own or a
     # call says another thing.
+    # A method that only starts a task of a method of the cycle returns at once, so such a cycle needs no measure.
     has_measures = find_method_without_measure(all_facts) == 0
+    needs_measures = false
+    for facts in all_facts
+        needs_measures = needs_measures || facts.declared[FACT_ENDS] == FACT_YES
+    end
     if has_measures
         for index in 1:length(members)
             if all_facts[index].is_known
@@ -426,7 +432,7 @@ function compute_cycle_facts(program::Program, slot::Int)
     bytes = UInt8[]
     for index in 1:length(members)
         summary = own_summaries[index]
-        if has_measures && summary.values[FACT_ENDS] == FACT_YES
+        if has_measures && needs_measures && summary.values[FACT_ENDS] == FACT_YES
             # The yes holds because of the measures. The cause is the first call of a method of the cycle.
             summary.values[FACT_ENDS] = FACT_DECLARED_YES
             summary.causes[FACT_ENDS] = find_member_call(all_facts[index], length(members))

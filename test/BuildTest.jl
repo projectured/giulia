@@ -310,6 +310,81 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test run_file(`$path one sizes`) == (23, "", "")
                 code, output, errors = run_file(`$path one text`)
                 @test (code, output) == (1, "") && startswith(errors, "count-kinds: a value of String has no field size\n")
+                # The call has code of its own in an executable, and `collect` keeps it too.
+                @test first(send("collect")) == 0
+                code, answer = send("build", "main", "count_kinds(Vector{String})", path)
+                @test code == 0 && read_number_field(answer, "compiled") == 0
+            end
+        end
+    end
+
+    @testset "Ctrl-C stops an executable with an exception that a `catch` can take, and a second one ends the process" begin
+        program = """
+            const LIBC = "libc.so.6"
+            function say(text::String)
+                ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
+                return nothing
+            end
+            function compute(number::Int)       # a loop without calls
+                while number >= 0
+                    number = xor(number, 1)
+                end
+                return number
+            end
+            function count_calls(depth::Int)::Int
+                depth == 0 && return 1
+                return count_calls(depth - 1) + count_calls(depth - 1)
+            end
+            function run_mode(arguments::Vector{String})::Int
+                say("ready\\n")
+                if arguments[1] == "loop"
+                    return compute(1)
+                elseif arguments[1] == "calls"
+                    return count_calls(60)
+                elseif arguments[1] == "finally"
+                    try
+                        return 3
+                    finally
+                        compute(1)
+                    end
+                end
+                try
+                    arguments[1] == "caught calls" && return count_calls(60)
+                    if arguments[1] == "caught sleep"
+                        wait(@async sleep(3600))
+                    end
+                    return compute(1)
+                catch exception
+                    exception isa InterruptException && return 7
+                end
+                return 0
+            end
+            """
+        # Start the program, press Ctrl-C when it says that it is ready, and press it again as long as the program runs when `is_repeated`.
+        function press(path, mode; is_repeated = false)
+            errors = IOBuffer()
+            process = open(pipeline(ignorestatus(`$path $mode`); stderr = errors))
+            readline(process)
+            kill(process, Base.SIGINT)
+            limit = time() + 60
+            while is_repeated && process_running(process) && time() < limit
+                sleep(0.02)
+                kill(process, Base.SIGINT)
+            end
+            wait(process)
+            return (process.termsignal != 0 ? -process.termsignal : process.exitcode, first(split(String(take!(errors)), '\n')))
+        end
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path = joinpath(folder, "run-mode")
+                @test first(send("build", "main", "run_mode(Vector{String})", path)) == 0
+                # A signal can come between the read and the write of the word of a check, so each mode runs many times.
+                for mode in ("caught loop", "caught calls", "caught sleep"), _ in 1:20
+                    @test (mode, press(path, mode)) == (mode, (7, ""))
+                end
+                @test press(path, "loop") == press(path, "calls") == (1, "run-mode: InterruptException()")
+                @test press(path, "finally"; is_repeated = true) == (-Base.SIGINT, "")
             end
         end
     end
@@ -360,6 +435,63 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     code, output, errors = run_file(`$path $name`)
                     @test (code, output) == (1, "") && startswith(errors, "call-all: $reason\n")
                 end
+            end
+        end
+    end
+
+    @testset "an executable calls structs that are functions, and names them in the reason of its end" begin
+        program = """
+            abstract type Step end
+            struct Add <: Step
+                count::Int
+            end
+            struct Times <: Step
+                count::Int
+            end
+            function (add::Add)(value::Int)
+                return value + add.count
+            end
+            function (times::Times)(value::Int)
+                requires(value < 100)
+                return value * times.count
+            end
+            function find_step(name::String)::Any
+                if name == "add"
+                    return Add(3)
+                elseif name == "times"
+                    return Times(5)
+                elseif name == "closure"
+                    return value -> value::Int + 1
+                end
+                return name
+            end
+            function call_all(arguments::Vector{String})::Int
+                total = 1
+                steps = Step[]
+                for name in arguments
+                    step = find_step(name)
+                    total = step(total)::Int
+                    if step isa Step
+                        push!(steps, step)
+                    end
+                end
+                for step in steps
+                    total = step(total)
+                end
+                return total
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path = joinpath(folder, "call-all")
+                @test first(send("build", "main", "call_all(Vector{String})", path)) == 0
+                # The total is 1, 4, 20 and 21 for the names, and then 24 and 120 for the kept steps.
+                @test run_file(`$path add times closure`) == (120, "", "")
+                code, output, errors = run_file(`$path none`)
+                @test (code, output) == (1, "") && startswith(errors, "call-all: no method fits the call of a value of the type String, which is no function\n")
+                code, output, errors = run_file(`$path add times times times`)
+                @test (code, output) == (1, "") && contains(errors, "value < 100") && contains(errors, "(::Times)(Int)") && !contains(errors, "::(")
             end
         end
     end
@@ -544,6 +676,25 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     return 9
                 end
             end
+            function read_numbers(source::Fixed)
+                return source.number
+            end
+            function read_numbers(source::Source)
+                return length([source_number(source), 1])
+            end
+            function source_number(source::Source)
+                return 2
+            end
+            function read_only(source::Source)
+                declares(makes_nothing)
+                return read_numbers(source)
+            end
+            function show_made(arguments::Vector{String})::Int
+                sources = Source[]
+                push!(sources, Fixed(3))
+                push!(sources, Parent(5))
+                return read_only(sources[length(arguments) + 1])
+            end
             function show_count(arguments::Vector{String})::Int
                 sources = Source[]
                 push!(sources, Fixed(3))
@@ -560,7 +711,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 return sum_sources(sources)
             end
             """
-        broken = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`"
+        broken = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`"
         mktempdir() do folder
             with_new_server(folder) do send
                 send("set", "main"; input = program)
@@ -579,6 +730,10 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     @test run_file(`$path $arguments`) ==
                           (1, "", "count-2: `count_source(Source)` declares `same_result`, and its run called the function `$name`\ncount-2: made from program 2 of main\n")
                 end
+                path = joinpath(folder, "made-2")
+                @test first(send("build", "main", "show_made(Vector{String})", path)) == 0
+                @test run_file(`$path`) == (3, "", "")
+                @test run_file(`$path x`) == (1, "", "made-2: `read_only(Source)` declares `makes_nothing`, and its run made a value\nmade-2: made from program 2 of main\n")
                 # A `catch` takes the exception that the declaration names, and the other one ends the run.
                 path = joinpath(folder, "division-2")
                 @test first(send("build", "main", "show_division(Vector{String})", path)) == 0
@@ -777,7 +932,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 # these headers in the first 64 bytes.
                 loaded = read_word(small_process, length(small_process) - 64 + 24)
                 @test findall(whole_process[1:loaded] .!= small_process[1:loaded]) ⊆ [41:48; 61:64]
-                @test loaded + 2200 > length(small_process) > loaded
+                @test loaded + 2300 > length(small_process) > loaded
                 @test occursin("run_executable", String(copy(whole_process))) && !occursin("run_executable", String(copy(small_process)))
                 # The tools for a file of Linux, such as a debugger, open the file, and they find its code.
                 if Sys.which("objdump") === nothing
@@ -1011,6 +1166,47 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test run_file(`$path`) == (7, "", "")
                 rm(library)
                 @test run_file(`$path`) == (1, "", "call_greeting: could not load library \"$library\"\n$library: cannot open shared object file: No such file or directory\n" * origin)
+            end
+        end
+    end
+
+    # Each run makes 1,700 blocks of 100 kB, which take two pages each, so 223 MB together, and keeps the first ones. With almost nothing alive, a search starts
+    # after each 67 MB. With 1 MB alive, it is the same. With 9 MB alive, the first search gives up, and the next one would start at 268 MB. Each kept block has
+    # a number of its own, so the exit code says that no search changed one of them.
+    @testset "the limit of a search follows the values that live" begin
+        program = """
+            function run_blocks(arguments::Vector{String})::Int
+                kept = 10 * (Int(codeunit(arguments[1], 1)) - 48)
+                block = UInt8[]
+                for index in 1:100000
+                    push!(block, UInt8(1))
+                end
+                blocks = Vector{UInt8}[]
+                for index in 1:1700
+                    made = copy(block)
+                    made[100000] = UInt8(rem(index, 100))
+                    if index <= kept
+                        push!(blocks, made)
+                    end
+                end
+                for index in 1:length(blocks)
+                    if blocks[index][1] != UInt8(1) || blocks[index][100000] != UInt8(rem(index, 100))
+                        return 1
+                    end
+                end
+                return length(blocks)
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path, report = joinpath(folder, "blocks"), joinpath(folder, "searches")
+                @test first(send("build", "main", "run_blocks(Vector{String})", path)) == 0
+                normal_start = (name => nothing for name in ("GIULIA_SEARCH_EACH", "GIULIA_SEARCH_EACH_CHECKS", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY"))
+                for tens in (0, 1, 9)
+                    @test run_file(addenv(`$path $tens`, normal_start..., "GIULIA_SEARCH_REPORT" => report)) == (10 * tens, "", "")
+                end
+                @test [match(r"^searches (\d+) ", line)[1] for line in eachline(report)] == ["3", "3", "0"]
             end
         end
     end

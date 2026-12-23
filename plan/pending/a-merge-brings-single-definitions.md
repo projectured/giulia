@@ -4,8 +4,8 @@
 > [the roadmap](the-roadmap.md). Step 1, the probe, is done ([section 9](#9-the-results-of-the-probe)). It found that a merge can start from a wrong
 > version after a `collect`, so the plan stopped by its own rule. The owner approved six corrections on 2026-12-22
 > ([section 9.5](#95-the-corrections)), and sections 2 to 7 have them. Step 2, the small merge, is done ([section 10](#10-what-step-2-built)), and so is
-> step 3, the answer and the options ([section 11](#11-what-step-3-built)). Step 4 is the next one. Steps 4 and 5 only need the step before them. Step 6 also
-> waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
+> step 3, the answer and the options ([section 11](#11-what-step-3-built)), and step 4, the file `origins` in git ([section 12](#12-what-step-4-built)). Step 5
+> is the next one, and it waits for nothing. Step 6 also waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
 
 ## 1. The goal
 
@@ -209,12 +209,11 @@ giulia merge main library --known                  # the fixes of the program go
 **Git.** `giulia save` writes a file `origins` only when a program has an entry with a list that a later entry for all did not replace:
 
 ```
-# origins
-412       9c1e40d2…7b
-412(Int)  9c1e40d2…7b
+412 9c1e40d2…7b
+412(Int) 9c1e40d2…7b
 ```
 
-- **The first word** names the definition as the file `numbers` does. **The second one** is the hash of the files of a program that git has: the program of
+- **The first word** names the definition as the file `numbers` does. A definition that the program does not have any more has its long number. **The second one** is the hash of the files of a program that git has: the program of
   the entry, or the nearest programs behind it in the graph of the definition. So `save` computes no hash of a program that nobody saved, and a `collect`
   does not change the file, because it keeps each program that git has.
 - **The file `hash`** covers `origins` as it covers each other file.
@@ -222,7 +221,8 @@ giulia merge main library --known                  # the fixes of the program go
   load brings the program, a merge uses the entry.
 - **A limit:** when git has no program with the same version of the definition, the merge in the other clone starts from an older one. It can then ask a
   question that is no question. It can also lose a change without a word, when a side brought back an old text (section 9.1).
-- **A second limit:** two saves of one program can write two different files, when git got a nearer program between them.
+- **Two saves of one program write the same files,** also when git got a nearer program between them. The store keeps the lines that the first save wrote
+  ([section 12](#12-what-step-4-built)).
 
 **The store of another computer.** The plan of stage 7 gives each version a name that is equal in each store. The name is computed from the origins,
 so it must have the entries with a list too:
@@ -290,18 +290,18 @@ stops the plan and asks the owner.
   *Done when* the sentence of stage 9 of the roadmap holds inside one store: Bob takes two functions of Alice without the rest of her program, the
   answer names each thing that is missing, a fix of a function of a library goes from a program into the branch of the library without another thing,
   and the next merge of the library into this program has no conflict.
-- [ ] **Step 4: git.** Section 3.6: the file `origins` in `save` and `load`.
+- [x] **Step 4: git.** Done on 2026-12-23 ([section 12](#12-what-step-4-built)). Section 3.6: the file `origins` in `save` and `load`.
   *Done when* two servers that exchange through git give the same answer to each merge as one server with the same commands, where git has each
   version. A program without an entry has the same files as before. A `collect` changes no file of a program, and the file `origins` names no program that
   git does not have.
   *Needs* step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), which is done. This was a choice and not a need: only one server
   writes these files.
-- [ ] **Step 5: the proof and the measures.** Section 5, and the documents.
+- [ ] **Step 5: the proof and the measures.** Section 5, and the documents. In work ([section 13](#13-what-step-5-built)).
   *Done when* the comparison `merges` with small merges has no difference in 100,000 random steps, and the measures hold. Measure 2 runs again, on a
   machine with a load below 2.
 - [ ] **Step 6: another store.** The entries in the name of a version and in a copy, and `alice:main` as the source of a small merge. A copy looks at the
   graph of each definition when it computes from which versions a merge can start. The model of stage 7 gets entries with a list before this step.
-  After a copy, the order of the numbers is not the order of the origins, so the sweep of section 3.2 must take its order from the origins.
+  After a copy, the order of the numbers is not the order of the origins. The sweep of section 3.2 takes its order from the origins since step 4.
   *Done when* the sentence of step 3 holds with two stores in two containers, and each version has the same name in both.
   *Needs* step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
 
@@ -646,3 +646,169 @@ kinds of times come from two runs:
 - **Measure 5 holds.** The worst case is 1.5 times the edit, and the limit is 2 times.
 - **Measure 6 holds only for a function with few callers, and with less than about 800 open definitions.** It has two causes. `still_open` needs 17 to
   25 µs for each open definition. `source_tests` goes from the merged definition to all its callers, until it finds each test that the target does not have.
+
+## 12. What step 4 built
+
+`giulia save` writes the file `origins`, and `giulia load` gives the program its entries back. So a merge in the store of another clone starts where it starts in
+the store of the small merge. [Decision 163](../../documentation/design/architecture-decisions.md#163-the-file-origins-in-git-says-where-a-definition-came-from) has the
+reasons, and [git.md](../../documentation/package/server/git.md#where-a-definition-came-from) the rules.
+
+| Part | Where |
+|---|---|
+| the lines of a program, and the entries from them | [SavedOrigins.gl](../../server/SavedOrigins.gl), new |
+| an entry whose program the store does not have | the table `waiting_origins`. An entry goes away when it gets its program |
+| the lines that a program always has | the table `saved_origins`. No table got a column, because [the plan of a new version](a-store-takes-a-new-version-of-giulia.md) lets a new form add only tables |
+| the order of the commits in one load, and the places of the definitions | [LoadAnswer.gl](../../server/LoadAnswer.gl) |
+| the order of the sweep | `order_by_origins` of [OriginGraph.gl](../../server/OriginGraph.gl), from step 1 of the plan of a new version |
+| the commits that the server makes by itself | [GitBranch.gl](../../server/GitBranch.gl), from step 2 of [the plan of the common program](a-team-has-a-common-program.md): each commit has the file `origins` of its program |
+
+**What the work showed.** The plan did not say these things. The rules are choices of the assistant:
+
+| | What | Why |
+|---|---|---|
+| 1 | **A program that git has keeps its lines in the store.** This removes the second limit of section 3.6. | Otherwise the file `origins` changes when git gets a nearer program, although nobody edited the program. |
+| 2 | **The sweep takes its order from the origins, and not from the numbers.** The plan had this for step 6. | A load can bring the program of an entry after the program that has the entry. |
+| 3 | **A deleted definition has its long number in the line.** | The file `numbers` has no line for it, and a later merge must know that the deletion came from the source. |
+| 4 | **A definition gets the key of its place from the program of its line.** | The files have no keys of places. With a random key, the definition looks moved, and a merge in the other clone gives another answer. |
+| 5 | **A load reads the commit of a line before the commit that has the line,** when it reads both. The parents of a commit still come first. | Row 4 needs the program of the line. The order of `git rev-list` does not know the lines. A child of a commit can have the files that a line of this commit names, and in the first form, this child then lost its parents. |
+| 6 | **A line that a parent has too makes no new entry.** | The entry of the parent is behind the program already. |
+| 7 | **"Git has a program" means that a `save` wrote it or a `load` read it.** | The store does not see what a person commits. |
+| 8 | **The file has no title line, and one space between the two words.** | It is a file for programs, as `numbers`. |
+| 9 | **A file `origins` that no save writes is no program,** as for each other file. | A save of the loaded program must give the same files. |
+| 10 | **A definition that comes back without a line gets the place that it had in the newest program behind the commit.** | `--only wrap --replace` can bring back a definition from a branch whose edits are all merged. It gets no line, because the commits already name this branch. |
+| 11 | **`save` looks for the entries only when the store has one for a single definition.** | With 10,000 programs, the search needs 8.5 ms in SQLite, and a whole `save` of 10,000 functions needs 27 ms. The check needs 0.15 ms. |
+| 12 | **A small merge also notes the function, the struct and the group of each definition,** when both programs have the same version of it. This corrects step 2. | The comparison `small-merges` found it with the seed 6018. `--known` brought an edit of a method and noted only the method. A later merge then started from an older program for its function: it made a program without a change, and a rename of the function was a conflict. |
+| 13 | **The start of a server gives each entry that waits its program,** when the store has it already. | An older version of Giulia loads and saves a program without a look at the table of these entries. Without this, such an entry waits for ever. |
+| 14 | **Each program with a row in the two tables also has a row in `kept`** with the reason `origins`. | [The plan of a new version](a-store-takes-a-new-version-of-giulia.md) asks this of each new table that names a program. |
+
+**The land of step 4 also has two things that are not part of it.** Row 12 repairs step 2. And the functions of the server start at the slot 4,097 in place of 2,049
+([ServerBuild.jl](../../src/ServerBuild.jl)), because the compiler has about 2,041 functions and the next branches add more. This needs a new seed, which step 4 makes anyway.
+The owner approved both on 2026-12-23.
+
+**The checks on 2026-12-23,** before the merge with the branches that change the tables of the store. They run again after it:
+
+| Check | Result |
+|---|---|
+| `git-merges` | 208 rounds since the new tables, no difference |
+| `small-merges` | 100 rounds since the repair of row 12, no difference |
+| `exchange`, `loads`, `merges`, `collect` | 24, 24, 16 and 12 rounds, no difference |
+| `servers`, `store` | 16 rounds each. The seeds 7007 and 7014 show a difference, and `servers` shows the same two with the code of `main`. |
+| 23 planted faults in the new code | the tests find each one |
+
+**The checks after the merge with these branches,** on 2026-12-23, with the new seed:
+
+| Check | Result |
+|---|---|
+| the seed | 3,447 functions in 3,198,826 bytes, 1.25 % more than the seed of `git-branch-follows`. A clone that starts from it writes an equal seed. |
+| 25 test files that the step reaches, `FaultsTest` and `GitBranchTest` alone | They pass, 26,318 checks. |
+| 34 test files after the merge with the final code of `git-branch-follows` (8dc55efa), `FaultsTest` and `GitBranchTest` alone | They pass, 27,106 checks. The seed stays. |
+| `git-merges`, `small-merges`, `git-moves` | 24, 32 and 32 rounds, no difference |
+| `merges`, `exchange`, `loads`, `collect` | 16, 24, 24 and 12 rounds, no difference |
+| `servers`, `store`, `forms` | 12, 12 and 6 rounds, no difference |
+| 29 planted faults in the new code, also in the part of the git branch that follows | The tests find each one. At first they missed one: no test had a commit of another writer that changes only the file `origins`. `GitBranchTest` has this case now. |
+
+**The exact measures** of the merged code against those of `git-branch-follows` (8dc55efa), on 2026-12-23. These rows grow by more than 1 %:
+
+| Measure | Before | After | |
+|---|---|---|---|
+| `show main wrap` in 10,000 functions, instructions, four runs each | 1,860,505 | 1,906,238 | 2.5 % more |
+| `show main wrap State work_1`, instructions, the mean of four runs | 2,550,333 | 2,622,592 | 2.8 % more |
+| `uses main wrap`, instructions, the mean of four runs | 2,872,998 | 2,924,270 | 1.8 % more |
+| the seed in git | 3,159,372 bytes | 3,198,826 bytes | 1.25 % more |
+| memory that one of 16 programs has alone, 10,000 functions | 288 kB | 292 kB | 1.4 % more |
+
+Each request to the store needs about 46,000 instructions more, about 5 µs. A request opens a connection of its own, and SQLite then reads the definitions of all tables and indexes. This step
+adds two tables and one index. The smallest requests show it, and the others change by less than 1 %. The start of the functions of the server at the slot 4,097 changes none of these rows: a
+branch with the slot 2,049 gives the same numbers. The owner accepted the growth of the small read requests, up to 3 %, on 2026-12-23. The other way was to put the new data into tables that exist.
+
+**Row 12 and the branch `two-kinds-of-tables`.** That branch repairs two cases of a merge that starts from two programs. Its test of the function `far` expects one conflict,
+`far(Int)`, after a merge with `--known`. With row 12 the answer names two, `far` and `far(Int)`. A full merge in place of the one with `--known` gives the same two, with and
+without row 12. A text or a deletion for `far` answers both, and the merged program is the same. So the test expects `["far", "far(Int)"]` after the merge of the two branches.
+With this one change, both repairs together pass `SmallMergeTest` (373 checks), 24 rounds of `small-merges` and 16 rounds of `git-merges`.
+
+**The comparison `git-moves` after the merge with `git-branch-follows`:** 2 of 88 rounds ended early, on 2026-12-23. The second writer of the test could not write its commit,
+because the git branch moved between its read and its write (`not updating refs/heads/main`). The server compared nothing wrong in these rounds. The cause is probably a git that a
+stopped request left, as `write_program!` of the comparison says for the same case. Nobody saw this git at work: the two rounds came at a high load of the machine, and 64 later
+rounds did not show it again. The second writer now tries again.
+
+**What stays open, as limits** ([git.md](../../documentation/package/server/git.md#limits-of-today)):
+
+- Two programs with equal files have one hash, so an entry can name the other one after a load. The comparison ends such a round and counts it.
+- A program that was saved and never committed can stand in a line.
+- A definition can look moved when a store loads the target of a small merge first, and its source in a later command.
+- The server in Julia does not know the file, as proposal 12 says.
+
+**What an older server does with the two new tables:** it skips them, and their rows stay. It saves a program without the file `origins`, so another clone does not get these
+entries, and a later merge there starts from an older version. It refuses to load a commit that has the file. Both tables name only programs of `saves`, which each `collect` keeps.
+When the older server loads the program of an entry that waits, the entry still waits. So the start of a newer server looks for the program of each such entry (`give_waited_programs!` in
+[SavedOrigins.gl](../../server/SavedOrigins.gl)). A program of `saves` without a row in `saved_origins` has no file `origins` in git, whichever version saved it.
+
+**The comparison `git-merges`** is new ([GitMergeComparison.jl](../../test/GitMergeComparison.jl)). Two servers have two branches each, and exchange them through git. A
+third server has all four. Each merge must give the same answer and the same program in both ways, with a `collect` before 20 % of the commands.
+
+## 13. What step 5 built
+
+In work since 2026-12-23.
+
+**The new random comparison `program-merges`** is the proof of section 5 ([ProgramMergeComparison.jl](../../test/ProgramMergeComparison.jl)). Section 5 gives small merges to the comparison
+`merges`. But `merges` runs the server in Julia, which has no small merges. So a kind of its own does this work in the server in the language, and it takes the second description of
+the rules from `merges`.
+
+- A round has 200 steps in three branches: edits of all kinds of definitions, small merges with `--only`, `--known`, `--with-used` and `--replace`, full merges, decisions of an agent, and
+  `collect`.
+- After each merge, it reads the program from the store. A slow search finds the programs from which the merge of each thing starts. The rules then say which versions each part can have.
+- A thing that a small merge did not look at has the version of the target, and each thing that a definition uses has a name.
+- A second branch gets one full merge in place of some small merges and a full one, and both programs must be equal.
+- `small-merges` stays: it has a plain model of the program and checks the report of the answer.
+- `store` and `forms` make 15 small merges after their commands, in the server in the language alone. Then the checks of the store follow: the compiler makes no answer that the store
+  has, and a new store gives the same answers.
+- `exchange` stays with the server in Julia, and `git-merges` tests small merges between two stores.
+
+**It found five faults of the server** on its first day. A repair of each one is in this branch, with a test that
+fails without it. The faults 1 and 4 can lose a change of an agent without a question, and fault 5 stores a wrong text.
+
+**1. A small merge could lose a method.** Alice deletes `f(Int)` and writes it again, so her method has a new number. `main` still has the old one.
+
+| | Before the repair | Now |
+|---|---|---|
+| `merge alice main --only 'f(Int)'` | `main` keeps the old method, and gets an entry that the new one came. The answer says "main deleted it". | The new method comes, and the old one goes away. The answer says "from alice". |
+| then `merge alice main` | It brings the delete of the old method, and not the new method. `main` has no `f(Int)`, and there was no question. | Nothing changes. |
+
+Only a merge with the name of the method had the fault. A merge of the whole function `f` looks at all methods of both sides. The small merge now adds, for each of its methods, the
+method of the other side with the same types (`add_double_methods!` in [MergeAnswer.gl](../../server/MergeAnswer.gl)). With `--replace`, the version of the source holds for both.
+
+- `missing` and `--with-used` do not count such a method as one that the target does not have. When the texts differ, it is in `differ`.
+- An open name can get its thing in the merge, and give two methods the same types only then. The method of the source then does not come and gets no entry (`list_sure_entries`),
+  so a later merge compares both. After a decision, the method of the text has an entry too, and the entry says that the merge compared both. Without it, the later merge asks the
+  same question again.
+- An entry that a server wrote before this repair stays. When a small merge of steps 2 to 4 met this case, the next full merge still deletes the method. The older programs of the store
+  keep it.
+
+**2. A merged definition with an error in a condition stopped the request** with the message `a fault in the server: the index 1 is outside`. The report asks which functions a
+definition calls. Nobody had asked the questions behind this answer, so its text was empty. The report now makes these answers first (`ask_function_answer` in
+[ShowAnswer.gl](../../server/ShowAnswer.gl)).
+
+**3. The server in Julia gave a definition a wrong place** when a load of a merge commit brought it back. It took an older place of the store in place of the one in the other
+parent (`add_former_places!` in [Load.jl](../../src/Load.jl)). Step 4 made this fault. The server in the language was right, and only the comparisons use the server in Julia.
+
+**4. A merge could take one side without a question,** also a full merge, in both servers. This fault is older than this plan. `f` calls `g`, and no function has this name yet.
+
+| Step | What occurs |
+|---|---|
+| Alice changes the call to `u()`, and Bob changes it to `v()`. | This is a conflict, because both changed one line. |
+| Bob then gives the function `u` the name `g`, and merges Alice. | The merge saw the call of Alice to the thing that has now the name `g`. So it looked as if the open name `g` got its thing, which is no edit. |
+| Before the repair | `f` calls `v()`. The change of Alice is lost, and there was no question. |
+| Now | The answer has the conflict of `f(Int)`. |
+
+The merge now gets each thing that has two names in the source and in the target (`has_other_name` in [EditAnswer.gl](../../server/EditAnswer.gl), `merge_things` in
+[Merge.jl](../../src/Merge.jl)). It changes nothing of such a thing, and it knows the old name.
+
+**5. A small merge of a group could store a field without a name.** Alice moves `struct Box` from `main.gl` to `other.gl` and gives it the field `depth`.
+`merge alice main --only main.gl` then stored the struct with the line `::Int` in place of `depth::Int`. The group of `main` holds the struct, and only the group of Alice in
+which she put it knows the new field. Now each struct of a small merge comes with the fields that it has in each program (`add_struct_fields!`). A full merge had no such fault, and
+it gives a field without a name its name back.
+
+A smaller fault of the same search: a function without a method could stay. The source deleted a function, and the merge of one group brought the delete of the methods in this
+group. The function stayed for a method in another group, but it got an entry. The next full merge then deleted this method and not the function. A function that stays for something outside the
+merge gets no entry now.
+

@@ -856,7 +856,8 @@ const GOOD_BODIES = [
     "size = make(x)\nif x > 1\nsize = (a = x,)\nend\nreturn size" => "NamedTuple",
     "size = nothing\nif x > 1\nsize = (a = x,)\nelseif x > 2\nsize = (b = x,)\nend\nreturn size" => "Union{Nothing,NamedTuple}",
     "value = get_open(1)\nif value isa @NamedTuple{a}\nreturn value\nend\nreturn make(x)" => "NamedTuple{:a,Tuple{Any}}",
-    "return use((; width = x))" => "Int"]
+    "return use((; width = x))" => "Int",
+    "return get_size()[get_open(x)]" => "Any"]
 
 const WRONG_BODIES = [
     "return get_size().depth" => ["@NamedTuple{width::Int,height::Int} has no field depth"],
@@ -876,7 +877,6 @@ const WRONG_BODIES = [
     "return (a = 1, b = 2)[3]" => ["the value gives @NamedTuple{a::Int,b::Int}, which has no part 3"],
     "return get_size()[UInt8(1)]" => ["the index of a tuple with names needs Int, UInt8 gives UInt8"],
     "return get_size()[1.0]" => ["the index of a tuple with names needs Int, the value gives Float64"],
-    "return get_size()[get_open(x)]" => ["the index of a tuple with names needs a value of an exact type, get_open(Int) gives Any; test it with `isa` first"],
     "return get_size()[:width]" => ["write the part with a name as `size.width`, or as `getfield(size, name)` when `name` is a value"],
     "size = get_size()\nsize.width = 3\nreturn size" => ["@NamedTuple{width::Int,height::Int} is no `mutable struct`, so its fields can not change"],
     "a, b, c = get_size()\nreturn a" => ["get_size() gives @NamedTuple{width::Int,height::Int}, which has fewer than 3 parts"],
@@ -1062,7 +1062,7 @@ const NAMED_FIELD_PROGRAM = """
         push!(tests, shelf.choice === 9)
         return count_true(tests)
     end
-    # The run ends for each of them, and Julia gives a value or converts one.
+    # For the first five and for "no names", the run ends, and Julia gives a value or converts one.
     function use_limit(text::String)
         shelf = make_shelf(text)
         if text == "read"
@@ -1106,18 +1106,178 @@ const NAMED_FIELD_PROGRAM = """
         @test find_differences(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM, runs; copy_limit) == []
     end
     is_tuple = "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part size"
-    size, parts = "the field size of Shelf is @NamedTuple{width::Int64, height::Int64}", "the run does not convert it"
     ends = ["read" => is_tuple, "missing" => is_tuple, "mixed" => is_tuple, "write" => is_tuple,
-            "type" => "$size, and the new value is @NamedTuple{width::Int64, height::UInt8}; $parts",
-            "written type" => "the field choice of Shelf is Union{Nothing, Int64, @NamedTuple{value}}, and the new value is @NamedTuple{value::Int64}; $parts",
-            "name" => "$size, and the new value is @NamedTuple{width::Int64, depth::Int64}; $parts",
-            "order" => "$size, and the new value is @NamedTuple{height::Int64, width::Int64}; $parts",
-            "no names" => "$size, and the new value is Tuple{Int64, Int64}; $parts",
-            "names" => "the field options of Crate is Tuple{Int64, Int64}, and the new value is @NamedTuple{a::Int64, b::Int64}; $parts",
-            "tuple" => "the field options of Shelf is NamedTuple, and the new value is Tuple{Int64, Int64}; $parts"]
+            "type" => "Giulia does not change a value of `@NamedTuple{width::Int64, height::UInt8}` into `@NamedTuple{width::Int64, height::Int64}` yet, and Julia does",
+            "no names" => "Giulia does not change a value of `Tuple{Int64, Int64}` into `@NamedTuple{width::Int64, height::Int64}` yet, and Julia does"]
+    # Julia has no change for other names, for a place with two types, and from a tuple with names into a tuple.
+    @test find_differences(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM, ["run_limit" => text for text in ("written type", "name", "order", "names", "tuple")]) == []
     results = run_calls(compile_program(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM), ["run_limit" => first(pair) for pair in ends])
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
     @test all(result -> result.outcome == Giulia.stopped, results)
+end
+
+# The fields of these structs have tuple types whose values lie in memory in different ways: a part of an exact type lies in the struct, and a part of an open
+# type is an address. No type of a tuple with names contains another one, so a use gives `Any` for `pair`, `exact` and `inner`. It gives the type
+# `Tuple{NamedTuple,Int}`, which is no open type, for `nested` and `maybe`, and `Tuple{Any,@NamedTuple{a,b::Int8}}` for `last`.
+const NAMED_LAYOUT_PROGRAM = """
+    abstract type Holder end
+    mutable struct Exact <: Holder
+        pair::@NamedTuple{a::Int,b::Int}
+        exact::@NamedTuple{a::Int,b::Int}
+        inner::@NamedTuple{c::@NamedTuple{a::Int,b::Int8},d::Int}
+        nested::Tuple{@NamedTuple{a::Int,b::Int8},Int}
+        last::Tuple{Int,@NamedTuple{a,b::Int8}}
+        maybe::Tuple{@NamedTuple{a::Int,b::Int},Int}
+    end
+    mutable struct Wide <: Holder
+        pair::@NamedTuple{a,b::Int}
+        exact::@NamedTuple{a::String,b::Int}
+        inner::@NamedTuple{c::@NamedTuple{a,b::Int8},d::Int}
+        nested::Tuple{NamedTuple,Int}
+        last::Tuple{Any,@NamedTuple{a,b::Int8}}
+        maybe::Tuple{NamedTuple,Int}
+    end
+    struct Empty <: Holder
+        maybe::Nothing
+    end
+    struct Label <: Holder
+        maybe::Union{Nothing,Tuple{NamedTuple,Int}}
+    end
+    function read_part(part::Any)::Int
+        if part isa Int
+            return part
+        elseif part isa Int8
+            return Int(part)
+        elseif part isa String
+            return 1000 * ncodeunits(part)
+        elseif part isa NamedTuple
+            return read_part(part.a) + 10 * read_part(part.b)
+        end
+        return 100000
+    end
+    @noinline function read_pair(value::Any)
+        return read_part(value.pair)
+    end
+    @noinline function read_exact(value::Any)
+        return read_part(value.exact)
+    end
+    @noinline function read_inner(value::Holder)
+        inner = value.inner
+        if inner isa NamedTuple
+            return read_part(inner.c) + read_part(inner.d)
+        end
+        return 100000
+    end
+    @noinline function read_nested(value::Holder)
+        nested = value.nested
+        return read_part(nested[1].a) + 10 * read_part(nested[1].b) + nested[2]
+    end
+    @noinline function read_last(value::Holder)
+        return read_part(value.last[1]) + read_part(value.last[2].a) + 10 * value.last[2].b
+    end
+    @noinline function read_maybe(value::Holder)
+        maybe = value.maybe
+        if maybe === nothing
+            return 7
+        end
+        return read_part(maybe[1]) + maybe[2]
+    end
+    # The new tuples have the types of their values, and the fields of both structs can hold them.
+    @noinline function change!(value::Holder, first::Int, text::Any)
+        value.nested = ((a = first, b = Int8(2)), 3)
+        value.maybe = ((a = first, b = 4), 14)
+        value.exact = (a = text, b = 5)
+        GC.gc()
+        return read_nested(value) + read_maybe(value) + read_exact(value)
+    end
+    @noinline function copy!(value::Holder, other::Holder)
+        value.pair = other.pair
+        value.inner = other.inner
+        value.nested = other.nested
+        value.last = other.last
+        GC.gc()
+        return read_pair(value) + read_inner(value) + read_nested(value) + read_last(value)
+    end
+    @noinline function get_exact(value::Exact)
+        return value.exact
+    end
+    @noinline function get_exact(value::Wide)
+        return value.exact
+    end
+    @noinline function get_nested(value::Exact)
+        return value.nested
+    end
+    @noinline function get_nested(value::Wide)
+        return value.nested
+    end
+    @noinline function call_both(value::Any)
+        exact, nested = get_exact(value), get_nested(value)
+        return read_part(exact) + read_part(nested[1]) + nested[2]
+    end
+    function make_exact(number::Int)
+        return Exact((a = number, b = 4), (a = number, b = 4), (c = (a = 5, b = Int8(6)), d = 1), ((a = 5, b = Int8(6)), 1), (number, (a = number, b = Int8(6))), ((a = 7, b = 8), 9))
+    end
+    function make_wide(text::String)
+        return Wide((a = text, b = 4), (a = text, b = 4), (c = (a = text, b = Int8(6)), d = 2), ((b = Int8(6), a = text), 2), (text, (a = 1, b = Int8(6))), ((a = text, b = 8), 9))
+    end
+    function run_open_fields(text::String)
+        exact, wide = make_exact(3), make_wide(text)
+        return make_number_text(read_pair(exact) + read_exact(exact) + read_inner(exact) + 10000 * (read_pair(wide) + read_exact(wide) + read_inner(wide)))
+    end
+    function run_nested(text::String)
+        return make_number_text(read_nested(make_exact(3)) + 10000 * read_nested(make_wide(text)))
+    end
+    function run_last(text::String)
+        return make_number_text(read_last(make_exact(3)) + 10000 * read_last(make_wide(text)))
+    end
+    function run_maybe(text::String)
+        sum = 0
+        for value in Holder[make_exact(3), make_wide(text), Empty(nothing), Label(nothing), Label(((a = text, b = 1), 2)), Label(((b = 3, a = 4, c = text), 5))]
+            sum = 3 * sum + read_maybe(value)
+        end
+        return make_number_text(sum)
+    end
+    function run_changes(text::String)
+        exact, wide = make_exact(3), make_wide("old")
+        sum = change!(exact, 20, 21) + 10000 * change!(wide, 30, text)
+        if exact.nested !== ((a = 20, b = Int8(2)), 3) || wide.nested !== ((a = 30, b = Int8(2)), 3) || exact.exact !== (a = 21, b = 5) || wide.exact !== (a = text, b = 5)
+            return "another value"
+        end
+        return make_number_text(sum)
+    end
+    function run_copies(text::String)
+        exact, wide = make_exact(3), make_wide("old")
+        sum = copy!(exact, make_exact(30)) + 10000 * copy!(wide, make_wide(text))
+        if exact.pair !== (a = 30, b = 4) || wide.pair !== make_wide(text).pair || exact.last !== make_exact(30).last || wide.last !== make_wide(text).last
+            return "another value"
+        end
+        return make_number_text(sum)
+    end
+    function run_calls(text::String)
+        return make_number_text(call_both(make_exact(3)) + 10000 * call_both(make_wide(text)))
+    end
+    # Each value has the type that its field gives it, and not only that of its parts.
+    @noinline function name_types(value::Any)
+        pair, exact, nested, last = value.pair, value.exact, value.nested, value.last
+        types = 0
+        for test in [pair isa @NamedTuple{a::Int,b::Int}, pair isa @NamedTuple{a,b::Int}, exact isa @NamedTuple{a::Int,b::Int}, exact isa @NamedTuple{a::String,b::Int},
+                     nested isa Tuple{@NamedTuple{a::Int,b::Int8},Int}, nested[1] isa @NamedTuple{b::Int8,a::String}, last isa Tuple{Int,@NamedTuple{a,b::Int8}},
+                     last isa Tuple{String,@NamedTuple{a,b::Int8}}, last[2] isa @NamedTuple{a::Int,b::Int8}]
+            types = 2 * types
+            if test
+                types = types + 1
+            end
+        end
+        return types
+    end
+    function run_types(text::String)
+        return make_number_text(name_types(make_exact(3)) + 1000 * name_types(make_wide(text)))
+    end
+    """
+
+@testset "a field of two structs has tuple types with names of two layouts" begin
+    names = ("run_open_fields", "run_nested", "run_last", "run_maybe", "run_changes", "run_copies", "run_calls", "run_types")
+    @test find_differences(TEXT_FUNCTIONS * NAMED_LAYOUT_PROGRAM, [name => argument for name in names for argument in ("", "abc")]) == []
 end
 
 @testset "a name that no part of a tuple has" begin

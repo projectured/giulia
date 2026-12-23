@@ -370,6 +370,12 @@ function has_layout(program::Program, name::Int)
     return text != "" && !read_layout_start!(TextReader(text, 1), program).is_abstract
 end
 
+# Whether `ask_layout` has an answer for the name of a type. It has none for a name that is no type of the program, and for the type `Vector` of the
+# slot of a method with type parameters. A definition with such a type has an error.
+function is_layout_known(program::Program, name::Int)
+    return is_function_type(program.names, name) || is_tuple_type(program.names, name) || ask(program, ASK_LAYOUT, name) != ""
+end
+
 # The layout of a struct that exists, of the type of a function, or of a tuple type.
 function ask_layout(program::Program, name::Int)::Layout
     requires(name >= 1 && name <= length(program.names.texts))

@@ -59,15 +59,23 @@ function answer_explanation(store::Store, holder::Holder, branch::String, refere
         write_key!(writer, "passed_in")
         append_text!(writer.bytes, "null")
         write_run!(writer, bound, report)
-        close_object!(writer)
-        return make_shown_answer(show_names(bound, make_text(writer.bytes)))
+        return end_explanation(writer, show_names(bound, make_text(writer.bytes)), report)
     end
     report = compare_runs(store, get_text(names, test), result, [make_traced_program(passed.bound, passed.result.used), new_program])
     write_number_field!(writer, "passed_in", passed.number)
     write_difference!(writer, new_program, report)
     write_run!(writer, bound, report)
+    return end_explanation(writer, write_stored_names(passed.bound, write_names(bound, make_text(writer.bytes))), report)
+end
+
+# The answer of an explanation from its text with the names that the agent sees. The output comes after it, because it is a text of the program and not one with
+# names.
+function end_explanation(writer::JsonWriter, shown::String, report::RunReport)
+    writer.bytes = UInt8[]
+    append_text!(writer.bytes, shown)
+    write_output_field!(writer, report.output)
     close_object!(writer)
-    return make_shown_answer(write_stored_names(passed.bound, write_names(bound, make_text(writer.bytes))))
+    return make_shown_answer(make_text(writer.bytes))
 end
 
 function make_shown_answer(text::String)
@@ -142,7 +150,7 @@ function make_traced_program(bound::BoundProgram, used::Vector{Int})
     end
     # The descriptions and the blocks of methods that the code of the functions that ran can read.
     data = String[]
-    for slot in find_reached_slots(bound.program, used)
+    for slot in find_reached_slots(bound.program, ASK_CODE, used)
         if is_data_slot(bound.program.names, slot)
             push!(data, get_text(bound.program.names, slot))
         end
@@ -321,6 +329,7 @@ struct RunReport
     difference_calls::CallList
     fault_calls::CallList
     last_calls::CallList
+    output::ProgramOutput                    # what the test printed in the new program
 end
 
 # Run a test in the program where it fails, which is the last one, and side by side in the one where it passed, when there is one.
@@ -329,14 +338,16 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
     start_writing!(store)
     # A function that did not change can hold a copy of one that did. Then its normal code is another one or reads other data, but not its traced code. A
     # call that selects its method changes with its block of methods, a function that asks `hasmethod` in the run changes with its block `has f(T)`, and a
-    # function that finds a field by its name changes with the field. Then it needs its traced code in both tables.
+    # function that finds a field by its name changes with the field. Each of them changes too when a type has another supertype that its code or its
+    # block names. Then it needs its traced code in both tables.
     normal = String[]
     changed = String[]
+    changed_data = list_changed_data(programs)
     for slot in programs[1].slots
         if is_used_in_each(programs, slot)
-            if has_same_code(programs, ASK_CODE, slot) && reads_same_data(programs, ASK_CODE, slot)
+            if has_same_work(programs, ASK_CODE, slot, changed_data)
                 push!(normal, slot)
-            elseif !has_same_code(programs, ASK_TRACED_CODE, slot) || !reads_same_data(programs, ASK_TRACED_CODE, slot)
+            elseif !has_same_work(programs, ASK_TRACED_CODE, slot, changed_data)
                 push!(changed, slot)
             end
         end
@@ -403,8 +414,14 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
     if result.outcome == OUTCOME_FAILED
         has_no_result = 0
     end
+    # The run of a test that can print goes on to its end for the text.
+    summary = read_summary(find_question_text!(new_program.bound.program, ASK_SUMMARY, get_slot_name(new_program, test)))
+    can_print = 1
+    if summary.values[FACT_NO_OUTSIDE_EFFECT] == FACT_YES
+        can_print = 0
+    end
     bytes = UInt8[]
-    for word in [largest, length(programs), first_caller, test_number, SLOWNESS * TEST_TIME_LIMIT, new_time, has_no_result]
+    for word in [largest, length(programs), first_caller, test_number, SLOWNESS * TEST_TIME_LIMIT, new_time, has_no_result, can_print]
         append_word!(bytes, word)
     end
     append_bytes!(bytes, request)
@@ -423,7 +440,11 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
     new_value = read_answer_text!(reader)
     difference_calls = read_calls!(reader, new_program.bound.program)
     fault_calls = read_calls!(reader, new_program.bound.program)
-    return RunReport(state, fault, place, old_value, new_value, difference_calls, fault_calls, read_calls!(reader, new_program.bound.program))
+    last_calls = read_calls!(reader, new_program.bound.program)
+    output_size = read_answer_word!(reader)
+    output_start = read_answer_text!(reader)
+    output = ProgramOutput(output_size, output_start, read_answer_text!(reader))
+    return RunReport(state, fault, place, old_value, new_value, difference_calls, fault_calls, last_calls, output)
 end
 
 function has_one_value(values::Vector{Int})
@@ -435,34 +456,106 @@ function has_one_value(values::Vector{Int})
     return true
 end
 
-# Whether the code of a kind of a slot reads the same data in each program: the block of methods of a slot `select f(T)`, each block `has f(T)` of a
-# function that asks `hasmethod` in the run, and the field that a use finds by its name. The normal code of a function also has the uses of the functions
-# whose copies it holds. Only a request that writes can call this.
-function reads_same_data(programs::Vector{TracedProgram}, kind::Int, slot::String)
-    if starts_with(slot, SELECT_SLOT_START)
-        return has_same_code(programs, ASK_CODE, combine_texts([METHODS_SLOT_START, get_text_part(slot, ncodeunits(SELECT_SLOT_START) + 1, ncodeunits(slot))]))
-    end
+# The slots `type X` of `list_moved_supertypes`, the slots `methods f(T)` and `has f(T)` whose block is another one in one of the programs or names such a
+# type, and the slots `field X` whose use finds another field there in one of the types that all runs can have. Only a request that writes can call this.
+function list_changed_data(programs::Vector{TracedProgram})
+    moved = list_moved_supertypes(programs)
+    changed = copy(moved)
+    fields = String[]
     for program in programs
-        names = program.bound.program.names
-        for called in read_code(program.bound.program, find_question_text!(program.bound.program, kind, get_slot_name(program, slot))).slots
-            if has_slot_start(names, called, HAS_SLOT_START) && !has_same_code(programs, ASK_CODE, get_text(names, called)) ||
-                    has_slot_start(names, called, FIELD_SLOT_START) && !finds_same_field(programs, names, called)
-                return false
+        for slot in program.data
+            if starts_with(slot, FIELD_SLOT_START)
+                if !has_text(fields, slot)
+                    push!(fields, slot)
+                end
+            elseif !starts_with(slot, TYPE_SLOT_START) && !has_text(changed, slot) && !has_same_work(programs, ASK_CODE, slot, moved)
+                push!(changed, slot)
             end
+        end
+    end
+    if length(fields) == 0
+        return changed
+    end
+    types = String[]
+    has_same_types = true
+    for slot in programs[1].data
+        if starts_with(slot, TYPE_SLOT_START) && has_data(programs, slot)
+            push!(types, slot)
+            # A write into a field also reads the description of a type.
+            has_same_types = has_same_types && has_same_code(programs, ASK_CODE, slot)
+        end
+    end
+    for field in fields
+        if !has_same_types || !finds_same_field(programs, field, types)
+            push!(changed, field)
+        end
+    end
+    return changed
+end
+
+# The slots `type X` of the abstract types that are above a type of the runs in one program and not in another one. The description of a type names the types
+# above it, so a type with the same description has the same ones.
+function list_moved_supertypes(programs::Vector{TracedProgram})
+    moved = String[]
+    for slot in programs[1].data
+        if starts_with(slot, TYPE_SLOT_START) && has_data(programs, slot) && !has_same_code(programs, ASK_CODE, slot)
+            supertypes = list_supertype_slots(programs[1], slot)
+            for program in programs
+                others = list_supertype_slots(program, slot)
+                add_missing_texts!(moved, supertypes, others)
+                add_missing_texts!(moved, others, supertypes)
+            end
+        end
+    end
+    return moved
+end
+
+function list_supertype_slots(program::TracedProgram, slot::String)
+    names = program.bound.program.names
+    slots = String[]
+    for supertype in find_supertypes(program.bound.program, get_slot_type(names, get_slot_name(program, slot)))
+        push!(slots, get_text(names, get_type_slot(names, supertype)))
+    end
+    return slots
+end
+
+# Add each text of a list that another list does not have.
+function add_missing_texts!(found::Vector{String}, texts::Vector{String}, others::Vector{String})
+    for text in texts
+        if !has_text(others, text) && !has_text(found, text)
+            push!(found, text)
+        end
+    end
+end
+
+# Whether a slot does the same work in each program: its code of a kind is the same, and it reads nothing of `changed_data`, the list of `list_changed_data`.
+# A slot `select f(T)` reads its block `methods f(T)`, and code that reads the supertypes of a value names the abstract type that it looks for. The normal
+# code of a function also names the data of the functions whose copies it holds. Without changed data no code is read, and else only that of one program,
+# because the others have the same. Only a request that writes can call this.
+function has_same_work(programs::Vector{TracedProgram}, kind::Int, slot::String, changed_data::Vector{String})
+    if !has_same_code(programs, kind, slot)
+        return false
+    elseif length(changed_data) == 0
+        return true
+    elseif starts_with(slot, SELECT_SLOT_START)
+        return !has_text(changed_data, combine_texts([METHODS_SLOT_START, get_text_part(slot, ncodeunits(SELECT_SLOT_START) + 1, ncodeunits(slot))]))
+    end
+    program = programs[1].bound.program
+    for called in read_code(program, find_question_text!(program, kind, get_slot_name(programs[1], slot))).slots
+        if has_text(changed_data, get_text(program.names, called))
+            return false
         end
     end
     return true
 end
 
-# Whether the use of a field by its name finds the same in each type that the runs of all programs can have. A write also reads the description of a type.
-function finds_same_field(programs::Vector{TracedProgram}, names::TextTable, slot::Int)
-    for type_slot in programs[1].data
-        if starts_with(type_slot, TYPE_SLOT_START) && has_data(programs, type_slot)
-            type = get_slot_type(names, get_number!(names, type_slot))
-            if !has_same_code(programs, ASK_FIELD, get_text(names, make_field_question(names, get_inner_slot(names, slot), type))) ||
-                    !has_same_code(programs, ASK_CODE, type_slot)
-                return false
-            end
+# Whether the use of a field by its name finds the same in each of some types in all programs.
+function finds_same_field(programs::Vector{TracedProgram}, field::String, types::Vector{String})
+    names = programs[1].bound.program.names
+    slot = get_inner_slot(names, get_number!(names, field))
+    for type in types
+        if !has_same_code(programs, ASK_FIELD, get_text(names, make_field_question(names, slot, get_slot_type(names, get_number!(names, type)))))
+            return false
         end
     end
     return true
@@ -646,7 +739,7 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             end
         end
     end
-    append_slot_names!(bytes, make_run_names(program, data, data_numbers, has_field_slot(names, data)))
+    append_slot_names!(bytes, make_run_names(program, data, data_numbers, false))
 end
 
 # The number of the slot `type X` of a type. The 8 bytes before a value of an open type hold it.
@@ -807,7 +900,7 @@ end
 
 # A call with the values of its arguments, as the program wrote it.
 function describe_call(bound::BoundProgram, call::TracedCall)
-    return combine_texts([get_called_name(get_text(bound.program.names, call.slot)), call.arguments])
+    return show_call(get_text(bound.program.names, call.slot), call.arguments)
 end
 
 # The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is "" when the function ended before its first

@@ -20,6 +20,7 @@ database. The server in the language keeps all that somebody made in a store of 
 | `lock` | in the language | the lock file of the server. One server at a time can open a store. |
 | `news` | in the language | a file that gets one byte after each commit that adds or moves a branch. A program that runs waits for it. |
 | `saves` | in the language | a file whose lock lets one `save` at a time write into folders |
+| `moves/` | in the language | a file for each branch that a git branch follows, with the number of the branch as its name. Its lock lets one request at a time move the branch. |
 | `runs/` | in the language | a file for each branch with a program that runs, with the hash of the name of the branch as its name |
 | `instances/` | in the language | the socket file of each instance |
 | `server/` | in the language | the machine code of the server of this store: the three files of a seed ([seed.md](seed.md)) |
@@ -64,7 +65,7 @@ memory, and not in the store.
 
 ## The store of the server in the language
 
-The database has 23 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
+The database has 28 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
 ([decision 69](../../design/architecture-decisions.md#69-the-store-keeps-all-answers-of-the-compiler)), because each request is a process of its
 own and has no memory of the request before it.
 
@@ -73,7 +74,7 @@ its text. A thing is the number of its long number. The number of a question is 
 
 ### The two kinds of tables
 
-**Somebody made the data of 8 tables.** Their form only grows: a new version of Giulia can add a table or a part of a thing, and it never changes
+**Somebody made the data of 13 tables.** Their form only grows: a new version of Giulia can add a table or a part of a thing, and it never changes
 or removes one.
 
 | Table | What a row is |
@@ -84,9 +85,16 @@ or removes one.
 | `branches` | the program of each branch. The number of a branch is never used for another one, also when it goes away. |
 | `changes` | the version of a part of a thing from a program on: the number of a text, or a short number; 0 takes the part away |
 | `saves` | the hash of the files of each program that `save` wrote or that `load` read |
+| `saved_origins` | such a program that has a file `origins` in git: the text of this file, with the long numbers of the definitions ([git.md](git.md#where-a-definition-came-from)). It also has a row in `kept` with the reason `origins`. |
+| `waiting_origins` | an entry of `origins` for one definition whose program the store does not have yet: the hash of the files of this program, the program that was made from it, and the long number of the definition. This program has a row in `saved_origins`. |
 | `commits` | the program of each commit of git that `load` read, for one folder of its repository |
-| `kept` | a program that `collect` must keep for another reason than a branch or git, and this reason as a text. No command of today writes a row. A new table that names a program also gives it a row here, so an older server keeps the program too. |
+| `kept` | a program that `collect` must keep for another reason than a branch or git, and this reason as a text. A commit that waits gives its program a row. A new table that names a program also gives it a row here, so an older server keeps the program too. |
+| `branch_settings` | a setting of a branch: the number of the branch, a name and a value. The one name of today is `git`. |
+| `git_branches` | the newest commit of the git branch that follows a branch, which the store made or from which it went on, and the reason why commits wait |
+| `waiting_commits` | a commit that git does not have yet: its branch, its program, its author, its time, its text, and the commit from which the last try started ([git.md](git.md#a-move-and-its-commit)) |
 
+- **The start of a server makes each of these tables that the store does not have.** So a store of an older version gets them.
+- **The rows of `kept` with the reason `origins` go with those of `saved_origins`.** No server of today deletes one of them. A later version that does so deletes both in one transaction.
 - **A new table never names a text by its number.** It holds the text, because most rows of `texts` are answers of the compiler, and those go with the
   computed tables.
 - **A part has a number from 1 to 255.** `collect` keeps also a part that this server does not know.
@@ -153,8 +161,11 @@ origins:   program | origin | definition
 - **The programs make a graph for each definition:** it has each entry for all definitions, and the entries for this one.
 - **Each question about all edits of a program reads only the entries for all definitions:** whether a merge has nothing to bring, whether an edit
   names a program of its branch, and where `explain` looks for a test that passed.
-- **One loop finds the start of a merge in each graph.** It goes over the programs behind both sides, each one before its origins, and has one bit
+- **One loop finds the start of a merge in each graph.** It goes over the programs behind both sides, each program before its origins, and has one bit
   for each of 64 graphs ([OriginGraph.gl](../../../server/OriginGraph.gl)). A definition that no entry names has the graph with the entries for all.
+- **The number of a program says nothing about its origins.** A load can bring the program of an entry after the program that has this entry. So the loop finds its order
+  from the entries.
+- **An entry goes through git** in the file `origins` ([git.md](git.md#where-a-definition-came-from)).
 - **`collect` changes no start of a merge.** It keeps each program from which the merge of a definition can start. When the program of an entry goes away, the
   entry names the nearest programs behind it that stay, in the graph of its definition.
 
@@ -164,7 +175,7 @@ origins:   program | origin | definition
 | --- | --- |
 | programs | the program of each branch, the program of each instance, each program that git has, each program in the table `kept`, and each program from which a merge of two of these can start, in the graph of each definition. The changes of a program that goes are joined with those of the next one. |
 | contents | those of these programs |
-| machine code | the code of each function in the program of a branch or of an instance, and of each C function and the description of each type that it needs, for each machine; the code that calls a test or the start function of an executable; and all code that a process can call |
+| machine code | the code of each function in the program of a branch or of an instance, and of each C function and the description of each type that it needs, for each machine; the code that calls a test or the start function of an executable; after a build, the direct code of each call with a value of an open type; and all code that a process can call |
 | results | each result that holds for a test of a branch |
 
 The number of a program is never used for another one. The number of a slot goes only with all computed tables, and then all machine code goes too.
@@ -200,6 +211,7 @@ these edits, the log of SQLite beside the database has 49.9 MB more. The numbers
 | [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change, with the answers of the slots with keywords and of default values that its functions call |
 | [ComputedTables.gl](../../../server/ComputedTables.gl) | makes the computed tables of a store, in a new store and after another version of Giulia |
 | [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |
+| [SavedOrigins.gl](../../../server/SavedOrigins.gl) | the programs that git has, the entries of a program as the lines of its file `origins`, and the entries that wait |
 | [Collect.gl](../../../server/Collect.gl) | `collect` in the server in the language |
 
 ## Limits of today

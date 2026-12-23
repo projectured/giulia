@@ -1,5 +1,5 @@
-# The start of a clone of this commit with the seed in git. The clone compiles itself until the code stays the same, `write-seed` writes the
-# code of its store, and a new start of a store with its own server compiles nothing.
+# The start of a clone of this commit with the seed in git, and the script of the example. The clone compiles itself until the code stays the same,
+# `write-seed` writes the code of its store, and a new start of a store with its own server compiles nothing.
 
 load_helpers("CloneUse")
 
@@ -22,5 +22,16 @@ load_helpers("CloneUse")
         @test fault == ""
         # The store has its own server now, so a new start compiles nothing.
         @test with_clone_server((store, round) -> (@test round == 1), clone) == ""
+        # The script of the example makes an executable in the store of the clone, whose branch `main` is still empty.
+        output = read(`sh $(joinpath(clone, "example", "hanoi.sh")) $clone 3`, String)
+        @test endswith(output, """
+            Move disk 1 from A to C
+            Move disk 2 from A to B
+            Move disk 1 from C to B
+            Move disk 3 from A to C
+            Move disk 1 from B to A
+            Move disk 2 from B to C
+            Move disk 1 from A to C
+            """)
     end
 end

@@ -83,7 +83,13 @@ function list_call_questions!(program::Program, slot::Int)
     return questions
 end
 
-# The slots of the functions that call the function in a slot now. A call in a closure is a call of the method that has the closure.
+# Whether a slot with a body is a function of the program. A call in a closure is a call of the method that has the closure, and nothing calls the method of
+# a request.
+function is_program_function(names::TextTable, slot::Int)
+    return !is_closure_slot(names, slot) && !is_request_method(names, slot)
+end
+
+# The slots of the functions that call the function in a slot now.
 function list_callers(bound::BoundProgram, slot::Int)
     program = bound.program
     callers = Int[]
@@ -91,7 +97,7 @@ function list_callers(bound::BoundProgram, slot::Int)
         for reader in load_readers!(program, read)
             question = program.questions[reader]
             if question.kind == ASK_BODY && get_question_state(program, reader) == STATE_VALID && is_calling(program, question.answer, slot) &&
-               !has_number(callers, question.name) && !is_closure_slot(program.names, question.name)
+               !has_number(callers, question.name) && is_program_function(program.names, question.name)
                 push!(callers, question.name)
             end
         end
@@ -168,7 +174,7 @@ function note_called_slots!(calls::Vector{Int}, checker::FunctionChecker, called
         return
     elseif node.kind == NODE_CLOSURE
         slots = find_checked_closure(checker, node.type).called_slots
-    elseif calls_method(node)
+    elseif calls_method(node) || node.kind == NODE_VALUE_CALL && node.target != 0
         calls[node.number] = slots[node.target]
     end
     for child in node.children

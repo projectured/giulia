@@ -56,13 +56,14 @@ level, the second argument, as the language does at level 2.
 
 The declaration `no_outside_effect` has the check of level 2 too: it is active while a method that declares it runs, and while a test runs that
 does not declare `outside_effect`. A `ccall` of a function without the pure declaration is then a `DeclarationError` with the reason of the
-language. The declaration `same_result` has this check too, and `objectid` of a value that can change is then such an exception. So is a read of the
-value of a `WeakRef` or of a scoped value.
+language, and so is `unsafe_store!`. A `print` is one while the declaration of a method is active; a test can print. The declaration `same_result` has this check
+too, and `objectid` of a value that can change, `unsafe_load` and `unsafe_string` are then such an exception. So is a read of the value of a `WeakRef` or of a
+scoped value.
 
 The declarations `reads_only` and `writes` have the check of level 2 too. The content of each argument that the declaration keeps gets a number
 before the first `requires` and after the last `provides`, and two different numbers are a `DeclarationError` with the reason of the language.
-While the method runs, a call of `GC.gc`, of `fix_address!`, of `free_address!`, and of `objectid` with a value that can change is such an
-exception too.
+While the method runs, a call of `GC.gc`, of `fix_address!`, of `free_address!`, of `unsafe_store!`, and of `objectid` with a value that can change
+is such an exception too.
 
 The declaration `ends` has the check of level 2 too. The measure of the method is computed before its first `requires`. A measure that is not
 smaller than the measure of the nearest call of the same method that did not end yet is a `DeclarationError` with the reason of the language, and
@@ -71,9 +72,12 @@ so is a measure that is less than 0. The measure of a `while` has such a check a
 The declarations `throws_nothing` and `throws` have the check of level 2 too. An exception that leaves the body or a `provides` of the method, and whose type
 the declaration does not name, is a `DeclarationError` with the reason of the language. A full stack goes by.
 
-Each other `declares` has no check, so it goes away. A `keeps` and a constant with a set of restrictions go away too, because only the compiler of the
-language checks them. The line of a function with a set, `keeps(area, Algorithm)`, is `function area end` in Julia. A `catch` of the program
-throws a `DeclarationError` again, so the run ends with the first one. Stock Julia runs a program of the language with these checks, and `CompilerInJulia` runs the source of the compiler with them.
+Each other `declares` has no check, so it goes away: stock Julia makes other values than the language, so it can not check `makes_nothing`. A `keeps` and
+a constant with a set of restrictions go away too, because only the compiler of the language checks them. The line of a function with a set, `keeps(area,
+Algorithm)`, is `function area end` in Julia.
+
+A `catch` of the program throws a `DeclarationError` again, so the run ends with the first one. Stock Julia runs a program of the language with these
+checks, and `CompilerInJulia` runs the source of the compiler with them.
 """
 function add_condition_checks(expression)
     expression isa Expr || return expression
@@ -81,7 +85,10 @@ function add_condition_checks(expression)
     is_function_set(expression) && return Expr(:function, expression.args[2])
     Meta.isexpr(expression, :function) && length(expression.args) == 2 && return add_method_checks(expression)
     is_c_call(expression) && return add_c_call_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
+    is_print_call(expression) && return Expr(:call, GlobalRef(@__MODULE__, :print_values), string(expression.args[1]), map(add_condition_checks, expression.args)...)
     is_memory_call(expression) && return add_memory_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
+    is_task_call(expression) && return add_task_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
+    is_task_start(expression) && return add_start_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
     is_value_read(expression) && return :($(GlobalRef(@__MODULE__, :read_value))($(add_condition_checks(expression.args[1]))))
     is_assignment(expression) && return Expr(expression.head, add_target_checks(expression.args[1]), add_condition_checks(expression.args[2]))
     is_scoped_read(expression) && return Expr(:call, GlobalRef(@__MODULE__, :read_scoped_value), expression.args[1])
@@ -187,11 +194,11 @@ function describe_active_declaration(head, side_statements)
     :outside_effect in words && return ""
     method = describe_method(head)
     :same_result in words && return "`$method` declares `same_result`, and its run called the function"
-    :no_outside_effect in words && return "`$method` declares `no_outside_effect`, and its run called the C function"
+    :no_outside_effect in words && return "`$method` declares `no_outside_effect`, and its run called the function"
     call = Meta.isexpr(head, :(::)) ? head.args[1] : head
     is_test = Meta.isexpr(call, :call) && length(call.args) == 1 && startswith(string(call.args[1]), "test_")
     is_test || return ""
-    return "the test `$method` has no effect outside of the program unless it declares `outside_effect`, and its run called the C function"
+    return "$TEST_START$method` has no effect outside of the program unless it declares `outside_effect`, and its run called the function"
 end
 
 """
@@ -385,6 +392,8 @@ end
 
 function read_content_fields!(walk::ContentWalk, value)
     value isa WeakRef && !walk.follows_weak_references && return nothing
+    # The language has three fields of a task. The other fields of Julia lead to its scheduler, and from there to most of its memory.
+    value isa Task && return foreach(name -> mix_content_value!(walk, getproperty(value, name), false), (:state, :result, :exception))
     type = typeof(value)
     for index in 1:nfields(value)
         is_skipped = any(pair -> value isa pair[1] && fieldname(type, index) === pair[2], walk.skipped)
@@ -438,22 +447,23 @@ function compute_content(value, skipped::Tuple, declared::IdDict{Any,Int})
     return walk.number == 0 ? UInt(1) : walk.number
 end
 
-"The name of a function of the language that changes the memory of the run, as a reason shows it, or `nothing`."
+"The name of a function of the language that changes the memory of the run or uses the memory of C, as a reason shows it, or `nothing`."
 function find_memory_function(name)
-    name in (:fix_address!, :free_address!, :objectid) && return string(name)
+    name in (:fix_address!, :free_address!, :objectid, :unsafe_load, :unsafe_store!, :unsafe_string) && return string(name)
     name == :(GC.gc) && return "GC.gc"
     return nothing
 end
 
-"Whether an expression is a call of a function that changes the memory of the run, with plain arguments."
+"Whether an expression is a call of a function that changes the memory of the run or uses the memory of C, with plain arguments."
 function is_memory_call(expression)
     Meta.isexpr(expression, :call) && find_memory_function(expression.args[1]) !== nothing || return false
     return !any(argument -> argument isa Expr && argument.head in (:kw, :parameters, :...), expression.args[2:end])
 end
 
 """
-A call of a function that changes the memory of the run behind its check: the call breaks the declaration `reads_only` or `writes` that is
-active. `objectid` changes this memory only for a value that can change, and it then breaks an active `same_result` too.
+A call of a function that changes the memory of the run or uses the memory of C behind its check: the call breaks the declaration `reads_only` or `writes` that is
+active. `objectid` changes this memory only for a value that can change, and it then breaks an active `same_result` too. `unsafe_store!` changes the
+memory of C, so it breaks the declaration `no_outside_effect` too. `unsafe_load` and `unsafe_string` change nothing, and they break only `same_result`.
 """
 function add_memory_check(call::Expr)
     name = find_memory_function(call.args[1])
@@ -461,6 +471,10 @@ function add_memory_check(call::Expr)
     check = :($(GlobalRef(@__MODULE__, :check_memory_change))($name))
     if name == "objectid" && length(values) == 1
         check = :($(GlobalRef(@__MODULE__, :has_content_object))($(only(values))) && $check)
+    elseif name in ("unsafe_load", "unsafe_string")
+        check = :($(GlobalRef(@__MODULE__, :check_same_result))($name))
+    elseif name == "unsafe_store!"
+        check = Expr(:block, :($(GlobalRef(@__MODULE__, :check_active_declaration))($name)), check)
     end
     assignments = [:($value = $argument) for (value, argument) in zip(values, call.args[2:end])]
     return Expr(:let, Expr(:block, assignments...), Expr(:block, check, Expr(:call, call.args[1], values...)))
@@ -473,8 +487,52 @@ the language. `function_name` is the function that the run calls.
 function check_memory_change(function_name::String)
     start = ACTIVE_WRITES_DECLARATION[]
     isempty(start) || throw(DeclarationError("$start `$function_name`"))
-    function_name == "objectid" && is_same_result(ACTIVE_DECLARATION[]) && throw(DeclarationError("$(ACTIVE_DECLARATION[]) `$function_name`"))
+    function_name == "objectid" && check_same_result(function_name)
     return nothing
+end
+
+"End the run when a declaration `same_result` is active, with the reason of the language. `function_name` is the function that the run calls."
+function check_same_result(function_name::String)
+    start = ACTIVE_DECLARATION[]
+    is_same_result(start) && throw(DeclarationError("$start `$function_name`"))
+    return nothing
+end
+
+"Whether an expression is a call of a function of the tasks that changes the memory of the run. `fetch` waits as `wait` does."
+is_task_call(expression) = Meta.isexpr(expression, :call) && expression.args[1] in (:schedule, :yield, :wait, :fetch, :notify)
+is_task_start(expression) = Meta.isexpr(expression, :macrocall) && expression.args[1] === Symbol("@async") || Meta.isexpr(expression, :call, 2) && expression.args[1] === :Task
+
+"""
+`Task(f)` and `@async value` whose function runs without the measures of the method that makes the task: the task is no part of the recursion of this
+method. An `@async` also puts the task into the line, which changes the memory of the run.
+"""
+function add_start_check(start::Expr)
+    run_without_measures = GlobalRef(@__MODULE__, :run_without_measures)
+    start.head === :call && return :(let action = $(start.args[2]); Task(() -> $run_without_measures(action)); end)
+    body = Expr(:call, run_without_measures, Expr(:->, Expr(:tuple), start.args[end]))
+    return Expr(:block, :($(GlobalRef(@__MODULE__, :check_memory_change))("schedule")), Expr(:macrocall, start.args[1:end-1]..., body))
+end
+
+run_without_measures(action) = Base.ScopedValues.with(action, ACTIVE_MEASURES => Base.ImmutableDict{String,Int}())
+
+"A call of a function of the tasks that goes to `call_task_function`. Keywords behind a `;` stay the first part of the call."
+function add_task_check(call::Expr)
+    is_first(argument) = Meta.isexpr(argument, :parameters)
+    values = call.args[2:end]
+    return Expr(:call, GlobalRef(@__MODULE__, :call_task_function), filter(is_first, values)..., call.args[1], filter(!is_first, values)...)
+end
+
+"""
+Call a function of the tasks behind its check. A method of the program, such as `Base.wait(event::Event)`, has no check. What a wait gives depends on
+the other tasks, so it breaks an active `same_result` too.
+"""
+function call_task_function(task_function, values...; keywords...)
+    if task_function in (schedule, yield, wait, fetch, notify) && (isempty(values) || values[1] isa Union{Task,Base.Condition})
+        name = task_function === fetch ? "wait" : string(nameof(task_function))
+        check_memory_change(name)
+        name in ("wait", "yield") && is_same_result(ACTIVE_DECLARATION[]) && throw(DeclarationError("$(ACTIVE_DECLARATION[]) `$name`"))
+    end
+    return task_function(values...; keywords...)
 end
 
 "Whether an expression is `name[]`, which can be the read of a scoped value."
@@ -522,8 +580,27 @@ function add_c_call_check(call::Expr)
     return Expr(:block, :($is_pure || $(GlobalRef(@__MODULE__, :check_active_declaration))($(string(name)))), call)
 end
 
-"The declaration that is active in a method, from the start of its own reason: a `same_result` that is active before stays, but for one of its own."
-choose_declaration(start::String) = is_same_result(ACTIVE_DECLARATION[]) && !is_same_result(start) ? ACTIVE_DECLARATION[] : start
+"Whether an expression is a call of `print` or `println`."
+is_print_call(expression) = Meta.isexpr(expression, :call) && expression.args[1] in (:print, :println)
+
+"Print some values with the function `name`. The check comes after the values, as in the language. It ends the run when the declaration of a method is active."
+function print_values(name::String, print_function, values...)
+    startswith(ACTIVE_DECLARATION[], TEST_START) || check_active_declaration(name)
+    return print_function(values...)
+end
+
+"The start of the reason of a test without a statement about its effect. Such a test can print."
+const TEST_START = "the test `"
+
+"""
+The declaration that is active in a method, from the start of its own reason. A `same_result` that is active before stays, but for one of its own. In a test
+without a statement, each declaration of a method that is active before stays, because it is the stronger one.
+"""
+function choose_declaration(start::String)
+    active = ACTIVE_DECLARATION[]
+    startswith(start, TEST_START) && return isempty(active) || startswith(active, TEST_START) ? start : active
+    return is_same_result(active) && !is_same_result(start) ? active : start
+end
 
 "Whether the start of a reason is that of a method that declares `same_result`."
 is_same_result(start::String) = contains(start, "` declares `same_result`, ")

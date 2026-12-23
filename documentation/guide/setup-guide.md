@@ -12,7 +12,7 @@ This guide says what a machine needs for Giulia, how to start a server for a sto
 | a C compiler with the name `cc` | all | it compiles the program `giulia` |
 | SQLite 3 | the server | the library `libsqlite3.so.0`. Ubuntu has it in the package `libsqlite3-0`. |
 | LLVM with a version from 20 to 23 | the server | Ubuntu has it in the packages `libllvm20` to `libllvm23`. The variable `GIULIA_LLVM` names another library. |
-| `git` and `sh` | `load`, the build | |
+| `git` and `sh` | `load`, a git branch that follows, the build | |
 | Julia 1.14 | the tests of Giulia, and the server in Julia | A person who only uses Giulia does not need it. |
 | SDL2 | the test of a window | the library `libSDL2-2.0.so.0`. Ubuntu has it in the package `libsdl2-2.0-0`. Without it, the tests skip this one. |
 
@@ -64,7 +64,34 @@ store/giulia load library library                # into the branch `library`
 store/giulia merge library main
 ```
 
-[command-reference.md](command-reference.md) lists each command. [agent-tools.md](../design/agent-tools.md) says how an agent works with them.
+The file [example/cart.gl](../../example/cart.gl) of the clone is a small program for a first try. [command-reference.md](command-reference.md) lists each command.
+[agent-guide.md](agent-guide.md) is the text that an agent reads before it works with them, and [agent-tools.md](../design/agent-tools.md) says why they have their form.
+
+## A program for the command line
+
+[example/hanoi.gl](../../example/hanoi.gl) solves the towers of Hanoi. It reads the number of disks from the command line with `parse`, and prints each step with `println`.
+The script [example/hanoi.sh](../../example/hanoi.sh) shows each command on the way to an executable: it starts a server in a new folder, puts the program into the branch `main`,
+builds the file `hanoi` and runs it.
+
+```
+sh example/hanoi.sh ~/hanoi 3
+```
+
+The last lines are the steps for three disks:
+
+```
+Move disk 1 from A to C
+Move disk 2 from A to B
+Move disk 1 from C to B
+Move disk 3 from A to C
+Move disk 1 from B to A
+Move disk 2 from B to C
+Move disk 1 from A to C
+```
+
+- The function that `giulia build` names gets the arguments of the command line as a `Vector{String}`.
+- The file needs no server and no Giulia, so `~/hanoi/hanoi 10` works after the script stopped its server.
+- `~/hanoi/hanoi 3x` ends with the exit code 1 and the message of the exception: `hanoi: invalid base 10 digit 'x' in "3x"`.
 
 ## Stop a server
 

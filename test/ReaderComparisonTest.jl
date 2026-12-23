@@ -6,7 +6,7 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     definitions = read_compiler_definitions()
     @test length(definitions) > 400
     @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
-    @testset "each form of $name" for (name, program) in ("a closure" => CLOSURE_PROGRAM, "a tuple" => TUPLE_PROGRAM, "a tuple with names" => NAMED_TUPLE_PROGRAM, "a type parameter" => TYPE_PARAMETER_PROGRAM)
+    @testset "each form of $name" for (name, program) in ("a closure" => CLOSURE_PROGRAM, "a tuple" => TUPLE_PROGRAM, "a tuple with names" => NAMED_TUPLE_PROGRAM, "a type parameter" => TYPE_PARAMETER_PROGRAM, "a task" => TASK_PROGRAM)
         definitions = split_definitions(program)
         @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
     end
@@ -15,9 +15,22 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     # Julia takes `return 1 else` in one line, and no `break else`.
     jumps = ["function f(a::Bool)\n while a\n  if a\n   $jump else a = a\n  end\n end\nend" for jump in ("break", "continue", "break;", "return", "a = a", "break\n")]
     @test [compare_readers([text]).accepted for text in jumps] == [0, 0, 1, 1, 1, 1]
+    # A number directly before `true` is a product, and not a condition with a statement after it.
+    @test compare_readers(["function f(a::Int)\n if a == $value || f(a)\n end\nend" for value in ("0true", "0 true", "0;true")]) == (; accepted = 2, rejected = 0, stricter = 1, different = 0)
     # An assignment such as `*=` has no `=` after it, so `a *==(b)` is `a * ==(b)`. The language refuses the call of `==` with one value.
     signs = ("+", "-", "*", "/", "\\", "^", "%", "&", "|", "//", "<<", ">>", ">>>", "||", "&&", ":", "\$", "<", ">")
     @test compare_readers(["function f(a::Int, b::Int)\n return a $sign==(b)\nend" for sign in signs]).different == 0
+    # In brackets, a space or a new line ends a value before the first comma only: `[a -b]` has two values, and `[a, b -c]` is `[a, b - c]`.
+    operators = [" -", " +", "\n -", " - ", " -\n", " # c\n -", " *", " ==", " &", "\n == ", " :"]
+    make_lists(places) = ["function f(a, b, c)\n x = $(replace(place, "|" => operator))\n return x\nend" for place in places for operator in operators]
+    later_values = make_lists(["[a, b|c]", "[a, b, c|a]", "[a,\n b|c]", "[a, b|c, a]", "a[b, b|c]", "Int[a, b|c]", "[\"a\", b|c]", "[[a, b], b|c]", "[a, [b, b|c]]", "[a, -b|c]", "[a, b|c|a]"])
+    @test compare_readers(later_values).different == 0
+    minus = filter(contains(r"[ \n]-c"), later_values)
+    @test compare_readers(minus) == (; accepted = length(minus), rejected = 0, stricter = 0, different = 0)
+    @test compare_readers(make_lists(["[a|b]", "[a|b, c]", "[a, [b|c]]", "a[b|c]", "[[a, b]|c]", "[f(a, b)|c, a]"])).different == 0
+    # The same for a task without parentheses, whose value ends at a space before the first comma and behind it.
+    tasks = make_lists(["[@async b|c]", "[@async b|c, a]", "[a, @async b|c]", "[a, @async b|c, a]", "[a, @async(b)|c]", "[a, (@async b)|c]", "[a, @async f(b|c)]", "[a, @async [b|c]]", "[a, @async [b, b|c]]", "f(a, @async b|c)"])
+    @test compare_readers(tasks).different == 0
     # The last comma makes a tuple with one part, or one argument that is taken apart, also when a new line or a comment follows it.
     lists = ["x = (a|)", "x = (a,|)", "x = (a, b,|)", "x = ((a, b),|)", "(a,|) = x", "x = f((a, b),|)", "x = -(a,|) ^ 2", "x = -(a|) ^ 2", "x = ((a, b)|) -> a", "x = ((a, b),|) -> a",
              "x = ((a, b), c|) -> a", "x = (a,|) -> a", "x = function ((a, b),|)\n return a\nend", "x = function ((a, b)|)\n return a\nend", "for (a, b,|) in x\n f(a)\nend", "for (a,|) in x\n f(a)\nend"]
@@ -29,6 +42,20 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     compare_statements(statements) = compare_readers("function f(x, a, b)\n $statement\n return x\nend" for statement in statements)
     @test compare_statements(same_line) == (; accepted = length(same_line), rejected = 0, stricter = 0, different = 0)
     @test compare_statements(later_line) == (; accepted = 0, rejected = length(later_line), stricter = 0, different = 0)
+    # An operator alone is a value.
+    places = ["x = @", "x = @ # c", "x = f(@, a)", "x = f(a, @)", "x = f(a; b = @)", "x = [@, a]", "x = (@, a)", "x = (@)", "x = (@)(a, b)", "x = y -> @", "return @", "@", "a < b && return @"]
+    statements = [replace(place, "@" => operator) for place in places for operator in JuliaReader.VALUE_OPERATORS]
+    @test compare_statements(statements).different == 0
+    @test compare_statements(filter(!contains("(a, b)"), statements)).accepted > 150
+    statements = [replace(place, "@" => operator) for operator in ("+", "<", "!", "&", "===", "&&", ":") for place in ("x = @\n a", "x = f(@\n)", "x = f(; @)", "@ = a", "(@, x) = a",
+                  "x = @ -> a", "x = (@) -> a", "x = (@).a", "x = (@)[1]", "x = @ + @", "x = (@) + (@)", "x = a ? @ : b", "x = \"\$(@)\"", "x = \"\$@\"", "for @ in a\n end", "x = [@ a]", "f(() -> (@ = a), b)", "f(() -> ((@, x) = a), b)")]
+    @test compare_statements(statements).different == 0
+    # The parser of Julia knows no rule of a scoped value with a type, of a keyword as a type, and of a variable with the name of `with`.
+    @test compare_readers(["const DEPTH = ScopedValue(0::T)", "function f(x, y = 1, ::String)\n return x\nend"]) == (; accepted = 0, rejected = 2, stricter = 0, different = 0)
+    @test compare_readers(["function f(x)\n if x == $value$text\n  return 1\n end\n return 2\nend" for value in ("true", "false", "1") for text in ("\"\"", "\"a\"", "\"\"\"a\"\"\"")]) ==
+          (; accepted = 0, rejected = 9, stricter = 0, different = 0)
+    rules = ["function f(x)\n return !where(x)\nend", "struct Box\n value:: # the value\n return end", "function walk(with)\n return with(() -> walk(1), DEPTH => 2)\nend", "function f(x)\n declares(g(x))\n return x\nend"]
+    @test compare_readers(rules) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)
     result = compare_readers(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 400

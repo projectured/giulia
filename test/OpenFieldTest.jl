@@ -91,12 +91,9 @@ const FIELD_LIMIT_PROGRAM = """
     """
 
 @testset "the use of a field that only Julia has, and a write that Julia converts" begin
+    @test find_differences(TEXT_FUNCTIONS * FIELD_LIMIT_PROGRAM, ["run_field" => text for text in ("number", "text", "union", "abstract")]) == []
     ends = ["array" => "the language does not have the field size of Vector{Int64}", "type" => "the language does not have the field hash of DataType",
-            "card" => "Card is no `mutable struct`, so its field size can not change",
-            "number" => "the field size of Sheet is Int64, and the new value is Int32; the run does not convert it",
-            "text" => "the field size of Sheet is Int64, and the new value is String; the run does not convert it",
-            "union" => "the field card of Sheet is Union{Nothing, Card}, and the new value is Sheet; the run does not convert it",
-            "abstract" => "the field shape of Sheet is Paper, and the new value is Int64; the run does not convert it"]
+            "card" => "Card is no `mutable struct`, so its field size can not change"]
     program = compile_program(TEXT_FUNCTIONS * FIELD_LIMIT_PROGRAM)
     results = run_calls(program, ["run_field" => first(pair) for pair in ends])
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
@@ -244,10 +241,9 @@ const FOUND_VALUE_PROGRAM = """
     runs = ["run_reads" => "", "run_writes" => "", "run_taken_apart" => "", "run_references" => "", "run_functions" => "text"]
     @test find_differences(TEXT_FUNCTIONS * FOUND_VALUE_PROGRAM, runs) == []
     # What Julia does and the language does not: a tuple has no `typeof` in the place of an open type, so its `FieldError` ends the run, a captured variable is a field of
-    # a closure in Julia, and Julia converts the parts of a tuple.
+    # a closure in Julia, and Julia converts the parts of a tuple. It converts nothing for a place with two types.
     ends = ["tuple" => "a value of Tuple{Int64, Tuple{String}} has no field size", "closure" => "the language does not have the field size of closure 1 of run_end(String)",
-            "part" => "the field size of Shelf is Tuple{Int64, Int64}, and the new value is Tuple{Int64, Int32}; the run does not convert it",
-            "count" => "the field choice of Shelf is Union{Nothing, Int64, Tuple{Int64, Any}}, and the new value is Tuple{Int64}; the run does not convert it"]
+            "part" => "Giulia does not change a value of `Tuple{Int64, Int32}` into `Tuple{Int64, Int64}` yet, and Julia does"]
     program = compile_program(TEXT_FUNCTIONS * FOUND_VALUE_PROGRAM * """
         function run_end(text::String)
             size = ncodeunits(text)
@@ -270,6 +266,7 @@ const FOUND_VALUE_PROGRAM = """
     results = run_calls(program, ["run_end" => first(pair) for pair in ends])
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
     @test all(result -> result.outcome == Giulia.stopped, results)
+    @test only(run_calls(program, ["run_end" => "count"])).text == "a catch"
 end
 
 # All fields of one name have one type of numbers here, so the code changes a number into this type. The search for the field comes before it, as in Julia.
@@ -341,4 +338,123 @@ const CHANGED_NUMBER_PROGRAM = """
     @test find_differences(program, TEXT_FUNCTIONS * CHANGED_NUMBER_PROGRAM, runs) == []
     @test [result.text for result in run_calls(program, runs)] ==
           ["865", "a number that does not fit", "a value without the field", "a number that does not fit", "a value without the field"]
+end
+
+# The fields of these structs have tuple types whose values lie in memory in different ways: a part of an exact type lies in the struct, and a part of an
+# open type is an address. The widest of these types, such as `Tuple{Any,Int}`, is no open type, and a use gives it for each of the structs.
+const TUPLE_FIELD_PROGRAM = """
+    abstract type Holder end
+    mutable struct Exact <: Holder
+        pair::Tuple{Int,Int}
+        nested::Tuple{Tuple{Int,Int8},Int}
+        maybe::Tuple{Int,Int}
+        choice::Tuple{Int,Int}
+        mixed::Tuple{Int,Any}
+    end
+    mutable struct Wide <: Holder
+        pair::Tuple{Any,Int}
+        nested::Tuple{Tuple{Any,Int8},Int}
+        maybe::Tuple{Any,Int}
+        choice::Tuple{Union{Nothing,Int},Int}
+        mixed::Tuple{Any,Int}
+    end
+    struct Empty <: Holder
+        maybe::Nothing
+        choice::Tuple{Nothing,Int}
+    end
+    struct Label <: Holder
+        maybe::Union{Nothing,Tuple{Any,Int}}
+    end
+    function read_part(part::Any)
+        if part isa Int
+            return part
+        elseif part isa String
+            return 1000 * ncodeunits(part)
+        end
+        return 100000
+    end
+    @noinline function read_pair(value::Any)
+        pair = value.pair
+        return read_part(pair[1]) + 10 * pair[2]
+    end
+    @noinline function read_nested(value::Holder)
+        return read_part(value.nested[1][1]) + 10 * value.nested[1][2] + value.nested[2]
+    end
+    @noinline function read_maybe(value::Holder)
+        maybe = value.maybe
+        if maybe === nothing
+            return 7
+        end
+        return read_part(maybe[1]) + 10 * maybe[2]
+    end
+    @noinline function read_choice(value::Holder)
+        choice = value.choice
+        return read_part(choice[1]) + 10 * choice[2]
+    end
+    @noinline function is_mixed(value::Holder)
+        mixed = value.mixed
+        return mixed isa Tuple{Int,Int} && mixed[1] + mixed[2] == 7
+    end
+    @noinline function change_pair!(value::Holder, first::Int)
+        value.pair = (first, value.pair[2] + 1)
+        GC.gc()
+        return read_pair(value)
+    end
+    @noinline function get_pair(value::Exact)
+        return value.pair
+    end
+    @noinline function get_pair(value::Wide)
+        return value.pair
+    end
+    @noinline function call_pair(value::Any)
+        pair = get_pair(value)
+        return read_part(pair[1]) + 10 * pair[2]
+    end
+    function make_exact()
+        return Exact((3, 4), ((5, Int8(6)), 1), (7, 8), (9, 10), (3, 4))
+    end
+    function make_wide(text::String)
+        return Wide((text, 4), ((text, Int8(6)), 2), (text, 8), (nothing, 10), (3, 4))
+    end
+    function run_pairs(text::String)
+        return make_number_text(read_pair(make_exact()) + 10000 * read_pair(make_wide(text)))
+    end
+    function run_nested(text::String)
+        return make_number_text(read_nested(make_exact()) + 10000 * read_nested(make_wide(text)))
+    end
+    function run_maybe(text::String)
+        sum = 0
+        for value in Holder[make_exact(), make_wide(text), Empty(nothing, (nothing, 1)), Label(nothing), Label((text, 1)), Label((2, 3))]
+            sum = 3 * sum + read_maybe(value)
+        end
+        return make_number_text(sum)
+    end
+    function run_choice(text::String)
+        sum = 0
+        for value in Holder[make_exact(), make_wide(text), Empty(nothing, (nothing, 5))]
+            sum = 3 * sum + read_choice(value)
+        end
+        return make_number_text(sum)
+    end
+    function run_mixed(text::String)
+        if is_mixed(make_exact()) && is_mixed(make_wide(text))
+            return "both"
+        end
+        return "not both"
+    end
+    function run_changes(text::String)
+        exact, wide = make_exact(), make_wide(text)
+        sum = change_pair!(exact, 20) + 10000 * change_pair!(wide, 30)
+        if exact.pair === (20, 5) && wide.pair === (30, 5)
+            return make_number_text(sum)
+        end
+        return "another value"
+    end
+    function run_calls(text::String)
+        return make_number_text(call_pair(make_exact()) + 10000 * call_pair(make_wide(text)))
+    end
+    """
+
+@testset "a field of two structs has tuple types of two layouts: $name" for name in ("run_pairs", "run_nested", "run_maybe", "run_choice", "run_mixed", "run_changes", "run_calls")
+    @test find_differences(TEXT_FUNCTIONS * TUPLE_FIELD_PROGRAM, [name => "", name => "abc"]) == []
 end

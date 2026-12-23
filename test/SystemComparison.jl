@@ -54,23 +54,22 @@ function run_tests_in_julia(program, tests)
                 end for test in tests)
 end
 
-"Whether a slot is the selection of the constructor of a struct when the program runs, such as `select S1(Union{Bool,Int})`."
-function selects_constructor(program, slot)
-    found = match(r"^select (\w+)\(", slot)
-    return found !== nothing && any(definition -> definition isa StructDefinition && definition.name == found[1], values(program.definitions))
-end
-
 "A program without the definitions that have an error or need one that has an error."
 remove_errors(program, checks) = Giulia.Program(filter(((slot, _),) -> is_valid(checks[slot]), program.definitions))
+
+"""
+A slot in one form for each store and for the program in Julia. The members of a union have the order of the long numbers of a store, and a program with names has the
+slots of the compiler, such as `::(S1, Int)` for `(::S1)(Int)`.
+"""
+show_slot(slot) = sort_selection_names(Compiler.show_function_types(slot))
 
 """
 The program of a checked one that stock Julia runs: the definitions with the number in each name that have no error in the checked program, and each type.
 """
 function make_julia_program(checked::CheckedProgram)
     slots = collect(String, keys(checked.checks))
-    # The members of a union have another order in the text than in the store.
-    valid = Set(sort_selection_names(slot) for (slot, stored) in zip(make_exact_slots(checked, slots), slots) if is_valid(checked.checks[stored]))
-    return Giulia.Program(filter(((slot, definition),) -> is_type_definition(definition) || sort_selection_names(slot) in valid, make_exact_program(checked).definitions))
+    valid = Set(show_slot(slot) for (slot, stored) in zip(make_exact_slots(checked, slots), slots) if is_valid(checked.checks[stored]))
+    return Giulia.Program(filter(((slot, definition),) -> is_type_definition(definition) || show_slot(slot) in valid, make_exact_program(checked).definitions))
 end
 
 """
@@ -291,7 +290,7 @@ Sometimes the server starts again, and it deletes what it does not need. With `k
 happened.
 """
 function compare_three_systems(random, edit_count; known_store = nothing)
-    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :passed, :failed, :stopped, :no_end, :crashed, :blocked, :kept, :ran, :compiled, :changed, :merges, :late, :restarts, :renames, :moves, :limited))
+    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :passed, :failed, :stopped, :no_end, :crashed, :blocked, :kept, :ran, :compiled, :changed, :merges, :late, :restarts, :renames, :moves))
     folder = mktempdir()
     cp(get_runtime_path(), joinpath(folder, "giulia"))
     draw_seed = make_seed_source(1)
@@ -368,27 +367,20 @@ function compare_three_systems(random, edit_count; known_store = nothing)
         ran_count, compiled_count = length(report.ran) + find_work("ran"), length(report.compiled) + find_work("compiled")
         (; outcomes, obstacles) = name_report(report)
         new_report = compute_new_report(after, new_program, known_store)
-        # The members of a union have the order of the long numbers of a store, so a new store can show a slot with another order.
-        sort_slots(outcomes) = Dict(test => (outcome, Set(sort_selection_names.(used_slots))) for (test, (outcome, used_slots)) in outcomes)
-        sort_obstacles(obstacles) = Dict(test => sort_selection_names(slot) for (test, slot) in obstacles)
-        is_equal = sort_slots(outcomes) == sort_slots(new_report.outcomes) && sort_obstacles(obstacles) == sort_obstacles(new_report.obstacles)
+        sort_slots(outcomes) = Dict(test => (outcome, Set(show_slot.(used_slots))) for (test, (outcome, used_slots)) in outcomes)
+        is_equal = sort_slots(outcomes) == sort_slots(new_report.outcomes) && have_same_obstacles(after, obstacles, new_report.obstacles)
         new_checks, exact_program = check_program(new_program), make_julia_program(after)
         slots = collect(String, keys(after.checks))
         exact_slots = Dict(zip(show_names(after, slots), make_exact_slots(after, slots)))
         julia_outcomes = run_tests_in_julia(exact_program, [exact_slots[test] for test in keys(outcomes)])
-        # A slot of the store has the members of a union in the order of the long numbers, and the program in Julia has another order.
-        definitions = Set(sort_selection_names.(keys(exact_program.definitions)))
+        definitions = Set(show_slot.(keys(exact_program.definitions)))
         is_equal &= all(outcomes) do (test, (outcome, used_slots))
             julia_outcome = julia_outcomes[exact_slots[test]]
             # Where a test that never ends stops is not the same in each system. Julia runs only the functions of the program, and no slot that the
             # compiler makes, such as `select f(T)` or `language !=(S1, S1)`.
-            ran = intersect!(Set(sort_selection_names(exact_slots[slot]) for slot in used_slots), definitions)
-            julia_ran = Set(sort_selection_names.(last(julia_outcome)))
-            (outcome == "no end" == first(julia_outcome) || (outcome, ran) == (first(julia_outcome), julia_ran)) && return true
-            # A default constructor changes no number in a value of an open type, and Julia does. So the run stops here, and goes on in Julia.
-            is_limited = outcome == "stopped" && issubset(ran, julia_ran) && any(slot -> selects_constructor(new_program, slot), used_slots)
-            counts[:limited] += is_limited
-            return is_limited
+            ran = intersect!(Set(show_slot(exact_slots[slot]) for slot in used_slots), definitions)
+            julia_ran = Set(show_slot.(last(julia_outcome)))
+            return outcome == "no end" == first(julia_outcome) || (outcome, ran) == (first(julia_outcome), julia_ran)
         end
         is_equal || @error "the three systems do not agree" counts[:edits] branch report new_report julia_outcomes program = write_program(after)
         counts[:different] += !is_equal
@@ -412,6 +404,18 @@ function compare_three_systems(random, edit_count; known_store = nothing)
     close_server!(server)
     rm(folder; recursive = true)
     return counts
+end
+
+"""
+Two reports name the same tests that can not run. A call that selects its method when the program runs asks its methods in the order of the long numbers
+of a store, so when a test can reach two definitions with errors, each report can name another one of them. Each named definition has an error of its own.
+The start number 1010 of the comparison `proof` shows it: the answer for a blocked test names `length(S1)` in one store and `f1(Int, S1, S1)` in the other one.
+The plan `the-compiler-names-all-and-never-picks-one.md` makes the answer name each of them.
+"""
+function have_same_obstacles(checked, obstacles, new_obstacles)
+    keys(obstacles) == keys(new_obstacles) || return false
+    slots_with_errors = Set(show_slot(name) for (slot, name) in make_shown_slots(checked, keys(checked.checks)) if !isempty(checked.checks[slot].errors))
+    return all(test -> show_slot(obstacles[test]) == show_slot(new_obstacles[test]) || issubset(show_slot.([obstacles[test], new_obstacles[test]]), slots_with_errors), keys(obstacles))
 end
 
 """
