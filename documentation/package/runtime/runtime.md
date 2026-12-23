@@ -110,7 +110,8 @@ the exception and the test passed, and both servers keep no result of such a tes
 
 A call with values of open types asks the run process for the method that wins for the types of the values: `select_method` in
 [Machine.c](../../../runtime/Machine.c). The process keeps a table of these selections outside the pages of the values. The key of a row is the
-address of the block of `methods` of the call and the type at each place, and its value is the slot of the entry of the method. On a miss, the
+address of the block of `methods` of the call and the address of the description of the type at each place, and its value is the slot of the entry of the method. A
+description has the supertypes of its type, so a program where a struct has another supertype gets rows of its own. On a miss, the
 process reads the block that the compiler wrote: a method fits when it accepts the type at each place, and the method wins that accepts fewer
 types than each other one that fits ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). When no method fits, or two fit without a winner, the run stops with a reason that
 names the call and the methods. Without a winner, these are the first two methods that fit and that no other method that fits beats, as

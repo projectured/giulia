@@ -261,6 +261,27 @@ const LETTER_PROGRAM = """
         @test contains(answer, "\"callers\": [{\"call\": \"shrink(9)\", \"expression\": null}, ")
     end
 
+    @testset "an element that only one run wrote is `#undef` in the other one" begin
+        for (type, value, text) in (("String", "\"one\"", "\\\"one\\\""), ("Vector{Int}", "[1]", "[1]"))
+            program = """
+                function fill_places()
+                    places = Vector{$type}(undef, 2)
+                    places[1] = $value
+                    return places
+                end
+                function read_place(places::Vector{$type})
+                    return places[1]
+                end
+                function test_places()
+                    read_place(fill_places())
+                    return true
+                end
+                """
+            answer = explain_edits("test_places()", program, replace(program, "places[1] = " => "places[2] = "))
+            @test read_difference(answer) == ("fill_places()", "result[1]", text, "#undef")
+        end
+    end
+
     @testset "an invoke is a call of the method that its types select" begin
         answer = explain_edits("test_next()", change_shapes("return area(shape)" => "return 2 * area(shape)")...)
         @test contains(answer, "\"callers\": [{\"call\": \"add_area(Ring(1), 1)\", \"expression\": \"invoke(add_area, Tuple{Shape, Any}, ring, item)\"}, " *
@@ -348,6 +369,54 @@ const LETTER_PROGRAM = """
         both = replace(TABLE_PROGRAM, "push!(table.counts, 0)" => "push!(table.counts, 9)\n table.counts[length(table.counts)] = 0",
                        "return index\n" => "return 1\n")
         @test explain_edit("test_place()", TABLE_PROGRAM, both)[[1, 2, 4]] == ("find_place(Table([\\\"a\\\", \\\"b\\\", \\\"c\\\"], [2, 1, 1], \\\"c\\\"), \\\"b\\\")", "result", "1")
+    end
+
+    # The server in Julia holds one program at a time in the memory of the compiler, and a report compares two. In the second case a field has another place, and
+    # in the third one all structs `Part` have another supertype. So the report must read the code of the functions that did not change.
+    @testset "the changes between the two programs do not depend on the number of the functions" for (edits, call) in (
+            ["function add_1(x::Int)\n    return x + 2\nend"] => "add_1(",
+            ["function add_1(x::Int)\n    return x + 2\nend", "struct Item\n    note::Int\n    size::Int\nend"] => "get_size(",
+            ["abstract type Thing <: Near end"] => "is_near(")
+        count_changes(count) = with_server() do server
+            ask(arguments...; input = "") = (answer = ask_server(server, arguments...; input).text; contains(answer, "\"errors\": []") ? answer : error(answer))
+            calls = join(" + add_$index(x)" for index in 1:count)
+            ask("set", "main"; input = """
+                abstract type Near end
+                abstract type Thing end
+                struct Item
+                    size::Int
+                    note::Int
+                end
+                function get_size(value::Any)
+                    return value.size
+                end
+                function is_near(value::Any)
+                    return value isa Near
+                end
+                function compute_sum(x::Int)
+                    return x$calls
+                end
+                function test_sum()
+                    return compute_sum(get_size(Item(1, 2))::Int) == $(1 + count + count * (count + 1) ÷ 2)
+                end
+                """ * join("""
+                struct Part$index <: Thing
+                    size::Int
+                end
+                function add_$index(x::Int)
+                    if is_near(Part$index(x))
+                        return x
+                    end
+                    return x + $index
+                end
+                """ for index in 1:count))
+            foreach(edit -> ask("set", "main"; input = edit), edits)
+            questions = server.branches["main"].checked.questions
+            before = questions.change_count
+            @test contains(ask_server(server, "explain", "main", "test_sum()").text, call)
+            return questions.change_count - before
+        end
+        @test count_changes(20) == count_changes(5)
     end
 
     @testset "a test that never passed, and a test that changed" begin
