@@ -690,9 +690,20 @@ takes 1.8 minutes against 2.8. The runs with faults lost most of their time.
 - **Where the instructions go:** the processes of Julia 66 %, the programs of Giulia 28 %, and the C compiler 6 %. Julia compiles its code in 128 of the 547
   seconds that the files take together. About 39 of these seconds compile a function that the process of another file compiles too.
 
-**Room, first part (2026-12-23), on the branch `room-in-the-budget`.** A complete run compiled the C program of the run process 13 times, and 6 of them made a
+**Room, first part (2026-12-23, 96466a5b).** A complete run compiled the C program of the run process 13 times, and 6 of them made a
 file that was there. Now a server in a process of its own gets the run process of the tests, and `InstanceTest` compiles the one with test points one
 time. The endless loop of the check above needs no time measurement. All files need 68.9 s and 99.5 % of the budget.
+
+**Room, second part (2026-12-23).** The owner asked for two changes of this list, with their measured gain:
+
+- **The clone whose server has an error has a server of three functions.** Its start took the whole server and the compiler before, only to find one error. `CloneErrorTest` needs 0.7 %
+  in place of 4.1 %, and 2.6 s in place of 20.4 s. Without the error, the same clone stops at a later step with another message. `CloneTest` starts a clone with the whole server.
+- **Rejected: a package with the compiled code that many test processes need.** The trial had 695 functions of Julia and of the package, each one compiled by five or more files. All files
+  went from 101.5 % to 97.3 and 99.2 % of the budget, and from 99.8 s to 95 s beside other work. Each build after a change of the compiler or of the package needs 4.5 s
+  more, and the list gets old. An agent runs few files after most changes, so it would wait longer.
+
+In the same runs, the tests of the calls with keywords came to `main`, and `LanguageTest` went from 6.2 to 10.3 % of the budget. So all files need 101.5 % again, with both parts of the
+room.
 
 **What is open:**
 
