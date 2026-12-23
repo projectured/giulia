@@ -5,9 +5,9 @@ load_helpers("StockJulia")
 """
 Define a program in a new module of Julia. A definition comes after the types that it names. Julia can not define a field whose type comes later, as in two
 structs that name each other, or whose type has no definition, so such a field takes each value. To interpret saves the time of the compiler. Each function
-calls `start_call` with its slot when it starts.
+calls `start_call` with its slot when it starts. `get_shown_name` gives the name of a struct that a text of the program shows.
 """
-function load_in_julia(program; is_interpreted = false, start_call = nothing)
+function load_in_julia(program; is_interpreted = false, start_call = nothing, get_shown_name = identity)
     julia_module = add_language_functions!(Module(:Program))
     is_interpreted && Core.eval(julia_module, :(Base.Experimental.@compiler_options compile = min optimize = 0 infer = false))
     loaded = Set{String}()
@@ -28,7 +28,30 @@ function load_in_julia(program; is_interpreted = false, start_call = nothing)
         Core.eval(julia_module, expression)
     end
     foreach(load, values(program.definitions))
+    can_print_structs(program) && define_named_prints(julia_module, get_shown_name)
     return julia_module
+end
+
+"Whether a program can write the name of a struct into a text."
+can_print_structs(program) = any(definition -> occursin(r"\b(repr|string)\(|\$", definition.text), values(program.definitions))
+
+"Let the print of each struct without an own `show` write the name that the language shows, and no module."
+function define_named_prints(julia_module, get_shown_name)
+    for name in Base.invokelatest(names, julia_module; all = true)
+        type = Base.invokelatest(isdefined, julia_module, name) ? Base.invokelatest(getglobal, julia_module, name) : nothing
+        type isa DataType && isstructtype(type) && parentmodule(type) === julia_module || continue
+        parentmodule(Base.invokelatest(which, show, Tuple{IO,type})) === julia_module && continue
+        Core.eval(julia_module, :(Base.show(io::IO, value::$type) = $print_struct(io, value, $(get_shown_name(string(name))))))
+    end
+end
+
+function print_struct(io, value, name)
+    print(io, name, "(")
+    for index in 1:nfields(value)
+        index > 1 && print(io, ", ")
+        show(io, getfield(value, index))
+    end
+    print(io, ")")
 end
 
 "Take the types that `is_hidden` names out of the expression of a type: a field has the type `Any` then, and so has the supertype."
