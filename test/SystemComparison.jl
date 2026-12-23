@@ -26,7 +26,8 @@ const MAXIMUM_CALL_COUNT, MAXIMUM_STACK_SIZE = 1_000_000, 4_000_000
 
 """
 The outcome of some tests in stock Julia, each with the slots of the functions that ran. A test that calls too deep or
-too often has the outcome "no end", and a test with a call that no method fits, or two without a winner, "stopped".
+too often has the outcome "no end". A test has the outcome "stopped" when no method fits a call, or two without a winner, or when a number does not fit into the type
+of a field.
 """
 function run_tests_in_julia(program, tests)
     used_slots, call_count, stack_address = Set{String}(), Ref(0), get_stack_address()
@@ -44,8 +45,8 @@ function run_tests_in_julia(program, tests)
                     outcome = try
                         Base.invokelatest(run_test) ? "passed" : "failed"
                     catch exception
-                        # A call that no method fits, or that two methods fit without a winner, stops the run, as in the language.
-                        exception isa MethodError ? "stopped" : exception isa NoEndException ? "no end" : rethrow()
+                        # These stop the run, as in the language.
+                        exception isa Union{MethodError,InexactError} ? "stopped" : exception isa NoEndException ? "no end" : rethrow()
                     end
                     (outcome, copy(used_slots))
                 end for test in tests)
