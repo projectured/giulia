@@ -532,6 +532,9 @@ const Array *find_backtrace_calls(char **table, int64_t type, const char *place)
 // The shortest text of a float that reads back as the float, as `show` of Julia writes it with `is_typed`, and as `string` without it. A
 // `Float32` has the value of `value`, and its exponent comes after `exponent_mark`. The text has at most 32 bytes.
 size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark);
+// The 64 highest bits of 5^exponent.
+enum { LEAST_POWER_OF_FIVE = -291, MOST_POWER_OF_FIVE = 308 };
+uint64_t get_power_of_five(int64_t exponent);
 // `rem(x, y)` of Julia for two floats, as `fmod` of C: `x - n * y`, where `n` is `x / y` without its fraction. The result is exact.
 double compute_remainder(double x, double y);
 // The text of a character with the 32 bits of `Char` in Julia, as `show` writes it, such as `'a'`, `'\n'`, `'\u200b'` and `'\xc0\x80'`. The
