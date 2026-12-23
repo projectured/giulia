@@ -2211,7 +2211,7 @@ the questions keep an answer for each made thing.
 - [x] **Step 2.2: the methods.** A call finds the types of the type parameters, the selection compares methods with type parameters, and the call goes to the exact code. `Box(3)` makes a `Box{Int}`. Also methods with keywords, default
   values and closures. *Done when* random calls select the method that stock Julia selects, with the same types.
 - [x] **Step 2.3: the two checks and the warning.** The check of the method itself has the unknown types, and an exact code with a fault stops at its place with the exception of Julia. *Done when* a warning compiles no caller.
-- [ ] **Step 2.4: a method of a type in braces,** `function Box{T}(value) where {T}`, from its text to its code.
+- [x] **Step 2.4: a method of a type in braces,** `function Box{T}(value) where {T}`, from its text to its code.
 - [ ] **Step 2.5: the ends.** The limit of 5 types inside each other, the errors for two slots with one type in Julia, the random comparisons, the documents and the decision.
 
 **What step 2.1 decided:**
@@ -2260,6 +2260,29 @@ the questions keep an answer for each made thing.
 
 **The checks of steps 2.2 and 2.3:** 727 calls of methods with type parameters gave the results and the exceptions of stock Julia, with 66 differences. Each difference is a stop "not in the language yet", such as
 `+` of two types of numbers. 16 random rounds of the two servers had no difference. The checks found one fault of `main`: the traced run of the server in Julia took `Box{Box{Int}}` for an array and crashed.
+
+**What step 2.4 decided:**
+
+- **The slot of the method has the braces:** `Box{#1}(Any)` for `function Box{T}(value) where {T}`, and `Box{Int}(String)` for `function Box{Int}(text::String)`. All methods with braces behind `Box` are in one list
+  of methods with the name `Box{}`.
+- **A call without braces reaches no method with braces, and the other way round,** as in Julia. `Box(3, 4)` calls a method `Box(…)`, and `Box{Int}(3, 4)` a method `Box{…}(…)`. When a call finds nothing, the
+  message names the methods of the other list.
+- **The called type is one more value of the call.** It stands at the end of the signature, so the match and the comparison of the methods are the ones of step 2.2. So the method can name fewer types than the struct
+  has, or a type with braces inside, as in Julia.
+- **The default constructor of `Box{Int}` takes part in the selection with the signature that it has in Julia:** `Box{T}(Any)` with the limits of the struct. So a method without these limits accepts no fewer types,
+  and the message says which limits to write.
+- **A method with the types of a default constructor and without `new` is an error,** because Julia refuses such a second method when it precompiles a package. An inner method, one with `new`, takes both default
+  constructors away.
+- **`new(value)` in a method of `Box{T}` means `new{T}(value)`.** Julia converts the value to the type of the field there. Giulia does not, so a value of type `Any` needs `new(value::T)`.
+- **`T(value)` is a call of the type** that `T` stands for in the exact code.
+- **A program can use a name of Julia for such a struct,** as `Channel`.
+- **`invoke` and `hasmethod` refuse a type in braces,** with the message that they need the name of a function.
+- **A test whose exact code always stops runs,** and shows the exception. It has a warning and no error.
+- **`uses` of a method looks at each exact code of the caller,** as `callers` does. This also corrects the uses of a method of step 2.2 when its function has a second method.
+- **`f(::Type{T})` waits for part 4,** and the method itself says so.
+
+**The checks of step 2.4:** 36,000 calls of random constructors and 28,000 calls of random methods selected the method that stock Julia selects. Eight programs with methods of types in braces gave the results of stock
+Julia, and the three programs below are among them. Both servers give the same answers about such methods, and a merge keeps the edits of both branches in one method.
 
 **What a call without exact types does until part 3:** a call that can reach a method with type parameters by a value of an open type has this method as its obstacle, with a message that names part 3.
 

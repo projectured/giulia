@@ -52,6 +52,19 @@ function Base.length(a::Color)
     return a.red
 end
 
+struct Row{T}
+    items::Vector{T}
+    size::Int
+end
+
+function Row{T}(size::Int) where {T}
+    return Row{T}(T[], size)
+end
+
+function get_first(items::Vector{T}) where {T}
+    return items[1]
+end
+
 # group shape.gl
 
 function side(x::Int)
@@ -75,6 +88,8 @@ const EDITS = [
     ("guard", value -> make_function("guard", "x"; first_line = "    keeps($(value == 2 ? "ends" : "throws_nothing"))\n"), "guard(Int)"),
     ("==(Color, Color)", value -> "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red + $value\nend", "==(Color, Color)"),
     ("length", value -> "function Base.length(a::Color)\n    return a.red + $value\nend", "length(Color)"),
+    ("Row{#1}(Int)", value -> "function Row{T}(size::Int) where {T}\n    return Row{T}(T[], size + $value)\nend", "Row{#1}(Int)"),
+    ("get_first", value -> "function get_first(items::Vector{T}) where {T}\n    return items[$value]\nend", "get_first(Vector)"),
     ("shape.gl", value -> make_function("side", "x + $value") * "\n" * make_function("corner$value", "x"), "side(Int)"),
 ]
 
