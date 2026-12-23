@@ -6,6 +6,7 @@ const ONLY_OPTION = "--only"                 # the names of the definitions of a
 const KNOWN_OPTION = "--known"               # a merge brings the definitions that both branches have
 const USED_OPTION = "--with-used"            # a small merge also brings what its definitions use
 const REPLACE_OPTION = "--replace"           # a small merge takes the version of the source in each case
+const SMALL_OPTION = "--small"               # `build` leaves out the names for a debugger
 const PROCESS_LEVEL = -1                     # a request without `--safety` runs at the safety level of its process
 const WRONG_LEVEL = -2
 const AGAIN_OPTION = "--again"               # `test` also runs the tests that have a kept result
@@ -118,8 +119,9 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         return answer_save(store, holder, parameters[1], parameters[2])
     elseif command == "write-seed" && count == 2
         return answer_write_seed(store, parameters[1], parameters[2])
-    elseif command == "build" && count == 3
-        return answer_build(store, parameters[1], parameters[2], parameters[3], level)
+    elseif command == "build" && length(remove_text(parameters, SMALL_OPTION)) == 3
+        words = remove_text(parameters, SMALL_OPTION)
+        return answer_build(store, words[1], words[2], words[3], BuildOptions(level, has_text(parameters, SMALL_OPTION)))
     elseif command == "collect" && count == 0
         return answer_collect(store)
     elseif command == "load" && (count == 2 || count == 3)

@@ -345,6 +345,10 @@ The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--lim
 after at most 5 rounds. The exit code is 1 when a round found a difference, or did not end. When a
 process ends in a round, this round has a fault, and another process does the rounds after it.
 
+The last line of a comparison has its memory: the most memory of a process, the number of processes at the same time, the least free memory of the machine, and how many processes
+the system ended. The system ends a process when the memory is full, and the command then runs it again, at most two times. So a number over 0 there says that the kind
+needs fewer processes at the same time, also when no round has a fault. A runner of GitHub has 16 GB for up to 4 processes.
+
 ## The faults
 
 A test is only worth something when it fails for a wrong program. [run-faults.jl](../../test/run-faults.jl) puts one fault after the other into
