@@ -700,7 +700,10 @@ The owner approved both on 2026-12-23.
 | Check | Result |
 |---|---|
 | the seed | 3,447 functions in 3,198,826 bytes, 1.25 % more than the seed of `git-branch-follows`. A clone that starts from it writes an equal seed. |
-| 24 test files that the step reaches, `FaultsTest` alone | They pass, 26,244 checks. |
+| 25 test files that the step reaches, `FaultsTest` and `GitBranchTest` alone | They pass, 26,317 checks. |
+| `git-merges`, `small-merges`, `git-moves` | 24, 32 and 32 rounds, no difference |
+| `merges`, `exchange`, `loads`, `collect` | 16, 24, 24 and 12 rounds, no difference |
+| `servers`, `store`, `forms` | 12, 12 and 6 rounds, no difference |
 
 **Row 12 and the branch `two-kinds-of-tables`.** That branch repairs two cases of a merge that starts from two programs. Its test of the function `far` expects one conflict,
 `far(Int)`, after a merge with `--known`. With row 12 the answer names two, `far` and `far(Int)`. A full merge in place of the one with `--known` gives the same two, with and
