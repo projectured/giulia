@@ -453,6 +453,7 @@ const SEARCHES = ("each value" => ("GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL
 broken(method, condition, type, value) = "`$method` broke `$condition` of `$type`, with $(lowercase(type)) = $value"
 broken_list(method, value) = broken(method, "list.count <= length(list.items)", "List", "List($value)")
 broken_stack(method, value) = broken(method, "stack.count == length(stack.items)", "Stack", "Stack($value)")
+broken_named(method, value) = broken(method, "named.count == length(named.items)", "Named", "Named($value)")
 
 # Each step, with its result, or with the reason and the type of the exception.
 const STEPS = [
@@ -586,6 +587,12 @@ const GIVEN_TEXT = TEXT_FUNCTIONS * """
         count::Int
     end
     maintains(Stack, stack -> stack.count == length(stack.items))
+    struct Named
+        name::String
+        items::Vector{Int}
+        count::Int
+    end
+    maintains(Named, named -> named.count == length(named.items))
     # The condition throws an exception when it is broken, and it makes a value only then.
     mutable struct Meter
         count::Int
@@ -658,41 +665,43 @@ const GIVEN_TEXT = TEXT_FUNCTIONS * """
         return f()::Int
     end
 
+    # The list is good again at the end, so only the check before a call can name it.
     function give_holding!(list::List, name::String)::Int
         list.count = 3
+        total = 0
         if name == "itself"
-            return read_count(list)
+            total = read_count(list)
         elseif name == "open"
-            return read_any(list)
+            total = read_any(list)
         elseif name == "box"
-            return count_boxes([Box(:a, List([1], 1)), Box(:b, list)])
+            total = count_boxes([Box(:a, List([1], 1)), Box(:b, list)])
         elseif name == "node"
-            return count_nodes(Node(1, Node(list, nothing)))
+            total = count_nodes(Node(1, Node(list, nothing)))
         elseif name == "cycle"
             node = Node(1, nothing)
             node.next = Node(node, node)
             total = count_nodes(node)
             node.value = list
-            return total + count_nodes(node)
+            total = total + count_nodes(node)
         elseif name == "vector"
-            return count_lists([List([1], 1), list])
+            total = count_lists([List([1], 1), list])
         elseif name == "values"
-            return count_values(Any[1, "a", (2, list)])
+            total = count_values(Any[1, "a", (2, list)])
         elseif name == "tuple"
-            return get_first((1, list))
+            total = get_first((1, list))
         elseif name == "closure"
-            return run_function(() -> list.count)
+            total = run_function(() -> list.count)
         elseif name == "value"
             f = Any[get_count][1]
-            return f(list)::Int
+            total = f(list)::Int
         elseif name == "index"
             table = Table(List[])
             table[1] = list
         elseif name == "again"
-            return give_holding!(list, "nothing")
+            total = give_holding!(list, "nothing")
         end
         list.count = 1
-        return list.count
+        return total + list.count
     end
     # No argument is or holds the broken value.
     function give_others!(list::List, is_given::Bool)
@@ -710,7 +719,16 @@ const GIVEN_TEXT = TEXT_FUNCTIONS * """
         if is_other
             return get_count(Stack(stack.items, 1)) + get_count(Stack([7], 1))
         end
-        return count_values(Any[1, stack])
+        total = count_values(Any[1, stack])
+        push!(stack.items, 2)
+        return total
+    end
+    # The other value has the same parts, and its text is another object with the same characters, so it is the same value.
+    function give_named(named::Named, other::Named)
+        pop!(named.items)
+        total = get_count(other)
+        push!(named.items, 2)
+        return total
     end
     # The variable has the array, and the array changes after a call that got the value.
     function give_after!(list::List, is_dropped::Bool)
@@ -831,9 +849,13 @@ const GIVEN_TEXT = TEXT_FUNCTIONS * """
         end
         return found
     end
-    # The lists are long enough that the run takes equal entries out of its list at one of the assignments. A value that waits for its check stays there.
-    function give_rotating!(lists::Vector{List}, others::Vector{List}, count::Int)
+    # The list of the run has room for 18,724 entries of 56 bytes. In one of the calls, the last assignment to `others` is the first one without room, and
+    # the run takes the equal entries out. The value of `lists` waits for its check then, so its newest entry must stay.
+    function give_rotating!(lists::Vector{List}, others::Vector{List}, count::Int, is_other_first::Bool)
         total = 0
+        if is_other_first
+            others[100].count = 1
+        end
         for index in 1:count
             place = (index & 63) + 1
             if index == count
@@ -846,27 +868,32 @@ const GIVEN_TEXT = TEXT_FUNCTIONS * """
         end
         return total
     end
+    # The count goes down, because a check that fills the list makes it longer for the calls after it.
     function count_rotating!(first::Int, last::Int)
         found = 0
-        for count in first:last
-            try
-                give_rotating!(make_lists(), make_lists(), count)
-            catch exception
-                if exception isa ConditionError
-                    found = found + 1
+        count = last
+        while count >= first
+            for is_other_first in (true, false)
+                try
+                    give_rotating!(make_lists(), make_lists(), count, is_other_first)
+                catch exception
+                    if exception isa ConditionError
+                        found = found + 1
+                    end
                 end
             end
+            count = count - 1
         end
         return found
     end
-    # The `finally` gives a list to a method while the values of the calls that the exception left wait for their checks. The `catch` then takes them out.
+    # The `finally` gives a list to a method while the values of the calls that the exception left wait for their checks. The `catch` then takes them out,
+    # so the next value has fewer entries before it than the check in the `finally` read.
     function give_after_finally!(list::List, other::List)
         name = ""
         try
             try
                 fail_changed!([List([1], 1), List([1], 1), List([1], 1)])
             finally
-                other.count = 1
                 use_list(other)
             end
         catch exception
@@ -904,6 +931,9 @@ const GIVEN_TEXT = TEXT_FUNCTIONS * """
             catch exception
                 return combine_texts([describe(exception), " ", make_number_text(length(stack.items))])
             end
+        elseif name == "named"
+            items = [1, 2]
+            return make_number_text(give_named(Named("ab", items, 2), Named(combine_texts(["a", "b"]), items, 2)))
         elseif name == "after"
             return make_number_text(give_after!(list, false))
         elseif name == "after_dropped"
@@ -952,6 +982,7 @@ const GIVEN_STEPS = [
     (name => broken_list("give_holding!(List, String)", "[1, 2], 3") for name in HOLDING_STEPS)..., "nothing" => "1",
     "others" => "15", "others_wrong" => broken_list("give_others!(List, Bool)", "[1, 2], 3"),
     "stack" => broken_stack("give_stack(Stack, Bool)", "[1], 2"), "stack_other" => "maintains 1",
+    "named" => broken_named("give_named(Named, Named)", "\"ab\", [1], 2"),
     "after" => "4", "after_dropped" => broken_list("give_after!(List, Bool)", "[1], 2"),
     "earlier" => "10", "earlier_dropped" => broken_list("give_earlier!(Vector{List}, Bool)", "[1], 2"),
     "between" => broken_list("give_between!(List)", "[1, 2], 3"),
@@ -960,7 +991,7 @@ const GIVEN_STEPS = [
     "meter" => "2", "meter_given" => "the meter is high", "meter_good" => "4",
     "many" => "60000", "many_wrong" => broken_list("give_many!(Int, Int)", "Int64[], 1"),
     "same" => "60000", "same_wrong" => broken_list("give_same!(Vector{List}, Int, Int)", "[1], 2"),
-    "many_broken" => "60000", "rotating" => "121", "after_finally" => broken_list("give_after_finally!(List, List)", "[1, 2], 3")]
+    "many_broken" => "60000", "rotating" => "242", "after_finally" => broken_list("give_after_finally!(List, List)", "[1, 2], 3")]
 
 @testset "a run at level 2 stops when a method gives a value with a broken condition to another method" begin
     for copy_limit in (100, 0)
