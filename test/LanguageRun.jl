@@ -224,6 +224,9 @@ function run_in_julia(program_module::Module, name, argument)
     end
 end
 
+"The starts of the messages of `parse`."
+const NUMBER_MESSAGES = ("input string is empty", "premature end of integer", "invalid base ", "extra characters after whitespace", "overflow parsing ", "cannot parse ")
+
 "The start of the reason that the language gives for an exception of stock Julia."
 function describe_in_julia(exception, program_module::Module)
     exception isa ErrorException && return exception.msg
@@ -244,6 +247,8 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ArgumentError && startswith(exception.msg, "invalid GenericMemory size") && return "the count of a new array "
     exception isa UndefRefError && return "the program reads an element "
     exception isa ArgumentError && startswith(exception.msg, "cannot convert NULL") && return "`unsafe_string` of the null address"
+    # The message of `parse` is the reason.
+    exception isa Union{ArgumentError,OverflowError} && any(start -> startswith(exception.msg, start), NUMBER_MESSAGES) && return exception.msg
     # The message reads the functions of the program, which are newer than the world of a test set.
     exception isa TypeError && exception.func === :typeassert && return "the value has the type "
     exception isa MethodError && return occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"

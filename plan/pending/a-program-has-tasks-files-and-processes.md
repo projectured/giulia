@@ -963,7 +963,8 @@ Facts of the merge with the memory of C (`c-memory` 146768eb) and the facts abou
   step that keeps an object now names its keeper, `KEEPER_C` or `KEEPER_TASK`.
 - **A wait counts as a step that makes values,** because the other tasks run in it, and the check at the safety level 2 counts all bytes that the run took.
 - **The function of a task lies in a place of an open type,** so a closure there gets a box. The facts name the task first, because it is the first value that the method makes.
-- The entries of the tasks in the machine are 119 to 132. The entries 133 to 135 are empty, and 136 is `print_parts`. The helpers of the tasks are 73 to 84, and `FAULT_WAIT` is 33.
+- The entries of the tasks in the machine are 119 to 132. The entries 133 to 135 are empty, and 136 is `print_parts`. The entries 137 and 138 are empty, and 139 is `parse_number`. The helpers of the tasks are 73 to
+  84, and `FAULT_WAIT` is 33.
 
 Facts of the merge with the structs that are functions and with the print, 2026-12-23. The rules are proposals of the assistant:
 
@@ -973,6 +974,12 @@ Facts of the merge with the structs that are functions and with the print, 2026-
 - **A print gives no other task a turn.** Stock Julia gives a turn when it prints into a pipe or a terminal, and none when it prints into a file. So the comparison with stock Julia prints into a file.
 - **The word of a test that can print is below 0** at the safety level 2. So each check before an effect asks whether the word is not 0.
 - **A request of the tests gets its input from a file.** The write into a pipe failed when a command ended without a read of its input, and one test of the server was then red. One test keeps the pipe.
+
+Facts of the merge with `parse` and `tryparse`, 2026-12-23:
+
+- **A `parse` without a number in a task fails this task** with the `ArgumentError` or the `OverflowError` of Julia. `fetch` gives it in a `TaskFailedException`, and `TaskTest` checks the texts.
+- **The run process keeps the message of the last `parse` that failed in one word,** `number_message` in `runtime/Machine.c`. This is right on one thread, because the exception copies the message at once. Step 5 needs
+  one word for each thread.
 
 The checks of the whole part, on 2026-12-23, with the code of all branches before this one:
 

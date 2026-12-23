@@ -334,7 +334,7 @@ function make_defined_type_tree(names::TextTable, name::Int)
     elseif name == NAME_DOMAIN_ERROR
         add_field!(children, names, "val", NAME_ANY)
         add_field!(children, names, "msg", NAME_STRING)
-    elseif name == NAME_ERROR_EXCEPTION || name == NAME_ARGUMENT_ERROR
+    elseif name == NAME_ERROR_EXCEPTION || name == NAME_ARGUMENT_ERROR || name == NAME_OVERFLOW_ERROR
         add_field!(children, names, "msg", NAME_STRING)
     elseif name == NAME_METHOD_ERROR
         add_field!(children, names, "f", NAME_STRING)

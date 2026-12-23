@@ -492,8 +492,9 @@ reach a change, because all of them need more time. In task 3, many tests of the
 `--program large` gives the agents the large program. To store it in Giulia takes half a minute, so the command prepares a store for each task one time, and a run gets a
 copy of it. A run needs up to 4 GB of memory, and `--processes` says how many run at the same time.
 
-An agent gets the text of its way of work ([tools.md](../../test/agent-tasks/ways/tools.md) or [files.md](../../test/agent-tasks/ways/files.md)), the rules
-([both.md](../../test/agent-tasks/ways/both.md)) and the task. It gets no setting, no instruction and no memory of the person who starts it. Both ways have the same
+An agent gets the text of its way of work, the rules ([both.md](../../test/agent-tasks/ways/both.md)) and the task. With the tools, the text is the guide that each user gives
+to an agent ([agent-guide.md](agent-guide.md)), and then the points of this program ([tools.md](../../test/agent-tasks/ways/tools.md)). With text files, it is
+[files.md](../../test/agent-tasks/ways/files.md). It gets no setting, no instruction and no memory of the person who starts it. Both ways have the same
 tools of Claude Code: the shell, and the tools that read, write, change and search files. The file tools reach only the folder of the run, and each shell command
 runs in a sandbox without a network and without the home folder. The command prints a row for each run and a table with the medians, and keeps the lines of each agent.
 

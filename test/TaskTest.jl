@@ -1752,6 +1752,31 @@ const FORM_TEXT = """
             return nothing
         end)
     end
+    function describe_parse(task::Task)
+        try
+            return string(fetch(task)::Int8)
+        catch exception
+            inner = (exception::TaskFailedException).task.exception
+            if inner isa OverflowError
+                return string("overflow: ", inner.msg)
+            end
+            return string("argument: ", (inner::ArgumentError).msg)
+        end
+    end
+    function run_parse(text::String)
+        all = ""
+        tasks = Task[]
+        for part in [text, "300", "12", string("4", text)]
+            push!(tasks, @async begin
+                yield()
+                return parse(Int8, part)
+            end)
+        end
+        for task in tasks
+            all = string(all, describe_parse(task), "; ")
+        end
+        return all
+    end
     function run_numbers(text::String)
         condition = Base.Condition()
         task = @async begin
@@ -1873,7 +1898,7 @@ end
 
     @testset "the other forms of the language in a task" begin
         calls = [String(m.captures[1]) => argument for m in eachmatch(r"^function (run_\w+)\(text::String\)"m, FORM_TEXT) for argument in ("", "a", "abc")]
-        @test length(calls) == 33
+        @test length(calls) == 36
         for safety_level in (1, 2)
             @test find_differences(FORM_TEXT, calls; safety_level) == []
         end
