@@ -5,8 +5,8 @@
 > word of the owner. The design is in
 > [memory without a search](../../documentation/design/memory-without-a-search.md).
 >
-> **The open arenas are a proposal of 2026-12-24:** P12 to P18, step 7 and [section 10](#10-the-open-arenas). The owner asked for this text, and decided one point of P14. Nobody approved the
-> rest, and nothing of it is built.
+> **The open arenas** came to this plan on 2026-12-24: P12 to P18, step 7 and [section 10](#10-the-open-arenas). The owner approved them on the same day. Nothing of them is built. Step 7 starts with a probe,
+> and it waits for the JSON editor and for the divided check.
 
 ## 1. The goal
 
@@ -21,7 +21,7 @@ This plan answers one question:
 |---|---|---|
 | less memory | values become free at the end of a call, without a word in the program | 1, 2 |
 | data that no search stops | an arena: memory of its own, which one task at a time enters | 3 |
-| less memory and fewer searches for a piece of work that reads the rest of the program | an open arena: the memory of one block, whose values can refer to older ones | 7, a proposal |
+| less memory and fewer searches for a piece of work that reads the rest of the program | an open arena: the memory of one block, whose values can refer to older ones | 7 |
 | values with a known end | `Owned` and `Counted`, with a loan that is visible | 4 |
 | a promise that holds | the restrictions `never_searches` and `never_waits` | 5 |
 
@@ -44,7 +44,8 @@ assistant. The owner approved them with the plan on 2026-12-22.
 | P10 | **A wrapper in a place of an open type is an error.** | A box that keeps the rule of the wrapper. The compiler can not follow it. |
 | P11 | **Only step 1 comes before the JSON editor.** Steps 2 to 5 change the same files as the plans that lead to it. | Step 2 beside these plans. |
 
-**The proposals of 2026-12-24 for the open arenas.** They are not approved. Only the sentence with the name of the owner is decided. [Section 10](#10-the-open-arenas) says what each one means.
+**The proposals of 2026-12-24 for the open arenas.** The owner approved them on the same day. The sentence with the name of the owner in P14 is a decision of the owner, and the rest came from the assistant.
+[Section 10](#10-the-open-arenas) says what each one means.
 
 | | Proposal | Rejected |
 |---|---|---|
@@ -154,7 +155,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* each row of [the table of the design](../../documentation/design/memory-without-a-search.md#a-function-that-never-searches) has a test, and an edit that breaks the restriction names the value without a known end.
 - [ ] **Step 6: the proof and the measures.** Section 6, with a report in this plan. The program is a small network simulation: packets with shared contents, two arenas on two threads, and one ordinary thread that
   makes garbage beside them.
-- [ ] **Step 7: the open arenas.** *A proposal, not approved.* It needs none of steps 2 to 6. Closures and the facts 6 and 11 are on `main`. Four parts:
+- [ ] **Step 7: the open arenas.** It needs none of steps 2 to 6. Closures and the facts 6 and 11 are on `main`. Four parts:
   1. *The probe* on the compiler: the questions of [section 10.6](#106-what-the-probe-must-answer), with the numbers in section 9. It changes no compiler.
   2. *The machine:* pages that belong to a block, the growth of an array where it lies, the end of a block, the end that gives up, and a search that keeps the pages of each block apart.
   3. *The compiler:* `run_in_arena` and `make_beside`, the proof for a write, the check of each other write, the errors of P17, and the writes with a check in `explain`.
@@ -336,8 +337,8 @@ The patch fits the commit 4465401 of 2026-12-22. For a later commit, its hooks m
 
 ## 10. The open arenas
 
-This section is a proposal of the assistant. The owner asked for it on 2026-12-24, after a comparison of the closed arenas with
-[the memory regions for stock Julia](https://github.com/JuliaLang/julia/pull/63038).
+The owner asked for this section on 2026-12-24, after a comparison of the closed arenas with [the memory regions for stock Julia](https://github.com/JuliaLang/julia/pull/63038), and approved it on the same day.
+The assistant wrote it. Step 7 writes the exact design here before it starts.
 
 ### 10.1 The problem
 

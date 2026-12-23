@@ -5,8 +5,8 @@
 This document says how a program could get memory back before a search, and how a part of a program could run without any search. **Nothing of it is
 built.** It is the result of a discussion with the owner on 2026-12-22. The owner approved [the
 plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md) on the same day, with its proposals P1 to P11. The names of functions, types and
-restrictions are those of the plan, and nobody used them yet. [The open arenas](#an-open-arena) came to this document on 2026-12-24 as a proposal that nobody
-approved yet.
+restrictions are those of the plan, and nobody used them yet. [The open arenas](#an-open-arena) came to this document on 2026-12-24, with the
+proposals P12 to P18, which the owner approved on that day.
 
 ## The goals
 
@@ -32,7 +32,7 @@ The result must be a part of the language, and not a tool for one kind of progra
 | A loan is a call of a function, and not an operator | the owner asked for it, and the assistant agreed |
 | Only the compiler decides that a write in an open arena needs no check, and no word of a program does | the owner |
 
-Everything else in this document is a proposal of the assistant. The owner approved P1 to P11 of the plan with the plan.
+Everything else in this document is a proposal of the assistant. The owner approved P1 to P11 of the plan with the plan, and P12 to P18 on 2026-12-24.
 
 ## The words
 
@@ -55,7 +55,7 @@ Each part is useful alone, and each one needs less from the programmer than the 
 | --- | --- | --- |
 | [early release](#early-release-at-the-end-of-a-call) at the end of a call | each program | nothing |
 | [arenas](#an-arena) | programs with tasks, or with data that dies together | `Arena`, `enter`, `try_enter`, `close` |
-| [open arenas](#an-open-arena), a proposal | a piece of work that reads the rest of the program and leaves little behind | `run_in_arena`, `make_beside` |
+| [open arenas](#an-open-arena) | a piece of work that reads the rest of the program and leaves little behind | `run_in_arena`, `make_beside` |
 | [wrappers](#the-wrappers) | code that must not search | `Owned`, `Counted`, `lend`, `share` |
 | [restrictions](#a-function-that-never-searches) | code with a deadline | `keeps(never_searches, never_waits)` |
 
@@ -267,8 +267,8 @@ A program can start with the search and get the restriction later. Each error th
 - **A release by hand.** A wrong one breaks memory.
 - **Regions with a check at each write,** as in [JuliaLang/julia#63038](https://github.com/JuliaLang/julia/pull/63038). Each write of a
   pointer then has a check, and the end of a region reads the stacks of all threads. A fault shows only when the program runs. The compiler of Giulia
-  can check the doors of a closed arena before the run. The proposal of [the open arenas](#an-open-arena) takes from these regions that a value can refer to an older one,
-  and it needs neither a check at each write nor a read of the stacks.
+  can check the doors of a closed arena before the run. [The open arenas](#an-open-arena) take from these regions that a value can refer to an older one,
+  and they need neither a check at each write nor a read of the stacks.
 
 ## What the regions of Julia show
 
