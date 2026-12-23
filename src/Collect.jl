@@ -81,10 +81,15 @@ function find_kept_origins(origins::Dict{Int,Vector{Int}}, kept::Set{Int})
     return kept_origins
 end
 
-# A block stays when it belongs to a function of a branch, or when a process uses it.
+# A block stays when a function of a branch needs it, or when a process uses it. A function that is not valid has no code, so it needs none of the slots that
+# its check names.
 function collect_code!(store::Store, checked_programs::Vector{CheckedProgram})
     used_keys = Set([compute_key(TEST_SIGNATURE)])
-    foreach(checked -> union!(used_keys, values(checked.keys)), checked_programs)
+    for checked in checked_programs
+        valid_slots = [slot for slot in keys(checked.program.definitions) if haskey(checked.keys, slot)]
+        needed_slots = Iterators.flatten((valid_slots, get_made_slots(checked.checks, valid_slots)))
+        union!(used_keys, (checked.keys[slot] for slot in needed_slots if haskey(checked.keys, slot)))
+    end
     foreach(use -> union!(used_keys, use.keys), store.code_uses)
     for (key,) in run_query!(store.database, "SELECT key FROM code")
         key in used_keys || run_query!(store.database, "DELETE FROM code WHERE key = ?", key)

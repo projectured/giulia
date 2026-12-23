@@ -73,6 +73,44 @@ end
         end
     end
 
+    @testset "a function with an error keeps no code of the calls in it" begin
+        program = """
+            struct Label
+                name::String
+            end
+
+            function Base.:(<)(label::Label, limit::Int)
+                return ncodeunits(label.name) < limit
+            end
+
+            function is_below(value::Union{Int,Label}, limit::Int)
+                return value < limit
+            end
+
+            function test_number()
+                return is_below(1, 2)
+            end
+            """
+        wrong = "function is_below(value::Union{Int,Label}, limit::Int)\n    return value < limit || missing_name\nend"
+        # Of the functions with code, only the operator stays valid. The other block calls the tests.
+        kept_code = """"code": 2, "results": 0}}"""
+        with_server() do server
+            ask(arguments...; input = "") = chomp(ask_server(server, arguments...; input).text)
+            ask("set", "main"; input = program)
+            @test contains(ask("test", "main"), "\"passed\": 1")
+            ask("set", "main"; input = wrong)
+            @test endswith(ask("collect"), kept_code)
+        end
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                @test contains(last(send("test", "main")), "\"passed\": 1")
+                send("set", "main"; input = wrong)
+                @test endswith(chomp(last(send("collect"))), kept_code)
+            end
+        end
+    end
+
     @testset "a store that deletes gives the answers of a store that keeps all" begin
         counts = compare_with_twin(MersenneTwister(63), 120)
         @test counts.different == 0
