@@ -688,6 +688,11 @@ reasons, and [git.md](../../documentation/package/server/git.md#where-a-definiti
 | `servers`, `store` | 16 rounds each. The seeds 7007 and 7014 show a difference, and `servers` shows the same two with the code of `main`. |
 | 23 planted faults in the new code | the tests find each one |
 
+**Row 12 and the branch `two-kinds-of-tables`.** That branch repairs two cases of a merge that starts from two programs. Its test of the function `far` expects one conflict,
+`far(Int)`, after a merge with `--known`. With row 12 the answer names two, `far` and `far(Int)`. A full merge in place of the one with `--known` gives the same two, with and
+without row 12. A text or a deletion for `far` answers both, and the merged program is the same. So the test expects `["far", "far(Int)"]` after the merge of the two branches.
+With this one change, both repairs together pass `SmallMergeTest` (373 checks), 24 rounds of `small-merges` and 16 rounds of `git-merges`.
+
 **What stays open, as limits** ([git.md](../../documentation/package/server/git.md#limits-of-today)):
 
 - Two programs with equal files have one hash, so an entry can name the other one after a load. The comparison ends such a round and counts it.
