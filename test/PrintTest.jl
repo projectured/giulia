@@ -227,7 +227,7 @@ const PRINT_PROGRAM = """
                 end
 
                 send("start", "main", "first")
-                evaluate(code) = ask("evaluate", "first", code)
+                evaluate(code, options...) = ask("evaluate", "first", code, options...)
                 answer = evaluate("show_lines(1, 2)")
                 @test (answer["outcome"], answer["value"], answer["output"]) == ("passed", "2", "line 1\nline 2\n")
                 @test !haskey(evaluate("1 + 1"), "output")                                                  # the text is that of one request
@@ -242,7 +242,7 @@ const PRINT_PROGRAM = """
                 @test (answer["outcome"], answer["reason"], answer["output"]) == ("stopped", "too late", "before the \"error\"\n")
                 answer = evaluate("crash_late()")
                 @test (answer["outcome"], answer["output"]) == ("crashed", "before the crash\n")
-                answer = evaluate("loop_late()")
+                answer = evaluate("loop_late()", "--time", "1")
                 @test (answer["outcome"], answer["output"]) == ("time_over", "before the loop\n")
                 @test evaluate("println(3)")["output"] == "3\n"                                              # the instance lives on
                 # A copy of an instance has a text of its own.
@@ -327,6 +327,85 @@ const PRINT_PROGRAM = """
                 step(number) = ["{\"step\": $number, \"output\": \"from $(number - 1)\"}", "{\"step\": $number, \"output\": \" \\\"to\\\"\\u0009é\\u0000\\ufffd\\n\"}",
                                 "{\"step\": $number, \"state\": {\"position\": $number}}"]
                 @test lines[2:end] == ["{\"step\": 0, \"output\": \"start\\n\"}"; "{\"step\": 0, \"state\": {\"position\": 0}}"; step(1); step(2)]
+            end
+        end
+    end
+
+    @testset "tasks print whole lines in the order in which they run, and a print gives no other task a turn" begin
+        program = PRINT_PROGRAM * """
+            function show_steps(name::String, count::Int)
+                for index in 1:count
+                    println(name, " ", index)
+                    yield()
+                end
+            end
+            function show_tasks()
+                first = @async show_steps("a", 2)
+                second = @async begin
+                    print("b", 1)
+                    println(" and 2")
+                end
+                third = @async println("c")
+                println("main 1")
+                println("main 2")
+                wait(first)
+                wait(second)
+                wait(third)
+                println("end")
+                return 3
+            end
+            function show_open_task()
+                task = @async show_steps("open", 2)
+                yield()
+                return 1
+            end
+            # The task has the declaration of the method that makes it, also when this method ended.
+            function start_quietly(source::Source)
+                declares(no_outside_effect)
+                return @async read_source(source)
+            end
+            function test_tasks()
+                return show_tasks() == 3
+            end
+            function test_quiet_task()
+                return fetch(start_quietly(make_source(2)))::Int == 2
+            end
+            function test_parent_task()
+                task = @async read_source(make_source(3))
+                return fetch(task)::Int == 3
+            end
+            function start_all(arguments::Vector{String})::Int
+                return show_tasks()
+            end
+            """
+        text = "main 1\nmain 2\na 1\nb1 and 2\nc\na 2\nend\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test ask_json(send, "set", "main"; input = program)["errors"] == []
+                answer = last(send("test", "main"))
+                reasons = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
+                @test contains(answer, "\"passed\": 2") && reasons ==
+                      Dict("test_quiet_task()" => "`start_quietly(Source)` declares `no_outside_effect`, and its run called the function `println`",
+                           "test_parent_task()" => "the test `test_parent_task()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function `getppid`")
+                send("start", "main", "first")
+                answer = ask_json(send, "evaluate", "first", "show_tasks()")
+                @test (answer["outcome"], answer["value"], answer["output"]) == ("passed", "3", text)
+                # A request whose task did not end fails, and its answer has the text until then.
+                answer = ask_json(send, "evaluate", "first", "show_open_task()")
+                @test (answer["outcome"], answer["reason"], answer["output"]) == ("stopped", "1 task of the request did not end", "open 1\n")
+                send("stop", "first")
+                # `explain` shows the text of all tasks of a test that does not pass.
+                @test ask_json(send, "set", "main"; input = "function test_tasks()\n    return show_tasks() == 4\nend")["errors"] == []
+                send("test", "main")
+                @test ask_json(send, "explain", "main", "test_tasks()")["output"] == text
+                # Stock Julia has this order when its output is a file. A print to a terminal or to a pipe lets the other tasks run there.
+                path, source, output = joinpath(folder, "start_all"), joinpath(folder, "program.jl"), joinpath(folder, "output")
+                @test first(send("build", "main", "start_all(Vector{String})", path)) == 0
+                write(source, replace(program, r"declares\(.*?\)" => "") * "exit(start_all(ARGS))\n")
+                for command in (`$path`, `$(Base.julia_cmd()) --startup-file=no -O0 --compile=min $source`)
+                    @test run(pipeline(ignorestatus(command); stdout = output)).exitcode == 3
+                    @test read(output, String) == text
+                end
             end
         end
     end

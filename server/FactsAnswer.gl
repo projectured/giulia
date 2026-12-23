@@ -116,6 +116,8 @@ function list_keepers(program::Program, slot::Int, summary::Summary)
         keeper = summary.keepers[index]
         if keeper == KEEPER_C
             add_kept_texts!(texts, program, slot, "C", summary.kept_objects[index])
+        elseif keeper == KEEPER_TASK
+            add_kept_texts!(texts, program, slot, "a task", summary.kept_objects[index])
         else
             # What an argument keeps of its own objects is no new reference to an argument.
             own = get_bits_of_argument(get_keeper_argument(keeper))

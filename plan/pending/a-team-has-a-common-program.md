@@ -641,3 +641,7 @@ compiled the reader of git in Julia, and the file then used about 0.5 % more.
 
 **The merge with `two-kinds-of-tables` and `main` of 2026-12-23** had conflicts in seven files of the server and the compiler. A request there makes its answer before its transaction ends. Git makes the commit after the
 transaction, so `end_change_answer` writes the commit into the answer, before the tests. 18 test files of the parts that the merge changed pass, and 16 rounds of `git-moves` with 547 commits have no difference.
+
+**The cost, in the exact measures of 2026-12-23.** The seed in git is 2.9 % larger, because it has 97 more functions. The `set` in the code of the compiler needs 2.8 % more instructions, because an edit asks whether
+a git branch follows its branch. Four small requests need 4 to 7 % more, about 100,000 instructions each, because SQLite reads the text of three more tables at the start of each request. The owner accepted
+these costs on 2026-12-23. One query in place of two can make the `set` cheaper; it is not built. An edit of an older program needs 14 % fewer instructions.

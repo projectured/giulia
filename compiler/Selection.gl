@@ -6,9 +6,22 @@
 # The methods of a function that fit a slot of a call best, one in each line. One line names the method that wins. No line says that no
 # method fits. Two or more lines are methods that fit, where none accepts fewer types than the others. When the language has instructions for the
 # types, its method is one of them, as in `push!(colors, color)`.
+#
+# For the slot of a call with values of open types, such as `select f(T)`, it is the slot of the first list of types without a winner, or "", or the error of a call whose
+# method the run process can not select. So a new method of `f` runs the check of a caller again only when it changes this answer or the result type of the call.
 function compute_selection(program::Program, slot::Int)
     names = program.names
-    if has_keyword_part(names, slot)
+    if has_slot_start(names, slot, SELECT_SLOT_START)
+        problem = describe_form_problem(program, get_inner_slot(names, slot))
+        if problem != ""
+            return make_call_error([problem])
+        end
+        list = find_slot_without_winner(program, get_inner_slot(names, slot))
+        if list == 0
+            return ""
+        end
+        return get_text(names, list)
+    elseif has_keyword_part(names, slot)
         return compute_keyword_selection(program, slot)
     end
     texts = String[]
@@ -205,8 +218,8 @@ function calls_new(names::TextTable, node::Node)::Bool
     return false
 end
 
-# The tree of the default constructor in a slot `new Row(String, Int)`. The arguments have the names of the fields. A kept program can still ask
-# about the slot after an edit took the struct away, and the slot then has no tree.
+# The tree of the default constructor in a slot `new Row(String, Int)`, or of the second one in `new Row(Any, Any)`. The arguments have the names of the fields. A
+# kept program can still ask about the slot after an edit took the struct away, and the slot then has no tree.
 function make_constructor_tree(program::Program, slot::Int)
     names = program.names
     call = get_inner_slot(names, slot)
@@ -215,10 +228,15 @@ function make_constructor_tree(program::Program, slot::Int)
         return make_node(NODE_NONE, 0, Node[])
     end
     layout = ask_layout(program, name)
+    is_general = takes_each_value(names, call)
     arguments = Node[]
     values = Node[]
     for index in 1:length(layout.field_names)
-        push!(arguments, make_node(NODE_TYPED_NAME, layout.field_names[index], [make_node(NODE_NAME, layout.field_types[index], Node[])]))
+        type = layout.field_types[index]
+        if is_general
+            type = NAME_ANY
+        end
+        push!(arguments, make_node(NODE_TYPED_NAME, layout.field_names[index], [make_node(NODE_NAME, type, Node[])]))
         push!(values, make_node(NODE_NAME, layout.field_names[index], Node[]))
     end
     body = make_node(NODE_BLOCK, 0, [make_node(NODE_RETURN, 0, [make_node(NODE_CALL, NAME_NEW, values)])])
@@ -502,13 +520,52 @@ function find_possible_methods(program::Program, call::Int)::Vector{Int}
             push!(possible, method)
         end
     end
+    constructor = find_general_constructor(program, call, possible)
+    if constructor != 0
+        push!(possible, constructor)
+    end
     return possible
 end
 
-# Whether a method of the program can fit a call with values of open types. The result type of `select f(T)` says it too, but a method that calls itself
-# can not read a result type after its error. So this walk gives the same answer in each order of the questions.
+# The slot `new Row(Any, Any)`, with `Any` for each field: the second default constructor of Julia, which changes each value into the type of its field. A
+# call with values of open types can select it when a value can have a type that the default constructor does not take. It is 0 for each other call, and
+# when a method of the program takes each value.
+function find_general_constructor(program::Program, call::Int, methods::Vector{Int})
+    names = program.names
+    name = find_function_name(program, call)
+    if !has_layout(program, name)
+        return 0
+    end
+    constructor = find_default_constructor(program, name)
+    types = get_slot_types(names, call)
+    if constructor == 0 || fits_types(program, types, get_slot_types(names, constructor)) || !fits_places(program, types, get_slot_types(names, constructor))
+        return 0
+    end
+    for method in methods
+        if takes_each_value(names, method)
+            return 0
+        end
+    end
+    open_types = Int[]
+    for type in types
+        push!(open_types, NAME_ANY)
+    end
+    return make_selection_slot(names, NEW_SLOT_START, get_slot!(names, name, open_types))
+end
+
+function takes_each_value(names::TextTable, method::Int)
+    for type in get_slot_types(names, method)
+        if type != NAME_ANY
+            return false
+        end
+    end
+    return true
+end
+
+# Whether a method of the program can fit a call with values of open types, or the language computes it for some of them. The result type of `select f(T)` says
+# it too, but a method that calls itself can not read a result type after its error. So this walk gives the same answer in each order of the questions.
 function has_possible_method(program::Program, call::Int)::Bool
-    return length(find_possible_methods(program, call)) > 0
+    return length(find_possible_methods(program, call)) > 0 || can_compute_open_call(program, call)
 end
 
 # In the slot of an `invoke` whose method the run process selects, a type after `::` selects itself, as the `Any` of `f(Shape, ::Any)`. At each other
@@ -549,6 +606,24 @@ end
 
 # At most this many lists of types for each call, so that the search for a list without a winner has a bound.
 const MEET_LIST_LIMIT = 64
+
+# Why the run process can not select the method of a call with values of open types, or "". It compares a type only with the names in its description.
+function describe_form_problem(program::Program, call::Int)
+    names = program.names
+    types = get_slot_types(names, get_positional_slot(names, call))
+    for method in find_possible_methods(program, call)
+        method = get_positional_slot(names, method)
+        method_types = get_method_types(program, method)
+        has_parameters = length(ask_signature(program, method).parameters) > 0
+        for index in 1:length(types)
+            if !is_exact_type(program, types[index]) && (has_parameters || !is_subtype(program, types[index], method_types[index]) && needs_type_form(program, method_types[index]))
+                return combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ", get_text(names, types[index]),
+                    NOT_IN_RUN_YET])
+            end
+        end
+    end
+    return ""
+end
 
 # The slot `f(M)` of the first list of types `M` that a call with values of open types can have, where two methods or more fit and none of them
 # accepts fewer types than the others, or 0. The lists are the meets of the call with each pair of methods that can fit it and of which none
@@ -649,17 +724,28 @@ function find_lower_type(program::Program, type::Int, other::Int)
     return 0
 end
 
-# The result type of `select f(T)`: the join of the result types of the methods that can fit. Two exact types give `Any`. When a method can come
-# back without a value, the call gives none, so the checker refuses each use of its result. A method that never comes back adds nothing, and so does
-# one that always throws for the keywords of the call. When each method throws for them, the call has the errors of all.
+# The result type of `select f(T)`: the join of the result types of the methods that can fit, and of what the language gives. Two exact types give `Any`. When
+# a method can come back without a value, the call gives none, so the checker refuses each use of its result. An error in the tree of a comparison is an error of
+# the call. A method that never comes back adds nothing, and
+# so does one that always throws for the keywords of the call. When each method throws for them, the call has the errors of all.
 function compute_select_result_type(program::Program, slot::Int)
     names = program.names
-    methods = find_possible_methods(program, get_inner_slot(names, slot))
-    if length(methods) == 0
+    call = get_inner_slot(names, slot)
+    methods = find_possible_methods(program, call)
+    joined = find_open_result(program, call)
+    tree = find_open_tree(program, call)
+    is_language = can_compute_open_call(program, call)
+    if length(methods) == 0 && !is_language
         return NO_FUNCTION
     end
-    joined = 0
-    gives_value = true
+    gives_value = joined != NAME_NOTHING
+    if tree != 0
+        text = ask_tree_result(program, call, tree)
+        if program.needed != 0 || text == "" || is_call_error(text)
+            return text
+        end
+        joined = join_results(program, joined, get_number!(names, text))
+    end
     errors = String[]
     for method in methods
         text = ask(program, ASK_RESULT_TYPE, method)
@@ -672,16 +758,11 @@ function compute_select_result_type(program::Program, slot::Int)
         type = get_number!(names, text)
         if type == NAME_NOTHING || text == NEVER_RESULT
             gives_value = gives_value && never_comes_back(program, method)
-        elseif joined == 0
-            joined = type
         else
-            joined = join_types(program, joined, type)
-            if joined == 0
-                joined = NAME_ANY
-            end
+            joined = join_results(program, joined, type)
         end
     end
-    if length(errors) == length(methods)
+    if !is_language && length(errors) == length(methods)
         return make_call_error([join_texts(errors, "; ")])
     elseif !gives_value || joined == 0
         return get_text(names, NAME_NOTHING)

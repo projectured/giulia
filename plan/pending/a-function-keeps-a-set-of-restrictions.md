@@ -1,8 +1,8 @@
 # A function keeps a set of restrictions
 
 > **Status (2026-12-23):** approved by the owner on 2026-12-22, with its proposals P1 to P7 (section 2), after a discussion on the same day. Step 1 is
-> done: a method keeps a set ([section 15](#15-the-text-and-the-store-as-built) to [section 17](#17-the-proof-as-built)). The steps 2 to 4 are open, and
-> each one needs the word of the owner before it starts.
+> done: a method keeps a set ([section 15](#15-the-text-and-the-store-as-built) to [section 17](#17-the-proof-as-built)). The owner said on 2026-12-23
+> to continue, so step 2 is in work ([section 18](#18-step-2-as-designed)). The steps 3 and 4 are open.
 
 ## 1. The goal
 
@@ -399,3 +399,89 @@ The rule is [decision 154](../../documentation/design/architecture-decisions.md#
   passes this limit pays this search one time.
 - **One query reads the side parts of a method.** The part `keeps` made the read of a stored method one query longer, and the `load` of a commit and `compare` needed 2 % to 4 % more. Now
   one query gives the versions of the `requires`, the `provides`, the `declares` and the `keeps`, and the same commands need 3 % to 6 % less than before the step.
+
+## 18. Step 2, as designed
+
+Written on 2026-12-23, before the code. The points are decisions of the assistant inside the approved plan. The step has five parts, and this list does not grow.
+
+**The set of a function is its line.** Each function has a content of its own today, `function area end`, with a place in a group. The line `keeps(area, Algorithm)` is this line with a set:
+
+| Point | Decision |
+|---|---|
+| The text | `keeps(area, Algorithm)` is a definition of the function `area`, as `function area end` is. A text has one of the two for a function. A comment above it is the comment of the function. |
+| The tree | a `NODE_FUNCTION_NAME` with one child, a `NODE_KEEPS` |
+| The thing | the content stays `function area end`, and the part `keeps` has the set. So a merge, `compare`, `uses` and a rename of a set need no new code, and the store needs no new form. |
+| The place | the line stands in one group, at the place of the function. A group shows it always, as a line with a comment. |
+| An edit | a text with `function area end` takes the set away, and a new method does not. A whole text without the line takes the set away, as it takes the comment away. |
+| The compiler | the definition stands in a slot of its own, `keeps area`. A caller of `area` reads its name and not this slot, so a new set runs the check of no caller again. |
+| Refused | a set of a function of the language, such as `length`, because it is no part of a program; and a set of a struct, as section 6 says |
+
+**The rule.** The set of a method has the words of its `keeps` and those of its function. The local facts of a method hold both, so the summary and the rule need no other
+place. The error names what brought the word: "`no_outside_effect` of `Algorithm`, which the function `area` keeps". An error in the line itself stands at the line, and it is the obstacle of each
+method. A method with keywords has the set of its function too.
+
+**A call that selects its method.** The summary of the slot `select area(Shape)` is unknown today. Now four words of the set of `area` are a yes in it: `no_outside_effect`,
+`reads_only`, `same_result` and `ends`. The other words are none:
+
+- **`exact_types`:** the call itself is the step that breaks it (section 7).
+- **`throws_nothing`:** the selection can find no method that fits, or two without a winner, and this is an exception
+  ([decision 106](../../documentation/design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). Section 7 did not say this. A method that
+  needs the word tests the value with `isa` first.
+- **`makes_nothing`, `keeps_nothing` and `fresh_result`:** steps 6 to 8 of the facts brought these words after the design. The call can put its result into a box, which is a new value. The two
+  others are facts about objects: a caller needs to know which objects the result and the arguments hold, and a word does not say it. So a method that needs one of the three tests the value
+  with `isa` first. A later step can pass on `keeps_nothing` and `fresh_result` for a function that also keeps `reads_only`.
+
+**The cycles.** When the set of `area` has `ends`, a caller has a call of `select area(Shape)` in the graph, and this slot calls each method of `area`. A new method changes the answer of this slot alone,
+so each caller keeps its answer. Without `ends` in the set, the call is unknown for `ends` in any case, so the graph stays as it is and costs nothing.
+
+**The cost of a program without a set.** The local facts of a method ask one more input, the text of the slot `keeps area`. The rows of the guard for `load` and for an edit measure it.
+
+- [x] **Part 1:** the text: the reader, the printer, the parts of the thing, the line in a group, a whole text, and the load from git.
+  A whole text that takes the line away reports `changed area` and not `bound area`, also for a line with only a comment.
+- [x] **Part 2:** the check of the line, and the rule of a method with the set of its function.
+  A call can leave out an argument with a default value. The code of this call is made by the compiler, and a call that selects its method can reach it. So the rule
+  also looks at each default value: "…, and in the default value of `count`, …". The own `keeps` of a method has this rule too, so there is one rule.
+- [x] **Part 3:** the call that selects its method, and the cycles.
+  The slot in the graph of the calls calls each method that the run can select for the types of the call, and not each method of the function: then a call whose types can not
+  come back to the caller is in no cycle.
+  The check of a caller read the list of the methods, because it looks for two methods without a winner, so a new method ran it again, also without a set. This search has its own
+  answer now, `ASK_SELECTION` of the slot `select f(T)`, so a new method runs the check of a caller again only when the result type or the warning changes.
+- [x] **Part 4:** the server and the tools: `show`, `explain --facts`, `compare`, a merge, and stock Julia.
+  Four places did not know the line of a function: the errors in the answer of an edit, the merge of a set with an open name, the tests that wait for a method behind a call that
+  selects, and the named definitions of a small merge. Stock Julia reads the line as `function area end`.
+- [ ] **Part 5:** the proof: the comparisons `questions` and `conditions` give sets to functions; the measures, the documents and the seed.
+  - [x] *The comparisons.* The random texts give functions sets, so eleven kinds of comparisons test them. The rounds had no difference at the end: `questions` 5 rounds, with 1,152
+    facts of calls that select their method; `merges` 20 rounds, with 2,789 merges; `conditions` 3 rounds, with 52 sets of functions; `queries` 60 rounds; and `binder`,
+    `loads`, `texts`, `servers`, `store`, `exchange` and `small-merges`.
+  - [x] *One fault that they found.* One branch deletes a function, and the other one changes its set. The conflict showed the line `function area end` without its set, so an agent that took this
+    side lost the set. Now the conflict shows the whole line, and MergeTest has the case.
+  - [x] *One message.* A condition that calls a function through a selection did not say why the call can not end. Now the message names the word that the function can keep: "the function
+    `area` can keep `ends` too".
+  - [x] *The documents:* the language reference, the design documents, and [decision 167](../../documentation/design/architecture-decisions.md).
+  - [x] *The cost, with a trial seed that is not in git.* Measured on 2026-12-23 at 882b3152 against `main` a5459ec6 on the same machine, and two times for the rows of the compiler. The
+    source of the compiler has 1.2 % more functions, and this gives most of the rows. A program without a set pays for one more input of each function.
+
+    | Row | Against `main` | Against the record |
+    |---|---|---|
+    | the largest memory of the compiler for its own source | +5.1 % | +4.4 % |
+    | the store after an edit of 10,000 functions | +2.2 % | +2.1 % |
+    | the `set` of an edit in the program of the compiler | +0.9 % | +3.0 % |
+    | the instructions of `CompilerRounds` | +1.8 % | +1.8 % |
+    | the `load` of 10,000 functions into an empty store | +1.5 % | +1.7 % |
+    | the first build of the compiler | +1.3 % | +1.1 % |
+    | the machine code of the compiler | +1.1 % | +1.6 % |
+    | the `load` of one more commit | -4.5 % | -4.5 % |
+
+    The largest memory moves in jumps, because a search for free memory starts after each 256 MB. For one and the same source, the compiler of `main` and the one of this branch need
+    the same: 381.9 MB and 382.9 MB.
+
+    The store grows by about 120 bytes for each function, one time and not with each edit: it keeps the name of the slot `keeps area` and who reads it, also for a function without a set.
+    So a set that comes later runs the check of the methods of this function again. A store with 2,000 functions without a set has 2,000 of these names.
+  - [ ] *The seed and the records,* after the last merge of `main`. The branch lands after the 13 branches that wait before it.
+    The owner approved the land and the push on 2026-12-23, with a limit for three rows: 8 % for the largest memory of the compiler, 3 % for the store, and 4 % for the `set` of an edit in
+    the program of the compiler. When a row goes over its limit, or another row gets more than 2 % worse, the owner decides again.
+
+**Done when, with its tests.** "a new method that breaks the set of its function gets the error and no caller is checked again, and a cycle through such a call does not keep `ends`": both are in
+QuestionTest.
+
+**What stays outside.** A method with keywords can not have a `keeps` of its own yet. The set of its function holds for it.

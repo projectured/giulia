@@ -130,6 +130,22 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
         end
     end
 
+    @testset "the set of a function" begin
+        with_stores(2) do folder, ask, (one, other)
+            share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
+            method = "function area(size::Int)\n    return size * size\nend"
+            ask(one, "set", "main", "sets.gl"; input = "const Algorithm = restrictions(no_outside_effect)"), ask(one, "set", "main", "a.gl"; input = "keeps(area, Algorithm)\n\n$method")
+            @test share() && contains(ask(other, "show", "main", "a.gl"), "keeps(area, Algorithm)\n\n$method")
+            ask(one, "rename", "main", "Algorithm", "Computation")
+            @test share() && contains(ask(other, "show", "main", "a.gl"), "keeps(area, Computation)")
+            # The load reads another set, a comment above the line, and a file without the line.
+            for line in ("keeps(area, ends)\n\n", "# The size.\nkeeps(area, Computation, ends)\n\n", "", "keeps(area, ends)\n\n")
+                ask(one, "set", "main", "a.gl", "--whole"; input = string(line, method))
+                @test share() && contains(ask(other, "show", "main", "a.gl"), string("\n\n", line, method))
+            end
+        end
+    end
+
     @testset "a name in a file that did not change" begin
         with_stores(2) do folder, ask, (one, other)
             share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
@@ -235,6 +251,19 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             @test [(match[1], match[2]) for match in matches] == [("P", "5"), ("P.x", "6")] && all(match -> match[3] in ("7", "8", "9"), matches) && !contains(answer, "other.gl")
             # The struct and the constant that moved have the places that they had in the second parent of the merge.
             @test !contains(answer, "moved") && is_same_program(one, other)
+        end
+    end
+
+    @testset "a definition that one parent of a merge deleted" begin
+        with_stores(2) do folder, ask, (one, other)
+            save(server, message = "edit") = (ask(server, "save", "main", folder); commit_folder(folder, message))
+            ask(one, "set", "main"; input = "const A = 1\nconst B = 1\nconst C = 1"), save(one), ask(other, "load", folder, "main")
+            git(folder, "checkout", "-q", "-b", "other"), ask(other, "set", "main"; input = "const B = 2"), save(other), git(folder, "checkout", "-q", "main")
+            ask(one, "move", "main", "B", "other.gl"), save(one), ask(one, "delete", "main", "B"), save(one), ask(one, "load", folder, "theirs", "other")
+            ask(one, "merge", "theirs", "main", "-"; input = "const B = 2")
+            git(folder, "merge", "other"; is_refused = true), save(one, "merge"), ask(other, "load", folder, "merged")
+            # The constant has the place of the other parent, and not a newer one that the first parent gave it before. So nothing moved.
+            @test is_same_program(one, other, "main", "merged") && !contains(ask(other, "merge", "merged", "main"), "moved")
         end
     end
 

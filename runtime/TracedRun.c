@@ -1,7 +1,8 @@
 // Finds the first call that gives another result than in a program where the test passed. It runs the test in both programs side by side.
 //
 // Only a changed function can make a difference. So each run stops at the start and at the end of the calls of these functions, and
-// `Comparison.c` compares the memory there. The code of `compiler/LlvmText.gl` for traced runs tells the machine about each call and each
+// `Comparison.c` compares the memory there. A call that waits gives way to another task, which sees what the call did until then. So each run
+// also stops there. The code of `compiler/LlvmText.gl` for traced runs tells the machine about each call and each
 // place that it writes. The first pass uses this code only in the calls of changed functions, and the normal code around them. The second
 // pass uses it for each function that has it. It stops at the call that the first pass found, and describes the calls that are open there.
 // A function that can not matter for the report has only normal code.
@@ -81,6 +82,13 @@ static bool is_call_endless;            // it was in the call that the pass foun
 static CallPair *open_calls;
 static int64_t open_call_count, open_call_room;
 
+// A changed call that gave something else to another changed call, which then gave way with the same memory. Only the end of the other one, `receiver`, says
+// whether the difference has an effect. `number` is 0 when there is no such call.
+static struct {
+    int64_t number;
+    const Call *receiver;
+} open_difference;
+
 static Description place, old_value, new_value;
 static CallList difference_calls, fault_calls;
 
@@ -92,8 +100,10 @@ static KeptOutput output;               // what the run of the new program print
 
 // ------------------------------------------------------------------------------------------------------------------------ the runs
 
-static void leave_side(Side *side, enum Event event) {
+static void leave_side(Side *side, enum Event event, Call *call) {
     side->event = event;
+    side->call = call;
+    side->entry_stack = entry_stack;
     if (!_setjmp(side->place)) _longjmp(main_place, 1);
 }
 
@@ -108,31 +118,53 @@ static void add_last_call(const Side *side, const Call *call) {
     describe_arguments(&last_calls.calls[index].arguments, side->input, call, CALL_ROOM);
 }
 
-static bool is_last_call(const Call *call) { return is_alone && call->caller && !call->caller->caller; }
+static bool is_last_call(const Side *side, const Call *call) {
+    return is_alone && side->tasks.current == &side->tasks.first_record && call->caller && !call->caller->caller;
+}
 
 static char **start_call(char **table, Call *call, int64_t slot, const char *arguments, const char *result) {
     Side *side = get_side(table);
-    *call = (Call){side->call, slot, 0, arguments, result, 0};
-    side->call = call;
-    if (is_last_call(call)) add_last_call(side, call);
+    TaskRecord *record = side->tasks.current;
+    *call = (Call){record->call, slot, 0, arguments, result, 0};
+    record->call = call;
+    if (is_last_call(side, call)) add_last_call(side, call);
     if (!side->input->is_changed[slot]) return table;
     call->number = ++side->call_count;
-    if (!side->awaited) leave_side(side, EVENT_START);
-    // The inner machine has words of its own for the declarations that are active.
-    side->inner_machine.machine.active_declaration = ((const SideMachine *)table[0])->machine.active_declaration;
-    side->inner_machine.machine.active_writes_declaration = ((const SideMachine *)table[0])->machine.active_writes_declaration;
-    memcpy(side->inner_machine.machine.active_measures, ((const SideMachine *)table[0])->machine.active_measures,
-           sizeof side->inner_machine.machine.active_measures);
-    side->inner_machine.machine.active_throws = ((const SideMachine *)table[0])->machine.active_throws;
+    if (!side->awaited) leave_side(side, EVENT_START, call);
+    if (table == side->inner.table) return table;
+    // The inner machine has words of its own. A throw finds only the handlers of the changed call.
+    TaskWords words;
+    save_task_words(&side->outer_machine.machine, &words);
+    words.handler = NULL;
+    load_task_words(&side->inner_machine.machine, &words);
     return side->inner.table;
 }
 
 static void end_call(char **table, Call *call) {
     Side *side = get_side(table);
-    if (side->awaited ? side->awaited == call : call->number > 0) leave_side(side, EVENT_END);
-    if (is_last_call(call)) describe_value(&last_calls.calls[(last_calls.total_count - 1) % CALL_LIMIT].result, side->input,
+    if (side->awaited ? side->awaited == call : call->number > 0) leave_side(side, EVENT_END, call);
+    if (is_last_call(side, call)) describe_value(&last_calls.calls[(last_calls.total_count - 1) % CALL_LIMIT].result, side->input,
                                                  side->input->signatures[call->slot].result, call->result);
-    side->call = call->caller;
+    side->tasks.current->call = call->caller;
+}
+
+static Call *find_changed_call(Call *call) {
+    while (call && call->number == 0) call = call->caller;
+    return call;
+}
+
+// Continues another task. Each task in a changed call has words in both machines, and those of the outer one wait here.
+static void switch_side_task(char **table, TaskRecord *next) {
+    Side *side = get_side(table);
+    if (table == side->inner.table && side->awaited != &no_call) {
+        side->next_task = next->task;
+        leave_side(side, EVENT_WAIT, side->awaited ? side->awaited : find_changed_call(side->tasks.current->call));
+        side->next_task = NULL;
+    }
+    TaskWords words;
+    save_task_words(&side->outer_machine.machine, &words);
+    switch_task(table, next);
+    if (table == side->inner.table) load_task_words(&side->outer_machine.machine, &words);
 }
 
 static void ignore_write(char **table, char *object, int64_t index, int64_t type) { (void)table, (void)object, (void)index, (void)type; }
@@ -163,7 +195,7 @@ static void leave_run(void) {
     side->fault_numbers[1] = fault->first;
     side->fault_numbers[2] = fault->second;
     set_fault_text(side, fault->text, fault->size);
-    leave_side(side, EVENT_FAULT);
+    leave_side(side, EVENT_FAULT, NULL);
 }
 
 // Whether the fault of a side names a method: a broken condition or a broken declaration. The server writes the reason of such a fault.
@@ -190,18 +222,18 @@ static void stop_side(int number, siginfo_t *information, void *context) {
         signal(number, SIG_DFL);        // a fault of this program; it happens again and ends the process
         return;
     }
-    const char *address = information->si_addr;
-    bool is_stack = number == SIGSEGV && address >= side->stack && address < side->stack + STACK_LIMIT_SIZE;
+    const char *address = information->si_addr, *page = side->tasks.current->stack.page;
+    bool is_stack = number == SIGSEGV && address >= page && address < page + STACK_LIMIT_SIZE;
     const char *text = number == SIGPROF ? "the run did not end in its time" : is_stack ? "the stack is full" : strsignal(number);
     if (is_stack) side->fault_numbers[0] = FAULT_STACK;
     set_fault_text(side, text, strlen(text));
-    leave_side(side, EVENT_FAULT);
+    leave_side(side, EVENT_FAULT, NULL);
 }
 
 static void enter_test(void) {
     Side *side = current;
     ((SignatureCode *)get_code(&program, header.caller_offset))(side->outer.table, side->outer.table[header.test], &side->result, NULL);
-    leave_side(side, EVENT_COMPLETE);
+    leave_side(side, EVENT_COMPLETE, NULL);
 }
 
 static void keep_run_output(const char *bytes, int64_t size) { keep_output(&output, bytes, size); }
@@ -218,12 +250,13 @@ static void limit_memory(const Side *old_side, Side *new_side) {
     }
 }
 
-// Lets a run go on until the next event, or until the end of one call.
+// Lets a run go on until the next event, or until one call ends or gives way.
 static void continue_run(Side *side, Call *awaited) {
     if (side->event == EVENT_FAULT || side->event == EVENT_COMPLETE) return;
     if (side == &sides[1] && header.has_no_result && !is_alone) limit_memory(&sides[0], side);
     side->awaited = awaited;
     current = side;
+    set_stack(&side->tasks.current->stack, side->entry_stack);
     if (!_setjmp(main_place)) {
         if (side->has_started) _longjmp(side->place, 1);
         side->has_started = true;
@@ -268,28 +301,42 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.end_call = end_call;
     machine.note_write = note;
     machine.names = table->names;
+    machine.name_count = table->slot_count;
     machine.field_names = table->field_names;
     machine.scoped_values = &side->scoped_values;
     if (side == &sides[1]) machine.take_output = keep_run_output;
+    machine.tasks = &side->tasks;
+    machine.switch_task = switch_side_task;
     *side_machine = (SideMachine){machine, side};
     table->table[0] = (char *)side_machine;
 }
 
+// The run has the whole stack, so no function of the machine asks for the reserve. The function of a task is no changed call until one starts, so each
+// task starts with the outer table.
+static void start_side_tasks(Side *side) {
+    Machine machine = {.scoped_values = &side->scoped_values, .tasks = &side->tasks};
+    side->tasks.table = side->outer.table;
+    start_tasks(&machine, &(CallStack){.page = side->stack, .end = side->stack + STACK_LIMIT_SIZE + STACK_SIZE});
+}
+
 // Gives a run new memory. Its calls of functions that did not change use the normal code, or the traced code too.
 static void prepare_side(Side *side, const SideInput *input, bool is_all_traced) {
-    if (!side->stack) {
+    bool is_first = !side->stack;
+    if (is_first) {
         side->outer = copy_program(&input->program);
         side->inner = copy_program(&input->program);
         side->stack = map_memory(STACK_LIMIT_SIZE + STACK_SIZE, PROT_NONE, MAP_PRIVATE | MAP_NORESERVE);
         if (mprotect(side->stack + STACK_LIMIT_SIZE, STACK_SIZE, PROT_READ | PROT_WRITE) < 0) fail("cannot make a stack");
         side->partners = map_memory(MEMORY_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
         side->writes = map_memory(WRITES_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
-    } else {
+    }
+    leave_scopes(&side->scoped_values, NULL);
+    start_side_tasks(side);             // it writes into the tasks of the run before
+    if (!is_first) {
         madvise(side->partners, MEMORY_SIZE, MADV_DONTNEED);
         munmap(side->outer_machine.machine.region, MEMORY_SIZE);
         munmap(side->inner_machine.machine.region, MEMORY_SIZE);
     }
-    leave_scopes(&side->scoped_values, NULL);
     if (side == &sides[1]) output.size = 0;
     side->input = input;
     fill_table(&side->inner, input->traced_offsets, input->normal_offsets);
@@ -300,6 +347,8 @@ static void prepare_side(Side *side, const SideInput *input, bool is_all_traced)
     side->young = side->inner_machine.machine.region;
     side->write_count = side->call_count = side->tick_count = side->tick_limit = 0;
     side->call = side->awaited = NULL;
+    side->next_task = NULL;
+    side->entry_stack = NULL;
     side->event = EVENT_END;
     side->has_started = false;
     side->fault[0] = 0;
@@ -341,16 +390,34 @@ static void list_calls(const Side *side, const Call *call, CallList *list) {
     }
 }
 
+// The task whose calls the report lists at the end of a run without a result. When each task waits, the run ended in the last one that began to wait, but
+// the wait of the first task is the one that holds the test.
+static const TaskRecord *get_fault_task(const Side *side) {
+    return side->fault_numbers[0] == FAULT_WAIT ? &side->tasks.first_record : side->tasks.current;
+}
+
 static void describe_end(const Side *side, const Call *call, Description *description) {
+    static const char WAIT_TEXT[] = "the call gives way to another task", THROW_TEXT[] = "the call ended with an exception";
     *description = (Description){0};
     if (side->event == EVENT_FAULT) {
         if (!has_fault_method(side)) add_bytes(description, side->fault, strlen(side->fault));
-    } else describe_value(description, side->input, side->input->signatures[call->slot].result, call->result);
+    } else if (side->event == EVENT_WAIT) add_bytes(description, WAIT_TEXT, strlen(WAIT_TEXT));
+    else if (side->event == EVENT_COMPLETE) add_bytes(description, THROW_TEXT, strlen(THROW_TEXT));
+    else describe_value(description, side->input, side->input->signatures[call->slot].result, call->result);
 }
 
-// Describes what the innermost common call gave in both runs, which stand at its end.
+// Whether both runs stand at the end of a call, or at a place where it gives way.
+static bool is_same_stop(const Side *old_side, const Side *new_side) {
+    return old_side->event == new_side->event && (old_side->event == EVENT_END || old_side->event == EVENT_WAIT);
+}
+
+static bool compare_stop(Side *old_side, Side *new_side) {
+    return old_side->event == EVENT_END ? compare_results(old_side, new_side) : compare_waits(old_side, new_side);
+}
+
+// Describes what the innermost common call gave in both runs, which stand at its end or where it gives way.
 static void describe_call(const Side *old_side, const Side *new_side, CallPair pair) {
-    if (old_side->event == EVENT_END && new_side->event == EVENT_END) {
+    if (is_same_stop(old_side, new_side)) {
         describe_difference(old_side, &place, &old_value, &new_value);
         return;
     }
@@ -359,18 +426,65 @@ static void describe_call(const Side *old_side, const Side *new_side, CallPair p
     describe_end(new_side, pair.new_call, &new_value);
 }
 
-// The runs do not do the same any more in the innermost common call. Both go on to its end. When it gives the same there, the difference had no
-// effect. When not, the calls around it are compared in the same way. Gives the number of the first call that gave something else, or 0.
-// `number` is the call that the report describes, or 0.
+// The place of the pair with a call of the old run in the list, or -1. The calls of one task end in the order of the list, but those of another task can end
+// between them.
+static int64_t find_open_call(const Call *old_call) {
+    int64_t index = open_call_count - 1;
+    while (index >= 0 && open_calls[index].old_call != old_call) index--;
+    return index;
+}
+
+// Both runs stand at the end of the call and gave the same, or the report does not compare the calls in it any more.
+static void remove_open_call(int64_t index) {
+    if (open_difference.receiver == open_calls[index].new_call) open_difference.number = 0;
+    memmove(&open_calls[index], &open_calls[index + 1], (size_t)(--open_call_count - index) * sizeof *open_calls);
+}
+
+static bool is_open_in(const Call *call, const TaskRecord *record) {
+    const Call *open = record->call;
+    while (open && open != call) open = open->caller;
+    return open;
+}
+
+// The innermost call that is open in both runs in the task that runs, or -1. `ended` is a call of the old run that is no longer in the list, or NULL.
+static int64_t find_common_call(const Side *old_side, const Side *new_side, const Call *ended) {
+    for (Call *call = find_changed_call(old_side->tasks.current->call); call; call = find_changed_call(call->caller)) {
+        int64_t index = call == ended ? -1 : find_open_call(call);
+        if (index >= 0 && is_open_in(open_calls[index].new_call, new_side->tasks.current)) return index;
+    }
+    return -1;
+}
+
+// Lets a run go on until a call ends or gives way, when it does not stand there.
+static void continue_to_stop(Side *side, Call *call) {
+    if ((side->event != EVENT_END && side->event != EVENT_WAIT) || side->call != call) continue_run(side, call);
+}
+
+// The calls in `call` that did not end have no partner in the other run, so the run does not stop for them any more.
+static void forget_inner_calls(const Side *side, const Call *call) {
+    for (Call *inner = side->tasks.current->call; inner != call; inner = inner->caller) inner->number = 0;
+}
+
+// The runs do not do the same any more in the innermost common call. Both go on until it ends or gives way. When it gives the same there, the
+// difference had no effect. When not, the calls around it are compared in the same way. But when it gave way, another task sees the difference.
+// Gives the number of the first call that gave something else, or 0, or -1 when no common call is open. `number` is the call that the report
+// describes, or 0.
 static int64_t find_first_difference(Side *old_side, Side *new_side, int64_t number) {
-    int64_t found = 0;
-    for (; open_call_count > 0; open_call_count--) {
-        CallPair pair = open_calls[open_call_count - 1];
-        if (old_side->event != EVENT_END || old_side->call != pair.old_call) continue_run(old_side, pair.old_call);
-        if (new_side->event != EVENT_END || new_side->call != pair.new_call) continue_run(new_side, pair.new_call);
-        bool is_end = old_side->event == EVENT_END && new_side->event == EVENT_END;
-        if (is_end && compare_results(old_side, new_side)) {
-            open_call_count--;
+    int64_t found = 0, index = find_common_call(old_side, new_side, NULL);
+    if (index < 0) return -1;
+    while (index >= 0) {
+        CallPair pair = open_calls[index];
+        continue_to_stop(old_side, pair.old_call);
+        continue_to_stop(new_side, pair.new_call);
+        bool is_wait = old_side->event == EVENT_WAIT || new_side->event == EVENT_WAIT;
+        if (is_same_stop(old_side, new_side) && compare_stop(old_side, new_side)) {
+            forget_inner_calls(old_side, pair.old_call);
+            forget_inner_calls(new_side, pair.new_call);
+            if (!is_wait) remove_open_call(index);
+            else if (found && !open_difference.number) {
+                open_difference.number = found;
+                open_difference.receiver = pair.new_call;
+            }
             return 0;
         }
         if (!found) {
@@ -378,13 +492,16 @@ static int64_t find_first_difference(Side *old_side, Side *new_side, int64_t num
             is_call_endless = new_side->event == EVENT_FAULT && is_time_over;
             if (found == number) describe_call(old_side, new_side, pair);
         }
+        if (is_wait) return found;
+        remove_open_call(index);
+        index = find_common_call(old_side, new_side, pair.old_call);
     }
     return found;
 }
 
 // Runs the test in both programs until a call of a changed function gives something else, and this changes the result of each call around it.
 static enum Difference compare_sides(Side *old_side, Side *new_side, int64_t *number) {
-    open_call_count = 0;
+    open_call_count = open_difference.number = 0;
     is_time_over = false;
     for (;;) {
         continue_run(old_side, NULL);
@@ -400,17 +517,19 @@ static enum Difference compare_sides(Side *old_side, Side *new_side, int64_t *nu
             }
             continue;
         }
-        if (is_same_event && event == EVENT_END && open_call_count > 0 && compare_results(old_side, new_side)) {
-            open_call_count--;
-            continue;
+        if (is_same_stop(old_side, new_side)) {
+            int64_t index = find_open_call(old_side->call);
+            if (index >= 0 && open_calls[index].new_call == new_side->call && compare_stop(old_side, new_side)) {
+                if (event == EVENT_END) remove_open_call(index);
+                continue;
+            }
         }
         if (is_same_event && event == EVENT_COMPLETE && old_side->result == new_side->result) return NO_DIFFERENCE;
-        if (open_call_count == 0) return RUN_DIFFERS;
-        int64_t found = find_first_difference(old_side, new_side, *number);
-        if (found) {
-            *number = found;
-            return CALL_DIFFERS;
-        }
+        int64_t first = open_difference.number, found = find_first_difference(old_side, new_side, *number);
+        if (found == 0) continue;
+        if (first == 0 && found < 0) return RUN_DIFFERS;
+        *number = first ? first : found;
+        return CALL_DIFFERS;
     }
 }
 
@@ -511,7 +630,7 @@ void compare_test_runs(const char *code_path) {
         is_alone = true;
     }
     if (is_alone || header.has_no_result) continue_run(new_side, &no_call);
-    if (new_side->event == EVENT_FAULT) list_calls(new_side, new_side->call, &fault_calls);
+    if (new_side->event == EVENT_FAULT) list_calls(new_side, get_fault_task(new_side)->call, &fault_calls);
 
     write_number(outcome);
     for (int index = 0; index < 3; index++) write_number(new_side->fault_numbers[index]);

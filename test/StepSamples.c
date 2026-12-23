@@ -3,34 +3,52 @@
 // sample can come: `StepSamples run-functions <code file>`. `ProfileTest.jl` compiles it with the files of `runtime/`.
 //
 // Each run adds a line to the file that `STEP_REPORT` names: the number of the stops, of the correct lists, of the stops without a list, of the stops before
-// the code started or after it ended, and of the wrong lists. The first wrong lists go to the standard error.
+// the code of a task started, after it ended or in a switch to another task, and of the wrong lists. The first wrong lists go to the standard error.
 
 #include "../runtime/WaitingCalls.c"
 #include "../runtime/Samples.c"
 #include <stdio.h>
 #include <stdlib.h>
 
-enum { WAITING_LIMIT = 1 << 16, SHOWN_LIMIT = 5 };
+enum { WAITING_LIMIT = 1 << 16, TASK_LIMIT = 100, SHOWN_LIMIT = 5 };
+enum { SWITCH_DISTANCE = 1 << 20 };     // in bytes; only a switch to another task moves the stack pointer so far
 
 static struct { int64_t stop_count, right, unknown, outside, wrong; } report;
-// The return addresses on the stack, which the calls put there and which nobody took away.
-static struct { const char *const *stack; const char *place; } waiting[WAITING_LIMIT];
-static int64_t waiting_count;
+// The return addresses on the stack of a task, which the calls put there and which nobody took away, and the stack pointer at the last stop of the task.
+typedef struct {
+    const char *const *last_stack;
+    int64_t count;
+    struct { const char *const *stack; const char *place; } calls[WAITING_LIMIT];
+} TaskCalls;
+static TaskCalls tasks[TASK_LIMIT], *waiting = tasks;
+static int64_t task_count = 1;
 static const char *last_instruction;
-static const char *const *last_stack;
 static SampledCalls expected;
+
+// A task goes on with the stack pointer that it had. Any other place far away is the start of a new task. It can lie in the memory of a task that ended, so the
+// last task comes first.
+static void follow_switch(const char *const *stack) {
+    if (!waiting->last_stack || labs((const char *)stack - (const char *)waiting->last_stack) < SWITCH_DISTANCE) return;
+    int64_t index = task_count - 1;
+    while (index >= 0 && tasks[index].last_stack != stack) index--;
+    if (index < 0) index = task_count++;
+    if (index == TASK_LIMIT) fail("the program has too many tasks");
+    waiting = &tasks[index];
+    waiting->last_stack = stack;
+}
 
 // Adds what the calls and the returns since the last stop did to the stack.
 static void follow_calls(const char *instruction, const char *const *stack) {
-    while (waiting_count > 0 && stack > waiting[waiting_count - 1].stack) waiting_count--;
+    follow_switch(stack);
+    while (waiting->count > 0 && stack > waiting->calls[waiting->count - 1].stack) waiting->count--;
     // A call puts the address behind itself on the stack.
-    bool is_call = last_stack && stack == last_stack - 1 && *stack > last_instruction && *stack <= last_instruction + 15;
-    if (is_call && waiting_count < WAITING_LIMIT) {
-        waiting[waiting_count].stack = stack;
-        waiting[waiting_count++].place = *stack;
+    bool is_call = waiting->last_stack && stack == waiting->last_stack - 1 && *stack > last_instruction && *stack <= last_instruction + 15;
+    if (is_call && waiting->count < WAITING_LIMIT) {
+        waiting->calls[waiting->count].stack = stack;
+        waiting->calls[waiting->count++].place = *stack;
     }
     last_instruction = instruction;
-    last_stack = stack;
+    waiting->last_stack = stack;
 }
 
 static void add_chain(const char *place) {
@@ -57,6 +75,10 @@ static void check_sample(int number, siginfo_t *information, void *context) {
     const char *const *stack = (const char *const *)registers[REG_RSP];
     follow_calls(instruction, stack);
     report.stop_count++;
+    if (is_switching) {
+        report.outside++;
+        return;
+    }
     const char *place = instruction;
     enum SampledPart part;
     bool is_known = find_code_place(&place, &stack, &part) && list_sampled_calls(&calls, place, part != PART_CODE, stack);
@@ -64,12 +86,13 @@ static void check_sample(int number, siginfo_t *information, void *context) {
     bool is_in_code = is_program_code(program, instruction);
     if (is_in_code) add_sampled_call(&expected, find_running_frame(instruction).slot, 0);
     int64_t code_count = is_in_code;
-    for (int64_t index = waiting_count - 1; index >= 0; index--) {
-        if (!is_program_code(program, waiting[index].place)) continue;
-        add_chain(waiting[index].place);
+    for (int64_t index = waiting->count - 1; index >= 0; index--) {
+        if (!is_program_code(program, waiting->calls[index].place)) continue;
+        add_chain(waiting->calls[index].place);
         code_count++;
     }
-    if (code_count == 0) report.outside++;
+    // After the end of the first task, the run is at its end, and the few instructions until the last sample still find the last call of the machine.
+    if (code_count == 0 && (!is_known || waiting == tasks)) report.outside++;
     else if (!is_known) report.unknown++;
     else if (calls.count == expected.count && (calls.count > SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS || !memcmp(calls.calls, expected.calls, calls.count * sizeof *calls.calls))) report.right++;
     else if (report.wrong++ < SHOWN_LIMIT) {

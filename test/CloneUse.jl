@@ -14,7 +14,7 @@ the path of the program `giulia`.
 """
 function make_clone(folder, seed)
     mkpath(folder)
-    foreach(name -> cp(joinpath(ROOT_FOLDER, name), joinpath(folder, name)), ("compiler", "server", "runtime"))
+    foreach(name -> cp(joinpath(ROOT_FOLDER, name), joinpath(folder, name)), ("compiler", "server", "runtime", "example"))
     mkpath(joinpath(folder, "seed"))
     foreach(name -> cp(joinpath(seed, name), joinpath(folder, "seed", name)), SEED_FILES)
     run(Cmd(`sh runtime/compile.sh giulia`; dir = folder))

@@ -324,6 +324,19 @@ function has_hidden_value(checker::FunctionChecker, node::Node)
     return false
 end
 
+# Whether a value of a call has an open type, in the own check of a method. When the type of another value names an unknown type, only the exact code knows which methods
+# the run can select, and what the language computes.
+function has_open_value(checker::FunctionChecker, types::Vector{Int})
+    if checker.has_unknown_types
+        for type in types
+            if type != 0 && is_open_type(checker.program, type)
+                return true
+            end
+        end
+    end
+    return false
+end
+
 # The type of the values of two types, as `join_types` gives it, for two values of the check. Two unknown types can be one type, so they have no error, and two tuples
 # with names can have one type too.
 function join_value_types(checker::FunctionChecker, type::Int, other::Int)

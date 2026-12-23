@@ -206,6 +206,7 @@ void run_executable(int argument_count, char **arguments) {
     executable.source_size = header.source_size;
     prepare_calls(find_region_size());
     set_output(write_output);
+    take_interrupts();
     atexit(report_searches);
 
     Array *values = make_arguments(&header, argument_count - 1, arguments + 1);

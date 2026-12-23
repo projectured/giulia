@@ -319,7 +319,7 @@ end
             end
             """)
         # The method needs a written result type, as each other one, and only its exact code says so.
-        message = "with T = Int: repeat_free(Any, Int) where {Int} calls itself and has no written result type"
+        message = "with T = Int: repeat_free(Any, Int) calls itself and has no written result type"
         @test contains(answer, "\"errors\": [{\"slot\": \"repeat_free(Any, Int)\", \"line\": 5, \"message\": \"$message\"}]")
         @test contains(ask("show", "repeat_free"), "\"errors\": [{\"line\": 5, \"message\": \"$message\"}]")
         @test contains(ask("show", "test_repeat"), "\"blocked_by\": \"repeat_free(Any, Int) where {Int}\"")

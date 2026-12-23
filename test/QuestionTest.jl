@@ -994,6 +994,14 @@ end
             return nothing
         end
         function change_type(items::Vector{Int}, count::Int)
+            value = count
+            if count > 0
+                value = nothing
+            end
+            return value === nothing
+        end
+        # The box of a number of the text is a part of the program too.
+        function change_type_of_number(items::Vector{Int}, count::Int)
             value = 1
             if count > 0
                 value = nothing
@@ -1092,7 +1100,7 @@ end
         return value, cause.kind, Compiler.get_text(program.names, cause.name)
     end
     # A struct that can not change is a part of its place. A written text is a part of the program. An exception ends the call.
-    for name in ("sum_items", "call_sum", "get_text", "check_count", "refuse_new", "refuse_each", "refuse_declared", "refuse_in_finally", "sum_down", "give_ring", "return_array", "store_nothing!", "pair_array", "get_parent")
+    for name in ("sum_items", "call_sum", "get_text", "check_count", "refuse_new", "refuse_each", "refuse_declared", "refuse_in_finally", "sum_down", "give_ring", "return_array", "store_nothing!", "change_type_of_number", "pair_array", "get_parent")
         @test read_make(name) == yes
     end
     make, box, call, side_call = Compiler.STEP_MAKE, Compiler.STEP_MAKE_BOX, Compiler.STEP_CALL, Compiler.STEP_SIDE_CALL
@@ -1748,10 +1756,14 @@ end
             return 1
         end
         function call_open_with(action::Function, others::Vector{Int})
-            action(1)
+            action(length(others))
             return 1
         end
         function call_wide(values::Vector{Int}, others::Vector{Int})
+            is_number = (value::Union{Int, Nothing}) -> value isa Int
+            return is_number(length(others))
+        end
+        function call_with_number(values::Vector{Int}, others::Vector{Int})
             is_number = (value::Union{Int, Nothing}) -> value isa Int
             return is_number(3)
         end
@@ -1811,7 +1823,7 @@ end
         return summary.values[Compiler.FACT_MAKES_NOTHING], cause.kind, Compiler.get_text(program.names, cause.name)
     end
     # A closure is a part of its place, and a value without data is a constant.
-    for name in ("call_known", "call_named", "count_plain", "make_reader", "put_plain!", "put_by_closure!")
+    for name in ("call_known", "call_named", "call_with_number", "count_plain", "make_reader", "put_plain!", "put_by_closure!")
         @test (name, read_make(name)) == (name, yes)
     end
     @test read_make("count_shared") == (no, Compiler.STEP_MAKE, "Shared {Int}")
@@ -2806,9 +2818,9 @@ const OPEN_SHAPES = """
         # A value of an exact type goes into a place of an open type: an argument, a field, a variable, a result, and an element.
         "function call_open(box::Box)\n return take(box)\nend" => (Compiler.STEP_BOX, "Box"),
         "function make_holder(count::Int)\n return Holder(count)\nend" => (Compiler.STEP_BOX, "Int"),
-        "function set_field(place::Place)\n place.value = 1.5\nend" => (Compiler.STEP_BOX, "Float64"),
-        "function set_element(items::Vector{Any})\n items[1] = true\nend" => (Compiler.STEP_BOX, "Bool"),
-        "function add_element(items::Vector{Any})\n push!(items, 'a')\nend" => (Compiler.STEP_BOX, "Char"),
+        "function set_field(place::Place, size::Float64)\n place.value = size\nend" => (Compiler.STEP_BOX, "Float64"),
+        "function set_element(items::Vector{Any}, flag::Bool)\n items[1] = flag\nend" => (Compiler.STEP_BOX, "Bool"),
+        "function add_element(items::Vector{Any}, letter::Char)\n push!(items, letter)\nend" => (Compiler.STEP_BOX, "Char"),
         "function make_shapes(box::Box)\n return Shape[box]\nend" => (Compiler.STEP_BOX, "Box"),
         "function set_variable(count::Int)\n found = nothing\n if count > 1\n  found = count\n end\n return found === nothing\nend" => (Compiler.STEP_BOX, "Int"),
         "function set_argument(count::Int)\n if count > 1\n  count = nothing\n end\n return count === nothing\nend" => (Compiler.STEP_BOX, "Int"),
@@ -2831,7 +2843,7 @@ const OPEN_SHAPES = """
         "function take_apart(count::Int)\n found = nothing\n _, found = (1, count)\n return found === nothing\nend" => (Compiler.STEP_BOX, "Int"),
         "function set_taken_field(place::Place)\n count, place.value = (1, 2.5)\n return count\nend" => (Compiler.STEP_BOX, "Float64"),
         "function call_chosen(count::Int)\n return invoke(take, Tuple{Any}, count)\nend" => (Compiler.STEP_BOX, "Int"),
-        "function use_scale(count::Int)\n return scale(count; by = 2)\nend" => (Compiler.STEP_BOX, "Int"),
+        "function use_scale(count::Int)\n return scale(count; by = count)\nend" => (Compiler.STEP_BOX, "Int"),
         # The run finds a part of an open type in a value of an open type, and a part at a place that only the run knows.
         "function open_pair(value::Any)\n if value isa Tuple{Int,Any}\n  return value[1]\n end\n return 0\nend" => (Compiler.STEP_OPEN_USE, "Tuple{Int,Any}"),
         "function open_typed(value::Any)\n pair = value::Tuple{Int,Any}\n return pair[1]\nend" => (Compiler.STEP_OPEN_USE, "Tuple{Int,Any}"),
@@ -2855,7 +2867,9 @@ const OPEN_SHAPES = """
         "function compare_inner_names(names::Tuple{Int, @NamedTuple{a, b::Int}}, value::Any)\n return names === value\nend" => (Compiler.STEP_OPEN_USE, "==="),
         "function list_open(text::String, count::Int)\n return Any[text, count]\nend" => (Compiler.STEP_BOX, "Int"),
         "function make_shapes(box::Box)\n return Shape[box]\nend" => (Compiler.STEP_BOX, "Box"),
-        "function list_union(count::Int)\n return Union{Float64,Nothing}[nothing, 1.5]\nend" => (Compiler.STEP_BOX, "Float64"),
+        "function list_union(size::Float64)\n return Union{Float64,Nothing}[nothing, size]\nend" => (Compiler.STEP_BOX, "Float64"),
+        # A number of the text that changes its type in its place is a new value.
+        "function list_changed()\n return Union{Float64,Nothing}[1]\nend" => (Compiler.STEP_BOX, "Int"),
         # A scoped value of an open type is a place of an open type for the value of a `with`.
         "function set_open_level(count::Int)\n return with(read_level, OPEN_LEVEL => count)\nend" => (Compiler.STEP_BOX, "Int"),
         "function call_with_level(compute::Function)\n return with(compute, LEVEL => 1)\nend" => (Compiler.STEP_SELECT, "the call of a value"),
@@ -2885,6 +2899,9 @@ const OPEN_SHAPES = """
         "function get_count(place::Place)\n return place.value::Int\nend",
         # A value without data is a constant in a place of an open type.
         "function hold_empty(place::Place, marker::Marker)\n place.value = marker\n place.value = ()\nend",
+        # The box of a number, a `Bool` or a character of the text is a constant of the code.
+        "function hold_numbers(place::Place, items::Vector{Any})\n place.value = 1.5\n items[1] = true\n push!(items, 'a')\n found = nothing\n found = 3::Int\n" *
+        " return Union{Float64,Nothing}[nothing, 2.5], scale(1; by = 2)\nend",
         # The compiler knows the place of each part of a tuple. An index of the run needs no box when all parts have one type, but in the fault.
         "function swap(pair::Tuple{Int,String})\n first, second = pair\n return (second, first)\nend",
         "function pick(pair::Tuple{Int,Int}, index::Int)\n total = pair[index]\n for part in pair\n  total = total + part\n end\n return total\nend",
@@ -3043,6 +3060,58 @@ end
     @test read_fact("use_twice(Box)", FACT_NO_OUTSIDE_EFFECT) == read_fact("use_twice(Box)", FACT_SAME_RESULT) == (FACT_YES, nothing)
 end
 
+@testset "a new method of a function with a set runs the rule of no caller again" begin
+    source = """
+        const Quiet = restrictions(no_outside_effect, reads_only)
+        abstract type Shape end
+        struct Box <: Shape
+            size::Int
+        end
+        struct Circle <: Shape
+            size::Int
+        end
+        struct Group <: Shape
+            items::Vector{Shape}
+        end
+        keeps(describe, Quiet, ends)
+        function describe(shape::Box)
+            return shape.size
+        end
+        keeps(use, Quiet, ends)
+        function use(shape::Shape)
+            return describe(shape)
+        end
+        function use_twice(shape::Shape)
+            keeps(Quiet, ends)
+            return use(shape) + use(shape)
+        end
+        """
+    program = ask_about(source)
+    list_methods_with_errors() = [slot for slot in list_all_methods(program) if !isempty(Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, slot)).error_nodes)]
+    "Give a slot another text, and return the methods whose bodies and whose rules the compiler computed again, and the methods with an error."
+    function edit(slot, text)
+        empty!(program.computed)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        Compiler.update_program!(program)
+        list_computed(kind) = sort!([program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == kind])
+        return (; bodies = list_computed(Compiler.ASK_BODY), rules = list_computed(Compiler.ASK_FUNCTION), errors = list_methods_with_errors())
+    end
+    alone(slot, errors...) = (; bodies = [slot], rules = [slot], errors = collect(String, errors))
+    @test isempty(list_methods_with_errors())
+    # A new method that keeps the set, one that breaks it, and one that is in a cycle of calls through the selection.
+    @test edit("describe(Circle)", "function describe(shape::Circle)\n return shape.size * 3\nend") == alone("describe(Circle)")
+    @test edit("describe(Circle)", "function describe(shape::Circle)\n GC.gc()\n return 1\nend") == alone("describe(Circle)", "describe(Circle)")
+    @test edit("describe(Circle)", "") == (; bodies = ["describe(Circle)"], rules = ["describe(Circle)"], errors = String[])
+    added = edit("describe(Group)", "function describe(shape::Group)::Int\n return use(shape.items[1])\nend")
+    @test added.bodies == ["describe(Group)"] && added.errors == ["describe(Group)", "use(Shape)"]
+    @test get_answer(program, Compiler.ASK_CYCLES, "module") == "describe(Group)\nselect describe(Shape)\nselect use(Shape)\nuse(Shape)"
+    # The set of the function changes: no body is checked again. Without `ends` in the set, nobody knows that the call ends, and no cycle has the call.
+    changed = edit("keeps describe", "keeps(describe, Quiet)")
+    @test isempty(changed.bodies) && changed.errors == ["use(Shape)"] && get_answer(program, Compiler.ASK_CYCLES, "module") == ""
+    changed = edit("keeps describe", "")
+    @test isempty(changed.bodies) && changed.errors == ["use(Shape)"]
+end
+
 @testset "the promises of a cycle of calls come after its values" begin
     source = """
         abstract type Shape end
@@ -3122,11 +3191,13 @@ end
     for _ in 1:4
         definitions = read_definitions(first(make_language_program(random)) * C_PROGRAM)
         program = ask_about(join((definition.text for definition in definitions), '\n'))
-        "The words that the compiler shows for a method, or none for a method that can have no `keeps`."
+        "The words that the compiler shows for a method and for its default values, or none for a method that can have no `keeps`."
         function find_shown_words(definition)
             slot = get_slot(definition)
             definition isa Giulia.FunctionDefinition && isempty(definition.keywords) && get_answer(program, Compiler.ASK_CODE, slot) != "" || return String[]
-            return [word for (word, fact) in facts if Compiler.is_shown_fact(get_answer(program, Compiler.get_fact_question(fact), slot))]
+            number = Compiler.get_number!(program.names, slot)
+            default_slots = [program.names.texts[code.slot] for code in Compiler.list_default_codes(program, number, Compiler.ask_tree(program, number))]
+            return [word for (word, fact) in facts if all(part -> Compiler.is_shown_fact(get_answer(program, Compiler.get_fact_question(fact), part)), [slot; default_slots])]
         end
         "The machine code of a method: the text for LLVM and the names of its slots."
         function read_code(program, slot)
@@ -3384,6 +3455,7 @@ const MEMORY_OF_PLACES = """
     const LEVEL = ScopedValue(0)
     const OPEN_LEVEL = ScopedValue{Union{Int, Nothing}}(nothing)
     const NUMBER_LEVEL = ScopedValue{Union{Int, Nothing}}(1)
+    const NAME_LEVEL = ScopedValue{Union{Symbol, Nothing}}(:name)
     const TEXT_LEVEL = ScopedValue{Any}("a text")
     function reads_level(count::Int)
         return LEVEL[] + count
@@ -3397,8 +3469,11 @@ const MEMORY_OF_PLACES = """
     function reads_text_level()
         return TEXT_LEVEL[] isa String
     end
-    function makes_box_of_first_value()
+    function reads_first_number()
         return NUMBER_LEVEL[] === nothing
+    end
+    function makes_box_of_first_value()
+        return NAME_LEVEL[] === nothing
     end
     function makes_box_of_level(count::Int)
         return with(() -> count, LEVEL => count)
@@ -3419,6 +3494,9 @@ const MEMORY_OF_PLACES = """
     struct Line
         values::Vector{Int}
     end
+    mutable struct Place
+        size::Union{Float64,Nothing}
+    end
     function Base.setindex!(table::Table, value::Int, index::Int)
         return nothing
     end
@@ -3432,12 +3510,22 @@ const MEMORY_OF_PLACES = """
         row[1] = 2
         return 0
     end
-    function makes_box_of_value(grid::Grid)
-        grid[1] = 2
+    function makes_box_of_value(grid::Grid, count::Int)
+        grid[1] = count
         return 0
     end
-    function makes_box_of_index(line::Line)
+    function makes_box_of_index(line::Line, count::Int)
+        line[count] = 2
+        return 0
+    end
+    function makes_box_of_changed_number(place::Place)
+        place.size = 1
+        return 0
+    end
+    function reads_numbers_of_text(grid::Grid, line::Line, place::Place)
+        grid[1] = 2
         line[1] = 2
+        place.size = 1.5
         return 0
     end
     function makes_box_of_argument(count::Int)
@@ -3456,6 +3544,12 @@ const MEMORY_OF_PLACES = """
             return value[1]
         end
         return 0
+    end
+    function makes_box_of_compared_pair(pair::Tuple{Int,Any}, value)
+        return pair == value
+    end
+    function makes_box_of_added_part(pair::Tuple{Int,Any}, value)
+        return (pair[1] + value) isa Int
     end
     function makes_symbol(text::String)
         return Symbol(text) === :name
@@ -3517,7 +3611,7 @@ const MEMORY_OF_PLACES = """
     program = ask_about(MEMORY_OF_PLACES)
     @test find_memory_differences(program) == []
     slots = filter(slot -> occursin(r"^(makes|reads|finds)_", slot), get_slots(program))
-    @test length(slots) == 24
+    @test length(slots) == 29
     for slot in slots
         expected = startswith(slot, "makes_") ? Compiler.FACT_NO : Compiler.FACT_YES
         @test (slot, Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot))) == (slot, expected)

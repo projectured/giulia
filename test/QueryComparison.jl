@@ -45,6 +45,9 @@ function find_written_uses(text)
     elseif definition.head === :const && Meta.isexpr(definition.args[1].args[2], :call)
         # A set of restrictions names other sets.
         foreach(add, filter(is_set_name, definition.args[1].args[2].args[2:end]))
+    elseif definition.head === :call
+        # The line of a function with its set: `keeps(area, Algorithm)`.
+        foreach(add, filter(is_set_name, definition.args[3:end]))
     elseif definition.head === :const
         # A name for a type.
         add_type(definition.args[1].args[2])
@@ -112,7 +115,7 @@ end
 "Compare the uses of each thing, and of each name without a thing, with a search in all contents. Return how many uses there are."
 function compare_uses(checked)
     (; program) = checked
-    definitions = [thing for (thing, content) in program.contents if content.definition !== nothing]
+    definitions = [thing for (thing, content) in program.contents if content.definition !== nothing || haskey(program.keeps, thing)]
     uses = Dict(thing => find_written_uses(get_definition_text(program, thing)) for thing in definitions)
     shown(thing) = only(show_names(checked, [get_thing_slot(program, thing)]))
     exact(thing) = only(show_names(checked, [replace(get_thing_slot(program, thing), "~" => "~~")]))
@@ -135,7 +138,7 @@ function compare_uses(checked)
         found = Set(entry.slot for use in ask_query(find_uses, checked, [exact(method)]).uses if use.thing == shown(method) for entry in use.definitions)
         # A method of the language calls the methods of the program for the text: `a < b` calls `isless(a, b)`.
         function reaches(user, part)
-            waiting, seen = [get_thing_slot(program, user)], Set{String}()
+            waiting, seen = [Giulia.find_definition_slot(program, user)], Set{String}()
             while !isempty(waiting)
                 check = get(checked.checks, pop!(waiting), nothing)
                 for called in setdiff(check isa FunctionCheck ? [check.called_slots; check.value_slots] : String[], seen)
@@ -155,12 +158,12 @@ function compare_uses(checked)
         # calls none, and only a function with one method finds it.
         value_slot = "type Typeof {$(program.contents[method].definition.name)}"
         others = [user for user in definitions if shown(user) in found && !calls(user) && !reaches(user, value_slot)]
-        is_only_method = !any(other -> other != method && program.contents[other].definition.name == program.contents[method].definition.name &&
-                                       program.contents[other].definition isa FunctionDefinition, definitions)
+        is_only_method = !any(other -> other != method && program.contents[other].definition isa FunctionDefinition &&
+                                       program.contents[other].definition.name == program.contents[method].definition.name, definitions)
         can_have_dead_code(user) = contains(get_definition_text(program, user), r" isa |[!=]== nothing")
         # The own check of a method with type parameters does not know the method for a value of the type `T`, so each use that can call the method is one.
         has_type_parameters(user) = contains(get_definition_text(program, user), ") where {")
-        all(user -> !is_valid(checked.checks[get_thing_slot(program, user)]) || has_type_parameters(user) || is_only_method && can_have_dead_code(user), others) ||
+        all(user -> !is_valid(checked.checks[Giulia.find_definition_slot(program, user)]) || has_type_parameters(user) || is_only_method && can_have_dead_code(user), others) ||
             error("$(exact(method)) has too many uses: $found")
     end
     for (kind, names) in RANDOM_NAMES, name in names
@@ -253,9 +256,9 @@ function compare_versions(before, after)
         end
         if old === nothing || new === nothing
             checked, kind = old === nothing ? (after, "added") : (before, "removed")
-            # The line of a function without a comment says nothing that its methods do not say.
+            # The line of a function without a comment and without a set says nothing that its methods do not say.
             content = something(old, new)
-            is_said = entry === nothing && content.definition === nothing && !is_group(content) && !startswith(content.text, '#')
+            is_said = entry === nothing && content.definition === nothing && !is_group(content) && !startswith(content.text, '#') && !haskey(checked.program.keeps, thing)
             is_said || has_change(kind, show_text(checked, thing)) || error("$slot is $kind, and the answer is $entry")
         elseif !has_same_definition(before.program, after.program, thing)
             is_group(new) || entry !== nothing || error("$slot has another definition, and the answer does not say it")

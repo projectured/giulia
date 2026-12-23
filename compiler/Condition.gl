@@ -1,8 +1,8 @@
 # A method has four side parts beside its content: the `requires` and the `provides`, which are its conditions, the `declares`, which are the
-# facts that it declares, and the `keeps`, which has the restrictions that it keeps. A side part holds its statements as the printer writes them at
-# the start of the body, with their comments. It names an argument by its place, as `var"#2"` for the second one, and a type parameter as
-# `var"#T1"`, so a new name of one of them changes only the content. Only the printer writes this form, into a part, and only the join of the parts
-# reads it.
+# facts that it declares, and the `keeps`, which has the restrictions that it keeps. The line of a function has one, its `keeps`. A side part
+# holds its statements as the printer writes them at the start of the body, with their comments. It names an argument by its place, as `var"#2"`
+# for the second one, and a type parameter as `var"#T1"`, so a new name of one of them changes only the content. Only the printer writes this
+# form, into a part, and only the join of the parts reads it.
 
 mutable struct DefinitionParts
     content::String                          # the definition without its side statements
@@ -53,7 +53,13 @@ end
 # Take the side statements out of the tree of a definition, and print its five parts. The tree is the same afterwards.
 function split_definition(names::TextTable, tree::Node, notes::Vector{Note})
     parts = DefinitionParts("", "", "", "", "")
-    if tree.kind != NODE_FUNCTION
+    if has_function_set(tree)
+        set = pop!(tree.children)
+        parts.content = print_content(names, tree, notes)
+        push!(tree.children, set)
+        parts.keeps = print_side_part(names, [set], Note[], MarkedNames(Int[], Int[], Int[], Int[]))
+        return parts
+    elseif tree.kind != NODE_FUNCTION
         parts.content = print_content(names, tree, notes)
         return parts
     end
@@ -153,6 +159,9 @@ function join_definition(names::TextTable, parts::DefinitionParts)
     end
     reading = read_definitions(content, names)
     tree = reading.definitions[1].tree
+    if tree.kind == NODE_FUNCTION_NAME
+        return join_function_set(names, tree, content, parts.keeps)
+    end
     arguments = String[]
     for argument in tree.children[1].children
         # A keyword has its name in its typed name, and an argument without a name has no mark in a side part.
@@ -181,6 +190,14 @@ function join_definition(names::TextTable, parts::DefinitionParts)
     end
     append_text!(bytes, get_text_part(content, place + 1, ncodeunits(content)))
     return make_text(bytes)
+end
+
+# The line of a function with its set: `keeps(area, Algorithm)` from the content `function area end` and the part `    keeps(Algorithm)`. The comments of
+# the line are in the content.
+function join_function_set(names::TextTable, tree::Node, content::String, part::String)
+    start = find_byte(part, 40)
+    return combine_texts([get_text_part(content, 1, tree.first - 1), "keeps(", get_printed_name(names, tree.name), ", ", get_text_part(part, start + 1, ncodeunits(part)),
+                          get_text_part(content, tree.last + 1, ncodeunits(content))])
 end
 
 # The text of a definition from its content and the text of each side part. A side part that the definition does not have is the text "".
@@ -288,8 +305,10 @@ function get_exception_type(kind::Int)
         return NAME_INEXACT_ERROR
     elseif kind == FAULT_SQRT || kind == FAULT_EXPONENT
         return NAME_DOMAIN_ERROR
-    elseif kind == FAULT_EMPTY_ARRAY || kind == FAULT_SYMBOL || kind == FAULT_ARGUMENT || kind == FAULT_NULL_ADDRESS
+    elseif kind == FAULT_EMPTY_ARRAY || kind == FAULT_SYMBOL || kind == FAULT_ARGUMENT || kind == FAULT_NULL_ADDRESS || kind == FAULT_NO_NUMBER
         return NAME_ARGUMENT_ERROR
+    elseif kind == FAULT_OVERFLOW
+        return NAME_OVERFLOW_ERROR
     elseif kind == FAULT_CODE_POINT
         return NAME_CODE_POINT_ERROR
     elseif kind == FAULT_CHARACTER

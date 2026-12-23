@@ -199,6 +199,11 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                     @test (words, code, contains(answer, "\"conflicts\"")) == (words, 0, false)
                     @test contains(ask_text(send, "show", "bob$index"), "value - 4")
                 end
+                # An agent gives the input through a pipe. The end of the text comes after the 65,536 bytes that a pipe holds, so the client reads it to the end.
+                send("branch", "carol", "main"), send("set", "carol"; input = make_wrap(3))
+                long_text = replace(make_wrap(5), "    return" => "    # A comment.\n"^6000 * "    return")
+                @test first(run_client(folder, ["merge", "alice", "carol", "-"], IOBuffer(long_text))) == 0
+                @test contains(ask_text(send, "show", "carol"), "value - 5")
                 # In these commands, `-` is a text or a name, and the input of an agent can stay open.
                 number = match(r"^# program (\d+)", ask_text(send, "show", "main"))[1]
                 for words in (["list", "main", "-"], ["show", "main", "-"], ["delete", "main", "--from", number, "-"], ["merge", "-", "main"], ["evaluate", "-", "1"],
@@ -463,8 +468,11 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
     end
 
     # No code of a function has the abstract types above `Box`: the run reads them in the description of the type.
-    @testset "a new supertype runs again only the tests that read the supertypes of the struct: $reader" for (reader, reads, outcome) in
-            (("isa", "return value isa Shape", "failed"), ("declares", "try\n    leave(value)\ncatch\n    return true\nend\nreturn false", "stopped"))
+    @testset "a new supertype runs again only the tests that read the supertypes of the struct: $reader" for (reader, reads, outcome, first_difference) in
+            (("isa", "return value isa Shape", "failed", "\"first_difference\": {\"call\": \"read_shape(Box(2))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\""),
+             ("declares", "try\n    leave(value)\ncatch\n    return true\nend\nreturn false", "stopped", "\"first_difference\": {\"call\": \"leave(Box(2))\""),
+             ("a selection", "return is_known(value)", "failed", "\"first_difference\": {\"call\": \"is_known(Box(2))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\""),
+             ("hasmethod", "return hasmethod(name_shape, Tuple{typeof(value)})", "failed", "\"first_difference\": {\"call\": \"read_shape(Box(2))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\""))
         program = """
             abstract type Shape <: Exception end
             struct Box <: Shape
@@ -479,6 +487,15 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             function leave(value::Exception)
                 declares(throws, Shape)
                 throw_value(value)
+            end
+            function is_known(value::Exception)
+                return false
+            end
+            function is_known(shape::Shape)
+                return true
+            end
+            function name_shape(shape::Shape)
+                return "a shape"
             end
             function read_shape(value::Exception)
                 $reads
@@ -497,6 +514,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 code, answer = send("set", "main"; input = make_box("Exception"))
                 @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
                 @test contains(answer, "\"test\": \"test_box()\", \"outcome\": \"$outcome\"") && !contains(answer, r"\"used\": \[[^\]]*\"type ")
+                @test contains(last(send("explain", "main", "test_box()")), first_difference)
                 code, answer = send("set", "main"; input = make_box("Shape"))
                 @test code == 0 && contains(answer, "\"passed\": 2, ") && endswith(answer, "\"ran_count\": 0}}\n")
             end
@@ -764,10 +782,14 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    # Without the method for a `Symbol`, `make_box` changes the value in its own code, so the first method of the program changes that code.
     @testset "a method of a struct runs again only the tests whose selection it changes" begin
         program = """
             struct Box
                 size::Int
+            end
+            function Box(name::Symbol)
+                return Box(0)
             end
             function make_box(value)
                 return Box(value)
@@ -1724,9 +1746,10 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                         @test code == 0 && contains(answer, struct_error) && contains(answer, "\"blocked_count\": 6, ")
                     end
                     @test endswith(last(send("show", "main", "use")), "\"errors\": [], \"blocked_by\": \"Row\"}\n")
-                    # `Holder` has no error, because its field can hold a `Good`. So the type with the error blocks its constructor.
+                    # `Holder` has no error, because its field can hold a `Good`. So the type with the error blocks its constructor. `Holder` has a method, so
+                    # `hold` selects between the two. Without the method, `hold` changes the value in its own code, and nothing blocks it.
                     holder = "struct Loop\n    loop::Loop\nend\nstruct Good\n    size::Int\nend\nstruct Holder\n    part::Union{Good,Loop}\nend\n" *
-                             "function hold(part)\n    return Holder(part)\nend\n"
+                             "function Holder(size::Int)\n    return Holder(Good(size))\nend\nfunction hold(part)\n    return Holder(part)\nend\n"
                     for text in (holder, "function third()\n    return 1\nend\n")
                         code, answer = send("set", "main"; input = text)
                         @test code == 0 && contains(answer, "{\"slot\": \"Loop\", \"line\": 1, \"message\": \"Loop holds itself\"}") && contains(answer, "\"blocked_count\": 7, ")
@@ -1837,6 +1860,52 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             with_new_server(folder) do send
                 @test chomp(last(send("show", "main", "Algorithm"))) == julia_answers[10]
                 @test chomp(last(send("show", "main", "get_share"))) == julia_answers[11]
+            end
+        end
+    end
+
+    @testset "the store keeps the set of a function and the errors of its line, and the answers are those of the server in Julia" begin
+        method = "function area(size::Int)\n    return size * size\nend"
+        broken = "function area(size::Float64)\n    GC.gc()\n    return size\nend"
+        ask_all(ask) = chomp.([ask("set", "main"; input = "const Algorithm = restrictions(reads_only)\n\n# The size.\nkeeps(area, Algorithm, ends)\n\n$method"), ask("show", "main", "area"),
+                               ask("set", "main"; input = broken), ask("show", "main", "area"), ask("show", "main", "area(Float64)"), ask("set", "main"; input = "keeps(area, Missing)"),
+                               ask("show", "main", "area"), ask("show", "main", "area(Int)"), ask("show", "main"), ask("uses", "main", "Algorithm"),
+                               ask("set", "main"; input = "keeps(area, Algorithm)"), ask("uses", "main", "Algorithm"), ask("rename", "main", "Algorithm", "Query"), ask("show", "main"),
+                               ask("set", "main"; input = "function area end"), ask("set", "main"; input = "keeps(area, Query)"), ask("delete", "main", "Query"), ask("show", "main", "area")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        added, shown, new_method, two, wrong, line, missing_set, blocked, _, unused, _, used, _, renamed, without, again, deleted, last_shown = julia_answers
+        @test contains(added, "{\"slot\": \"area\", \"change\": \"added\"}") && contains(shown, "\"text\": \"# The size.\\nkeeps(area, Algorithm, ends)\"")
+        @test contains(shown, "\"methods\": [\"area(Int)\"], \"errors\": [], \"blocked_by\": null")
+        @test contains(new_method, "\"slot\": \"area(Float64)\", \"line\": 2, \"message\": \"`area(Float64)` keeps `reads_only` of `Algorithm`, which the function `area` keeps, and")
+        @test contains(two, "\"methods\": [\"area(Float64)\", \"area(Int)\"], \"errors\": []") && contains(wrong, "`GC.gc` changes the memory of the run")
+        # The line has the error, and each method waits for it.
+        @test contains(line, "{\"slot\": \"area\", \"line\": 1, \"message\": \"there is no restriction and no set Missing\"}") && contains(missing_set, "no set Missing")
+        @test contains(blocked, "\"errors\": [], \"blocked_by\": \"area\"")
+        @test !contains(unused, "keeps(") && contains(used, "keeps(area, Algorithm)") && contains(renamed, "keeps(area, Query)")
+        @test contains(without, "{\"slot\": \"area\", \"change\": \"changed\"}") && contains(again, "{\"slot\": \"area\", \"change\": \"changed\"}")
+        @test contains(deleted, "was deleted") && contains(last_shown, "was deleted")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers
+            end
+            # Another server reads the part from the store, and the error again.
+            with_new_server(folder) do send
+                @test chomp(last(send("show", "main", "area"))) == last_shown
+            end
+        end
+    end
+
+    @testset "a call that selects its method has the facts of the set of the function" begin
+        program = "abstract type Shape end\n\nstruct Box <: Shape\n    size::Int\nend\n\nstruct Circle <: Shape\n    size::Int\nend\n\n" *
+                  join(("function $name(shape::$type)\n    return shape.size\nend\n\n" for name in ("area", "width") for type in ("Box", "Circle"))) *
+                  join(("function find_$name(shape::Shape)\n    return $name(shape)\nend\n\n" for name in ("area", "width")))
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = "keeps(area, no_outside_effect, ends)\n\n$program")) == 0
+                area, width = (last(send("explain", "main", name, "--facts")) for name in ("find_area", "find_width"))
+                @test contains(area, "\"no_outside_effect\": {\"value\": \"yes\"}, \"ends\": {\"value\": \"yes\"}, \"same_result\": {\"value\": \"unknown\"")
+                @test contains(area, "\"reads_only\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"find_area(Shape)\", \"line\": 2, \"step\": \"calls select area(Shape)\"}")
+                @test all(name -> contains(width, "\"$name\": {\"value\": \"unknown\""), ("no_outside_effect", "ends"))
             end
         end
     end
@@ -2040,6 +2109,17 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 # A test that declares `outside_effect` has no check.
                 send("set", "main"; input = declared)
                 @test list_reasons(last(send("test", "main"))) == Dict("test_sum()" => replace(of_method, "sum_sources" => "add_sources"))
+            end
+        end
+    end
+
+    @testset "a test that sleeps declares an outside effect, and its sleep counts for its time limit" begin
+        program(first) = "function pause(seconds::Float64)\n    sleep(seconds)\n    return time() > 1.0\nend\nfunction test_pause()\n$first    return pause(0.01)\nend\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test contains(last(send("set", "main"; input = program(""))), "pause(Float64) can have an effect outside of the program, and a test has none unless it declares `outside_effect`")
+                @test contains(last(send("set", "main"; input = program("    declares(outside_effect)\n"))), "\"passed\": 1, \"problems\": []")
+                @test contains(last(send("set", "main"; input = program("    declares(outside_effect)\n    sleep(3600)\n"))), "{\"test\": \"test_pause()\", \"outcome\": \"time_over\"")
             end
         end
     end

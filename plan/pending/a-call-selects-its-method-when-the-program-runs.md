@@ -2287,6 +2287,27 @@ the same 96 programs, so this is chance: the 50 programs of one round are nearly
 `documentation/requirement/delivery-roadmap.md`. The section "The language" of `documentation/guide/agent-guide.md` says that there are no type parameters; one or two sentences there say what works. `KeptAnswerTest`
 adds the counts of two rounds, so it needs no search for a count.
 
+**The merge of `cc5f6f25`,** on 2026-12-23, brought the operations with open values, the set of restrictions of a function, the tasks and the faster tests. Each rule below is a decision of the assistant.
+
+- *An operation in an exact code.* `total + values[index]` with `T = Any` selects its method when the program runs, as in a method without type parameters. When a method with type parameters can take the values, such
+  as `+(box::Box{T}, other::T)`, the check refuses the operation, and the code of an operation as a value, such as `copy` in `action(1)`, stops the run with the message about part 3.
+- *The own check of a method leaves an open value to the exact codes.* `items[place]` with `items::Vector{T}` and `place::Any` is a call that only the exact code can check, so it has no error there (`has_open_value`).
+- *A value of an open type in a narrower place.* The run changes it as `convert` of Julia does: `Box{T}(other)`, `values[1] = other` and a result `::T` with `other::Any`. The run can not test a type such as `Vector`
+  or `Vector{<:Item}`, so the check refuses such a place (`check_run_change!`) until part 3.
+- *The second default constructor,* with `Any` for each field, exists for `Box{Int}` too, because `Box{Int}(value)` of Julia changes its value. `Box(value)` has none, as in Julia. This is other than the note of the
+  session "Giulia operation functions" above; the calls of stock Julia in `test/TypeParameterFormTest.jl` show it.
+- *A method that Julia finds ambiguous for an array.* The check reads the limits of the type parameters: `push!(items::T, label::Label) where {T}` takes other values than arrays, and `getindex(items::Vector{T},
+  place::Label) where {T}` does not (`find_limit_types`).
+- *The words of a function count for its exact codes,* also in a default value that leaves a type parameter without a type. An error of an exact code names the method, as `measure(Vector)`, and the servers put the
+  types before it.
+- *Why the run can not select a method* is a part of the answer `ASK_SELECTION` for `select f(T)`. So a new method checks its callers again only when it changes this answer, as in the base.
+
+**The checks of this merge,** on 2026-12-23: 66 of 70 test files pass. `CloneTest` is over its limit without a new seed (18.9 %), `KeptAnswerTest` needs more than 3,700 MB in its old form, one count of the random
+round of `MergeTest` is too small by chance, and `HolderTest` gave another memory for a holder in this run. `GitBranchTest` did not run. The new calls in `test/TypeParameterFormTest.jl` agree with stock Julia.
+
+**The form of `KeptAnswerTest`** at the last merge, from the session "Giulia coordinator" on 2026-12-23: `struct-conditions` gives it eight rounds of 10 edits, numbers 7501 to 7508, and a round starts with a program. The
+merge takes this form, and no search for other seeds comes before it. A call that selects its method takes `reads_only` from the set of its function there, so the run does not check the condition of a struct after it.
+
 **What step 2.1 decided:**
 
 - **The name of a type is above it in its description:** the list of `Box{Int}` is `Box`, `AbstractBox{Int}`, `AbstractBox`. So `value isa Box` and a call of `f(box::Box)` work in the run today. Only a type

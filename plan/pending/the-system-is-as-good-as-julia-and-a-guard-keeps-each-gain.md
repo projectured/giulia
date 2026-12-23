@@ -1096,7 +1096,7 @@ The time in turns with stock Julia: `Shapes` 5.42 to 1.77 µs, and Julia needs 1
 - **Random comparisons:** `language` 40 rounds, `memory` 24, `questions` 8, `store` 8, `executables` 8 and `builds` 8, with no difference. `language` and `memory` take one of the two forms by chance for each
   program, and `questions` compares the kept answers of both.
 - **Test files:** LanguageTest, QuestionTest, BuildTest, NewServerTest, InstanceTest, ProgramRunTest, ExplanationTest, TestRunTest, SeedTest, OperationServerTest, MeasureProgramTest, NamesTest and
-  DocumentationTest pass. The complete run waits for the land.
+  DocumentationTest pass. All test files pass on the joined branch (section 22.7), and it is on `main` since ec5593f2.
 
 ## 22. Round 3: the limit of the search follows the live values
 
@@ -1173,6 +1173,12 @@ Each of these runs has 5 searches. With 60 more small functions in the old sourc
 **The owner, 2026-12-23,** approved a limit for three rows of this land, against the records of `main` just before it: the largest memory of the compiler 8 % more, the memory of the work of `CompilerRounds` 8 % more, and the seed in
 git 3 % more. The land asks again when a row is over its limit, or when another row is more than 2 % worse than before.
 
+**The exact run of the land,** on fad9ff86 with all branches before this one: the largest memory of the compiler is 0.7 % more, the memory of `CompilerRounds` 1.6 %, the seed 1.3 % and `giulia` 2.5 %. So all are inside the limits.
+**The owner, 2026-12-23,** accepted two more rows:
+
+- A round of `GrownArray` needs 3.3 % more instructions, 560,016 to 578,246. The earlier first search costs this: with a first search after 256 MB, the row is at 560,855. The program uses 75 % less memory.
+- A rename of a function with 1,000 callers needs 11 % more than its record. This land does not change it: six runs before it have the mean 2,259,751, and six runs with it 2,244,276. The row moves by about 4 % between runs.
+
 ### 22.6 The first profile of the programs
 
 **The owner** asked for a profile of the programs of the measures on 2026-12-23. `giulia profile` ran each of the eleven programs with the code of the tests, about 1,000 samples each.
@@ -1233,7 +1239,68 @@ The first three compilers write the same text for LLVM, byte for byte. The last 
 
 **The owner, 2026-12-23:** the early end gets a branch of its own after the land of `measures`. The steps:
 
-- [ ] Make the branch from `main` when `measures` is there, and change `find_line_stop`.
-- [ ] Add a test of a text with comments before the limit, at it and behind it. Run the reader and printer tests and the comparisons `reader` and `printer`.
-- [ ] Measure an edit of one function too, because the probe measured only the source of the compiler.
-- [ ] Make the seed and the exact run, and ask the owner before the land.
+- [x] Make the branch `comment-search` from `main` when `measures` is there, and change `find_line_stop`.
+- [x] Add a test of a text with comments before the limit and behind it. A comment can not start at the limit, which is the place of a statement or of an `end`. The test is in
+  [PrinterTest.jl](../../test/PrinterTest.jl), because Julia can not make the struct that the function needs. It finds each of four faults in the new code, and it accepts the old
+  form. The tests of the reader, the printer, the whole text, the files, the load and the queries pass. The comparisons `reader` with 32 rounds and `printer` with 40 rounds find no difference.
+- [x] Measure an edit too, because the probe measured only the source of the compiler. The median of 7 edits, and of 3 for the whole text:
+
+  | Edit | Before | After | Change |
+  |---|---|---|---|
+  | a function with 1 line | 4.53 M | 4.56 M | in the spread of 4 % |
+  | a function with 20 comments | 6.85 M | 6.89 M | in the spread of 3 % |
+  | a function with 200 comments | 30.3 M | 29.2 M | in the spread of 13 % |
+  | `set --whole` with the source of the compiler | 4,936 M | 4,163 M | −15.7 %, with a spread of 0.8 % |
+
+- [x] Run `CloneTest` and `SeedTest` with the committed seed: 11.1 % and 0.2 % of the budget. The branch makes no seed of its own. The branch `open-operations`, which lands after it, makes the next
+  one, because each seed adds about 3.3 MB to git.
+- [x] Merge the last commit of `tasks` (2b65b494) and make the exact run on 96dadfa1. 14 test files pass, `CloneTest` with 12.0 % of the budget. Three rows are better by more than their step and
+  have new records:
+
+  | Row | The record of `tasks` | This branch | Change |
+  |---|---|---|---|
+  | the compiler as a file compiles its source | 9,863 M | 8,902 M | −9.7 % |
+  | the compiler as a file compiles its source of 2bb1785 | 3,852 M | 3,662 M | −4.9 % |
+  | a round of `CompilerRounds` | 9,962 M | 8,994 M | −9.7 % |
+
+  One row is over its step: `show main wrap` after an edit of 100 functions of another branch, 2.1 % over its record. This is not the work of the branch (section 22.9), so it gets no record here.
+- [x] The owner said yes to the land and the push on 2026-12-23.
+
+### 22.9 Why the row of the rename moves
+
+The least of 10 counts of `a rename of a function with 1000 callers, instructions` moved by 10 % between three exact runs of one commit, and by 3 to 5 % in the history. Section 19.1 took the
+least value because a search for free memory could be in the median. Each counted request waits for a quiet server now (section 19.5), so this reason is gone.
+
+**The counts have steps of about 50,000 instructions.** Five requests of `show main wrap` gave 1,869, 1,959, 1,969, 1,913 and 1,916 thousand in one run, and 1,869, 1,858, 1,868, 1,913 and
+1,916 thousand in another one.
+
+**The cause is the work of the server at each event.** [Server.gl](../../server/Server.gl) reads the table of the holders before each wait and after it, for the pauses, and again for a message.
+The server handles some events after the answer to a request, so the time decides which of them the count has. A connection that sends nothing:
+
+| The table has | The connection comes | The connection ends |
+|---|---|---|
+| no row | 4,037 | 14,151 |
+| one row | 17,653 | 27,767 |
+| two rows | 29,593 | 39,707 |
+
+So a row costs about 12,000 to 14,000 instructions at each event, while no holder ends and nothing changes. The program reads the 344 bytes of a row one by one.
+
+The range of a row between three runs, in % of its median, for the two ways to take its value:
+
+| Row | The least | The median |
+|---|---|---|
+| a rename of a function with 1000 callers | 9.96 | 1.18 |
+| `show main wrap State work_1` | 1.88 | 0.05 |
+| `compare main other` | 1.07 | 0.02 |
+| `uses main wrap` | 1.82 | 1.62 |
+| `show main wrap` | 2.92 | 4.66 |
+
+**The probe of a cheap read of the table:** `list_holder_rows` in [Holder.gl](../../server/Holder.gl) reads the table into an array of `Int`, so each number is one element and not eight bytes, and only
+the bytes of the name need a loop. It changes seven lines. With one row, an event needs 2,700 instructions more than without a row, and not 13,600. The median of 12 requests `show main wrap` on 2 processors falls from 1.488 M to
+1.384 M, which is −7.0 %. Their range falls from 2.7 % to 1.3 %, and 10 of the 12 are in 0.4 %. The time is not measured.
+
+**The proposal, open for the owner,** on a branch of its own:
+
+- [ ] Make the read of the table cheap. This removes the cause, and each request gains.
+- [ ] Take the median of the counts in place of the least, and give the rows new records with this reason.
+- [ ] Show the range of each row with ten exact runs of one commit.

@@ -14,6 +14,7 @@ const INSTANCE_STATE = 3
 const INSTANCE_STOP = 4
 const INSTANCE_UPDATE = 5
 const INSTANCE_COPY = 6
+const INSTANCE_TYPES = 7
 const INSTANCE_TIME_MOST = 3600              # seconds that `--time` can give a request
 const INSTANCE_REFUSED = -1                  # the outcome of a request that does not fit the instance
 const INSTANCE_QUESTION = -2                 # a message of the instance that is a question of its code, and not the answer of the request
@@ -518,6 +519,8 @@ function answer_update(store::Store, holder::Holder, name::String, new_branch::S
     append_word!(bytes, INSTANCE_UPDATE)
     append_word!(bytes, merged)
     append_instance_text!(bytes, branch)
+    use_safety_level!(newest, state.safety_level)
+    append_changed_types!(bytes, store, bound.program, newest, state, connection)
     reader = InstanceReader(ask_instance(connection, bytes), 0)
     if length(reader.bytes) == 0
         refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
@@ -538,6 +541,46 @@ function answer_update(store::Store, holder::Holder, name::String, new_branch::S
     write_texts_field!(writer, "changed", list_newer_functions(bound, newest))
     close_object!(writer)
     return make_answer(true, writer)
+end
+
+# Append the entries of the types of an instance whose description is another one in a newer program, for example because a struct has another supertype. The
+# table of the instance keeps an entry until a request names its slot, and a value of a type can be in the instance when no request names the type. A type
+# whose call can not run keeps its old entry: `add_held_types!` refuses each request with a variable that can hold such a value, and sends the entry later.
+function append_changed_types!(bytes::Vector{UInt8}, store::Store, old::Program, newest::BoundProgram, state::InstanceState, connection::Int)
+    new = newest.program
+    question = UInt8[]
+    append_word!(question, INSTANCE_TYPES)
+    reader = InstanceReader(ask_instance(connection, question), 0)
+    if length(reader.bytes) == 0
+        refuse_request(store, combine_texts(["the instance ", state.name, " ended during the request, and its variables are gone"]))
+    end
+    changed = Int[]
+    for index in 1:take_instance_number!(reader)
+        slot = find_slot_of_number(old, take_instance_number!(reader))
+        # The instance also has names for the slots of the fields that its code finds by a name.
+        if is_type_slot(old.names, slot)
+            new_slot = get_number!(new.names, get_text(old.names, slot))
+            text = find_question_text!(new, ASK_CODE, new_slot)
+            if text != "" && text != find_question_text!(old, ASK_CODE, slot)
+                push!(changed, new_slot)
+            end
+        end
+    end
+    starts = Int[]
+    if length(changed) > 0
+        obstacles = find_obstacles(newest, list_faults(newest))
+        for slot in changed
+            if find_call_obstacle(new, obstacles, get_slot_type(new.names, slot)) == ""
+                push!(starts, slot)
+            end
+        end
+    end
+    reached = find_reached_slots(new, ASK_CODE, starts)
+    use = use_code!(new, reached, String[])
+    if use.fault != ""
+        error(use.fault)
+    end
+    append_entries!(bytes, store, new, state, reached, use, Int[])
 end
 
 # Let the variable `program` of an instance name its new branch. A variable of the agent with this name has another type, and stays.
@@ -572,7 +615,7 @@ function run_instance_code(store::Store, bound::BoundProgram, state::InstanceSta
     end
 end
 
-# A struct that changed in a newer program, or a function that a value of the instance can not call there, and the way from a variable of an instance to it.
+# A struct that changed in a newer program for a place that holds it, or a function that a value of the instance can not call there, and the way from a variable of an instance to it.
 struct OldValue
     variable::String
     way::String
@@ -588,8 +631,8 @@ end
 
 # Walk a type of a variable in the program of an instance and in a newer program, and add each struct that changed and each old function, with the way from
 # the variable to it. `walked` has each type that the walk went into, so a struct that holds itself ends the walk. A place of an open type can hold each
-# struct below its type and each function of the instance, so the walk goes into each of them with the same way. The way to a variable of a closure is
-# that to a field with its name.
+# struct below its type and each function of the instance, so the walk goes into each of them with the same way. A struct that is not below the type of the
+# place any more changed too. The way to a variable of a closure is that to a field with its name.
 function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, bound::BoundProgram, new::Program, functions::HeldFunctions, variable::String,
                           type::String, way::String)
     if has_text(walked, type)
@@ -613,7 +656,13 @@ function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, bound
             end
         end
         for below in list_types_below!(bound, old_type)
-            find_old_values!(found, walked, bound, new, functions, variable, get_text(old.names, below), way)
+            below_type = get_text(old.names, below)
+            # Each struct can be a part of a tuple of the type `NamedTuple`.
+            if old_type == NAME_NAMED_TUPLE || is_subtype(new, get_number!(new.names, below_type), get_number!(new.names, type))
+                find_old_values!(found, walked, bound, new, functions, variable, below_type, way)
+            else
+                push!(found, OldValue(variable, way, below_type))
+            end
         end
         return
     elseif is_tuple_type(old.names, old_type)
@@ -722,7 +771,8 @@ function has_function(program::Program, type::Int)
         is_method = is_request_method(program.names, method) || has_number(list_methods(program, find_function_name(program, method)), method)
         return is_method && find_question_text!(program, ASK_CLOSURE, type) != ""
     end
-    return length(list_methods(program, get_named_function(program.names, type))) > 0
+    name = get_named_function(program.names, type)
+    return is_value_function(name) || length(list_methods(program, name)) > 0
 end
 
 # The types of the functions that a variable of an instance can hold.
@@ -1342,6 +1392,29 @@ function list_struct_slots!(program::Program, slots::Vector{Int})
     return slots
 end
 
+# Why the code of a request can not run, or "". `reached` has the slots that the code reaches. A slot has no code when its definition has an error, and only
+# then this looks for the definition, because a walk through the errors of the program costs more than the request.
+function find_request_obstacle(bound::BoundProgram, reached::Vector{Int})
+    program = bound.program
+    slots = Int[]
+    for slot in reached
+        if find_question_text!(program, ASK_CODE, slot) == ""
+            push!(slots, slot)
+        end
+    end
+    if length(slots) == 0
+        return ""
+    end
+    obstacles = find_obstacles(bound, list_faults(bound))
+    for slot in slots
+        error_slot = find_value(obstacles.error_slots, slot)
+        if error_slot != 0
+            return combine_texts(["the request can not run, because ", get_text(program.names, error_slot), " has an error"])
+        end
+    end
+    return ""
+end
+
 # The request `evaluate` for the instance: the table entries of each slot that the code reaches, the names of the types among them, and the code. The code of
 # the request is a block in the code file whose key is the number of its text for LLVM, so the same code with the same types of variables compiles one time.
 # The value has the number of the slot of its type, whose description the print reads.
@@ -1359,6 +1432,10 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
     if has_field_slot(program.names, reached)
         reached = find_reached_slots(program, ASK_CODE, list_struct_slots!(program, starts))
     end
+    obstacle = find_request_obstacle(bound, reached)
+    if obstacle != ""
+        refuse_request(store, show_names(bound, obstacle))
+    end
     use = use_code!(program, reached, String[])
     if use.fault != ""
         error(use.fault)
@@ -1368,30 +1445,10 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
         push!(numbers, find_slot_number(use, reached, slot))
     end
     place = use_request_code!(program, fill_slot_numbers(code.text, numbers))
-    if use.file != state.code_file || read_code_file_number(store) != state.code_file
-        refuse_request(store, CODE_FILE_REFUSAL)
-    end
-    largest = 0
-    for number in use.numbers
-        if number > largest
-            largest = number
-        end
-    end
     layout = request.layout
     bytes = UInt8[]
-    for word in [INSTANCE_EVALUATE, largest, length(reached)]
-        append_word!(bytes, word)
-    end
-    for index in 1:length(reached)
-        append_word!(bytes, use.numbers[index])
-        append_word!(bytes, use.places[index])
-    end
-    # A later request can find a field by its name in a value of this one.
-    append_slot_names!(bytes, make_run_names(program, reached, use.numbers, true))
-    append_word!(bytes, length(kept))
-    for slot in kept
-        append_word!(bytes, find_slot_number(use, reached, slot))
-    end
+    append_word!(bytes, INSTANCE_EVALUATE)
+    append_entries!(bytes, store, program, state, reached, use, kept)
     for word in [place, time_limit, layout.argument_size, length(request.arguments)]
         append_word!(bytes, word)
     end
@@ -1417,6 +1474,31 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
         append_word!(bytes, layout.result_sizes[index])
     end
     return bytes
+end
+
+# Append the entries of slots for the table of an instance, the names among them, and the slots of the types that a variable can keep from now on.
+function append_entries!(bytes::Vector{UInt8}, store::Store, program::Program, state::InstanceState, reached::Vector{Int}, use::CodeUse, kept::Vector{Int})
+    if use.file != state.code_file || read_code_file_number(store) != state.code_file
+        refuse_request(store, CODE_FILE_REFUSAL)
+    end
+    largest = 0
+    for number in use.numbers
+        if number > largest
+            largest = number
+        end
+    end
+    append_word!(bytes, largest)
+    append_word!(bytes, length(reached))
+    for index in 1:length(reached)
+        append_word!(bytes, use.numbers[index])
+        append_word!(bytes, use.places[index])
+    end
+    # A later request can find a field by its name in a value of this one.
+    append_slot_names!(bytes, make_run_names(program, reached, use.numbers, true))
+    append_word!(bytes, length(kept))
+    for slot in kept
+        append_word!(bytes, find_slot_number(use, reached, slot))
+    end
 end
 
 # ----------------------------------------------------------------------------------------------------------------------------- the process

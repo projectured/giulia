@@ -965,6 +965,159 @@ end
     end
 end
 
+# Functions around a block. The block of the tests gives a value for the text "" and none for each other text.
+const PASSED_TEXT = TEXT_FUNCTIONS * """
+    mutable struct Door
+        entries::Int
+        lines::Vector{String}
+    end
+    struct Room
+        door::Door
+        action::Function
+    end
+    abstract type Way end
+    struct Short <: Way
+    end
+    struct Long <: Way
+        count::Int
+    end
+    const DEPTH = ScopedValue(0)
+
+    function pass_through(action::Function, door::Door)
+        door.entries = door.entries + 1
+        try
+            return action()
+        finally
+            door.entries = door.entries - 1
+        end
+    end
+    function pass_twice(action::Function, door::Door)
+        return pass_through(() -> pass_through(action, door), door)
+    end
+    function pass_deeper(action::Function, door::Door, depth::Int = 3; is_noted::Bool = true)::Any
+        if is_noted
+            push!(door.lines, "at")
+        end
+        if depth == 0
+            return action()
+        end
+        return pass_deeper(action, door, depth - 1; is_noted)
+    end
+    function pass_scoped(action::Function, door::Door)
+        return with(action, DEPTH => DEPTH[] + 1)
+    end
+    function pass_caught(action::Function, door::Door)
+        try
+            error("a problem")
+        catch
+            return pass_through(action, door)
+        end
+    end
+    function pass_checked(action::Function, door::Door)
+        provides(door.entries == 0)
+        return action()
+    end
+    function pass_way(action::Function, door::Door, way::Short)
+        return action()
+    end
+    function pass_way(action::Function, door::Door, way::Long)::Any
+        if way.count > 0
+            return pass_way(action, door, Long(way.count - 1))
+        end
+        return pass_through(action, door)
+    end
+    function pass_invoked(action::Function, door::Door)
+        return invoke(pass_through, Tuple{Function, Door}, action, door)
+    end
+    function Base.getindex(room::Room, place::Int)
+        return pass_through(room.action, room.door)
+    end
+    function Base.:+(room::Room, place::Int)
+        return room[place]
+    end
+
+    function make_block(door::Door, text::String)
+        if text == ""
+            return () -> 5
+        end
+        return () -> push!(door.lines, text)
+    end
+    function find_way(text::String)::Way
+        if ncodeunits(text) == 1
+            return Short()
+        end
+        return Long(ncodeunits(text))
+    end
+    function describe_door(door::Door)
+        return make_number_text(length(door.lines) * 100 + door.entries * 10 + DEPTH[])
+    end
+    # CALLS
+    """
+const PASSED_CALLS = ["pass_through(block, door)", "pass_twice(block, door)", "pass_deeper(block, door)", "pass_deeper(block, door, 1; is_noted = false)",
+                      "pass_scoped(block, door)", "pass_caught(block, door)", "pass_checked(block, door)", "pass_way(block, door, find_way(text))",
+                      "pass_invoked(block, door)", "Room(door, block)[1]", "Room(door, block) + 1", "with(() -> pass_through(block, door), DEPTH => 2)",
+                      "(() -> pass_through(block, door))()", "function_of(block)(door)"]
+
+"The functions of the tests: `run_1` does not use the value of the first call, and `use_1` uses it."
+function make_passed_text()
+    text = replace(PASSED_TEXT, "# CALLS" => """
+        function function_of(action::Function)
+            return door::Door -> pass_through(action, door)
+        end
+        # CALLS""")
+    return join([text; [startswith(call, "Room") ? "" : """
+        function run_$index(text::String)
+            door = Door(0, String[])
+            block = make_block(door, text)
+            $call
+            return describe_door(door)
+        end
+        """ for (index, call) in enumerate(PASSED_CALLS)]; ["""
+        function use_$index(text::String)
+            door = Door(0, String[])
+            block = make_block(door, text)
+            value = $call
+            if value isa Int
+                return make_number_text(value)
+            end
+            return "another value"
+        end
+        """ for (index, call) in enumerate(PASSED_CALLS)]])
+end
+
+@testset "a function passes on that a block gave no value" begin
+    text = make_passed_text()
+    runs = [name for name in ("run_$index" for index in eachindex(PASSED_CALLS)) if occursin("function $name(", text)]
+    uses = ["use_$index" for index in eachindex(PASSED_CALLS)]
+    for settings in ((; ), (; copy_limit = 0), (; safety_level = 2))
+        # Nobody uses the value, or the block gives one.
+        @test find_differences(text, [[name => argument for name in runs for argument in ("", "a", "abc")]; [name => "" for name in uses]]; settings...) == []
+        program = compile_program(text; settings...)
+        results = run_calls(program, [name => argument for name in uses for argument in ("a", "abc")])
+        @test unique(result.text for result in results) == ["the called function gives no value, and the place of its call needs one"]
+    end
+
+    @testset "a condition that names the result uses the value" begin
+        program = compile_program(TEXT_FUNCTIONS * """
+            function pass_checked(action::Function)
+                provides(result -> result isa Int)
+                return action()
+            end
+            function run_checked(text::String)
+                lines = String[]
+                if text == ""
+                    pass_checked(() -> 5)
+                else
+                    pass_checked(() -> push!(lines, text))
+                end
+                return "done"
+            end
+            """)
+        @test [result.text for result in run_calls(program, ["run_checked" => "", "run_checked" => "a"])] ==
+              ["done", "the called function gives no value, and the place of its call needs one"]
+    end
+end
+
 @testset "a run at level 2 ends when a function that a method calls breaks the declaration of the method" begin
     text = TEXT_FUNCTIONS * """
         const LIBC = "libc.so.6"

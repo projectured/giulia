@@ -300,7 +300,15 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
         call.number = node.number
         node.name = call.name
         node.children = [node.children[1], call]
-        return keep_call_type!(call, find_call_type!(checker, call))
+        if !is_method_operator(call.name)
+            return keep_call_type!(call, find_call_type!(checker, call))
+        elseif is_operator_count(call.name, length(call.children))
+            # The exponent of `power(x, 2)` with `power = ^` is no written one.
+            return keep_call_type!(call, find_operator_type!(checker, call))
+        end
+        add_check_error!(checker, node, combine_texts(["the operator `", get_text(names, call.name), "` as a value takes no ", make_number_text(length(call.children)),
+            " values in the language yet"]))
+        return 0
     end
     types = Int[]
     has_error = type == 0 || is_named_type(node.children[1])

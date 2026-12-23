@@ -35,9 +35,9 @@ function compare_servers(random, command_count; check_store = false, spoils_tabl
                 text = replace(text, new_files => old_files)
                 # The search for a program where the test passed has a limit of time, so a slow search can find another program in each server.
                 arguments[1] == "explain" && time > 2 && (counts[:slow_explain] = get(counts, :slow_explain, 0) + 1)
-                # With other settings, the compiler makes other code, so the counts of the compiled functions, of the tests that ran, of the blocks of code and of the results can differ.
+                # With other settings, the compiler makes other code, so the counts and the calls of an answer can differ.
                 if has_other_settings[]
-                    text, expected_text = remove_counts(text), remove_counts(expected.text)
+                    text, expected_text = remove_parts_of_settings(text), remove_parts_of_settings(expected.text)
                 else
                     expected_text = expected.text
                 end
@@ -54,12 +54,7 @@ function compare_servers(random, command_count; check_store = false, spoils_tabl
                                                            sort_parts(setdiff(parts, expected_parts)), sort_parts(setdiff(expected_parts, parts)))
                 end
                 programs[] = max(programs[], number)
-                if check_store
-                    made_again = count_made_again(folder, judged_records)
-                    made_again == 0 || println("after $(join(arguments, ' ')), the compiler made $made_again answers that the store had")
-                    counts[:different] += made_again > 0
-                    judged_records[] = only(only(run_store_query(folder, "SELECT COALESCE(MAX(number), 0) FROM records")))
-                end
+                check_store && check_new_records!(counts, folder, judged_records, arguments)
                 return expected
             end
             try
@@ -135,7 +130,10 @@ function compare_servers(random, command_count; check_store = false, spoils_tabl
                     end
                 end
                 counts[:checks_again] = length(run_store_query(folder, "SELECT number FROM checks WHERE parent = 0")) - 1
-                check_store && (counts[:compared_answers] = compare_with_new_stores(counts, folder, branches, seed, settings[]))
+                if check_store
+                    merge_definitions!(branch -> choose_references(random, get_branch_state!(server, branch).checked), counts, random, folder, branches, judged_records)
+                    counts[:compared_answers] = compare_with_new_stores(counts, folder, branches, seed, settings[])
+                end
             finally
                 kill(process, Base.SIGKILL)
                 wait(process)
@@ -198,12 +196,6 @@ sort_parts(parts) = join(sort!(map(string, collect(parts))), '\n')
 read_parts(store, number) = Set(run_query!(store.database, """
     SELECT thing, part, CASE part WHEN ? THEN (SELECT text FROM contents WHERE hash = version) ELSE version END FROM changes WHERE program = ?""", Giulia.PART_CONTENT, number))
 
-"The same from the store of the server in the language."
-read_new_parts(folder, number) = Set(run_store_query(folder, """
-    SELECT (SELECT text FROM texts WHERE number = thing), part,
-           CASE WHEN version = 0 THEN NULL WHEN part = ? THEN CAST(version AS TEXT) ELSE (SELECT text FROM texts WHERE number = version) END
-    FROM changes WHERE program = ?""", Giulia.PART_SHORT_NUMBER, number))
-
 "Print where two answers start to differ. Return whether they are equal."
 function compare_answers(arguments, input, answer, expected)
     answer == expected && return true
@@ -244,6 +236,37 @@ count_made_again(folder, judged_records) = only(only(run_store_query(folder, """
     AND old.number NOT IN (SELECT 0 - record FROM states WHERE record < 0) AND (SELECT COUNT(*) FROM records AS other WHERE other.question = new.question
     AND other.first_read = new.first_read AND other.first_answer = new.first_answer AND other.number > old.number AND other.number < new.number) < 8)""",
     judged_records[])))
+
+"Look at the records that the store got from a command. The compiler must make no answer that the store had."
+function check_new_records!(counts, folder, judged_records, arguments)
+    made_again = count_made_again(folder, judged_records)
+    made_again == 0 || println("after $(join(arguments, ' ')), the compiler made $made_again answers that the store had")
+    counts[:different] += made_again > 0
+    judged_records[] = only(only(run_store_query(folder, "SELECT COALESCE(MAX(number), 0) FROM records")))
+end
+
+"""
+Make small merges between the branches of the server in the language, each one with the tests of its program. The server in Julia has no small merges, so only the
+checks of the store follow. `choose_names` gives names of things of a branch from before these merges, and a name can mean nothing now.
+"""
+function merge_definitions!(choose_names, counts, random, folder, branches, judged_records)
+    counts[:small_merges] = counts[:small_changes] = 0
+    length(branches) > 1 || return
+    for _ in 1:15
+        source, target = first(shuffle(random, branches), 2)
+        names = choose_names(source)
+        isempty(names) && continue
+        options = [option for option in ("--with-used", "--replace") if rand(random) < 0.5]
+        for arguments in (["merge", source, target, "--only", names..., options...], ["test", target])
+            code, answer = send_request(folder, arguments)
+            has_fault = contains(answer, "a fault in the server")
+            has_fault && println("$(join(arguments, ' ')) gives $answer")
+            counts[:different] += has_fault
+            check_new_records!(counts, folder, judged_records, arguments)
+            arguments[1] == "merge" && code == 0 && (counts[:small_merges] += 1; counts[:small_changes] += contains(answer, "\"change\": "))
+        end
+    end
+end
 
 """
 The answer of each question in the newest check of a program in a store of the server in the language, by the text of the name of the question and its kind. The
@@ -309,8 +332,13 @@ function compare_with_new_stores(counts, folder, branches, seed, settings)
     return compared
 end
 
-"An answer without the counts and the names of the compiled functions and of the tests that ran, and without the counts of the blocks of code and of the results."
-remove_counts(text) = replace(text, r", \"compiled_count\": \d+, \"ran_count\": \d+" => "", r", \"compiled\": \[[^\]]*\], \"ran\": \[[^\]]*\]" => "", r", \"code\": \d+, \"results\": \d+" => "")
+"""
+An answer without the parts that depend on the settings of the compiler: the counts and the names of the compiled functions and of the tests that ran, the counts of the
+blocks of code and of the results, and the calls that waited at the end of a run. The call at the end of a function can be a jump, and then its function is in no list. A
+copy of the same function in its caller stays in the list.
+"""
+remove_parts_of_settings(text) = replace(text, r", \"compiled_count\": \d+, \"ran_count\": \d+" => "", r", \"compiled\": \[[^\]]*\], \"ran\": \[[^\]]*\]" => "", r", \"code\": \d+, \"results\": \d+" => "",
+                               r", \"calls\": \[(?:\{(?:\"(?:[^\"\\]|\\.)*\"|[^\"}])*\}(?:, )?)*\](?:, \"more_calls\": \d+)?" => "")
 
 "Names of one to three things of a program, each as an agent can write it."
 function choose_references(random, checked)

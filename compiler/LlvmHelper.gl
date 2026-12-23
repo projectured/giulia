@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 136 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 139 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -90,7 +90,7 @@
 # The use of a field that the run process finds by its name uses the next three. `slot` is the slot `field X` of the name:
 #   113    find_field(table, slot, value)                gives the address of the field in a value of an open type, or throws a `FieldError`
 #   114    read_field(table, slot, value)                gives the value of the field, in a box when its type needs one
-#   115    write_field(table, slot, value, new_value)    writes a value of an open type into the field
+#   115    write_field(table, slot, value, new_value, types)   writes a value of an open type into the field, as a value of the type of the field
 # The read of a part by its name uses the next one, where only the run knows the names or the name:
 #   116    take_named_part(table, tuple, name)           gives the part of an open tuple with the symbol `name`, as a value of an open type, or ends the run
 # The code of a method that declares that it makes no value uses the next one:
@@ -98,10 +98,38 @@
 # `unsafe_string` uses the next one:
 #   118    copy_c_text(table, address, has_count, count, type)   gives a text with `count` bytes at an address of C, or with those before the first
 #                                                        byte 0, or ends the run for the null address
-# `print` and `println` use the last one:
+# The tasks use the next seven. `types` is the address of a constant with the numbers of the types that the run process makes for a task:
+#   119    make_task(table, function, types)             gives a task that will call a function without values
+#   120    get_current_task(table, types)
+#   121    schedule_task(table, task, value, is_exception, types)   puts a task at the end of the line, with the value or the exception that its wait gives
+#   122    yield_task(table)                             lets the tasks in the line run first
+#   123    wait_for_task(table, task, types)             returns at the end of a task, or throws a `TaskFailedException`
+#   124    wait_for_notice(table, condition)             gives the value of the `notify` that ends the wait
+#   125    notify_tasks(table, condition, value, wakes_all, is_exception)   gives the number of the tasks that go on
+# The clock uses the next three:
+#   126    sleep_task(table, seconds, value, types)      lets the task that runs wait for a time; `value` is the number of the program, for the text of an
+#                                                        exception
+#   127    read_time(table)                              gives the seconds since 1970
+#   128    read_clock(table)                             gives the nanoseconds of a clock that nobody sets
+# `Base._wait2` and `errormonitor` use the next two:
+#   129    add_waiter(table, task, waiter, types)        puts a task into the list of those that wait for the end of another one
+#   130    monitor_task(table, task)                     lets the process write the exception of the task to the standard error when it fails
+# Only the run process uses the next one:
+#   131    tasks                                         the address of the line of the tasks
+# `try`, `finally` and `disable_sigint` use the next one:
+#   132    stop_delays                                   in how many `finally` blocks and calls of `disable_sigint` the task is, so that a stop waits
+# An operation of the language on values of open types uses the next three. `operation` is a number of `OpenOperation.gl`, and `types` has the numbers of the
+# types that `write_language_types!` lists. The first two answer that a method of the program can take the values, or that a tree compares them:
+#   133    compute_operation(table, operation, first, second, third, types)   gives the result as a value of an open type, or null
+#   134    test_operation(table, operation, first, second, types)             gives 0 or 1, or a number below 0
+#   135    convert_value(table, type, value, types)      gives a value of an open type as a value for a place with a type, or ends the run
+# `print` and `println` use the next one:
 #   136    print_parts(table, parts, count, has_line_end)   gives the texts of the `count` values at `parts` to the output of the process, with a line
 #                                                        end after them when `has_line_end` is 1. It ends the run when `active_declaration` is above 0
-# `runtime/Machine.c` has these functions.
+# `parse` and `tryparse` use the last one:
+#   139    parse_number(table, text, kind, bits, can_miss, word)   writes the number in a text to `word`, as a number of a `PART_` kind with `bits` bits.
+#                                                        It gives 1, and 0 for a text without such a number when `can_miss` is 1. Else it ends the run
+# `runtime/Machine.c`, `runtime/OpenOperation.h` and `runtime/Task.c` have these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
 # which is the number of a slot, in the low 4 bytes. The highest bit of the high 4 bytes says that C saw the address of the value, and the
@@ -140,15 +168,21 @@ const FAULT_METHOD = 22                      # a call that selects its method an
 const FAULT_STACK = 24                       # a full stack, which the run process finds
 const FAULT_CALL = 25                        # the call of a value that takes no such values: the address of the called value, and the number of
                                              # the values, or this number below 0 when a value has another type than the function takes
-const FAULT_TYPE = 26                        # `value::Type` of a value of another type: the address of the value, and the number of the type
+const FAULT_TYPE = 26                        # `value::Type` of a value of another type: the address of the value, and the number of the type, or
+                                             # for a condition the number of `Bool` with a `-` before it
 const FAULT_NO_VALUE = 27                    # a use of the value of a call whose function gives none
 const FAULT_ARGUMENT = 28                    # an argument that Julia refuses: `ARGUMENT_STEP`, or `ARGUMENT_COUNT`, which only the machine gives
 const FAULT_UNDEFINED = 29                   # an element of an array that the program reads before its first write
 const FAULT_FIELD = 30                       # a value whose type has no field with the name of a use: the number of the type, and the address of the symbol
-const FAULT_FIELD_LIMIT = 31                 # the use of a field that Julia allows and Giulia does not: 0 and 0, because the machine has the text
+const FAULT_LANGUAGE_LIMIT = 31              # what Julia allows and Giulia does not, when only the run finds it: 0 and 0, because the machine has the text
 const FAULT_NULL_ADDRESS = 32                # `unsafe_string` of the null address
-const FAULT_NOT_YET = 33                     # an exact code came to a place where Julia does something that the language does not have yet: the address of the text of the reason
-const FAULT_KIND_COUNT = 33
+const FAULT_WAIT = 33                        # each task waits for another one, so none can go on
+const FAULT_NOT_YET = 34                     # an exact code came to a place where Julia does something that the language does not have yet: the address of the text of the reason
+const FAULT_NO_NUMBER = 36                   # a text that is no number of the type of a `parse`: 0 and 0, because the machine has the text
+const FAULT_OVERFLOW = 37                    # a text with a number that does not fit into the type of a `parse`: the same
+const FAULT_KIND_COUNT = 37
+
+const OPERATION_PLACE = 133                  # the first of the three functions for operations on values of open types
 
 # The first number of `FAULT_ARGUMENT`. `runtime/Runtime.h` has the same numbers.
 const ARGUMENT_STEP = 1                      # the step 0 of a loop
@@ -175,6 +209,10 @@ const ACTIVE_THROWS_PLACE = 99
 const THROWS_RECORD_TYPE = "{ ptr, ptr }"
 # The place of the scoped values, before those of the two functions that change them.
 const SCOPED_VALUES_PLACE = 106
+# The place of the first function of the tasks. Those of the clock follow them.
+const MAKE_TASK_PLACE = 119
+# The place of the word `stop_delays`.
+const STOP_DELAYS_PLACE = 132
 
 # How a run broke the declaration `ends` of a method or of a loop.
 const MEASURE_NEGATIVE = 1                   # the measure is less than 0
@@ -254,8 +292,24 @@ const HELPER_COUNT_MEMORY = 69
 const HELPER_CHECK_EFFECT = 70
 const HELPER_CHECK_READ = 71
 const HELPER_COPY_C_TEXT = 72
-const HELPER_PRINT_PARTS = 88                 # the numbers 73 to 87 are empty
-const HELPER_COUNT = 88
+const HELPER_MAKE_TASK = 73                   # the functions of the tasks, in the order of the machine
+const HELPER_GET_CURRENT_TASK = 74
+const HELPER_SCHEDULE_TASK = 75
+const HELPER_YIELD_TASK = 76
+const HELPER_WAIT_FOR_TASK = 77
+const HELPER_WAIT_FOR_NOTICE = 78
+const HELPER_NOTIFY_TASKS = 79
+const HELPER_SLEEP = 80                       # the functions of the clock
+const HELPER_READ_TIME = 81
+const HELPER_READ_CLOCK = 82
+const HELPER_ADD_WAITER = 83
+const HELPER_MONITOR_TASK = 84
+const HELPER_COMPUTE_OPERATION = 85           # the operations on values of open types
+const HELPER_TEST_OPERATION = 86
+const HELPER_CONVERT_VALUE = 87
+const HELPER_PRINT_PARTS = 88
+const HELPER_PARSE_NUMBER = 91               # the numbers 89 and 90 are empty
+const HELPER_COUNT = 91
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -269,7 +323,9 @@ function get_helper_name(helper::Int)
              "@read_scoped_value", "@set_scoped_value", "@leave_scoped_values", "@drop_first", "@join_parts", "@find_last_character",
              "@make_undefined_array", "@compute_float_rest", "@find_field", "@read_field", "@write_field", "@take_named_part",
              "@count_memory", "@check_effect", "@check_read", "@copy_c_text",
-             "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "@print_parts"]
+             "@make_task", "@get_current_task", "@schedule_task", "@yield_task", "@wait_for_task", "@wait_for_notice", "@notify_tasks", "@sleep_task",
+             "@read_time", "@read_clock", "@add_waiter", "@monitor_task", "@compute_operation", "@test_operation", "@convert_value",
+             "@print_parts", "", "", "@parse_number"]
     return names[helper]
 end
 
@@ -456,11 +512,20 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_READ_FIELD
         return write_field_helper("@read_field", 114)
     elseif helper == HELPER_WRITE_FIELD
-        return combine_texts(["define internal void @write_field(ptr %table, i64 %slot, ptr %value, ptr %new_value) alwaysinline #0 {\n", read_machine(115),
-            "  call void %f(ptr %table, i64 %slot, ptr %value, ptr %new_value)\n  ret void\n}\n"])
+        return combine_texts(["define internal void @write_field(ptr %table, i64 %slot, ptr %value, ptr %new_value, ptr %types) alwaysinline #0 {\n", read_machine(115),
+            "  call void %f(ptr %table, i64 %slot, ptr %value, ptr %new_value, ptr %types)\n  ret void\n}\n"])
     elseif helper == HELPER_TAKE_NAMED_PART
         return combine_texts(["define internal ptr @take_named_part(ptr %table, ptr %tuple, i64 %name) alwaysinline #0 {\n", read_machine(116),
             "  %part = call ptr %f(ptr %table, ptr %tuple, i64 %name)\n  ret ptr %part\n}\n"])
+    elseif helper == HELPER_COMPUTE_OPERATION
+        return combine_texts(["define internal ptr @compute_operation(ptr %table, i64 %operation, ptr %first, ptr %second, ptr %third, ptr %types) alwaysinline #0 {\n",
+            read_machine(OPERATION_PLACE), "  %result = call ptr %f(ptr %table, i64 %operation, ptr %first, ptr %second, ptr %third, ptr %types)\n  ret ptr %result\n}\n"])
+    elseif helper == HELPER_TEST_OPERATION
+        return combine_texts(["define internal i64 @test_operation(ptr %table, i64 %operation, ptr %first, ptr %second, ptr %types) alwaysinline #0 {\n",
+            read_machine(OPERATION_PLACE + 1), "  %answer = call i64 %f(ptr %table, i64 %operation, ptr %first, ptr %second, ptr %types)\n  ret i64 %answer\n}\n"])
+    elseif helper == HELPER_CONVERT_VALUE
+        return combine_texts(["define internal ptr @convert_value(ptr %table, i64 %type, ptr %value, ptr %types) alwaysinline #0 {\n",
+            read_machine(OPERATION_PLACE + 2), "  %converted = call ptr %f(ptr %table, i64 %type, ptr %value, ptr %types)\n  ret ptr %converted\n}\n"])
     elseif helper == HELPER_COUNT_MEMORY
         return combine_texts(["define internal i64 @count_memory(ptr %table) alwaysinline #0 {\n", read_machine(117),
             "  %count = call i64 %f(ptr %table)\n  ret i64 %count\n}\n"])
@@ -471,11 +536,39 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_COPY_C_TEXT
         return combine_texts(["define internal ptr @copy_c_text(ptr %table, ptr %address, i1 %has_count, i64 %count, i64 %type) alwaysinline #0 {\n", read_machine(118),
             "  %text = call ptr %f(ptr %table, ptr %address, i1 zeroext %has_count, i64 %count, i64 %type)\n  ret ptr %text\n}\n"])
+    elseif helper >= HELPER_MAKE_TASK && helper <= HELPER_MONITOR_TASK
+        return write_task_helper(helper)
     elseif helper == HELPER_PRINT_PARTS
         return combine_texts(["define internal void @print_parts(ptr %table, ptr %parts, i64 %count, i64 %has_line_end) alwaysinline #0 {\n", read_machine(136),
             "  call void %f(ptr %table, ptr %parts, i64 %count, i64 %has_line_end)\n  ret void\n}\n"])
+    elseif helper == HELPER_PARSE_NUMBER
+        return combine_texts(["define internal i1 @parse_number(ptr %table, ptr %text, i64 %kind, i64 %bits, i1 %can_miss, ptr %word) alwaysinline #0 {\n", read_machine(139),
+            "  %is_found = call i1 %f(ptr %table, ptr %text, i64 %kind, i64 %bits, i1 zeroext %can_miss, ptr %word)\n  ret i1 %is_found\n}\n"])
     end
     return write_trace_helper(helper)
+end
+
+# The call of a function of the tasks. C reads a `bool` as a number, so it gets one.
+function write_task_helper(helper::Int)
+    requires(helper >= HELPER_MAKE_TASK && helper <= HELPER_MONITOR_TASK)
+    lists = ["ptr %function, ptr %types", "ptr %types", "ptr %task, ptr %value, i1 zeroext %is_exception, ptr %types", "", "ptr %task, ptr %types", "ptr %condition",
+             "ptr %condition, ptr %value, i1 zeroext %wakes_all, i1 zeroext %is_exception", "double %seconds, ptr %value, ptr %types", "", "",
+             "ptr %task, ptr %waiter, ptr %types", "ptr %task"]
+    results = ["ptr", "ptr", "void", "void", "void", "ptr", "i64", "void", "double", "i64", "void", "void"]
+    index = helper - HELPER_MAKE_TASK + 1
+    list = "ptr %table"
+    if lists[index] != ""
+        list = combine_texts([list, ", ", lists[index]])
+    end
+    result = results[index]
+    call = combine_texts(["call ", result, " %f(", list, ")\n"])
+    last = "  ret void\n}\n"
+    if result != "void"
+        call = combine_texts(["%result = ", call])
+        last = combine_texts(["  ret ", result, " %result\n}\n"])
+    end
+    return combine_texts(["define internal ", result, " ", get_helper_name(helper), "(", list, ") alwaysinline #0 {\n", read_machine(MAKE_TASK_PLACE + index - 1), "  ", call,
+        last])
 end
 
 # Whether the type with a number has an abstract type above it. The entry of its slot is its description, whose supertypes follow its places. The mark of

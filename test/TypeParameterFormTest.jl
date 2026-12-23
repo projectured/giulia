@@ -106,9 +106,9 @@ const WRITTEN_VALUES = [("value", "3", true, false), ("value", "\"x\"", false, t
     end
     @test find_errors(ask_about(text)) == []
     differences = find_differences(text, runs)
-    # Julia looks for a method of `convert`. A code that knows the types throws its `MethodError`, and a run that finds the field does not have it yet.
+    # Julia looks for a method of `convert`. A code that knows the types throws its `MethodError`, and a run that finds the field changes no array and no tuple yet.
     is_stop(julia, result) = result.outcome == Giulia.stopped && julia[2] == "no method" &&
-                             (occursin("; the run does not convert it", result.text) || startswith(result.text, "field "))
+                             (startswith(result.text, "Giulia does not change a value of ") || startswith(result.text, "field "))
     @test all(((_, julia, result),) -> is_stop(julia, result), differences)
     @test all(((call, _, _),) -> !expected[first(call)], differences)
 end
@@ -290,6 +290,30 @@ const VALUE_FORMS = """
         slot.items = items
         return "stored"
     end
+    function Base.getindex(items::Vector{T}, place::Label) where {T}
+        return items[place.size]
+    end
+    function get_labelled(items::Vector{T}) where {T}
+        return name_of(items[Label(1)])
+    end
+    function get_at(items::Vector{T}, place) where {T}
+        return name_of(items[place])
+    end
+    function Base.copy(box::Box{T}) where {T}
+        return Box{T}(box.value)
+    end
+    function copy_box(value::T) where {T}
+        return name_of(copy(Box{T}(value)))
+    end
+    struct Job{T}
+        value::T
+    end
+    function (job::Job{T})() where {T}
+        return name_of(job.value)
+    end
+    function run_job(value::T)::String where {T}
+        return fetch(schedule(Task(Job{T}(value))))
+    end
     """
 const VALUE_CALLS = ["use_shape(2, 3)", "use_shape(\"x\", 3)", "use_shape(2, \"y\")", "use_shape(\"x\", \"y\")", "use_shape(Label(1), 3)", "use_two(Shape{Int}(2), 3)",
                      "use_two(Shape{Int}(2), \"3\")", "use_two(Shape{String}(\"2\"), \"3\")", "use_two(Shape{Label}(Label(2)), \"3\")", "call(Shape{Int}(2))", "call(measure)",
@@ -298,15 +322,118 @@ const VALUE_CALLS = ["use_shape(2, 3)", "use_shape(\"x\", 3)", "use_shape(2, \"y
                      "call_with([1], measure)", "call_with(\"a\", measure_single)", "call_with(\"a\", measure)", "call_known(1, (value::Int) -> measure(value))",
                      "call_open(measure_plain)", "call_open(value -> \"closure\")", "call_open(value -> measure(1))", "call_open(Label(1))", "read_field(Box{Int}(1))", "read_field(3)",
                      "read_field(nothing)", "read_field(\"x\")", "read_field('c')", "read_field(:c)", "read_field(Label(2))", "read_field((other = 3,))",
-                     "store(Slot{Int}(1, [1]), [2, 3])"]
+                     "store(Slot{Int}(1, [1]), [2, 3])", "get_labelled([1])", "get_labelled([\"x\"])", "copy_box(1)", "copy_box(\"x\")"]
 
 # What Julia does and the language does not have yet.
 const STOPPED_CALLS = ["call_open(measure)" => "the selection of measure(Vector) for a call from code that does not know the called value$NOT_IN_RUN",
                        "call_open(measure_single)" => "the selection of measure_single(Any) for a call from code that does not know the called value$NOT_IN_RUN",
                        "call_open(Shape{Int}(2))" => "the selection of ::(Shape, Int) for a call from code that does not know the called value$NOT_IN_RUN",
+                       "call_open(copy)" => "the selection of copy(Box) for a call from code that does not know the called value$NOT_IN_RUN",
+                       "run_job(1)" => "the selection of ::(Job) for a call from code that does not know the called value$NOT_IN_RUN",
+                       "get_at([1], 1)" => "the selection of getindex(Vector, Label) for a value of the type Any$NOT_IN_RUN",
                        "read_field((1, 2))" => "a value of Tuple{Int64, Int64} has no field other", "read_field((a = 1,))" => "NamedTuple{:a,Tuple{Int}} has no field other",
                        "count_array(Tuple{Any,Int}[(1, 2)], Tuple{Any,Int}[(3, 4)])" =>
                            "a part with the type Tuple{Any,Int} in the type of a tuple with names is not in the language yet; write `Any`"]
+
+# Operations with values of open types in exact codes, and values that change into a type parameter. The methods with type parameters stand beside the operations of the language.
+const OPERATION_FORMS = """
+    struct Money
+        amount::Int
+    end
+    struct Stack{T}
+        items::Vector{T}
+    end
+    function Base.:(+)(money::Money, other::Money)
+        return Money(money.amount + other.amount)
+    end
+    function Base.isless(money::Money, other::Money)
+        return money.amount < other.amount
+    end
+    function Base.push!(stack::Stack{T}, item::T) where {T}
+        push!(stack.items, item)
+        return length(stack.items)
+    end
+    function Base.getindex(items::Vector{Float64}, place::Money)
+        return items[place.amount]
+    end
+    function describe(value)
+        if value isa Money
+            return string("Money ", value.amount)
+        elseif value isa Int
+            return string("Int ", value)
+        elseif value isa Float64
+            return string("Float64 ", value)
+        elseif value isa Bool
+            return string("Bool ", value)
+        end
+        return "another"
+    end
+    function add_all(values::Vector{T}) where {T}
+        total = values[1]
+        for index in 2:length(values)
+            total = total + values[index]
+        end
+        return describe(total)
+    end
+    function find_smallest(values::Vector{T}) where {T}
+        smallest = values[1]
+        for index in 2:length(values)
+            if values[index] < smallest
+                smallest = values[index]
+            end
+        end
+        return describe(smallest)
+    end
+    function are_equal(values::Vector{T}, others::Vector{S}) where {T, S}
+        return describe(values == others)
+    end
+    function change(value::T, other)::T where {T}
+        return other
+    end
+    function change_element(values::Vector{T}, value) where {T}
+        values[1] = value
+        push!(values, value)
+        return string(describe(values[1]), ", ", describe(values[length(values)]))
+    end
+    function change_field(slot::Slot{T}, value) where {T}
+        slot.value = value
+        return describe(slot.value)
+    end
+    function make_box(value::T, other) where {T}
+        return describe(Box{T}(other).value)
+    end
+    function make_int_box(value)
+        return describe(Box{Int}(value).value)
+    end
+    function push_item(stack::Stack{T}, item::T) where {T}
+        return string(push!(stack, item))
+    end
+    function get_at(items::Vector{T}, place) where {T}
+        return describe(items[place])
+    end
+    function count_with(values::Vector{T}, action) where {T}
+        return describe(action(values))
+    end
+    function is_equal(value::T, other) where {T}
+        return describe(value == other)
+    end
+    function set_at(items::Vector{T}, place, value) where {T}
+        items[place] = value
+        return describe(items[1])
+    end
+    """
+const OPERATION_CALLS = ["add_all([1, 2])", "add_all([1.5, 2.0])", "add_all(Any[1, 2.5])", "add_all(Any[1, \"x\"])", "add_all([Money(1), Money(2)])", "add_all(Any[Money(1), Money(2)])",
+                         "add_all(Any[Money(1), 2])", "add_all(Any[true, true])", "find_smallest([2, 1])", "find_smallest(Any[2, 1.5])", "find_smallest([Money(2), Money(1)])",
+                         "find_smallest(Any[Money(2), Money(1)])", "find_smallest(Any[Money(2), 1])", "are_equal([1, 2], [1.0, 2.0])", "are_equal(Any[1, 2], [1, 2])",
+                         "are_equal(Any[1, Money(2)], Any[1, Money(2)])", "are_equal(Any[1, 2], Any[1])", "describe(change(1, 2.0))", "describe(change(1, 2.5))", "describe(change(1, \"x\"))",
+                         "describe(change(1.5, 2))", "describe(change(Money(1), Money(2)))", "describe(change(Money(1), 2))", "change_element([1, 2], 3.0)", "change_element([1, 2], 3.5)",
+                         "change_element([1.5], true)", "change_element(Any[1], 2.5)", "change_element([Money(1)], Money(4))", "change_element([Money(1)], 4)", "change_field(Slot{Int}(1, [1]), 4.0)",
+                         "change_field(Slot{Float64}(1.5, [1]), 4)", "change_field(Slot{Any}(1, [1]), 4.0)", "change_field(Slot{Int}(1, [1]), \"x\")", "make_box(1, 2.0)", "make_box(1, 2.5)",
+                         "make_box(1, \"x\")", "make_box(1.5, 2)", "make_box(Money(1), Money(2))", "make_int_box(2.0)", "make_int_box(2)", "make_int_box(\"x\")", "push_item(Stack{Int}([1]), 2)",
+                         "push_item(Stack{Money}(Money[]), Money(2))", "get_at([1, 2], 2)", "get_at(Any[1, 2.5], 2)", "get_at([1.5, 2.5], Money(2))", "count_with([1, 2], length)",
+                         "count_with(Any[], length)", "is_equal([1, 2], [1, 2])", "is_equal([1, 2], 3)", "is_equal(Money(1), Money(1))", "is_equal((1, 2), (1.0, 2))",
+                         "is_equal(1, 1.0)", "is_equal(Slot{Int}(1, [1]), 2)", "set_at([1, 2], 1, 4.0)", "set_at([1, 2], 1, \"x\")", "set_at(Any[1, 2], 1.5, 3)", "set_at([1.5], 1, 3)",
+                         "set_at([1.5], Money(1), 3)"]
 
 "The program with one function for each call, and the name and the argument of each function."
 function make_form_program(definitions, calls)
@@ -320,7 +447,8 @@ function make_form_program(definitions, calls)
 end
 
 @testset "$name" for (name, definitions, calls) in (("type parameters in the types of tuples with names", NAMED_FORMS, NAMED_CALLS),
-                                                    ("the call of a value and the read of a field in an exact code", VALUE_FORMS, VALUE_CALLS))
+                                                    ("the call of a value and the read of a field in an exact code", VALUE_FORMS, VALUE_CALLS),
+                                                    ("operations with values of open types in an exact code", OPERATION_FORMS, OPERATION_CALLS))
     text, runs = make_form_program(definitions, calls)
     @test find_errors(ask_about(text)) == []
     @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
@@ -342,6 +470,19 @@ end
             "function use(shape::Shape, value)\n return shape(value, value)\nend" => "the selection of ::(Shape{#1}, #1, #1) for a value of the type Shape$NOT_IN_RUN",
             "function use(slot::Slot, value)\n slot.items = value\n return 1\nend" => "a new value for the field items of a value of the type Slot$NOT_IN_RUN",
             "function use(slot, value)\n slot.items = value\n return 1\nend" => "a new value for the field items of a value of the type Any$NOT_IN_RUN",
+            "function use(value)::Vector\n return value\nend" => "the change of a value of the type Any into the type Vector$NOT_IN_RUN",
+            "function use(items::Vector{Vector{<:Item}}, value)\n push!(items, value)\n return 1\nend" =>
+                "the change of a value of the type Any into the type Vector{<:Item}$NOT_IN_RUN",
+            "function Base.:(+)(box::Box{T}, other::T) where {T}\n return 1\nend\nfunction use(value)\n return value + 1\nend" =>
+                "the selection of +(Box{#1}, #1) for a value of the type Any$NOT_IN_RUN",
+            "function Base.:(==)(box::Box{T}, other::Box{T}) where {T}\n return true\nend\nfunction use(value, other)\n return value == other\nend" =>
+                "the selection of ==(Box{#1}, Box{#1}) for a value of the type Any$NOT_IN_RUN",
+            "function Base.push!(items::T, label::Label) where {T}\n return 1\nend\nfunction use(items::Vector{Label})\n return push!(items, Label(1))\nend" =>
+                "the call push!(Vector{Label}, Label) fits push!(Any, Label) and push!(Vector{Label}, Label), and none of them accepts fewer types; " *
+                "write a method for push!(Vector{Label}, Label), or make one of them narrower",
+            "function Base.push!(items::T, label::Label) where {T}\n return 1\nend\nfunction use(items, label::Label)\n push!(items, label)\n return 1\nend" =>
+                "Julia has a method of `push!` for each array, and it finds the call push!(Any, Label) ambiguous for an array, because push!(Any, Label) " *
+                "takes other values too; write a method for arrays only, or give the first argument a type that holds no array",
             "function call(value::T, action::S) where {T, S}\n return action(value)\nend\nfunction use()::Int\n return call(1, (value::Int) -> value)\nend" =>
                 "use() gives a closure of its own to call(Any, Any), which needs a written result type",
             "function use(box::Box{T}) where {T}\n return box(1)\nend" => "a call needs a function, box gives Box{T}",
@@ -484,4 +625,25 @@ const DEFAULT_PROGRAM = TEXT_FUNCTIONS * """
     @test [(result.text, result.exception) for result in run_calls(program, runs)] == [("404", ""), (no_method, "MethodError"), (no_method, "MethodError")]
     # Stock Julia throws the same exception. Its text does not name the methods that exist.
     @test [(call.first, julia[3]) for (call, julia, _) in find_differences(program, DEFAULT_PROGRAM, runs)] == [("run_stop", "MethodError"), ("run_scaled", "MethodError")]
+end
+
+# The error stands at the exact code that breaks the word. The default value counts for a call that leaves the argument out, also when `S` then has no type.
+@testset "a method with type parameters keeps the words of the set of its function" begin
+    head = "keeps(measure, reads_only)\nfunction change!(values::Vector{Int})::Int\n push!(values, 1)\n return 1\nend\nfunction change!(values::Vector{String})::Int\n return 2\nend\n"
+    use(value) = "function use()\n return measure([$value])\nend\n"
+    good = "function measure(value::Bool)\n return 1\nend\n"
+    direct = "function measure(values::Vector{T}) where {T}\n return change!(values)\nend\n"
+    by_default = "function measure(values::Vector{T}, count::S = change!(values)) where {T, S}\n return length(values)\nend\n"
+    by_keyword = "function measure(values::Vector{T}; count::Int = change!(values)) where {T}\n return length(values)\nend\n"
+    function find_messages(text, slot)
+        program = ask_about(text)
+        @test find_errors(program) == []
+        return Giulia.Compiler.read_function_answer(program, get_answer(program, Giulia.Compiler.ASK_FUNCTION, slot)).error_messages
+    end
+    for (text, part, types, place) in ((direct, "Vector", "", ""), (by_default, "Vector, Any", ", Int", "in the default value of `count`, "),
+                                       (by_keyword, "Vector; count::Int", "", "in the default value of `count`, "))
+        @test find_messages(head * good * text * use("\"x\""), "measure($part) where {String$types}") == []
+        @test find_messages(head * good * text * use("1"), "measure($part) where {Int$types}") ==
+              ["`measure($(first(split(part, ';'))))` keeps `reads_only`, which the function `measure` keeps, and $(place)this call can change values: in change!(Vector{Int}), `push!` changes a value"]
+    end
 end

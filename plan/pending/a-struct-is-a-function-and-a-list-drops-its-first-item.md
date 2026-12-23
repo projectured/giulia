@@ -2,7 +2,7 @@
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P6. The owner asked for a plan for the two gaps that
 > [part 5.2 of the library](the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found) found. Step 1 is on `main` since 2026-12-23
-> ([what it found](#what-step-1-found)). Step 2 is done on the branch `struct-functions` ([its design in the code](#the-design-of-step-2-in-the-code), [what it found](#what-step-2-found)), and its land waits for the word of the owner. Step 3 is not started.
+> ([what it found](#what-step-1-found)), and step 2 too ([its design in the code](#the-design-of-step-2-in-the-code), [what it found](#what-step-2-found)). The owner ordered step 3 on 2026-12-23. It is not started.
 
 ## 1. The goal
 
@@ -215,6 +215,15 @@ A program without the library gets a message at `==(x)` that names the library, 
 **What an edit costs.** `Fix2{typeof(==), String}` is one type for all places that compare with a text. So a new `findfirst(==(name), names)` compiles its own method only, when the program has the same types
 at another place. With a closure, each place brings one more code of `findfirst`.
 
+### What step 3 found
+
+- **The text above gives what stock Julia gives** (2026-12-23). [short-forms.jl](../../probe/short-forms.jl) has it in a module of stock Julia 1.14 and compares ten forms, such as `==(x)`, `!test`, `!(!test)`, `f ∘ g ∘ h`
+  and `findfirst(==(x), items)`, 10,000 times each with random functions and values of 13 kinds. There is no difference, also in the type and the values of an exception. The values of `f` and `x` are equal too.
+- **Each of the six comparisons has exactly one method with one argument in Julia,** which takes each value. So the first addition to P1 takes no method of Julia away.
+- **One difference stays:** `==(1)()`, a call without a value, throws an `ArgumentError` in Julia 1.14 and a `MethodError` with this text. Julia has one struct `Fix` for `Fix1`, `Fix2` and the others there. A call with two values
+  throws a `MethodError` in both.
+- **The reader took a space in brackets for the end of a value also after the first comma,** so it refused `["a", b -c]`. Stock Julia reads `b - c` there, also when a new line stands before the `-`. It is corrected.
+
 ## 6. The first item of a list
 
 An array is the address of its items, their number and their room. The items lie in a block. Before them, the block holds the type of the array as a negative number, and the room of the block. A drop moves the
@@ -292,7 +301,7 @@ The number of the steps is fixed. Each one ends with its tests green, the docume
 - [ ] **Step 3: the short forms.** Section 5: the two additions to rule P1 of the operations, and the text of the library.
   *Done when* each short form agrees with stock Julia for 10,000 random arguments, also when the program calls the result with a wrong value; the place of the editor that reads `comparison.f` works; the last two rows of section 7
   come from the real server; and measure 5 holds. *Needs* step 2; part 3 of [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), as the whole group `library/function.gl`; and a function of
-  the language as a value, which is a part of step 5 of [the operations](an-operation-is-a-call-of-a-function.md#11-the-steps).
+  the language as a value, part 4 of step 5 of [the operations](an-operation-is-a-call-of-a-function.md#11-the-steps), which the branch `open-operations` has since 2026-12-23.
 
 **The order.** The cells need step 2, for the two structs in `kernel/cell/CellFaultScope.jl` and `kernel/cell/UntrackedCell.jl`. They also call `popfirst!`, for a list with at most 64 cells, so any form of it is fast enough for them. Step 1 gives it
 before the type parameters exist. Step 3 comes with the second half of part 5.2 of the library, because `findfirst` and `filter` wait for the same parts.

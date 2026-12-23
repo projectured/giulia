@@ -225,7 +225,8 @@ function merge_edit!(bound::BoundProgram, edited::BoundProgram, base::Int, chanc
         for version in list_versions(edited, things[place], true)
             push!(sides, version)
         end
-        if is_needed(sides, list_versions(bound, get_thing!(bound, get_number!(bound.program.names, number)), false))
+        target = list_versions(bound, get_thing!(bound, get_number!(bound.program.names, number)), false)
+        if is_needed(sides, target) || has_other_name(sides, target)
             push!(numbers, number)
             for version in sides
                 push!(versions, version)
@@ -327,6 +328,12 @@ function is_needed(sides::Vector{String}, target::Vector{String})
         end
     end
     return false
+end
+
+# Whether a thing has two names in the source and in the target. When only the target gave it another name, the merge changes nothing of the thing. But an open name can have
+# got this thing in the source by its old name, which is no edit, and the merge must know the old name to see this.
+function has_other_name(sides::Vector{String}, target::Vector{String})
+    return sides[PART_NAME] != "" && target[PART_NAME] != "" && sides[PART_NAME] != target[PART_NAME]
 end
 
 function make_conflict_answer(program::Int, conflicts::Vector{MergeConflict})
@@ -605,11 +612,11 @@ function find_change_number(change::String)
     return 0
 end
 
-# Whether a method says the change of its function too. It does not say the comment of the function.
+# Whether a method says the change of its function too. It does not say the comment and the set of the function.
 function is_said(bound::BoundProgram, changed::ChangedThings, changes::Vector{String}, said::NumberMap, place::Int)
     change = changes[place]
     index = changed.indices[place]
-    if change == "changed" || (change == "added" || change == "removed") && has_first_comment(bound, index, changed.befores[place])
+    if change == "changed" || (change == "added" || change == "removed") && has_changed_text(bound, index, changed.befores[place])
         return false
     end
     return find_value(said, index * CHANGE_ROOM + find_change_number(change)) != 0
@@ -628,13 +635,13 @@ function get_function(bound::BoundProgram, index::Int, before::StoredThing)
     return 0
 end
 
-# Whether the content of a thing starts with a comment.
-function has_first_comment(bound::BoundProgram, index::Int, before::StoredThing)
+# Whether the line of a function has a comment or a set of restrictions. A line that went away has those of the first program.
+function has_changed_text(bound::BoundProgram, index::Int, before::StoredThing)
     thing = load_thing!(bound, index)
     if thing.content != ""
-        return peek_byte(thing.content, 1) == 35
+        return has_function_text(thing)
     end
-    return peek_byte(before.content, 1) == 35
+    return has_stored_text(before)
 end
 
 function has_text(texts::Vector{String}, text::String)

@@ -1,10 +1,10 @@
 # A program has tasks, files and processes
 
-> **Status (2026-12-20):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is done: measures 1 to 4 hold, and
+> **Status (2026-12-23):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is done: measures 1 to 4 hold, and
 > [section 18](#18-the-probe-of-step-1) has the numbers. The owner accepted its proposal on 2026-12-20: a check counts down a word of the thread. Part 1 of step 2, the checks,
 > is done and on `main` since 2026-12-20. The owner accepted one change of point 2 of section 6 with it: a function that calls no function has no check at
-> its start ([section 19](#19-the-checks-part-1-of-step-2)). Part 2 of step 2 can start: the closures of plan B and the exceptions and scoped values of plan C, which it needs, are
-> built. It is the last of five language plans for the port of the projectured editor.
+> its start ([section 19](#19-the-checks-part-1-of-step-2)). Part 2 of step 2, the tasks on one thread, is done too: the owner approved its design on 2026-12-23
+> ([section 20](#20-the-tasks-on-one-thread-part-2-of-step-2)). Step 3, the deterministic tests, is next. It is the last of five language plans for the port of the projectured editor.
 
 ## 1. The goal
 
@@ -117,8 +117,8 @@ all threads took 0.1 ms in the mean of one run and 3 to 40 ms in the other four.
 
 | Part | Syntax |
 |---|---|
-| tasks | `@async`, `@spawn`, `Threads.@spawn :default`, `wait`, `fetch`, `istaskdone`, `current_task`, `yield`, `errormonitor`, `@sync` |
-| tasks that wait for each other | `ReentrantLock`, `lock`, `@lock`, `Threads.Condition`, `Base.Event`, `Channel` with `put!`, `take!`, `close` and `bind` |
+| tasks | `@async`, `@spawn`, `Threads.@spawn :default`, `wait`, `fetch`, `istaskdone`, `current_task`, `yield`, `errormonitor`, `@sync`. `@sync` comes with the macros ([section 20](#lock-and-sync-come-with-the-macros)) |
+| tasks that wait for each other | `ReentrantLock`, `lock`, `@lock`, `Threads.Condition`, `Base.Event`, `Channel` with `put!`, `take!`, `close` and `bind`. `@lock` comes with the macros |
 | atomic values | `Threads.Atomic`, `@atomic` fields |
 | time | `time`, `time_ns`, `now`, `sleep`, `Timer`, `timedwait` |
 | a stop | `schedule(task, InterruptException(); error = true)`, `disable_sigint` |
@@ -347,13 +347,13 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   tasks in each state of section 10.
   *Done when* this plan has the numbers for measures 1 to 4 of section 14. **If one of them does not hold, the plan stops for a decision of the owner.**
   **Done on 2026-12-19** with [task-system.c](../../probe/task-system.c). Measures 1 to 4 hold. [Section 18](#18-the-probe-of-step-1) has the numbers.
-- [ ] **Step 2: tasks on one thread.** The checks, `@async`, locks, channels, timers and the stop of a task.
+- [x] **Step 2: tasks on one thread.** The checks, `@async`, locks, channels, timers and the stop of a task.
   *Done when* each part has a test that compares with stock Julia, and a loop without calls stops.
   *Needs* the closures of plan B, and the exceptions and scoped values of plan C, except for part 1.
   - [x] **Part 1: the checks.** The compiler places them, and the run process gets the word and the function that a check calls. [Section 19](#19-the-checks-part-1-of-step-2)
     has the design. **Done on 2026-12-20**, with a new seed in a commit of its own. The owner accepted the rule for the start of a function and the land on the
     same day.
-  - [ ] **Part 2:** `@async`, locks, channels, timers and the stop of a task.
+  - [x] **Part 2:** `@async`, locks, channels, timers and the stop of a task. [Section 20](#20-the-tasks-on-one-thread-part-2-of-step-2) has the design and its six parts. **Done on 2026-12-23.**
 - [ ] **Step 3: the deterministic tests.** Section 9, but for processes and sockets: the order, the clock, the random numbers, files as inputs, the temporary folder, and the word for a function of the library that is an input.
   *Done when* the first part of the proof holds for tasks on one thread, and the rows of section 12 come from the real server.
   Reads and writes of files come in this step.
@@ -670,3 +670,364 @@ Each small function that calls a function gets about 47 bytes: the check, and it
 **The checks reach the run process.** A loop of 2,000,000 passes without calls ran with `GIULIA_SEARCH_EACH_CHECKS=1`. `strace` counted 1,956 opens of `/proc/self/pagemap`,
 one for each search: the check at the start, 1,953 checks after the blocks of the loop, and 2 checks in the functions that write the result. Without the setting, it
 counted none. The count stayed the same with the rule that a function that calls no function has no check at its start.
+
+## 20. The tasks on one thread: part 2 of step 2
+
+**Status: the owner approved the design on 2026-12-23,** with its six parts. The points below are proposals of the assistant inside of it, except where they name the owner.
+
+Part 2 gives a program tasks that share one thread. One task runs until it waits or ends, and then the next one runs:
+
+```julia
+function add_in_tasks(numbers::Vector{Int})
+    total = 0
+    tasks = Task[]
+    for number in numbers
+        push!(tasks, @async begin
+            yield()                          # the other tasks run now
+            total = total + number           # no lock: one task never stops another one here
+        end)
+    end
+    for task in tasks
+        wait(task)
+    end
+    return total
+end
+```
+
+### The order is the one of Julia
+
+The tasks that can run stand in one line. `@async`, `schedule` and `yield` put a task at the end of the line, and a wait takes the first one. Stock Julia with one thread does the same: a program with
+tasks, a lock, a channel and a stop gave one order in 200 runs. So a test compares the exact order with stock Julia, and not only the result. Only timers can change the order from run to run.
+
+### What is in the language, and what is in the library
+
+| Where | What |
+|---|---|
+| the language: types | `Task`, `Base.Condition`, `InterruptException`, `TaskFailedException` |
+| the language: functions | `@async`, `Task(f)`, `current_task`, `schedule`, `yield`, `wait`, `notify`, `fetch`, `sleep`, `time`, `time_ns`, `disable_sigint`; and since part 2.5 `errormonitor`, `Base.isempty`, `Base._wait2` |
+| the library | `istaskdone`, `istaskfailed`, `ReentrantLock`, `lock`, `unlock`, `trylock`, `islocked`, `Threads.Condition`, `Base.Event`, `Channel`, `put!`, `take!`, `isready`, `isopen`, `close`, `bind`, `Timer`, `timedwait` |
+
+- **`Base.Condition` is a list of tasks that wait.** `wait(condition)` adds the task to it, and `notify(condition, value)` wakes one of them or all. A lock, a channel, an event and a timer are ordinary code of
+  the library on this one type:
+
+  ```julia
+  function lock(owned::ReentrantLock)
+      while owned.owner !== nothing && owned.owner !== current_task()
+          wait(owned.is_free)                    # a `Base.Condition`
+      end
+      owned.owner = current_task()
+      owned.count = owned.count + 1
+  end
+  ```
+
+- **Why the list is in the run process:** a stop takes a task out of the list in which it waits. With a list in the library, `unlock` can wake a task that a stop already took, and then no other task gets the lock.
+- **Why the name has `Base.`:** the editor has a struct `Condition` of its own. The parser reads `Base.Condition` as one name, as it reads `GC.gc`.
+- **The program can write `wait`, `fetch` and `notify` for its own structs,** as `Base.wait(event::Event)`. The editor has two such methods, and the library uses it for the channel and the event.
+- **`task.state`, `task.result` and `task.exception`** are the fields that a program can read, with the values of Julia. `istaskdone` and `istaskfailed` read them.
+
+### `@async`
+
+- **`@async value` is `schedule(Task(() -> value))`,** with the rules of a closure: it shares the variables around it, and a block gives a value only with `return`, as in Julia. The printed form is `@async f(x)`, or
+  `@async begin` … `end` for each other body. A `$` in it, which copies a value in Julia, is an error with a message. The editor has none.
+- **A new task gets** the scoped values of the task that made it (section 5), no handler, no measure and no declared exceptions. It also gets the declaration that is active, so a C function in the task still
+  breaks the `no_outside_effect` of the method that started it.
+- **`fetch(task)` has the type `Any`,** as in Julia. `fetch(task)::Int` makes it exact.
+
+### The run process
+
+A new file `runtime/Task.c` has the line, the switch and the stacks.
+
+- **The record of a task** holds its place in the code (six registers, the stack pointer and the address), its stack, and the words of the machine that belong to it: the handler, the scoped values, the active
+  declarations, the records of the measures, and the record of the declared exceptions. A switch saves these words in the record and takes those of the next task.
+- **The words that only C reads** are in the record, and C reaches them through one pointer: the end of the stack and the code that started the task. So the walk of the calls and the search need no copy. While
+  a switch lasts, a word says so, and the signal of [the profile](a-profile-names-the-functions-that-cost-time-and-memory.md) takes no sample then.
+- **The stacks** are those of section 5: 4 MB of addresses, a closed page and the reserve of 128 KB. The first task keeps its 8 MB. A task gets its stack at its first run. Each search gives the pages of the free
+  stacks back to the system.
+- **A full stack** in a task is the `StackOverflowError` of this task.
+- **The search** reads the stack of each task that it reaches. It reaches the task that runs, those in the line, those that sleep, and each task in a value that lives. A task that waits for a lock that nobody can
+  reach goes away with its stack, without its `finally`, as in Julia. The pages that a stack points into do not move.
+- **When the first task ends, the run ends.** The other tasks go away, as at the end of a program in Julia.
+- **When all tasks wait and none sleeps,** the run ends with a fault: "each task waits for another one". Stock Julia hangs there. No `catch` takes it, as for the other limits of Giulia. The list of all tasks
+  with their calls comes with step 3 (section 9).
+
+### An exception in a task
+
+- **`wait(task)` and `fetch(task)`** throw a `TaskFailedException` when an exception ended the task. Its field `task` gives the task, and `task.exception` the exception.
+- **The reason of a run** that such an exception ends names the exception of the task and the calls that waited there, because these are what the reader looks for.
+- **`errormonitor(task)`** writes one line with the reason to the standard error when the task fails. A failed task that nobody waits for and nobody monitors says nothing, as in Julia.
+
+### The stop
+
+- **`schedule(task, exception; error = true)`** ends the wait of a task with this exception. A task that did not start yet fails with it.
+- **Ctrl-C** writes 0 into the word of the checks. At the next check, the first task gets the `InterruptException`. When another task computes at this moment, it goes to the end of the line, and the first task runs.
+  This is the one case in which a task gives way at a check. The turns of 10,000 checks come with step 3.
+- **A second Ctrl-C** before the first one arrived ends the process, because a C function can hold the thread for ever.
+- **`giulia run`** ends when the exception leaves the step, and between two steps at once.
+- **During `finally` and inside `disable_sigint`** a stop waits until the end of the block (section 6). The machine counts these blocks for each task, and a handler takes the count back as it takes the
+  scoped values back.
+
+### The time
+
+- **`sleep(seconds)`** puts the task into a list in the order of the time. When no task can run, the thread sleeps until the first time in the list. `epoll_wait` replaces this sleep in step 4.
+- **The time limit of a run** counts processor time, and a `sleep` uses none. So the time in which all tasks sleep counts too. A test that sleeps longer than its limit fails until step 3 gives it a clock that
+  jumps. An executable has no limit.
+- **`sleep`, `time` and `time_ns` are an effect outside** until step 3, because their result depends on the machine. So a test that uses them needs `declares(outside_effect)` for now.
+- **`now()`** needs the struct `DateTime`. It comes with step 3, which gives the clock its rules.
+
+### The facts of a method
+
+| The method | `reads_only` | `no_outside_effect` | `same_result` | `ends` | `throws_nothing` |
+|---|---|---|---|---|---|
+| starts a task | no | as the body of the task | no | as the rest of the method | as the rest of the method |
+| waits: `wait`, `fetch`, `yield`, `sleep` | no | as the rest, and `sleep` a no | no | unknown | unknown |
+
+Another task can change each object while a task waits. A test sees an effect outside of a task that it only starts, because the start already counts the body.
+
+**As built in part 2.2:**
+
+- **`ends` of a method that starts a task** is a plain yes when only the task calls the method again: the start is no call that waits. A `notify`, a `schedule` and a start change the memory of the run, so they
+  are a no for `reads_only`, and their result depends on the line, so they are a no for `same_result`.
+- **The effect of a task counts where the program makes it:** at `@async` and at `Task(f)`. A `schedule(task)` counts nothing. `Task(f)` with the name of a function, or with a value whose function only the run knows,
+  is code that the compiler does not know, so `no_outside_effect` is unknown there.
+- **No `writes` can have a wait or a start,** because no `writes` can have the memory of the run. A `requires` and a `provides` can not wait or start a task.
+- **At the safety level 2** the run checks each function of the tasks against the declarations that are active, as it does for `objectid` and `GC.gc`. A broken declaration ends the run, also in a task.
+
+### A function that passes on what a block gives
+
+This is a gap of today, and most uses of a lock need it:
+
+```julia
+function lock(action::Function, owned::ReentrantLock)
+    lock(owned)
+    try
+        return action()                  # today the run ends here when `action` gives no value
+    finally
+        unlock(owned)
+    end
+end
+
+lock(owned) do
+    push!(values, 1)                     # gives no value, and nobody uses one
+end
+```
+
+A test on 2026-12-23 showed this: the run ends with "the called function gives no value, and the place of its call needs one". The same occurs for a function around a `with`. The editor calls `lock` in about
+190 places of its code, and about 60 of them stand behind `=` or `return`.
+
+**The new rule:** a `return` of such a call is no use of its value. The method then gives no value either, and the check is at the place that uses the value of the method. A call as a statement uses none. So
+`value = lock(owned) do … end` still ends the run when the block gives nothing, because Julia would give the value of the last statement there.
+
+**As built:** each use of the value of a call with the result type `Any` has the check, and not only the calls of a method with such a `return`. The check is one comparison of an address. To know which
+methods can pass on a missing value, the compiler would need one more question, which waits for itself in a cycle of calls. A `provides` that names the result is a use of it. The report of a failed test
+shows `no value` for the result of such a call.
+
+### Reports, instances and executables
+
+- **The report of a failed test** runs the test in two programs side by side. Each of the two runs has its own line of tasks, and each task has its own list of open calls.
+- **An instance:** a request whose tasks did not all end fails, and its answer names this reason. Background tasks come with step 6. Without this rule, a variable could keep a task that never ends.
+- **An executable** has the same tasks as a test.
+
+### The parts of part 2
+
+The number of the parts is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
+
+- [x] **Part 2.1: a function passes on that a block gave no value.** **Done on 2026-12-23.** *Done when* wrappers of a call and of a `with`, in a chain and in a cycle of calls, give what stock Julia gives, and a use of the missing value
+  ends the run.
+- [x] **Part 2.2: the tasks.** **Done on 2026-12-23** ([below](#facts-of-part-22)). The types, `@async`, the line, the switch, the stacks, the search, `schedule`, `wait`, `notify`, `fetch`, `yield`, and the exceptions of a task. *Done when* the order of random
+  programs is that of stock Julia, also with a search at each check, and a task that nobody reaches gives its stack back.
+- [x] **Part 2.3: the stop.** **Done on 2026-12-23** ([below](#facts-of-part-23)). *Done when* a loop without calls stops at Ctrl-C with an `InterruptException` that a `catch` takes, and each rule of "The stop" has a test.
+- [x] **Part 2.4: the time.** **Done on 2026-12-23** ([below](#facts-of-part-24)). `sleep`, `time`, `time_ns`, and the limit of a run that sleeps. *Done when* each one has a test against stock Julia that does not depend on the load of the machine.
+- [x] **Part 2.5: the library.** **Done on 2026-12-23** ([below](#facts-of-part-25)). The locks, the conditions, the events, the timers and the channels. *Done when* each function gives the result, the exception and the order of stock Julia.
+- [x] **Part 2.6: the reports, the comparison and the measures.** **Done on 2026-12-23** ([below](#facts-of-part-26)). The report of a failed test with tasks, the rule for an instance, the comparison `tasks`, and measures 1 and 2 of section 14. *Done when* 1,000
+  random programs with tasks, locks, channels and stops have the result and the order of stock Julia, and this section has the numbers.
+
+#### Facts of part 2.2
+
+- **The order:** 87 written calls and 3,000 random programs with up to 14 tasks have the order, the results and the exceptions of stock Julia, also without copies of small functions, at the safety level 2, and with a
+  search at each check. The programs use `@async`, `Task`, `schedule` with a value and with an exception, `yield`, `wait`, `fetch`, `notify` with each keyword, scoped values and `finally`.
+- **A task that nobody can wake** gives its stack back at the next search. 200 such tasks leave the process as large as before.
+- **The list of the values that the stacks name grows.** Its first form took 4 GB of addresses at the start, and an executable with a limit of 1 GB on its addresses could not start.
+- **The tests of the reader** compare the parser of Julia with 7,562 texts with a piece of the tasks, and with 15,000 random texts. Two rules came out of them: `@async x -1` has two values in Julia, and
+  `f(@async for …)` is an error there.
+- **Names:** `runtime/Task.c` and `compiler/Task.gl`. `tasks.md` is their document, and decision 169 has the reasons.
+- **Three differences from the text above:**
+  - A `wait` of the task that runs throws an `ErrorException` with the text of Julia. Julia throws a `ConcurrencyViolationError`, which the language does not have.
+  - Stock Julia does not survive a full stack in a task, so this test runs without Julia.
+  - `Base.@async value` is refused with the message of `@async`. The parser of Julia takes it.
+
+#### Facts of part 2.3
+
+- **The form:** the machine has the word `stop_delays`, and a handler has a ninth word for it. The function of the language is `disable_sigint(f)`, as in Julia. [tasks.md](../../documentation/package/runtime/tasks.md#the-stop-by-a-person)
+  describes the stop.
+- **A signal can be lost.** The check is three instructions, and a signal between the read and the write of the word has no effect. So a timer sends the signal again each millisecond until the stop arrived. The other
+  way is a check of one instruction with a lock, which costs time at each check.
+- **The first task in the line** keeps the value of its wait, and gets the exception at its next check. So a `notify` or a lock that woke it is not lost.
+- **A task that computes gives way** only when the first task can take the stop. While the first task is in a `disable_sigint`, the other tasks compute as before.
+- **The tests:** 19 programs with a stop at a fixed place, which the program makes with `raise`, at each safety level and with a search at each check. 40 real signals to an executable in a loop and in a recursion. The
+  ends of an executable and of `giulia run`. Stock Julia is no reference here, because it takes the signal at another place in each run.
+- **`giulia run`** ends with the signal `SIGINT`, so a shell knows why.
+
+#### Facts of part 2.4
+
+- **The names** are functions of the language beside those of the tasks: `sleep`, `time` and `time_ns`. The machine has three entries for them. A program can still have a variable `time`, as it can have a variable `length`. The
+  editor names a variable or an argument so in about 220 lines.
+- **A sleep has no whole milliseconds.** Julia rounds up to a millisecond and adds one. So the order of two sleeps that differ by less than 1 ms can differ from the one of Julia.
+- **The numbers that throw** have the exception and the text of Julia, also for a `Float32` and for `NaN`.
+- **The reason of a broken `no_outside_effect`** now says ``its run called the function `getppid` ``, and no longer "the C function", because `sleep` and `time` break it too.
+- **A test with `declares(outside_effect)` keeps its result today,** also when it calls a C function. The rule that it runs each time ([section 9](#a-test-that-needs-the-outside)) comes with step 3, for all of these tests.
+- **The tests:** 7 programs give what stock Julia gives, also at the safety level 2 and with a search at each check. Two tasks whose order a test compares have times that lie 60 ms apart. A run whose tasks
+  sleep for an hour ends at its limit of 0.3 s. 20 real signals end a sleep in an executable.
+
+#### Facts of part 2.5
+
+- **The group `library/task.gl`** has the locks, the condition with a lock, the event, the timers and `timedwait`. [library.md](../../documentation/package/library/library.md#the-tasks) describes it.
+- **Three functions went into the language,** as proposals of the assistant. The table above has them:
+  - `Base.isempty(condition)` says whether a task still waits. An `unlock` must know it to do what Julia does. A count of the waiting tasks in the library gave another order than Julia in 1 of 1,000 random programs, and a
+    condition for each waiting task in 215 of 20,000.
+  - `Base._wait2(task, waiter)` lets a task start at the end of another one. `bind` of a channel needs it.
+  - `errormonitor` moved from the library to the language, because the library can not write the text of an exception yet. It counts as an effect outside of the program.
+- **Two names differ from Julia:** `LockedCondition` for `Threads.Condition`, and `Event` for `Base.Event`, because a definition has no module.
+- **A struct can now have the name of a function or of a type of Julia, also when it has methods inside.** `ReentrantLock`, `Event` and `Timer` need this. Before, only a struct without own methods could.
+- **The comparison:** random programs with up to 12 tasks, two locks, two conditions and two events. The library in stock Julia had 0 differences from Julia in 40,000 programs, and in Giulia 0 in 3,000. The tests run
+  650 programs in Giulia: at the default settings, without copies of small functions, at the safety level 2, and with a search at each check. 14 programs with timers give what Julia gives.
+- **The channel holds values of each type,** because part 2 of the type parameters is not on `main` yet ([below](#how-a-channel-gets-the-type-of-its-values)). `Channel{T}` replaces it later. It is code of its own
+  group `library/channel.gl`, on three `Base.Condition`s and without a lock. In stock Julia, 40,000 random programs with four channels gave the log of the channel of Julia, and so did 23,000 in Giulia.
+- **Not in the library:** the keyword `first` of `wait(condition)`, `trylock(action, owned)`, `lock` of a timer or of a channel, `Channel(f)`, `for value in channel`, `isfull`, and `push!`, `popfirst!` and `empty!` of a channel.
+  The editor has one loop over a channel and one read of its number of values (`Base.n_avail`), both in the web backend, and uses none of the others.
+
+#### Facts of part 2.6
+
+- **An instance:** a request fails when one of its tasks can still run or wait. The reason is `2 tasks of the request did not end`. The changes of the variables go away, as for each failed request. A task that nobody started stays a
+  value, and a task that the request before made and that ended keeps its state.
+- **The report of a failed test** has a list of open calls for each task, as designed. Three rules came with the work, as proposals of the assistant:
+  - The two runs also compare the memory where a changed call gives way to another task. Without this rule, the report could not name a call whose wrong value another task takes while the call waits.
+  - The tasks that can run, the values that they get, and the object that a call waits for are a part of this comparison.
+  - A task that a changed function makes starts with the normal code, as the test does.
+- **A limit that stays:** the comparison knows no difference between two times of a `sleep`.
+- **An exception in a traced run** that a `catch` takes now also takes the calls that it leaves out of the list. So one of the limits of the report is smaller. The rest stays part 5 of step 3 of the plan of the memory.
+- **The comparison `tasks`:** 1,000 random programs with 8,000 calls had 0 differences from stock Julia. The programs have up to 60 tasks, with locks, conditions, events, channels, scoped values, `disable_sigint`, `try` and
+  `finally`, and one task gives an exception to another one. Of 480 random edits of other programs, 253 changed the result of a test, and each of the 253 reports named the changed
+  function.
+- **One difference from stock Julia came out of it:** `task.result` and `task.exception` of a task that did not end. In stock Julia they show a value on its way to the wait of the task. Here they are `nothing` until the end.
+  [language.md](../../documentation/package/compiler/language.md) says so.
+- **The measures** on 2026-12-23, with the plain memory settings at the safety level 1, on a machine with other work. "A program that does nothing" of measure 2 comes with step 4.
+
+| Measure | One operation | Giulia | Stock Julia | Limit |
+| --- | --- | --- | --- | --- |
+| 1 | start a task and wait for it | 153 ns | 600 ns | 480 ns |
+| 2 | a value to another task and back, by a channel without room | 310 ns | 1,417 ns | 1,400 ns |
+| 2 | the same by a channel with room for one value | 110 ns | 528 ns | |
+| 2 | the same by two conditions | 91 ns | 534 ns | |
+| 2 | a free lock and its `unlock` | 4.3 ns | 11.8 ns | 12 ns |
+| 2 | `lock(owned) do … end` | 11 ns | 24 ns | |
+| 2 | `yield` to another task and back | 82 ns | 473 ns | |
+
+Facts of the merge with `main` 98a46cec, on 2026-12-23
+
+- **The new forms of `main` work in a task without a change of the compiler:** a text with values, `Vector{Task}(undef, count)`, `end` in an index, a loop with a step, and two kinds of numbers. A test compares them
+  with stock Julia.
+- **An address 0 has two meanings in the report of a failed test.** `#undef` is an element that the program did not write, as in Julia. `no value` is the result of a function that gave none. The first one always
+  lies inside of a value, and the second one is always the whole value, so the place says which one it is.
+- **A second value in the line of an `@async` is an error in each place.** The parser found it only at the end of a statement. In `if @async f(x) g(x)`, it read `g(x)` as the block of the `if`, and Julia gives both
+  values to the macro. The comparison `reader` found it.
+- **Three faults of `main` that the comparisons found are repaired here:** the report of a failed test crashed when only one of two runs wrote a text into an array; a keyword behind a `.`, as in `Base.module` or
+  `range.end`, counted as the start or the end of a block in a function that the reader refuses; and the tests could not print an exception below `Signed` in stock Julia.
+
+Facts of the merge with the fields of a value of an open type and the tuples with names, on 2026-12-23
+
+- **A field of a task that only the run knows,** such as `value.state` with `value::Any`, uses the search of the run for a field by its name. The search knows `state`, `result` and `exception`, and the fields that
+  only Julia has. The other fields of the run process have no name there, so a use of them throws a `FieldError`, as in Julia.
+- **A write into a field of such a task ends the run,** as the compiler refuses it for a known task.
+- **The result of a task whose function gave no value** has the same check here as `task.result`: each use of it ends the run, and a `return` passes it on.
+
+Facts of the merge with `giulia profile`, 2026-12-23:
+
+- A sample that comes while `is_switching` is true returns before it changes the start time in `runtime/Samples.c`. The next sample then gets the time of this one, so the shares stay right.
+- `entry_stack` is one word of the process, and a switch keeps it for each task. So the entries in `runtime/Samples.c` need no change. When the function of a task ended, the word points at the base of the stack of
+  the task, where no walk finds code. Without this, a sample could read the calls of a function that ended.
+- The list of a sample in a task ends at the function of the task, because the machine calls this function. The time of the start and of the end of a task has no list, so it counts as `unknown`.
+- `sleep_in_run` sets the timer of the limit again, but not the limit of the run. The other function starts the samples, so a sleep would start them a second time.
+- The description of a task has the places of `state`, `result` and `exception`, and says that a print shows the first one. A use such as `value.result`, where only the run knows that `value` is a task, reads them there.
+- `test/ProfileTest.jl` has a program with switches, a sleep and a task that fails, and checks the list of the calls after each of its instructions. `StepSamples.c` keeps the calls of each task apart.
+
+Facts of the merge with the memory of C (`c-memory` 146768eb) and the facts about memory, 2026-12-23. The answers of the facts are a proposal of the assistant:
+
+| The method | `makes_nothing` | `keeps_nothing` | `fresh_result` |
+|---|---|---|---|
+| `Task(f)` | no | as the rest, and the task holds what `f` holds | the task is fresh |
+| `@async f(job)` | no | no: a task keeps `job` | no: the line of the tasks holds the new task |
+| `schedule(task, job)`, `notify(condition, job)` | as the rest | no: a task keeps `job`, and the line keeps the task | as the rest |
+| waits | no | unknown | unknown |
+
+- **A task is a second keeper beside C.** The line of the tasks that can run holds a task that no argument reaches. Without this keeper, a caller could take the memory of `job` back while a task still reads it. The
+  step that keeps an object now names its keeper, `KEEPER_C` or `KEEPER_TASK`.
+- **A wait counts as a step that makes values,** because the other tasks run in it, and the check at the safety level 2 counts all bytes that the run took.
+- **The function of a task lies in a place of an open type,** so a closure there gets a box. The facts name the task first, because it is the first value that the method makes.
+- The entries of the tasks in the machine are 119 to 132. The entries 133 to 135 are empty, and 136 is `print_parts`. The entries 137 and 138 are empty, and 139 is `parse_number`. The helpers of the tasks are 73 to
+  84, and `FAULT_WAIT` is 33.
+
+Facts of the merge with the structs that are functions and with the print, 2026-12-23. The rules are proposals of the assistant:
+
+- **`Task(value)` also takes a struct with a method of its call,** such as `(step::Step)()`, as Julia does. The compiler accepts each type that can have such a method, and the run refuses a value without one.
+- **One function says which functions of the language change the memory of the run:** `changes_run_memory` in `compiler/Summary.gl`. C, the clock and a print do not change it. A `sleep` and an `errormonitor` do, so a
+  method with `declares(reads_only)` can not use them, and it can print.
+- **A print gives no other task a turn.** Stock Julia gives a turn when it prints into a pipe or a terminal, and none when it prints into a file. So the comparison with stock Julia prints into a file.
+- **The word of a test that can print is below 0** at the safety level 2. So each check before an effect asks whether the word is not 0.
+- **A request of the tests gets its input from a file.** The write into a pipe failed when a command ended without a read of its input, and one test of the server was then red. One test keeps the pipe.
+
+Facts of the merge with `parse` and `tryparse`, 2026-12-23:
+
+- **A `parse` without a number in a task fails this task** with the `ArgumentError` or the `OverflowError` of Julia. `fetch` gives it in a `TaskFailedException`, and `TaskTest` checks the texts.
+- **The run process keeps the message of the last `parse` that failed in one word,** `number_message` in `runtime/Machine.c`. This is right on one thread, because the exception copies the message at once. Step 5 needs
+  one word for each thread.
+
+Facts of the first land, 2026-12-23:
+
+- **Two programs of `TaskLibraryTest` were red on GitHub, and the test was wrong.** Their order or their upper bound came from the clock. On a slow machine, stock Julia itself gives another order. Such a program now looks at
+  the clock before each wait and tries again with longer pauses, and an upper bound holds for one of five tries. All programs with a clock gave one result in both languages with eight busy processes on two cores.
+- **An open difference: two late timers.** When a program makes two timers and computes past both times without a wait, Giulia calls their functions in the order in which the program made them, and Julia in the order of the times.
+  The task of a timer starts to sleep at the first wait, and `sleep` knows no time that is over. The repair needs a sleep until a fixed time, which is a function inside the run process.
+- **A task that fails drops the place of its last call first,** so a sample of a profile reads no old frame.
+
+The checks of the whole part, on 2026-12-23, with the code of all branches before this one:
+
+- All 65 test files pass. `TaskTest` needs 3.5 % of the budget of the test files, and `TaskLibraryTest` 1.1 %.
+- The comparisons `questions`, `conditions`, `instances` and `programs` show no difference in 8, 8, 8 and 24 rounds. In `servers`, the seeds 71003 and 71005 differ, and they differ in the same way without the tasks.
+- The exact measures against the state before the tasks (`instance-faults` a4136812). They are the records of the table of the measures:
+
+| The number | Before | With the tasks | More |
+| --- | --- | --- | --- |
+| the size of `giulia` | 435,808 bytes | 476,504 bytes | 9.3 % |
+| the file of a program that only gives a number | 172,123 bytes | 188,507 bytes | 9.5 % |
+| the same with `--small` | 155,739 bytes | 168,027 bytes | 7.9 % |
+| the start and the end of this file | 163,604 instructions | 168,707 instructions | 3.1 % |
+| the compiler as a file | 1,872,737 bytes | 1,936,417 bytes | 3.4 % |
+| the first build of the compiler | 117.9 billion instructions | 120.7 billion instructions | 2.4 % |
+| a build without an edit | 976 million instructions | 1,001 million instructions | 2.6 % |
+| the memory that a new instance has alone | 184 kB | 188 kB | 2.2 % |
+
+- **`giulia` does not export the names of the functions of the tasks,** because the server calls none of them. This makes the file one page smaller, and a `ccall` of a program does not find such a function.
+- **The start needs 5,103 more instructions,** because the run process uses 8 more functions of the C library, for a sleep, the timer and Ctrl-C, and the system finds each one at the start.
+
+**Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the fixed order with turns and the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,
+whose five uses in the editor become scoped values.
+
+### How a channel gets the type of its values
+
+**The owner, on 2026-12-23: build the channels last.** `Channel{Int}(8)` needs the type parameters of plan B. Their text is on `main`, and the compiler does not take them yet. So the channels are the last piece of
+part 2.5:
+
+- **When part 2 of the type parameters is on `main` then,** the library gets `Channel{T}`.
+- **Else** it gets a `Channel` for each value, which is `Channel{Any}` in Julia, and a program writes `take!(channel)::Int`. `Channel{T}` later replaces it. No program changes then, because `Channel(8)` stays
+  right. Of the 14 places where the editor makes a channel, 8 make a `Channel{Any}`.
+
+**What `Channel{T}` needs from [part 2 of the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4):** a struct with a parameter and a field `Vector{T}`, a method of a type in
+braces, `Channel{T}(size::Int) where {T}`, and a method whose result is the parameter, `take!(channel::Channel{T})::T where {T}`. That part has all three already, so its order does not change.
+
+**Rejected:** the compiler knows `Channel{T}` itself, as it knows `Vector{T}`. Its code in the compiler goes away again when the type parameters come. **Rejected:** the channels wait for the type parameters.
+
+### `@lock` and `@sync` come with the macros
+
+**The owner, on 2026-12-23.** Both are macros in Julia, and [the plan of the macros](the-macros-are-a-program-of-their-own.md) gives them. The editor has 4 uses of `@lock` and none of `@sync`, and
+`lock(owned) do … end` does the same work as `@lock`. One difference: a `return` in the `do` block leaves only the block. Until then, the reader refuses both with a message that names the other form.
+**Rejected:** a rule for each one in the parser, the printer and the checker, which goes away again when the macros come.

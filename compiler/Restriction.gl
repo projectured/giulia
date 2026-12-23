@@ -1,6 +1,6 @@
 # The restrictions that a method keeps. A restriction is a fact of a method that must be a yes, and its word is the one that `declares` uses for this
 # yes. A set is a constant, as `const Algorithm = restrictions(no_outside_effect, exact_types)`, and it can hold other sets. A method names words and
-# sets in its `keeps`.
+# sets in its `keeps`. The line of a function can name them too, as `keeps(area, Algorithm)`, and then each method of the function keeps them.
 
 # The fact that a restriction names with its word, or 0 for a text that is no restriction of the language.
 function find_restricted_fact(word::String)
@@ -22,6 +22,27 @@ function is_restriction_word(word::String)
     return find_restricted_fact(word) != 0
 end
 
+# The slot of the line of a function with its set. A caller of the function does not read it.
+const FUNCTION_SET_SLOT_START = "keeps "
+
+function get_function_set_slot(names::TextTable, name::Int)
+    return get_number!(names, combine_texts([FUNCTION_SET_SLOT_START, get_text(names, name)]))
+end
+
+# The slot that a person sees: `area` for the slot of the line of `area`, and each other slot as it is.
+function get_shown_slot(names::TextTable, slot::Int)
+    text = get_text(names, slot)
+    if starts_with(text, FUNCTION_SET_SLOT_START)
+        return get_number!(names, get_text_part(text, ncodeunits(FUNCTION_SET_SLOT_START) + 1, ncodeunits(text)))
+    end
+    return slot
+end
+
+# Whether a definition is the line of a function with its set.
+function has_function_set(tree::Node)
+    return tree.kind == NODE_FUNCTION_NAME && length(tree.children) > 0
+end
+
 # Whether a definition is a constant with a set of restrictions.
 function is_restriction_set(tree::Node)
     if tree.kind != NODE_CONSTANT
@@ -31,8 +52,8 @@ function is_restriction_set(tree::Node)
     return value.kind == NODE_RESTRICTIONS
 end
 
-# Check a set of restrictions: each name is a word of the language or another set, and the set is not in itself. A set in it with an error is the
-# obstacle of the set.
+# Check a set of restrictions, or the set of a function, whose `name` is 0: each name is a word of the language or another set, and the set is not in
+# itself. A set in it with an error is the obstacle of the set.
 function check_restriction_set!(program::Program, layout::Layout, node::Node, name::Int)
     for restriction in node.children
         if is_restriction_word(get_text(program.names, restriction.name))
@@ -99,6 +120,52 @@ function find_kept_facts(program::Program, body::Node)
     return facts
 end
 
+# The facts that a method keeps, each as a bit: those of its own `keeps`, and those of the set of its function. The code that the compiler makes from a
+# method, such as that of a default value, keeps none: the rule of the method looks at it, and a caller reads what it does.
+function find_method_facts(program::Program, slot::Int, tree::Node)
+    facts = find_kept_facts(program, tree.children[3])
+    function_facts = find_function_facts(program, find_function_name(program, slot))
+    if function_facts != 0 && find_code_definition(program, slot) == 0
+        return facts
+    end
+    return facts | function_facts
+end
+
+# The facts of the set in the line of a function, each as a bit.
+function find_function_facts(program::Program, name::Int)
+    facts = 0
+    if has_set(program, name)
+        tree = ask_tree(program, get_function_set_slot(program.names, name))
+        if has_function_set(tree)
+            for restriction in tree.children[1].children
+                facts = facts | find_restriction_facts(program, restriction.name)
+            end
+        end
+    end
+    return facts
+end
+
+# The facts that a call such as `select area(Shape)` keeps, each as a bit: those of the set of its function that hold for the call too, because each method
+# that the run can select keeps them. The other facts do not go to the call. It is the step that breaks `exact_types`. It throws an exception when no method
+# fits, or when two fit and none of them accepts fewer types. It can put its result into a box, which is a new value. And a caller that asks who holds an
+# object needs the objects, which no word says.
+function find_selected_facts(program::Program, slot::Int)
+    if !has_slot_start(program.names, slot, SELECT_SLOT_START)
+        return 0
+    end
+    passed = get_fact_bit(FACT_READS_ONLY) | get_fact_bit(FACT_NO_OUTSIDE_EFFECT) | get_fact_bit(FACT_ENDS) | get_fact_bit(FACT_SAME_RESULT)
+    return find_function_facts(program, find_function_name(program, get_inner_slot(program.names, slot))) & passed
+end
+
+# Whether the line of a function has a set. A function without a set costs one input. The name of a function that the compiler makes has a space, as in
+# `default area`, and such a function has no line.
+function has_set(program::Program, name::Int)
+    if find_byte(get_text(program.names, name), 32) != 0
+        return false
+    end
+    return ask(program, ASK_SOURCE, get_function_set_slot(program.names, name)) != ""
+end
+
 # The facts of a word, or of each word of a set and of the sets in it, each as a bit.
 function find_restriction_facts(program::Program, name::Int)
     names = program.names
@@ -142,21 +209,108 @@ function get_restriction_word(fact::Int)
     return NO_OUTSIDE_EFFECT_WORD
 end
 
-# The rule of a method with a `keeps`: each fact of its set is a yes that rests on no promise. A fact that the compiler can not show breaks the rule too.
-# The error stands at the step that is the cause, or at the declaration that is the promise. A method that keeps its set reads only the answers about the
-# facts of the set, so a change of another fact does not run the rule again.
+# The rule of a method with restrictions: each fact of its own set and of the set of its function is a yes that rests on no promise. A fact that the
+# compiler can not show breaks the rule too. The error stands at the step that is the cause, or at the declaration that is the promise. A method that keeps
+# its sets reads only the answers about their facts, so a change of another fact does not run the rule again. A call can leave out an argument with a default
+# value, so the code of this call keeps the facts too.
 function check_kept_facts!(checker::FunctionChecker)
     program = checker.program
-    facts = list_facts(find_kept_facts(program, checker.tree.children[3]))
+    facts = list_facts(find_method_facts(program, checker.slot, checker.tree))
+    broken = find_broken_facts(program, checker.slot, facts)
+    for fact in broken
+        problem = describe_restriction_break(checker, fact)
+        if program.needed == 0
+            add_restriction_error!(checker, problem.node, fact, problem.text)
+        end
+    end
+    if program.needed == 0 && length(facts) > length(broken)
+        check_default_values!(checker, facts, broken)
+    end
+end
+
+# The facts that the code of a slot does not show without a promise.
+function find_broken_facts(program::Program, slot::Int, facts::Vector{Int})
     texts = String[]
     for fact in facts
-        push!(texts, ask_also(program, get_fact_question(fact), checker.slot))
+        push!(texts, ask_also(program, get_fact_question(fact), slot))
     end
+    broken = Int[]
     for index in 1:length(facts)
+        if program.needed == 0 && !is_shown_fact(texts[index])
+            push!(broken, facts[index])
+        end
+    end
+    return broken
+end
+
+# The code of a call that leaves an argument out, the name of this argument, and its default value, which the code computes.
+struct DefaultCode
+    slot::Int
+    name::Int
+    value::Node
+end
+
+# The codes of a method for its default values: first those of its keywords, and then those of its other arguments. Each code computes the default value of
+# its own argument, and the other values that it computes belong to the codes before it.
+function list_default_codes(program::Program, slot::Int, tree::Node)
+    names = program.names
+    codes = DefaultCode[]
+    method = get_positional_slot(names, slot)
+    given = list_keywords(tree)
+    for place in 1:length(given)
+        last = length(given) + 1 - place
+        if length(given[last].children) == 2
+            others = Node[]
+            for index in 1:length(given)
+                if index < last || length(given[index].children) == 1
+                    push!(others, given[index])
+                end
+            end
+            push!(codes, DefaultCode(get_body_slot(names, method, others), given[last].name, given[last].children[2]))
+        end
+    end
+    types = get_slot_types(names, method)
+    exact_types = get_method_types(program, method)
+    count = length(types)
+    while count > 0
+        argument = tree.children[1].children[count]
+        if length(argument.children) != 2
+            return codes
+        end
+        code = make_selection_slot(names, DEFAULT_SLOT_START, get_slot!(names, find_function_name(program, method), copy_first_types(types, count - 1)))
+        if is_exact_slot(names, method)
+            # The arguments that the call gives can leave a type parameter without a type.
+            code = find_called_slot(program, code, tree.name, copy_first_types(exact_types, count - 1))
+        end
+        push!(codes, DefaultCode(code, get_argument_name(names, argument, count), argument.children[2]))
+        count = count - 1
+    end
+    return codes
+end
+
+# Check that the default values of a method keep its facts. The facts in `broken` have an error already, and each other one gets at most one error.
+function check_default_values!(checker::FunctionChecker, facts::Vector{Int}, broken::Vector{Int})
+    program = checker.program
+    names = program.names
+    for code in list_default_codes(program, checker.slot, checker.tree)
+        asked = Int[]
+        for fact in facts
+            if !has_number(broken, fact)
+                push!(asked, fact)
+            end
+        end
+        for fact in find_broken_facts(program, code.slot, asked)
+            made = check_function(program, code.slot, get_code_tree(program, code.slot, ask_tree(program, code.slot)))
+            problem = describe_restriction_break(made, fact)
+            if program.needed != 0
+                return
+            end
+            push!(broken, fact)
+            place = combine_texts(["in the default value of `", get_text(names, code.name), "`, "])
+            add_restriction_error!(checker, code.value, fact, combine_texts([place, problem.text]))
+        end
         if program.needed != 0
             return
-        elseif !is_shown_fact(texts[index])
-            add_restriction_error!(checker, facts[index])
         end
     end
 end
@@ -172,17 +326,42 @@ function list_facts(bits::Int)
     return facts
 end
 
-function add_restriction_error!(checker::FunctionChecker, fact::Int)
+function add_restriction_error!(checker::FunctionChecker, node::Node, fact::Int, problem::String)
+    insert_check_error!(checker, node, combine_texts(["`", get_method_text(checker), "` keeps ", describe_restriction(checker, fact), ", and ", problem]))
+end
+
+# The node with a number in the tree of a code, or the whole tree when it has none. The nodes that the compiler adds to the code of a call without keywords
+# have the number 0, so the search looks at each child.
+function find_code_node(tree::Node, number::Int)::Node
+    if tree.number != number
+        for child in tree.children
+            found = find_code_node(child, number)
+            if found.number == number
+                return found
+            end
+        end
+    end
+    return tree
+end
+
+# What breaks a restriction, and the node where it stands.
+struct RestrictionBreak
+    node::Node
+    text::String
+end
+
+# What the checked code of a slot does against a fact.
+function describe_restriction_break(checker::FunctionChecker, fact::Int)
     names = checker.program.names
     tree = checker.tree
     text = ask(checker.program, ASK_SUMMARY, checker.slot)
     if checker.program.needed != 0
-        return
+        return RestrictionBreak(tree, "")
     end
     summary = read_summary(text)
     parts = list_cause_parts(checker.program, checker.slot, fact)
     if checker.program.needed != 0
-        return
+        return RestrictionBreak(tree, "")
     end
     value = summary.values[fact]
     step = make_no_step()
@@ -191,7 +370,7 @@ function add_restriction_error!(checker::FunctionChecker, fact::Int)
     end
     node = tree
     if step.node != 0
-        node = find_node(tree, step.node)
+        node = find_code_node(tree, step.node)
     end
     declaration = find_declaration(names, tree.children[3], fact)
     problem = "the compiler can not show it"
@@ -205,7 +384,7 @@ function add_restriction_error!(checker::FunctionChecker, fact::Int)
         end
     elseif value == FACT_DECLARED_YES && fact == FACT_ENDS
         problem = "this call ends only by the measures of the cycle of calls, which are a promise"
-    elseif is_call_step(step.kind)
+    elseif has_method_step(step.kind)
         problem = combine_texts([describe_called_break(checker, summary, fact), describe_way(names, parts, fact)])
     elseif step.kind == STEP_STORE && fact == FACT_READS_ONLY
         problem = combine_texts([describe_write(checker, node), " changes ", describe_changed_objects(checker, summary.causes[fact])])
@@ -214,27 +393,35 @@ function add_restriction_error!(checker::FunctionChecker, fact::Int)
     elseif step.kind != NO_CAUSE_STEP
         problem = parts[1].text
     end
-    if checker.program.needed != 0
-        return
-    end
-    insert_check_error!(checker, node, combine_texts(["`", get_text(names, checker.slot), "` keeps ", describe_restriction(checker, fact), ", and ", problem]))
+    return RestrictionBreak(node, problem)
 end
 
-# The word of a fact, with the name in the `keeps` of the method that brings it, when this is a set.
+# The word of a fact, with the set that brings it. The own `keeps` of the method counts before the set of its function.
 function describe_restriction(checker::FunctionChecker, fact::Int)
     program = checker.program
-    word = combine_texts(["`", get_restriction_word(fact), "`"])
-    for statement in checker.tree.children[3].children
-        if statement.kind == NODE_KEEPS
-            for restriction in statement.children
-                if has_fact(find_restriction_facts(program, restriction.name), fact)
-                    name = get_text(program.names, restriction.name)
-                    if is_restriction_word(name)
-                        return word
-                    end
-                    return combine_texts([word, " of `", name, "`"])
-                end
+    body = checker.tree.children[3]
+    if has_fact(find_kept_facts(program, body), fact)
+        for statement in body.children
+            if statement.kind == NODE_KEEPS
+                return describe_word(program, statement, fact)
             end
+        end
+    end
+    name = find_function_name(program, checker.slot)
+    set = ask_tree(program, get_function_set_slot(program.names, name)).children[1]
+    return combine_texts([describe_word(program, set, fact), ", which the function `", get_text(program.names, name), "` keeps"])
+end
+
+# The word of a fact, with the name in a `keeps` that brings it, when this is a set.
+function describe_word(program::Program, statement::Node, fact::Int)
+    word = combine_texts(["`", get_restriction_word(fact), "`"])
+    for restriction in statement.children
+        if has_fact(find_restriction_facts(program, restriction.name), fact)
+            name = get_text(program.names, restriction.name)
+            if is_restriction_word(name)
+                return word
+            end
+            return combine_texts([word, " of `", name, "`"])
         end
     end
     return word
@@ -279,7 +466,7 @@ function describe_called_break(checker::FunctionChecker, summary::Summary, fact:
     elseif value == FACT_ONLY_PRINTS
         return combine_texts(["this call", describe_no(FACT_NO_OUTSIDE_EFFECT, true)])
     elseif fact == FACT_KEEPS_NOTHING && value == FACT_NO
-        return "this call can put an object of an argument into the result, into another argument or into C"
+        return "this call can put an object of an argument into the result, into another argument, into C or into a task"
     elseif fact == FACT_KEEPS_NOTHING
         return "the compiler can not say who holds an object of an argument after this call"
     elseif fact == FACT_FRESH_RESULT && value == FACT_NO
@@ -333,6 +520,8 @@ function describe_way(names::TextTable, parts::Vector{CausePart}, fact::Int)
     count = length(parts)
     if count == 1 && is_open_call(names, parts[1].step)
         return ": it is the call of a value, whose code the run finds"
+    elseif count == 1 && fact == FACT_ENDS && has_slot_start(names, parts[1].step.name, SELECT_SLOT_START)
+        return ": it selects its method when the program runs, and one that it can select is in the same cycle of calls"
     elseif count == 1 && fact == FACT_ENDS
         return combine_texts([": ", describe_method(names, parts[1].step.name), " is in the same cycle of calls"])
     elseif count == 1 && fact == FACT_THROWS_NOTHING

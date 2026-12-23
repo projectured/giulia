@@ -78,6 +78,19 @@ machine. So a block has the same bytes in each process, and its key can be the h
   ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)).
   `hasmethod(width, Tuple{typeof(item)})` gives the run process the type at each place in memory at the start of the function, and the block
   `has width(Item)`. This block has the form of `methods width(Item)`, with the place of each method in place of its entry ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
+- **Operations with open types.** `a + b` with `a::Any` and `b::Int` calls the slot `select +(Any, Int)`. Its code goes through these ways in order:
+  1. Two values of the type `Int` have their instructions in the slot.
+  2. The run process computes the operation with `compute_operation` or `test_operation`, when no value has a type of the program. It gives a value of an open type, or a `Bool`.
+  3. The table of selections gives the entry of the own method that wins. When no method wins, it gives a null address, because a bit in the number of the methods of the block
+     `methods +(Any, Int)` says that the language has the operation too.
+  4. The run process gets the values again with the mark that no method takes them. It computes the operation, or it ends the run with the exception of Julia.
+  5. For a comparison of two arrays, two tuples or two values without an own method, the slot calls a tree of the language, such as `language ==(Any, Any)`. This tree reads the parts with
+     the slots `select length(::Any)` and `select getindex(::Any, Int)`. No method of the program for one of its types takes a written `Any`, and Julia calls none here either.
+
+  A slot has only the ways that its types can reach. An operation with a written exponent has the slot `select ^(Any, ::Int)`, because Julia computes `x ^ 2` in another way than `x ^ n`
+  ([decision 172](../../design/architecture-decisions.md#172-the-run-process-computes-an-operation-with-open-types)).
+- **A place that changes a number.** A value of an open type that goes to a field, an element, a variable or a result of the type `Float64` gets a test of its type. A value of another type
+  goes to `convert_value` of the run process, which gives the changed value or the exception of `convert` in Julia.
 - **`invoke`.** `invoke(width, Tuple{Item}, label)` calls the slot `width(Item)`, as a direct call. The code computes all values, and then it tests each value of an
   open type that can have another type than the written one. `invoke(width, Tuple{typeof(item), Any}, item, 1)` calls `select width(Item, ::Any)`. The code of this
   slot gives the run process the type of the first value and the type `Any` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)).
@@ -89,9 +102,11 @@ machine. So a block has the same bytes in each process, and its key can be the h
   start of the block that the variable belongs to, and each closure holds the address of the box. Each use of the variable reads or writes the box.
 - **The call of a value whose type only the run knows.** The code reads the number of the type of the value, and its description. The description has a list of
   calls at its end: for each number of arguments that a call can give, this number and the slot of an entry. A type that is no function has no list.
-  The entry gets the called value and each argument as a pointer to a value of an open type. It gives the result in the same form, and the address 0 when the function gives no value.
+  The entry gets the called value and each argument as a pointer to a value of an open type. It gives the result in the same form, and the address 0 when the function gives no value. A method with
+  the result type `Any` gives the address 0 too, when it passes on such a call in a `return`. So the code compares the address with 0 at each use of the value of a call with this result type, and stops the run there.
   The entry of a closure is `called Closure {1, f(Int)}(Any)`, which tests the types that the closure writes, and calls its code. The entry of a function is
-  `called width(Any)`. With one method for this number of arguments it tests the types and calls the method, and else it selects as `select width(Any)` does. A new
+  `called width(Any)`. With one method for this number of arguments it tests the types and calls the method, and else it selects as `select width(Any)` does. The entry
+  `called length(Any)` of a function of the language calls `select length(Any)`. A new
   closure adds a description, and no list of all closures changes. A struct with a method of its call has such a list too, and its entry is `called ::(AtLeast, Any)` ([decision 142](../../design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)).
 - **A struct that is a function.** `function (limit::AtLeast)(value::Int)` is a method of the function `::` of the language, in the slot `::(AtLeast, Int)`, and the struct is its first argument. An answer shows the slot
   as `(::AtLeast)(Int)`. The call `limit(5)` calls this slot, or holds a copy of its code, and the call of a `shape::Shape` calls `select ::(Shape, Int)`
@@ -140,13 +155,14 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 136 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 139 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
 ([The exceptions that leave a method](#the-exceptions-that-leave-a-method)), the 103rd is the list of the calls that waited at the last throw,
-and the 106th is the list of the scoped values ([Scoped values](#scoped-values)). The others are functions of
-[Machine.c](../../../runtime/Machine.c) that the code calls through the machine:
+the 106th is the list of the scoped values ([Scoped values](#scoped-values)), the 122nd is the line of the tasks,
+and the 123rd is the number of the blocks that delay a stop ([Exceptions](#exceptions)). The others are functions of
+[Machine.c](../../../runtime/Machine.c) and [Task.c](../../../runtime/Task.c) that the code calls through the machine:
 
 | Entry | What it does |
 | --- | --- |
@@ -157,6 +173,7 @@ and the 106th is the list of the scoped values ([Scoped values](#scoped-values))
 | `make_text` | gives a text with the bytes of an array |
 | `join_parts` | gives one text with the texts of some values ([A text from values](#a-text-from-values)) |
 | `print_parts` | gives the text of some values to the output of the process ([A text from values](#a-text-from-values)) |
+| `parse_number` | writes the number in a text to the frame of the caller. Without such a number it throws the exception of `parse`, or says so to a `tryparse` ([A number from a text](#a-number-from-a-text)) |
 | `make_undefined_array` | gives an array with a count of elements without a value ([below](#elements-without-a-value)) |
 | `compare` | says whether two rows of bytes are equal |
 | `find_c_function` | gives the address of a C function, or ends the run |
@@ -179,6 +196,11 @@ and the 106th is the list of the scoped values ([Scoped values](#scoped-values))
 | `set_scoped_value`, `leave_scoped_values` | gives a scoped value a new value at the start of a `with`; takes the last changes back at its end |
 | `take_named_part` | gives the part of an open tuple with a name as a value of an open type, or ends the run: for `options.width` with `options::NamedTuple`, and for `getfield` with a name that is a value |
 | `copy_c_text` | for `unsafe_string`: gives a text with the bytes at an address of C, or ends the run for the null address |
+| `make_task`, `get_current_task` | makes a task for a function; gives the task that runs |
+| `schedule_task`, `yield_task` | puts a task at the end of the line; does it with the task that runs |
+| `wait_for_task`, `wait_for_notice`, `notify_tasks` | returns when a task ended; gives the value of the `notify` that ends the wait for a condition; wakes the tasks that wait for a condition |
+| `sleep_task`, `read_time`, `read_clock` | for `sleep(seconds)`, `time()` and `time_ns()` |
+| `add_waiter`, `monitor_task` | for `Base._wait2(task, waiter)` and `errormonitor(task)` |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
@@ -482,6 +504,17 @@ of the machine, which computes the size, takes the memory and writes the bytes.
 - **A `print` or a `println` writes the same row** and calls `print_parts`, with a word that says if a new line follows. The entry makes the text in memory of the C library, so a print
   makes no value and starts no search. It gives the whole text in one call to the function that `set_output` of the process named. A process without this function drops the text.
 
+## A number from a text
+
+`parse(T, text)` and `tryparse(T, text)` call the entry `parse_number` of the machine with the kind of the number, as in a part of a text, and the count of its bits. The
+entry writes the bytes of the number to the start of the row for the parts of a text, so each method with such a call has a row for at least one part.
+
+- **`parse`** loads the number from there. When the text has no such number, the entry does not come back: it throws the exception, with the fault `FAULT_NO_NUMBER` or `FAULT_OVERFLOW`.
+- **`tryparse`** puts the number into a box, or takes the box of `nothing`.
+- **[NumberText.c](../../../runtime/NumberText.c) reads the text.** A decimal number with at most 19 digits and without a space goes a short way, with eight digits in one step. A float then needs
+  one operation with two exact numbers, or one product with the first 64 bits of a power of five, from the table of [FloatText.c](../../../runtime/FloatText.c). When this product can not decide
+  the last bit, `strtod_l` of the C library reads the text.
+
 ## Arguments
 
 A caller gives each argument in the type of the signature. The variable of the argument can also get values of other types, such as `nothing` or
@@ -489,12 +522,16 @@ the exception of a `catch`, and then its type is wider. So the start of the func
 
 ## Exceptions
 
-A `try` keeps a handler of 8 words in the frame of its function. The code fills it as `llvm.eh.sjlj.setjmp` needs it: the second word is the
+A `try` keeps a handler of 9 words in the frame of its function. The code fills it as `llvm.eh.sjlj.setjmp` needs it: the second word is the
 place where the code continues, and the third one is the stack pointer. The first word is for a frame pointer, and nobody fills it. The sixth word holds the handler that waited before, and the entry `handler` of the
 machine then points to the new one. Each way out of the `try` puts the handler before it back into the machine. The entry `throw` takes the
 last handler from the machine and continues at its place with its stack pointer, as `llvm.eh.sjlj.longjmp` does.
 
-A throw jumps over the ends of the methods that it leaves, and each of them would write the old value of its active declaration back. So at
+A stop by a person waits while `stop_delays` of the machine is not 0. Each copy of a `finally` block writes the number of its `try` plus 1 at its start, and the number of its `try` at its end. A
+`disable_sigint` adds 1 before its call and takes it away after it. A throw jumps over these ends, so the seventh word of a handler keeps the number at the start of the `try`, and the code of the `catch`
+writes it back.
+
+A throw also jumps over the ends of the methods that it leaves, and each of them would write the old value of its active declaration back. So at
 the safety level 2, the last two words of a handler keep `active_declaration` and `active_writes_declaration` at the start of the `try`, and the
 code of the `catch` and of the `finally` writes them back before each other thing. The code of the levels 1 and 0 does not use these two words.
 The words of the measures and of the declared exceptions need no place in the handler: the machine takes the records of the calls that an exception leaves away
@@ -563,6 +600,26 @@ value marks this slot, and an edit of the first value gives a program that runs 
 `set_scoped_value` writes the slot, the address from before and the place of its frame in the stack into the list of the changes. The end of a `with` takes the last changes back. **An exception** jumps over
 this end. So before the run continues at a handler, the machine takes back each change whose place is below the stack pointer of the handler (`leave_scopes` of
 [Machine.c](../../../runtime/Machine.c)), as it does with the records of the measures. A `with` needs no handler, so it costs no more than its changes and its call. The end of a run takes all changes back.
+
+## Tasks
+
+The code of a task is the code of a closure, so a task needs no code of its own. The compiler reads `@async value` as `schedule(Task(() -> value))`:
+
+```text
+@async f(x)                   a closure with x, make_task(table, closure, types), schedule_task(table, task, nothing, false, types)
+fetch(task)                   wait_for_task(table, task, types), and a load of the field `result` of the task
+wait(condition)               wait_for_notice(table, condition)
+Base._wait2(task, waiter)     add_waiter(table, task, waiter, types)
+Base.isempty(condition)       a load of the first task that waits, and a comparison with 0
+errormonitor(task)            monitor_task(table, task)
+Base.Condition()              an object with two empty addresses: the first and the last task that waits
+```
+
+`types` is a constant of the function with the numbers of the types that the run process makes: the task, the exceptions of the faults, and the value of `catch_backtrace()`. The run process knows no type of a
+program by itself, so each call that can make a task brings the constant.
+
+A switch between two tasks occurs only inside a function of the machine. So the code of a program keeps no value in a register over a switch but in the six registers that each call keeps, and it needs no
+instruction for the tasks where no task is used. [tasks.md](../runtime/tasks.md) has the switch and the stacks.
 
 ## The table of the calls
 
@@ -634,10 +691,11 @@ A test that needs the exact calls of a program sets the limit to 0. [testing-gui
 | [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) | the functions in LLVM that the code of a function can call: the stop, the throw, the checks of a condition and the checks of the run process, the memory of a new value, the powers, `llvm.sqrt` and the characters |
 | [LlvmText.gl](../../../compiler/LlvmText.gl) | the code of statements and calls, and the code for a traced run |
 | [LlvmOperation.gl](../../../compiler/LlvmOperation.gl) | the code of the operators and of the functions of the language |
+| [OpenOperation.gl](../../../compiler/OpenOperation.gl) | the operations with open types: the types that a value can have, the type of the result, and the ways of the slot |
 | [LlvmTuple.gl](../../../compiler/LlvmTuple.gl) | the code of tuples: their parts, the open tuple, `isa` and `===`, a loop over the parts, and a value that is taken apart |
 | [CFunction.gl](../../../compiler/CFunction.gl) | the slot and the block of a C function, and the code of a `ccall` |
 | [CMemory.gl](../../../compiler/CMemory.gl) | the check and the code of `unsafe_load`, `unsafe_store!` and `unsafe_string`, and their slots |
 | [Description.gl](../../../compiler/Description.gl) | the description of a type as a constant for LLVM |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types, and the block of their methods |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function with its copies, and the text of each slot without a definition |
-| [Runtime.h](../../../runtime/Runtime.h), [Machine.c](../../../runtime/Machine.c) | the same layout of a value and the same machine, as the run process sees them |
+| [Runtime.h](../../../runtime/Runtime.h), [Machine.c](../../../runtime/Machine.c), [OpenOperation.h](../../../runtime/OpenOperation.h) | the same layout of a value and the same machine, as the run process sees them |

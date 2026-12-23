@@ -68,22 +68,28 @@ function find_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_li
 end
 
 # The questions that the answer about the body of each caller of a function read: its result type, or only the methods of its name when the caller has an obstacle
-# before the call. A caller with an obstacle that calls a method of a function of the language read only the selection for the types of its call.
+# before the call. A caller with an obstacle that calls a method of a function of the language read only the selection for the types of its call,
+# and a caller that calls `select f(T)` read the selection for this slot.
 function list_call_questions!(program::Program, slot::Int)
     name = find_function_name(program, slot)
     methods = get_question!(program, ASK_METHODS, get_list_name(program.names, name))
     questions = [get_question!(program, ASK_RESULT_TYPE, slot), methods]
-    if takes_methods(name)
-        for reader in load_readers!(program, methods)
-            if program.questions[reader].kind == ASK_SELECTION
-                push!(questions, reader)
-            end
+    for reader in load_readers!(program, methods)
+        question = program.questions[reader]
+        if question.kind == ASK_SELECTION && (takes_methods(name) || has_slot_start(program.names, question.name, SELECT_SLOT_START))
+            push!(questions, reader)
         end
     end
     return questions
 end
 
-# The slots of the functions that call the function in a slot now. A call in a closure is a call of the method that has the closure.
+# Whether a slot with a body is a function of the program. A call in a closure is a call of the method that has the closure, and nothing calls the method of
+# a request.
+function is_program_function(names::TextTable, slot::Int)
+    return !is_closure_slot(names, slot) && !is_request_method(names, slot)
+end
+
+# The slots of the functions that call the function in a slot now.
 function list_callers(bound::BoundProgram, slot::Int)
     program = bound.program
     callers = Int[]
@@ -91,7 +97,7 @@ function list_callers(bound::BoundProgram, slot::Int)
         for reader in load_readers!(program, read)
             question = program.questions[reader]
             if question.kind == ASK_BODY && get_question_state(program, reader) == STATE_VALID && is_calling(program, question.answer, slot) &&
-               !has_number(callers, question.name) && !is_closure_slot(program.names, question.name)
+               !has_number(callers, question.name) && is_program_function(program.names, question.name)
                 push!(callers, question.name)
             end
         end

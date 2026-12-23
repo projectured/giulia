@@ -122,15 +122,14 @@ function get_group_text!(bound::BoundProgram, group::Int, first_methods::Vector{
     return saved
 end
 
-# Whether a thing of a group has a text in its file. A function without a comment that stands directly before its first method has none, and
-# then the load puts it there.
+# Whether a thing of a group has a text in its file. A function without a comment and without a set that stands directly before its first method has
+# none, and then the load puts it there.
 function has_line(bound::BoundProgram, members::Vector{Int}, place::Int, first_methods::Vector{Int})
     index = members[place]
     if load_thing!(bound, index).kind != NODE_FUNCTION_NAME || first_methods[index] == 0
         return true
     elseif place < length(members) && members[place + 1] == first_methods[index]
-        text = get_thing_text!(bound, index)
-        return find_byte(text.text, 35) != 0
+        return has_function_text(load_thing!(bound, index))
     end
     return true
 end

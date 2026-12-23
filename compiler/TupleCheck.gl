@@ -360,7 +360,7 @@ function selects_by_tuple(program::Program, name::Int)
     counts = Int[]
     tuple_counts = Int[]
     for method in list_methods(program, name)
-        types = get_method_types(program, method)
+        types = find_limit_types(program, method)
         has_tuple = false
         for type in types
             has_tuple = has_tuple || names_tuple(program.names, type)
@@ -373,6 +373,22 @@ function selects_by_tuple(program::Program, name::Int)
         push!(counts, length(types))
     end
     return false
+end
+
+# A method of the program for a function of the language that takes a tuple, or 0. The function itself takes each count of values, so its call as a value would select this method
+# by the types in a tuple.
+function find_tuple_method(program::Program, name::Int)
+    if !is_value_function(name)
+        return 0
+    end
+    for method in list_methods(program, name)
+        for type in find_limit_types(program, method)
+            if names_tuple(program.names, type)
+                return method
+            end
+        end
+    end
+    return 0
 end
 
 # `typeof` of a tuple gives a type that the program names. A tuple with a part of an open type has a type that only the run knows. In the question of a `hasmethod` and

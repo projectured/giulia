@@ -789,6 +789,27 @@ function find_widest_types(program::Program, method::Int)
     return types
 end
 
+# The types of a method as its definition writes them, with the limit of each type parameter in its place: `Vector{Any}` for `Vector{T}`, and `Any` for `T`. They
+# say which kinds of values the text of the method names.
+function find_limit_types(program::Program, method::Int)
+    names = program.names
+    general = get_general_slot(names, method)
+    types = get_method_types(program, general)
+    if !has_slot_mark(names, types)
+        return types
+    end
+    signature = ask_signature(program, general)
+    match = make_match(program, signature, Int[])
+    limits = Int[]
+    for parameter in signature.parameters
+        push!(limits, widen_type(match, parameter.name))
+    end
+    for index in 1:length(types)
+        types[index] = replace_parameters(names, signature.types[index], signature.parameters, limits)
+    end
+    return types
+end
+
 function widen_type(match::TypeMatch, type::Int)::Int
     names = match.program.names
     index = find_parameter(match, type)
