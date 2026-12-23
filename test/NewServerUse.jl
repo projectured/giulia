@@ -22,9 +22,9 @@ function start_new_server(folder; seed = 0, settings = get(ENV, "GIULIA_SETTINGS
     return process
 end
 
-"Call a function with a function that sends a command to the server of a folder. `seed` is that of `start_new_server`."
-function with_new_server(action, folder; seed = 0)
-    process = start_new_server(folder; seed)
+"Call a function with a function that sends a command to the server of a folder. The options are those of `start_new_server`."
+function with_new_server(action, folder; options...)
+    process = start_new_server(folder; options...)
     try
         action((arguments...; options...) -> send_command(folder, arguments...; options...))
     finally
@@ -44,6 +44,12 @@ function run_store_query(folder, query, values...)
         Giulia.close_database!(database)
     end
 end
+
+"The parts that things got with a program: the long number of the thing, the part, and its version, or `nothing` when the thing lost it."
+read_new_parts(folder, number) = Set(run_store_query(folder, """
+    SELECT (SELECT text FROM texts WHERE number = thing), part,
+           CASE WHEN version = 0 THEN NULL WHEN part = ? THEN CAST(version AS TEXT) ELSE (SELECT text FROM texts WHERE number = version) END
+    FROM changes WHERE program = ?""", Giulia.PART_SHORT_NUMBER, number))
 
 "The processes under a process: the number, the depth, the parent, the command line and the name of each one. A holder has the name `holder`."
 function list_process_tree(process_id, depth = 1)

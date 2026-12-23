@@ -1,8 +1,8 @@
 # A program prints values and reads numbers
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P7. The owner added `tryparse` on the same day. Step 1 is
-> done, and step 2 on 2026-12-23. Step 3 starts when step 2 is on `main`, and step 4 when step 3 is on `main`.
-> Each step goes to `main` and to GitHub when all its tests pass (the owner, 2026-12-22 and 2026-12-23).
+> **Status (2026-12-23):** done. The owner approved the plan on 2026-12-22, with its proposals P1 to P7, and added `tryparse` on the same day. All 4 steps are done. On
+> 2026-12-23, the owner let step 4 start before step 3 is on `main`, and then decided that both steps go to `main` in one land. The limit of the measure 3 does not hold, and the
+> owner accepted the larger sizes ([section 7](#7-the-measures)).
 
 ## 1. The goal
 
@@ -25,7 +25,7 @@ Giulia refuses `println`, `parse` and `"$count"`. The same program needs functio
 a number and for the call of `write`. It then has 68 lines without its tests.
 
 All four parts are standard Julia: `println`, `string` and `parse` are functions of `Base`, and Julia reads `"a$x"` as the call `string("a", x)`.
-[The plan of the values](the-language-gets-the-values-of-julia.md) has the text with values, `string` and the print in its step 4. That step waits for closures and type
+[The plan of the values](../pending/the-language-gets-the-values-of-julia.md) has the text with values, `string` and the print in its step 4. That step waits for closures and type
 parameters. The parts of this plan need neither.
 
 This plan answers one question:
@@ -157,7 +157,7 @@ number that does not fit.
   and writes the bytes. The texts of the parts lie on the stack during the allocation, so a search for free memory keeps them and does not move them
   ([memory.md](../../documentation/package/runtime/memory.md)).
 - **The text of a value** is that of `string` in section 3. A float uses `write_float_text` without its type, as
-  [part 3 of the plan of the values](the-language-gets-the-values-of-julia.md#part-3-the-print-of-a-float) proposed.
+  [part 3 of the plan of the values](../pending/the-language-gets-the-values-of-julia.md#part-3-the-print-of-a-float) proposed.
 - **The facts.** A text from values has no effect, changes no value, and is the same for the same values.
 
 ### 5.2 The output
@@ -177,10 +177,10 @@ number that does not fit.
 - **A request that fails or crashes** also shows its output, because an agent then needs it most. So this text lies in memory that the instance shares with its backup, as the
   fault of a test does today.
 - **A closed pipe,** as in `./hanoi 20 | head`, ends an executable with the signal `SIGPIPE`, as a program in C. Julia throws an `IOError`, which the language does not have before
-  [the plan of the files](a-program-has-tasks-files-and-processes.md). Another error of the output, such as a full disk, ends the run with a reason, and no `catch` takes it.
+  [the plan of the files](../pending/a-program-has-tasks-files-and-processes.md). Another error of the output, such as a full disk, ends the run with a reason, and no `catch` takes it.
 
 **The effect (P4).** The owner decided on 2026-12-22 that a test needs no statement for what the system replaces, such as the clock
-([the plan of the tasks](a-program-has-tasks-files-and-processes.md#a-test-that-needs-the-outside)). The output of a test is such a thing. So the summary of a method tells two
+([the plan of the tasks](../pending/a-program-has-tasks-files-and-processes.md#a-test-that-needs-the-outside)). The output of a test is such a thing. So the summary of a method tells two
 effects apart: only a print, or something else outside.
 
 | The method | reaches only a print | reaches a C function without the pure declaration |
@@ -264,12 +264,68 @@ also need a new seed.
   place. For the same source, it needs 380.1 MB with this step and 379.8 MB without it. Five runs of the same code gave 378,256 to 379,536 kB.
 
   The random programs of `PrinterTest` found a fault that is older than this step: the reader took `Base.: (+)`, and Julia refuses a space after this `:`. The reader refuses it too now.
-- [ ] **Step 3: `print` and `println`.** Section 5.2.
+- [x] **Step 3: `print` and `println`.** Section 5.2.
   *Done when* each row of the two tables of section 5.2 has a test with the real server; a request that crashes shows its output; and the output of an executable equals that of stock
   Julia for the same program.
-- [ ] **Step 4: `parse` and `tryparse`, and the proof.** Section 5.4.
+  *Built on 2026-12-23,* for the values of P2. On that day the owner decided that tuples stay out of this step. The step keeps the seed of the branch `c-memory`, which goes to `main` first.
+  [Decision 173](../../documentation/design/architecture-decisions.md#173-a-print-is-an-effect-of-a-method-and-not-of-a-test) has the design, and
+  [PrintTest.jl](../../test/PrintTest.jl) the tests. These points were open in section 5.2, and the work on the step decided them:
+
+  | Question | Decision |
+  |---|---|
+  | How does the summary of a method tell the two effects apart? | The facts `no_outside_effect` and `same_result` have one more value, `FACT_ONLY_PRINTS`. It is a no, but the check of a test accepts it. |
+  | What does a method with `declares(same_result)` get for a print? | The same error as with `no_outside_effect`, because `same_result` includes that fact. |
+  | How does the run at level 2 know whether a test or a method declared the word? | The word of a test is below 0. A print stops the run only at a word above 0. |
+  | Are `println()` and `print()` without a value allowed? | Yes, as in Julia. Both are statements, and a use of their value is an error. |
+  | Where does the field stand in an answer? | After `outcome` in `evaluate`, and last in `explain`. A program that prints nothing has no such field. |
+  | What does `explain` show when the comparison of the two runs stops early? | The run of the program of now goes to its end after the report, so the text is that of the whole test. It does so only for a test that can print. |
+  | Does `explain` show the output of a test that passes? | No, because it runs nothing then. `giulia evaluate <name> 'test_steps()'` shows it. |
+  | What does a full output do when the pipe does not wait? | The executable waits with `poll`, and loses nothing. |
+  | What does a test with `declares(outside_effect)` that only prints get? | A warning that the `declares` is not needed. |
+
+  The random programs of the comparisons print too: `executables` compares the output of a file with that of stock Julia, `instances` the field `output`, and `conditions` the
+  declarations that a print breaks.
+  `questions` counts the functions that only print.
+
+  Facts of the work:
+
+  - A run of the other 49 test files on 2026-12-23 passed, but for `KeptAnswerTest`. It found no wrong answer. A print gives two facts a new value, so the seed 25 has too few functions with
+    a declared fact, and none of the seeds 25 to 35 has enough of each kind. The work before this step on `main` changes the same random programs, so the seed comes after the last merge.
+  - The word of a test is below 0 at level 2, so each check for a C function and for a write of the memory of C must ask whether the word is "not 0". A branch that asks for "at least 1"
+    merges without a conflict, and then no such call stops a test. `PrintTest` has a test for this.
+  - A print of stock Julia lets another task run when the output is a terminal or a pipe, and not when it is a file. Three runs of each kind on 2026-12-23 showed this. A print of Giulia never
+    does it, so its order is one that stock Julia gives. The tests compare the output of tasks only with a file.
+- [x] **Step 4: `parse` and `tryparse`, and the proof.** Section 5.4.
   *Done when* 10,000 random texts for each type, half of them wrong, give the number, the exception with the same `msg`, or the `nothing` of stock Julia; and the program of section 1 comes into
-  the repository as `test/HanoiProgram.gl`. Its executable gives the output of stock Julia for 1 to 10 disks. The report of the step has the measures of section 7.
+  the repository as [`example/hanoi.gl`](../../example/hanoi.gl). Its executable gives the output of stock Julia for 1 to 10 disks. The report of the step has the measures of section 7.
+  *Built on 2026-12-23.* The step keeps the seed of the branch `c-memory`: with it, `SeedTest` passes and `CloneTest` needs 11.6 % of the budget.
+  [Decision 176](../../documentation/design/architecture-decisions.md#176-the-run-process-reads-a-number-from-a-text-as-julia-does) has the design, and
+  [NumberTextTest.jl](../../test/NumberTextTest.jl) the tests. It uses the fixed numbers 139 for the entry of the machine, 91 for the helper, and 36 and 37 for the faults, because other
+  branches have the numbers before them.
+
+  Facts of the work:
+
+  - The Julia of this machine and v1.14.0-beta2 read numbers with `base/parse.jl` and `base/parsers/`, and not with `strtod`, as section 5.4 says. The results are the same, but Julia is
+    faster than the C library. So the run process got a short way too.
+  - The short way for floats gave the bits of `strtod` and `strtof` in each of 8.9 million random reads.
+  - `isspace` of Julia accepts some characters with too many bytes, such as `"\xe0\x80\xa0"`, so `parse` accepts them too.
+  - Each of the 64 test files passes. The random programs of `KeptAnswerTest` call `parse` too, so the test got the seeds 7056 and 7066. Their counts are at least two times each limit.
+  - The comparisons `language`, `executables`, `conditions` and `memory` with 8 rounds each, and `questions` with 16 rounds, give no difference. Their seeds start at 5101.
+  - `instances` with 8 rounds stops at the seed 5107, by a fault of its model that `main` has too: the print of Julia asks for `sizeof`, which stops for a struct below `AbstractString`.
+    With the correction of the branch `instance-faults`, the seeds 5107 to 5111 give no difference.
+
+  [number-text-times.jl](../../probe/number-text-times.jl) gave these times on 2026-12-23, one run on 2 cores beside other jobs:
+
+  | Call | Text | Julia, ns | First code, ns | Now, ns | Now against Julia |
+  |---|---|---|---|---|---|
+  | `parse(Int, text)` | a random `Int` | 8.3 | 26.0 | 8.2 | 1.00 |
+  | `parse(Int, text)` | from 0 to 999 | 4.7 | 8.5 | 5.9 | 1.26 |
+  | `tryparse(Int, text)` | a random `Int` | 8.8 | 26.7 | 9.7 | 1.10 |
+  | `tryparse(Int, text)` | a random `Int` and an `x` | 8.9 | 29.5 | 15.4 | 1.73 |
+  | `parse(Float64, text)` | at most 3 digits after the point | 9.9 | 40.0 | 10.4 | 1.05 |
+  | `parse(Float64, text)` | 16 or 17 digits | 15.5 | 52.8 | 16.8 | 1.08 |
+
+  The measure 2 holds. For the measure 4, the towers of Hanoi with 20 disks print 1,048,575 lines to `/dev/null` in 0.12 s, the best of 5 runs. Julia needs 0.24 s with its start.
 
 ## 7. The measures
 
@@ -284,12 +340,34 @@ The limits are proposals of the assistant. Nobody measured them.
 
 If a limit does not hold, the report names the cause. The owner then decides how to continue.
 
+**The limit of measure 3 does not hold, and the owner accepted the larger sizes on 2026-12-23.** The small run process without its symbols has these sizes:
+
+| | Bytes of the file | More than before the step | More bytes of code |
+|---|---|---|---|
+| Before step 3 | 141,592 | | |
+| With step 3 | 149,784 | 8,192 | 1,242 |
+| With step 4 | 153,880 | 4,096 | 6,581 |
+
+The linker puts code and data on pages of their own, so a file grows in steps of 4,096 bytes. In step 4, 2,664 bytes of the code make `parse` about as fast as in Julia.
+
+The run process is a part of each executable and of `giulia`, so these files grow too. The owner approved this on the same day, before the report had the numbers of this table:
+
+| | Before step 3 | With step 3 | With step 4 |
+|---|---|---|---|
+| An ordinary executable that only gives a number | 159,835 | 168,027, 5.1 % more | 172,123, 2.4 % more |
+| `giulia` | 409,656 | 422,528, 3.1 % more | 435,736, 3.1 % more |
+
+The executables of `GrownArray` and `Shapes` grow by 8,192 bytes with each step, to 181,537 and 183,329 bytes. The compiler needs up to 415,700 kB for its own source, 2.4 % over the
+record on `main`, of which 0.7 % comes from these steps. The owner accepted these three values too.
+
+With step 3, a new instance has 184 kB of memory alone, one page of 4 kB more than before. The owner accepted this on 2026-12-23. The limit of the table is 512 kB.
+
 ## 8. Not in this plan
 
 - **The text of a struct, an array, a type or an exception,** `show`, `repr`, `sprint` and `print(io, x)`: step 4 of the plan of the values.
 - **`"""…"""`,** `"a" * "b"`, `join` and `split`: steps 4 and 5 of the plan of the values.
 - **`parse` and `tryparse` with a `base` or for a `Bool`:** step 5 of the plan of the values.
-- **`stdin`, `readline`, `stderr` and files:** [the plan of the files](a-program-has-tasks-files-and-processes.md).
+- **`stdin`, `readline`, `stderr` and files:** [the plan of the files](../pending/a-program-has-tasks-files-and-processes.md).
 - **The output as a part of a test,** such as a test that compares what a function printed. It needs `sprint` or `redirect_stdout`.
 
 ## 9. Risks

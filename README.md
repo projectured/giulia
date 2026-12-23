@@ -137,13 +137,15 @@ store/giulia build main 'print_sample_total()' cart
 ./cart                                             # The cart costs 16.
 ```
 
+`sh example/hanoi.sh <new folder>` shows the same way in one script, for [a program](example/hanoi.gl) that reads a number from the command line and prints lines.
 `store/giulia` without a command prints its help. To stop the server, end its process. [The setup guide](documentation/guide/setup-guide.md) has more about both.
 
 ## Set up your agents
 
 An agent needs no plugin. It uses the command `store/giulia` in a shell, as you do.
 
-**1. Tell the agent where the program is.** Put these lines into the file with the instructions of your project, such as `AGENTS.md` or `CLAUDE.md`:
+**1. Tell the agent where the program is.** Put these lines into the file with the instructions of your project. This is `CLAUDE.md` for Claude Code, and `AGENTS.md` for many
+other agent programs:
 
 ```markdown
 The program of this project is in a Giulia store, not in files.
@@ -163,6 +165,8 @@ Work in a branch of your own. Merge it into `main` only when all tests pass.
   }
 }
 ```
+
+Claude Code uses these rules only in a folder that you trust. So start `claude` once in the folder of your project, and accept its question, before you let agents work alone.
 
 If your agent program runs commands in a sandbox, the sandbox must allow a connection to the socket file `store/socket`.
 
@@ -203,7 +207,7 @@ The agents with text files had no Julia session that stays open. Such a session 
 
 You can not move a usual Julia project to Giulia today, because the compiler accepts only a part of the language. These parts are planned:
 
-- **The language:** type parameters, dictionaries, macros, `println`, tasks, files, processes and threads. The library is still small.
+- **The language:** type parameters, dictionaries, macros, tasks, files, processes and threads. The library is still small.
 - **Live programs:** a program that runs keeps its data when a struct changes.
 - **Teams:** two stores share programs and the results of tests.
 - **Updates:** a store takes a new version of Giulia.

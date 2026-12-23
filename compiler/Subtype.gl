@@ -101,7 +101,23 @@ end
 
 # Whether a place of a type takes a value of the type `found`, which can change there.
 function fits_place(program::Program, found::Int, type::Int)
-    return can_take(program, type, found) || find_placed_type(program, found, type) != 0
+    return can_take(program, type, found) || find_placed_type(program, found, type) != 0 || needs_run_change(program, found, type)
+end
+
+# Whether only the run knows if a value of the open type `found` fits a place of a type, or changes there as `convert` of Julia does. For an open type of which
+# no value fits, this is false, and the place does not take it.
+function needs_run_change(program::Program, found::Int, type::Int)
+    if found == 0 || type == 0 || !is_open_type(program, found) || can_take(program, type, found)
+        return false
+    elseif can_meet(program, found, type)
+        return true
+    end
+    for number in FIRST_TYPE:NAME_BOOL
+        if can_meet(program, found, number) && find_placed_type(program, number, type) != 0
+            return true
+        end
+    end
+    return false
 end
 
 # Whether the fields of a struct take values of some types, one for each field.

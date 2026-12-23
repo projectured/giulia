@@ -50,15 +50,17 @@ const COMPILE_TEXT = """
     end
     """
 
+# Both tests that need the answers about the whole compiler use this program, because its questions are most of their work.
+const COMPILER_PROGRAM, SERVER_COUNT = compile_with_server_blocks(CompilerInJulia.SOURCE * COMPILE_TEXT)
+
 @testset "the compiler compiles itself" begin
-    program, server_count = compile_with_server_blocks(CompilerInJulia.SOURCE * COMPILE_TEXT)
-    @test find_errors(program.questions) == []
+    @test find_errors(COMPILER_PROGRAM.questions) == []
     # The functions that differ are those that reach the store, which only the server has.
-    @test server_count > 0.8 * length(program.offsets)
+    @test SERVER_COUNT > 0.8 * length(COMPILER_PROGRAM.offsets)
     # The last text has errors.
     texts = [CompilerInJulia.SOURCE, LANGUAGE_PROGRAM, "struct A\nx::\nend\nfunction f()\n return 1 +\nend\nfunction g()\nreturn h()\nend"]
     julia_module = Core.eval(CompilerInJulia, Expr(:toplevel, Meta.parse(COMPILE_TEXT), :(compile_text)))
-    results = run_calls(program, ["compile_text" => text for text in texts]; memory_limit = 2^32)
+    results = run_calls(COMPILER_PROGRAM, ["compile_text" => text for text in texts]; memory_limit = 2^32)
     @test [result.outcome for result in results] == fill(Giulia.passed, 3)
     @test [result.text for result in results] == [Base.invokelatest(julia_module, text) for text in texts]
 end
@@ -73,7 +75,7 @@ function check_layers(program)
 end
 
 @testset "an edit of a body of the compiler computes only the summaries of the methods that reach it" begin
-    program = ask_about(CompilerInJulia.SOURCE)
+    program = COMPILER_PROGRAM.questions
     methods = list_all_methods(program)
     ask_summaries() = foreach(slot -> get_answer(program, Compiler.ASK_SUMMARY, slot), methods)
     ask_summaries()

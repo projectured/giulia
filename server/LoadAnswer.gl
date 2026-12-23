@@ -567,7 +567,7 @@ end
 
 # Give a commit its program: one that the store has already and that was made from the programs of all parents, or a new one. Return why the files of the
 # commit are no program, or "".
-function load_commit!(load::GitLoad, commit::GitCommit)
+function load_commit!(load::GitLoad, commit::GitCommit)::String
     store = load.store
     prefix = load.git.prefix
     files = read_commit_files(load, commit.id)
@@ -595,6 +595,11 @@ function load_commit!(load::GitLoad, commit::GitCommit)
         start_writing!(store)
         # Another agent can load the same commit at the same time.
         number = find_saved_program(store, hash, origins)
+        if number == 0 && !is_program_current(loaded.bound)
+            # A `collect` ended after this request read the program of the parent.
+            cancel_writing!(store)
+            return load_commit!(load, commit)
+        end
         if number == 0
             move_short_numbers!(loaded.bound, loaded.start_number)
             number = store_program!(loaded.bound, origins, changes)

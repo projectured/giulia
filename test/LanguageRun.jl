@@ -95,9 +95,10 @@ compile_program(text::String; settings...) = compile_program(make_stored_block, 
 
 """
 Compile a program with the function that gives the block of a text for LLVM. The slots in `slot_numbers` keep their numbers there, and the other slots of the
-program get the next ones.
+program get the next ones. With `is_direct`, the calls with a value of an open type call the methods themselves, as in an executable. A test asks the run
+process for the method.
 """
-function compile_program(get_block::Function, text::String, slot_numbers::Dict{String,Int}; settings...)
+function compile_program(get_block::Function, text::String, slot_numbers::Dict{String,Int}; is_direct = false, settings...)
     program = ask_about(text; settings...)
     errors = find_errors(program)
     isempty(errors) || error(join(("$slot, line $line: $message" for (slot, line, message) in errors), '\n'))
@@ -109,7 +110,8 @@ function compile_program(get_block::Function, text::String, slot_numbers::Dict{S
         # Each argument is a text, so the run process needs the number of its type.
         slots = [filter(endswith(')'), get_slots(program)); TEXT_SLOT]
         for slot in slots
-            code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
+            kind = is_direct && startswith(slot, "select ") ? Compiler.ASK_DIRECT_CODE : Compiler.ASK_CODE
+            code = Compiler.read_code(program, get_answer(program, kind, slot))
             numbers = [number_slot!(program.names.texts[name]) for name in code.slots]
             offsets[slot] = append_block!(file, Compiler.fill_slot_numbers(code.text, numbers), get_block)
             append!(slots, filter(name -> Giulia.is_made_slot(name) && !(name in slots), unique(program.names.texts[code.slots])))         # the loop also comes to them
@@ -121,9 +123,9 @@ end
 
 """
 Call functions of a program that get a text and give a text. `calls` holds names of functions with their arguments. An exception that ends a call
-must be one of those that the compiler finds for the function: this is the proof of the fact "throws nothing".
+must be one of those that the compiler finds for the function: this is the proof of the fact "throws nothing". `runtime_path` is the run process.
 """
-function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_limit = 2^30)
+function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_limit = 2^30, runtime_path = get_runtime_path())
     request = IOBuffer()
     write_number(number) = write(request, Int64(number))
     write_text(text) = (write_number(ncodeunits(text)); write(request, text))
@@ -144,7 +146,7 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         write_number(program.slot_numbers["$name(String)"])
         write_text(argument)
     end
-    answer = IOBuffer(read(pipeline(`$(get_runtime_path()) run-functions $(program.code_path)`; stdin = IOBuffer(take!(request)))))
+    answer = IOBuffer(read(pipeline(`$runtime_path run-functions $(program.code_path)`; stdin = IOBuffer(take!(request)))))
     slots = Dict(number => slot for (slot, number) in program.slot_numbers)
     # Only a run at level 2 checks a declaration, so the list that comes from one is not complete for a run at another level.
     is_complete = Compiler.get_safety_level(program.questions) == 2 ||
@@ -158,9 +160,9 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         waiting = [(slots[read(answer, Int64)], read(answer, Int64)) for _ in 1:min(waiting_count, Giulia.WAITING_CALL_LIMIT)]
         text = describe_fault(program, slots, kind, first, String(read(answer, read(answer, Int64))))
         exception = Compiler.get_exception_name(program.questions.names, kind, kind == Compiler.FAULT_THROWN ? Compiler.get_number!(program.questions.names, slots[first]) : 0)
-        !is_complete || exception in ("", "StackOverflowError") || can_throw(program.questions, "$name(String)", exception) ||
+        !is_complete || exception in ("", "StackOverflowError", "InterruptException") || can_throw(program.questions, "$name(String)", exception) ||
             error("$name($(repr(argument))) throws $exception, and the compiler says that it can throw only $(join(find_thrown_types(program.questions, "$name(String)"), ", "))")
-        CallResult(outcome, signal == 0 ? text : "signal $signal", find_exception_name(program, slots, kind, first), used_slots,
+        CallResult(outcome, signal == 0 ? text : "signal $signal", find_exception_name(program, slots, kind, first, text), used_slots,
                    Giulia.WaitingCalls(waiting_count, waiting))
     end
 end
@@ -195,13 +197,14 @@ end
 """
 The type of the exception that ended a run, as stock Julia names it. In the tests, Julia uses exceptions for three faults that are no exceptions: a
 `DeclarationError` for a broken declaration, `error` for `free_address!` of a value that is not fixed, and a `FieldError` for a name that no part of a tuple has.
+A `LimitError` is no exception of Julia: it says that Julia goes on, and that the language does not have what the program asks for.
 """
-function find_exception_name(program::CompiledProgram, slots, kind, first)
+function find_exception_name(program::CompiledProgram, slots, kind, first, text)
     kind == 0 && return ""
     (; names) = program.questions
     kind == Compiler.FAULT_THROWN && return Compiler.get_julia_type_name(program.questions, Compiler.get_slot_type(names, Compiler.get_number!(names, slots[first])))
     kind == Compiler.FAULT_DECLARES && return "DeclarationError"
-    kind == Compiler.FAULT_FIELD_LIMIT && return "FieldError"
+    kind == Compiler.FAULT_LANGUAGE_LIMIT && return startswith(text, "no part of the tuple") ? "FieldError" : "LimitError"
     exception = Compiler.get_exception_name(names, kind, 0)
     return isempty(exception) ? "ErrorException" : exception
 end
@@ -212,11 +215,21 @@ function run_in_julia(program_module::Module, name, argument)
         return Giulia.passed, Base.invokelatest(() -> getglobal(program_module, Symbol(name))(argument))::String, ""
     catch exception
         exception isa StackOverflowError && return Giulia.stack_full, "the stack is full", "StackOverflowError"
+        # The reason of a run names the exception inside of a task that failed.
+        while exception isa TaskFailedException
+            exception = exception.task.exception
+        end
         # A value of an open type knows only that it is a tuple, so the answer does not name the types of the parts.
         type = exception isa Tuple ? "Tuple" : exception isa NamedTuple ? "NamedTuple" : replace(repr(typeof(exception); context = :module => program_module), "Main.Program." => "")
         return Giulia.stopped, describe_in_julia(exception, program_module), type
     end
 end
+
+"The reason for an index that is no number. The language prints a function by its type, and a closure has another name in Julia, so their names are not compared."
+describe_wrong_index(message) = occursin(r"typeof\(|var\"", message) ? "invalid index: " : message
+
+"The starts of the messages of `parse`."
+const NUMBER_MESSAGES = ("input string is empty", "premature end of integer", "invalid base ", "extra characters after whitespace", "overflow parsing ", "cannot parse ")
 
 "The start of the reason that the language gives for an exception of stock Julia."
 function describe_in_julia(exception, program_module::Module)
@@ -236,9 +249,15 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ArgumentError && startswith(exception.msg, "array must be") && return "`pop!`"
     exception isa ArgumentError && startswith(exception.msg, "step cannot be") && return "the step of the loop is 0"
     exception isa ArgumentError && startswith(exception.msg, "invalid GenericMemory size") && return "the count of a new array "
+    exception isa ArgumentError && startswith(exception.msg, "invalid index: ") && return describe_wrong_index(replace(exception.msg, "$program_module." => ""))
     exception isa UndefRefError && return "the program reads an element "
+    exception isa ArgumentError && startswith(exception.msg, "cannot convert NULL") && return "`unsafe_string` of the null address"
+    # The message of `parse` is the reason.
+    exception isa Union{ArgumentError,OverflowError} && any(start -> startswith(exception.msg, start), NUMBER_MESSAGES) && return exception.msg
     # The message reads the functions of the program, which are newer than the world of a test set.
+    exception isa TypeError && exception.func === :if && return "non-boolean ("
     exception isa TypeError && exception.func === :typeassert && return "the value has the type "
+    exception isa MethodError && exception.f === convert && return "no method changes a value of "
     exception isa MethodError && return occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
     # The `expected` and the `got` of Julia are tuples of all values here. In the language they are the first wrong value and its type.
     exception isa TypeError && exception.func === Symbol("invoke: argument type error") && return "TypeError($(repr(exception.func)), \"\", "
@@ -254,8 +273,26 @@ function describe_in_julia(exception, program_module::Module)
     end
 end
 
-"Define a program in a new module of Julia. `known` is a module whose functions the program can call. To interpret saves the time of the compiler."
-function define_in_julia(text::String; known = nothing, is_interpreted = false)
+"""
+Give each struct below `Signed`, `AbstractString` or `AbstractChar` the print of a struct, such as `Money(3)`, which the language shows. The print of
+Julia for these three types stops for a struct, because it reads the digits or the characters of the value. The print of a struct asks for `sizeof`,
+which counts the characters of a value below `AbstractString`.
+"""
+function define_struct_prints(program_module::Module)
+    for name in Base.invokelatest(names, program_module; all = true)
+        Base.invokelatest(isdefined, program_module, name) || continue
+        type = Base.invokelatest(getglobal, program_module, name)
+        type isa DataType && isstructtype(type) && type <: Union{Signed,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
+        Core.eval(program_module, :(Base.show(io::IO, value::$type) = Base.show_default(io, value)))
+        type <: AbstractString && Core.eval(program_module, :(Base.sizeof(value::$type) = Core.sizeof(value)))
+    end
+end
+
+"""
+Define a program in a new module of Julia. `known` is a module whose functions the program can call. To interpret saves the time of the compiler.
+`change` can give a definition other checks.
+"""
+function define_in_julia(text::String; known = nothing, is_interpreted = false, change = identity)
     program_module = add_language_functions!(Module(:Program))
     is_interpreted && Core.eval(program_module, :(Base.Experimental.@compiler_options compile = min optimize = 0 infer = false))
     if known !== nothing
@@ -263,7 +300,8 @@ function define_in_julia(text::String; known = nothing, is_interpreted = false)
             Core.eval(program_module, :(const $name = $(getglobal(known, name))))
         end
     end
-    foreach(expression -> Core.eval(program_module, add_condition_checks(expression)), Meta.parseall(text).args)
+    foreach(expression -> Core.eval(program_module, change(add_condition_checks(expression))), Meta.parseall(text).args)
+    define_struct_prints(program_module)
     return program_module
 end
 
@@ -303,15 +341,15 @@ is_same((outcome, text, exception), result::CallResult) =
 Compile a program and compare each call with stock Julia. Return the calls that differ. `known` holds the functions of `known_text`,
 which belongs to the program. A call that reaches a limit of its run is not compared, because Julia has no such limits.
 """
-function find_differences(text::String, calls; known_text = "", known = nothing, is_interpreted = false, time_limit = 10.0, settings...)
-    return find_differences(compile_program(known_text * text; settings...), text, calls; known, is_interpreted, time_limit)
+function find_differences(text::String, calls; known_text = "", known = nothing, is_interpreted = false, time_limit = 10.0, change = identity, settings...)
+    return find_differences(compile_program(known_text * text; settings...), text, calls; known, is_interpreted, time_limit, change)
 end
 
 "The same for a program that is compiled already. `text` is its text for stock Julia."
-function find_differences(program::CompiledProgram, text::String, calls; known = nothing, is_interpreted = false, time_limit = 10.0)
+function find_differences(program::CompiledProgram, text::String, calls; known = nothing, is_interpreted = false, time_limit = 10.0, change = identity)
     results = run_calls(program, calls; time_limit)
-    is_kept = known === nothing && !is_interpreted
-    program_module = is_kept ? get!(() -> define_in_julia(text), JULIA_PROGRAMS, text) : define_in_julia(text; known, is_interpreted)
+    is_kept = known === nothing && !is_interpreted && change === identity
+    program_module = is_kept ? get!(() -> define_in_julia(text), JULIA_PROGRAMS, text) : define_in_julia(text; known, is_interpreted, change)
     return [(call, expected, result) for (call, result) in zip(calls, results) if !has_reached_limit(result)
             for expected in (run_in_julia(program_module, call...),) if !is_same(expected, result)]
 end

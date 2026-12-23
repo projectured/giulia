@@ -212,6 +212,7 @@ function store_edit!(store::Store, holder::Holder, branch::String, edited::Bound
             keep_written_program!(holder, branch, bound, new_number)
             return StoredEdit([bound], new_number, answer, Answer(true, ""))
         end
+        # Another agent was faster, or a `collect` ended.
         cancel_writing!(store)
         lock_branch!(store, branch, false)
         known = get_branch_program(store, branch)
@@ -231,7 +232,8 @@ function merge_edit!(bound::BoundProgram, edited::BoundProgram, base::Int, chanc
         for version in list_versions(edited, things[place], true)
             push!(sides, version)
         end
-        if is_needed(sides, list_versions(bound, get_thing!(bound, get_number!(bound.program.names, number)), false))
+        target = list_versions(bound, get_thing!(bound, get_number!(bound.program.names, number)), false)
+        if is_needed(sides, target) || has_other_name(sides, target)
             push!(numbers, number)
             for version in sides
                 push!(versions, version)
@@ -333,6 +335,12 @@ function is_needed(sides::Vector{String}, target::Vector{String})
         end
     end
     return false
+end
+
+# Whether a thing has two names in the source and in the target. When only the target gave it another name, the merge changes nothing of the thing. But an open name can have
+# got this thing in the source by its old name, which is no edit, and the merge must know the old name to see this.
+function has_other_name(sides::Vector{String}, target::Vector{String})
+    return sides[PART_NAME] != "" && target[PART_NAME] != "" && sides[PART_NAME] != target[PART_NAME]
 end
 
 function make_conflict_answer(program::Int, conflicts::Vector{MergeConflict})

@@ -115,6 +115,11 @@ end
 # The type of the result of an open use: the one that the fields with this name have, in the structs that the object can be, or 0 when no such struct
 # has the field. It does not depend on the order of the structs.
 function find_open_field_type(program::Program, field::Int, type::Int)
+    return find_widest_type(program, list_open_field_types(program, field, type))
+end
+
+# The types of the fields with this name, each one time.
+function list_open_field_types(program::Program, field::Int, type::Int)
     types = Int[]
     for struct_type in read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
         if is_subtype(program, struct_type, type)
@@ -129,7 +134,7 @@ function find_open_field_type(program::Program, field::Int, type::Int)
             end
         end
     end
-    return find_widest_type(program, types)
+    return types
 end
 
 function add_field_type_of!(types::Vector{Int}, found::FoundField)
@@ -177,6 +182,9 @@ function make_field_names(program::Program, type::Int)
             name = ask_shown_name(program, field)
             if describe_missing_field(type, name) == ""
                 push!(texts, combine_texts([READ_FIELD_MARK, name]))
+            elseif type == NAME_TASK || type == NAME_CONDITION
+                # Only the run process uses the field, so it has no name for a program.
+                push!(texts, JULIA_FIELD_MARK)
             else
                 push!(texts, combine_texts([JULIA_FIELD_MARK, name]))
             end
@@ -201,6 +209,11 @@ function list_julia_fields(names::TextTable, type::Int)
         return ["name", "super", "parameters", "types", "instance", "layout", "hash", "flags"]
     elseif type == NAME_METHOD_ERROR
         return ["args", "world"]
+    elseif type == NAME_TASK
+        return ["next", "queue", "storage", "donenotify", "scope", "code", "backtrace", "sticky", "priority", "_state", "_isexception", "rngState0", "rngState1",
+                "rngState2", "rngState3", "rngState4", "metrics_enabled", "first_enqueued_at", "last_started_running_at", "running_time_ns", "finished_at", "invoked"]
+    elseif type == NAME_CONDITION
+        return ["waitq", "lock"]
     end
     return String[]
 end

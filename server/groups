@@ -29,7 +29,9 @@ compiler/LlvmHelper.gl
 compiler/LlvmText.gl
 compiler/LlvmOperation.gl
 compiler/LlvmTuple.gl
+compiler/OpenOperation.gl
 compiler/CFunction.gl
+compiler/CMemory.gl
 compiler/ScopedValue.gl
 compiler/Description.gl
 compiler/SelectionCode.gl
@@ -39,6 +41,7 @@ compiler/Place.gl
 compiler/Use.gl
 compiler/Condition.gl
 compiler/Summary.gl
+compiler/Task.gl
 compiler/Cause.gl
 compiler/Restriction.gl
 compiler/Cycle.gl
@@ -73,6 +76,7 @@ server/CodeBlock.gl
 server/CallTable.gl
 server/Code.gl
 server/WaitingCalls.gl
+server/ProgramOutput.gl
 server/AnswerList.gl
 server/TestRun.gl
 server/ShowAnswer.gl
@@ -83,6 +87,7 @@ server/MergeReport.gl
 server/QueryAnswer.gl
 server/ProgramRun.gl
 server/Explanation.gl
+server/Profile.gl
 server/FactsAnswer.gl
 server/SavedOrigins.gl
 server/SaveAnswer.gl

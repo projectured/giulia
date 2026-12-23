@@ -6,6 +6,8 @@ const LIBC_memchr_is_pure₄ = true
 const LIBC_memcmp_is_pure₃₇ = true
 const LIBC_memmem_is_pure₅ = true
 
+function isempty₆ end
+
 function isempty₆(text::String)
     return ncodeunits(text) == 0
 end

@@ -35,8 +35,8 @@ language, the old seed can not compile the server. Such a change needs two commi
 1. The compiler learns the new part, and no code uses it. A clone of this commit starts with the old seed, and its `write-seed` gives the new seed.
 2. The server uses the new part, and the commit has the new seed.
 
-The test "the seed in git starts a clone of this commit" in [CloneTest.jl](../../../test/CloneTest.jl) fails for a commit that needs a new seed and has none. A probe
-showed both commits with the operator `%`.
+The test "the seed in git starts a clone of this commit" in [CloneTest.jl](../../../test/CloneTest.jl) fails for a commit that needs a new seed and has none.
+A run of the tests without a name leaves this file to GitHub, so run it by its name before the land. A probe showed both commits with the operator `%`.
 
 A change that gives a new store other slot numbers needs a new seed too, such as a type that the code of a function of the language uses: then
 a store that the old seed makes numbers the slots in another order. The new seed is the second seed of a chain: a clone starts with the old seed
@@ -48,8 +48,8 @@ has the change and the new seed.
 
 ## The seed in git
 
-The seed in git has the code of 3,447 functions in 3,198,826 bytes: `code` has 2,931,643 bytes, `table` 61,377 with the names of the types and of the methods, and `source`
-205,806. The numbers are those of the seed of 2026-12-23, and they change with each new seed.
+The seed in git has the code of 3,550 functions in 3,308,963 bytes: `code` has 3,031,675 bytes, `table` 63,087 with the names of the types and of the methods, and `source`
+214,201. The numbers are those of the seed of 2026-12-23, and they change with each new seed.
 
 ## The seed of the tests
 

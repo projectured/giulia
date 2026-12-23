@@ -143,7 +143,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         for signature in ("f(x::Int...)",)
             @test is_rejected("function $signature\n return 1\nend", 1, "`name::Type`")
         end
-        for signature in ("(x::Int)", "f(x::Int) where {T}::Int")
+        for signature in ("f(x::Int) where {T}::Int",)
             @test is_rejected("function $signature\n return 1\nend", 1, "write a function as")
         end
         for (signature, message) in ("Base.f()" => "`f` of Julia takes no method of a program here; a program can write methods of `length`", "Base.error(x::Row)" => "`error` of Julia takes no method",
@@ -152,7 +152,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                                      "Base.length(x::Vector{Row})" => "the method of `Base.length` needs an argument that takes only structs", "Base.length()" => "needs an argument that takes only structs",
                                      "Base.length(x)" => "needs an argument that takes only structs", "Base.:+(x::Int, y::Any)" => "the method of `Base.:(+)` needs an argument that takes only structs",
                                      "Base.length(x::Union{Row,Nothing})" => "needs an argument that takes only structs", "Base.length(x::Int; y::Row)" => "needs an argument that takes only structs",
-                                     "Base.:(==)(x::Row)" => "a method of `Base.:(==)` has two arguments", "Base.:!(x::Row, y::Row)" => "a method of `Base.:(!)` has one argument",
+                                     "Base.:(+)(x::Row)" => "a method of `Base.:(+)` has two arguments", "Base.:!(x::Row, y::Row)" => "a method of `Base.:(!)` has one argument",
+                                     "Base.:(==)(x::Row, y::Row, z::Row)" => "a method of `Base.:(==)` has one or two arguments", "Base.:(==)()" => "needs an argument that takes only structs",
+                                     "Base.:(==)(x, y)" => "needs an argument that takes only structs", "Base.:(==)(x, y = 1)" => "needs an argument that takes only structs", "Base.:-(x)" => "needs an argument that takes only structs",
+                                     "Base.:!(x)" => "needs an argument that takes only structs", "Base.isless(x)" => "needs an argument that takes only structs", "Base.:(+)(x::Union{Function,Nothing}, y)" => "takes only structs and abstract types of the program, or `Function`, so that",
                                      "Base.:-(x::Row, y::Row, z::Row)" => "a method of `Base.:(-)` has one or two arguments", "Base.setindex!(x::Row)" => "has the object, the new value and then the parts of the index")
             @test is_rejected("function $signature\n return 1\nend", 1, message)
         end
@@ -176,6 +179,25 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                           "Base.length(x::Row; is_deep::Bool = false)")
             @test isempty(find_read_errors("function $signature\n return 1\nend"))
         end
+        # A function is a value of a program, and a comparison with one value has no meaning in the language.
+        for signature in ("Base.:!(x::Function)", "Base.length(x::Function)", "Base.:+(x::Function, y::Int)", "Base.push!(x::Vector{Int}, y::Union{Function,Row})", "Base.getindex(x::T, y::Int) where {T<:Function}",
+                          "Base.:(==)(x)", "Base.:(!=)(x::Int)", "Base.:<(x::Vector{Int})", "Base.:(<=)(x::T) where {T}", "Base.:>(x::Union{Row,Nothing})", "Base.:(>=)(x::Row)")
+            @test isempty(find_read_errors("function $signature\n return 1\nend"))
+        end
+        # A method of the call of a value belongs to one struct or to one abstract type of the program.
+        for signature in ("(x::Row)()", "(x::Row)(y::Int)", "(::Row)(y, z::Int = 1; k::Bool = false)", "(x::Box{Int})(y)::Bool", "((x::Row))(y)", "(x::Shape)(y, x2)")
+            @test isempty(find_read_errors("function $signature\n return true\nend"))
+        end
+        for (signature, message) in ("(x::Int)(y)" => "needs a struct or an abstract type of the program", "(x::Any)(y)" => "needs a struct or an abstract type of the program",
+                                     "(f::Function)(y)" => "needs a struct or an abstract type of the program", "(x::Vector{Row})(y)" => "needs a struct or an abstract type of the program",
+                                     "(x::Union{Row,Shape})(y)" => "needs a struct or an abstract type of the program", "(x::T)(y) where {T<:Row}" => "needs a struct or an abstract type of the program",
+                                     "(x::Row)" => "write a method of the call of a value as", "(x::Int)" => "write a method of the call of a value as", "(Row)(y)" => "write a method of the call of a value as",
+                                     "(x::Row = Row(1))(y)" => "write a method of the call of a value as", "(x::Row, y)(z)" => "write a method of the call of a value as",
+                                     "(x::Row,)(y)" => "write a method of the call of a value as", "(; x::Row)(y)" => "write a method of the call of a value as",
+                                     "(x::Row)(y)(z)" => "write a method of the call of a value as", "Base.:(::)(x::Row)" => "write a method of a function of the language as",
+                                     "(x::Row)(x::Int)" => "two arguments")
+            @test is_rejected("function $signature\n return 1\nend", 1, message)
+        end
         # Julia reads `:==` as `:=` and `=`, so an operator with `=` at its start needs the parentheses.
         for (name, function_name) in ("Base.:(==)" => "==", "Base.:(+)" => "+", "Base.:+" => "+", "Base.:!=" => "!=", "Base.length" => "length", "Base.:length" => "length", "Base.:(length)" => "length")
             @test only(read_definitions("function $name(x::Row, y::Row)\n return true\nend")).name == function_name
@@ -186,6 +208,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
             @test is_rejected("function $name(x::Row, y::Row)\n return true\nend", 1, "write a method of a function of the language as")
         end
         @test only(read_definitions("function Base. :( + )(x::Row, y::Row)\n return true\nend")).name == "+"
+        # A keyword behind a `.` is a name, so it starts and ends no block in a function that the reader goes over.
+        for name in ("Base.module", "Base.end"), body in ("return x", "return x.end + x.begin", "x.end = x.if\n return x")
+            @test is_rejected("function $name(x::Row)\n $body\nend\nfunction g()\n return 1\nend", 1, "write a method of a function of the language as")
+        end
         @test is_rejected("function f", 1, "an `end` is missing")
         @test only(read_definitions("function f\nend")) isa Giulia.FunctionName                 # a function without a method
         @test is_rejected("function f(x::Int, x::Bool)\n return 1\nend", 1, "two arguments")
@@ -211,7 +237,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
             @test is_rejected("function f($name::Int)\n return 1\nend", 1, "`$name` is a type of the language, so it can not be a variable")
             @test is_rejected(in_function("$name = 1\nreturn 1"), 2, "`$name` is a type of the language, so it can not be a variable")
         end
-        for name in ("push!", "length", "error", "div", "codeunit", "string")
+        for name in ("push!", "length", "error", "div", "codeunit", "string", "print", "println")
             @test is_rejected("function $name(x::Int)\n return 1\nend", 1, "$name is a function of the language")
         end
     end
@@ -225,6 +251,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("if b\nreturn\nend\nreturn 1"), 3, "`return` needs a value")
         @test is_rejected(in_function("for i = 1:3\nend\nreturn 1"), 2, "write a loop as")
         @test is_rejected(in_function("for i in 1:3, j in 1:2\nend\nreturn 1"), 2, "write a loop as")
+        @testset "the comparison $sign behind the `:` of a range" for sign in ("<", ">")
+            @test is_rejected(in_function("for i in 1:$sign(a)\nend\nreturn 1"), 2, "write the value after the `:` of a range in parentheses, as `1:($sign(x))`")
+            @test is_rejected(in_function("for i in 1:2:$sign(a)\nend\nreturn 1"), 2, "write the value after the `:` of a range in parentheses")
+        end
         for statement in ("global x", "local x", "let\nend", "begin\nend", "@show a", "const x = 1")
             @test any(error -> error.line == 2, find_read_errors(in_function("$statement\nreturn 1")))
         end
@@ -233,20 +263,23 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
     @testset "an expression is in the table of the language" begin
         for (expression, message) in (
                 "a // 2" => "the operators are", "a % 2" => "the operators are", "a in a" => "", "a'" => "the operators are",
-                "+a" => "two values", "==(a, a, a)" => "two values", "<(a)" => "two values",
+                "+a" => "two values", "==(a, a, a)" => "two values", "==()" => "two values", "*(a)" => "two values",
                 "1 < a < 3" => "two values at a time", "b ? 1 : 2" => "gives no value", "(x = 1)" => "gives no value",
                 "0x10" => "decimal digits", "0b1" => "decimal digits", "0x1p3" => "decimal digits", "-0x10" => "decimal digits",
                 "1e309" => "does not fit into a `Float64`", "-1e309" => "does not fit into a `Float64`", "1f39" => "does not fit into a `Float32`",
                 "1e1_0" => "write `*`", "1.5e" => "write `*`", "1.5F0" => "write `*`", "2.0a" => "write `*`", "1.+a" => "a digit after the point", "1.5.a" => "no point right after",
                 "1e5.a" => "no point right after", "-1.5f0.a" => "no point right after", "1.5." => "no point right after", "round()" => "`round` needs a value",
                 "getindex(a, 1)" => "write `object[index]` for `getindex`", "setindex!(a, 1, 2)" => "`object[index] = value` for `setindex!`", "reinterpret(a)" => "`reinterpret` needs 2 values",
+                "unsafe_load()" => "`unsafe_load` needs 1 or 2 values", "unsafe_load(a, 1, 2)" => "`unsafe_load` needs 1 or 2 values",
+                "unsafe_string(a, 1, 2)" => "`unsafe_string` needs 1 or 2 values", "unsafe_store!(a, 1)" => "this call gives no value",
+                "unsafe_load(a; place = 1)" => "`unsafe_load` takes no keyword",
                 "''" => "a character has the form", "'ab'" => "a character has the form", "'\\x414'" => "a character has the form", "'\\x'" => "a character has the form",
                 "'\\0'" => "a character has the form", "'\\ud800'" => "a character has the form", "'\\xc3\\xa9'" => "a character has the form", "'\x01'" => "a character has the form",
                 "'\u202e'" => "a character has the form", "'\xff'" => "a character has the form", "2a" => "",
                 "f(a...)" => "", "f(a; b::Int = 1)" => "write a keyword of a call as", "f(b = 1, a)" => "write the keywords of a call after",
                 "f(a; b = 1, b = 2)" => "the keyword b two times", "typeof(a; b = 1)" => "`typeof` takes no keyword", "f(a; b; c)" => "", "f(a;)" => "", "f(a, ;)" => "", "a .+ a" => "",
                 ":end" => "a symbol has the form", ":+" => "a symbol has the form", ":(a)" => "a symbol has the form",
-                "f{}(a)" => "", "true(1)" => "write `*`", "2true" => "write `*`", "1.5false" => "write `*`", "(5)(a)" => "write `*`", "[a b]" => "", "[x for x in a]" => "", "a[1:2]" => "", "a[begin]" => "`1` for `begin`", "a[1; 2]" => "write the parts of an index with a `,` between them", "a[1, b = 2]" => "",
+                "f{}(a)" => "", "true(1)" => "write `*`", "2true" => "write `*`", "0true" => "write `*`", "1.5false" => "write `*`", "(5)(a)" => "write `*`", "[a b]" => "", "[x for x in a]" => "", "a[1:2]" => "", "a[begin]" => "`1` for `begin`", "a[1; 2]" => "write the parts of an index with a `,` between them", "a[1, b = 2]" => "",
                 "1:3" => "", "length()" => "`length` needs a value", "Int()" => "`Int` needs a value",
                 "undef" => "write `Vector{T}(undef, count)`", "Vector{Int}(undef)" => "write `Vector{T}(undef, count)`", "Vector{Int}(a, undef)" => "write `Vector{T}(undef, count)`",
                 "Vector{Int}(undef, a, a)" => "write `Vector{T}(undef, count)`", "1:2:3" => "", "\"\\x\"" => "a text has the form", "\"\\x00\"" => "a text has the form",
@@ -270,6 +303,8 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
             @test is_rejected(in_function("return $expression"), 2, message)
         end
         @test is_rejected(in_function("GC.gc(true, true)\nreturn 1"), 2, "`GC.gc` needs 0 or 1 values")
+        @test is_rejected(in_function("unsafe_store!(a)\nreturn 1"), 2, "`unsafe_store!` needs 2 or 3 values")
+        @test is_rejected(in_function("unsafe_store!(a, 1, 1, 1)\nreturn 1"), 2, "`unsafe_store!` needs 2 or 3 values")
         for (part, code, message) in (
                 ("\$", "\$", "write `\\\$` for the sign"), ("\$1", "\$", "write `\\\$` for the sign"), ("\$end", "\$end", "write `\\\$` for the sign"),
                 ("\$in", "\$in", "write `\\\$` for the sign"), ("\$aé", "\$a", "write `\$(name)` when"), ("\$a→", "\$a", "write `\$(name)` when"),
@@ -286,9 +321,18 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("return \"\"\"\$a\"\"\""), 2, "holds no value")
         @test is_rejected("const A = 1\nconst B = \"\$A\"", 2, "write a constant as")
         @test is_rejected(in_function("return string(a; b = 1)"), 2, "`string` takes no keyword")
+        @test is_rejected(in_function("println(a; b = 1)\nreturn a"), 2, "`println` takes no keyword")
         @test is_rejected(in_function("return \"\$(c = c)\""), 2, "gives no value")
         @test is_rejected(in_function("y = \"a \$x\"\nx = 1\nreturn y"), 2, "before it has a value")
         @test isempty(find_read_errors(in_function("return -a")))
+        # An operator alone is a value: at the end of a line and before a `,`, a `)` or a `]`.
+        @test isempty(find_read_errors(in_function("add = +\nitems = Any[-, !]\nreturn f(<, a) + f(a, ==) + add(1, 2) + (*)(a, 2) + f(a; by = >>>)")))
+        for (statement, message) in ("x = f(===, a)" => "a value is missing before `===`", "x = f(&&, a)" => "a value is missing before `&&`", "x = // " => "a value is missing before `//`",
+                                     "x = f(; +)" => "write a keyword of a call as", "x = (; +)" => "is an operator, so it can not be a name", "(+, x) = (1, 2)" => "is an operator, so it can not be a name",
+                                     "x = (-, a) -> a" => "is an operator, so it can not be a name", "x = hasmethod(+, Tuple{Int})" => "a function as a value")
+            @test is_rejected(in_function("$statement\nreturn 1"), 2, message)
+        end
+        @test is_rejected("function g(+)\n return 1\nend", 1, "is an operator, so it can not be a name") && is_rejected("const ADD = +", 1, "write a constant as")
         # An index has any number of parts, and `a[]` of a variable is an index without a part.
         @test isempty(find_read_errors(in_function("a[1, 2] = a[]\na[] = 1\nx = Int[]\nreturn f(a)[] + a[1, b, a]")))
         @test isempty(find_read_errors(in_function("return 1.5 + .5 + 1. + 1e3 + 1_000.5 + -2.5e-3 + 1.5f0 / Inf - NaN32 + a ^ 2")))

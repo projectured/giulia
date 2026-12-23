@@ -58,6 +58,48 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
         end
     end
 
+    # The selection of a step stays in a table of the process. The code of `describe(Any)` is the same after the edit, and only the supertypes of `Box` change.
+    @testset "a call selects another method after an edit of a supertype" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct State
+                kind::Int
+            end
+            function describe(value::Any)
+                return 1
+            end
+            function describe(shape::Shape)
+                return 2
+            end
+            function describe_box(value::Any)
+                return describe(value)
+            end
+            function make_state()
+                return State(0)
+            end
+            function advance(state::State)
+                return State(describe_box(Box(1)))
+            end
+            """
+        with_open_server() do server, send
+            @test first(send("set", "main"; input = program)) == 0
+            with_run(server, "main", 10) do process
+                read_kinds(count) = [parse(Int, match(r"\"kind\": (\d)", readline(process))[1]) for _ in 1:count]
+                readline(process)
+                @test read_kinds(4) == [0, 2, 2, 2]
+                for (text, kind) in (replace(program, "struct Box <: Shape" => "struct Box") => 1, program => 2)
+                    @test first(send("set", "main"; input = text)) == 0
+                    while is_state((line = readline(process);)) end
+                    @test startswith(line, "{\"program\": ") && contains(line, "\"changed\": [")
+                    @test read_kinds(3) == [kind, kind, kind]
+                end
+            end
+        end
+    end
+
     @testset "what a program takes, and what it refuses" begin
         with_open_server() do server, send
             send("set", "main"; input = EXAMPLE)
@@ -137,6 +179,17 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
         end
     end
 
+    @testset "a broken declaration names what the run did" begin
+        with_open_server() do server, send
+            send("set", "main"; input = BROKEN_DECLARATION_EXAMPLE)
+            with_run(server, "main") do process
+                @test startswith(readline(process), "{\"program\": 2")
+                line = readline(process)
+                @test startswith(line, "{\"step\": 0, \"fault\": \"stopped\"") && endswith(line, " declares the fact $(Compiler.FACT_MAKES_NOTHING), and its run made a value\"}")
+            end
+        end
+    end
+
     @testset "a selection that stops names the call and its methods as the program shows them" begin
         with_open_server() do server, send
             send("set", "main"; input = STOPPED_SELECTION_EXAMPLE)
@@ -172,6 +225,41 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
             with_run(server, "main") do process
                 @test startswith(readline(process), "{\"program\": 2")
                 @test readline(process) == """{"step": 0, "fault": "stopped", "reason": "State(7, 1)"}"""
+            end
+        end
+    end
+
+    @testset "a stop by a person ends the program, in a step and between two steps" begin
+        # The program sends the signal of Ctrl-C to its own process, so the place of the stop is the same in each run.
+        press = """
+            const LIBC = "libc.so.6"
+            function press(position::Int)
+                ccall((:raise, LIBC), Int32, (Int32,), Int32(2))
+                while position > 0
+                    position = position + 1
+                end
+                return position
+            end
+            """
+        read_rest(process) = (lines = readlines(process); wait(process); (lines, process.termsignal))
+        with_open_server() do server, send
+            for (branch, limit, rest) in (("in-step", "press(state.position)", "{\"step\": 1, \"fault\": \"stopped\", \"reason\": \"InterruptException()\"}"),
+                                          ("at-end", "press(0)", "{\"step\": 1, \"state\": {\"position\": 0, \"speed\": 2}}"))
+                send("branch", branch, "main")
+                @test first(send("set", branch; input = replace(EXAMPLE, "State(0, 2)" => "State(1, 2)", "wrap(state.position + state.speed)" => limit) * press)) == 0
+                with_run(server, branch) do process
+                    @test startswith(readline(process), "{\"program\": ")
+                    @test readline(process) == """{"step": 0, "state": {"position": 1, "speed": 2}}"""
+                    @test read_rest(process) == ([rest], Base.SIGINT)
+                end
+            end
+            send("branch", "between", "main")
+            @test first(send("set", "between"; input = EXAMPLE)) == 0
+            with_run(server, "between", 3_600_000) do process
+                readline(process)
+                @test readline(process) == """{"step": 0, "state": {"position": 0, "speed": 2}}"""
+                kill(process, Base.SIGINT)
+                @test read_rest(process) == (String[], Base.SIGINT)
             end
         end
     end

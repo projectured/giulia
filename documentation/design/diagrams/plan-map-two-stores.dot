@@ -21,6 +21,7 @@ digraph plan_map_two_stores {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  T3 [label="Team 3 · what the\ntests must show\n(done on a branch)", group=T];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
@@ -28,7 +29,6 @@ digraph plan_map_two_stores {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  T3 [label="Team 3 · what the\ntests must show\n(can start now)", group=T];
   I2 [label="New version 2 · a server\nwith newer data\n(can start now)", group=I];
 
   // waits for the steps that its arrows come from

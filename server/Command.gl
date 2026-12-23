@@ -110,6 +110,11 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         return answer_explanation(store, holder, parameters[1], parameters[2], level)
     elseif command == "explain" && count == 3 && parameters[3] == FACTS_OPTION
         return answer_facts(store, holder, parameters[1], parameters[2])
+    elseif command == "profile" && count >= 2
+        request = read_profile_request(get_texts_behind(parameters, 2), level)
+        if request.is_valid
+            return answer_profile(store, holder, parameters[1], parameters[2], request)
+        end
     elseif command == "save" && count == 2
         return answer_save(store, holder, parameters[1], parameters[2])
     elseif command == "write-seed" && count == 2
@@ -161,7 +166,7 @@ end
 
 # Whether a command runs code of the program, and so takes the option `--safety <level>`.
 function takes_safety_option(command::String)
-    return command == "test" || command == "run" || command == "start" || command == "build" || command == "explain"
+    return command == "test" || command == "run" || command == "start" || command == "build" || command == "explain" || command == "profile"
 end
 
 # Whether a command can move a branch, and so takes the option `--message <text>`.

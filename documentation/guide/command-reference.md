@@ -4,7 +4,7 @@
 
 An agent works with a program through the command `giulia` of its store. This document lists each command, the form of its answer, and the rules
 of the edits by text. The server in Julia, which serves only the tests and the comparisons, answers in the same way, and it refuses
-`explain --facts`, `write-seed`, `build`, `branches`, `branch-settings`, the commands of the instances and the options `--safety` and `--message`.
+`explain --facts`, `profile`, `write-seed`, `build`, `branches`, `branch-settings`, the commands of the instances and the options `--safety` and `--message`.
 
 ## The list
 
@@ -25,11 +25,12 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia delete-branch <branch>` | removes a branch, when no program runs with it and it is not the only branch, and stops its instances |
 | `giulia test <branch> [--safety <level>] [--all]` | gives the result of each test, and says what compiled and what ran |
 | `giulia test <branch> --again [<test>...] [--safety <level>] [--all]` | runs each test, or only the named ones, also when there is a kept result, and names each outcome that is not the kept one ([below](#a-test-runs-again)); only the server in the language |
-| `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass |
+| `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass, and shows what the test printed |
 | `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads, whether it has no effect outside of the program, whether a run of it ends, whether it gives the same result each time, and which exceptions can leave it, each with its cause; only the server in the language |
-| `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state and each edit that it takes |
+| `giulia profile <branch> <function> [--time <seconds>] [--all] [--safety <level>]` | says which methods need the time of a test, or of another function without arguments, and through which calls ([below](#the-profile-of-a-function)); only the server in the language |
+| `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state, each text that the program prints, and each edit that it takes |
 | `giulia start <branch> <name> [--no-backup] [--safety <level>]` | starts an instance: a process with the program of the branch that keeps variables between requests |
-| `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the code stops after 10 s of processor time, or after the seconds of `--time` |
+| `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the field `value` has the value of the last expression, and `output` what the code printed; the code stops after 10 s of processor time, or after the seconds of `--time` |
 | `giulia copy-instance <name> <new name>` | makes a copy of an instance with all its variables; the copy is an instance, and lives until `giulia stop` |
 | `giulia exchange-instances <name> <copy> [--before <code>] [--then <code>]` | lets an instance and a copy of it change places, so the copy has the name from then on; first the code of `--before` runs in the instance, and then the code of `--then` in the copy; a fault changes no name. A copy can also take the place of an instance that ended |
 | `giulia update <name> [--branch <branch>]` | gives an instance the newest program of its branch, or of another branch, to which it belongs then |
@@ -57,7 +58,7 @@ runs at the level of the setting `safety level` in `GIULIA_SETTINGS`.
 
 | Level | The conditions that run | The declarations | Use |
 |---|---|---|---|
-| 2 | each condition | the run ends when a method that declares `no_outside_effect`, or a test, reaches a C function without the pure declaration, when a method that declares `same_result` reaches such a function, `objectid` of a value that can change or a read of the value of a `WeakRef`, when a method changes an argument that its `reads_only` or `writes` keeps, when the measure of an `ends` is not smaller in a call inside of a call, or in the next pass of a `while`, and when an exception leaves a method whose `throws_nothing` or `throws` does not have its type | the default of each run |
+| 2 | each condition | the run ends when a method that declares `no_outside_effect`, or a test, reaches a C function without the pure declaration, when such a method, but not a test, reaches a `print`, when a method that declares `same_result` reaches such a function, `objectid` of a value that can change or a read of the value of a `WeakRef`, when a method changes an argument that its `reads_only` or `writes` keeps, when the measure of an `ends` is not smaller in a call inside of a call, or in the next pass of a `while`, when an exception leaves a method whose `throws_nothing` or `throws` does not have its type, and when a method that declares `makes_nothing` made a value and comes back | the default of each run |
 | 1 | each condition with the level 1 | no check | a program for a user |
 | 0 | none | no check | a measure of speed |
 
@@ -104,6 +105,23 @@ $ giulia test main --again test_round_price
 - **The answer has only the tests that ran again:** all tests of the branch, or the named ones. A name is that of `giulia explain`.
 - **The exit code is 0** when each of these tests passed and `changed` is empty.
 - **It compiles only the code that is missing.**
+
+## The profile of a function
+
+`giulia profile` runs a function until it has 1,000 samples, or for 10 s. `--time` gives another number of seconds, from 1 to 9999. The answer comes after about 2 s for a function that needs the processor all the time.
+
+```
+$ giulia profile main test_report
+{"program": 2, "function": "test_report()", "runs": 3170, "samples": 1000, "processor_ms": 1756, "waiting_ms": 7, "where": {"code": 99, …},
+ "methods": [{"method": "find_word(String, String)", "own": 97, "with_calls": 97}, …], "calls": [{"share": 97, "calls": [{"method": "find_word(String, String)"}, …]}, …]}
+```
+
+- **Look at `methods` first.** The method with the largest `own` needs the time itself. A method with a large `with_calls` and a small `own` calls it.
+- **Look at `calls` next.** It says which expression calls the slow method. Often the better change is there: fewer calls, and not a faster method.
+- **The function can end with a fault, or run without end.** The answer has the samples and the field `end`.
+- **It changes nothing in the store** but the code that it compiled. Each run is a new process, so a run sees no value of the run before it. A file that the function writes is written in each run.
+
+[profile.md](../package/runtime/profile.md) has the meaning of each field and the limits.
 
 ## An edit names the program that it was made from
 
@@ -296,6 +314,7 @@ of an agent.
 | `test`, and the outcomes of a test | [runtime.md](../package/runtime/runtime.md#the-run-of-a-test) |
 | `explain` | [fault-report.md](../package/runtime/fault-report.md) |
 | `explain --facts` | [server.md](../package/server/server.md#the-facts-of-a-method) |
+| `profile` | [profile.md](../package/runtime/profile.md) |
 | `run` | [runtime.md](../package/runtime/runtime.md#a-program-that-runs) |
 | `start`, `evaluate`, `update`, `forget`, `stop`, `instances` | [instance.md](../package/runtime/instance.md) |
 | `merge` | [program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) |
