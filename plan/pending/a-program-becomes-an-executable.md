@@ -746,7 +746,8 @@ tables for a stack of the C functions, also from a core file. They are in a part
 **The option for a release** (the owner, 2026-12-23): "Yes, we can have a compiler option to reduce binary size while losing debugging help, this is
 useful for release versions". So a build without the option keeps the names of the C functions of the run process in each file, and a build with the
 option leaves them out. A probe with `--strip-all` in the link of the small run process made each executable 12 to 16 KB smaller, about 10 % of the
-smallest one. The option has no name and no code yet.
+smallest one. The option is `giulia build --small`. The owner said on 2026-12-23: "start the --small option when step 2 is on main". This is step 2 of
+[the plan of the texts with values](a-program-prints-values-and-reads-numbers.md).
 
 ## 22. The limit of measure 3
 
