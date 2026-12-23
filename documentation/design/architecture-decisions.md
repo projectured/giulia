@@ -3523,7 +3523,8 @@ block of code and no description of a type holds the name of a field.
   **Rejected: the use stays open.** The most common test in a program is `=== nothing`, and a use without it means only this one struct.
 - **A struct with two fields of one name ends the run too,** because the name does not say which field the use means. A new name or a merge can make such a struct.
   **Rejected: the first field.** The result would then depend on the order of the fields, and nobody would see that the name is not clear. The random comparison `proof` found this case.
-- **What the language does not have ends the run without a `catch`:** a field that only Julia has, and a value that Julia converts. **Rejected: a `FieldError`.** The program would then go
+- **What the language does not have ends the run without a `catch`:** a field that only Julia has, and a value that Julia converts when only the run knows the type
+  of the field. **Rejected: a `FieldError`.** The program would then go
   on in another way than in Julia. The variable that a closure uses is such a field, and so is each name in a tuple, because the type of its `FieldError` has no value in the language.
 - **A use such as `item.value` can read a `WeakRef`,** so the fact "the same result each time" of its method is unknown. The method can declare `same_result`, and the run looks at the value.
 - **Shown by:** "a field that a use finds by its name" in [BinderTest.jl](../../test/BinderTest.jl), and in [LanguageTest.jl](../../test/LanguageTest.jl) the functions
@@ -3564,6 +3565,34 @@ end
 - **What differs from stock Julia:** `ScopedValue{Float64}(1)`, two pairs with one name, and a `with` without a pair are errors.
 - **Shown by:** [ScopedValueTest.jl](../../test/ScopedValueTest.jl) with stock Julia, [ScopedValueServerTest.jl](../../test/ScopedValueServerTest.jl) with both servers, the comparison `scopes` with random programs
   ([ScopedComparison.jl](../../test/ScopedComparison.jl)), and [scoped-value-measures.jl](../../probe/scoped-value-measures.jl).
+
+## 165. The compiler changes a number where Julia does, and a comparison compares exact values
+
+**Built** in step 4 of [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md#5-two-kinds-of-numbers) ([Type.gl](../../compiler/Type.gl),
+[Subtype.gl](../../compiler/Subtype.gl), [Checker.gl](../../compiler/Checker.gl), [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [LlvmText.gl](../../compiler/LlvmText.gl)).
+**The owner**, on 2026-12-22: Giulia converts two kinds of numbers as Julia does, and a number also converts when it goes into a place with a type, such as a field or an element. A `Bool` and a
+`Char` convert too, which the owner approved with the correction C5 of the plan. The other points are proposals of the assistant in the work on the step.
+[language.md](../package/compiler/language.md#two-kinds-of-numbers) has the rules.
+
+- **The tree has no node for a change.** The checker gives each node its type, and the writer of the code and the summary compare the type of a value with the type of its place. `find_placed_type`
+  is the one rule for all places, and `find_common_number_type` and `find_division_type` are the rules for two numbers. So the tree of a content stays equal to its text.
+- **A comparison changes no number.** Two whole numbers become two numbers of 64 bits, or of 65 bits for a `UInt64` and a type with a sign. A whole number of up to 32 bits is exact in a `Float64`. For one of 64 bits, the nearest
+  float decides, and when it is equal to the other float, the code changes it back and compares two whole numbers.
+- **`rem` of two floats** calls the run process, as `^` does, because the instruction `frem` of LLVM is a call of the C library, and the code can hold no address.
+- **A constructor changes a number last.** In Julia, the default constructor is a method for the types of the fields and another one for values of all types, and only the second one changes
+  numbers. So the compiler asks for the change only when no method takes the values. A struct without a method of its own asks nothing: the code of the caller makes the value in place, also when a value
+  has an open type that its field takes.
+- **A call of a constructor that Julia finds ambiguous is an error at the edit.** Julia makes a value of a type below `AbstractChar` from one number or character, and one below `Number` from one character
+  or a value of the type itself. The compiler has no such methods, so it refuses the call where no method of the struct wins against them, and it gives no other result than Julia.
+- **`T[a, b]`** has the same rule for its values as each other place, so `Union{Nothing,Int}[1.0]` holds the `Int` 1. Only there, an address also becomes one of another type.
+- **Rejected:** a conversion as a call of a function `convert`. The editor has ten methods of it, and [the plan](../../plan/pending/an-operation-is-a-call-of-a-function.md#14-not-in-this-plan) leaves
+  them to a later decision. With a call, each write of a field would have a second method that an edit can change.
+- **Rejected:** an error for an `Int` that meets a `UInt64`. It finds a mistake that Julia hides, and it refuses a program that Julia runs. The owner decided for Julia with this cost in view.
+- **Cost:** a wrong type gives a wrong number and no error.
+- **Shown by:** the comparison `numbers` of [run-comparisons.jl](../../test/run-comparisons.jl) with [NumberComparison.jl](../../test/NumberComparison.jl). It has 3,887 cases: each operation with each pair of
+  types, and each place with each pair of types. On 2026-12-23, each case gave the bits, the type and the exception of stock Julia for 10,000 random pairs. Eight faults that were put into the
+  compiler were all found. The random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) mix the types of numbers in operations and places, and the rules that refuse a program are
+  in [CheckerTest.jl](../../test/CheckerTest.jl).
 
 ## Open decisions
 

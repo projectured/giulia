@@ -314,6 +314,8 @@ typedef struct {
     // `Vector{T}(undef, count)` uses the next one. It gives an array with `count` elements of `size` bytes, or throws for a bad count. Each element is
     // 0, or `filler` when this is not NULL. An element whose first address is 0 has no value yet, and the code throws when it reads it.
     Array *(*make_undefined_array)(char **table, int64_t type, int64_t count, int64_t size, const char *filler);
+    // `rem` of two floats uses the next one.
+    double (*compute_float_rest)(char **table, double x, double y);
     // The use of a field whose struct the compiler does not know, such as `item.size`, uses the last three. `slot` is the slot `field size` of the
     // name, and `value` is a value of an open type. `find_field` gives the address of the field in the value, and `read_field` gives the value of
     // the field as a value of an open type. `write_field` writes the value `new_value` of an open type. A value without the field throws a
@@ -334,7 +336,7 @@ typedef struct {
 //   FAULT_INDEX, FAULT_TEXT_BOUNDS, FAULT_TEXT_INDEX   the index, and the address of the array, of the tuple or of the text
 //   FAULT_NUMBER                                       the number, and 1 when its type has as many bits as the other type, or 2 for a `Bool`
 //   FAULT_FLOAT                                        the bits of the float as a `Float64`, and two times the place of the other type after
-//                                                      `FIRST_TYPE`, and 1 more for a `Float32`
+//                                                      `FIRST_TYPE`, where `Bool` stands after the whole numbers, and 1 more for a `Float32`
 //   FAULT_SQRT                                         the bits of the float as a `Float64`, and 1 for a `Float32`
 //   FAULT_EXPONENT, FAULT_FLOAT_EXPONENT               the exponent
 //   FAULT_CODE_POINT, FAULT_CHARACTER                  the code point, or the bits of the character

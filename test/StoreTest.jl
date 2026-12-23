@@ -64,7 +64,7 @@ end
         @test find_key(use * callee("Int", 1), "f()") == find_key(use * callee("Int", 2), "f()")
         @test find_key(use * callee("Int", 1), "f()") != find_key(use * callee("Bool", true), "f()")
         # A wrong program gives no key to the functions that it blocks.
-        program = make_program(replace(EXAMPLE, "return position\n" => "return true\n", "return 0\n" => "return false\n"))
+        program = make_program(replace(EXAMPLE, "return position\n" => "return nothing\n", "return 0\n" => "return nothing\n", "wrap(100) == 0" => "wrap(100) + 0 == 0"))
         @test Set(keys(compute_keys(program, check_program(program)))) == Set(["wrap(Int)", "make_state()", "test_make_state()"])
     end
 

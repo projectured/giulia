@@ -337,6 +337,9 @@ The owner agreed to the four decisions and to the smaller points on 2026-12-22. 
 - **A field that the run finds by its name breaks `exact_types`** *(done 2026-12-23, with the merge of `small-forms`)*, as the plan of
   [the restrictions](a-function-keeps-a-set-of-restrictions.md) says. A use of a union with one struct does not break it, because the compiler knows the field. The read of a field
   `value` that can be the one of a `WeakRef` has a step of its own, `STEP_OPEN_READ`, because the target of `STEP_RUN_READ` now means an object from outside.
+- **A write changes a number when all fields of its name have one type of numbers** *(done 2026-12-23, with the merge of `two-kinds-of-numbers`)*, because the compiler knows the type then.
+  The code asks for the field first, so a value without it gives a `FieldError` before a number that does not fit gives an `InexactError`, as in Julia. The run process itself converts
+  no value: a write into fields with different types still ends the run there.
 - **The land needs a new seed,** because `FieldError` changes the numbers of the types: a clone compiles itself one time more, and `CloneTest` then needs 13.6 % of the budget, over
   its limit of 13 %. The seed is the second one of a chain, after the last merge with `main`.
 
@@ -375,4 +378,5 @@ The owner agreed to the four decisions and to the smaller points on 2026-12-22. 
   - The stronger edits found a gap: after a new name or a merge, a struct can have two fields with one name, and the compiler and the run took the first one. The run now ends there, as the
     compiler gives an error when it knows the struct.
   - Julia converts a `Bool` to the type of a field `Int`, and the default constructor of the language does not. A value that a use finds by its name can be such a `Bool`, so the
-    structs of the comparison `proof` have a constructor without the conversion in Julia.
+    structs of the comparison `proof` have a constructor without the conversion in Julia. The merge of `two-kinds-of-numbers` took this rule away
+    (2026-12-23), because the default constructor now changes a number into the type of its field.

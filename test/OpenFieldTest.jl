@@ -93,10 +93,10 @@ const FIELD_LIMIT_PROGRAM = """
 @testset "the use of a field that only Julia has, and a write that Julia converts" begin
     ends = ["array" => "the language does not have the field size of Vector{Int64}", "type" => "the language does not have the field hash of DataType",
             "card" => "Card is no `mutable struct`, so its field size can not change",
-            "number" => "the field size of Sheet is Int64, and the new value is Int32; the language does not convert it",
-            "text" => "the field size of Sheet is Int64, and the new value is String; the language does not convert it",
-            "union" => "the field card of Sheet is Union{Nothing, Card}, and the new value is Sheet; the language does not convert it",
-            "abstract" => "the field shape of Sheet is Paper, and the new value is Int64; the language does not convert it"]
+            "number" => "the field size of Sheet is Int64, and the new value is Int32; the run does not convert it",
+            "text" => "the field size of Sheet is Int64, and the new value is String; the run does not convert it",
+            "union" => "the field card of Sheet is Union{Nothing, Card}, and the new value is Sheet; the run does not convert it",
+            "abstract" => "the field shape of Sheet is Paper, and the new value is Int64; the run does not convert it"]
     program = compile_program(TEXT_FUNCTIONS * FIELD_LIMIT_PROGRAM)
     results = run_calls(program, ["run_field" => first(pair) for pair in ends])
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
@@ -246,8 +246,8 @@ const FOUND_VALUE_PROGRAM = """
     # What Julia does and the language does not: a tuple has no `typeof` in the place of an open type, so its `FieldError` ends the run, a captured variable is a field of
     # a closure in Julia, and Julia converts the parts of a tuple.
     ends = ["tuple" => "a value of Tuple{Int64, Tuple{String}} has no field size", "closure" => "the language does not have the field size of closure 1 of run_end(String)",
-            "part" => "the field size of Shelf is Tuple{Int64, Int64}, and the new value is Tuple{Int64, Int32}; the language does not convert it",
-            "count" => "the field choice of Shelf is Union{Nothing, Int64, Tuple{Int64, Any}}, and the new value is Tuple{Int64}; the language does not convert it"]
+            "part" => "the field size of Shelf is Tuple{Int64, Int64}, and the new value is Tuple{Int64, Int32}; the run does not convert it",
+            "count" => "the field choice of Shelf is Union{Nothing, Int64, Tuple{Int64, Any}}, and the new value is Tuple{Int64}; the run does not convert it"]
     program = compile_program(TEXT_FUNCTIONS * FOUND_VALUE_PROGRAM * """
         function run_end(text::String)
             size = ncodeunits(text)
@@ -270,4 +270,75 @@ const FOUND_VALUE_PROGRAM = """
     results = run_calls(program, ["run_end" => first(pair) for pair in ends])
     @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
     @test all(result -> result.outcome == Giulia.stopped, results)
+end
+
+# All fields of one name have one type of numbers here, so the code changes a number into this type. The search for the field comes before it, as in Julia.
+const CHANGED_NUMBER_PROGRAM = """
+    mutable struct Meter
+        rate::Float64
+        count::Int
+        limit::Union{Nothing,Int}
+    end
+    mutable struct Clock
+        limit::Int
+        count::Int
+        rate::Float64
+    end
+    struct Label
+        text::String
+    end
+    @noinline function change_rate!(value, rate::Int)
+        value.rate = rate
+        return 0
+    end
+    @noinline function change_count!(value, count::Float64)
+        value.count = count
+        return 0
+    end
+    @noinline function change_limit!(value, limit::Float64)
+        value.limit = limit
+        return 0
+    end
+    @noinline function change_meter!(meter::Union{Nothing,Meter}, count::Float64)
+        meter.count = count
+        return 0
+    end
+    function run_changes(text::String)
+        meter, clock = Meter(0.5, 1, nothing), Clock(2, 3, 1.5)
+        change_rate!(meter, 3)
+        change_rate!(clock, 4)
+        change_count!(meter, 5.0)
+        change_count!(clock, 6.0)
+        change_limit!(meter, 7.0)
+        change_limit!(clock, 8.0)
+        if meter.rate === 3.0 && clock.rate === 4.0 && meter.limit === 7
+            return make_number_text(meter.count + 10 * clock.count + 100 * clock.limit)
+        end
+        return "other numbers"
+    end
+    function run_wrong_number(text::String)
+        try
+            if text == "open"
+                change_count!(Meter(0.5, 1, nothing), 2.5)
+            elseif text == "no field"
+                change_count!(Label(text), 2.5)
+            elseif text == "union"
+                change_meter!(Meter(0.5, 1, nothing), 2.5)
+            else
+                change_meter!(nothing, 2.5)
+            end
+        catch exception
+            exception isa InexactError && return "a number that does not fit"
+            exception isa FieldError && return "a value without the field"
+        end
+        return "no exception"
+    end
+    """
+
+@testset "a write into a field that a run finds changes a number into the type of the field" begin
+    runs = ["run_changes" => "", ("run_wrong_number" => text for text in ("open", "no field", "union", "nothing"))...]
+    @test find_differences(TEXT_FUNCTIONS * CHANGED_NUMBER_PROGRAM, runs) == []
+    results = run_calls(compile_program(TEXT_FUNCTIONS * CHANGED_NUMBER_PROGRAM), runs)
+    @test [result.text for result in results] ==
+          ["865", "a number that does not fit", "a value without the field", "a number that does not fit", "a value without the field"]
 end

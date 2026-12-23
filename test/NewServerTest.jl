@@ -667,7 +667,7 @@ end
                 return g(1) === 1
             end
             """
-        wrong_body = "function f(x::Int)::Union{Nothing,Int}\n return x + true\nend\n"
+        wrong_body = "function f(x::Int)::Union{Nothing,Int}\n return x + :a\nend\n"
         # No value of a type with an error can exist, so the entries of a method with such an argument have no code.
         wrong_type = "struct Wrong\n self::Wrong\nend\nfunction f(x::Wrong)::Int\n return 1\nend\nfunction f(x::Int)::Int\n return x\nend\n"
         for (program, count, slot) in ((wrong_body * callers, 2, "f(Int)"), (wrong_type * callers, 3, "Wrong"))

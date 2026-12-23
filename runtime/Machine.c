@@ -599,6 +599,11 @@ static float raise_single(char **table, float x, int64_t n) {
     return compute_single_power(x, n);
 }
 
+static double compute_float_rest(char **table, double x, double y) {
+    (void)table;
+    return compute_remainder(x, y);
+}
+
 // A whole number with `bits` bits. Julia gives 1 and -1 to a negative exponent too, and ends the run for each other number.
 static int64_t raise_whole(char **table, int64_t x, int64_t n, int64_t bits) {
     if (n >= 0) return compute_whole_power(x, n);
@@ -1707,7 +1712,7 @@ static void write_open_value(char **table, int64_t type, char *place, char *valu
     }
 }
 
-// Julia converts the new value to the type of the field, which the language does not do.
+// Julia converts the new value to the type of the field. The code does so when it knows this type, and the run process converts no value.
 static void write_field(char **table, int64_t slot, char *value, char *new_value) {
     const int64_t *field = find_field_part(table, slot, value);
     int64_t type = get_type(value);
@@ -1717,7 +1722,7 @@ static void write_field(char **table, int64_t slot, char *value, char *new_value
     if (part->kind != VALUE_MUTABLE_STRUCT)
         stop_field(table, "%s is no `mutable struct`, so its field %s can not change", name_type(table, type), field_name);
     if (!can_hold_value(table, field[1], new_value))
-        stop_field(table, "the field %s of %s is %s, and the new value is %s; the language does not convert it", field_name, name_type(table, type),
+        stop_field(table, "the field %s of %s is %s, and the new value is %s; the run does not convert it", field_name, name_type(table, type),
                    name_type(table, field[1]), get_type_name(table, (int64_t)new_value));
     write_open_value(table, field[1], value + field[0], new_value);
     void (*note_write)(char **, char *, int64_t, int64_t) = get_machine(table)->note_write;
@@ -1960,7 +1965,7 @@ static uint64_t compute_content(char **table, int64_t type, const char *value, c
 // The entries of the machine for the code of a program. A `catch` or a `finally` near the end of the stack can have no stack for a function, so the
 // entry of `take_exception` gives an exception that is there itself: 256 is the place of `exception` in the machine.
 _Static_assert(offsetof(Machine, exception) == 256, "the entry of `take_exception` reads the wrong place");
-_Static_assert(offsetof(Machine, find_field) == 111 * sizeof(void *), "the code calls `find_field` at the wrong place");
+_Static_assert(offsetof(Machine, find_field) == 112 * sizeof(void *), "the code calls `find_field` at the wrong place");
 MAKE_ENTRY(take_exception, "\tmovq (%rdi), %rax\n\tmovq 256(%rax), %rax\n\ttestq %rax, %rax\n\tje 1f\n\tret\n1:\n");
 MAKE_ENTRY(stop, "");
 MAKE_ENTRY(grow_array, "");
@@ -1995,6 +2000,7 @@ MAKE_ENTRY(rethrow, "");
 MAKE_ENTRY(make_backtrace, "");
 MAKE_ENTRY(set_scoped_value, "");
 MAKE_ENTRY(leave_scoped_values, "");
+MAKE_ENTRY(compute_float_rest, "");
 MAKE_ENTRY(allocate_in_pages, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
@@ -2014,6 +2020,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .scoped_values = &main_scoped_values, .set_scoped_value = enter_set_scoped_value, .leave_scoped_values = enter_leave_scoped_values,
                      .move_bytes = memmove,
                      .make_undefined_array = enter_make_undefined_array,
+                     .compute_float_rest = enter_compute_float_rest,
                      .region = region, .leave = leave};
 }
 

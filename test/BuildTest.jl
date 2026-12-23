@@ -868,7 +868,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 # A call that selects its method when the program runs can reach a method with an error too.
                 @test first(send("set", "main"; input = """
                     function find_size(value::Int)::Int
-                        return value + true
+                        return value + :a
                     end
 
                     function find_size(value::String)::Int
@@ -884,7 +884,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     end
                     """)) == 0
                 code, answer = send("build", "main", "show_size(Vector{String})", path)
-                @test code == 1 && contains(answer, "show_size(Vector{String}) reaches errors") && contains(answer, "find_size(Int), line 2: `+` needs two numbers of one type")
+                @test code == 1 && contains(answer, "show_size(Vector{String}) reaches errors") && contains(answer, "find_size(Int), line 2: `+` needs two numbers, it gets")
                 @test !ispath(path)
             end
         end

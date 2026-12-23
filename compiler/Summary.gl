@@ -649,6 +649,7 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
     elseif kind == NODE_RETURN
         if length(statement.children) > 0
             value = add_value_steps!(facts, checker, statement.children[1])
+            add_placed_throws!(facts, checker, statement.children[1].type, checker.result_type, statement)
             add_boxed_value!(facts, checker, statement.children[1].type, checker.result_type, statement.children[1])
             if value != 0
                 add_step!(facts, STEP_RETURN, 0, value, statement)
@@ -887,13 +888,23 @@ function add_index_throws!(facts::LocalFacts, checker::FunctionChecker, node::No
     add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
     if node.children[1].type == NAME_STRING
         add_throw!(facts, checker, NAME_STRING_INDEX_ERROR, node)
+    elseif type != 0 && is_tuple_type(checker.program.names, type)
+        add_conversion_throws!(facts, checker, node.children[2].type, NAME_INT, node)
+    end
+end
+
+# A value of the type `found` goes to a field, to an element or to the result, which has the type `type`. A number changes there.
+function add_placed_throws!(facts::LocalFacts, checker::FunctionChecker, found::Int, type::Int, node::Node)
+    placed = find_placed_type(checker.program, found, type)
+    if placed != 0
+        add_conversion_throws!(facts, checker, found, placed, node)
     end
 end
 
 # A number of one type becomes a number, a `Bool` or a character of another one. The checks are those of `write_number_conversion!`. The type `from` is 0
 # when an error hides it.
 function add_conversion_throws!(facts::LocalFacts, checker::FunctionChecker, from::Int, to::Int, node::Node)
-    if from == 0 || from == to || is_float_type(to) || is_address_type(checker.program.names, from)
+    if from == 0 || from == to || is_float_type(to) && from != NAME_CHAR || is_address_type(checker.program.names, from)
         return
     elseif to == NAME_CHAR
         add_conversion_throws!(facts, checker, from, NAME_UINT32, node)
@@ -903,33 +914,39 @@ function add_conversion_throws!(facts::LocalFacts, checker::FunctionChecker, fro
     elseif from == NAME_CHAR
         add_throw!(facts, checker, NAME_INVALID_CHAR_ERROR, node)
         add_conversion_throws!(facts, checker, NAME_UINT32, to, node)
-    elseif is_float_type(from) || from != NAME_BOOL && !holds_each_number(to, from)
+    elseif is_float_type(from) || from != NAME_BOOL && (to == NAME_BOOL || !holds_each_number(to, from))
         add_throw!(facts, checker, NAME_INEXACT_ERROR, node)
     end
 end
 
 # An operator or a function of the language with values that its parts already have. A division by a number that is written in the text throws only
-# for 0, and for -1 when the smallest number divided by it does not fit.
+# for 0, and for -1 when the smallest number divided by it does not fit. A division of a float throws nothing.
 function add_operation_throws!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     name = node.name
     if name == NAME_POWER
-        if is_whole_type(node.children[1].type) && node.children[2].kind != NODE_INTEGER
+        exponent = node.children[2]
+        if is_integer_type(node.children[1].type) && is_signed(exponent.type) && (exponent.kind != NODE_INTEGER || exponent.target != 1 && exponent.name < 0)
             add_throw!(facts, checker, NAME_DOMAIN_ERROR, node)
         end
     elseif name == NAME_DIV || name == NAME_REM
         divisor = node.children[2]
-        if divisor.kind != NODE_INTEGER || divisor.name == 0 || divisor.name == -1 && name == NAME_DIV
+        if !is_float_type(node.type) && (divisor.kind != NODE_INTEGER || divisor.name == 0 || divisor.name == -1 && name == NAME_DIV)
             add_throw!(facts, checker, NAME_DIVIDE_ERROR, node)
         end
     elseif name == NAME_POP || name == NAME_POPFIRST
         add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
         add_undefined_throws!(facts, checker, node.children[1].type, node)
+    elseif name == NAME_PUSH
+        add_placed_throws!(facts, checker, node.children[2].type, get_element_type(checker.program.names, node.children[1].type), node)
     elseif name == NAME_CODEUNIT
+        add_conversion_throws!(facts, checker, node.children[2].type, NAME_INT, node)
         add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
     elseif name == NAME_SQRT
-        add_throw!(facts, checker, NAME_DOMAIN_ERROR, node)
+        if is_float_type(node.children[1].type) || is_signed(node.children[1].type)
+            add_throw!(facts, checker, NAME_DOMAIN_ERROR, node)
+        end
     elseif name == NAME_ROUND && length(node.children) == 2
-        add_throw!(facts, checker, NAME_INEXACT_ERROR, node)
+        add_conversion_throws!(facts, checker, node.children[2].type, node.type, node)
     elseif name == NAME_HASMETHOD && node.target != 0
         add_throw!(facts, checker, NAME_METHOD_ERROR, node)
     elseif name == NAME_ERROR || name == NAME_TYPEOF && can_be_open_tuple(checker.program, node.children[1].type)
@@ -984,7 +1001,7 @@ function add_part_throws!(facts::LocalFacts, checker::FunctionChecker, type::Int
     end
 end
 
-# A variable, a field or an element gets a value of a type. The value is 0 when it can hold no object, and `variable` is the number of the variable.
+# A variable, a field or an element gets a value of the type `type`. The value is 0 when it can hold no object, and `variable` is the number of the variable.
 function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, target::Node, variable::Int, value::Int, type::Int)
     source = node.children[2]
     if target.kind == NODE_NAME
@@ -1023,6 +1040,7 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
         add_value_steps!(facts, checker, target.children[2])
         add_index_throws!(facts, checker, target)
     end
+    add_placed_throws!(facts, checker, type, target.type, node)
     if object != 0
         add_step!(facts, STEP_STORE, object, value, node)
         # The compiler does not know the field of an open use, so the whole object changes.
@@ -1217,14 +1235,11 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
                 add_held_value!(facts, checker, child, node)
             end
         end
-        if kind == NODE_TYPED_ARRAY && node.type != 0
+        if (kind == NODE_ARRAY || kind == NODE_TYPED_ARRAY) && node.type != 0
             element_type = get_element_type(program.names, node.type)
             for child in node.children
-                if child.type != 0 && !is_open_type(program, element_type) && converts_to(program.names, child.type, element_type)
-                    add_conversion_throws!(facts, checker, child.type, element_type, node)
-                else
-                    add_boxed_value!(facts, checker, child.type, element_type, child)
-                end
+                add_placed_throws!(facts, checker, child.type, element_type, node)
+                add_boxed_value!(facts, checker, child.type, element_type, child)
             end
         end
         return value
@@ -1381,6 +1396,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
             for child in node.children
                 add_value_steps!(facts, checker, get_argument(child))
             end
+            add_field_throws!(facts, checker, node)
             return 0
         end
         value = make_value!(facts)
@@ -1388,6 +1404,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         for child in node.children
             add_held_value!(facts, checker, get_argument(child), node)
         end
+        add_field_throws!(facts, checker, node)
         return value
     end
     # No method answers the call: the code has an error, or the node is the exception of a call that no method fits.
@@ -1395,6 +1412,19 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         add_value_steps!(facts, checker, get_argument(child))
     end
     return 0
+end
+
+# A call that makes a value of a struct changes each number into the type of its field.
+function add_field_throws!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    if node.type == 0
+        return
+    end
+    field_types = get_layout!(checker, node.type).field_types
+    for index in 1:length(node.children)
+        if index <= length(field_types)
+            add_placed_throws!(facts, checker, get_argument(node.children[index]).type, field_types[index], node)
+        end
+    end
 end
 
 # Add the step of a call of a method, and return its value, or 0 when it can hold no object. `nodes` are the values of the call in the order of the
@@ -1473,6 +1503,10 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
             pair = node.children[index]
             add_value_steps!(facts, checker, pair.children[2])
             add_boxed_value!(facts, checker, pair.children[2].type, pair.type, pair.children[2])
+        end
+        for index in 2:length(node.children)
+            pair = node.children[index]
+            add_placed_throws!(facts, checker, pair.children[2].type, pair.type, pair)
         end
         return add_value_steps!(facts, checker, node.children[1])
     end
