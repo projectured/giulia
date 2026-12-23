@@ -61,7 +61,8 @@ search also starts at a check of the code ([the settings of the tests](#the-sett
 The search (`search_memory`) first clears 16 KB of the stack below its frame. Its frames lie where a function that returned had its frames, and an
 old address there would keep a dead value alive.
 
-1. It reads each word of the stack of the run, from its own frame to the start of the run, and the registers that the callers keep. In an instance,
+1. It reads each word of the stack of the run, from its own frame to the start of the run, and the registers that the callers keep. The stack of another task counts
+   only when a value that lives names this task ([tasks.md](tasks.md#the-search-for-free-memory)). In an instance,
    it also reads the words of the variables. The value of each `with` that waits counts as such a word. A word counts
    when it points into a value, with the 8 bytes before the value, or exactly to its end. In a page that got values after the last search, the values
    lie one after the other, so the search walks from the start of the page to the word. In another page, only a value with a mark of the last search
@@ -188,6 +189,10 @@ the rows "longest search for free memory".
 | `objectid(value)` | gives a number: from the contents of a value that can not change, and from the run at the first ask for a value that can change. The number stays when the value moves ([decision 98](../../design/architecture-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)). A value of an open type has the number that it has with its exact type ([decision 114](../../design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)). |
 | `fix_address!(value)`, `free_address!(value)` | keeps a value alive and at its place while C holds its address in a way that the compiler does not see ([machine-code.md](../compiler/machine-code.md#what-belongs-to-the-code)) |
 
+The memory of C is no part of the region. A search follows no address of C, so an address in the memory of C or in a variable keeps no value alive. A
+program that writes the address of its own array there needs `fix_address!`. A value that `unsafe_load` or `unsafe_string` gives is a copy in the region
+([language.md](../compiler/language.md#the-expressions)).
+
 A run that takes more memory than its region has ends with the outcome `stopped`, and the reason gives the bytes.
 
 ## Limits of today
@@ -201,7 +206,7 @@ A run that takes more memory than its region has ends with the outcome `stopped`
 - `WeakKeyDict` is part 5 of step 4 of the plan.
 - A value stays fixed only until the end of its run, because the memory of the run ends then.
 - A large value never moves, so many large values of different sizes can leave free pages that no new large value fits into.
-- The search runs in the thread of the program. A run has one thread.
+- The search runs in the thread of the program. A run has one thread, which its tasks share.
 - A search with many waiting calls is slow: about 10 µs for each call that holds an address in a new page, so 0.4 s with 40,000 calls (2026-12-22). For each
   address in such a page, the search goes through the values of the page from its start.
 - Step 3 of the plan has its parts 1 to 3: `try` and `throw`, the exceptions of the faults, and a full stack as an exception. Step 4 has its part 1:

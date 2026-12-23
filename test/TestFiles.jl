@@ -3,11 +3,11 @@
 # The files start in this order: the one that takes the longest with 8 processes comes first, so that no long file starts near the end of a
 # run. A new file takes the place of its time.
 const TEST_FILES = ["CloneTest", "LanguageTest", "NewServerTest", "WorkersTest", "InstanceCommandTest", "BinderTest",
-                    "SelfCompileTest", "ClosureTest", "TupleTest", "NamedTupleTest", "InstanceTest", "QuestionTest", "ProofTest", "KeptAnswerTest", "LanguageServerTest", "FaultsTest", "OpenFieldTest", "ProgramRunTest", "CodeTest",
-                    "MergeTest", "BuildTest", "SmallFormTest", "ManyAgentsTest", "CollectTest", "ExplanationTest", "ProfileTest",
+                    "SelfCompileTest", "TaskTest", "TaskLibraryTest", "ClosureTest", "TupleTest", "NamedTupleTest", "InstanceTest", "QuestionTest", "ProofTest", "KeptAnswerTest", "LanguageServerTest", "FaultsTest", "OpenFieldTest", "ProgramRunTest", "CodeTest",
+                    "MergeTest", "BuildTest", "PrintTest", "SmallFormTest", "ManyAgentsTest", "CollectTest", "ExplanationTest", "ProfileTest",
                     "MeasureProgramTest", "InstanceComparisonTest", "ReaderComparisonTest", "PrinterTest", "CheckedProgramTest", "LoadTest", "GitBranchTest",
                     "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "SmallMergeTest", "SavedOriginsTest", "StoreFormTest", "ScopedValueTest", "StoreTest", "CheckerTest", "MutationTest", "SeedTest",
-                    "SaveTest", "CloneErrorTest", "OperationServerTest", "ScopedValueServerTest", "LibraryTest", "LibraryFunctionTest", "WaitingCallsTest", "WindowTest", "QueueTest", "MeasureTableTest", "LandTest", "RequestTest", "DocumentationTest", "ReaderTest", "NamesTest"]
+                    "SaveTest", "CloneErrorTest", "OperationServerTest", "ScopedValueServerTest", "NumberTextTest", "LibraryTest", "LibraryFunctionTest", "StructFunctionTest", "WaitingCallsTest", "WindowTest", "QueueTest", "MeasureTableTest", "LandTest", "RequestTest", "DocumentationTest", "ReaderTest", "NamesTest"]
 
 # These tests say which functions an edit compiles. They hold when no function is copied into another.
 const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest", "CodeTest", "CollectTest", "ManyAgentsTest", "MergeTest", "MutationTest",

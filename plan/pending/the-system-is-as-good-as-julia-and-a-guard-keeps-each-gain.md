@@ -1254,7 +1254,17 @@ The first three compilers write the same text for LLVM, byte for byte. The last 
 
 - [x] Run `CloneTest` and `SeedTest` with the committed seed: 11.1 % and 0.2 % of the budget. The branch makes no seed of its own. The branch `open-operations`, which lands after it, makes the next
   one, because each seed adds about 3.3 MB to git.
-- [ ] Merge `main` after the land of `tasks`, make the exact run and the records, and ask the owner before the land.
+- [x] Merge the last commit of `tasks` (2b65b494) and make the exact run on 96dadfa1. 14 test files pass, `CloneTest` with 12.0 % of the budget. Three rows are better by more than their step and
+  have new records:
+
+  | Row | The record of `tasks` | This branch | Change |
+  |---|---|---|---|
+  | the compiler as a file compiles its source | 9,863 M | 8,902 M | −9.7 % |
+  | the compiler as a file compiles its source of 2bb1785 | 3,852 M | 3,662 M | −4.9 % |
+  | a round of `CompilerRounds` | 9,962 M | 8,994 M | −9.7 % |
+
+  One row is over its step: `show main wrap` after an edit of 100 functions of another branch, 2.1 % over its record. This is not the work of the branch (section 22.9), so it gets no record here.
+- [x] The owner said yes to the land and the push on 2026-12-23.
 
 ### 22.9 Why the row of the rename moves
 

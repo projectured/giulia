@@ -288,8 +288,10 @@ function get_exception_type(kind::Int)
         return NAME_INEXACT_ERROR
     elseif kind == FAULT_SQRT || kind == FAULT_EXPONENT
         return NAME_DOMAIN_ERROR
-    elseif kind == FAULT_EMPTY_ARRAY || kind == FAULT_SYMBOL || kind == FAULT_ARGUMENT
+    elseif kind == FAULT_EMPTY_ARRAY || kind == FAULT_SYMBOL || kind == FAULT_ARGUMENT || kind == FAULT_NULL_ADDRESS || kind == FAULT_NO_NUMBER
         return NAME_ARGUMENT_ERROR
+    elseif kind == FAULT_OVERFLOW
+        return NAME_OVERFLOW_ERROR
     elseif kind == FAULT_CODE_POINT
         return NAME_CODE_POINT_ERROR
     elseif kind == FAULT_CHARACTER

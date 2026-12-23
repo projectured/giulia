@@ -206,7 +206,7 @@ The agents with text files had no Julia session that stays open. Such a session 
 
 You can not move a usual Julia project to Giulia today, because the compiler accepts only a part of the language. These parts are planned:
 
-- **The language:** type parameters, dictionaries, macros, `println`, tasks, files, processes and threads. The library is still small.
+- **The language:** type parameters, dictionaries, macros, tasks, files, processes and threads. The library is still small.
 - **Live programs:** a program that runs keeps its data when a struct changes.
 - **Teams:** two stores share programs and the results of tests.
 - **Updates:** a store takes a new version of Giulia.

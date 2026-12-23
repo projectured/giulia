@@ -3,6 +3,7 @@
 // and the process continues after the call. A full stack is an exception too: the run goes on at the last `try` that waits.
 
 #include "Runtime.h"
+#include <errno.h>
 #include <signal.h>
 #include <sys/mman.h>
 #include <sys/time.h>
@@ -13,7 +14,7 @@
 // part of the stack is the reserve: a function of the machine starts only above it, so it has this much stack, or more, for its work.
 static const size_t STACK_SIZE = 8 << 20, RESERVE_SIZE = 128 << 10, STACK_LIMIT_SIZE = 4096, SIGNAL_STACK_SIZE = 64 << 10;
 
-static char *stack;                     // its first page is the limit, and the reserve follows
+static CallStack stack;                 // of the first task of a run
 static bool is_stack_full;              // the last run had a full stack, also when a `catch` took the exception
 
 static struct {
@@ -32,11 +33,15 @@ static void (*follow_run)(const Program *program, bool is_start);
 
 void follow_runs(void (*follow)(const Program *program, bool is_start)) { follow_run = follow; }
 
+static void set_timer(int64_t microseconds) {
+    struct itimerval limit = {.it_value = {microseconds / 1000000, microseconds % 1000000}};
+    if (setitimer(ITIMER_PROF, &limit, NULL) < 0) fail("cannot set the time limit");
+}
+
 // Each run sets its limit at its start, and takes it away at its end, whichever way it ends.
 static void set_time_limit(int64_t microseconds) {
     if (follow_run) follow_run(call.program, microseconds > 0);
-    struct itimerval limit = {.it_value = {microseconds / 1000000, microseconds % 1000000}};
-    if (setitimer(ITIMER_PROF, &limit, NULL) < 0) fail("cannot set the time limit");
+    set_timer(microseconds);
 }
 
 // Runs on the stack of the call. The limit ends here, so no signal can come after the return.
@@ -72,7 +77,7 @@ static void stop_at_time_limit(int number) {
 static void handle_full_stack(int number, siginfo_t *information, void *context) {
     const char *address = information->si_addr;
     greg_t *registers = ((ucontext_t *)context)->uc_mcontext.gregs;
-    if (address < stack || address >= stack + STACK_LIMIT_SIZE) {
+    if (address < call_stack->page || address >= call_stack->page + STACK_LIMIT_SIZE) {
         signal(number, SIG_DFL);        // a fault of the compiler; it happens again and ends the process
         return;
     }
@@ -86,12 +91,61 @@ static void handle_full_stack(int number, siginfo_t *information, void *context)
     end_run(STACK_FULL);
 }
 
+// The stop by a person.
+//
+// Ctrl-C in a terminal sends `SIGINT`. The first one asks the run for a stop, and the timer sends the signal again each millisecond until the stop arrived
+// (`ask_for_stop` of `Machine.c`). A second one from the person ends the process, because a C function can hold the thread for ever. So does the first one
+// while no function runs.
+static volatile bool is_running;
+static timer_t stop_timer;
+
+static void set_stop_timer(long pause) {
+    struct itimerspec times = {.it_interval = {0, pause}, .it_value = {0, pause}};
+    timer_settime(stop_timer, 0, &times, NULL);
+}
+
+static void handle_interrupt(int number, siginfo_t *information, void *context) {
+    (void)number;
+    (void)context;
+    int error = errno;
+    bool is_repeated = information->si_code == SI_TIMER;
+    if (is_repeated && !is_stop_asked) {
+        set_stop_timer(0);
+    } else if (is_repeated) {
+        ask_for_stop();
+    } else if (is_running && !is_stop_asked) {
+        ask_for_stop();
+        set_stop_timer(1000000);
+    } else {
+        end_at_interrupt();
+    }
+    errno = error;
+}
+
+// Ends the process as a `SIGINT` without a handler does, so that a shell knows why.
+void end_at_interrupt(void) {
+    signal(SIGINT, SIG_DFL);
+    raise(SIGINT);
+}
+
+// From now on, `SIGINT` stops the function that runs. A process that ignores the signal, as one in the background of a shell, still ignores it.
+void take_interrupts(void) {
+    struct sigaction before, interrupt = {.sa_sigaction = handle_interrupt, .sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART};
+    if (sigaction(SIGINT, NULL, &before) == 0 && before.sa_handler == SIG_IGN) return;
+    struct sigevent event = {.sigev_notify = SIGEV_SIGNAL, .sigev_signo = SIGINT};
+    if (timer_create(CLOCK_MONOTONIC, &event, &stop_timer) < 0 || sigaction(SIGINT, &interrupt, NULL) < 0) fail("cannot handle the signals");
+    sigset_t signals;
+    sigemptyset(&signals);
+    sigaddset(&signals, SIGINT);
+    sigprocmask(SIG_UNBLOCK, &signals, NULL);
+}
+
 // Copies of the process keep what this function does.
 void prepare_calls(size_t memory_size) {
     prepare_pages(memory_size, leave_function);
-    stack = map_memory(STACK_LIMIT_SIZE + RESERVE_SIZE + STACK_SIZE, PROT_NONE, MAP_PRIVATE | MAP_NORESERVE);
-    if (mprotect(stack + STACK_LIMIT_SIZE, RESERVE_SIZE + STACK_SIZE, PROT_READ | PROT_WRITE) < 0) fail("cannot make a stack");
-    set_stack_limit(stack, stack + STACK_LIMIT_SIZE + RESERVE_SIZE);
+    char *page = map_memory(STACK_LIMIT_SIZE + RESERVE_SIZE + STACK_SIZE, PROT_NONE, MAP_PRIVATE | MAP_NORESERVE);
+    if (mprotect(page + STACK_LIMIT_SIZE, RESERVE_SIZE + STACK_SIZE, PROT_READ | PROT_WRITE) < 0) fail("cannot make a stack");
+    stack = (CallStack){.page = page, .limit = page + STACK_LIMIT_SIZE + RESERVE_SIZE, .end = page + STACK_LIMIT_SIZE + RESERVE_SIZE + STACK_SIZE};
     // The handler needs a stack of its own, because the stack of the function can be full.
     stack_t signal_stack = {.ss_sp = map_memory(SIGNAL_STACK_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE), .ss_size = SIGNAL_STACK_SIZE};
     struct sigaction full_stack = {.sa_sigaction = handle_full_stack, .sa_flags = SA_SIGINFO | SA_ONSTACK};
@@ -113,6 +167,28 @@ int64_t read_processor_time(void) {
     return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
 }
 
+// The nanoseconds of a clock that nobody sets.
+int64_t read_steady_time(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+}
+
+// Lets the thread sleep until a time of this clock, or until a signal. A sleep uses no processor time, so the limit of the run gets shorter by its time.
+void sleep_in_run(int64_t end) {
+    struct itimerval limit;
+    getitimer(ITIMER_PROF, &limit);
+    int64_t rest = (int64_t)limit.it_value.tv_sec * 1000000 + limit.it_value.tv_usec, start = read_steady_time();
+    bool is_limited = rest > 0;
+    if (is_limited && (end - start) / 1000 > rest) end = start + rest * 1000;
+    struct timespec time = {.tv_sec = end / 1000000000, .tv_nsec = end % 1000000000};
+    clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &time, NULL);
+    if (!is_limited) return;
+    rest -= (read_steady_time() - start) / 1000;
+    if (rest <= 0) end_run(TIME_OVER);
+    set_timer(rest);
+}
+
 // Calls the function in a slot with the code for its signature. `time_limit` is in microseconds.
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit) {
     call.program = program;
@@ -124,15 +200,18 @@ enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot
     call.time_limit = time_limit;
     call.outcome = COMPLETE;
     is_stack_full = false;
-    start_run(program, stack + STACK_LIMIT_SIZE + RESERVE_SIZE + STACK_SIZE);
-    prepare_walk(program, (const char *)call.code, stack + STACK_LIMIT_SIZE + RESERVE_SIZE + STACK_SIZE);
+    start_run(program, &stack);
+    prepare_walk(program, (const char *)call.code);
+    char *stack_start = (char *)stack.page + STACK_LIMIT_SIZE;
     ucontext_t function;
     getcontext(&function);
-    function.uc_stack = (stack_t){.ss_sp = stack + STACK_LIMIT_SIZE, .ss_size = RESERVE_SIZE + STACK_SIZE};
+    function.uc_stack = (stack_t){.ss_sp = stack_start, .ss_size = RESERVE_SIZE + STACK_SIZE};
     function.uc_link = &call.caller;
     makecontext(&function, enter_function, 0);
+    is_running = true;
     if (swapcontext(&call.caller, &function) < 0) fail("cannot call a function");
-    if (call.outcome != COMPLETE || is_stack_full) madvise(stack + STACK_LIMIT_SIZE, RESERVE_SIZE + STACK_SIZE, MADV_DONTNEED);     // more than 8 MB
+    is_running = false;
+    if (call.outcome != COMPLETE || is_stack_full) madvise(stack_start, RESERVE_SIZE + STACK_SIZE, MADV_DONTNEED);     // more than 8 MB
     if (call.outcome == COMPLETE) check_memory(program->table);
     return call.outcome;
 }

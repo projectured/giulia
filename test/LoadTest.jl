@@ -167,6 +167,13 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             @test share() && !contains(ask(other, "show", "main"), "Base.")
             ask(one, "set", "main"; input = "function Base.:<(a::Paint, b::Paint)\n return a.red < b.red\nend")
             @test share()
+            # A method of the call of a struct stands beside the struct, and its line in the file of the numbers has the number of the struct.
+            ask(one, "set", "main"; input = "function (paint::Paint)(factor::Int)\n return paint.red * factor\nend\nfunction (::Paint)()\n return 1\nend\nfunction call(paint::Paint)\n return paint(2)\nend")
+            @test share() && contains(ask(other, "show", "main"), "function (paint::Paint)(factor::Int)") && contains(read(joinpath(folder, "numbers"), String), r"^::\(\d+, Int\) "m)
+            ask(one, "rename", "main", "Paint", "Color"), ask(one, "move", "main", "(::Color)(Int)", "other.gl")
+            @test share() && contains(ask(other, "show", "main"), "function (paint::Color)(factor::Int)")
+            ask(one, "delete", "main", "(::Color)(Int)")
+            @test share() && !contains(ask(other, "show", "main"), "factor")
         end
     end
 
@@ -207,6 +214,19 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             @test [(match[1], match[2]) for match in matches] == [("P", "5"), ("P.x", "6")] && all(match -> match[3] in ("7", "8", "9"), matches) && !contains(answer, "other.gl")
             # The struct and the constant that moved have the places that they had in the second parent of the merge.
             @test !contains(answer, "moved") && is_same_program(one, other)
+        end
+    end
+
+    @testset "a definition that one parent of a merge deleted" begin
+        with_stores(2) do folder, ask, (one, other)
+            save(server, message = "edit") = (ask(server, "save", "main", folder); commit_folder(folder, message))
+            ask(one, "set", "main"; input = "const A = 1\nconst B = 1\nconst C = 1"), save(one), ask(other, "load", folder, "main")
+            git(folder, "checkout", "-q", "-b", "other"), ask(other, "set", "main"; input = "const B = 2"), save(other), git(folder, "checkout", "-q", "main")
+            ask(one, "move", "main", "B", "other.gl"), save(one), ask(one, "delete", "main", "B"), save(one), ask(one, "load", folder, "theirs", "other")
+            ask(one, "merge", "theirs", "main", "-"; input = "const B = 2")
+            git(folder, "merge", "other"; is_refused = true), save(one, "merge"), ask(other, "load", folder, "merged")
+            # The constant has the place of the other parent, and not a newer one that the first parent gave it before. So nothing moved.
+            @test is_same_program(one, other, "main", "merged") && !contains(ask(other, "merge", "merged", "main"), "moved")
         end
     end
 

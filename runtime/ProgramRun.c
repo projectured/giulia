@@ -1,5 +1,6 @@
 // Runs a program: `make_state` gives the first state, and `advance` gives each next one. The process prints
-// one line of JSON for each state, and one for each new program of the branch. It takes a new program
+// one line of JSON for each state, one for each `print` of the program, before the line of the state of its step, and one for each new program of the
+// branch. It takes a new program
 // between two calls of `advance`, so one call never sees two versions.
 //
 // When `advance` stops at a limit, the state before the call is still there. The process then waits for
@@ -19,6 +20,7 @@
 #include <inttypes.h>
 #include <math.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,6 +48,7 @@ static RunHeader header;
 static Program program;
 static int64_t *places;
 static char *state_text;                // JSON, with the byte of its type in the place of each value
+static int64_t called_step;             // the step of the state that the program computes now
 
 static void read_from_server(void *bytes, size_t size) {
     if (!read_bytes(server, bytes, size)) fail("the server stopped, so the program stops too");
@@ -63,6 +66,12 @@ static char *read_code_path(int64_t name_size) {
 
 static void end_line(void) {
     if (putchar('\n') == EOF || fflush(stdout) == EOF) fail("cannot write");
+}
+
+// Ends the line of a step. It is the last step when a person stopped it, also when the step ended before the stop arrived.
+static void end_step_line(void) {
+    end_line();
+    if (has_stop_ended_run()) end_at_interrupt();
 }
 
 // The bytes are those of `STATE_TYPES` in `src/ProgramRun.jl`.
@@ -128,7 +137,46 @@ static void print_state(int64_t step, const char *state) {
         }
     }
     putchar('}');
+    end_step_line();
+}
+
+// The number of bytes of the UTF-8 character at the start of some bytes, or 0 when there is none.
+static int64_t get_character_size(const char *bytes, int64_t size) {
+    unsigned char first = bytes[0], second = size > 1 ? bytes[1] : 0;
+    int64_t count = first < 0x80 ? 1 : first < 0xc2 ? 0 : first < 0xe0 ? 2 : first < 0xf0 ? 3 : first < 0xf5 ? 4 : 0;
+    // The second byte says whether the form is the shortest one, whether the code point is a half of a UTF-16 pair, and whether it is too large.
+    if (count > size || (first == 0xe0 && second < 0xa0) || (first == 0xed && second > 0x9f) || (first == 0xf0 && second < 0x90) ||
+        (first == 0xf4 && second > 0x8f))
+        return 0;
+    for (int64_t index = 1; index < count; index++)
+        if (((unsigned char)bytes[index] & 0xc0) != 0x80) return 0;
+    return count;
+}
+
+// The inside of a text of JSON for any bytes. A byte that is no part of a character becomes U+FFFD.
+static void print_json_bytes(const char *bytes, int64_t size) {
+    for (int64_t index = 0; index < size;) {
+        int64_t count = get_character_size(bytes + index, size - index);
+        if (count == 0) fputs("\\ufffd", stdout);
+        else if (bytes[index] == '\n') fputs("\\n", stdout);
+        else if (bytes[index] == '"' || bytes[index] == '\\') printf("\\%c", bytes[index]);
+        else if ((unsigned char)bytes[index] < ' ') printf("\\u%04x", bytes[index]);
+        else fwrite(bytes + index, 1, count, stdout);
+        index += count > 0 ? count : 1;
+    }
+}
+
+// The line of one `print` of the program. The signal of the time limit waits until the line is complete.
+static void print_output(const char *bytes, int64_t size) {
+    sigset_t limit, old;
+    sigemptyset(&limit);
+    sigaddset(&limit, SIGPROF);
+    sigprocmask(SIG_BLOCK, &limit, &old);
+    printf("{\"step\": %" PRId64 ", \"output\": \"", called_step);
+    print_json_bytes(bytes, size);
+    fputs("\"}", stdout);
     end_line();
+    sigprocmask(SIG_SETMASK, &old, NULL);
 }
 
 static void print_fault(int64_t step, enum Outcome outcome) {
@@ -138,15 +186,11 @@ static void print_fault(int64_t step, enum Outcome outcome) {
         int64_t size;
         const char *text = get_fault_reason(&size);
         fputs(", \"reason\": \"", stdout);
-        for (int64_t index = 0; index < size; index++) {
-            if (text[index] == '"' || text[index] == '\\') printf("\\%c", text[index]);
-            else if ((unsigned char)text[index] < ' ') printf("\\u%04x", text[index]);
-            else putchar(text[index]);
-        }
+        print_json_bytes(text, size);
         putchar('"');
     }
     putchar('}');
-    end_line();
+    end_step_line();
 }
 
 // Prints the fault of the process of the server, whose first bytes are in the place of the header of a message, and ends the program.
@@ -210,6 +254,8 @@ _Noreturn void run_program(int connection, const char *folder) {
     free(code_path);
     take_message();
     prepare_calls(MEMORY_LIMIT);
+    set_output(print_output);
+    take_interrupts();
 
     char *state = allocate(header.state_size, 1), *next_state = allocate(header.state_size, 1);
     enum Outcome outcome = call_function(&program, header.make_caller, header.make_slot, state, NULL, header.time_limit);
@@ -223,6 +269,7 @@ _Noreturn void run_program(int connection, const char *folder) {
         time += header.pause;
         wait_for_call(time, outcome != COMPLETE);
         time = get_time();
+        called_step = step;
         outcome = call_function(&program, header.advance_caller, header.advance_slot, next_state, state, header.time_limit);
         if (outcome != COMPLETE) {
             print_fault(step, outcome);

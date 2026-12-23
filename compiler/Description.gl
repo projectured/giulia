@@ -4,8 +4,9 @@
 # type number of each one, from the next one up to the one below `Any`. A union has its members in this place, and `Any` has the member 0, which
 # stands for each type: a write into a field that a run finds by its name reads them. Then how `===` compares two values of the type, the number of
 # the parts of a value that are no pointers, and the place and the size of each part. A struct that lies inside another value adds its pointers and its
-# parts to those of the value. Then the part for Julia, which the print and `objectid` read: see `make_julia_part`. The type of a function has the
-# list of calls at its end: their number, and for each count of arguments that a call can give, this count and the slot of the entry `called …`.
+# parts to those of the value. Then the part for Julia, which the print and `objectid` read: see `make_julia_part`. The type of a function, and of a struct
+# with a method of its call, has the list of calls at its end: their number, and for each count of arguments that a call can give, this count and the slot
+# of the entry `called …`.
 # `runtime/Runtime.h` has the same numbers, and the search for free memory reads only the parts before the supertypes.
 #
 # Each tuple in the place of an open type has the type number of the slot `type Tuple`, and its own types lie in the value (`LlvmTuple.gl`). So the description of
@@ -24,6 +25,7 @@ const DESCRIPTION_ABSTRACT = 4               # an abstract type: no value has it
 const DESCRIPTION_TUPLE = 5                  # the form of each tuple in the place of an open type; the size is that of the count of its parts
 const DESCRIPTION_WEAK = 6                   # `WeakRef`: the search for free memory does not follow its pointer
 const DESCRIPTION_UNION = 7                  # a union or `Any`: no value has it
+const DESCRIPTION_TASK = 8                   # `Task`: the search for free memory also follows the stack of the task
 
 const IDENTITY_ADDRESS = 0                   # `===` compares two values by their addresses: a struct that can change, an array, or no value
 const IDENTITY_CONTENTS = 1                  # by their parts and by the values at their pointers: a number, `Nothing` and a struct that can not change
@@ -153,6 +155,8 @@ function compute_description(program::Program, slot::Int)
         llvm_type = layout.fields_type
         if type == NAME_WEAK_REFERENCE
             kind = DESCRIPTION_WEAK
+        elseif type == NAME_TASK
+            kind = DESCRIPTION_TASK
         end
         add_places!(program, places, type, llvm_type, "i32 0")
         if !layout.is_mutable
@@ -177,9 +181,12 @@ function compute_description(program::Program, slot::Int)
     calls_place = 0
     if type == NAME_WEAK_REFERENCE
         push!(julia, add_type_slot!(names, slots, NAME_NOTHING_TYPE))
-    elseif is_function_type(names, type)
-        calls_place = 8 * (4 + length(places) + 1 + length(supertypes) + 2 + length(parts) + length(julia))
-        add_calls!(program, type, slots, julia)
+    elseif is_function_type(names, type) || kind == DESCRIPTION_STRUCT && is_own_type(names, type)
+        calls = list_called_calls(program, type)
+        if length(calls) > 0 || is_function_type(names, type)
+            calls_place = 8 * (4 + length(places) + 1 + length(supertypes) + 2 + length(parts) + length(julia))
+            add_calls!(names, calls, slots, julia)
+        end
     end
     if program.needed != 0
         return ""
@@ -197,8 +204,9 @@ function compute_description(program::Program, slot::Int)
         make_number_text(div(length(parts), 2)), ", ", write_list(parts), ", ", join_texts(julia_values, ", "), " }, align 8\n"]))
 end
 
-# Add the list of calls of the type of a function to the words at the end of its description, and the slot of each entry to `slots`.
-function add_calls!(program::Program, type::Int, slots::Vector{Int}, words::Vector{String})
+# The call behind each entry `called …` of a type: the code of a closure, and for a function with a name and for a struct with methods of its call one call
+# with values of the type `Any` for each count of values that a call can give.
+function list_called_calls(program::Program, type::Int)
     names = program.names
     calls = Int[]
     if is_closure_type(names, type)
@@ -207,29 +215,44 @@ function add_calls!(program::Program, type::Int, slots::Vector{Int}, words::Vect
             push!(calls, code)
         end
     else
-        for count in list_call_counts(program, get_named_function(names, type))
-            types = Int[]
-            for index in 1:count
+        name = NAME_DECLARE
+        first = [type]
+        if is_function_type(names, type)
+            name = get_named_function(names, type)
+            first = Int[]
+        end
+        for count in list_call_counts(program, name, first)
+            types = copy(first)
+            while length(types) < count
                 push!(types, NAME_ANY)
             end
-            push!(calls, get_slot!(names, get_named_function(names, type), types))
+            push!(calls, get_slot!(names, name, types))
         end
     end
+    return calls
+end
+
+# Add the list of calls of a type to the words at the end of its description, and the slot of each entry to `slots`. The count of a call is that of its values
+# without the called one.
+function add_calls!(names::TextTable, calls::Vector{Int}, slots::Vector{Int}, words::Vector{String})
     push!(words, make_number_text(length(calls)))
     for call in calls
         push!(slots, make_selection_slot(names, CALLED_SLOT_START, call))
-        push!(words, make_number_text(length(get_slot_types(names, call))))
+        push!(words, make_number_text(length(get_slot_types(names, call)) - count_called_values(names, call)))
         push!(words, combine_texts(["\$", make_number_text(length(slots) - 1)]))
     end
 end
 
-# The counts of the values that a call of a function without keywords can give.
-function list_call_counts(program::Program, name::Int)
+# The counts of the values that a call of a function without keywords can give, when its first values have the types `first`.
+function list_call_counts(program::Program, name::Int, first::Vector{Int})
     counts = Int[]
     for method in read_lines(program, ask(program, ASK_METHODS, name))
-        for count in count_required_arguments(ask_tree(program, method)):length(get_slot_types(program.names, method))
-            if !has_number(counts, count)
-                push!(counts, count)
+        types = get_slot_types(program.names, method)
+        if length(types) >= length(first) && fits_types(program, first, copy_first_types(types, length(first)))
+            for count in count_required_arguments(ask_tree(program, method)):length(types)
+                if !has_number(counts, count)
+                    push!(counts, count)
+                end
             end
         end
     end
@@ -238,8 +261,9 @@ end
 
 # The words of the part of a description for the print and for `objectid`, each a constant of LLVM without its type: the kind of a value, the
 # type number of the type itself, the number with which `objectid` starts for the type, and then for an array the type number of its
-# elements, or for a struct and a tuple the count of its shown fields and, for each one, its offset and the type number of its type. A tuple with
-# names then has the type number of `Symbol`, whether only the run knows the type of a part, and a text with the names, such as `width,height`. It holds no other
+# elements, or for a struct and a tuple the count of its shown fields and, for each one, its offset and the type number of its type. A task then has the
+# same two words for each other field that a program can read. A tuple with names then has the type number of `Symbol`, whether only the run knows the
+# type of a part, and a text with the names, such as `width,height`. It holds no other
 # name: the print reads the names of the types in the names of the program. The type numbers are slots that it adds to `slots`, so a code that reaches a type reaches each type that the print of its values can meet. `slots` starts with the slot of the type itself.
 function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_type::String)
     names = program.names
@@ -254,6 +278,9 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_t
         layout = ask_layout(program, type)
         count = count_shown_fields(type, length(layout.field_types))
         push!(part, make_number_text(count))
+        if type == NAME_TASK
+            count = TASK_FIELD_COUNT
+        end
         for index in 1:count
             push!(part, combine_texts(["ptrtoint (ptr getelementptr (", llvm_type, ", ptr null, i32 0, i32 ", make_number_text(index - 1), ") to i64)"]))
             push!(part, add_type_slot!(names, slots, layout.field_types[index]))
