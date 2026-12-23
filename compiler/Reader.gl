@@ -1396,11 +1396,14 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if node.name == NAME_HASMETHOD
         check_question!(reader, node, assigned)
         return
-    elseif node.name == NAME_RETHROW
-        if length(node.children) > 0
+    elseif node.name == NAME_RETHROW || node.name == NAME_CATCH_BACKTRACE
+        name = get_text(reader.reading.names, node.name)
+        if length(node.children) > 0 && node.name == NAME_RETHROW
             add_code_error!(reader.reading, node, "`rethrow` takes no value; write `throw(exception)` for a new exception")
+        elseif length(node.children) > 0
+            add_code_error!(reader.reading, node, "`catch_backtrace` takes no value")
         elseif reader.catches == 0
-            add_code_error!(reader.reading, node, "`rethrow()` is only in a `catch` block")
+            add_code_error!(reader.reading, node, combine_texts(["`", name, "()` is only in a `catch` block"]))
         end
         return
     end

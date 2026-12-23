@@ -215,7 +215,7 @@ function declare_made_nothing(program, text)
 end
 
 # A call of a function of the machine that takes memory for a value, in a text for LLVM. A symbol is a number, so `make_symbol` is not here.
-const MEMORY_CALL = r"call [^\n]*@(make_object|make_array|allocate|add_element|copy_array|make_text|make_tuple|take_part|fix_address|compute_object_number|compute_open_object_id)\("
+const MEMORY_CALL = r"call [^\n]*@(make_object|make_array|allocate|add_element|copy_array|make_text|make_tuple|take_part|make_backtrace|fix_address|compute_object_number|compute_open_object_id)\("
 
 """
 Whether the code of a method takes memory. This includes the functions that LLVM copies into it. With `comes_back` it counts only the blocks from which the end of the

@@ -2677,6 +2677,8 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return find_question_type!(checker, node)
     elseif node.name == NAME_RETHROW
         return NAME_NOTHING
+    elseif node.name == NAME_CATCH_BACKTRACE
+        return NAME_BACKTRACE
     end
     first = node.children[1]
     if node.name == NAME_THROW

@@ -61,11 +61,14 @@ server/OpenProgram.gl
 server/Library.gl
 server/Llvm.gl
 server/CodeBlock.gl
+server/CallTable.gl
 server/Code.gl
+server/WaitingCalls.gl
 server/TestRun.gl
 server/ShowAnswer.gl
 server/EditAnswer.gl
 server/MergeAnswer.gl
+server/MergeReport.gl
 server/QueryAnswer.gl
 server/ProgramRun.gl
 server/Explanation.gl

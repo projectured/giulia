@@ -41,7 +41,8 @@ const ASK_THROWS_NOTHING = 34                # the fact that no exception leaves
 const ASK_MAKES_NOTHING = 35                 # the fact that a call of the method in a slot makes no value in the memory of the program
 const ASK_KEEPS_NOTHING = 36                 # the fact that nothing keeps an object of an argument after a call, and who keeps what
 const ASK_CLOSURE = 37                       # the slot of the code of the closure with a type, and its layout, or "" for a closure in code that never runs
-const KIND_COUNT = 37
+const ASK_CALL_NODES = 38                    # the number of the expression of each call in the text for LLVM of the function in a slot, one in each line
+const KIND_COUNT = 38
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -786,7 +787,7 @@ function get_layer(kind::Int)
     if kind == ASK_CYCLES
         return 2
     elseif kind >= ASK_FUNCTION && kind <= ASK_TRACED_CODE || kind == ASK_REQUEST || kind == ASK_SUMMARY || kind >= ASK_CYCLE && kind <= ASK_NO_OUTSIDE_EFFECT ||
-           kind >= ASK_ENDS && kind <= ASK_KEEPS_NOTHING
+           kind >= ASK_ENDS && kind <= ASK_KEEPS_NOTHING || kind == ASK_CALL_NODES
         return 3
     end
     return 1
@@ -896,6 +897,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_caller(program, name)
     elseif kind == ASK_TRACED_CODE
         return compute_traced_code(program, name)
+    elseif kind == ASK_CALL_NODES
+        return compute_call_nodes(program, name)
     elseif kind == ASK_COMPILER_PARTS
         return compute_compiler_parts(program, name)
     elseif kind == ASK_NAME_ROLE

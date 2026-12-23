@@ -33,6 +33,19 @@ function append_text!(bytes::Vector{UInt8}, text::String)
     end
 end
 
+function append_bytes!(bytes::Vector{UInt8}, others::Vector{UInt8})
+    for byte in others
+        push!(bytes, byte)
+    end
+end
+
+# Add a 64-bit number with its 8 bytes, as C has it in memory.
+function append_word!(bytes::Vector{UInt8}, number::Int)
+    for place in 0:7
+        push!(bytes, UInt8((number >>> (8 * place)) & 255))
+    end
+end
+
 function append_number!(bytes::Vector{UInt8}, number::Int)
     if number < 0
         append_byte!(bytes, 45)

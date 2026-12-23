@@ -1283,6 +1283,12 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         end
         return value
     end
+    if name == NAME_CATCH_BACKTRACE
+        # It takes memory, and the `catch` around it has the step for this.
+        value = make_value!(facts)
+        add_step!(facts, STEP_NEW, value, 0, node)
+        return value
+    end
     for child in node.children
         value = add_value_steps!(facts, checker, child)
         if value != 0 && name == NAME_FIX_ADDRESS
