@@ -158,7 +158,7 @@ function check_way_back(checked, counts)
         edited = try
             set_whole_text(checked, write_groups([group]), group.name)
         catch exception
-            is_name_unclear(exception, [content.text for content in values(checked.program.contents)]) || rethrow()
+            is_name_unclear(exception, [get_definition_text(checked.program, thing) for thing in keys(checked.program.contents)]) || rethrow()
             continue
         end
         isempty(edited.changes) || error("the text of $(group.name) does not lead back: $(edited.changes)\n$(write_program(checked, true))")
@@ -169,7 +169,7 @@ function check_way_back(checked, counts)
         edited = try
             set_whole_text(checked, text)
         catch exception
-            is_name_unclear(exception, [content.text for content in values(checked.program.contents)]) || rethrow()
+            is_name_unclear(exception, [get_definition_text(checked.program, thing) for thing in keys(checked.program.contents)]) || rethrow()
             counts[:unclear] += 1
             continue
         end

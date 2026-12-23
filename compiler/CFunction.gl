@@ -12,8 +12,9 @@ end
 
 const C_SLOT_START = "ccall((:"
 
+# Whether a slot is that of a C function, or of a function for the memory of C, which counts as one.
 function is_c_slot(names::TextTable, slot::Int)
-    return starts_with(get_text(names, slot), C_SLOT_START)
+    return is_memory_slot(slot) || starts_with(get_text(names, slot), C_SLOT_START)
 end
 
 # The place of the comma in the name of the slot of a C function.
@@ -55,7 +56,7 @@ function write_c_function(program::Program, slot::Int)
     if is_c_function_pure(program, slot)
         append_text!(bytes, "; the result depends only on the arguments\n")
     elseif get_safety_level(program) == 2
-        check = write_declaration_check()
+        check = write_declaration_check(ACTIVE_DECLARATION_PLACE, false)
     end
     append_c_text!(bytes, "@library", file_name)
     append_c_text!(bytes, "@name", get_c_name(program.names, slot))
@@ -64,21 +65,28 @@ function write_c_function(program::Program, slot::Int)
     return make_text(bytes)
 end
 
-# The lines of the code of a C function that end the run when a declaration `no_outside_effect` or `same_result` is active: the word of the machine is then
-# not 0. The fault has the word, and the address of the name of the C function.
-function write_declaration_check()
-    return combine_texts(["  %machine = load ptr, ptr %table
-  %word = getelementptr i64, ptr %machine, i64 ", make_number_text(ACTIVE_DECLARATION_PLACE - 1), "
-  %declaration = load i64, ptr %word
-  %is_free = icmp eq i64 %declaration, 0
-  br i1 %is_free, label %free, label %declared
-declared:
-  %stop_entry = getelementptr ptr, ptr %machine, i64 2
-  %stop = load ptr, ptr %stop_entry
-  %function_name = ptrtoint ptr @name to i64
-  call void %stop(ptr %table, i64 ", make_number_text(FAULT_DECLARES), ", i64 %declaration, i64 %function_name)
+# The lines of the code of a C function that end the run when a declaration is active: the word of the machine at `place` is then not 0, and below 0 for a
+# test. With `only_same_result`, only the declaration `same_result` ends it. The fault has the word, and the address of the name of the C function.
+function write_declaration_check(place::Int, only_same_result::Bool)
+    is_free = "eq i64"
+    least = 0
+    if only_same_result
+        is_free = "slt i64"
+        least = FACT_SAME_RESULT * CONDITION_PLACE_UNIT
+    end
+    number = make_number_text(place)
+    return combine_texts(["  %machine", number, " = load ptr, ptr %table
+  %word", number, " = getelementptr i64, ptr %machine", number, ", i64 ", make_number_text(place - 1), "
+  %declaration", number, " = load i64, ptr %word", number, "
+  %is_free", number, " = icmp ", is_free, " %declaration", number, ", ", make_number_text(least), "
+  br i1 %is_free", number, ", label %free", number, ", label %declared", number, "
+declared", number, ":
+  %stop_entry", number, " = getelementptr ptr, ptr %machine", number, ", i64 2
+  %stop", number, " = load ptr, ptr %stop_entry", number, "
+  %function_name", number, " = ptrtoint ptr @name to i64
+  call void %stop", number, "(ptr %table, i64 ", make_number_text(FAULT_DECLARES), ", i64 %declaration", number, ", i64 %function_name", number, ")
   unreachable
-free:
+free", number, ":
 "])
 end
 
@@ -100,6 +108,9 @@ end
 # Whether the program declares that the result of a C function depends only on its arguments, and that the function changes nothing. The
 # declaration is a constant such as `const LIBC_strlen_is_pure = true`.
 function is_c_function_pure(program::Program, slot::Int)
+    if is_memory_slot(slot)
+        return false
+    end
     names = program.names
     library = ask_shown_name(program, get_number!(names, get_c_library(names, slot)))
     constant = get_number!(names, combine_texts([library, "_", get_c_name(names, slot), "_is_pure"]))

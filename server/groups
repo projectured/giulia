@@ -16,7 +16,9 @@ compiler/Question.gl
 compiler/Layout.gl
 compiler/Subtype.gl
 compiler/Tuple.gl
+compiler/NamedTuple.gl
 compiler/Selection.gl
+compiler/OpenField.gl
 compiler/Keyword.gl
 compiler/Closure.gl
 compiler/LanguageMethod.gl
@@ -28,6 +30,7 @@ compiler/LlvmText.gl
 compiler/LlvmOperation.gl
 compiler/LlvmTuple.gl
 compiler/CFunction.gl
+compiler/CMemory.gl
 compiler/ScopedValue.gl
 compiler/Description.gl
 compiler/SelectionCode.gl
@@ -51,6 +54,7 @@ compiler/WholeText.gl
 compiler/Merge.gl
 server/System.gl
 server/Sha256.gl
+server/Sha1.gl
 server/Json.gl
 server/Database.gl
 server/NumberMap.gl
@@ -62,6 +66,8 @@ server/StoredThing.gl
 server/OriginGraph.gl
 server/StoreWrite.gl
 server/OpenProgram.gl
+server/BranchMove.gl
+server/GitBranch.gl
 server/Library.gl
 server/Llvm.gl
 server/CodeBlock.gl
@@ -78,13 +84,17 @@ server/MergeReport.gl
 server/QueryAnswer.gl
 server/ProgramRun.gl
 server/Explanation.gl
+server/Profile.gl
 server/FactsAnswer.gl
+server/SavedOrigins.gl
 server/SaveAnswer.gl
 server/LoadAnswer.gl
 server/Collect.gl
+server/ComputedTables.gl
 server/Seed.gl
 server/Build.gl
 server/BranchAnswer.gl
+server/BranchSetting.gl
 server/Keeper.gl
 server/Server.gl
 server/Holder.gl

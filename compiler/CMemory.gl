@@ -1,0 +1,212 @@
+# The memory of C: `unsafe_load`, `unsafe_store!` and `unsafe_string`. An address comes from C, so the store does not see what lies there. Each of
+# the three functions has a slot with its own name, and this slot counts as that of a C function without the pure declaration. The code of a function
+# that uses one of them marks the slot at its start. So a test that ran such a function runs each time, also with an address that no C function gave,
+# such as `C_NULL + 8`. The read or the write itself is one instruction, without a check, as in Julia.
+
+# Whether a slot is that of a function for the memory of C.
+function is_memory_slot(slot::Int)
+    return slot >= NAME_UNSAFE_LOAD && slot <= NAME_UNSAFE_STRING
+end
+
+# Whether a slot is that of a function that reads the memory of C.
+function is_memory_read(slot::Int)
+    return is_memory_slot(slot) && slot != NAME_UNSAFE_STORE
+end
+
+# The attribute of the code of a function that uses the memory of C. Without it, LLVM takes a read or a write of the null address for code that never runs, and
+# can remove the test before it. A copy of the function in a caller gives the caller this attribute.
+const MEMORY_ATTRIBUTE = "null_pointer_is_valid "
+
+# Whether a function whose code calls some slots uses the memory of C.
+function uses_memory(slots::Vector{Int})
+    for slot in slots
+        if is_memory_slot(slot)
+            return true
+        end
+    end
+    return false
+end
+
+# The value of a function for the memory of C. The reader already counted its arguments.
+function find_memory_type!(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    user = get_text(names, node.name)
+    add_slot!(checker, node.name)
+    target = find_target_type!(checker, node, user)
+    place = 2
+    if node.name == NAME_UNSAFE_STORE
+        if target == 0
+            find_value_type!(checker, node.children[2])
+        else
+            check_fits!(checker, node.children[2], target, "this address")
+        end
+        place = 3
+    end
+    if length(node.children) >= place
+        check_type_of!(checker, node.children[place], NAME_INT, user)
+    end
+    if node.name == NAME_UNSAFE_STORE
+        return NAME_NOTHING
+    elseif node.name == NAME_UNSAFE_STRING
+        return NAME_STRING
+    end
+    return target
+end
+
+# The type that C has at the address of the first argument, or 0 after an error.
+function find_target_type!(checker::FunctionChecker, node::Node, user::String)
+    names = checker.program.names
+    address = node.children[1]
+    type = find_value_type!(checker, address)
+    if type == 0
+        return 0
+    elseif is_open_type(checker.program, type)
+        add_open_value_error!(checker, address, type, user)
+        return 0
+    elseif !is_address_type(names, type)
+        add_check_error!(checker, address, combine_texts([user, " needs an address of C, ", describe_value(checker, address), " gives ",
+            get_text(names, type)]))
+        return 0
+    end
+    target = get_address_target(names, type)
+    if node.name == NAME_UNSAFE_STRING && target != NAME_UINT8 && target != NAME_INT8
+        add_check_error!(checker, address, combine_texts(["unsafe_string needs an address of bytes, ", describe_value(checker, address), " gives ",
+            get_text(names, type), "; write `Ptr{UInt8}(address)` first"]))
+        return 0
+    elseif target == NAME_NOTHING_TYPE
+        add_check_error!(checker, address, combine_texts([user, " needs an address with the type of a value, ", describe_value(checker, address),
+            " gives ", get_text(names, type), "; write `Ptr{Int32}(address)` first"]))
+        return 0
+    end
+    return target
+end
+
+# Write the marks of the slots for the memory of C at the start of a function. A mark at each read would keep LLVM from joining the reads of a loop.
+function write_memory_marks!(writer::LlvmWriter)
+    slots = writer.checker.called_slots
+    for index in 1:length(slots)
+        if is_memory_slot(slots[index])
+            add_line!(writer, ["call void @f\$", make_number_text(index), "(ptr %table)"])
+        end
+    end
+end
+
+# The function that marks the slot `index` of `called_slots`. It stands where the caller of a function stands.
+function write_memory_marker(index::Int)
+    number = make_number_text(index)
+    return combine_texts(["void @f\$", number, "(ptr %table) alwaysinline #0 {\n  %k = getelementptr i8, ptr %table, i64 -\$", number,
+        "\n  store i8 1, ptr %k\n  ret void\n}\n"])
+end
+
+function write_memory_call!(writer::LlvmWriter, node::Node)
+    checker = writer.checker
+    address = write_value!(writer, node.children[1])
+    if node.name == NAME_UNSAFE_STRING
+        return write_unsafe_string!(writer, node, address)
+    end
+    value_type = node.type
+    value = ""
+    place = 2
+    if node.name == NAME_UNSAFE_STORE
+        value_type = get_address_target(checker.program.names, node.children[1].type)
+        value = write_value!(writer, node.children[2])
+        place = 3
+    end
+    type = get_llvm_type!(checker, value_type)
+    if length(node.children) >= place
+        # The place counts the values, from 1.
+        offset = add_value!(writer, ["sub i64 ", write_value!(writer, node.children[place]), ", 1"])
+        if has_data(checker, value_type)
+            address = add_value!(writer, ["getelementptr ", type, ", ptr ", address, ", i64 ", offset])
+        end
+    end
+    note_node!(writer, node)
+    if get_safety_level(checker.program) == 2
+        helper = HELPER_CHECK_READ
+        if node.name == NAME_UNSAFE_STORE
+            helper = HELPER_CHECK_EFFECT
+        end
+        slot = make_number_text(find_number_place(checker.called_slots, node.name))
+        add_line!(writer, ["call void ", use_helper!(writer, helper), "(ptr %table, i64 \$", slot, ")"])
+    end
+    if !has_data(checker, value_type)
+        return "zeroinitializer"
+    elseif node.name == NAME_UNSAFE_LOAD
+        return add_value!(writer, ["load ", type, ", ptr ", address, ", align 1"])
+    end
+    add_line!(writer, ["store ", type, " ", value, ", ptr ", address, ", align 1"])
+    return "zeroinitializer"
+end
+
+function write_unsafe_string!(writer::LlvmWriter, node::Node, address::String)
+    has_count = "false"
+    count = "0"
+    if length(node.children) == 2
+        has_count = "true"
+        count = write_value!(writer, node.children[2])
+    end
+    note_node!(writer, node)
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COPY_C_TEXT), "(ptr %table, ptr ", address, ", i1 ", has_count, ", i64 ", count,
+        ", i64 ", get_type_number!(writer, NAME_STRING), ")"])
+end
+
+# The text for LLVM of the function in a slot for the memory of C. A run calls it only while a declaration is active that the read or the write
+# breaks, and this ends the run. A write can change what is outside of the program, and also a value of the program whose address C has. A read can
+# give another value each time, which only `same_result` forbids. The C function behind `unsafe_string` has its own check.
+function write_memory_function(program::Program, slot::Int)
+    requires(is_memory_slot(slot))
+    bytes = UInt8[]
+    checks = ""
+    if slot != NAME_UNSAFE_STRING && get_safety_level(program) == 2
+        append_c_text!(bytes, "@name", get_text(program.names, slot))
+        if slot == NAME_UNSAFE_STORE
+            checks = combine_texts([write_declaration_check(ACTIVE_DECLARATION_PLACE, false), write_declaration_check(ACTIVE_WRITES_DECLARATION_PLACE, false)])
+        else
+            checks = write_declaration_check(ACTIVE_DECLARATION_PLACE, true)
+        end
+    end
+    append_text!(bytes, combine_texts(["define void @f\$0(ptr %table) #0 {\n  %k = getelementptr i8, ptr %table, i64 -\$0\n  store i8 1, ptr %k\n", checks,
+        "  ret void\n}\n", LLVM_ATTRIBUTES]))
+    return make_text(bytes)
+end
+
+# The check before a write into the memory of C, at the safety level 2: whether one of the two words of the machine for a declaration is not 0.
+function write_effect_helper()
+    return combine_texts(["define internal void @check_effect(ptr %table, i64 %slot) alwaysinline #0 {
+  %machine = load ptr, ptr %table
+  %word = getelementptr i64, ptr %machine, i64 ", make_number_text(ACTIVE_DECLARATION_PLACE - 1), "
+  %declaration = load i64, ptr %word
+  %other_word = getelementptr i64, ptr %machine, i64 ", make_number_text(ACTIVE_WRITES_DECLARATION_PLACE - 1), "
+  %other_declaration = load i64, ptr %other_word
+  %both = or i64 %declaration, %other_declaration
+  %is_free = icmp eq i64 %both, 0
+  br i1 %is_free, label %free, label %declared
+declared:
+  %entry = getelementptr ptr, ptr %table, i64 %slot
+  %function = load ptr, ptr %entry
+  call void %function(ptr %table) cold
+  br label %free
+free:
+  ret void
+}
+"])
+end
+
+# The check before a read of the memory of C, at the safety level 2: whether the declaration `same_result` is active.
+function write_read_helper()
+    return combine_texts(["define internal void @check_read(ptr %table, i64 %slot) alwaysinline #0 {
+  %machine = load ptr, ptr %table
+  %word = getelementptr i64, ptr %machine, i64 ", make_number_text(ACTIVE_DECLARATION_PLACE - 1), "
+  %declaration = load i64, ptr %word
+  %is_free = icmp slt i64 %declaration, ", make_number_text(FACT_SAME_RESULT * CONDITION_PLACE_UNIT), "
+  br i1 %is_free, label %free, label %declared
+declared:
+  %entry = getelementptr ptr, ptr %table, i64 %slot
+  %function = load ptr, ptr %entry
+  call void %function(ptr %table) cold
+  br label %free
+free:
+  ret void
+}
+"])
+end
