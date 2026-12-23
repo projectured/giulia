@@ -701,7 +701,7 @@ that runs for days collects them without an end. **Rejected:** a box for each pa
 - [ ] **Part 6.2: tuples of each length.** `Tuple`, `Tuple{Vararg{Item}}`, `NTuple{N,Int} where {N}`, `(steps..., step)`, a tuple type that selects a method, `typeof` of a tuple whose types only the run knows, and the
   fields of `BoundsError`, `InexactError` and `MethodError` that hold a tuple. *Done when* each rule has a test that compares with stock Julia. *Needs* part 6.1, and part 3 of the type parameters, which
   selects a method by the form of a type.
-- [ ] **Part 6.3: named tuples.** Built on 2026-12-23 ([how it is built](#how-part-63-is-built)). The merge with `open-fields`, the seed and the exact measures are open. *Done when* each rule above has a test that compares with
+- [ ] **Part 6.3: named tuples.** Built on 2026-12-23 ([how it is built](#how-part-63-is-built)). The seed and the exact measures are open. *Done when* each rule above has a test that compares with
   stock Julia. *Needs* part 6.1.
 
 #### How part 6.1 is built
@@ -836,19 +836,19 @@ The steps of part 6.3:
 - [x] `options.width` with `options::NamedTuple`, and `getfield` with a name that is a value. Done on 2026-12-23. One function of the machine, `take_named_part`, finds the part by its name.
   - **The step does not wait for the branch `open-fields`,** as this plan said first. A `FieldError` with the type `NamedTuple` in its field `type` would differ from Julia, so a program could get a wrong result.
     So a name that is not there ends the run with a reason and without a `catch`, as `open-fields` does it for a struct with a field that the language does not have. Both use the fault `FAULT_FIELD_LIMIT`.
-  - **The facts of a method** say that such a read can throw a value of the type `Any`, because Julia throws there.
   - `getfield` of a struct and of a tuple without names is refused with a message.
 - [x] The merge with the branches `small-forms` and `two-kinds-of-numbers`. Done on 2026-12-23.
   - **A place with a type converts a number or a tuple with names, and not a number in such a tuple.** `(a = 1,)` in a field of the type `@NamedTuple{a::Float64}` is refused with a message. Julia converts each part there.
   - **The index of a tuple with names is an `Int`.** `two-kinds-of-numbers` lets each type of whole numbers be an index. Julia has `getindex(::NamedTuple, ::Int)` only, so `size[UInt8(2)]` is a `MethodError` there, and here a message.
   - An array can have elements of a type of tuples with names that have no value yet, `size[end]` is the last part, and `"$(size.width)"` shows a part.
-- [ ] The merge with the branch `open-fields`, when it is on `main`. Its session named four facts for it:
-  - `find_field` keeps its answer for the pair of a name and a type. All tuples with names have one type number in an open place, so they need a search of their own, without a row in the table.
-  - `can_hold_value` and `make_open_value` of `Machine.c` compare only the types of the parts. They must compare the names too, and know a field with the type `NamedTuple`.
-  - `has_no_fields` of `OpenField.gl` must say no for a type of tuples with names. Else `x.size` with a union of a struct and such a type throws in place of a read.
-  - `FieldError.type` can hold only `NamedTuple` for such a tuple, and not its whole type.
-  - **Decision for the merge:** `item.width` with `item::Any` still ends the run when the value is a tuple with names, and the reason names `isa NamedTuple`. The compiler gives such a read the type of the fields with this name in the
+- [x] The merge with the branch `open-fields` (c5b3d14c). Done on 2026-12-23.
+  - **`item.width` with `item::Any` ends the run** when the value is a tuple with names, and the reason names `isa NamedTuple`. The compiler gives such a read the type of the fields with this name in the
     structs of the program, and a part of a tuple can have each type. After the test, `options.width` gives `Any`. Rejected: `Any` for each open read, because a tuple is rare there and a field of a struct is not.
+  - **A field that the run finds can hold a tuple with names.** `make_open_value` gives it the written types of the field, and `can_hold_value` compares the names and the written types. The run process converts no
+    tuple, so it ends the run where Julia converts one. When all fields with the name have one type, the code converts the tuple before the write.
+  - **A union with a type of tuples with names is no union with one struct.** `has_no_fields` says that such a tuple has fields, so `x.size` finds the field in the run.
+  - **The facts of `options.width` and of `getfield` with a value as the name** say that they can throw a `FieldError`, and that they work with a type that only the run knows. So a method with the restriction `exact_types`
+    has none of them.
 - [x] The requests of an instance, the facts of a method, the comparison of two runs, and the values of an instance after an edit of a struct, in both servers. Done on 2026-12-23, before the read by a name.
   - **The report about two runs** names a part with its name, as `result.size.height`, and describes the tuple as `(width = 3, height = 6)`. Two values can now show the same and have two types, as the part `value` of
     `@NamedTuple{value}` and of `(value = 1,)`. The report then says `1 of another type`. Before, it said `in another object` for each two values that show the same.

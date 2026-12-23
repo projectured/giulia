@@ -107,7 +107,7 @@ These plans have the approval of the owner, and only their probe or no step is d
 
 | What | Plan | How far |
 | --- | --- | --- |
-| A field that is found by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md) | 1 step of 6, the probe |
+| A field that is found by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md) | 2 steps of 6: the probe, and the open uses with the `FieldError` and the record of the tests |
 | Macros, as a program of their own | [the-macros-are-a-program-of-their-own.md](../../plan/pending/the-macros-are-a-program-of-their-own.md) | 1 step of 6, the probe |
 | The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) | 6 steps of 12: what a method writes, no effect outside of the program, the declared writes, the end of a method, the same result each time, and the exceptions that can leave a method |
 | Named sets of restrictions, which a function or one method of it keeps: an edit that leaves the set is an error, and a function that comes in as an argument must keep the set too | [a-function-keeps-a-set-of-restrictions.md](../../plan/pending/a-function-keeps-a-set-of-restrictions.md) | no step of 4. Part 1 of step 1, the probe, is done. The other parts wait for nothing. |

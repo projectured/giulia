@@ -415,6 +415,76 @@ end
         end
     end
 
+    @testset "a test runs again only when a field that it found by its name changes" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = FOUND_FIELD_PROGRAM)) == 0
+                @test [arguments => send_tested_edit(send, arguments, input) for ((arguments, input), _) in FOUND_FIELD_EDITS] ==
+                      [arguments => expected for ((arguments, _), expected) in FOUND_FIELD_EDITS]
+            end
+            # A new server finds what a kept result found by a name in the store.
+            with_new_server(folder) do send
+                @test send("test", "main") == (0, """{"passed": 3, "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+                @test send_tested_edit(send, MORE_FIELDS_EDIT, "") == (0, 1, ["test_box()"])
+                @test contains(last(send("test", "main")), "\"reason\": \"Box has more than one field size\"")
+            end
+        end
+    end
+
+    @testset "an edit of a field compiles and runs only what uses it" begin
+        mktempdir(folder -> with_new_server(folder) do send
+            @test first(send("set", "main"; input = make_field_use_program(5))) == 0
+            @test startswith(last(send("test", "main")), "{\"passed\": 10, \"problems\": []")
+            edits = make_field_use_edits(5)
+            @test [arguments => send_tested_edit(send, arguments, input)[1:2] for ((arguments, input), _) in edits] == [arguments => counts for ((arguments, _), counts) in edits]
+        end)
+    end
+
+    # No code of a function has the abstract types above `Box`: the run reads them in the description of the type.
+    @testset "a new supertype runs again only the tests that read the supertypes of the struct: $reader" for (reader, reads, outcome) in
+            (("isa", "return value isa Shape", "failed"), ("declares", "try\n    leave(value)\ncatch\n    return true\nend\nreturn false", "stopped"))
+        program = """
+            abstract type Shape <: Exception end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function throw_value(value::Exception)
+                throw(value)
+            end
+            function leave(value::Exception)
+                declares(throws, Shape)
+                throw_value(value)
+            end
+            function read_shape(value::Exception)
+                $reads
+            end
+            function test_box()
+                return read_shape(Box(2))
+            end
+            function test_circle()
+                return read_shape(Circle(3))
+            end
+            """
+        make_box(supertype) = "struct Box <: $supertype\n    size::Int\nend\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                code, answer = send("set", "main"; input = make_box("Exception"))
+                @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
+                @test contains(answer, "\"test\": \"test_box()\", \"outcome\": \"$outcome\"") && !contains(answer, r"\"used\": \[[^\]]*\"type ")
+                code, answer = send("set", "main"; input = make_box("Shape"))
+                @test code == 0 && contains(answer, "\"passed\": 2, ") && endswith(answer, "\"ran_count\": 0}}\n")
+            end
+            # A new server finds the types of the kept results in the store.
+            with_new_server(folder) do send
+                @test send("test", "main") == (0, """{"passed": 2, "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+            end
+        end
+    end
+
     @testset "an edit of a program with selections checks, compiles and runs only what it reaches" begin
         mktempdir() do folder
             with_new_server(folder) do send
@@ -861,6 +931,21 @@ end
                 try
                     @test startswith(readline(process), "{\"program\": ")
                     @test sort_selection_names(readline(process)) == """{"step": 0, "fault": "stopped", "reason": "$STOPPED_SELECTION"}"""
+                finally
+                    kill(process, Base.SIGKILL)
+                    wait(process)
+                end
+            end
+        end
+    end
+
+    @testset "a program that runs finds a field by its name of now" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = FOUND_FIELD_RUN)
+                process = open(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) run main 1`); stderr = devnull))
+                try
+                    @test edit_found_field_run(send, process) == FOUND_FIELD_RUN_LINES
                 finally
                     kill(process, Base.SIGKILL)
                     wait(process)
@@ -2189,7 +2274,7 @@ end
         # Each case has a server of its own, because the cases differ in their programs.
         function explain_case(ask, test, programs)
             for program in programs
-                program isa Pair ? ask(first(program), "main", last(program)) : ask("set", "main"; input = program)
+                program isa Pair ? ask(first(program), "main", vcat(last(program))...) : ask("set", "main"; input = program)
                 ask("test", "main")
             end
             return ask("explain", "main", test)
@@ -2688,6 +2773,38 @@ end
                     kill(process, Base.SIGKILL)
                     wait(process)
                 end
+            end
+        end
+    end
+
+    # The structs that have a field with a name are an input too. A compiler from before the open uses of fields did not give it.
+    @testset "a check by another compiler finds the structs of an open use of a field again" begin
+        program = """
+            struct Box
+                size::Int
+            end
+            function get_size(value)
+                return value.size
+            end
+            function test_size()
+                return get_size(Box(2)) == 2
+            end
+            """
+        mktempdir() do folder
+            with_new_server(send -> (@test first(send("set", "main"; input = program)) == 0), folder)
+            database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+            try
+                run_query!(database, "DELETE FROM states WHERE question % 64 = ?", Giulia.CompilerInJulia.ASK_FIELD_STRUCTS)
+            finally
+                Giulia.close_database!(database)
+            end
+            process = start_new_server(folder; seed = 1, settings = "copy limit=0")
+            try
+                answer = last(send_command(folder, "set", "main"; input = "function other()\n    return 1\nend"))
+                @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 1, \"problems\": [], \"blocked\": []")
+            finally
+                kill(process, Base.SIGKILL)
+                wait(process)
             end
         end
     end

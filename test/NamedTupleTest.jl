@@ -870,7 +870,8 @@ const WRONG_BODIES = [
     "shape = Shape((width = 1, note = 2))\nreturn getfield(shape, :size)" => ["`getfield` needs a tuple with names, shape gives Shape; write a field as `value.name`"],
     "return getfield(get_open(x), :size)" => ["`getfield` needs a tuple with names, get_open(Int) gives Any; test it with `isa NamedTuple` first"],
     "options = get_options(x)\noptions.width = 3\nreturn 1" => ["the parts of a tuple can not change; make a new tuple"],
-    "return get_open(x).width" => ["the field width needs a value of an exact type, get_open(Int) gives Any; test it with `isa` first"],
+    "return get_open(x).width" => ["a value of Any can be no struct with a field width; test a tuple with names with `isa` first"],
+    "size = nothing\nif x > 1\nsize = (a = x,)\nend\nreturn size.a" => ["a value of Union{Nothing,@NamedTuple{a::Int}} can be no struct with a field a; test a tuple with names with `isa` first"],
     "return @NamedTuple{a::Float64}[(a = 1,)]" => ["this array needs @NamedTuple{a::Float64}, the value gives @NamedTuple{a::Int}"],
     "return (a = 1, b = 2)[3]" => ["the value gives @NamedTuple{a::Int,b::Int}, which has no part 3"],
     "return get_size()[UInt8(1)]" => ["the index of a tuple with names needs Int, UInt8 gives UInt8"],
@@ -901,6 +902,222 @@ const WRONG_BODIES = [
 @testset "the checker of named tuples" begin
     @test [body => found for (body, expected) in GOOD_BODIES for found in [check_body(body)] if found != expected] == []
     @test [body => found for (body, expected) in WRONG_BODIES for found in [check_body(body)] if found != expected] == []
+end
+
+# A field that the run finds by its name can hold a tuple with names. In a field with an exact type, the parts lie in the struct, and in a place of an open type, they lie
+# behind an address with the names.
+const NAMED_FIELD_PROGRAM = """
+    mutable struct Knot
+        number::Int
+    end
+    mutable struct Shelf
+        size::@NamedTuple{width::Int,height::Int}
+        parts::@NamedTuple{small::UInt8,value,inner::@NamedTuple{knot::Knot,rest::@NamedTuple{}},plain::Tuple{Bool,Float64}}
+        choice::Union{Nothing,Int,@NamedTuple{value}}
+        note::Any
+        options::NamedTuple
+        kept::@NamedTuple{value}
+        empty::@NamedTuple{}
+    end
+    mutable struct Crate
+        size::Int
+        parts::Int
+        choice::@NamedTuple{value::Int}
+        note::@NamedTuple{value}
+        options::Tuple{Int,Int}
+        kept::@NamedTuple{value}
+        empty::Int
+    end
+    function hide(value)::Any
+        return value
+    end
+    function make_shelf(text::String)
+        return Shelf((width = 1, height = 2), (small = UInt8(3), value = text, inner = (knot = Knot(4), rest = (;)), plain = (true, 0.5)), nothing, nothing, (a = 1,), (value = text,), (;))
+    end
+    function make_crate(text::String)
+        return Crate(5, 6, (value = 7,), (value = text,), (8, 9), (value = 10,), 11)
+    end
+    @noinline function get_size(value)
+        return value.size
+    end
+    @noinline function get_parts(value)
+        return value.parts
+    end
+    @noinline function get_choice(value)
+        return value.choice
+    end
+    @noinline function get_note(value)
+        return value.note
+    end
+    @noinline function get_options(value)
+        return value.options
+    end
+    @noinline function get_kept(value)
+        return value.kept
+    end
+    @noinline function get_empty(value)
+        return value.empty
+    end
+    @noinline function get_mixed(value::Union{Nothing,Crate,@NamedTuple{size::Int}})
+        return value.size
+    end
+    function count_true(tests::Vector{Bool})
+        total = 0
+        for index in 1:length(tests)
+            if tests[index]
+                total = total + 1
+            else
+                total = total + 1000 * index
+            end
+        end
+        return make_number_text(total)
+    end
+    function run_reads(text::String)
+        shelf, crate = make_shelf(text), make_crate(text)
+        size, parts, kept = get_size(shelf), get_parts(shelf), get_kept(shelf)
+        tests = [size === (width = 1, height = 2), size isa @NamedTuple{width::Int,height::Int}, size isa @NamedTuple{height::Int,width::Int}, size === (1, 2), get_size(crate) === 5]
+        push!(tests, parts isa NamedTuple && parts.value === text && parts.small === UInt8(3) && parts.plain === (true, 0.5))
+        push!(tests, parts isa @NamedTuple{small::UInt8,value,inner::@NamedTuple{knot::Knot,rest::@NamedTuple{}},plain::Tuple{Bool,Float64}})
+        push!(tests, parts isa @NamedTuple{small::UInt8,value::String,inner::@NamedTuple{knot::Knot,rest::@NamedTuple{}},plain::Tuple{Bool,Float64}})
+        if parts isa NamedTuple
+            inner = parts.inner
+            if inner isa NamedTuple
+                knot = inner.knot
+                if knot isa Knot
+                    knot.number = 40
+                end
+                push!(tests, inner.rest === (;))
+            end
+        end
+        push!(tests, shelf.parts.inner.knot.number == 40)
+        push!(tests, get_choice(shelf) === nothing)
+        choice = get_choice(crate)
+        push!(tests, choice isa @NamedTuple{value::Int} && choice.value == 7)
+        push!(tests, get_note(crate) isa @NamedTuple{value})
+        push!(tests, get_options(shelf) === (a = 1,))
+        push!(tests, get_options(crate) === (8, 9))
+        push!(tests, kept isa @NamedTuple{value} && kept.value === text)
+        push!(tests, kept === (value = text,))
+        push!(tests, kept === shelf.kept)
+        push!(tests, get_kept(crate).value === 10)
+        push!(tests, get_empty(shelf) === (;))
+        push!(tests, get_mixed(crate) === 5)
+        push!(tests, objectid(get_size(shelf)) == objectid(shelf.size) && objectid(kept) == objectid(shelf.kept))
+        return count_true(tests)
+    end
+    @noinline function change!(value, place::String, new_value)
+        if place == "size"
+            value.size = new_value
+        elseif place == "parts"
+            value.parts = new_value
+        elseif place == "choice"
+            value.choice = new_value
+        elseif place == "note"
+            value.note = new_value
+        elseif place == "options"
+            value.options = new_value
+        else
+            value.empty = new_value
+        end
+        return 0
+    end
+    # All fields with this name have one type, so the code converts the tuple.
+    @noinline function keep!(value, number::Int, text::String)
+        if number == 1
+            value.kept = (value = number,)
+        elseif number == 2
+            value.kept = (value = text,)
+        else
+            value.kept = (value = (value = number, name = text),)
+        end
+        return 0
+    end
+    function run_writes(text::String)
+        shelf, crate, knot = make_shelf(text), make_crate(text), Knot(8)
+        change!(shelf, "size", (width = 30, height = 40))
+        other = make_shelf("other")
+        other.parts = (small = UInt8(5), value = (c = 1, d = text), inner = (knot = knot, rest = (;)), plain = (false, 2.5))
+        change!(shelf, "parts", other.parts)
+        change!(shelf, "choice", other.kept)
+        change!(shelf, "note", (a = (b = text,), c = knot))
+        change!(shelf, "options", (value = 1, knot = knot))
+        change!(shelf, "empty", (;))
+        change!(crate, "choice", (value = 70,))
+        change!(crate, "note", other.kept)
+        for index in 1:500
+            keep!(shelf, rem(index, 3), join_texts([text, "x"], "-"))
+        end
+        GC.gc()
+        tests = [shelf.size === (width = 30, height = 40), shelf.parts === other.parts, shelf.parts.inner.knot === knot, shelf.parts.value === (c = 1, d = text)]
+        push!(tests, shelf.choice === other.kept)
+        push!(tests, shelf.note === (a = (b = text,), c = knot))
+        push!(tests, shelf.options === (value = 1, knot = knot))
+        push!(tests, crate.choice.value == 70 && crate.note === other.kept)
+        push!(tests, shelf.kept.value === join_texts([text, "x"], "-"))
+        keep!(crate, 1, text)
+        push!(tests, crate.kept.value === 1)
+        keep!(crate, 3, text)
+        push!(tests, crate.kept.value === (value = 3, name = text))
+        change!(shelf, "choice", 9)
+        push!(tests, shelf.choice === 9)
+        return count_true(tests)
+    end
+    # The run ends for each of them, and Julia gives a value or converts one.
+    function use_limit(text::String)
+        shelf = make_shelf(text)
+        if text == "read"
+            return describe_size(get_size((width = 1, size = 2)))
+        elseif text == "missing"
+            return describe_size(get_size((width = 1,)))
+        elseif text == "mixed"
+            return get_mixed((size = 1,))
+        elseif text == "write"
+            return change!((width = 1, size = 2), "size", 3)
+        elseif text == "type"
+            return change!(shelf, "size", (width = 1, height = UInt8(2)))
+        elseif text == "written type"
+            return change!(shelf, "choice", (value = 1,))
+        elseif text == "name"
+            return change!(shelf, "size", (width = 1, depth = 2))
+        elseif text == "order"
+            return change!(shelf, "size", (height = 1, width = 2))
+        elseif text == "no names"
+            return change!(shelf, "size", (1, 2))
+        elseif text == "names"
+            return change!(make_crate(text), "options", (a = 8, b = 9))
+        end
+        return change!(shelf, "options", (1, 2))
+    end
+    function describe_size(value)
+        return 1
+    end
+    function run_limit(text::String)
+        try
+            return make_number_text(use_limit(text))
+        catch exception
+            return "a catch"
+        end
+    end
+    """
+
+@testset "a field that a run finds holds a tuple with names" begin
+    runs = [name => argument for name in ("run_reads", "run_writes") for argument in ("", "héllo")]
+    for copy_limit in (Compiler.COPY_LIMIT, 0)
+        @test find_differences(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM, runs; copy_limit) == []
+    end
+    is_tuple = "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part size"
+    size, parts = "the field size of Shelf is @NamedTuple{width::Int64, height::Int64}", "the run does not convert it"
+    ends = ["read" => is_tuple, "missing" => is_tuple, "mixed" => is_tuple, "write" => is_tuple,
+            "type" => "$size, and the new value is @NamedTuple{width::Int64, height::UInt8}; $parts",
+            "written type" => "the field choice of Shelf is Union{Nothing, Int64, @NamedTuple{value}}, and the new value is @NamedTuple{value::Int64}; $parts",
+            "name" => "$size, and the new value is @NamedTuple{width::Int64, depth::Int64}; $parts",
+            "order" => "$size, and the new value is @NamedTuple{height::Int64, width::Int64}; $parts",
+            "no names" => "$size, and the new value is Tuple{Int64, Int64}; $parts",
+            "names" => "the field options of Crate is Tuple{Int64, Int64}, and the new value is @NamedTuple{a::Int64, b::Int64}; $parts",
+            "tuple" => "the field options of Shelf is NamedTuple, and the new value is Tuple{Int64, Int64}; $parts"]
+    results = run_calls(compile_program(TEXT_FUNCTIONS * NAMED_FIELD_PROGRAM), ["run_limit" => first(pair) for pair in ends])
+    @test [first(pair) => result.text for (pair, result) in zip(ends, results)] == ends
+    @test all(result -> result.outcome == Giulia.stopped, results)
 end
 
 @testset "a name that no part of a tuple has" begin

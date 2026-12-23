@@ -70,9 +70,10 @@ function write_shown_fault!(writer::JsonWriter, bound::BoundProgram, fault::RunF
 end
 
 # The result of a test. `used` has each slot whose function ran, also when the test did not end. `selections` has the name `selected f(M)` of each method
-# that a call with values of open types selected. `signal` is that of a crash, and `fault` says why a test stopped. `depends_on_memory` says that the test
-# called too deep, also when a `catch` took the exception and the test passed, or that a search for free memory made a `WeakRef` empty. `calls` has the
-# calls that waited when a fault or a full stack ended the test. The slots are names in the memory.
+# that a call with values of open types selected, and the slot `type Box` of each type whose description the run read. `signal` is that of a crash, and
+# `fault` says why a test stopped. `depends_on_memory` says that the test called too deep, also when a `catch` took the exception and the test passed, or
+# that a search for free memory made a `WeakRef` empty. `calls` has the calls that waited when a fault or a full stack ended the test. The slots are names
+# in the memory.
 struct TestResult
     test::Int
     outcome::Int
@@ -233,7 +234,7 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
         append_word!(bytes, use.numbers[index])
         append_word!(bytes, use.places[index])
     end
-    append_slot_names!(bytes, make_type_names(program, reached, use.numbers))
+    append_slot_names!(bytes, make_run_names(program, reached, use.numbers, has_field_slot(program.names, reached)))
     for test in tests
         append_word!(bytes, find_value(numbers, test))
     end
@@ -246,13 +247,22 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
     place = 1
     while place <= length(words)
         used = Int[]
+        read_types = Int[]
         for offset in 1:words[place + 8]
-            push!(used, find_value(slots, words[place + 9 + offset]))
+            slot = find_value(slots, words[place + 9 + offset])
+            if is_type_slot(program.names, slot)
+                push!(read_types, slot)
+            else
+                push!(used, slot)
+            end
         end
         size = words[place + 7]
         selections_start = place + 10 + words[place + 8]
         start = selections_start + words[place + 9]
         selections = read_selections(program, slots, words, selections_start, start)
+        for type in read_types
+            push!(selections, type)
+        end
         calls = read_waiting_calls(slots, words, start)
         start = start + 1 + 2 * length(calls.slots)
         text = read_memory(get_text_address(ending.output) + 8 * (start - 1), size)
@@ -263,7 +273,7 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
     return results
 end
 
-# The names of the selections of a test, from the numbers of its rows between two places: the slot of `select`, the number of the types, and the types.
+# The names of the selections of a test, from the numbers of its rows between two places: the slot of the row, the number of the types, and the types.
 function read_selections(program::Program, slots::NumberMap, words::Vector{Int}, first::Int, after::Int)
     selections = Int[]
     place = first
@@ -303,24 +313,9 @@ function is_kept(program::Program, result::TestResult)
     return true
 end
 
-# The question whose answer is the key of a name of a run: the code of a slot, or the selection of the call `f(M)` of a name `selected f(M)`.
-function get_key_kind(program::Program, name::Int)
-    if is_selected_name(program.names, name)
-        return ASK_SELECTION
-    end
-    return ASK_CODE
-end
-
-function get_key_name(program::Program, name::Int)
-    if is_selected_name(program.names, name)
-        return get_selected_call(program.names, name)
-    end
-    return name
-end
-
 # The number of the key of a name of a run in the store, or 0 when the store does not have it.
 function find_name_key!(program::Program, name::Int)
-    return find_question_answer!(program, get_key_kind(program, name), get_key_name(program, name))
+    return find_question_answer!(program, get_key_kind(program.names, name), get_key_name(program.names, name))
 end
 
 # The kept result of a test, or a result with the outcome -1.
@@ -450,7 +445,7 @@ function keep_results!(program::Program, results::Vector{TestResult}, is_again::
             names = load_names!(program, numbers)
             codes = [find_run_maker!(program, names)]
             for name in names
-                push!(codes, store_question_answer!(program, get_key_kind(program, name), get_key_name(program, name)))
+                push!(codes, store_question_answer!(program, get_key_kind(program.names, name), get_key_name(program.names, name)))
             end
             statement = prepare_query!(store, QUERY_ADD_RESULT, "INSERT OR REPLACE INTO results VALUES (?, ?, ?)")
             bind_number!(statement, 1, run)

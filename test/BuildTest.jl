@@ -288,6 +288,42 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "an executable finds a field by its name" begin
+        program = """
+            struct Label
+                size::Int
+            end
+            struct Row
+                width::Int
+                size::Int
+            end
+            function add_sizes(arguments::Vector{String})::Int
+                values = Any[]
+                push!(values, Label(3))
+                push!(values, Row(100, 20))
+                if length(arguments) == 1
+                    push!(values, arguments[1])
+                end
+                count = 0
+                for value in values
+                    count = count + value.size
+                end
+                return count
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path = joinpath(folder, "add-sizes")
+                @test first(send("build", "main", "add_sizes(Vector{String})", path)) == 0
+                @test run(ignorestatus(`$path`)).exitcode == 23
+                errors = IOBuffer()
+                run(pipeline(ignorestatus(`$path one`); stderr = errors))
+                @test contains(String(take!(errors)), "a value of String has no field size")
+            end
+        end
+    end
+
     @testset "an executable calls closures and functions as values, and names them in the reason of its end" begin
         program = """
             struct Cell

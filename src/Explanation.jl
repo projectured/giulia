@@ -220,8 +220,9 @@ end
 
 is_select_slot(slot::String) = startswith(slot, Compiler.SELECT_SLOT_START)
 
-"Whether a slot is data that code reads: the description of a type, or a block `methods f(T)` or `has f(T)`."
-is_data_slot(slot::String) = is_type_slot(slot) || startswith(slot, Compiler.METHODS_SLOT_START) || startswith(slot, Compiler.HAS_SLOT_START)
+"Whether a slot is data that code reads: the description of a type, a block `methods f(T)` or `has f(T)`, or the name of a field."
+is_data_slot(slot::String) = is_type_slot(slot) || startswith(slot, Compiler.METHODS_SLOT_START) || startswith(slot, Compiler.HAS_SLOT_START) ||
+                              startswith(slot, Compiler.FIELD_SLOT_START)
 
 "The slot `methods f(T)` of the block that the slot `select f(T)` reads."
 get_methods_slot(slot::String) = Compiler.METHODS_SLOT_START * chopprefix(slot, Compiler.SELECT_SLOT_START)
@@ -277,27 +278,36 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
     (; store) = server
     programs = (old_programs..., new_program)
     common_slots = intersect((program.slots for program in programs)...)
-    # A function that did not change can hold a copy of one that did. Then its normal code is another one, but not its traced code. A call that
-    # selects its method changes with its block of methods, and a function that asks `hasmethod` in the run changes with its block `has f(T)`.
-    # Then it needs its traced code in both tables.
+    # A function that did not change can hold a copy of one that did. Then its normal code is another one or reads other data, but not its traced
+    # code. A call that selects its method changes with its block of methods, a function that asks `hasmethod` in the run changes with its block
+    # `has f(T)`, and a function that finds a field by its name changes with the field. Then it needs its traced code in both tables.
     has_same_code(slot) = allequal(program -> get(program.checked.keys, slot, nothing), programs)
-    get_has_slots(slot) = unique!([called for program in programs for called in get_function_called_slots(program.checked.checks, slot)
-                                   if startswith(called, Compiler.HAS_SLOT_START)])
-    has_same_selection(slot) = is_select_slot(slot) ? has_same_code(get_methods_slot(slot)) : all(has_same_code, get_has_slots(slot))
-    normal_slots = filter(slot -> has_same_code(slot) && has_same_selection(slot), common_slots)
+    list_code_slots(slot, kind) = @lock COMPILER_LOCK unique!([called for program in programs for called in last(get_llvm_text(use_questions!(program.checked), slot, kind))])
+    # The descriptions, the names of fields and the blocks `methods f(T)` and `has f(T)` that the code of the functions that ran can read. They mark no slot,
+    # and they have only normal code.
+    data_slots = [sort!(collect(String, filter(is_data_slot, find_reached_slots(program.checked.checks, program.slots)))) for program in programs]
+    common_types = filter(is_type_slot, intersect(data_slots...))
+    # A write into the field also reads the description of a type.
+    finds_same_field(slot) = all(has_same_code, common_types) &&
+                             allequal(program -> compute_selection_keys(program.checked, [make_selected_name(slot, [type]) for type in common_types]), programs)
+    # The normal code of a function also has the uses of the functions whose copies it holds.
+    reads_same_data(slot, kind) = is_select_slot(slot) ? has_same_code(get_methods_slot(slot)) : all(list_code_slots(slot, kind)) do called
+        startswith(called, Compiler.HAS_SLOT_START) ? has_same_code(called) : !startswith(called, Compiler.FIELD_SLOT_START) || finds_same_field(called)
+    end
+    normal_slots = filter(slot -> has_same_code(slot) && reads_same_data(slot, Compiler.ASK_CODE), common_slots)
     other_slots = setdiff(common_slots, normal_slots)
     foreach(program -> add_traced_keys!(program, other_slots), programs)
-    changed_slots = filter(slot -> !allequal(program -> program.keys[slot], programs) || !has_same_selection(slot), other_slots)
+    changed_slots = filter(slot -> !allequal(program -> program.keys[slot], programs) || !reads_same_data(slot, Compiler.ASK_TRACED_CODE), other_slots)
     # A run that gives no result can end in each function. A call that selects needs its traced code only when it changed.
     traced_slots = [filter(slot -> !is_select_slot(slot) || slot in changed_slots,
                            result.outcome == failed ? find_traced_slots(program, changed_slots, test) : program.slots) for program in programs]
     foreach(add_traced_keys!, programs, traced_slots)
     select_signatures = [Dict(slot => find_select_signature(program.checked, slot) for slot in slots if is_select_slot(slot))
                          for (program, slots) in zip(programs, traced_slots)]
-    # The descriptions and the blocks `methods f(T)` and `has f(T)` that the code of the functions that ran can read. They mark no slot, and they
-    # have only normal code.
-    data_slots = [sort!(collect(String, filter(is_data_slot, find_reached_slots(program.checked.checks, program.slots)))) for program in programs]
-    type_names = [find_type_names(slots) for slots in data_slots]
+    run_names = map(programs, data_slots) do program, slots
+        slot_numbers = @lock store.lock SlotNumbers(slot => get_slot_number!(store, slot) for slot in slots)
+        find_run_names(program.checked, slot_numbers)
+    end
     uses = CodeUse[]
     try
         for (index, program) in enumerate(programs)
@@ -310,7 +320,7 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
             shown_names = merge((program.checked.program.names for program in programs)...)
             for (index, program) in enumerate(programs)
                 write_program!(inputs, store, program, shown_names, traced_slots[index], uses[2index-1].offsets, uses[2index].offsets, changed_slots,
-                               data_slots[index], type_names[index], select_signatures[index])
+                               data_slots[index], run_names[index], select_signatures[index])
             end
             test_number = get_slot_number!(store, test)
             header = IOBuffer()
@@ -343,7 +353,7 @@ A call of `select f(T)` gets each argument as a pointer, and its arguments have 
 """
 function write_program!(io::IO, store::Store, traced::TracedProgram, type_names::Dict{String,String}, traced_slots::Vector{String},
                         normal_offsets::Dict{String,Int}, traced_offsets::Dict{String,Int}, changed_slots::Vector{String}, data_slots::Vector{String},
-                        printed_names::Dict{String,String}, select_signatures::Dict{String,Tuple{String,Int}})
+                        run_names::Vector{Pair{Int,String}}, select_signatures::Dict{String,Tuple{String,Int}})
     (; program, checks) = traced.checked
     types = String[]
     get_number!(slot) = get_slot_number!(store, slot)
@@ -352,7 +362,7 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
         write(io, length(fields))
         foreach(field -> (write_text(io, get(type_names, field.name, field.name)); write(io, get_type_number!(field.type))), fields)
     end
-    type_slots = sort!(collect(keys(printed_names)))
+    type_slots = filter(is_type_slot, data_slots)
     write(io, length(traced.slots) + length(data_slots))
     foreach(slot -> write(io, get_number!(slot), get(normal_offsets, slot, -1), get(traced_offsets, slot, -1), Int(slot in changed_slots)), traced.slots)
     foreach(slot -> write(io, get_number!(slot), normal_offsets[slot], -1, 0), data_slots)
@@ -379,7 +389,7 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
         write(io, get_number!(slot), get_type_number!(get_result_type(slot)))
         write_fields(get_arguments(slot))
     end
-    write_slot_names(io, Pair{Int,String}[get_number!(slot) => printed_names[slot] for slot in type_slots])
+    write_slot_names(io, run_names)
 end
 
 get_element_type(type::String) = type[ncodeunits("Vector{")+1:end-1]

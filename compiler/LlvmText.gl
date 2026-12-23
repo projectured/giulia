@@ -1273,8 +1273,9 @@ function write_return!(writer::LlvmWriter, node::Node)
     write_end!(writer, type, value)
 end
 
-# Julia computes the new value of an element before the array and the index, but the object of a field before its new value. An index with `end` needs
-# the array before it, so an array that is no variable comes before the new value then. Return the new value, in its own type.
+# Julia computes the new value of an element before the array and the index, but the object of a field before its new value. It looks for the field
+# after both. An index with `end` needs the array before it, so an array that is no variable comes before the new value then. Return the new value, in
+# its own type.
 function write_assignment!(writer::LlvmWriter, node::Node)
     checker = writer.checker
     target = node.children[1]
@@ -1292,10 +1293,8 @@ function write_assignment!(writer::LlvmWriter, node::Node)
         return write_taken_apart!(writer, node)
     elseif target.kind == NODE_FIELD
         object = write_value!(writer, target.children[1])
-        address = write_field_address!(writer, target, object)
         value = write_value!(writer, source)
-        add_line!(writer, ["store ", get_value_type(writer, target), " ", write_placed!(writer, node, value, source.type, target.type), ", ptr ", address])
-        note_write!(writer, target.children[1].type, object, make_number_text(target.target))
+        write_field_store!(writer, node, target, object, value, source.type)
     else
         array = ""
         if target.name != 0
@@ -1313,26 +1312,39 @@ function write_place!(writer::LlvmWriter, place::Node, array::String, value::Str
         write_index_call!(writer, place, value, type)
         return
     end
-    owner = array
-    address = ""
-    number = ""
-    placed = ""
     if place.kind == NODE_FIELD
-        owner = write_value!(writer, place.children[1])
-        address = write_field_address!(writer, place, owner)
-        number = make_number_text(place.target)
-        placed = write_placed!(writer, place, value, type, place.type)
-    else
-        if array == ""
-            owner = write_indexed!(writer, place)
-        end
-        number = write_index!(writer, place.children[2])
-        # Julia changes the value into the type of the elements before it looks at the index.
-        placed = write_placed!(writer, place, value, type, place.type)
-        address = write_element_address!(writer, place, owner, number)
+        write_field_store!(writer, place, place, write_value!(writer, place.children[1]), value, type)
+        return
     end
+    owner = array
+    if array == ""
+        owner = write_indexed!(writer, place)
+    end
+    number = write_index!(writer, place.children[2])
+    # Julia changes the value into the type of the elements before it looks at the index.
+    placed = write_placed!(writer, place, value, type, place.type)
+    address = write_element_address!(writer, place, owner, number)
     add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address])
     note_write!(writer, place.children[1].type, owner, number)
+end
+
+# Give the field of an object a value of a type, where a number changes into the type of the field. As in Julia, the search for the field comes before this
+# change. `node` is the one that throws when the number does not fit. The run process finds the field of an open use.
+function write_field_store!(writer::LlvmWriter, node::Node, place::Node, object::String, value::String, type::Int)
+    program = writer.checker.program
+    struct_type = find_field_struct(program, place.children[1].type)
+    if struct_type == 0
+        if find_placed_type(program, type, place.type) != 0
+            write_field_search!(writer, HELPER_FIND_FIELD, place, object)
+        end
+        # A tuple with names gets the written types of the place here too.
+        placed = write_placed!(writer, node, value, type, place.type)
+        write_open_field_store!(writer, place, object, write_converted!(writer, placed, place.type, NAME_ANY))
+        return
+    end
+    address = write_field_address!(writer, place, object, struct_type)
+    add_line!(writer, ["store ", get_value_type(writer, place), " ", write_placed!(writer, node, value, type, place.type), ", ptr ", address])
+    note_write!(writer, struct_type, object, make_number_text(place.target))
 end
 
 # The call of a method of `setindex!` for `object[index] = value`, where `type` is the type of the value. As in Julia, the value comes before the object and the index in time, and between
@@ -2069,19 +2081,25 @@ function append_constant_bytes!(bytes::Vector{UInt8}, text::String)
 end
 
 function write_field!(writer::LlvmWriter, node::Node)
-    if node.children[1].type == NAME_NAMED_TUPLE
+    checker = writer.checker
+    type = node.children[1].type
+    if type == NAME_NAMED_TUPLE
         tuple = write_value!(writer, node.children[1])
         symbol = write_value!(writer, make_node(NODE_SYMBOL, node.name, Node[]))
         note_node!(writer, node)
         return write_named_part!(writer, tuple, symbol)
     end
-    layout = get_layout!(writer.checker, node.children[1].type)
     object = write_value!(writer, node.children[1])
-    if layout.is_mutable
-        if node.children[1].type == NAME_WEAK_REFERENCE
+    struct_type = find_field_struct(checker.program, type)
+    if struct_type == 0
+        return write_open_field!(writer, node, object)
+    end
+    layout = get_layout!(checker, struct_type)
+    if layout.is_mutable || struct_type != type
+        address = write_field_address!(writer, node, object, struct_type)
+        if struct_type == NAME_WEAK_REFERENCE
             write_run_read_check!(writer, node)
         end
-        address = write_field_address!(writer, node, object)
         return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address])
     end
     return add_value!(writer, ["extractvalue ", layout.fields_type, " ", object, ", ", make_number_text(node.target - 1)])
@@ -2102,9 +2120,19 @@ function write_run_read_check!(writer::LlvmWriter, node::Node)
         declaration, ", i64 0)"])
 end
 
-# The address of a field in a struct that can change.
-function write_field_address!(writer::LlvmWriter, node::Node, object::String)
-    layout = get_layout!(writer.checker, node.children[1].type)
+# The address of a field in a struct that can change, or in a value of a union with this one struct. Another member of the union has no field, so
+# the search for it throws a `FieldError`.
+function write_field_address!(writer::LlvmWriter, node::Node, object::String, struct_type::Int)
+    if node.children[1].type != struct_type
+        test = write_type_test!(writer, object, struct_type)
+        number = make_label_number!(writer)
+        add_line!(writer, ["br i1 ", test, ", label %has_field", number, ", label %no_field", number])
+        add_label!(writer, "no_field", number)
+        write_field_search!(writer, HELPER_FIND_FIELD, node, object)
+        add_line!(writer, ["unreachable"])
+        add_label!(writer, "has_field", number)
+    end
+    layout = get_layout!(writer.checker, struct_type)
     return add_value!(writer, ["getelementptr ", layout.fields_type, ", ptr ", object, ", i32 0, i32 ", make_number_text(node.target - 1)])
 end
 
@@ -2117,6 +2145,32 @@ function write_given_value!(writer::LlvmWriter, variable::Int, value::String, ty
     if writer.is_traced && is_shared(checker, variable)
         note_write!(writer, make_shared_type(checker.program.names, variable_type), write_load_box!(writer, variable), "1")
     end
+end
+
+# The value of a field that the run process finds by its name. When all fields that it can find have one type, the code reads the value itself.
+function write_open_field!(writer::LlvmWriter, node::Node, object::String)
+    if is_open_type(writer.checker.program, node.type)
+        return write_field_search!(writer, HELPER_READ_FIELD, node, object)
+    end
+    address = write_field_search!(writer, HELPER_FIND_FIELD, node, object)
+    return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address])
+end
+
+function write_open_field_store!(writer::LlvmWriter, node::Node, object::String, value::String)
+    note_node!(writer, node)
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_WRITE_FIELD), "(ptr %table, i64 ", get_field_slot_number!(writer, node), ", ptr ", object,
+        ", ptr ", value, ")"])
+end
+
+function write_field_search!(writer::LlvmWriter, helper::Int, node::Node, object::String)
+    note_node!(writer, node)
+    return add_value!(writer, ["call ptr ", use_helper!(writer, helper), "(ptr %table, i64 ", get_field_slot_number!(writer, node), ", ptr ", object, ")"])
+end
+
+# The number in the text of the slot that holds the name of a field.
+function get_field_slot_number!(writer::LlvmWriter, node::Node)
+    names = writer.checker.program.names
+    return combine_texts(["\$", make_number_text(add_slot!(writer.checker, make_field_slot(names, node.name)))])
 end
 
 # An index of any type of whole numbers as an `Int`. A `UInt64` that is no `Int` becomes a number below 0, as in Julia, so it is outside too.

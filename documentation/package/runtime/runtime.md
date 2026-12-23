@@ -108,6 +108,27 @@ gives `false`, and the row gets the entry 0, so a call with these types stops as
 `invoke` with `typeof` of such a value asks `select_method` as a call does. At the place of a written type, it gives this type in place of the type of the value
 ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)).
 
+## The fields that a run finds
+
+The code of `item.size` for a value of an open type calls `find_field`, `read_field` or `write_field` in [Machine.c](../../../runtime/Machine.c). The process keeps two kinds of names
+beside its table: for the slot `field size` the name of the field, and for the slot of each type the names of the fields of this type, in the order of its description. A request
+gives the second kind with the negative number of the slot. Only a request whose code has a slot `field X` has these names. They are the names of now, so a new name of a field
+changes no code ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)).
+
+The first use of a name with a type compares the names, and puts the place and the type of the field into the table of selections. The key of this row is the address of the names of the
+fields of the type, the slot of the use, and the description of the type. New names empty the table.
+
+A type without the field gives a `FieldError`. A mark before a name says that only Julia has the field, such as `size` of an array: the run then stops, and no `catch` takes this end.
+The same is so for a write into a struct that can not change, for a value that does not have the type of the field, for a tuple, and for a struct with more than one field of the name.
+The variables that a closure uses are names of fields with this mark, because Julia keeps them so. A read of the value of a `WeakRef` ends the run when a method declares
+`same_result`, as the code of a method does when it knows the type.
+
+Each kind of run gets the names in the same way: a test, a traced run, `giulia run`, an instance, a seed, and an executable, which has them in its file. The names
+of an executable do not change.
+
+The record of a test gets each new row, with the slot of the use and the type. A write also reads two descriptions: that of the struct, to know if it can change, and that of the
+type of the new value, for the abstract types above it. So the write marks the slots of these types, and the record names them.
+
 ## The table of symbols
 
 A symbol is the address of its record in the table of symbols of the process: `find_symbol` in [Machine.c](../../../runtime/Machine.c). The
@@ -141,7 +162,8 @@ of the copy lies in such memory too. A test that needs more than 1,048,576 numbe
 ```
 
 The store keeps the outcomes `passed` and `failed`. A kept result holds in each program in which the slots that ran
-have the same keys, and the calls with values of open types select the same methods ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). The other outcomes can come from the machine, so these tests run each time.
+have the same keys, the calls with values of open types select the same methods, and the types whose abstract types the run read have the same descriptions ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). For a field that the run found by its
+name, the compiler finds the same field, place and type in the struct ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)). The other outcomes can come from the machine, so these tests run each time.
 Two kinds of tests run each time also when they passed, because their results depend on the memory that the code uses: a test whose stack was full, and a
 test in which a search made a [`WeakRef`](memory.md#weak-references) empty. A test that called a C
 function also runs each time. But the program can declare that the function depends only on its arguments, with a constant
@@ -246,7 +268,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Runtime.h](../../../runtime/Runtime.h) | what the C files share: the program table, the layout of a value, the description of a type, the outcomes, and the functions of each file |
 | [Process.c](../../../runtime/Process.c) | the helpers of each run process: reads, writes, the file number of the answers, the memory of C, and `fail`, which prints a line and ends the process with the exit code 100 |
 | [Client.c](../../../runtime/Client.c) | sends a command and prints the answer |
-| [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types and of the blocks of methods beside it |
+| [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types, of the fields and of the blocks of methods beside it |
 | [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |
 | [WaitingCalls.c](../../../runtime/WaitingCalls.c) | the list of the calls that waited when a run ended |
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |

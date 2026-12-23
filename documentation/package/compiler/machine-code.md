@@ -11,7 +11,8 @@ in a test, in a program that runs, in the server in the language and in an execu
 Each function gets the address of the **program table** as a hidden first argument:
 
 - The entry of slot `n` is the address of its function, at `table + 8n`.
-- The mark of slot `n` is the byte at `table - n`. A function writes 1 there when it starts.
+- The mark of slot `n` is the byte at `table - n`. A function writes 1 there when it starts. What reads the abstract types above the type of a value, such as
+  `value isa Shape`, writes 1 into the mark of the slot of this type.
 - A call loads the address from the entry of the slot.
 
 A block starts at a multiple of 64 bytes in the code file. The 8 bytes before it hold the size of its code, and
@@ -36,7 +37,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
 - **Descriptions.** The entry of the slot of a type is its description: the kind, the size of a value or of one element, the place of each pointer in it,
   the abstract types above it, how `===` compares two values of the type, the place and the size of each part of a value that is no pointer, and for the type of a function the list of its calls
   ([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). A struct that can not change lies inside another value, so it adds its places and its parts to those of the value. Its own description is that
-  of its box. An abstract type and `Any` have the kind 4, and no value has it. `WeakRef` has the kind 6, because the search for free
+  of its box. An abstract type has the kind 4. A union and `Any` have the kind 7, and the types of a union stand in the place of the abstract types. No value has one of these
+  two kinds. `WeakRef` has the kind 6, because the search for free
   memory does not follow its pointer ([memory.md](../runtime/memory.md#weak-references)). Its description ends with the type number of `Nothing`, which the search writes for an empty reference. The compiler writes a description as a constant in a text for
   LLVM, so its block is made in the same way as the block of a C function. The search for free memory reads the descriptions up to the places. `isa` and a
   call with values of open types read the abstract types, and `===` with two values of open types reads the parts ([decision 90](../../design/architecture-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type)).
@@ -133,7 +135,7 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 113 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 116 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
@@ -157,6 +159,7 @@ and the 106th is the list of the scoped values ([Scoped values](#scoped-values))
 | `note_c_address` | for a `ccall` with the address of a text or of the elements of an array |
 | `compute_object_number` | for `objectid` of a value that can change |
 | `select_method`, `is_same_value`, `has_method` | for a call with values of open types, for `===` of two values of open types, and for `hasmethod` with `typeof` of such a value |
+| `find_field`, `read_field`, `write_field` | for a field of a value of an open type ([A field that the run finds](#a-field-that-the-run-finds)) |
 | `compute_float_power`, `compute_single_power`, `compute_whole_power` | for `^` of a `Float64`, of a `Float32` and of a whole number, but for the exponents 0, 1, 2, 3, -1 and -2 written as numbers |
 | `compute_float_rest` | for `rem` of two floats, also when one of them was a whole number |
 | `find_symbol` | gives the symbol of a text: the address of its record in the table of symbols of the process ([Symbols](#symbols)) |
@@ -175,6 +178,21 @@ numbers in `LlvmHelper.gl` and in `Machine.c`.
 A function with a large frame touches each page of the frame. So a full stack always reaches the page without access at its end, and the signal handler
 throws a `StackOverflowError` ([runtime.md](../runtime/runtime.md#a-full-stack)). No function keeps a frame pointer, because it costs up to 14 % more instructions in
 a program with many small calls. [The table of the calls](#the-table-of-the-calls) says where the frame of a function ends. The code calls no function of the C library by itself, because it can hold no address.
+
+## A field that the run finds
+
+The code of `item.size` for a value of an open type gives the machine the number of the slot `field size` and the value
+([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)). The block of this slot is one empty number: only the number of the slot has a
+meaning. The run process keeps the name of the field for it ([runtime.md](../runtime/runtime.md#the-fields-that-a-run-finds)).
+
+| Entry | When the code calls it |
+| --- | --- |
+| `find_field` | All fields with this name have one exact type. The entry gives the address of the field in the value, and the code reads it as for a known struct. |
+| `read_field` | The fields have more than one type. The entry gives a value of an open type, and makes a box for a number or a struct that lies inside the value, and an open tuple for a tuple. |
+| `write_field` | For `item.size = value`. The code gives the new value as one of an open type, and the machine compares its type with the type of the field. For a tuple, it compares the types of the parts, and puts each part into its place. |
+
+For a use that holds the number of a field, with an object of `Union{Nothing,Label}`, the code tests the type of the value itself. It calls `find_field` only for a value of
+another type, with the slot `field ~k3f9a2m7qd`, and the machine then throws the `FieldError`.
 
 ## The entries of the machine
 
