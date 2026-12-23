@@ -113,6 +113,7 @@ end
             foreach(word -> kept[word] += 1, shown)
             @test (slot, read_code(other, slot)) == (slot, read_code(program, slot))
         end
+        foreach(free_program!, (program, other))
     end
     @test all(>=(5), values(kept))
 end
