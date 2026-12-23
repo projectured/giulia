@@ -549,6 +549,7 @@ function update!(instance::TestInstance, program::Integer; branch = "main")
     message = IOBuffer()
     write(message, Int64[5, program])
     write_instance_text(message, branch)
+    write(message, Int64[0, 0, 0, 0])   # no slot, no entry, no name of a type, and no function that a value can keep
     io = request!(instance, take!(message))
     io === nothing && return nothing
     return (read(io, Int64), read(io, Int64), read_instance_text(io))

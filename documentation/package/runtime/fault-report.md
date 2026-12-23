@@ -77,6 +77,9 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
   arguments starts with `argument 1`, such as `argument 1.item`, because the arguments of a call that selects have no names.
 - **A new method that changes the answer of `hasmethod`** changes the block `has f(T)`. A function that asks `hasmethod` in the run and reads
   this block is then a changed call.
+- **A struct with another supertype** changes no text of a function. When a type of the runs is not below `Shape` any more, a function whose code names `Shape`
+  is a changed call: one with an `isa`, or one with a `declares(throws)`. A call that selects its method and a function that asks `hasmethod` are changed when
+  one of their methods names `Shape`. The report then names, for example, `read_shape(Box(2))`.
 - **The callers** list a call that selects only once: its record and the record of the method that it selected are one call of the program.
 - **The call of a closure** is a call of its own, such as `closure 1 of make_adder(Int)(4)`. A place in the variables of the closure is the name of the variable, such
   as `limit`, also when the closure and its method share it. The expression comes from the text of the method. A value whose type is that of a closure or of a

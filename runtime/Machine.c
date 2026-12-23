@@ -1196,22 +1196,22 @@ static const int64_t CHECKS_WITHOUT_STOP = (int64_t)1 << 62;
 // ---------------------------------------------------------------------------------------------------------------- the table of selections
 //
 // A call with values of open types asks `select_method` for the entry of the method that wins for the types of these values, and `hasmethod`
-// asks `has_method`. A row of the table holds the block of `methods` of the call, the types, and the slot of the entry, or 0 when no method
-// fits: `has_method` then gives false, and a call ends the run. The block of `compiler/SelectionCode.gl` names the methods that can fit.
-// Two programs with another block have other rows, so a traced run and a program after an edit never use a row of another program. The
-// table lies outside the region, so a search does not see it. A copy of the process of the tests starts with the table of this process,
-// which ran no function.
+// asks `has_method`. A row of the table holds the block of `methods` of the call, the descriptions of the types, and the slot of the entry, or 0 when no
+// method fits: `has_method` then gives false, and a call ends the run. The block of `compiler/SelectionCode.gl` names the methods that can fit, and
+// the description of a type its supertypes. Two programs with another block or with another supertype of a type have other rows, so a traced run, a program
+// after an edit and an instance after an update never use a row of another program. The table lies outside the region, so a search does not see it. A
+// copy of the process of the tests starts with the table of this process, which ran no function.
 
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
     int64_t select, entry;              // the slots of the call and of the entry; 0 when no method fits
-    int64_t types_place, count;         // the types in `selection_types`
+    int64_t types_place, count;         // the descriptions of the types in `selection_types`; each one has the number of its own type
 } Selection;
 
 static Selection *selections;
 static int64_t selection_room;          // a power of 2
 static int64_t selection_count;
-static int64_t *selection_types;
+static const char **selection_types;
 static int64_t selection_types_count, selection_types_room;
 // The record of a test: each new row, as the slot of `select`, the number of the types, and the types. The first number is the number of
 // the numbers after it.
@@ -1223,13 +1223,13 @@ void record_selections(int64_t *record, int64_t size) {
     selection_record_size = size;
 }
 
-static uint64_t hash_selection(const int64_t *methods, const int64_t *types, int64_t count) {
+static uint64_t hash_selection(const int64_t *methods, const char *const *types, int64_t count) {
     uint64_t hash = (uint64_t)methods * 0x9E3779B97F4A7C15u;
     for (int64_t index = 0; index < count; index++) hash = (hash ^ (uint64_t)types[index]) * 0x9E3779B97F4A7C15u;
     return hash ^ (hash >> 29);
 }
 
-static Selection *find_selection_row(const int64_t *methods, const int64_t *types, int64_t count) {
+static Selection *find_selection_row(const int64_t *methods, const char *const *types, int64_t count) {
     uint64_t index = hash_selection(methods, types, count) & (selection_room - 1);
     while (selections[index].methods) {
         Selection *row = &selections[index];
@@ -1504,8 +1504,10 @@ void clear_selections(void) {
 // method is its place in the block.
 static int64_t find_entry(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
+    const char *descriptions[count > 0 ? count : 1];
+    for (int64_t index = 0; index < count; index++) descriptions[index] = table[types[index]];
     if (selection_room) {
-        Selection *row = find_selection_row(methods, types, count);
+        Selection *row = find_selection_row(methods, descriptions, count);
         if (row->methods) return row->entry;
     }
     int64_t entry = 0;
@@ -1516,8 +1518,8 @@ static int64_t find_entry(char **table, int64_t select_slot, int64_t methods_slo
         selection_types_room = 2 * (selection_types_count + count) + 16;
         selection_types = reallocate(selection_types, selection_types_room * sizeof *selection_types);
     }
-    memcpy(selection_types + selection_types_count, types, count * sizeof *types);
-    *find_selection_row(methods, types, count) =
+    memcpy(selection_types + selection_types_count, descriptions, count * sizeof *descriptions);
+    *find_selection_row(methods, descriptions, count) =
         (Selection){.methods = methods, .select = select_slot, .entry = entry, .types_place = selection_types_count, .count = count};
     selection_types_count += count;
     selection_count++;

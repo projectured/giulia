@@ -106,8 +106,11 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "RandomProg
     end
 
     # No code of a function has the abstract types above `Box`: the run reads them in the description of the type.
-    @testset "a new supertype runs again only the tests that read the supertypes of the struct: $reader" for (reader, reads, outcome) in
-            (("isa", "return value isa Shape", "failed"), ("declares", "try\n    leave(value)\ncatch\n    return true\nend\nreturn false", "stopped"))
+    @testset "a new supertype runs again only the tests that read the supertypes of the struct: $reader" for (reader, reads, outcome, first_difference) in
+            (("isa", "return value isa Shape", "failed", "\"first_difference\": {\"call\": \"read_shape(Box(2))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\""),
+             ("declares", "try\n    leave(value)\ncatch\n    return true\nend\nreturn false", "stopped", "\"first_difference\": {\"call\": \"leave(Box(2))\""),
+             ("a selection", "return is_known(value)", "failed", "\"first_difference\": {\"call\": \"is_known(Box(2))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\""),
+             ("hasmethod", "return hasmethod(name_shape, Tuple{typeof(value)})", "failed", "\"first_difference\": {\"call\": \"read_shape(Box(2))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\""))
         program = """
             abstract type Shape <: Exception end
             struct Box <: Shape
@@ -122,6 +125,15 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "RandomProg
             function leave(value::Exception)
                 declares(throws, Shape)
                 throw_value(value)
+            end
+            function is_known(value::Exception)
+                return false
+            end
+            function is_known(shape::Shape)
+                return true
+            end
+            function name_shape(shape::Shape)
+                return "a shape"
             end
             function read_shape(value::Exception)
                 $reads
@@ -143,6 +155,7 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "RandomProg
                 exit_code, answer = send("test", "main")
                 @test exit_code == 1 && read_list(answer, "ran") == Set(["test_box()"])
                 @test contains(answer, "\"test\": \"test_box()\", \"outcome\": \"$outcome\"") && !contains(answer, r"\"used\": \[[^\]]*\"type ")
+                @test contains(last(send("explain", "main", "test_box()")), first_difference)
                 @test set_without_tests(server, "main", make_box("Shape"))
             end
             # A new server finds the types of the kept results in the store.

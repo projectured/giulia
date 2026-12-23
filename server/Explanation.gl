@@ -326,15 +326,15 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
     start_writing!(store)
     # A function that did not change can hold a copy of one that did. Then its normal code is another one, but not its traced code. A call that
     # selects its method changes with its block of methods, and a function that asks `hasmethod` in the run changes with its block `has f(T)`.
-    # Then it needs its traced code in both tables.
+    # Each of them changes too when a type has another supertype that its code or its block names. Then it needs its traced code in both tables.
     normal = String[]
     changed = String[]
+    moved = list_moved_supertypes(programs)
     for slot in programs[1].slots
         if is_used_in_each(programs, slot)
-            is_same_selection = has_same_selection(programs, slot)
-            if has_same_code(programs, ASK_CODE, slot) && is_same_selection
+            if has_same_work(programs, ASK_CODE, slot, moved)
                 push!(normal, slot)
-            elseif !has_same_code(programs, ASK_TRACED_CODE, slot) || !is_same_selection
+            elseif !has_same_work(programs, ASK_TRACED_CODE, slot, moved)
                 push!(changed, slot)
             end
         end
@@ -433,18 +433,57 @@ function has_one_value(values::Vector{Int})
     return true
 end
 
-# Whether a slot reads the same blocks of a selection in each program: the block of methods of a slot `select f(T)`, and each block `has f(T)` of a
-# function that asks `hasmethod` in the run. Only a request that writes can call this.
-function has_same_selection(programs::Vector{TracedProgram}, slot::String)
-    if starts_with(slot, SELECT_SLOT_START)
-        return has_same_code(programs, ASK_CODE, combine_texts([METHODS_SLOT_START, get_text_part(slot, ncodeunits(SELECT_SLOT_START) + 1, ncodeunits(slot))]))
-    end
-    for program in programs
-        names = program.bound.program.names
-        for called in list_called_slots(program.bound, get_slot_name(program, slot))
-            if has_slot_start(names, called, HAS_SLOT_START) && !has_same_code(programs, ASK_CODE, get_text(names, called))
-                return false
+# The slots `type X` of the abstract types that are above a type of the runs in one program and not in another one.
+function list_moved_supertypes(programs::Vector{TracedProgram})
+    moved = String[]
+    for slot in programs[1].data
+        if is_type_slot(programs[1].bound.program.names, get_slot_name(programs[1], slot))
+            supertypes = list_supertype_slots(programs[1], slot)
+            for program in programs
+                if has_text(program.data, slot)
+                    others = list_supertype_slots(program, slot)
+                    add_missing_texts!(moved, supertypes, others)
+                    add_missing_texts!(moved, others, supertypes)
+                end
             end
+        end
+    end
+    return moved
+end
+
+function list_supertype_slots(program::TracedProgram, slot::String)
+    names = program.bound.program.names
+    slots = String[]
+    for supertype in find_supertypes(program.bound.program, get_slot_type(names, get_slot_name(program, slot)))
+        push!(slots, get_text(names, get_type_slot(names, supertype)))
+    end
+    return slots
+end
+
+# Add each text of a list that another list does not have.
+function add_missing_texts!(found::Vector{String}, texts::Vector{String}, others::Vector{String})
+    for text in texts
+        if !has_text(others, text) && !has_text(found, text)
+            push!(found, text)
+        end
+    end
+end
+
+# Whether a slot does the same work in each program: its code of a kind is the same, and so are the data that this code reads. These are the block of methods
+# of a slot `select f(T)`, each block `has f(T)`, and the supertypes of a value. Code that reads supertypes names the abstract type that it looks for, also a
+# copy of a small function in the code of its caller. `moved` has the slots of `list_moved_supertypes`. Only a request that writes can call this.
+function has_same_work(programs::Vector{TracedProgram}, kind::Int, slot::String, moved::Vector{String})::Bool
+    if !has_same_code(programs, kind, slot)
+        return false
+    elseif starts_with(slot, SELECT_SLOT_START)
+        methods = combine_texts([METHODS_SLOT_START, get_text_part(slot, ncodeunits(SELECT_SLOT_START) + 1, ncodeunits(slot))])
+        return has_same_work(programs, ASK_CODE, methods, moved)
+    end
+    program = programs[1].bound.program
+    for called in read_code(program, ask(program, kind, get_slot_name(programs[1], slot))).slots
+        text = get_text(program.names, called)
+        if has_text(moved, text) || starts_with(text, HAS_SLOT_START) && text != slot && !has_same_work(programs, ASK_CODE, text, moved)
+            return false
         end
     end
     return true

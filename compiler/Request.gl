@@ -315,7 +315,8 @@ function mark_used_variables!(states::Vector{Int}, node::Node, variables::Vector
             states[place] = 1
         end
     end
-    if node.kind == NODE_EMPTY_ARRAY
+    # `cell[]` is the element of a variable. With the name of a type, or with a type in braces, it is an empty array.
+    if node.kind == NODE_EMPTY_ARRAY && node.children[1].kind != NODE_NAME
         return
     end
     first = 1

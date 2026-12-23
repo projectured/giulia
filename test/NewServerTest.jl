@@ -446,8 +446,11 @@ end
     end
 
     # No code of a function has the abstract types above `Box`: the run reads them in the description of the type.
-    @testset "a new supertype runs again only the tests that read the supertypes of the struct: $reader" for (reader, reads, outcome) in
-            (("isa", "return value isa Shape", "failed"), ("declares", "try\n    leave(value)\ncatch\n    return true\nend\nreturn false", "stopped"))
+    @testset "a new supertype runs again only the tests that read the supertypes of the struct: $reader" for (reader, reads, outcome, first_difference) in
+            (("isa", "return value isa Shape", "failed", "\"first_difference\": {\"call\": \"read_shape(Box(2))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\""),
+             ("declares", "try\n    leave(value)\ncatch\n    return true\nend\nreturn false", "stopped", "\"first_difference\": {\"call\": \"leave(Box(2))\""),
+             ("a selection", "return is_known(value)", "failed", "\"first_difference\": {\"call\": \"is_known(Box(2))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\""),
+             ("hasmethod", "return hasmethod(name_shape, Tuple{typeof(value)})", "failed", "\"first_difference\": {\"call\": \"read_shape(Box(2))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\""))
         program = """
             abstract type Shape <: Exception end
             struct Box <: Shape
@@ -462,6 +465,15 @@ end
             function leave(value::Exception)
                 declares(throws, Shape)
                 throw_value(value)
+            end
+            function is_known(value::Exception)
+                return false
+            end
+            function is_known(shape::Shape)
+                return true
+            end
+            function name_shape(shape::Shape)
+                return "a shape"
             end
             function read_shape(value::Exception)
                 $reads
@@ -480,6 +492,7 @@ end
                 code, answer = send("set", "main"; input = make_box("Exception"))
                 @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
                 @test contains(answer, "\"test\": \"test_box()\", \"outcome\": \"$outcome\"") && !contains(answer, r"\"used\": \[[^\]]*\"type ")
+                @test contains(last(send("explain", "main", "test_box()")), first_difference)
                 code, answer = send("set", "main"; input = make_box("Shape"))
                 @test code == 0 && contains(answer, "\"passed\": 2, ") && endswith(answer, "\"ran_count\": 0}}\n")
             end

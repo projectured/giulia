@@ -58,6 +58,48 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
         end
     end
 
+    # The selection of a step stays in a table of the process. The code of `describe(Any)` is the same after the edit, and only the supertypes of `Box` change.
+    @testset "a call selects another method after an edit of a supertype" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct State
+                kind::Int
+            end
+            function describe(value::Any)
+                return 1
+            end
+            function describe(shape::Shape)
+                return 2
+            end
+            function describe_box(value::Any)
+                return describe(value)
+            end
+            function make_state()
+                return State(0)
+            end
+            function advance(state::State)
+                return State(describe_box(Box(1)))
+            end
+            """
+        with_open_server() do server, send
+            @test first(send("set", "main"; input = program)) == 0
+            with_run(server, "main", 10) do process
+                read_kinds(count) = [parse(Int, match(r"\"kind\": (\d)", readline(process))[1]) for _ in 1:count]
+                readline(process)
+                @test read_kinds(4) == [0, 2, 2, 2]
+                for (text, kind) in (replace(program, "struct Box <: Shape" => "struct Box") => 1, program => 2)
+                    @test first(send("set", "main"; input = text)) == 0
+                    while is_state((line = readline(process);)) end
+                    @test startswith(line, "{\"program\": ") && contains(line, "\"changed\": [")
+                    @test read_kinds(3) == [kind, kind, kind]
+                end
+            end
+        end
+    end
+
     @testset "what a program takes, and what it refuses" begin
         with_open_server() do server, send
             send("set", "main"; input = EXAMPLE)
