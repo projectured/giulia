@@ -110,7 +110,7 @@ These plans have the approval of the owner, and only their probe or no step is d
 | A field that is found by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md) | 2 steps of 6: the probe, and the open uses with the `FieldError` and the record of the tests |
 | Macros, as a program of their own | [the-macros-are-a-program-of-their-own.md](../../plan/pending/the-macros-are-a-program-of-their-own.md) | 1 step of 6, the probe |
 | The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) | 6 steps of 12: what a method writes, no effect outside of the program, the declared writes, the end of a method, the same result each time, and the exceptions that can leave a method |
-| Named sets of restrictions, which a function or one method of it keeps: an edit that leaves the set is an error, and a function that comes in as an argument must keep the set too | [a-function-keeps-a-set-of-restrictions.md](../../plan/pending/a-function-keeps-a-set-of-restrictions.md) | no step of 4. Part 1 of step 1, the probe, is done. The other parts wait for nothing. |
+| Named sets of restrictions, which a function or one method of it keeps: an edit that leaves the set is an error, and a function that comes in as an argument must keep the set too | [a-function-keeps-a-set-of-restrictions.md](../../plan/pending/a-function-keeps-a-set-of-restrictions.md) | 1 step of 4: a method keeps a set, and each edit that leaves the set is an error. The set of a function comes next, and then an argument that is a function. |
 | A part of a program can run without a search: an arena has memory of its own, which one task at a time enters, and `Owned` and `Counted` values have a known end. Each program uses less memory when values become free at the end of a call | [a-part-of-a-program-runs-without-a-search.md](../../plan/pending/a-part-of-a-program-runs-without-a-search.md) | 1 step of 6, the probe. The other steps wait for the JSON editor. |
 | One program gives the same answers in each store, whatever random numbers its things have: the compiler names all methods that a call waits for, and each method of a group that calls itself gets the error | [the-compiler-names-all-and-never-picks-one.md](../../plan/pending/the-compiler-names-all-and-never-picks-one.md) | no step of 3. Step 1, the probe, waits for nothing. Step 2 waits for part 6 of step 2 of the plan of the calls. |
 | The forms of Julia for a C library such as SDL2: addresses, the names of the types of C, reads and writes of the memory of C, and `Ref`; a test that opens a window without a screen | [a-program-opens-a-window.md](../../plan/pending/a-program-opens-a-window.md) | 3 steps of 4: the test of the window, the addresses with the names of the types of C, and the memory of C. Step 4 waits for parts 1 and 2 of the type parameters, step 4 of the plan of the calls. |
@@ -128,7 +128,8 @@ These plans have the approval of the owner, and only their probe or no step is d
 
 ## The order
 
-The five plans of the language serve one goal: the port of the projectured editor to Giulia. Each plan names the steps of the other plans that
+The five plans of the language serve one goal: the port of the projectured editor to Giulia
+([the plan of the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md)). Each plan names the steps of the other plans that
 its steps need. The plan of the compiler and the plan of the system without Julia serve the second goal: the system is developed in itself.
 
 [The roadmap](../../plan/pending/the-roadmap.md) puts the work into nine stages, which stand in three lines. The owner approved them on 2026-12-19
@@ -147,7 +148,7 @@ Git stays the text form of a program, and a second way between two stores.
 ## What no plan covers yet
 
 - Another system than Linux, and another processor than x86-64.
-- The exchange of programs with the public.
+- The exchange of programs with the public: a place where a person finds a library, a proof of who made a version, and protection.
 - The disk space of a store, which nobody measured.
 - The simulation IDE, which stage 6 of the roadmap names after the editor.
 - The run process as a program of Giulia ([the reasons](../../plan/pending/the-roadmap.md#54-the-run-process)).

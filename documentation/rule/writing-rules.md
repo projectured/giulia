@@ -57,6 +57,8 @@ A document of a part describes one part. A design document describes what more t
 | a new or changed part | the document of the part in [package/](../package/README.md) |
 | a new process, or a new way in which two processes talk | [communication-anatomy.md](../design/communication-anatomy.md) |
 | a new or changed command | [command-reference.md](../guide/command-reference.md) |
+| a new command, a new form of the language, or a limit that went away, when an agent that writes a program must know it | [agent-guide.md](../guide/agent-guide.md), which stays short |
+| a feature that the front page names as missing, or a number that it shows | [the front page](../../README.md). It names no plan step and no state of a plan. |
 | a new or changed requirement, or a new state of one | [accepted-requirements.md](../requirement/accepted-requirements.md) |
 | a step of a plan that is done | [delivery-roadmap.md](../requirement/delivery-roadmap.md), [plan-map.md](../requirement/plan-map.md#how-to-change-the-map) with the picture of the step, and the plan |
 | a new rule that each change must keep | [architecture-invariants.md](architecture-invariants.md) |
