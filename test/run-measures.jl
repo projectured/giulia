@@ -27,6 +27,9 @@ using Statistics: median
 # The measures are those of a normal run, without the checks and the many searches of the memory that `Setup.jl` sets for the tests.
 foreach(name -> delete!(ENV, name), ("GIULIA_CHECK_MEMORY", "GIULIA_SEARCH_EACH", "GIULIA_SEARCH_EACH_CHECKS", "GIULIA_MOVE_ALL"))
 
+# A request searches late when the machine has free memory. Here it always does, so a number does not depend on the other work of the machine.
+ENV["GIULIA_SEARCH_RESERVE"] = "0"
+
 const PROJECT = dirname(@__DIR__)
 const TABLE_PATH = joinpath(PROJECT, "measure", "record.tsv")
 const IS_EXACT = get(ARGS, 1, "") == "exact"

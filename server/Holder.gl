@@ -375,6 +375,7 @@ function start_request_copy!(holder::Holder, message::HolderMessage, compiler::I
         name_process("request")
         replace_file(2, fault)
         close_file(fault)
+        delay_searches()
         answer = make_held_answer(holder, connection, compiler)
         if holder.written != 0 && make_next_holder!(holder, connection)
             # Without this search, the memory would grow with each edit of an agent that makes no pause.
@@ -425,6 +426,7 @@ function make_next_holder!(holder::Holder, connection::Int)
         holder.written = 0
         holder.is_given = false
         holder.edit = make_request_edit()
+        end_search_delay()
         return true
     end
     close_file(pair[2])

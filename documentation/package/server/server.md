@@ -260,6 +260,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | `GIULIA_HOLDERS` | 8 | the largest number of holders; 0 gives no holders, and then no instance can start |
 | `GIULIA_HOLDER_PAUSE` | 600 | the seconds without a request after which a holder ends |
 | `GIULIA_INSTANCE_PAUSE` | 3600 | the seconds without a request after which an instance ends; a copy of an instance has no such pause |
+| `GIULIA_SEARCH_RESERVE` | 8192 | the megabytes of free memory that the machine must have, so that a request searches for free memory late ([memory.md](../runtime/memory.md#when-a-search-starts)). The system says how much the whole machine has free, also in a container with a limit of its own; a large number there keeps the usual limits. |
 | `GIULIA_COPY_RESERVE` | 0 | the megabytes of free memory that a new copy of an instance must leave to the machine |
 | `GIULIA_LLVM` | the newest LLVM of the system, version 20 to 23 | the path of the library of LLVM |
 | `GIULIA_SETTINGS` | none | the settings of the compiler, such as `copy limit=0` ([questions.md](../compiler/questions.md#the-settings-of-the-compiler)) |

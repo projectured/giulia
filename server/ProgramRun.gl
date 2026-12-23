@@ -34,6 +34,8 @@ function answer_run(store::Store, branch::String, pause_text::String, level::Int
     if pause < 0
         refuse_request(store, combine_texts(["the pause is a number of milliseconds from 0 to ", make_number_text(MAXIMUM_PAUSE)]))
     end
+    # This request stays as long as the program runs.
+    end_search_delay()
     lock = take_run_lock(branch, LOCK_SHARED)
     # The lock waits for a deletion of the branch that runs now, so the request reads the store again after it.
     run_commands!(store.database, "COMMIT; BEGIN")

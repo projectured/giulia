@@ -24,12 +24,13 @@ end
 """
 Call a function with a function that sends a command to a new server, the process of the server and the folder of its store. `holders` and `pause` are
 the settings `GIULIA_HOLDERS` and `GIULIA_HOLDER_PAUSE` of the server, and `nothing` leaves a setting out. With `searches_seldom`, the server searches for
-free memory as the one of an agent, and not after each 100 values.
+free memory as the one of an agent, and not after each 100 values. `search_reserve` is the setting `GIULIA_SEARCH_RESERVE`.
 """
-function with_holders(action; holders = nothing, pause = nothing, seed = 0, searches_seldom = false)
+function with_holders(action; holders = nothing, pause = nothing, seed = 0, searches_seldom = false, search_reserve = nothing)
     memory_settings = searches_seldom ? [name => nothing for name in ("GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY")] : []
     mktempdir() do folder
-        server = withenv(() -> start_new_server(folder; seed), "GIULIA_HOLDERS" => holders, "GIULIA_HOLDER_PAUSE" => pause, memory_settings...)
+        server = withenv(() -> start_new_server(folder; seed), "GIULIA_HOLDERS" => holders, "GIULIA_HOLDER_PAUSE" => pause,
+                         "GIULIA_SEARCH_RESERVE" => search_reserve, memory_settings...)
         try
             action((arguments...; input = "") -> send_command(folder, arguments...; input), server, folder)
         finally
@@ -52,6 +53,21 @@ list_open_files(process) = [something(tryreadlink("/proc/$process/fd/$file"), ""
 
 "The memory in MB that a process has and that no file has."
 read_own_memory(process) = parse(Int, match(r"RssAnon:\s+(\d+)", read("/proc/$process/status", String))[1]) ÷ 1024
+
+"The value of a function, and the largest memory in MB that a process under a server had while it ran."
+function measure_largest_memory(action, server)
+    task = Threads.@spawn action()
+    largest = 0
+    while !istaskdone(task)
+        for process in list_process_tree(getpid(server))
+            # A process can end before the read, and a process that ended has no memory.
+            found = match(r"VmHWM:\s+(\d+)", try read("/proc/$(process.id)/status", String) catch; "" end)
+            largest = max(largest, found === nothing ? 0 : parse(Int, found[1]) ÷ 1024)
+        end
+        sleep(0.005)
+    end
+    return fetch(task), largest
+end
 
 "The program of a branch in the answer of `show`."
 read_program(send, branch) = parse(Int, match(r"^# program (\d+)", last(send("show", branch)))[1])
@@ -241,6 +257,18 @@ end
             @test length(answers) == 1 && list_holders(server) == [holder]
             @test wait_until(() -> read_own_memory(holder) < 120)
         end
+    end
+
+    # With enough free memory in the machine, the process of a request takes 1 GB before its first search, and the search of another process starts after 256 MB.
+    @testset "a request searches late when the machine has the free memory, and its answer stays the same" begin
+        program = join("function work_$index(x::Int)\n    return x + $index\nend\n" for index in 1:4000)
+        results = map(("0", "100000000")) do search_reserve
+            with_holders(; searches_seldom = true, search_reserve, seed = 1) do send, server, folder
+                return measure_largest_memory(() -> send("set", "main"; input = program), server)
+            end
+        end
+        @test results[1][1] == results[2][1] && first(results[1][1]) == 0
+        @test results[1][2] > results[2][2] + 200
     end
 
     @testset "the server closes a connection that ends before its request" begin

@@ -3809,6 +3809,7 @@ new bytes. It then changes no value, and the next one starts when the run took 2
   ([decision 91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)).
 - **Why not less than 64 MB:** with at least 8 MB, small programs need 10 MB, and two programs of the measure are 14 to 20 % faster, because their pages stay in the cache of the processor. But three
   programs then need 3 to 13 % more instructions.
+- **A request of the server** has another limit ([decision 187](#187-a-request-of-the-server-searches-for-free-memory-late)).
 - **Rejected:** one limit of 128 MB for each program. A small program then needs two times the memory that it needs now, and the build of the compiler gets its search at the worst time.
 - **Rejected:** a second early search at 128 MB, which gives up when more than 4 MB live. The compiler has many small values, and a search follows each of them, so
   the build then needed 3.5 % more instructions.
@@ -4216,6 +4217,28 @@ runs the tests, and only then moves the branch ([server.md](../package/server/se
 - **Cost:** a request that is refused leaves its program in the store until the next `collect`. A branch without the setting pays nothing.
 - **Shown by:** [BranchRuleTest.jl](../../test/BranchRuleTest.jl), and the kind `git-moves` of [run-comparisons.jl](../../test/run-comparisons.jl), whose model knows for each move whether the
   setting holds.
+
+## 187. A request of the server searches for free memory late
+
+**Built in [Machine.c](../../runtime/Machine.c), [Server.gl](../../server/Server.gl) and [Holder.gl](../../server/Holder.gl)** by step 1 of
+[the plan of the check on all processors](../../plan/pending/the-check-of-a-program-uses-all-processors.md). **The owner** approved the late search and the limit of 8 GB with the plan on 2026-12-23. The way to
+build it is a choice of the assistant. In the process of a request, a search that is due waits until the run took 1 GB, which is a quarter of its region. The limits of
+[decision 162](#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb) hold for each other process, and for a request when the machine has less than 8 GB of free memory.
+
+- **Why:** the check of a large program keeps almost all that it makes. So each search goes through more live values than the one before, and gives little back. The memory of a request goes back to the system
+  at its end in each case.
+- **What it gives:** the `set` of a whole program with 9,200 functions needs 12.4 s in place of 17.2 s, and with 18,400 functions 31.0 s in place of 39.3 s
+  ([large-check-times.jl](../../probe/large-check-times.jl)).
+- **Cost:** the largest memory of the server and its processes during the `set` of 9,200 functions is 1.5 GB in place of 0.9 GB.
+- **Cost for the edits after it:** the values that live lie among more freed ones, so the next holder keeps 147 MB in place of 129 MB for a program of 2,300 functions. An edit of one function then took about
+  2 ms more, of 50 ms. For 9,200 and 18,400 functions the measure shows no difference.
+- **When the free memory is read:** at the moment when a search is due, and not at the start of the request. So a small request pays nothing, and the number is that of the moment that matters.
+- **The freed pages stay for the run.** Without this, each search gave up to 750 MB back, and the run took the same pages again. The kernel then needed 21 % of the time, and the gain was 17 % in place of 28 %.
+- **Which requests keep the usual limits:** the request of `giulia run`, because it stays as long as the program runs. And the process of an edit that becomes the next holder goes back to the usual limits.
+- **Rejected:** the late search for each run. A program of a person would then need 1 GB in place of 67 MB.
+- **Rejected:** large pages of the system (`MADV_HUGEPAGE`) for a request. In one run, the `set` of 9,200 functions was slower with them than without.
+- **A limit of a container** does not count, because the system says only how much memory the whole machine has free. The setting `GIULIA_SEARCH_RESERVE` can give the usual limits back.
+- **Shown by:** "a request searches late when the machine has the free memory, and its answer stays the same" in [HolderTest.jl](../../test/HolderTest.jl).
 
 ## Open decisions
 
