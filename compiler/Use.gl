@@ -178,7 +178,7 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
     elseif node.kind == NODE_KEEPS || node.kind == NODE_RESTRICTIONS
         add_restriction_uses!(uses, names, node)
         return
-    elseif node.kind == NODE_FIELD
+    elseif node.kind == NODE_FIELD || node.kind == NODE_FIELD_NAME
         push!(uses, make_use(node, USE_FIELD))
     elseif node.kind == NODE_CLOSURE
         for argument in node.children[1].children

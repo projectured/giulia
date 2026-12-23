@@ -1,0 +1,599 @@
+# The functions of the language that find the fields of a struct by their names: `getfield(x, name)`, `setfield!(x, name, value)`, `isdefined(x, name)`,
+# `hasfield(T, name)`, `fieldtype(T, name)`, `fieldnames(T)` and `fieldcount(T)`.
+#
+# A symbol in the text names a field as `label.size` does. When the compiler knows the struct, the symbol of `getfield(label, :size)` holds the number of the
+# field, and a new name of the field changes this text too. A name that is a value, as in `getfield(label, name)`, stands for no field in the text. The
+# run process looks for it among the names of now of the fields. So no block of code holds a name of a field, and a new name compiles nothing.
+#
+# Unlike `label.size = 14.0`, `setfield!` changes no number into the type of the field.
+
+# The slot of a name that is a value in the code. It names no field, and it says that the run process needs the names of the fields. In the record of a test, the
+# row of such a slot has the name that the run looked for, or no name for `fieldnames` and `fieldcount`, which read all names.
+const VALUE_FIELD_NAME = "()"
+const VALUE_FIELD_SLOT = "field ()"
+
+# The use of a field that a call with a symbol in its text stands for, such as `label.size` for `getfield(label, :size)`. For a name that is a value, the node has the
+# name 0. It has the number of the call, whose step a run shows.
+function make_field_use(call::Node)
+    requires(takes_field_name(call.name) && length(call.children) >= 2)
+    use = Node(NODE_FIELD, 0, [call.children[1]], call.first, call.last, call.line, call.number, 0, 0)
+    name = call.children[2]
+    if name.kind == NODE_FIELD_NAME
+        use.name = name.name
+        use.type = name.type
+        use.target = name.target
+    end
+    return use
+end
+
+# The use of a field that a node is or stands for, or the node itself.
+function get_field_use(node::Node)
+    if node.kind == NODE_CALL && node.name == NAME_GETFIELD && length(node.children) == 2
+        use = make_field_use(node)
+        use.type = node.type
+        return use
+    end
+    return node
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the check
+
+function find_field_call_type!(checker::FunctionChecker, node::Node)
+    requires(finds_fields(node.name))
+    names = checker.program.names
+    if node.name == NAME_GETFIELD
+        return find_getfield_type!(checker, node)
+    elseif node.name == NAME_SETFIELD
+        return find_setfield_type!(checker, node)
+    end
+    is_good = false
+    if node.name == NAME_ISDEFINED
+        is_good = check_known_type!(checker, node.children[1], "`isdefined`") != 0
+    else
+        is_good = check_asked_type!(checker, node)
+    end
+    type = 0
+    if is_good
+        type = get_asked_type(checker.program, node)
+        fault = describe_asked_fault(checker.program, node.name, type)
+        if fault != ""
+            add_check_error!(checker, node, fault)
+            is_good = false
+        end
+    end
+    if takes_field_name(node.name)
+        is_good = check_asked_name!(checker, node, type, is_good) && is_good
+    end
+    if !is_good
+        return 0
+    elseif node.name == NAME_FIELDTYPE
+        return NAME_DATA_TYPE
+    elseif node.name == NAME_FIELDCOUNT
+        return NAME_INT
+    elseif node.name != NAME_FIELDNAMES
+        return NAME_BOOL
+    elseif type == 0
+        # Only the run knows how many names the tuple has.
+        return NAME_ANY
+    end
+    parts = Int[]
+    for name in list_marked_names(checker.program, type)
+        push!(parts, NAME_SYMBOL)
+    end
+    return make_tuple_type(names, parts)
+end
+
+# Check the first value of a function such as `hasfield`, which is a type. Return whether it has no error.
+function check_asked_type!(checker::FunctionChecker, node::Node)
+    asked = node.children[1]
+    type = find_value_type!(checker, asked)
+    if type != 0 && type != NAME_DATA_TYPE
+        advice = ""
+        if is_open_type(checker.program, type)
+            advice = "; test it with `isa DataType` first"
+        end
+        user = get_text(checker.program.names, node.name)
+        add_check_error!(checker, node, combine_texts(["`", user, "` needs a type, ", describe_value(checker, asked), " gives ", get_text(checker.program.names, type), advice]))
+        return false
+    end
+    return type != 0
+end
+
+# The type whose fields a call asks for, or 0 when only the run knows it. A checked call has it from a type in the text, from `typeof` of a value with an
+# exact type, or for `isdefined` from the value itself.
+function get_asked_type(program::Program, node::Node)
+    asked = node.children[1]
+    type = 0
+    if node.name == NAME_ISDEFINED
+        type = asked.type
+    elseif asked.kind == NODE_NAME && asked.target == 0 && asked.type == NAME_DATA_TYPE
+        return asked.name
+    elseif asked.kind == NODE_CALL && asked.name == NAME_TYPEOF && length(asked.children) == 1
+        type = asked.children[1].type
+    end
+    if type != 0 && is_open_type(program, type)
+        return 0
+    end
+    return type
+end
+
+# Why the language has no answer about the fields of a type where Julia has one, or "". The type is 0 when only the run knows it.
+function describe_asked_fault(program::Program, name::Int, type::Int)
+    names = program.names
+    user = combine_texts(["`", get_text(names, name), "`"])
+    if type == 0
+        return ""
+    end
+    text = get_text(names, type)
+    if has_other_fields(type)
+        return combine_texts([user, " takes no ", text, ", because Julia has other fields there than the language"])
+    elseif is_function_type(names, type)
+        return combine_texts([user, " takes no type of a function"])
+    elseif name == NAME_HASFIELD || name == NAME_ISDEFINED
+        return ""
+    elseif is_open_type(program, type) && name == NAME_FIELDTYPE
+        return combine_texts([text, " has no field"])
+    elseif is_open_type(program, type)
+        return combine_texts([user, " needs the type of a struct, ", text, " does not have a definite number of fields"])
+    elseif name == NAME_FIELDCOUNT
+        return ""
+    elseif is_tuple_type(names, type) && !is_named_tuple_type(names, type)
+        return combine_texts(["the parts of ", text, " have numbers and no names"])
+    elseif length(list_julia_fields(names, type)) > 0
+        return combine_texts(["the language does not have the fields of ", text])
+    elseif name == NAME_FIELDTYPE && type >= FIRST_DEFINED_TYPE && type <= LAST_DEFINED_TYPE
+        return combine_texts(["the fields of ", text, " can have other types in Julia"])
+    end
+    return ""
+end
+
+# Whether Julia has fields of a type under other names than the language: `task.state` calls a method there.
+function has_other_fields(type::Int)
+    return type == NAME_TASK || type == NAME_CONDITION
+end
+
+# Check the name in `hasfield(T, name)`, `isdefined(x, name)` or `fieldtype(T, name)`. The symbol gets the place of the field, or 0 for a name that the type does not
+# have. `hasfield` and `isdefined` answer `false` then. The number of a field that the type does not have is an error in each of them: the field is deleted, or is one of another
+# struct. `is_known` is false after an error in the first value.
+function check_asked_name!(checker::FunctionChecker, node::Node, type::Int, is_known::Bool)
+    program = checker.program
+    names = program.names
+    name = node.children[2]
+    if name.kind != NODE_FIELD_NAME
+        return check_name_value!(checker, node, find_value_type!(checker, name))
+    end
+    name.type = NAME_SYMBOL
+    name.target = 0
+    is_bound = is_thing_number(get_text(names, name.name))
+    if !is_known
+        if is_bound
+            add_field_use!(checker, name, 0)
+        end
+        return true
+    end
+    struct_type = type
+    if node.name == NAME_ISDEFINED
+        struct_type = find_field_struct(program, node.children[1].type)
+    end
+    place = 0
+    if struct_type != 0 && (is_named_tuple_type(names, struct_type) || !is_plain_or_address(names, struct_type) && !is_vector_type(names, struct_type) &&
+                            has_layout(program, struct_type))
+        layout = get_layout!(checker, struct_type)
+        place = find_number_place(layout.field_names, name.name)
+        if place == 0 && !is_bound
+            place = find_shown_field!(checker, name, struct_type, layout)
+        end
+        if place < 0
+            return false
+        elseif place != 0 && node.name == NAME_FIELDTYPE && is_union_type(names, layout.field_types[place])
+            add_check_error!(checker, name, combine_texts(["the field ", get_text(names, name.name), " of ", get_text(names, struct_type), " has the type ",
+                get_text(names, layout.field_types[place]), ", and a union is no value in the language"]))
+            return false
+        end
+    end
+    name.target = place
+    if place == 0 && is_bound
+        add_field_use!(checker, name, 0)
+        if struct_type == 0
+            add_check_error!(checker, name, combine_texts(["the symbol holds the field ~", get_text(names, name.name), " of one struct, and only the run knows the type here; ",
+                "write the name without its number"]))
+        else
+            add_check_error!(checker, name, combine_texts([get_text(names, struct_type), " has no field ~", get_text(names, name.name)]))
+        end
+        return false
+    elseif place == 0 && struct_type != 0 && node.name == NAME_FIELDTYPE
+        add_check_error!(checker, name, combine_texts([get_text(names, struct_type), " has no field ", get_text(names, name.name)]))
+        return false
+    end
+    return true
+end
+
+# Check that a value with a found type can be the name of a field. Return whether it can.
+function check_name_value!(checker::FunctionChecker, node::Node, type::Int)
+    if type == NAME_INT
+        advice = "the language does not find a field by its number"
+        if node.name == NAME_GETFIELD
+            advice = "write the part with a number as `size[1]`"
+        end
+        add_check_error!(checker, node, combine_texts(["`", get_text(checker.program.names, node.name), "` finds a field by its name; ", advice]))
+        return false
+    end
+    check_found_type!(checker, node.children[2], type, NAME_SYMBOL, "the name of a field")
+    return type == NAME_SYMBOL
+end
+
+# Check the value whose field `getfield` or `setfield!` reads or writes. Return whether it can have one.
+function check_field_owner!(checker::FunctionChecker, node::Node, type::Int)
+    names = checker.program.names
+    fault = ""
+    if type == 0
+        return false
+    elseif has_other_fields(type) || has_other_fields(find_field_struct(checker.program, type))
+        fault = combine_texts(["`", get_text(names, node.name), "` takes no ", get_text(names, type), ", because Julia has other fields there than the language; write the field as `value.name`"])
+    elseif is_tuple_type(names, type) && !is_named_tuple_type(names, type)
+        fault = combine_texts(["`", get_text(names, node.name), "` needs a value whose fields have names, ", describe_value(checker, node.children[1]), " gives ", get_text(names, type),
+            "; write a part as `pair[1]`"])
+    end
+    if fault != ""
+        add_check_error!(checker, node, fault)
+        return false
+    end
+    return true
+end
+
+# The type of the field that the symbol of a `getfield` or a `setfield!` names, as that of `value.name`. The symbol gets the type and the place of the field.
+function find_symbol_field_type!(checker::FunctionChecker, node::Node, type::Int)
+    name = node.children[2]
+    use = make_field_use(node)
+    use.number = name.number
+    name.type = find_field_of_type!(checker, use, type)
+    name.target = use.target
+    return name.type
+end
+
+# The type of `getfield(value, name)`. For a name that is a value, it is the one that each field of the struct has, or a type for all of them, or `Any`.
+function find_getfield_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    names = program.names
+    type = find_value_type!(checker, node.children[1])
+    if node.children[2].kind == NODE_FIELD_NAME
+        if !check_field_owner!(checker, node, type)
+            type = 0
+        end
+        return find_symbol_field_type!(checker, node, type)
+    end
+    name_type = find_value_type!(checker, node.children[2])
+    if name_type == 0 || !check_field_owner!(checker, node, type) || !check_name_value!(checker, node, name_type)
+        return 0
+    elseif is_named_tuple_type(names, type)
+        parts = get_part_types(names, type)
+        if length(parts) == 0
+            add_check_error!(checker, node, "`NamedTuple()` has no part")
+            return 0
+        end
+        return find_common_type(parts)
+    end
+    struct_type = find_field_struct(program, type)
+    if struct_type == 0
+        checker.uses_condition = checker.uses_condition || length(list_conditioned_structs(program, type)) > 0
+        return NAME_ANY
+    end
+    return find_any_field_type!(checker, node, struct_type)
+end
+
+# The type of a field of a struct whose name is a value: the one of the types of its fields that has the values of all others, or `Any`.
+function find_any_field_type!(checker::FunctionChecker, node::Node, type::Int)
+    names = checker.program.names
+    types = Int[]
+    if !is_plain_or_address(names, type) && !is_vector_type(names, type) && has_layout(checker.program, type)
+        layout = get_layout!(checker, type)
+        for index in 1:length(layout.field_types)
+            field_type = layout.field_types[index]
+            if describe_missing_field(type, get_text(names, layout.field_names[index])) == "" && field_type != 0 && !has_number(types, field_type)
+                push!(types, field_type)
+            end
+        end
+    end
+    if length(types) == 0
+        add_check_error!(checker, node, combine_texts([get_text(names, type), " has no field"]))
+        return 0
+    end
+    return find_widest_type(checker.program, types)
+end
+
+# The type of `setfield!(value, name, new_value)`, which gives the new value. Julia changes no number there, so the new value must have the type of the field.
+function find_setfield_type!(checker::FunctionChecker, node::Node)
+    program = checker.program
+    names = program.names
+    type = find_value_type!(checker, node.children[1])
+    name = node.children[2]
+    name_type = find_field_name_type!(checker, name)
+    found = find_value_type!(checker, node.children[3])
+    is_good = check_field_owner!(checker, node, type)
+    if is_good && (is_named_tuple_type(names, type) || type == NAME_NAMED_TUPLE)
+        add_check_error!(checker, node, "the parts of a tuple can not change; make a new tuple")
+        is_good = false
+    end
+    field_type = 0
+    if name.kind == NODE_FIELD_NAME && is_good
+        field_type = find_symbol_field_type!(checker, node, type)
+        is_good = field_type != 0
+    elseif name.kind == NODE_FIELD_NAME
+        find_symbol_field_type!(checker, node, 0)
+    else
+        is_good = name_type != 0 && is_good && check_name_value!(checker, node, name_type)
+    end
+    if !is_good
+        return 0
+    end
+    struct_type = find_field_struct(program, type)
+    if struct_type == 0 && field_type == 0
+        checker.uses_condition = checker.uses_condition || length(list_conditioned_structs(program, type)) > 0
+    elseif struct_type != 0 && field_type == 0 && find_any_field_type!(checker, node, struct_type) == 0
+        return 0
+    elseif struct_type != 0 && !get_layout!(checker, struct_type).is_mutable
+        add_check_error!(checker, node, combine_texts([get_text(names, struct_type), " is no `mutable struct`, so its fields can not change"]))
+        return 0
+    elseif field_type != 0 && found != 0 && !can_meet(program, found, field_type)
+        add_check_error!(checker, node, combine_texts(["the field ", get_text(names, name.name), " is ", get_text(names, field_type), ", ", describe_value(checker, node.children[3]),
+            " gives ", get_text(names, found), "; `setfield!` changes no value into the type of the field"]))
+        return 0
+    end
+    return found
+end
+
+# The structs with a condition that a value of an open type can be. A write into a field whose name is a value can break the condition of each of them.
+function list_conditioned_structs(program::Program, type::Int)
+    found = Int[]
+    for slot in read_lines(program, ask(program, ASK_METHODS, NAME_MAINTAINS))
+        struct_type = get_slot_types(program.names, slot)[1]
+        if has_layout(program, struct_type) && is_subtype(program, struct_type, type) && ask_layout(program, struct_type).has_condition
+            push!(found, struct_type)
+        end
+    end
+    return found
+end
+
+# ---------------------------------------------------------------------------------------------------------------- the machine code
+
+# What the code asks the run process. `runtime/Machine.c` has the same numbers.
+const FIELD_QUESTION_HAS = 1                 # whether a type has a field with a name
+const FIELD_QUESTION_DEFINED = 2             # whether a value of an open type has one
+const FIELD_QUESTION_TYPE = 3                # the type of the field with a name in a type
+const FIELD_QUESTION_COUNT = 4               # how many fields a type has
+
+function write_field_call!(writer::LlvmWriter, node::Node)::String
+    requires(finds_fields(node.name))
+    if node.name == NAME_GETFIELD
+        return write_getfield!(writer, node)
+    elseif node.name == NAME_SETFIELD
+        return write_setfield!(writer, node)
+    elseif node.name == NAME_FIELDNAMES
+        return write_field_names!(writer, node)
+    end
+    return write_field_question!(writer, node)
+end
+
+# The slot of the name of a call, and the symbol of a name that is a value as a number of 64 bits. The symbol is 0 when the slot has the name.
+struct CalledName
+    slot::String
+    symbol::String
+end
+
+function write_called_name!(writer::LlvmWriter, node::Node)
+    names = writer.checker.program.names
+    slot = get_number!(names, VALUE_FIELD_SLOT)
+    symbol = "0"
+    if node.children[2].kind == NODE_FIELD_NAME
+        slot = make_field_slot(names, node.children[2].name)
+    else
+        symbol = write_value!(writer, node.children[2])
+    end
+    return CalledName(combine_texts(["\$", make_number_text(add_slot!(writer.checker, slot))]), symbol)
+end
+
+# `getfield(value, name)`. A symbol in the text reads the field of a known struct, or the part of a tuple. For each other name, the run process finds the field or
+# the part.
+function write_getfield!(writer::LlvmWriter, node::Node)
+    program = writer.checker.program
+    type = node.children[1].type
+    use = make_field_use(node)
+    if use.name != 0 && (type == NAME_NAMED_TUPLE || find_field_struct(program, type) != 0)
+        use.type = node.type
+        return write_field!(writer, use)
+    end
+    value = write_value!(writer, node.children[1])
+    name = write_called_name!(writer, node)
+    note_node!(writer, node)
+    if is_named_tuple_type(program.names, type) || type == NAME_NAMED_TUPLE
+        tuple = write_converted!(writer, value, type, NAME_ANY)
+        return write_converted!(writer, write_named_part!(writer, tuple, name.symbol), NAME_ANY, node.type)
+    end
+    write_read_touch!(writer, use, value)
+    object = write_converted!(writer, value, type, NAME_ANY)
+    is_exact = is_exact_type(program, node.type)
+    gives_address = "0"
+    if is_exact
+        gives_address = "1"
+    end
+    field = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_TAKE_CALLED_FIELD), "(ptr %table, i64 ", name.slot, ", ptr ", object, ", i64 ", name.symbol, ", i64 ",
+        gives_address, ")"])
+    if is_exact
+        # All fields that the run can find have this type.
+        return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", field])
+    end
+    return write_converted!(writer, field, NAME_ANY, node.type)
+end
+
+# `setfield!(value, name, new_value)`. As in Julia, the three values come first, then the search for the field, and then the test of the type.
+function write_setfield!(writer::LlvmWriter, node::Node)
+    program = writer.checker.program
+    type = node.children[1].type
+    new_type = node.children[3].type
+    use = make_field_use(node)
+    object = write_value!(writer, node.children[1])
+    struct_type = find_field_struct(program, type)
+    if use.name != 0 && struct_type != 0
+        value = write_value!(writer, node.children[3])
+        note_node!(writer, node)
+        if type != struct_type
+            write_owner_test!(writer, node, object, struct_type)
+        end
+        address = write_place_address!(writer, object, struct_type, use.target)
+        if !is_subtype(program, new_type, use.type)
+            write_type_error_test!(writer, SETFIELD_WORD, value, new_type, use.type)
+        end
+        write_field_touch!(writer, use, object, 0)
+        placed = write_converted!(writer, value, new_type, use.type)
+        add_line!(writer, ["store ", get_value_type(writer, use), " ", placed, ", ptr ", address])
+        note_write!(writer, struct_type, object, make_number_text(use.target))
+        return value
+    end
+    name = write_called_name!(writer, node)
+    value = write_value!(writer, node.children[3])
+    write_field_touch!(writer, use, object, 0)
+    owner = write_converted!(writer, object, type, NAME_ANY)
+    new_value = write_converted!(writer, value, new_type, NAME_ANY)
+    note_node!(writer, node)
+    expected = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_WRITE_CALLED_FIELD), "(ptr %table, i64 ", name.slot, ", ptr ", owner, ", i64 ", name.symbol,
+        ", ptr ", new_value, ")"])
+    number = make_label_number!(writer)
+    is_written = add_value!(writer, ["icmp eq ptr ", expected, ", null"])
+    add_line!(writer, ["br i1 ", is_written, ", label %written", number, ", label %unfit", number])
+    add_label!(writer, "unfit", number)
+    write_type_error!(writer, SETFIELD_WORD, expected, new_value)
+    add_label!(writer, "written", number)
+    return value
+end
+
+# Test that the value of a `setfield!` is of the only struct in the union of its type. The run process ends the run for each other member, such as `nothing`, because
+# no other member can change.
+function write_owner_test!(writer::LlvmWriter, node::Node, object::String, struct_type::Int)
+    test = write_type_test!(writer, object, struct_type)
+    number = make_label_number!(writer)
+    add_line!(writer, ["br i1 ", test, ", label %changes", number, ", label %stays", number])
+    add_label!(writer, "stays", number)
+    owner = write_converted!(writer, object, node.children[1].type, NAME_ANY)
+    add_line!(writer, ["call ptr ", use_helper!(writer, HELPER_WRITE_CALLED_FIELD), "(ptr %table, i64 ", write_called_name!(writer, node).slot, ", ptr ", owner,
+        ", i64 0, ptr null)"])
+    add_line!(writer, ["unreachable"])
+    add_label!(writer, "changes", number)
+end
+
+# The first field of the `TypeError` that Julia throws there.
+const SETFIELD_WORD = "setfield!"
+
+# `fieldnames(T)`. The run process gives a tuple with the names of now.
+function write_field_names!(writer::LlvmWriter, node::Node)
+    type = get_asked_type(writer.checker.program, node)
+    asked = write_asked_type!(writer, node, type)
+    slot = add_slot!(writer.checker, get_number!(writer.checker.program.names, VALUE_FIELD_SLOT))
+    note_node!(writer, node)
+    tuple = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_LIST_FIELD_NAMES), "(ptr %table, i64 \$", make_number_text(slot), ", ptr ", asked, ", i64 ",
+        get_type_number!(writer, NAME_TUPLE), ", i64 ", get_type_number!(writer, NAME_SYMBOL), ")"])
+    return write_converted!(writer, tuple, NAME_ANY, node.type)
+end
+
+# The type that a call asks for, as a value. `type` is 0 when only the run knows it. The value in a `typeof` can be a call, so the code computes it always.
+function write_asked_type!(writer::LlvmWriter, node::Node, type::Int)
+    asked = node.children[1]
+    if type == 0
+        return write_value!(writer, asked)
+    elseif node.name == NAME_ISDEFINED
+        write_value!(writer, asked)
+    elseif asked.kind == NODE_CALL
+        write_value!(writer, asked.children[1])
+    end
+    return write_type_value!(writer, type)
+end
+
+# `hasfield`, `isdefined`, `fieldtype` and `fieldcount`. The text of the program gives the answer about a symbol and a type that the compiler knows.
+function write_field_question!(writer::LlvmWriter, node::Node)
+    checker = writer.checker
+    program = checker.program
+    type = get_asked_type(program, node)
+    asked = write_asked_type!(writer, node, type)
+    if type != 0 && node.name == NAME_FIELDCOUNT
+        return make_number_text(count_fields(program, type))
+    end
+    name = CalledName("", "0")
+    if node.name == NAME_FIELDCOUNT
+        name = CalledName(combine_texts(["\$", make_number_text(add_slot!(checker, get_number!(program.names, VALUE_FIELD_SLOT)))]), "0")
+    elseif type != 0 && node.children[2].kind == NODE_FIELD_NAME && node.name == NAME_FIELDTYPE
+        return write_type_value!(writer, get_layout!(checker, type).field_types[node.children[2].target])
+    elseif type != 0 && node.children[2].kind == NODE_FIELD_NAME
+        return get_flag_text(has_named_field(program, type, node.children[2]))
+    else
+        name = write_called_name!(writer, node)
+    end
+    question = FIELD_QUESTION_HAS
+    if node.name == NAME_FIELDTYPE
+        question = FIELD_QUESTION_TYPE
+    elseif node.name == NAME_FIELDCOUNT
+        question = FIELD_QUESTION_COUNT
+    elseif node.name == NAME_ISDEFINED && type == 0
+        question = FIELD_QUESTION_DEFINED
+    end
+    note_node!(writer, node)
+    answer = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_ASK_FIELDS), "(ptr %table, i64 ", name.slot, ", i64 ", make_number_text(question), ", ptr ", asked,
+        ", i64 ", name.symbol, ")"])
+    if node.name == NAME_FIELDCOUNT
+        return answer
+    elseif node.name == NAME_FIELDTYPE
+        return add_value!(writer, ["inttoptr i64 ", answer, " to ptr"])
+    end
+    return add_value!(writer, ["icmp ne i64 ", answer, ", 0"])
+end
+
+# Whether a type has the field of a checked symbol. A field that only Julia has counts too.
+function has_named_field(program::Program, type::Int, name::Node)
+    if name.target != 0
+        return true
+    end
+    text = get_text(program.names, name.name)
+    for field in list_julia_fields(program.names, type)
+        if field == text
+            return true
+        end
+    end
+    return false
+end
+
+# How many fields Julia gives to a type which is no open type.
+function count_fields(program::Program, type::Int)
+    if is_tuple_type(program.names, type)
+        return length(get_part_types(program.names, type))
+    end
+    return length(list_marked_names(program, type))
+end
+
+# A loop over the names of `fieldnames(T)` for a type that only the run knows. The symbols follow the types of the parts of the open tuple.
+function write_names_loop!(writer::LlvmWriter, node::Node)
+    tuple = write_value!(writer, node.children[1])
+    count = add_value!(writer, ["load i64, ptr ", tuple])
+    size = add_value!(writer, ["mul i64 ", count, ", 4"])
+    place = add_value!(writer, ["and i64 ", add_value!(writer, ["add i64 ", size, ", 15"]), ", -8"])
+    symbols = add_value!(writer, ["getelementptr i8, ptr ", tuple, ", i64 ", place])
+    number = make_label_number!(writer)
+    counter = get_variable(node.target + 1)
+    add_line!(writer, ["store i64 0, ptr ", counter])
+    add_line!(writer, ["br label %loop", number])
+    add_label!(writer, "loop", number)
+    index = add_value!(writer, ["load i64, ptr ", counter])
+    has_pass = add_value!(writer, ["icmp ult i64 ", index, ", ", count])
+    add_line!(writer, ["br i1 ", has_pass, ", label %body", number, ", label %end", number])
+    add_label!(writer, "body", number)
+    symbol = add_value!(writer, ["load i64, ptr ", add_value!(writer, ["getelementptr i64, ptr ", symbols, ", i64 ", index])])
+    write_loop_variable!(writer, node, symbol, NAME_SYMBOL)
+    write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
+    add_label!(writer, "step", number)
+    passed = add_value!(writer, ["load i64, ptr ", counter])
+    add_line!(writer, ["store i64 ", add_value!(writer, ["add i64 ", passed, ", 1"]), ", ptr ", counter])
+    add_line!(writer, ["br label %loop", number])
+    add_label!(writer, "end", number)
+end
+
+# Whether the values of a loop are the names of the fields of a type that only the run knows.
+function lists_open_names(values::Node)
+    return values.kind == NODE_CALL && values.name == NAME_FIELDNAMES && values.type == NAME_ANY
+end

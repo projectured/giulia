@@ -1892,6 +1892,8 @@ function write_for!(writer::LlvmWriter, node::Node)
         write_range_loop!(writer, node)
     elseif values.type == NAME_STRING
         write_text_loop!(writer, node)
+    elseif lists_open_names(values)
+        write_names_loop!(writer, node)
     elseif is_tuple_type(writer.checker.program.names, values.type)
         write_tuple_loop!(writer, node)
     else
@@ -2276,8 +2278,13 @@ function write_field_address!(writer::LlvmWriter, node::Node, object::String, st
         add_line!(writer, ["unreachable"])
         add_label!(writer, "has_field", number)
     end
+    return write_place_address!(writer, object, struct_type, node.target)
+end
+
+# The address of the field with a place in an object that is of a struct for sure.
+function write_place_address!(writer::LlvmWriter, object::String, struct_type::Int, place::Int)
     layout = get_layout!(writer.checker, struct_type)
-    return add_value!(writer, ["getelementptr ", layout.fields_type, ", ptr ", object, ", i32 0, i32 ", make_number_text(node.target - 1)])
+    return add_value!(writer, ["getelementptr ", layout.fields_type, ", ptr ", object, ", i32 0, i32 ", make_number_text(place - 1)])
 end
 
 # Give a variable a value of a type, as an assignment does.
@@ -2494,7 +2501,7 @@ function write_invoke!(writer::LlvmWriter, node::Node)
     written_types = list_question_types(node)
     for index in 1:length(written_types)
         if !is_subtype(checker.program, call.children[index].type, written_types[index])
-            write_argument_test!(writer, values[index], call.children[index].type, written_types[index])
+            write_type_error_test!(writer, INVOKE_WORD, values[index], call.children[index].type, written_types[index])
         end
     end
     types = get_called_types(checker, checker.called_slots[call.target])
@@ -2505,22 +2512,27 @@ function write_invoke!(writer::LlvmWriter, node::Node)
     return write_call_of!(writer, call, arguments)
 end
 
-# Throw the exception of Julia when a value of the type `found` has not the written type of an `invoke`: a `TypeError`, whose last two fields hold this
-# type and this value.
-function write_argument_test!(writer::LlvmWriter, value::String, found::Int, type::Int)
+# The first field of the `TypeError` that Julia throws for an `invoke`.
+const INVOKE_WORD = "invoke: argument type error"
+
+# Throw a `TypeError` when a value of the type `found` has not the type that its place needs. `word` names the function that throws in Julia.
+function write_type_error_test!(writer::LlvmWriter, word::String, value::String, found::Int, type::Int)
     number = make_label_number!(writer)
     is_good = write_known_type_test!(writer, value, found, type)
     add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %fits_not", number])
     add_label!(writer, "fits_not", number)
-    func = write_value!(writer, make_node(NODE_SYMBOL, get_number!(writer.checker.program.names, "invoke: argument type error"), Node[]))
+    write_type_error!(writer, word, write_type_value!(writer, type), write_converted!(writer, value, found, NAME_ANY))
+    add_label!(writer, "fits", number)
+end
+
+# Throw the `TypeError` of Julia with the needed type `expected` and the value `got` of an open type.
+function write_type_error!(writer::LlvmWriter, word::String, expected::String, got::String)
+    func = write_value!(writer, make_node(NODE_SYMBOL, get_number!(writer.checker.program.names, word), Node[]))
     context = write_constant_text!(writer, "")
-    expected = write_type_value!(writer, type)
     exception = make_node(NODE_CALL, NAME_TYPE_ERROR, Node[])
     exception.type = NAME_TYPE_ERROR
-    got = write_converted!(writer, value, found, NAME_ANY)
     fields = [combine_texts(["i64 ", func]), combine_texts(["ptr ", context]), combine_texts(["ptr ", expected]), combine_texts(["ptr ", got])]
     write_throw!(writer, write_box!(writer, write_struct!(writer, exception, fields), NAME_TYPE_ERROR))
-    add_label!(writer, "fits", number)
 end
 
 # A closure is the values of the variables that it uses, as a value of a struct that can not change.

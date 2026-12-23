@@ -250,6 +250,7 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ArgumentError && startswith(exception.msg, "Symbol name") && return "the text of a symbol "
     exception isa ArgumentError && startswith(exception.msg, "array must be") && return "`pop!`"
     exception isa ArgumentError && startswith(exception.msg, "step cannot be") && return "the step of the loop is 0"
+    exception isa ArgumentError && startswith(exception.msg, "type does not have a definite") && return "the type has no definite number of fields"
     exception isa ArgumentError && startswith(exception.msg, "invalid GenericMemory size") && return "the count of a new array "
     exception isa ArgumentError && startswith(exception.msg, "invalid index: ") && return describe_wrong_index(replace(exception.msg, "$program_module." => ""))
     exception isa UndefRefError && return "the program reads an element "

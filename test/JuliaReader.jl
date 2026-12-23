@@ -643,7 +643,7 @@ function describe_node(names, node)
     kind == Compiler.NODE_INTEGER && return repr(node.name)
     kind == Compiler.NODE_FLOAT && return describe_float(name)
     kind == Compiler.NODE_CHARACTER && return repr(reinterpret(Char, UInt32(node.name)))
-    kind == Compiler.NODE_SYMBOL && return ":" * name
+    (kind == Compiler.NODE_SYMBOL || kind == Compiler.NODE_FIELD_NAME) && return ":" * name
     kind == Compiler.NODE_BOOL && return repr(node.name == 1)
     kind == Compiler.NODE_TEXT && return repr(name)
     if kind == Compiler.NODE_JOINED_TEXT

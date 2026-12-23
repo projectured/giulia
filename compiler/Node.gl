@@ -66,6 +66,8 @@ const NODE_JOINED_TEXT = 50                  # a text with values in it, such as
 const NODE_LAST_INDEX = 51                   # `end` in an index; the checker gives it the array or the text of the index as its child
 const NODE_TYPED_ARRAY = 52                  # only in the checker: the elements of `Item[a, b]`, and `name` is their written type
 const NODE_NAMED_TUPLE = 53                  # the parts of a tuple with names, such as `(width = 3, height = 4)`: each one is a `NODE_KEYWORD` with its value
+const NODE_FIELD_NAME = 58                   # a symbol in the text that names a field in a call such as `getfield(x, :size)`; `name` is the field, as in a
+                                             # `NODE_FIELD`
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -278,6 +280,16 @@ end
 # Whether a name is `parse` or `tryparse`.
 function is_parse_name(name::Int)
     return name == NAME_PARSE || name == NAME_TRYPARSE
+end
+
+# Whether a name is a function of the language that finds the fields of a struct by their names, such as `getfield` and `fieldnames`.
+function finds_fields(name::Int)
+    return name >= NAME_GETFIELD && name <= NAME_FIELDCOUNT
+end
+
+# Whether the second value of such a function names a field, as in `hasfield(Label, :size)`.
+function takes_field_name(name::Int)
+    return name >= NAME_GETFIELD && name <= NAME_FIELDTYPE
 end
 
 # Whether a name is `print` or `println`.

@@ -417,7 +417,8 @@ end
 #   - `selected f(M)` for each row that a call or a `hasmethod` added to the table of selections, with the type at each place of the call `select f(T)` or
 #     `has f(T)` when it ran, and with the keywords of the call. Its key is the answer of `ASK_SELECTION` for `f(M)`, so a new method changes it only where
 #     it wins.
-#   - `found size(Item)` for a field that the run found by its name in a value of a type. Its key is the answer of `ASK_FIELD` for `size(Item)`.
+#   - `found size(Item)` for a name that the run looked for in a type, also when the type does not have the field. Its key is the answer of `ASK_FIELD` for
+#     `size(Item)`. `found (Item)` stands for all names of the fields of the type.
 #   - `type Box` for a type whose description the run read, for the abstract types above it, for its calls, or for a write into a field that it found. Its key is the code of this slot.
 const SELECTED_NAME_START = "selected "
 const FOUND_NAME_START = "found "
@@ -425,7 +426,7 @@ const FOUND_NAME_START = "found "
 function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
     call = get_text(names, get_inner_slot(names, select))
     if has_slot_start(names, select, FIELD_SLOT_START)
-        return get_number!(names, combine_texts([FOUND_NAME_START, call, "(", get_text(names, get_slot_type(names, types[1])), ")"]))
+        return make_found_name(names, call, types[1])
     end
     texts = [SELECTED_NAME_START, get_text_part(call, 1, find_slot_byte(call, 40))]
     for index in 1:length(types)
@@ -441,6 +442,11 @@ function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
         push!(texts, get_text_part(call, keywords, ncodeunits(call)))
     end
     return get_number!(names, combine_texts(texts))
+end
+
+# The name of a row whose name was a value of the run, as `size` in `getfield(item, name)`. For `fieldnames` and `fieldcount`, the name is "".
+function make_found_name(names::TextTable, name::String, type::Int)
+    return get_number!(names, combine_texts([FOUND_NAME_START, name, "(", get_text(names, get_slot_type(names, type)), ")"]))
 end
 
 function is_selected_name(names::TextTable, name::Int)

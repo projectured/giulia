@@ -1157,6 +1157,8 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
         return finish_node(parser, start, NODE_CALL, NAME_SCOPED_VALUE, [typed])
     elseif called.kind == NODE_OTHER
         return finish_other(parser, start, NOT_IN_LANGUAGE)
+    elseif takes_field_name(name) && length(values) >= 2 && values[2].kind == NODE_SYMBOL
+        values[2].kind = NODE_FIELD_NAME
     end
     return finish_node(parser, start, kind, name, values)
 end

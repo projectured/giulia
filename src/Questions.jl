@@ -199,11 +199,16 @@ with the keywords of the call, or `found size(Item)` for a field that the run fo
 """
 function make_selected_name(select::String, type_slots)
     call = select[findfirst(' ', select)+1:end]
-    startswith(select, Compiler.FIELD_SLOT_START) && return string(Compiler.FOUND_NAME_START, call, '(', chopprefix(only(type_slots), Compiler.TYPE_SLOT_START), ')')
+    startswith(select, Compiler.FIELD_SLOT_START) && return make_found_name(call, only(type_slots))
     keywords = Compiler.find_slot_byte(call, Int(';'))
     return string(Compiler.SELECTED_NAME_START, call[1:Compiler.find_slot_byte(call, Int('('))], join((chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots), ", "),
                   keywords == 0 ? ")" : call[keywords:end])
 end
+
+"""
+The name of a row for a field that the run looked for by its name in a type: `found size(Item)`, or `found (Item)` for all names of the fields.
+"""
+make_found_name(name::AbstractString, type_slot::String) = string(Compiler.FOUND_NAME_START, name, '(', chopprefix(type_slot, Compiler.TYPE_SLOT_START), ')')
 
 """
 Whether a name in the record of a test is no function that ran: `selected f(M)`, `found size(Item)`, or `type Box` for a type whose description the run read.

@@ -509,6 +509,16 @@ typedef struct {
     bool (*parse_number)(char **table, const Text *text, int64_t kind, int64_t bits, bool can_miss, int64_t *word);
     // A method gives no value with a broken condition to another method. The last one says whether arguments are or hold the value of an entry.
     int64_t (*is_given)(char **table, const TouchedValue *entry, const int64_t *values, int64_t count, int64_t uncounted);
+    // No code uses these entries.
+    void *unused_entries[18];
+    // The functions that find a field by its name, such as `getfield(x, name)`, use the next four. `name` is the symbol of a name that is a value, or NULL: then
+    // `slot` is the slot `field size` of the name. `take_called_field` gives the field as a value of an open type, or its address. `write_called_field` writes a value of an
+    // open type and gives NULL. For a value that has not the type of the field, it writes nothing and gives this type. `ask_fields` answers an `enum FieldQuestion` about
+    // the type `asked`, or about a value. `list_field_names` gives an open tuple with the names of all fields of a type, as symbols.
+    char *(*take_called_field)(char **table, int64_t slot, char *value, const Text *name, int64_t gives_address);
+    const char *(*write_called_field)(char **table, int64_t slot, char *value, const Text *name, char *new_value);
+    int64_t (*ask_fields)(char **table, int64_t slot, int64_t question, const char *asked, const Text *name);
+    char *(*list_field_names)(char **table, int64_t slot, const char *asked, int64_t tuple_type, int64_t symbol_type);
     // Only the process uses the rest.
     TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
     Text **names;                       // those of the program that runs, which the print reads
@@ -554,8 +564,9 @@ enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAU
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
              FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
              FAULT_FIELD, FAULT_LANGUAGE_LIMIT, FAULT_NULL_ADDRESS, FAULT_WAIT, FAULT_MAINTAINS = 35, FAULT_NO_NUMBER, FAULT_OVERFLOW };
-// The step 0 of a loop, a count of elements that is negative or too large, and an index of an array that is no whole number, whose text the machine has.
-enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX };
+// The step 0 of a loop, a count of elements that is negative or too large, an index of an array that is no whole number, whose text the machine has, and a type
+// without a definite number of fields, as an abstract type.
+enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX, ARGUMENT_FIELDS };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and

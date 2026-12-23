@@ -57,7 +57,7 @@ end
 
 # The place of the part whose name is a symbol in the text, or 0 for another part and for each other value.
 function find_part_place(names::TextTable, type::Int, name::Node)
-    if name.kind != NODE_SYMBOL || !is_named_tuple_type(names, type)
+    if name.kind != NODE_FIELD_NAME || !is_named_tuple_type(names, type)
         return 0
     end
     return find_number_place(get_part_names(names, type), name.name)

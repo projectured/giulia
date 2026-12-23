@@ -712,8 +712,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_object_id!(writer, write_value!(writer, node.children[1]), node.children[1].type)
     elseif node.name == NAME_TYPEOF
         return write_typeof!(writer, node)
-    elseif node.name == NAME_GETFIELD
-        return write_getfield!(writer, node)
+    elseif finds_fields(node.name)
+        return write_field_call!(writer, node)
     elseif node.name == NAME_HASMETHOD
         return write_question!(writer, node)
     elseif node.name == NAME_CATCH_BACKTRACE

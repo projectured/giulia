@@ -307,14 +307,32 @@ function read_selections(program::Program, slots::NumberMap, words::Vector{Int},
     selections = Int[]
     place = first
     while place < after
-        types = Int[]
-        for offset in 1:words[place + 1]
-            push!(types, find_value(slots, words[place + 1 + offset]))
+        slot = find_value(slots, words[place])
+        if get_text(program.names, slot) == VALUE_FIELD_SLOT
+            push!(selections, make_found_name(program.names, read_row_name(words, place), find_value(slots, words[place + 2])))
+        else
+            types = Int[]
+            for offset in 1:words[place + 1]
+                push!(types, find_value(slots, words[place + 1 + offset]))
+            end
+            push!(selections, make_selected_name(program.names, slot, types))
         end
-        push!(selections, make_selected_name(program.names, find_value(slots, words[place]), types))
         place = place + 2 + words[place + 1]
     end
     return selections
+end
+
+# The name that the run looked for, in a row whose name was a value: the count of its bytes and the bytes stand behind the type. A row without them has no name.
+function read_row_name(words::Vector{Int}, row::Int)
+    if words[row + 1] == 1
+        return ""
+    end
+    count = words[row + 3]
+    bytes = UInt8[]
+    for index in 0:(count - 1)
+        append_byte!(bytes, (words[row + 4 + div(index, 8)] >>> (8 * rem(index, 8))) & 255)
+    end
+    return make_text(bytes)
 end
 
 # The 64-bit numbers whose bytes a text has.

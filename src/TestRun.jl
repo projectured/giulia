@@ -179,7 +179,13 @@ function read_selections(slots::Dict{Int,String}, numbers::Vector{Int})
     place = 1
     while place <= length(numbers)
         select, count = numbers[place], numbers[place+1]
-        push!(selections, make_selected_name(slots[select], [slots[type] for type in numbers[place+2:place+1+count]]))
+        if slots[select] == Compiler.VALUE_FIELD_SLOT
+            # The name that the run looked for stands behind the type: the count of its bytes, and the bytes.
+            name = count == 1 ? "" : String(reinterpret(UInt8, numbers[place+4:place+1+count])[1:numbers[place+3]])
+            push!(selections, make_found_name(name, slots[numbers[place+2]]))
+        else
+            push!(selections, make_selected_name(slots[select], [slots[type] for type in numbers[place+2:place+1+count]]))
+        end
         place += 2 + count
     end
     return selections

@@ -828,6 +828,9 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif node.kind == NODE_SYMBOL
         print!(printer, ":")
         print!(printer, get_text(printer.names, node.name))
+    elseif node.kind == NODE_FIELD_NAME
+        print!(printer, ":")
+        print!(printer, get_printed_name(printer.names, node.name))
     elseif node.kind == NODE_BOOL
         if node.name == 1
             print!(printer, "true")
