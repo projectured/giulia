@@ -530,7 +530,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - *The index of an array whose element type only the run knows* came with this step, because `compute_operation` reads the type of the elements in the description of the array. So it needs no last part
       after the type parameters. The action `a[b]` of [OperationComparison.jl](../../test/OperationComparison.jl) shows it: it reads a `Vector{Any}`, a `Vector{Int}` and a `Vector{Tuple{Any,Int}}` through a
       variable of the type `Any`, and [OpenOperationTest.jl](../../test/OpenOperationTest.jl) runs a part of these reads.
-    - *The proof of all pairs* is the comparison `operations`: 49,569 actions with values of 41 types. In 16 of its forms, the compiler knows the type of one value, as in `a < Color(2)`.
+    - *The proof of all pairs* is the comparison `operations`: 53,965 actions with values of 43 types. In 16 of its forms, the compiler knows the type of one value, as in `a < Color(2)`.
     - *The box of a number of the text is a constant of the code.* `items[1] = 2` and `a + 1` take no memory for the `2` and the `1`. So the facts `makes_nothing` and `exact_types` do not count such a box.
       A number that changes its type in its place, as in `Union{Float64,Nothing}[1]`, counts, because it is a new value.
     - *A comparison such as `a < b` with a struct of the program at one place* uses the tree `isless(a, b)` also when the language itself computes nothing for the types. The call is an error only when no
@@ -540,6 +540,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - *A written exponent below 0 with a value of an open type, such as `x ^ -1`,* is an error. Julia calls `inv` there, and the type of the result depends on the sign of the exponent.
     - *After the error "calls itself and has no written result type", an operation asks no result type.* The question whether a method or the language takes a call has its own function,
       `has_possible_method`. With the result type of `select …`, a second error depended on the order of the questions. The plan of the functions of a struct found this fault for `push!`.
+    - *`wait`, `fetch` and `notify` stay calls with exact types.* A wait with an open value would need a wait inside of `compute_operation`. The program writes `x::Task`, and the compiler says so. The value
+      of a `notify` can have an open type, as before. A task and a `Base.Condition` are two of the values of the comparison `operations`.
     - *The tree `language ==(Any, Any)` reads its two arrays with a written type,* `select length(::Any)` and `select getindex(::Any, Int)`. Without it, an own `length` that gives no value took the code of
       each open `==` away. Random programs found it.
     - *A measure of the time takes the memory settings of the tests away first.* [Setup.jl](../../test/Setup.jl) sets a search for free memory after each 100 values, a move of all values, and a check of each

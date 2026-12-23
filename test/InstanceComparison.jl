@@ -67,22 +67,10 @@ function make_instance_model(text, applied, value_kinds)
     Core.eval(program, :(crash() = throw($(CrashException()))))
     foreach(applied -> Core.eval(program, Meta.parse(applied)), applied)
     names = Base.invokelatest(list_global_names, program, Symbol[])
-    define_struct_prints(program, names)
+    define_struct_prints(program)
     model = InstanceModel(program, names, Dict{Symbol,Any}(), String[], copy(applied), value_kinds, Dict{Vector{UInt8},Any}())
     model.state[:program] = Core.eval(program, :(BranchProgram("main")))
     return model
-end
-
-"""
-Give each struct below `Signed`, `AbstractString` or `AbstractChar` the print of a struct, such as `Money(3)`, which the instance shows. The print of
-Julia for these three types stops for a struct, because it reads the digits or the characters of the value.
-"""
-function define_struct_prints(program, names)
-    for name in names
-        type = Base.invokelatest(getglobal, program, name)
-        type isa DataType && isstructtype(type) && type <: Union{Signed,AbstractString,AbstractChar} && parentmodule(type) === program || continue
-        Core.eval(program, :(Base.show(io::IO, value::$type) = Base.show_default(io, value)))
-    end
 end
 
 "The names of the globals of a module, without those of `known`. The caller reads them in the newest world, which has the names that it made."
@@ -188,6 +176,9 @@ is the one of the program, such as `Int` and `Union{Nothing,S1}`. So the model h
 """
 is_same_exception(model, given, expected) = given == expected
 is_same_exception(model, given, expected::Type) = Base.invokelatest(Core.eval, model.program, Meta.parse(given)) === expected
+
+"Whether a request assigns a variable inside a block, such as a loop: `v = 1`, or the parts of a tuple as in `(v, _) = pair`."
+is_assigned_inside(text, variable) = occursin(Regex("^ +(\\((\\w+, *)*)?$variable\\b[\\w, ]*\\)? = ", "m"), text)
 
 "Whether the variables of the instance, each with its text, are those of the model."
 is_same_state(given, expected) = keys(given) == keys(expected) && all(name -> is_shown_value(given[name], expected[name]), keys(expected))
@@ -413,7 +404,7 @@ function compare_instances(random, count)
     julia_text = program_text * tests
     counts = Dict(name => 0 for name in ("requests", "passed", "stopped", "crashed", "edits", "agent_edits", "updates", "kills", "killed_instances",
                                           "killed_backups", "killed_others", "gone", "forgotten", "nothing_values", "unchecked_values", "scope_differences",
-                                          "long_prints", "no_winner", "limited", "different"))
+                                          "long_prints", "printing", "no_winner", "limited", "different"))
     mktempdir() do folder
         server = start_new_server(folder; seed = rand(random, 1:2^30))
         try
@@ -470,8 +461,10 @@ function compare_instances(random, count)
                     text = "update"
                     kill_delay = rand(random, 1:3) == 1 ? rand(random) * 0.02 : -1.0
                 end
+                take_printed()
                 expected = text == "update" ? (outcome = "passed", text = nothing, exception = "", state = model.state, edits = String[], is_no_value = false) :
                            Base.invokelatest(run_in_model, model, text, "{\"program\": $before_number}")
+                printed = replace_invalid_bytes(cut_answer_text(take_printed()))
                 after_text = before_text
                 twin = ""
                 if !isempty(expected.edits) && expected.outcome == "passed"
@@ -512,7 +505,7 @@ function compare_instances(random, count)
                 # its own when no global of the name exists when the loop starts, as after an `if` whose branch with the first assignment did not run.
                 # So the instance can have a variable that Julia does not have. The comparison counts it, and forgets it in the instance.
                 extra = read === nothing ? String[] : [variable for variable in keys(first(read)) if !haskey(after_values, variable) && !haskey(before_values, variable)]
-                if !is_before && !is_after && !isempty(extra) && main_text == after_text && all(variable -> occursin(Regex("^ +$variable = ", "m"), text), extra) &&
+                if !is_before && !is_after && !isempty(extra) && main_text == after_text && all(variable -> is_assigned_inside(text, variable), extra) &&
                    all(variable -> variable in extra || haskey(first(read), variable) && is_shown_value(first(read)[variable], after_values[variable]), keys(after_values))
                     counts["scope_differences"] += 1
                     first(send("forget", name, extra...)) == 0 || error("`forget` is refused")
@@ -543,6 +536,10 @@ function compare_instances(random, count)
                         push!(problems, "the reason is $(repr(get(answer, "reason", ""))), and Julia gives $(repr(expected.text))")
                     elseif outcome == "stopped" && !is_same_exception(model, get(answer, "exception", ""), expected.exception)
                         push!(problems, "the exception is $(repr(get(answer, "exception", ""))), and Julia gives $(expected.exception)")
+                    elseif get(answer, "output", "") != printed
+                        push!(problems, "the output is $(repr(get(answer, "output", ""))), and Julia prints $(repr(printed))")
+                    elseif printed != ""
+                        counts["printing"] += 1
                     end
                 end
                 if victim == 0 && text == "update" && (answer["code"] != 0 || read === nothing || last(read)["program"] != before_number)

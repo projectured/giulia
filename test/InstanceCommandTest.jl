@@ -979,6 +979,160 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "after update a value of a struct with another supertype is one of its new supertype" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                side::Int
+            end
+            function hold(value::Any)
+                return value
+            end
+            function is_shape(value::Any)
+                return value isa Shape
+            end
+            function describe(value::Any)
+                return 1
+            end
+            function describe(shape::Shape)
+                return 2
+            end
+            function make_things()
+                things = Any[]
+                push!(things, Box(1))
+                return things
+            end
+            """
+        other = replace(program, "struct Box <: Shape" => "struct Box")
+        with_instance_server(; program) do send, server, folder
+            ask_values(codes...) = [ask_json(send, "evaluate", "a", code)["value"] for code in codes]
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "thing = hold(Box(4))\nthings = make_things()\nbox = Box(3)")["code"] == 0
+            questions = ("is_shape(thing)", "is_shape(things[1])", "describe(thing)", "describe(things[1])", "thing.side")
+            @test ask_values(questions...) == ["true", "true", "2", "2", "4"]
+            for (text, answers) in (other => ["false", "false", "1", "1", "4"], program => ["true", "true", "2", "2", "4"])
+                newest = set_program!(send, text)
+                answer = ask_json(send, "update", "a")
+                @test (answer["code"], answer["program"], answer["changed"]) == (0, newest, ["Box"])
+                @test ask_values(questions...) == answers
+            end
+            # A place of the type `Shape` can not hold a box any more, so the update is refused. A value of the type `Any` can be a `Shelf`.
+            shelf = "struct Shelf\n    shape::Shape\nend\n"
+            set_program!(send, program * shelf)
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test ask_json(send, "evaluate", "a", "shelf = Shelf(Box(5))\nshapes = Shape[]\npush!(shapes, box)")["code"] == 0
+            set_program!(send, other * shelf)
+            answer = ask_json(send, "update", "a")
+            @test answer["code"] == 1
+            @test sort([(value["variable"], value["way"], value["struct"]) for value in get(answer, "old_values", [])]) ==
+                  [("shapes", "shapes[...]", "Box"), ("shelf", "shelf.shape", "Box"), ("thing", "thing.shape", "Box"), ("things", "things[...].shape", "Box")]
+            # The refused update changed nothing.
+            @test ask_values(questions..., "is_shape(shelf.shape)") == ["true", "true", "2", "2", "4", "true"]
+            ask_json(send, "forget", "a", "shelf", "shapes", "thing", "things")
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test ask_values("is_shape(box)", "describe(box)") == ["false", "1"]
+        end
+    end
+
+    @testset "after update a value of a struct with another supertype keeps its fields, and fits an open field of the new supertype" begin
+        program = """
+            abstract type Shape end
+            struct Round <: Shape
+                width::Int
+            end
+            struct Box
+                side::Int
+                width::Int
+            end
+            mutable struct Holder
+                item::Shape
+            end
+            mutable struct Basket
+                item::Any
+            end
+            function hold(value::Any)
+                return value
+            end
+            function read_width(value::Any)
+                return value.width
+            end
+            function put_item!(holder::Any, value::Any)
+                holder.item = value
+                return holder.item
+            end
+            """
+        with_instance_server(; program) do send, server, folder
+            describe(answer) = get(answer, "value", get(answer, "reason", answer))
+            evaluate(codes...) = [describe(ask_json(send, "evaluate", "a", code)) for code in codes]
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "box = hold(Box(4, 5))\nholder = hold(Holder(Round(1)))")["code"] == 0
+            questions = ("read_width(box)", "box isa Shape", "put_item!(holder, box)", "read_width(holder.item)")
+            @test evaluate(questions...) == ["5", "false", "the field item of Holder is Shape, and the new value is Box; the run does not convert it", "1"]
+            set_program!(send, replace(program, "struct Box" => "struct Box <: Shape"))
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["changed"]) == (0, ["Box"])
+            @test evaluate(questions...) == ["5", "true", "Box(4, 5)", "5"]
+        end
+    end
+
+    @testset "an update takes a struct with another supertype whose call has an error, and the next update repairs it" begin
+        make_program(head, body) = """
+            abstract type Shape end
+            struct $head
+                amount::Int
+            end
+            function (adder::Adder)(value::Int)
+                return $body
+            end
+            function hold(value::Any)
+                return value
+            end
+            function call_with_two(called::Any)
+                return called(2)
+            end
+            """
+        with_instance_server(; program = make_program("Adder", "value + adder.amount")) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            describe(answer) = get(answer, "value", get(answer, "error", answer))
+            evaluate(codes...) = [describe(ask_json(send, "evaluate", "a", code)) for code in codes]
+            @test ask_json(send, "evaluate", "a", "adder = hold(Adder(3))\ncount = 1")["code"] == 0
+            @test evaluate("adder isa Shape", "call_with_two(adder)") == ["false", "5"]
+            for (body, answers) in ("value + find_amount(adder)" => nothing, "value * adder.amount" => ["true", "6"])
+                set_program!(send, make_program("Adder <: Shape", body))
+                @test ask_json(send, "update", "a")["code"] == 0
+                @test evaluate("count + 1") == ["2"]
+                found = evaluate("adder isa Shape", "call_with_two(adder)")
+                @test answers === nothing ? all(contains("a variable of the request can hold Adder"), found) : found == answers
+            end
+        end
+    end
+
+    @testset "a request reads and sets the one element of a value with its own methods, as `cell[]`" begin
+        program = """
+            mutable struct Cell
+                value::Int
+            end
+            function Base.getindex(cell::Cell)
+                return cell.value
+            end
+            function Base.setindex!(cell::Cell, value::Int)
+                cell.value = value
+                return cell
+            end
+            """
+        with_instance_server(; program) do send, server, folder
+            ask_value(code) = (answer = ask_json(send, "evaluate", "a", code); get(answer, "value", get(answer, "error", answer)))
+            ask_json(send, "start", "main", "a")
+            ask_json(send, "evaluate", "a", "cell = Cell(3)")
+            @test ask_value("cell[]") == "3"
+            @test ask_json(send, "evaluate", "a", "cell[] = 5")["code"] == 0
+            @test ask_value("cell.value") == "5"
+            @test ask_json(send, "evaluate", "a", "cell[], other = 7, 8")["code"] == 0
+            @test ask_value("cell[] + other") == "15"
+            @test ask_value("length(Cell[])") == "0"
+        end
+    end
+
     @testset "an instance keeps a closure in a variable, and an update is refused when the method of the closure has more closures and none with its text" begin
         text = """
             struct Cell
@@ -1020,6 +1174,36 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"]) == (0, newest)
             @test ask_json(send, "evaluate", "a", "make_adder(5)(1) + twice(count)")["value"] == "14"
+        end
+    end
+
+    @testset "an instance keeps a task that did not start, and an update treats its function as each other closure" begin
+        text = """
+            function make_step(values::Vector{Int}, step::Int)
+                return Task(() -> push!(values, step))
+            end
+            function run_task(task::Task)
+                schedule(task)
+                wait(task)
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            ask_json(send, "evaluate", "a", "values = Int[]\nfirst = make_step(values, 5)\nsecond = make_step(values, 6)\nlist = [make_step(values, 7)]")
+            @test ask_json(send, "evaluate", "a", "run_task(first)\nvalues")["value"] == "[5]"
+            # The server gives the code of the function also to a request that names only functions of the language.
+            @test ask_json(send, "evaluate", "a", "schedule(list[1])\nwait(list[1])\nvalues")["value"] == "[5, 7]"
+            answer = ask_json(send, "evaluate", "a", "push!(values, 0)\nschedule(second)\n1")
+            @test (answer["outcome"], answer["reason"]) == ("stopped", "1 task of the request did not end")
+            text = replace(text, "push!(values, step)" => "push!(values, 10 * step)")
+            newest = set_program!(send, text)
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"]) == (0, newest)
+            @test ask_json(send, "evaluate", "a", "run_task(second)\nvalues")["value"] == "[5, 7, 60]"
+            ask_json(send, "evaluate", "a", "late = make_step(values, 8)")
+            set_program!(send, replace(text, "    return Task(" => "    show = () -> step\n    return Task(", "10 * step" => "show()"))
+            answer = ask_json(send, "update", "a")
+            @test answer["code"] == 1 && ("late", "closure 1 of make_step(Vector{Int}, Int)") in [(value["variable"], value["struct"]) for value in answer["old_values"]]
         end
     end
 

@@ -142,17 +142,15 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     append!(parts, (make_open_helper(type) for type in unique(filter(!is_exact, types))))
     append!(parts, (make_named_helpers(type) for type in unique(filter(has_open_part, types))))
     any(is_named_tuple, types) && push!(parts, "function take_part(options::NamedTuple, name::Symbol)\n    return getfield(options, name)\nend\n")
-    # The own methods of the operations are not known yet, so the methods of a family have no operation with an open type.
-    open_share, generator.open_share = generator.open_share, 0.0
-    for index in 1:choose(generator, 0:2)
-        push!(parts, make_family!(generator, "h$index"))
-    end
-    generator.open_share = open_share
     operation_count = isempty(generator.structs) ? 0 : choose(generator, 0:8)
     heads = shuffle(random, [fill(nothing, function_count); [make_operation(generator) for _ in 1:operation_count]])
     # A call with a value of an open type selects no method by the types in a tuple, and each method must give a value.
     closed_names = [head.name for head in heads if head !== nothing && (head.result_type == "" || any(contains("Tuple"), head.argument_types))]
     append!(generator.planned, (head.name, types) for head in heads if head !== nothing && is_comparison_name(head.name) for types in list_method_types(head))
+    generator.closed_names = [closed_names; [head.name for head in heads if head !== nothing]]
+    for index in 1:choose(generator, 0:2)
+        push!(parts, make_family!(generator, "h$index"))
+    end
     for (index, head) in enumerate(heads)
         generator.closed_names = [closed_names; [head.name for head in heads[index:end] if head !== nothing]]
         if head === nothing
@@ -811,6 +809,8 @@ function make_statements(generator, variables, result_type, depth, must_return, 
             push!(lines, "$indent$(make_selecting_call(generator, variables, method, 2))\n")
         elseif kind == 17 && any(is_tuple, generator.types)
             push!(lines, make_taken_apart!(generator, variables, depth))
+        elseif kind == 18 && has_chance(generator, 0.5)
+            push!(lines, "$indent$(make_print(generator, variables))\n")
         else
             # The name of a variable tells its type, so it has one type on each path.
             type = choose(generator, generator.types)
@@ -1059,6 +1059,13 @@ function make_joined_text(generator, make_value_part)
         text *= is_name ? "\$" * value * choose(generator, ("", " ", ".x", "[1]", "(", "-")) : "\$($value)" * choose(generator, ("", " ", "b", "1", "!", "é", "\\n"))
     end
     return "\"$text\""
+end
+
+"A call of `print` or `println` with zero to three values."
+function make_print(generator, variables)
+    make_value_part(type) = make_value(generator, variables, type, 2)
+    values = join((make_text_value(generator, make_value_part) for _ in 1:choose(generator, 0:3)), ", ")
+    return "$(choose(generator, ("print", "println")))($values)"
 end
 
 "The smallest values of a type, for the end of the depth."

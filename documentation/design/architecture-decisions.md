@@ -1868,8 +1868,8 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
   ([decision 131](#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)).
 - **The code of `select`** gives the run process the type at each place of the call: the type in each open value, and the type of the call at each
   other place. The run process gives the entry of the method that wins, and the code calls it with each argument as one pointer.
-- **The run process** keeps a table of selections outside the pages of the values. The key of a row is the address of the block and the types, and
-  its value is the slot of the entry. On a miss, `select_method` reads the block: a method fits when it accepts the type at each place, the type
+- **The run process** keeps a table of selections outside the pages of the values. The key of a row is the address of the block and the addresses of
+  the descriptions of the types, and its value is the slot of the entry. On a miss, `select_method` reads the block: a method fits when it accepts the type at each place, the type
   itself or a type above it. The compiler writes into the block which method accepts fewer types than which other one, so the rule is that of
   `ASK_SELECTION`, and the run process compares no two methods.
 - **No method, or two without a winner,** stop the run with "no method fits the call f(Shape) with the types of its values" or "the call
@@ -2520,13 +2520,14 @@ end
   runs. This statement takes the place of the call `allow_outside!` that decision 61 proposed, and the reason stands in a comment.
 - **The run checks the declaration at the safety level 2.** The word `active_declaration` of the machine holds the declaration that is active:
   the slot of the method with the number of the fact, or 0. The code of a method that declares `no_outside_effect`, and of a test that does not
-  declare `outside_effect`, writes the word at its start, and writes the old value back at each end. Each call of a C function runs the code of
+  declare `outside_effect`, writes the word at its start, and writes the old value back at each end. A test writes a word below 0, because it can print
+  ([decision 173](#173-a-print-is-an-effect-of-a-method-and-not-of-a-test)). Each call of a C function runs the code of
   its slot first. For a function without the pure declaration, this code ends the run when the word is not 0. So the run checks a declaration
   where the compiler can not: where a call selects its method when the program runs.
 - **The fault is data,** as a broken condition ([decision 104](#104-a-broken-condition-is-data-until-something-shows-it)): the kind
   `FAULT_DECLARES`, the word, and the name of the C function. Each server writes the reason with the names of now, and an executable has it from
-  its build: "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`". For a test it is
-  "the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the C function
+  its build: "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`". For a test it is
+  "the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function
   `getppid`".
 - **The code comes from the text of the method and from the role of its name,** and not from its facts, because the facts read the calls of the
   code. So each test has this code at level 2, also a test for which the compiler finds a yes. The levels 1 and 0 have none of it: a method
@@ -3955,6 +3956,44 @@ with_calls         = the time of the samples in which it is in the list
 - **Shown by:** [StructFunctionTest.jl](../../test/StructFunctionTest.jl), which compares a program with stock Julia; [OperationServerTest.jl](../../test/OperationServerTest.jl) for the commands in both servers and for the cost of an edit;
   [LoadTest.jl](../../test/LoadTest.jl) and [MergeTest.jl](../../test/MergeTest.jl) for git and two branches; and the random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl).
 
+## 169. The tasks of a program share one thread, and have the order of Julia
+
+> **Status:** a proposal of the assistant inside of the design that the owner approved on 2026-12-23 · **Read more:** [language.md](../package/compiler/language.md#tasks),
+> [tasks.md](../package/runtime/tasks.md)
+
+```julia
+first = @async begin
+    push!(log, "a")
+    yield()
+    push!(log, "c")
+end
+push!(log, "b")                      # with `wait(first)` after it, the log is always b, a, c
+```
+
+- **The tasks that can run stand in one line, and only a wait or an end continues the next one.** This is what stock Julia does with one thread, so a test compares the exact order of two programs and not only
+  their results. A task needs no lock around a step without a wait. **Rejected: a task gives way at a check after some time.** Then the order depends on the speed of the machine, and a test does not give the same
+  result each time.
+- **`Base.Condition` is a list in the run process,** and not a struct of the library. A stop takes a task out of the list in which it waits. With a list in the library, an `unlock` could wake a task that a stop
+  already took, and then no other task gets the lock. Locks, channels and events are code of the language on this one type.
+- **A task is an object, and its stack counts only while the object lives.** So a task that waits for something that nobody can give goes away, as in Julia. **Rejected: each stack keeps its values until the end of
+  the run,** because a program with many lost tasks then needs memory for each of them.
+- **The run ends when each task waits.** Stock Julia hangs. A test that hangs would end only at its time limit, with a reason that does not name the cause. No `catch` takes it, because the line is empty and no
+  task can go on.
+- **A task keeps the declarations of the method that makes it.** So `no_outside_effect` holds for all that a method starts, also after the method ended. It does not keep the measures: a task is no part of the
+  recursion of its maker.
+- **The language has only what a list of tasks needs,** and the library has the rest. `Base.isempty(condition)` and `Base._wait2(task, waiter)` are in the language, because no code outside of the run process can answer
+  the first one, and the second one makes a task wait before it runs. **Rejected: a count of the waiting tasks in each lock,** because a stop changes the list without the lock, and then another task gets the lock than in Julia.
+- **The compiler knows the functions of the tasks,** because a wait lets other code run. So the facts of a method name the wait as their cause. **Rejected: C functions with a declaration,** because no declaration
+  says that other tasks run.
+- **A task keeps an object, as C does.** The line of the tasks that can run holds a task that no argument reaches, and a task holds the value that a `schedule` or a `notify` gives it. So `keeps_nothing` is a no for a
+  method that starts or wakes a task, and the result of `@async` is not fresh. A wait counts as a step that makes values, because the other tasks run in it. **Rejected: an unknown,** because the step that gives
+  the value away is known.
+- **The report of a failed test compares a call also where it gives way to another task,** because that task sees what the call did until then. The tasks that can run, with the values that they get, are a part of
+  this comparison. **Rejected: only the end of a call counts,** because a value that another task took out in the meantime is no longer there at the end, and the report would then name no function.
+- **What differs from stock Julia:** `$` in an `@async`, `@lock`, `@sync` and `@spawn` are errors with a message, and a block without `return` gives no value.
+- **Shown by:** [TaskTest.jl](../../test/TaskTest.jl) and [TaskLibraryTest.jl](../../test/TaskLibraryTest.jl), with random programs in the order of stock Julia, also with a search at each check, and the comparison
+  `tasks` ([TaskComparison.jl](../../test/TaskComparison.jl)) with random texts of programs and with the reports of random edits.
+
 ## 170. A summary says whether the result of a call is new, and whether only the caller has it
 
 **Built in [Summary.gl](../../compiler/Summary.gl) and [FactsAnswer.gl](../../server/FactsAnswer.gl)** by step 8 of
@@ -4040,9 +4079,34 @@ corrections. The other points are proposals of the assistant in the work on the 
 - **Rejected:** a slot of code for each list of exact types that a run meets. It is faster for a loop, and it makes a compilation in the middle of a run.
 - **Rejected:** the operations as trees in the language, with a test for each pair of types. The tree of `+` has 100 pairs, and each edit of the language text would compile it again.
 - **Cost:** a wrong type shows only when the test runs, and an operation with open types needs a call. The plan has the measures.
-- **Shown by:** the comparison `operations` with [OperationComparison.jl](../../test/OperationComparison.jl), which gives each operation each pair of 41 values and compares the result, its type and
+- **Shown by:** the comparison `operations` with [OperationComparison.jl](../../test/OperationComparison.jl), which gives each operation each pair of 43 values and compares the result, its type and
   its exception with stock Julia, by [OpenOperationTest.jl](../../test/OpenOperationTest.jl) with a part of these pairs, and by the
   random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl), which use operations with open types.
+
+## 173. A print is an effect of a method, and not of a test
+
+**Built** in step 3 of [a program prints values and reads numbers](../../plan/pending/a-program-prints-values-and-reads-numbers.md) ([Summary.gl](../../compiler/Summary.gl),
+[LlvmOperation.gl](../../compiler/LlvmOperation.gl), [Machine.c](../../runtime/Machine.c), [Output.c](../../runtime/Output.c), [ProgramOutput.gl](../../server/ProgramOutput.gl)).
+**The owner** approved the proposals P2 to P6 of the plan on 2026-12-22: the values of a print are those of a text, a test can print without a statement, each call writes at once, and only
+`evaluate` and `explain` show the output. The other points are proposals of the assistant in the work on the step. [language.md](../package/compiler/language.md#a-print) has the rules.
+
+- **One more value of a fact.** `FACT_ONLY_PRINTS` is a no of `no_outside_effect` and of `same_result` that only a print makes. The check of a test reads it, and each other rule reads it as a no. A
+  C function in the same method gives the no of before, which is stronger. So the error of a test names the C function, also when the test prints first.
+- **`same_result` gets the value too,** because each method with a yes of `same_result` has the yes of `no_outside_effect`. A caller can then leave out no call that prints.
+- **An unknown hides no print.** When the compiler can not say what a call reaches and another step prints, the fact is `FACT_ONLY_PRINTS`. At level 2, the run finds the C function.
+- **At level 2, the word of a test is below 0.** The word `active_declaration` says which declaration is active. A C function and `unsafe_store!` stop the run at each word but 0, and a print only
+  at a word above 0. The word of a method stays when it calls a test, so a test in it can not print.
+- **The run process makes the text in one piece** and gives it to a function that each process names. No text goes through the standard output of a process that answers there.
+- **The text of a request lies in shared memory,** so the answer of a request that crashed has it. The first 5,050 and the last 4,950 bytes stay, so a request can print without end.
+- **`explain` runs a test that can print to its end,** after the report is complete. Else the text would end at the place where the comparison stopped.
+- **An error of the output ends an executable** with a reason, and no `catch` takes it. A full disk is no fault of the program, and `IOError` does not exist before
+  [the plan of the files](../../plan/pending/a-program-has-tasks-files-and-processes.md).
+- **A test that declares `outside_effect` and only prints gets a warning,** as each `declares` that the compiler does not need.
+- **Rejected:** a print as an effect also in a test, no effect at all, and a buffer. [The plan](../../plan/pending/a-program-prints-values-and-reads-numbers.md#2-what-is-decided) has the reasons.
+- **Cost:** two names of the language, one entry of the machine, and 10 kB of memory for each instance. A program with an own function `print` or `println` gets an error with this version of
+  Giulia, and a `rename` of the function repairs it.
+- **Shown by:** [PrintTest.jl](../../test/PrintTest.jl), which has a test for each place of the text and each kind of method, and compares an executable with stock Julia. The random programs of
+  [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) print: the comparison `executables` compares the output of a file with that of stock Julia, and `instances` the field `output`.
 
 ## Open decisions
 

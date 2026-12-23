@@ -203,7 +203,7 @@ Whether the message of an error in stock Julia is the reason of a run that broke
 below 0 or did not get smaller, an exception left a method whose declaration does not name it, or a method that declares `makes_nothing` made a value.
 """
 is_broken_declaration(message) =
-    occursin(", and its run called the C function `", message) || is_broken_result(message) || is_broken_writes(message) || is_broken_measure(message) || is_broken_loop(message) ||
+    occursin(", and its run called the function `", message) || is_broken_result(message) || is_broken_writes(message) || is_broken_measure(message) || is_broken_loop(message) ||
     is_broken_throws(message) || is_broken_makes(message)
 
 "Whether the message is the reason of a run in which a method that declares `makes_nothing` made a value. Stock Julia has no such error."

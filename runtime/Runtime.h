@@ -58,8 +58,9 @@ enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 // tuple read what follows the places. No value has the type of a description of the kind `DESCRIPTION_ABSTRACT` or `DESCRIPTION_UNION`. The second one
 // is a union or `Any`: it has the type numbers of its members in the place of the supertypes, and `Any` has a 0 there. `DESCRIPTION_TUPLE` is the kind
 // of two descriptions only, those of the slots `type Tuple` and `type NamedTuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive.
+// `DESCRIPTION_TASK` is `Task`, a struct whose stack keeps values alive too.
 enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_TUPLE, DESCRIPTION_WEAK,
-                       DESCRIPTION_UNION };
+                       DESCRIPTION_UNION, DESCRIPTION_TASK };
 enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
 typedef struct {
     int64_t kind;
@@ -172,8 +173,8 @@ typedef struct Call {
 } Call;
 
 // The handler of a `try` in the frame of its function. The code fills the second and the third word as `llvm.eh.sjlj.setjmp` needs them: the
-// place where the code continues, and the stack pointer. The handler before it in the list of the machine follows. Two words that only the code
-// reads and writes come after it.
+// place where the code continues, and the stack pointer. The handler before it in the list of the machine follows. Three words that only the
+// code reads and writes come after it.
 typedef struct Handler {
     void *registers[5];
     struct Handler *before;
@@ -192,6 +193,7 @@ typedef struct WaitingCalls {
 // The numbers of a list in an answer: the count of all calls, and the slot and the place of each call that is here, in their order.
 enum { WAITING_CALL_NUMBERS = 1 + 2 * WAITING_CALL_LIMIT };
 int64_t get_call_numbers(const WaitingCalls *list, int64_t *numbers);
+void read_call_numbers(WaitingCalls *list, const int64_t *numbers);
 
 // How many words the machine has for the records of the measures. `compiler/LlvmHelper.gl` has the same number, which is a power of 2.
 #define MEASURE_GROUP_COUNT 64
@@ -224,13 +226,16 @@ typedef struct {
     const void *frame;
 } ScopedChange;
 
+enum { SCOPED_CHANGE_ROOM = 1 << 20 };  // the most changes of the first task
+
 // The scoped values of a run. The code reads the first word: the list with an address for each slot, or NULL before the first `with`. For the slot
 // `first DEPTH()` it is the address of the value that the innermost `with` gives `DEPTH`, in the form of a value of an open type. It is NULL when no
-// `with` gives it one, and for each other slot. The changes are those of each `with` that did not end yet.
+// `with` gives it one, and for each other slot. The changes are those of each `with` of the task that runs that did not end yet.
 typedef struct {
     char **values;
     ScopedChange *changes;
-    int64_t change_count;
+    int64_t change_count, change_room;
+    ScopedChange *first_changes;        // the memory for the changes of the first task, or NULL before the first `with`
 } ScopedValues;
 // A value in a text that the process joins from values: its kind and its 8 bytes. `compiler/LlvmOperation.gl` has the same numbers.
 enum PartKind {
@@ -241,6 +246,82 @@ enum PartKind {
 typedef struct {
     int64_t kind, word;
 } TextPart;
+
+// Takes the text of one `print` of a program.
+typedef void TakeOutput(const char *bytes, int64_t size);
+
+// The stack of a task. A page without access is at its end, and the reserve follows.
+typedef struct {
+    const char *page;
+    const char *limit;                  // a function of the machine starts only above it
+    const char *end;                    // the highest address
+} CallStack;
+
+// Tasks in the order in which they go on.
+typedef struct {
+    struct Task *first, *last;
+} TaskList;
+
+// Where a task waits: nowhere when it runs or was never scheduled, in the line of the tasks that can run, for a `Base.Condition`, for the end of
+// another task, or for a time.
+enum TaskWait { WAIT_NONE, WAIT_LINE, WAIT_CONDITION, WAIT_TASK, WAIT_TIME };
+
+// A value of the type `Task`. `make_defined_type_tree` of `compiler/Type.gl` has the same fields. Each address is that of a value, or NULL for none.
+typedef struct Task {
+    int64_t state;                      // a symbol: `:runnable`, `:done` or `:failed`
+    char *result;                       // what the function of the task gave, or the exception that ended it
+    char *exception;                    // this exception, or `nothing`
+    char *backtrace;                    // the calls that waited at the exception
+    char *code;                         // the function, until the task ends
+    TaskList waiting;                   // the tasks that wait for the end of this one
+    struct Task *next;                  // the task after this one in the list where it waits
+    char *holder;                       // the condition or the task that has this list
+    char *given;                        // the value, or the exception, that the wait gives when it ends
+    int64_t wait;                       // an `enum TaskWait`
+    int64_t is_exception, is_ended, has_failed, is_monitored;
+    int64_t active_declaration, active_writes_declaration;     // those of the task that made this one
+    struct TaskRecord *record;          // NULL before the first run of the task and after its end
+} Task;
+
+// The words of the machine that belong to the task that runs. `Machine` describes them.
+typedef struct {
+    Handler *handler;
+    int64_t active_declaration, active_writes_declaration;
+    const ThrowsRecord *active_throws;
+    const MeasureRecord *active_measures[MEASURE_GROUP_COUNT];
+    int64_t stop_delays;
+} TaskWords;
+
+// What a task has outside of the memory of the run: its stack, and the words of the machine that belong to it. A switch between two tasks saves the words
+// of the one and takes those of the other.
+typedef struct TaskRecord {
+    Task *task;                         // NULL for the first task until something asks for it
+    char *place;                        // the stack pointer where a task that does not run continues
+    CallStack stack;
+    char **table;                       // the program table of the code that waits
+    Handler base;                       // takes the exception that leaves the function of the task
+    TaskWords words;
+    ScopedChange *changes;
+    int64_t change_count, change_room;
+    const char *const *entry_stack;
+    int64_t wake_time;                  // of a task that sleeps, on the clock of `read_clock`
+    Call *call;                         // in a traced run: the innermost open call of the task
+    struct TaskRecord *before, *next;
+    int64_t first_held, held_count;     // in a search: the values that the words of the stack point into, in the list of the held values
+} TaskRecord;
+
+// The tasks of a run. The first two words are the line, a `TaskList`.
+typedef struct TaskLine {
+    Task *first, *last;
+    TaskList sleeping;                  // the tasks that wait for a time, in the order of their times
+    TaskRecord *current;
+    TaskRecord first_record;            // of the task that the run starts with
+    TaskRecord *records;                // of each other task that started and did not end
+    TaskRecord *free;                   // without a task
+    TaskRecord *ended;                  // of a task that ended and still runs its last function
+    char **table;                       // the program table that each task starts with, or NULL for that of the code that starts it
+    const int64_t *types;               // the numbers of the types that `make_task_object` and an exception need, in the order of `enum ExceptionType`
+} TaskLine;
 
 // What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
 typedef struct {
@@ -285,6 +366,7 @@ typedef struct {
     // the fact times `CONDITION_PLACE_UNIT`. At the safety level 2, the code of a method that declares one of them and of a test writes the word
     // at its start and writes the old value back at its end, and the code of a C function without the pure declaration ends the run when the
     // word is not 0. `objectid` of a value that can change and a read of the value of a `WeakRef` end the run when the fact is `FACT_SAME_RESULT`.
+    // A test that declares nothing about its effect can print, so its word is this number below 0.
     int64_t active_declaration;
     // The same for the declaration of what a method changes, `reads_only` or `writes`. `GC.gc`, `fix_address!`, `free_address!` and `objectid`
     // of a value that can change end the run when the word is not 0.
@@ -351,20 +433,46 @@ typedef struct {
     int64_t (*count_memory)(char **table);
     // `unsafe_string` uses this one. It gives a text with `count` bytes at an address of C, or without a count with those before the first byte 0.
     Text *(*copy_c_text)(char **table, const char *address, bool has_count, int64_t count, int64_t type);
-    void *unused_entries[14];
-    // An operation of the language on values of open types, such as `a + b` with `a::Any`, uses the last three. `operation` is a number of
+    // The functions of the tasks use these seven. `types` has the numbers of the types that they need, in the order of `enum ExceptionType` of
+    // `Machine.c`. An address of a value is NULL when a function gave none.
+    Task *(*make_task)(char **table, char *function, const int64_t *types);
+    Task *(*get_current_task)(char **table, const int64_t *types);
+    void (*schedule_task)(char **table, Task *task, char *value, bool is_exception, const int64_t *types);
+    void (*yield_task)(char **table);
+    void (*wait_for_task)(char **table, Task *task, const int64_t *types);
+    char *(*wait_for_notice)(char **table, TaskList *condition);
+    int64_t (*notify_tasks)(char **table, TaskList *condition, char *value, bool wakes_all, bool is_exception);
+    // The functions of the clock use these three.
+    void (*sleep_task)(char **table, double seconds, char *value, const int64_t *types);
+    double (*read_time)(char **table);
+    int64_t (*read_clock)(char **table);
+    // `Base._wait2` and `errormonitor` use these two.
+    void (*add_waiter)(char **table, Task *task, Task *waiter, const int64_t *types);
+    void (*monitor_task)(char **table, Task *task);
+    // Only the process uses this one.
+    TaskLine *tasks;
+    // How many `finally` blocks and calls of `disable_sigint` the task that runs is in. A stop by a person waits while it is not 0. The code of a `try`
+    // keeps the number at its start and writes it back when it takes an exception.
+    int64_t stop_delays;
+    // An operation of the language on values of open types, such as `a + b` with `a::Any`, uses these three. `operation` is a number of
     // `runtime/OpenOperation.h`, and `types` has the numbers of the types of its `enum LanguageType`. `compute_operation` gives the result as a value of an
     // open type, and `test_operation` gives 0 or 1. The first one gives NULL, and the second one a number below 0, when a method of the program or a tree of
     // the language computes the operation. `convert_value` gives the value for a place with a type.
     char *(*compute_operation)(char **table, int64_t operation, char *first, char *second, char *third, const int64_t *types);
     int64_t (*test_operation)(char **table, int64_t operation, char *first, char *second, const int64_t *types);
     char *(*convert_value)(char **table, int64_t type, char *value, const int64_t *types);
+    // `print` and `println` use the last one. It gives the texts of the parts, which it changes, and a line end after them to `take_output`. It ends the run
+    // when `active_declaration` is above 0.
+    void (*print_parts)(char **table, TextPart *parts, int64_t count, int64_t has_line_end);
     // Only the process uses the rest.
+    TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
     Text **names;                       // those of the program that runs, which the print reads
+    int64_t name_count;
     Text **field_names;
     char *region;
     void (*leave)(void);
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
+    void (*switch_task)(char **table, TaskRecord *next);
 } Machine;
 
 // `compiler/LlvmHelper.gl` has the same numbers for the second to the seventh, for `FAULT_FLOAT` and `FAULT_SQRT`, for the three before
@@ -396,7 +504,7 @@ enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAU
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
              FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
-             FAULT_FIELD, FAULT_LANGUAGE_LIMIT, FAULT_NULL_ADDRESS };
+             FAULT_FIELD, FAULT_LANGUAGE_LIMIT, FAULT_NULL_ADDRESS, FAULT_WAIT };
 // The step 0 of a loop, a count of elements that is negative or too large, and an index of an array that is no whole number, whose text the machine has.
 enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX };
 
@@ -441,25 +549,80 @@ bool has_code(Program *program, int64_t offset);
 const char *get_code(Program *program, int64_t offset);
 
 void prepare_calls(size_t memory_size);
+void take_interrupts(void);
+void end_at_interrupt(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 bool was_stack_full(void);
 // Each run after this one calls the function before its code starts, and at each way out of the run.
 void follow_runs(void (*follow)(const Program *program, bool is_start));
 int64_t read_processor_time(void);
+int64_t read_steady_time(void);
+void sleep_in_run(int64_t end);
 
 Machine make_machine(size_t size, void (*leave)(void));
 void set_c_address_bit(char *value);
 void leave_scopes(ScopedValues *scoped, const Handler *handler);
 void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
+void set_output(TakeOutput *take_output);
 void move_array(char **table, Array *array, int64_t size);
 void check_memory(char **table);
 void report_searches(void);
 _Noreturn void stop_unknown_function(char **table);
 bool has_type_name(char **table, const char *value, const char *type_name);
-void set_stack_limit(const char *page, const char *limit);
 const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack);
 bool was_reference_emptied(void);
+
+// The tasks (`Task.c`). `is_switching` is true while the words of the machine belong to no task, so a signal must not read the stack then.
+extern TaskLine main_tasks;
+__attribute__((visibility("hidden"))) extern const CallStack *call_stack;     // that of the task that runs; the entries of the machine read it
+// `is_stop_asked` is true from Ctrl-C on until the first task gets the exception.
+extern volatile bool is_switching, is_stop_asked;
+void start_tasks(Machine *machine, const CallStack *stack);
+void switch_task(char **table, TaskRecord *next);
+void save_task_words(const Machine *machine, TaskWords *words);
+void load_task_words(Machine *machine, const TaskWords *words);
+int64_t count_open_tasks(void);
+void end_tasks(char **table, bool is_complete);
+void find_task_values(char **table);
+void list_task_values(char **table);
+void free_lost_tasks(char **table);
+Task *make_task(char **table, char *function, const int64_t *types);
+Task *get_current_task(char **table, const int64_t *types);
+void schedule_task(char **table, Task *task, char *value, bool is_exception, const int64_t *types);
+void yield_task(char **table);
+void wait_for_task(char **table, Task *task, const int64_t *types);
+char *wait_for_notice(char **table, TaskList *condition);
+int64_t notify_tasks(char **table, TaskList *condition, char *value, bool wakes_all, bool is_exception);
+void sleep_task(char **table, double seconds, char *value, const int64_t *types);
+double read_time(char **table);
+int64_t read_clock(char **table);
+void add_waiter(char **table, Task *task, Task *waiter, const int64_t *types);
+void monitor_task(char **table, Task *task);
+
+// What the tasks need from `Machine.c`.
+void set_stack(const CallStack *stack, const char *const *entry_stack);
+_Noreturn void stop_in_run(char **table, int64_t kind, int64_t first, int64_t second);
+_Noreturn void throw_in_run(char **table, char *exception);
+_Noreturn void throw_error(char **table, const char *message);
+_Noreturn void throw_task_failure(char **table, Task *task);
+void check_task_use(char **table, const char *function_name, bool is_wait);
+void check_outside_effect(char **table, const char *function_name);
+void write_task_failure(char **table, const Task *task);
+_Noreturn void throw_sleep_error(char **table, double seconds, char *value);
+Task *make_task_object(char **table, const int64_t *types);
+int64_t get_task_type(const TaskLine *tasks);
+void note_task_failure(char **table, Task *task);
+void stop_at_check(char **table);
+char *make_interrupt(char **table);
+void ask_for_stop(void);
+bool has_stop_ended_run(void);
+char *call_function_value(char **table, char *function);
+int64_t get_named_symbol(char **table, const char *name);
+void hold_task_words(char **table, const char *const *words, int64_t count, const ScopedChange *changes, int64_t change_count);
+int64_t get_held_count(void);
+bool is_marked(const char *value);
+
 // The stack pointer at the start of the last function of the machine that the code called, where the return address lies.
 extern const char *const *entry_stack;
 bool is_searching(void);
@@ -468,8 +631,8 @@ __attribute__((visibility("hidden"))) FindCFunction find_c_function;
 // After this, the code asks `find` for the address of a C function, and calls `compare` in place of `memcmp` and `move` in place of `memmove`.
 void replace_c_functions(FindCFunction *find, int (*compare)(const void *bytes, const void *other, size_t count),
                          void *(*move)(void *target, const void *source, size_t count));
-void start_run(Program *program, const char *stack_end);
-void prepare_walk(const Program *program, const char *start_code, const char *stack_end);
+void start_run(Program *program, const CallStack *stack);
+void prepare_walk(const Program *program, const char *start_code);
 AddWaitingCalls add_waiting_calls;
 // The calls that wait at a sample. The innermost call is the first one, with the number 0 when the run is in the code of its function. Of a deeper list, only
 // the first `SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS` calls and the last ones are here. `count` is the count of all calls.
@@ -480,6 +643,7 @@ bool list_sampled_calls(SampledCalls *list, const char *instruction, bool is_wai
 void forget_frames(void);
 void keep_region(void);
 void search_kept_region(Program *program);
+void free_kept_tasks(Program *program);
 void hold_words(const char *words, int64_t size);
 size_t get_used_memory(void);
 size_t get_written_memory(void);
@@ -489,6 +653,17 @@ const Fault *get_fault(void);
 // The reason of the last fault for a process that has no names of the program: a broken condition names the slot of its method and the place
 // of the condition.
 const char *get_fault_reason(int64_t *size);
+
+// What the programs of a request printed, for its answer: the bytes of the whole text, its first bytes, and the last ones of the rest, which go around in
+// their part.
+enum { OUTPUT_START = 5050, OUTPUT_END = 4950 };
+typedef struct {
+    int64_t size;
+    char start[OUTPUT_START], end[OUTPUT_END];
+} KeptOutput;
+void keep_output(KeptOutput *output, const char *bytes, int64_t size);
+// Copies the kept bytes after the start in their order, and gives their count.
+int64_t copy_output_end(const KeptOutput *output, char *bytes);
 
 void run_tests(const char *code_path);
 void run_functions(const char *code_path);

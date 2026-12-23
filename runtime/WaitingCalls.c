@@ -28,14 +28,12 @@ static Frame frames[FRAME_COUNT], sampled_frames[FRAME_COUNT];
 static struct {
     const Program *program;
     const char *start_code;             // the code that started the run, which no slot has
-    const char *stack_end;
 } run;
 
 // Starts the lists of a run.
-void prepare_walk(const Program *program, const char *start_code, const char *stack_end) {
+void prepare_walk(const Program *program, const char *start_code) {
     run.program = program;
     run.start_code = start_code;
-    run.stack_end = stack_end;
 }
 
 // After this, another code file can have other code at an old address.
@@ -114,10 +112,10 @@ static void add_waiting_call(WaitingCalls *list, int64_t slot, int64_t call) {
 }
 
 // Adds the calls that wait for an instruction, from the function with the instruction to the function whose frame has the address `end`, or to the start of
-// the run when `end` is NULL. `instruction` is an address in the instruction, and `stack` is the stack pointer there. `is_waiting` says that the instruction is
+// the task that runs when `end` is NULL. `instruction` is an address in the instruction, and `stack` is the stack pointer there. `is_waiting` says that the instruction is
 // itself a call of the list.
 void add_waiting_calls(WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end) {
-    if (!end) end = run.stack_end;
+    if (!end) end = call_stack->end;
     for (;;) {
         const Frame *frame = find_frame(frames, instruction);
         if (frame->distance < 0) return;
@@ -136,16 +134,32 @@ void add_waiting_calls(WaitingCalls *list, const char *instruction, bool is_wait
     }
 }
 
+// The index of the call at a place of a list, in the order of the calls.
+static int64_t find_call_index(int64_t count, int64_t place) {
+    int64_t first_last = WAITING_CALL_LIMIT - LAST_CALL_COUNT;
+    return count <= WAITING_CALL_LIMIT || place < first_last ? place : first_last + (count + place - first_last) % LAST_CALL_COUNT;
+}
+
 // Writes the numbers of a list, and gives how many they are.
 int64_t get_call_numbers(const WaitingCalls *list, int64_t *numbers) {
-    int64_t count = 0, first_last = WAITING_CALL_LIMIT - LAST_CALL_COUNT;
+    int64_t count = 0;
     numbers[count++] = list->count;
     for (int64_t place = 0; place < list->count && place < WAITING_CALL_LIMIT; place++) {
-        int64_t index = list->count <= WAITING_CALL_LIMIT || place < first_last ? place : first_last + (list->count + place - first_last) % LAST_CALL_COUNT;
+        int64_t index = find_call_index(list->count, place);
         numbers[count++] = list->calls[index].slot;
         numbers[count++] = list->calls[index].call;
     }
     return count;
+}
+
+// Makes the list with the numbers that `get_call_numbers` wrote.
+void read_call_numbers(WaitingCalls *list, const int64_t *numbers) {
+    list->count = *numbers++;
+    for (int64_t place = 0; place < list->count && place < WAITING_CALL_LIMIT; place++) {
+        int64_t index = find_call_index(list->count, place);
+        list->calls[index].slot = (int32_t)*numbers++;
+        list->calls[index].call = (int32_t)*numbers++;
+    }
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------ a sample
@@ -209,8 +223,8 @@ static void add_sampled_call(SampledCalls *list, int64_t slot, int64_t call) {
     list->count++;
 }
 
-// Lists the calls that wait for an instruction, up to the start of the run. `instruction` and `stack` are those of `add_waiting_calls`. Gives false when the
-// walk does not come to the start, because a table knows no distance.
+// Lists the calls that wait for an instruction, up to the start of the task that runs. `instruction` and `stack` are those of `add_waiting_calls`. Gives false
+// when the walk does not come to the start, because a table knows no distance.
 bool list_sampled_calls(SampledCalls *list, const char *instruction, bool is_waiting, const char *const *stack) {
     int64_t start_size;
     memcpy(&start_size, run.start_code - sizeof start_size, sizeof start_size);
@@ -233,9 +247,11 @@ bool list_sampled_calls(SampledCalls *list, const char *instruction, bool is_wai
         }
         if (instruction >= run.start_code && instruction < run.start_code + start_size) break;
         stack += frame->distance;
-        if ((const char *)stack >= run.stack_end) return false;
+        if ((const char *)stack >= call_stack->end) return false;
         instruction = *stack++ - 1;
         is_waiting = true;
+        // The machine calls the function of a task, and the code that starts the run calls that of the first one.
+        if (main_tasks.current != &main_tasks.first_record && !is_program_code(run.program, instruction)) break;
     }
     if (list->count > SAMPLED_CALL_LIMIT) {
         // The last calls lie in a ring, and their first one comes first in the list.

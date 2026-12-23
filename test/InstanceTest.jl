@@ -552,6 +552,7 @@ function update!(instance::TestInstance, program::Integer; branch = "main")
     message = IOBuffer()
     write(message, Int64[5, program])
     write_instance_text(message, branch)
+    write(message, Int64[0, 0, 0, 0])   # no slot, no entry, no name of a type, and no function that a value can keep
     io = request!(instance, take!(message))
     io === nothing && return nothing
     return (read(io, Int64), read(io, Int64), read_instance_text(io))
@@ -660,6 +661,62 @@ function repr_in_julia(program_module, code)
     return cut_answer_text(repr(value; context = IOContext(stdout, :limit => true, :module => program_module)))
 end
 
+# A program whose requests leave tasks: one that waits, one that did not start to run, one that sleeps, and one that nobody can wake.
+const INSTANCE_TASKS = """
+    const DEPTH = ScopedValue{Int}(0)
+    struct Work
+        tasks::Vector{Task}
+        steps::Vector{Int}
+        changed::Base.Condition
+    end
+    function make_work()
+        return Work(Task[], Int[], Base.Condition())
+    end
+    function add_step(work::Work, step::Int)::Int
+        push!(work.steps, step)
+        return step
+    end
+    function add_steps(work::Work, count::Int)
+        for step in 1:count
+            push!(work.tasks, @async begin
+                yield()
+                add_step(work, step)
+            end)
+        end
+        for task in work.tasks
+            wait(task)
+        end
+    end
+    function leave_waiting(work::Work)
+        push!(work.tasks, @async wait(work.changed))
+        yield()
+    end
+    function leave_ready(work::Work)
+        push!(work.tasks, @async add_step(work, 10))
+        push!(work.tasks, @async add_step(work, 11))
+    end
+    function leave_asleep(work::Work)
+        push!(work.tasks, @async sleep(60))
+        yield()
+    end
+    function leave_lost(work::Work)
+        for step in 1:3
+            @async wait(Base.Condition())
+        end
+        yield()
+    end
+    function make_step(work::Work, step::Int)
+        return Task(() -> add_step(work, step + DEPTH[]))
+    end
+    function get_states(work::Work)
+        states = Symbol[]
+        for task in work.tasks
+            push!(states, task.state)
+        end
+        return states
+    end
+    """
+
 @testset "instances" begin
     compiled = compile_program(INSTANCE_PROGRAM)
     program_module = define_in_julia(INSTANCE_PROGRAM)
@@ -730,6 +787,37 @@ end
             # Without a backup, the change in place stays, and the process stays.
             @test answer.text == (has_backup ? "[1, 2]" : "[1, 2, 3]")
             @test (answer.process != first_process) == has_backup
+            stop_instance(instance)
+        end
+    end
+
+    @testset "a request ends with its tasks" begin
+        for has_backup in (true, false)
+            instance = start_instance(compile_program(INSTANCE_TASKS); has_backup)
+            get_text(code) = (answer = evaluate!(instance, code); answer isa InstanceAnswer && answer.outcome == Giulia.passed ? answer.text : answer)
+            find_reason(code) = (answer = evaluate!(instance, code); (answer.outcome, answer.text))
+            @test get_text("work = make_work()\nadd_steps(work, 3)\nwork.steps") == "[1, 2, 3]"
+            @test get_text("get_states(work)") == "[:done, :done, :done]"
+            # A task that nobody can wake goes away.
+            @test get_text("leave_lost(work)\n1") == "1"
+            @test find_reason("leave_waiting(work)") == (Giulia.stopped, "1 task of the request did not end")
+            @test find_reason("leave_ready(work)") == (Giulia.stopped, "2 tasks of the request did not end")
+            @test find_reason("leave_asleep(work)") == (Giulia.stopped, "1 task of the request did not end")
+            @test find_reason("leave_waiting(work)\nerror(\"no\")") == (Giulia.stopped, "no")
+            # Without a backup, the tasks stay in the array. None of them goes on, and nobody waits for the condition.
+            @test get_text("get_states(work)") == (has_backup ? "[:done, :done, :done]" : "[:done, :done, :done, :failed, :failed, :failed, :failed, :failed]")
+            @test get_text("notify(work.changed, 1)") == "0"
+            has_backup || @test get_text("work.tasks[4].exception") == "InterruptException()"
+            has_backup || @test find_reason("schedule(work.tasks[4], 1; error = true)") == (Giulia.stopped, "schedule: Task not runnable")
+            # A task that did not start is a value as each other one, and a later request can start it.
+            @test get_text("late = make_step(work, 5)\n1") == "1"
+            @test get_text("late.state") == ":runnable"
+            @test get_text("schedule(late)\nfetch(late)") == "5"
+            @test get_text("work.steps") == "[1, 2, 3, 5]"
+            @test find_reason("scoped = with(() -> make_step(work, 5), DEPTH => 2)\n1") == (Giulia.stopped, "1 task of the request did not end")
+            # The task of a request ends with it.
+            @test get_text("own = current_task()\nown.state") == ":runnable"
+            @test get_text("wait(own)\nown.state") == ":done"
             stop_instance(instance)
         end
     end
