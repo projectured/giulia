@@ -770,7 +770,8 @@ function load_program!(load::GitLoad, commit::String, files::CommitFiles, origin
         start_edit!(bound, seed, start_number)
         load_files!(bound, read_names, texts, numbers, is_complete)
         if bound.fault == ""
-            take_places!(bound, places.numbers, places.places)
+            all_places = add_former_places(bound, origins, places)
+            take_places!(bound, all_places.numbers, all_places.places)
         end
         finish_edit!(bound)
         if length(bound.error_lines) > 0
@@ -857,12 +858,53 @@ function find_other_places(load::GitLoad, origins::Vector{Int}, lines::Vector{Or
             end
         end
     end
+    return found
+end
+
+# The same places in the order of the numbers, and those of the things that come back: the program of the first origin does not have such a thing, no other one
+# gave it a place, and an older program had it. It gets its place in the newest of these programs.
+function add_former_places(bound::BoundProgram, origins::Vector{Int}, known::ThingPlaces)
+    store = bound.program.store.store
+    numbers = copy(known.numbers)
+    places = copy(known.places)
+    for index in bound.changed_things
+        stored = get_stored_thing!(bound, index)
+        if load_thing!(bound, index).group != 0 && stored.group == 0 && stored.number != 0
+            thing = get_text(bound.program.names, load_thing!(bound, index).number)
+            place = find_former_place(store, stored.number, origins)
+            if place != "" && find_text_place(known.numbers, thing) == 0
+                push!(numbers, thing)
+                push!(places, place)
+            end
+        end
+    end
     sorted = ThingPlaces(String[], String[])
-    for index in compute_text_order(found.numbers)
-        push!(sorted.numbers, found.numbers[index])
-        push!(sorted.places, found.places[index])
+    for index in compute_text_order(numbers)
+        push!(sorted.numbers, numbers[index])
+        push!(sorted.places, places[index])
     end
     return sorted
+end
+
+# The place of a thing in the newest program that gave it one and that one of `origins` was made from, or "".
+function find_former_place(store::Store, thing::Int, origins::Vector{Int})
+    statement = prepare_query!(store, QUERY_FORMER_PLACES, "SELECT program, version FROM changes WHERE thing = ? AND part = ? AND version != 0 ORDER BY program DESC")
+    bind_number!(statement, 1, thing)
+    bind_number!(statement, 2, PART_PLACE)
+    programs = Int[]
+    versions = Int[]
+    while next_row!(statement)
+        push!(programs, read_number_column(statement, 1))
+        push!(versions, read_number_column(statement, 2))
+    end
+    for index in 1:length(programs)
+        for origin in origins
+            if is_behind(store, programs[index], origin)
+                return read_text(store, versions[index])
+            end
+        end
+    end
+    return ""
 end
 
 # Add the places that the program `source` gave to some things: to one that the program `own` does not have, and to one that only `source` moved. `numbers` are

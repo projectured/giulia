@@ -20,15 +20,18 @@ make_mark(branch, step) = "const $(uppercase(branch.name)) = $step"
 """
 An answer without the numbers, which come from chance. Two stores can give one small number to two things, and then the load gives one of them another number.
 """
-make_plain(answer) = replace(sort_results(replace(remove_small_numbers(answer), r"\"program\": \d+" => "", r"\"(compiled|ran)_count\": \d+" => "", r"^# program \d+" => "")),
-                             r"(, )?\{\"slot\": \"[^\"]*\", \"change\": \"renumbered\"[^{}]*\}" => "", "[, " => "[")
+function make_plain(answer)
+    text = replace(sort_results(replace(remove_small_numbers(answer), r"\"program\": \d+" => "", r"\"(compiled|ran)_count\": \d+" => "", r"^# program \d+" => "")),
+                   r"(, )?\{\"slot\": \"[^\"]*\", \"change\": \"renumbered\"[^{}]*\}" => "")
+    return replace(text, "[, " => "[")
+end
 
 """
 Make random edits, small merges and full merges. Return how many steps of each kind there were. With `has_all_commits`, each program gets a commit, and each merge
 is compared with that of the third server. Without it, only some programs get one, and only the files are compared.
 """
 function compare_git_merges(random, step_count; has_all_commits = rand(random) < 0.7)
-    counts = Dict(name => 0 for name in (:different, :edits, :small, :known, :full, :conflicts, :commits, :loads, :marks, :collects, :lines, :copies, :same_files))
+    counts = Dict(name => 0 for name in (:different, :edits, :small, :known, :full, :conflicts, :groups, :commits, :loads, :marks, :collects, :lines, :copies, :same_files))
     with_folders(action, count, folders = String[]) = length(folders) == count ? action(folders) : mktempdir(folder -> with_folders(action, count, [folders; folder]))
     with_folders(5) do folders
         seeds = rand(random, 1:1_000_000, 3)
@@ -94,9 +97,9 @@ function make_git_steps!(counts, random, step_count, servers, single, repository
     they were made, but in any order when only the files are compared. Then one load can bring many commits, and a program can come after one that was made from it.
     """
     function load!(server)
-        has_all_commits || shuffle!(random, waiting_commits[server])
-        while !isempty(waiting_commits[server])
-            branch, commit = popfirst!(waiting_commits[server])
+        commits = has_all_commits ? copy(waiting_commits[server]) : shuffle(random, waiting_commits[server])
+        empty!(waiting_commits[server])
+        for (branch, commit) in commits
             counts[:loads] += 1
             answer = ask(server, "load", branch.folder, branch.name, commit)
             contains(answer, "\"program\"") && !contains(answer, "\"skipped\"") || fail("load $(branch.name) gives $answer")
@@ -159,7 +162,7 @@ function make_git_steps!(counts, random, step_count, servers, single, repository
             end
             others = read_functions(ask(target.owner, "show", source.name))
             before = read_program(ask, target.owner, target.name)
-            if kind < 0.75
+            if kind < 0.75 && !isempty(others)
                 counts[:small] += 1
                 chosen = unique(rand(random, sort!(collect(keys(others))), rand(random, 1:2)))
                 words = ["--only"; make_reference.(chosen); [option for option in ("--with-used", "--replace") if rand(random) < 0.2]]
@@ -176,13 +179,19 @@ function make_git_steps!(counts, random, step_count, servers, single, repository
             if contains(answer, "\"conflicts\"")
                 slots = [find_name(found["name"], found["index"]) for found in eachmatch(r"\{\"slot\": \"(?:length\(S(?<index>\d+)\)|(?<name>\w+)\((?:Int)?\))\", \"part\"", answer)]
                 counts[:conflicts] += length(slots)
-                input = join((make_text(name, (; number = Int(hash((step, name)) % 3 + 1), called = nothing)) for name in slots), "\n")
+                texts = Dict(name => make_text(name, (; number = Int(hash((step, name)) % 3 + 1), called = nothing)) for name in slots)
                 # Only one branch edits a mark, so the newer one holds.
+                input = ""
                 for (name, from, into) in eachmatch(r"\{\"slot\": \"([A-D])\", \"part\": \"content\", \"from\": \"const [A-D] = (\d+)\", \"into\": \"const [A-D] = (\d+)\"", answer)
                     counts[:marks] += 1
-                    input *= "\nconst $name = $(max(parse(Int, from), parse(Int, into)))"
+                    input *= "const $name = $(max(parse(Int, from), parse(Int, into)))\n"
                 end
-                answer = ask_both(target, "merge", source.name, target.name, words..., "-"; input)
+                # When only one side deleted a group, the text of its function can not decide about it. So the function and the group go.
+                groups = [Symbol(found[1]) for found in eachmatch(r"\{\"slot\": \"(f\d+)\.gl\", \"part\": \"content\"", answer)]
+                counts[:groups] += length(groups)
+                input *= join((texts[name] for name in slots if !(name in groups)), "\n")
+                removed = [word for name in groups for word in (name in slots ? ("$name", "$name.gl") : ("$name.gl",))]
+                answer = ask_both(target, "merge", source.name, target.name, removed..., words..., "-"; input)
             end
             contains(answer, "\"program\"") && !contains(answer, "\"conflicts\"") || fail("the merge of $(source.name) into $(target.name) with $words gives $answer")
             after = read_program(ask, target.owner, target.name)
