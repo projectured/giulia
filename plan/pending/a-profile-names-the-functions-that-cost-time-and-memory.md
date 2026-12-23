@@ -253,11 +253,11 @@ says why. Measured on 2026-12-23 with `giulia run-profile` and `probe/profile.jl
 
 | | Measure | Limit | Result |
 |---|---|---|---|
-| 1 | Complete lists | at least 99 % | 100.0 % in each of the four programs, with 10,000 to 30,000 samples each |
-| 2 | The list after each instruction | no wrong list | 91 million instructions of all functions `run_…` of the language program: 0 wrong lists, and 880 stops without a list, at the jump of a throw to its handler. `run_large_arrays` and `run_object_ids` with a search after each 100 values reached their limit of 40 s. The test does the same with 0.13 million instructions of a small program. |
-| 3 | The own shares against `perf` | at most 3 points | at most 1.5 points, and at most 0.3 points in three of the four programs, in one run with both |
-| 4 | The instructions without a profile | at most 0.1 % more | 0.0001 % more |
-| 5 | The processor time with a profile | at most 5 % more | 0.2 % to 1.4 % more, the middle of 21 runs |
+| 1 | Complete lists | at least 99 % | 100.0 % in each of the four programs, with 12,000 to 34,000 samples each |
+| 2 | The list after each instruction | no wrong list | 90 million instructions of all functions `run_…` of the language program: 0 wrong lists, and 880 stops without a list, at the jump of a throw to its handler. `run_large_arrays` and `run_object_ids` with a search after each 100 values reached their limit of 40 s. The test does the same with 0.13 million instructions of a small program. |
+| 3 | The own shares against `perf` | at most 3 points | at most 0.4 points in the last run, and 1.5 points in a run before, with both tools in one run of the program |
+| 4 | The instructions without a profile | at most 0.1 % more | no difference in the four programs |
+| 5 | The processor time with a profile | at most 5 % more | 0.2 % to 1.1 % more, the middle of 21 runs |
 | 7 | The answer for a test of 5 ms | at most 3 s and 4 KB | 1.5 s and 569 bytes for a test of 2.4 ms with 1,000 samples |
 
 **Measure 3 needs the same time in both tools.** `perf` counted only the time in user mode first, and a profile counts all processor time. A page fault then counts for the function that writes to a new page, and `perf` had
@@ -277,4 +277,6 @@ no sample of it. So `BinaryTree` differed by up to 3.4 points. Now `perf` takes 
 - **The table of the calls lost some rows.** Code of a second function in a block starts with a row that has no call, and the server dropped it when the row before it had no call either. The compiler had this in 10 of 1,063 places. A sample there could get
   the name of the helper before it. The server keeps these rows now.
 - **A tail call is missing in the lists,** as in the list of a fault: the function that made it does not wait any more.
-- **The step has a new seed.** A changed run process gives each block another key, so a clone with the old seed compiles the whole server one more time. The clone test then went over its limit.
+- **The small run process has no names for a debugger any more.** They took 14,136 bytes in each executable. So `giulia` has 354,424 bytes against 360,904 on `main`, and the small run process 125,208 against 138,992, although the profile
+  adds about 10,000 bytes to `giulia`. This is a commit of its own and no part of the profile. Without it, `giulia` is 2.8 % larger than its record.
+- **The step needs a new seed at its land.** A changed run process gives each block another key, so a clone with the old seed compiles the whole server one more time. The clone test then goes over its limit.
