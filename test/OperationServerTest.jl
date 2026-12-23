@@ -1,7 +1,7 @@
 # Own methods of the functions and operators of the language, such as `==(Color, Color)`, in the store: what an edit of them compiles, which tests it
 # runs again, and how each command names them. The server in the language and the server in Julia give the same answers.
 
-load_helpers("Example", "NamedProgram", "NewServerUse", "ServerUse")
+load_helpers("EditCost", "Example", "NamedProgram", "NewServerUse", "ServerUse")
 
 const OPERATION_PROGRAM = """
     struct Color
@@ -166,6 +166,31 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             @test contains(ask("show", "test_known"), "a call needs a function, Limit gives Limit")
             ask("undo")
             ask("test")
+        end
+    end
+
+    # These are the first two rows of section 7 of `plan/pending/a-struct-is-a-function-and-a-list-drops-its-first-item.md`.
+    @testset "an edit of a method of the call of a struct checks, compiles and runs only what it reaches" begin
+        folder = mktempdir()
+        with_new_server(folder) do send
+            make_struct(index) = """
+                struct Limit$index
+                    bound::Int
+                end
+                function test_limit_$index()
+                    return calls(Limit$index($index), 5)
+                end
+                """
+            method(index, sign) = "function (limit::Limit$index)(value::Int)\n    return value $sign limit.bound\nend\n"
+            program = "function calls(test, value::Int)\n    return test(value)::Bool\nend\nfunction test_known()\n    return Limit1(1)(5)\nend\n" * join(make_struct(index) for index in 1:5)
+            measure(text) = last(measure_edit(() -> send("set", "main"; input = text), folder))
+            send("set", "main"; input = program * join(method(index, ">=") for index in 1:4))
+            cost = measure(method(1, ">"))
+            # `test_known` has a copy of the small method.
+            @test [cost.checked, cost.compiled, cost.ran] == [["::(Limit1, Int)"], ["::(Limit1, Int)", "called ::(Limit1, Any)", "test_known()"], ["test_known()", "test_limit_1()"]]
+            # The first method makes the struct a function: it gets an entry and a new description, and no other struct does.
+            cost = measure(method(5, ">="))
+            @test [cost.checked, cost.compiled, cost.ran] == [["::(Limit5, Int)"], ["::(Limit5, Int)", "called ::(Limit5, Any)", "type Limit5"], ["test_limit_5()"]]
         end
     end
 
