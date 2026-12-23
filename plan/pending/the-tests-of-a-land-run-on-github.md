@@ -235,3 +235,14 @@ way on 2026-12-23.
 - **The session "Giulia coordinator" reads the finding** and gives it to the session whose land added the most.
 - **The limit is 110 % until the branches that wait on 2026-12-23 are on `main`,** and 100 % after that.
 - **When step 6 of the plan of the measures is done,** its guard takes this check over.
+
+## 15. What the first night of use changed (2026-12-23)
+
+The entry `queue/1182-waiting-calls` hung in the job of the comparisons `again` and `harmless`, past the limit of 15 minutes, and GitHub gave no log. One process of
+`harmless` takes up to 5.2 GB, and the command planned 2 GB, so its processes probably filled the 16 GB of the machine. The owner approved these corrections:
+
+- **`harmless` and `reports` plan 5 GB for each process,** so two or three run at the same time on GitHub.
+- **A run of chosen test files builds the server first,** in a process of its own, when one of the files uses it. Such a file made the build itself before, and came to
+  3,300 to 3,400 MB of its 3,500 MB.
+- **`times` in the workflow has the seconds of twelve kinds,** measured in two runs on GitHub. The one of `harmless` is an estimate until an entry measures it.
+- **The testing guide says what a session does** when a job on GitHub does not answer.
