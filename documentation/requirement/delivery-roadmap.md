@@ -79,7 +79,7 @@ waited, with its method and its expression
 
 **Short tests before a land.** All test files have a budget of 60 s with 8 free cores, and each random comparison has a short count for a land. GitHub runs all
 test files for each land, and `main` takes only a commit that passed there. A job of each day checks the budget. Each night, GitHub runs the random comparisons with many
-rounds and the runs with faults, and a difference opens an issue. The runs on a quiet machine and the first three nights are open
+rounds and the runs with faults, and a difference opens an issue. The way from 69 s to 60 s and the first three nights are open
 ([the-tests-stay-short-and-github-does-the-heavy-work.md](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md)).
 
 ## In work
