@@ -375,6 +375,8 @@ function check_new_name!(bound::BoundProgram, thing::Thing, name::String)
     text = combine_texts(["function ", name, " end"])
     if is_field(thing)
         text = combine_texts(["struct StructOfTheField\n    ", name, "::Int\nend"])
+    elseif thing.kind == NODE_CONSTANT && is_restriction_set(ask_tree(bound.program, thing.number))
+        text = combine_texts(["const ", name, " = restrictions(", READS_ONLY_WORD, ")"])
     elseif thing.kind == NODE_CONSTANT
         text = combine_texts(["const ", name, " = 1"])
     elseif thing.kind != NODE_FUNCTION_NAME

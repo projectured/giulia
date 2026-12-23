@@ -324,6 +324,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
               Dict("f(Int)" => [(2, "a condition of a method with keywords is not in the language yet")])
         @test find_check_errors("function f(a::Int; b::Int = 1)\n declares(no_outside_effect)\n return b\nend") ==
               Dict("f(Int)" => [(2, "a `declares` of a method with keywords is not in the language yet")])
+        @test find_check_errors("function f(a::Int; b::Int = 1)\n keeps(ends)\n return b\nend") ==
+              Dict("f(Int)" => [(2, "a `keeps` of a method with keywords is not in the language yet")])
         @test find_check_errors("function test_size(; size::Int = 1)\n return size\nend") == Dict()
         # A method with keywords that calls itself needs a written result type, and the error names the definition.
         down = "function down(n::Int; total::Int = 0)\n if n == 0\n return total\n end\n return down(n - 1; total = total + n)\nend"
@@ -863,6 +865,194 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         # An error in a condition is an error of its method, and a caller is blocked.
         @test find_check_errors("function f(a::Int)\n requires(a)\n return a\nend\nfunction g()\n return f(1)\nend") ==
               Dict("f(Int)" => [(2, "`requires` needs Bool, a gives Int")], "g()" => "f(Int)")
+    end
+
+    @testset "a set of restrictions holds words of the language and other sets, and it has no value" begin
+        sets = "const Algorithm = restrictions(no_outside_effect, ends)\nconst Query = restrictions(Algorithm, reads_only)\n"
+        method(names) = "function f(a::Int)\n keeps($names)\n return a\nend\n"
+        @test find_check_errors(sets * method("Query, same_result")) == Dict()
+        @test find_check_errors("const Limit = 3\n" * method("Limit, Missing, f, Int")) ==
+              Dict("f(Int)" => [(2, "there is no restriction and no set $name") for name in ("Limit", "Missing", "f", "Int")])
+        # A word with a no, and the word of a fact that is no restriction, are no restrictions.
+        @test find_check_errors(method("outside_effect, writes")) ==
+              Dict("f(Int)" => [(2, "there is no restriction and no set $name") for name in ("outside_effect", "writes")])
+        @test find_check_errors(sets * "function g()\n return Query\nend") ==
+              Dict("g()" => [(2, "Query is a set of restrictions, which has no value; name it in a `keeps`")])
+        # An error of a set stands at the set. Each set that holds it and each method that keeps it waits for it.
+        wrong = "const Algorithm = restrictions(Missing)\nconst Query = restrictions(Algorithm)\n" * method("Query")
+        @test find_check_errors(wrong) == Dict("Algorithm" => [(1, "there is no restriction and no set Missing")], "Query" => "Algorithm", "f(Int)" => "Query")
+        circle = "const One = restrictions(Two)\nconst Two = restrictions(ends, One)\nconst Three = restrictions(One)\nconst Self = restrictions(Self)"
+        @test find_check_errors(circle) ==
+              Dict("One" => [(1, "One holds itself")], "Two" => [(1, "Two holds itself")], "Self" => [(1, "Self holds itself")], "Three" => "One")
+    end
+
+    @testset "a method that breaks a word of its set has an error at the step, in the method itself and in a callee" begin
+        shapes = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Circle <: Shape\n size::Int\nend\n" *
+                 "function describe(shape::Box)\n return shape.size\nend\nfunction describe(shape::Circle)\n return 0\nend\n"
+        head(word) = "const LIBC = \"libc.so.6\"\nconst DEPTH = ScopedValue(0)\nconst FOUND = ScopedValue{Union{Vector{Int}, Nothing}}(nothing)\nconst Small = restrictions($word)\n" * shapes
+        method(name, kept, body) = "function $name(items::Vector{Int}, count::Int)\n$kept$body\nend\n"
+        types = "(Vector{Int}, Int)"
+        call(name) = " return $name(items, count)"
+        # A word, a body that breaks it, the line of the step, what the step does, what a call does, and how the error of the call says what the step does.
+        effect = "`ccall((:getppid, LIBC))` has an effect outside of the program"
+        steps = [("no_outside_effect", " return Int(ccall((:getppid, LIBC), Cint, ()))", 3, effect, "this call can have an effect outside of the program", ": in leaf$types, $effect"),
+                 ("same_result", " return objectid(items) == UInt64(1)", 3, "`objectid` of a value that can change can give another result each time",
+                  "this call can give another result each time", ": in leaf$types, `objectid` of a value that can change can give another result each time"),
+                 ("same_result", " return count + DEPTH[]", 3, "`DEPTH[]` can give another result each time", "this call can give another result each time",
+                  ": in leaf$types, `DEPTH[]` can give another result each time"),
+                 # An array of a scoped value is no argument, and the compiler does not know who else has it.
+                 ("reads_only", " found = FOUND[]\n found isa Vector{Int} && push!(found, count)\n return 1", 3, "`FOUND[]` gives an object that the compiler does not know",
+                  "the compiler can not say what this call changes", ": in leaf$types, `FOUND[]` gives an object that the compiler does not know"),
+                 ("reads_only", " others = items\n push!(others, 1)\n return 1", 4, "`push!` changes items", "this call can change items", ": in leaf$types, `push!` changes a value"),
+                 ("reads_only", " objectid(items)\n return 1", 3, "`objectid` changes the memory of the run", "this call can change the memory of the run",
+                  ": in leaf$types, `objectid` changes the memory of the run"),
+                 ("ends", " while count > 0\n  count = count - 1\n end\n return 1", 3, "a `while` has no known last pass", "the compiler can not say that this call ends",
+                  ": in leaf$types, a `while` has no known last pass"),
+                 ("ends", " for item in items\n  push!(items, item)\n end\n return 1", 3, "the body of a `for` can change the array of the loop",
+                  "the compiler can not say that this call ends", ": in leaf$types, the body of a `for` can change the array of the loop"),
+                 ("throws_nothing", " return items[1]", 3, "this can throw `BoundsError`", "this call can throw an exception", ": leaf$types can throw `BoundsError`"),
+                 ("exact_types", " shapes = Shape[]\n return describe(shapes[1])", 4, "the call describe(Shape) selects its method when the program runs",
+                  "this call has a step whose cost depends on a type that only the run knows", ": in leaf$types, the call describe(Shape) selects its method when the program runs"),
+                 ("exact_types", " boxes = Any[]\n push!(boxes, count)\n return 1", 4, "a value of the type Int gets a box in a place of an open type",
+                  "this call has a step whose cost depends on a type that only the run knows", ": in leaf$types, a value of the type Int gets a box in a place of an open type")]
+        for (word, body, line, problem, call_problem, way) in steps
+            # The word stands in the `keeps` of `f`, and in the set that `g` keeps. The error hides no type, so a caller has none.
+            start = head(word)
+            find_own_errors(body) = find_check_errors(start * method("f", " keeps($word)\n", body) * method("g", " keeps(Small)\n", body) * method("use", "", call("f")))
+            @test find_own_errors(" return count + length(items)") == Dict()
+            @test find_own_errors(body) == Dict("f$types" => [(line, "`f$types` keeps `$word`, and $problem")],
+                                                "g$types" => [(line, "`g$types` keeps `$word` of `Small`, and $problem")])
+            # The callee has no set, so the error stands at the call. When the callee keeps the word too, the error stands there, and at no caller.
+            leaf(kept, body) = start * method("leaf", kept, body) * method("middle", "", call("leaf")) * method("f", " keeps(Small)\n", call("leaf")) *
+                               method("g", " keeps($word)\n", call("middle"))
+            @test find_check_errors(leaf("", " return count + length(items)")) == Dict()
+            far_way = startswith(way, ": in ") ? replace(way, ": in leaf$types, " => ": middle$types calls leaf$types, where ") : replace(replace(way, " can" => ", which can"; count = 1), ": " => ": middle$types calls "; count = 1)
+            @test find_check_errors(leaf("", body)) == Dict("f$types" => [(3, "`f$types` keeps `$word` of `Small`, and $call_problem$way")],
+                                                            "g$types" => [(3, "`g$types` keeps `$word`, and $call_problem$far_way")])
+            @test find_check_errors(leaf(" keeps($word)\n", body)) == Dict("leaf$types" => [(line, "`leaf$types` keeps `$word`, and $problem")])
+        end
+        all_words = "no_outside_effect, reads_only, ends, same_result, throws_nothing, exact_types"
+        @test find_check_errors(head(all_words) * method("f", " keeps(Small)\n", " total = 0\n for item in items\n  total = total + item\n end\n return total + count")) == Dict()
+        # A text with values in it keeps each restriction, and a value in it can break one.
+        for body in ("\"\$count: \$(count + 1)\"", "string(count, 'a', count > 1)")
+            @test find_check_errors(head(all_words) * method("f", " keeps(Small)\n", " return ncodeunits($body)")) == Dict()
+        end
+        for body in ("\"\$(items[1])\"", "string(items[1])")
+            @test find_check_errors(head("throws_nothing") * method("f", " keeps(throws_nothing)\n", " return ncodeunits($body)")) ==
+                  Dict("f$types" => [(3, "`f$types` keeps `throws_nothing`, and this can throw `BoundsError`")])
+        end
+        # A long way names its first methods and its last one.
+        chain = join((method("step$index", "", call("step$(index - 1)")) for index in 1:6)) * method("step0", "", " return Int(ccall((:getppid, LIBC), Cint, ()))")
+        @test only(find_check_errors(head("no_outside_effect") * chain * method("f", " keeps(Small)\n", call("step6")))["f$types"]) ==
+              (3, "`f$types` keeps `no_outside_effect` of `Small`, and this call can have an effect outside of the program: step6$types calls step5$types, which calls step4$types, " *
+                  "which calls more methods down to step0$types, where $effect")
+    end
+
+    @testset "a word of a set rests on no promise, and no cycle of calls keeps `ends`" begin
+        shapes = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nfunction describe(shape::Box)\n return shape.size\nend\n" *
+                 "function promise(shape::Shape)\n declares(no_outside_effect)\n declares(reads_only)\n return describe(shape)\nend\n"
+        # The compiler can not say what a call does that selects its method when the program runs, so the declaration counts, and it is a promise.
+        kept(body, words) = "function f(box::Box, shape::Shape)\n keeps($words)\n return $body\nend\n"
+        keeps(word) = "`f(Box, Shape)` keeps `$word`, and "
+        @test find_check_errors(shapes * kept("describe(shape)", "no_outside_effect, reads_only, ends, throws_nothing, same_result"))["f(Box, Shape)"] ==
+              [(3, keeps("reads_only") * "the compiler can not say what this call changes: it selects its method when the program runs"),
+               (3, keeps("no_outside_effect") * "the compiler can not say whether this call has an effect outside of the program: it selects its method when the program runs"),
+               (3, keeps("ends") * "the compiler can not say that this call ends: it selects its method when the program runs"),
+               (3, keeps("same_result") * "the compiler can not say whether this call gives the same result each time: it selects its method when the program runs"),
+               (3, keeps("throws_nothing") * "this call can throw an exception: it selects its method when the program runs")]
+        @test find_check_errors(shapes * kept("promise(box)", "no_outside_effect, reads_only"))["f(Box, Shape)"] ==
+              [(3, keeps(word) * "this call keeps it only by a promise: promise(Shape) declares `$word`") for word in ("reads_only", "no_outside_effect")]
+        @test find_check_errors(shapes * replace(kept("describe(shape)", "reads_only"), " keeps" => " declares(reads_only)\n keeps"))["f(Box, Shape)"] ==
+              [(2, keeps("reads_only") * "this `declares` is only a promise")]
+        opposite = replace(kept("describe(shape)", "same_result, no_outside_effect"), " keeps" => " declares(outside_effect)\n keeps")
+        @test find_check_errors(shapes * opposite)["f(Box, Shape)"] ==
+              [(2, keeps(word) * "this `declares` says the opposite") for word in ("no_outside_effect", "same_result")]
+        # A broken condition is the fault of the caller, so the method with the condition keeps the word, and its caller does not.
+        condition = "function part(count::Int)\n requires(count > 0)\n keeps(throws_nothing)\n return count\nend\nfunction f(count::Int)\n keeps(throws_nothing)\n return part(count)\nend"
+        @test find_check_errors(condition) ==
+              Dict("f(Int)" => [(3, "`f(Int)` keeps `throws_nothing`, and this call can throw an exception: part(Int) can throw before its body, as for a broken `requires`")])
+        # The way out: a test of the type shows the method.
+        @test find_check_errors(shapes * kept("shape isa Box && describe(shape) == 1", "no_outside_effect, reads_only, ends, exact_types")) == Dict()
+        # A value without data gets no box in a place of an open type, and one with data gets one.
+        marker(field) = "struct Marker\n$(field)end\nfunction f(marker::Marker)::Any\n keeps(exact_types)\n return marker\nend\n"
+        @test find_check_errors(marker("")) == Dict()
+        @test find_check_errors(marker(" size::Int\n")) ==
+              Dict("f(Marker)" => [(3, "`f(Marker)` keeps `exact_types`, and a value of the type Marker gets a box in a place of an open type")])
+        # The run finds a part of a tuple at a place that only the run knows, and a read of a `WeakRef` can give `nothing` after a search for free memory.
+        choose = "function f(pair::Tuple{Int,String}, index::Int)\n keeps(exact_types)\n return pair[index]\nend"
+        @test find_check_errors(choose) == Dict("f(Tuple{Int,String}, Int)" =>
+            [(3, "`f(Tuple{Int,String}, Int)` keeps `exact_types`, and the run finds the parts of a value of the type Tuple{Int,String}")])
+        weak = "function f(reference::WeakRef)\n keeps(same_result, reads_only)\n return reference.value\nend"
+        @test find_check_errors(weak) == Dict("f(WeakRef)" => [(3, "`f(WeakRef)` keeps `same_result`, and the value of a `WeakRef` can give another result each time")])
+        # A measure is a promise too, of a loop and of a cycle of calls.
+        loop = "function f(count::Int)\n keeps(ends)\n while count > 0\n  declares(ends, measure = count)\n  count = count - 1\n end\n return count\nend"
+        @test find_check_errors(loop) == Dict("f(Int)" => [(3, "`f(Int)` keeps `ends`, and this `while` ends only by its measure, which is a promise")])
+        range = "function f(count::Int)\n keeps(ends)\n for index in 1:count\n  if index * index > count\n   break\n  end\n end\n return count\nend"
+        @test find_check_errors(range) == Dict()
+        # Two methods that call each other do not rely on the set of each other for this word, and they do for each other word.
+        cycle(words, declared = "") = "function f(count::Int)::Bool\n$declared keeps($words)\n return count == 0 || g(count - 1)\nend\n" *
+                                      "function g(count::Int)::Bool\n keeps($words)\n return count != 0 && f(count - 1)\nend\nfunction use()\n keeps($words)\n return f(3)\nend\n"
+        @test find_check_errors(cycle("no_outside_effect, reads_only, same_result, throws_nothing, exact_types")) == Dict()
+        @test find_check_errors(cycle("ends")) ==
+              Dict("f(Int)" => [(3, "`f(Int)` keeps `ends`, and the compiler can not say that this call ends: g(Int) is in the same cycle of calls")],
+                   "g(Int)" => [(3, "`g(Int)` keeps `ends`, and the compiler can not say that this call ends: f(Int) is in the same cycle of calls")])
+        @test find_check_errors(cycle("ends", " declares(ends, measure = count)\n")) ==
+              Dict("f(Int)" => [(2, "`f(Int)` keeps `ends`, and this `declares` is only a promise")],
+                   "g(Int)" => [(3, "`g(Int)` keeps `ends`, and this call ends only by the measures of the cycle of calls, which are a promise")])
+        # The error of a broken word of one method of a cycle stands there, and the other method reads that it keeps the word.
+        broken = replace(cycle("reads_only"), "function g(count::Int)::Bool\n keeps(reads_only)\n" => "function g(count::Int)::Bool\n keeps(reads_only)\n GC.gc()\n")
+        @test find_check_errors(broken) == Dict("g(Int)" => [(3, "`g(Int)` keeps `reads_only`, and `GC.gc` changes the memory of the run")])
+    end
+
+    @testset "an operation of a struct counts for a set as each other call" begin
+        card = "const LIBC = \"libc.so.6\"\nstruct Card\n number::Int\nend\n"
+        order(effect) = "function Base.isless(left::Card, right::Card)\n$effect return left.number < right.number\nend\n"
+        kept(operator, words) = "function f(left::Card, right::Card)\n keeps($words)\n return left $operator right\nend\n"
+        effect = "`ccall((:getppid, LIBC))` has an effect outside of the program"
+        # The language has a method for each of these operators, which calls `isless` of the program. The error names it as the program writes it.
+        ways = ["<" => "<(Card, Card) calls isless(Card, Card), where $effect", ">" => ">(Card, Card) calls <(Card, Card), which calls isless(Card, Card), where $effect"]
+        for (operator, way) in ways
+            @test find_check_errors(card * order("") * kept(operator, "no_outside_effect, reads_only, ends, same_result, throws_nothing, exact_types")) == Dict()
+            @test find_check_errors(card * order(" ccall((:getppid, LIBC), Cint, ())\n") * kept(operator, "no_outside_effect")) ==
+                  Dict("f(Card, Card)" => [(3, "`f(Card, Card)` keeps `no_outside_effect`, and this call can have an effect outside of the program: $way")])
+        end
+        # The value stands second in the call of `setindex!`, and last in the text.
+        stack(type) = "mutable struct Stack\n items::Vector{$type}\nend\nfunction Base.setindex!(stack::Stack, item::$type, index::Int)\n stack.items[index] = item\n return\nend\n" *
+                      "function Base.getindex(stack::Stack, item::$type)\n return length(stack.items)\nend\nfunction Base.length(stack::Stack)\n return length(stack.items)\nend\n"
+        steps = ["stack[1] = count\n return" => "reads_only", "return stack[count]" => "", "return length(stack)" => ""]
+        for (step, broken) in steps, word in ("exact_types", "reads_only")
+            text = "function f(stack::Stack, count::Int)\n keeps($word)\n $step\nend\n"
+            errors = word == broken ? Dict("f(Stack, Int)" => [(3, "`f(Stack, Int)` keeps `reads_only`, and this call can change stack: in setindex!(Stack, Int, Int), an assignment changes a value")]) : Dict()
+            @test find_check_errors(stack("Int") * text) == errors
+        end
+        for step in ("stack[1] = count\n return", "return stack[count]")
+            text = "function f(stack::Stack, count::Int)\n keeps(exact_types)\n $step\nend\n"
+            @test find_check_errors(stack("Any") * text) ==
+                  Dict("f(Stack, Int)" => [(3, "`f(Stack, Int)` keeps `exact_types`, and a value of the type Int gets a box in a place of an open type")])
+        end
+        # The condition of a method with an unknown type has no error of its own. Its call finds no method, so it makes no value with fields.
+        row = "struct Row\n name::Int\nend\nfunction Row(name::Int, count::Int)\n return Row(name + count)\nend\nfunction f(row::Missing)\n requires(Row(row) == row)\n return 1\nend"
+        @test find_check_errors(row) == Dict("f(Missing)" => [(1, "there is no type Missing")])
+    end
+
+    @testset "the call of a closure counts for a set, and the call of a value whose code the run finds breaks each word" begin
+        method(kept, body) = "const LIBC = \"libc.so.6\"\nfunction f(compute::Function, count::Int)\n keeps($kept)\n$body\nend"
+        all_words = "no_outside_effect, reads_only, ends, same_result, throws_nothing, exact_types"
+        @test find_check_errors(method(all_words, " add = (value::Int) -> value + count\n return add(add(1))")) == Dict()
+        # A closure that no step calls does nothing.
+        @test find_check_errors(method(all_words, " read = () -> ccall((:getppid, LIBC), Cint, ())\n return count")) == Dict()
+        @test find_check_errors(method("no_outside_effect", " read = () -> ccall((:getppid, LIBC), Cint, ())\n return read()")) ==
+              Dict("f(Function, Int)" => [(4, "`f(Function, Int)` keeps `no_outside_effect`, and this call can have an effect outside of the program: in Closure {1, f(Function, Int)}(), " *
+                                              "`ccall((:getppid, LIBC))` has an effect outside of the program")])
+        keeps(word) = "`f(Function, Int)` keeps `$word`, and "
+        found = ": it is the call of a value, whose code the run finds"
+        problems = ["no_outside_effect" => "the compiler can not say whether this call has an effect outside of the program$found", "reads_only" => "the compiler can not say what this call changes$found",
+                    "ends" => "the compiler can not say that this call ends$found", "same_result" => "the compiler can not say whether this call gives the same result each time$found",
+                    "throws_nothing" => "this call can throw an exception$found", "exact_types" => "the call of a value finds its code when the program runs"]
+        for (word, problem) in problems
+            @test find_check_errors(method(word, " return compute(count)")) == Dict("f(Function, Int)" => [(3, keeps(word) * problem)])
+        end
+        @test_throws "a `keeps` stands only at the start of the body of a method" make_program(method("ends", " read = () -> begin\n  keeps(ends)\n  return 1\n end\n return read()"))
     end
 
     @testset "a method declares that it has no effect outside of the program, and a test declares it without a statement" begin
