@@ -455,6 +455,8 @@ so each caller keeps its answer. Without `ends` in the set, the call is unknown 
     `loads`, `texts`, `servers`, `store`, `exchange` and `small-merges`.
   - [x] *One fault that they found.* One branch deletes a function, and the other one changes its set. The conflict showed the line `function area end` without its set, so an agent that took this
     side lost the set. Now the conflict shows the whole line, and MergeTest has the case.
+  - [x] *One gap in a comparison.* The comparison `texts` reads a text without the compiler, and it did not know the line of a function with a set: it took two lines with one set for one
+    definition, and it did not see the number in the line. GitHub found it with 9 of 200 rounds. The compiler was right, and WholeTextTest has both cases.
   - [x] *One message.* A condition that calls a function through a selection did not say why the call can not end. Now the message names the word that the function can keep: "the function
     `area` can keep `ends` too".
   - [x] *The documents:* the language reference, the design documents, and [decision 167](../../documentation/design/architecture-decisions.md).
