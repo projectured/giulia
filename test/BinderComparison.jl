@@ -48,10 +48,31 @@ function make_random_text(random, checked)
         (length(things) > 1 || rand(random) < 0.1) && !isempty(things) && return name * write_low(checked.program.short_numbers[rand(random, sort!(things))])
         return name
     end
+    # The type parameter of the definition, or "". It can have the name of a thing, which it hides.
+    parameter = ""
+    # Give the definition a type parameter, sometimes with a limit. Return it in braces after a start such as ` where `, or "".
+    function make_parameter(start)
+        rand(random) < 0.85 && return ""
+        limit = rand(random) < 0.5 ? "<:$(make_name(rand(random, ("abstract", "struct"))))" : ""
+        parameter = rand(random) < 0.7 ? "P" : choose_name(random, "struct")
+        contains(limit, Regex("\\b$parameter\\b")) && (limit = "")
+        return "$start{$parameter$limit}"
+    end
+    # A type with braces: a value, a limit or a type stands in them.
+    function make_braces_type()
+        choice = rand(random, 1:5)
+        choice == 1 && return "Vector{<:$(make_name("struct"))}"
+        choice == 2 && return "$(make_name("struct")){$(make_name("struct")),<:$(make_name("abstract"))}"
+        choice == 3 && return "Type{$(make_name("struct"))}"
+        choice == 4 && return "Val{:$(choose_name(random, "function"))}"
+        return "$(make_name("struct")){Vector{$(isempty(parameter) ? "Int" : parameter)}}"
+    end
     # A type of a field or of an argument. The open types are an abstract type, `Any` and a union. A name of the type `Any` has no `::`, as the server
     # prints it.
     typed(name) = (written = type(); written == "Any" ? name : "$name::$written")
     function type()
+        !isempty(parameter) && rand(random) < 0.5 && return rand(random, (parameter, "Vector{$parameter}"))
+        rand(random) < 0.05 && return make_braces_type()
         choice = rand(random)
         choice < 0.4 && return "Int"
         choice < 0.7 && return make_name("struct")
@@ -65,7 +86,7 @@ function make_random_text(random, checked)
         choice == 1 && return string(rand(random, 0:9))
         choice == 2 && return make_name("constant")
         choice == 3 && return "x.$(choose_name(random, "field"))"
-        choice == 4 && return "x"
+        choice == 4 && return isempty(parameter) || rand(random) < 0.5 ? "x" : parameter
         if choice == 5
             name, count = rand(random, OWN_METHODS)
             return write_call(name, ["x"; [make_value(depth - 1) for _ in 2:count]])
@@ -75,12 +96,17 @@ function make_random_text(random, checked)
     # A comment belongs to the definition below it. A function without a method can have one too.
     rand(random) < 0.1 && return "# Note $(rand(random, 1:3)).\n" * (rand(random) < 0.3 ? "function $(make_name("function", 0.1)) end" : make_random_text(random, checked))
     choice = rand(random, 1:8)
-    choice == 1 && return "const $(make_name("constant", 0.1)) = $(rand(random, 0:9))"
-    choice == 8 && return "abstract type $(make_name("abstract", 0.1)) end"
+    # A constant is a number, a type or a set of restrictions, which holds words of the language and other constants.
+    make_restrictions() = join((rand(random) < 0.5 ? rand(random, ("ends", "reads_only")) : make_name("constant") for _ in 1:rand(random, 1:2)), ", ")
+    make_constant_value(choice) = choice < 0.1 ? make_braces_type() : choice < 0.6 ? rand(random, 0:9) : "restrictions($(make_restrictions()))"
+    choice == 1 && return "const $(make_name("constant", 0.1)) = $(make_constant_value(rand(random)))"
+    choice == 8 && return "abstract type $(make_name("abstract", 0.1))$(make_parameter("")) end"
     if choice <= 3
-        supertype = rand(random) < 0.4 ? " <: $(make_name("abstract"))" : ""
+        name = make_name("struct", 0.1)
+        parameters = make_parameter("")
+        supertype = rand(random) < 0.4 ? " <: $(make_name("abstract"))$(isempty(parameter) ? "" : "{$parameter}")" : ""
         fields = shuffle(random, RANDOM_NAMES["field"])[1:rand(random, 0:3)]
-        return "struct $(make_name("struct", 0.1))$supertype\n" * join(" $(typed(field))\n" for field in fields) * "end"
+        return "struct $name$parameters$supertype\n" * join(" $(typed(field))\n" for field in fields) * "end"
     end
     # A condition reads the values of the call. A `provides` gives the result a name, which can be the name of a thing. A comment belongs to the condition
     # below it. A condition can have a level, also the default one, which the text that `show` gives does not have.
@@ -95,29 +121,35 @@ function make_random_text(random, checked)
     make_word(word) = rand(random) < 0.8 ? word : choose_name(random, "constant")
     # A declaration names a fact and can give values, which read the values of the call. The name of a fact or of a value can be the name of a
     # thing. A comment belongs to the declaration below it. The words of the fact "no effect outside of the program" and `reads_only` take no
-    # value, and `writes` takes values without a name: the argument, a field of a struct, or a name that is none of the two. Each other
-    # declaration is an error of the check.
+    # value, `writes` takes values without a name: the argument, a field of a struct, or a name that is none of the two, and `throws` takes types. Each
+    # other declaration is an error of the check.
     function make_declaration()
         rand(random) < 0.75 && return ""
         note = rand(random) < 0.2 ? " # Reason $(rand(random, 1:3)).\n" : ""
-        fact = rand(random, ["ends", "no_outside_effect", "outside_effect", "reads_only", "writes"])
+        fact = rand(random, ["ends", "no_outside_effect", "outside_effect", "reads_only", "throws", "writes"])
+        if fact == "throws"
+            types = join(", $(rand(random) < 0.2 ? make_braces_type() : make_name("struct"))" for _ in 1:rand(random, 1:2))
+            return "$note declares(throws$types)\n"
+        end
         make_place() = (choice = rand(random); choice < 0.4 ? "x" : choice < 0.9 ? "$(make_name("struct")).$(choose_name(random, "field"))" : make_name("constant"))
         places = join(", $(make_place())" for _ in 1:rand(random, fact == "writes" ? (1, 1, 2, 0) : (0, 0, 0, 0, 1)))
         values = join(", $(make_word(name)) = $(make_value(1))" for name in shuffle(random, ["bound", "measure"])[1:rand(random, fact == "ends" ? (0:2) : (0, 0, 0, 1))])
         return "$note declares($(make_word(fact))$places$values)\n"
     end
+    make_kept() = rand(random) < 0.8 ? "" : (rand(random) < 0.2 ? " # Language $(rand(random, 1:3)).\n" : "") * " keeps($(make_restrictions()))\n"
     # A `while` can start with a `declares`, which is a part of the body. Its names of values are no names of things.
     make_loop() = rand(random) < 0.8 ? "" : " while $(make_value(1)) > 0\n  declares(ends, $(make_word("measure")) = $(make_value(1)))\n  break\n end\n"
     # An argument or a variable can have the name of a thing. A test of the type of the argument narrows it.
     argument, variable = rand(random) < 0.7 ? "x" : choose_name(random, "function"), choose_name(random, "constant")
-    head = "$(make_name("function", 0.1))($(typed(argument)))"
+    parameters = make_parameter(" where ")
+    head = "$(make_name("function", 0.1))($(typed(argument)))$parameters"
     if rand(random) < 0.15
         (name, count), first_type = rand(random, OWN_METHODS), make_name("struct")
         other = count == 1 ? "" : ", $(rand(random) < 0.7 ? "y::$first_type" : typed("y"))"
-        head = "$(write_method_name(name, first.(OWN_METHODS)))($argument::$first_type$other)"
+        head = "$(write_method_name(name, first.(OWN_METHODS)))($argument::$first_type$other)$parameters"
     end
-    test = rand(random) < 0.2 ? " if $argument isa $(make_name("struct"))\n  return $(make_value(1))\n end\n" : ""
-    return "function $head\n" * make_condition("requires") * make_condition("provides") * make_declaration() *
+    test = rand(random) < 0.2 ? " if $argument isa $(rand(random) < 0.1 ? make_braces_type() : make_name("struct"))\n  return $(make_value(1))\n end\n" : ""
+    return "function $head\n" * make_condition("requires") * make_condition("provides") * make_declaration() * make_kept() *
            " $variable = $(make_value(1))\n$(make_loop())$test return $(make_value(2))\nend"
 end
 
@@ -133,12 +165,12 @@ function is_name_unclear(exception, texts)
 end
 
 """
-The answers about a checked program that read the name of a thing, and that must not. Only the fields of a struct give their names to an answer, for a use that has
-no number yet. Each other answer reads `ASK_NAME_ROLE`.
+The answers about a checked program that read the name of a thing, and that must not. Only the fields of a struct give their names to an answer: to the answer about a
+use that has no number, and to `ASK_FIELD`, which finds a field by its name. Each other answer reads `ASK_NAME_ROLE`.
 """
 function find_name_readers(checked)
     (; program) = Giulia.use_questions!(checked)
-    is_reader(question) = question.kind != Compiler.ASK_NAME_ROLE && any(number -> program.questions[number].kind == Compiler.ASK_NAME, question.reads[1:2:end])
+    is_reader(question) = !(question.kind in (Compiler.ASK_NAME_ROLE, Compiler.ASK_FIELD)) && any(number -> program.questions[number].kind == Compiler.ASK_NAME, question.reads[1:2:end])
     has_open_field(slot) = any(startswith('.') ∘ (name -> replace(name, r"^\.var\"~" => "")), find_content_names(checked.program.definitions[slot]))
     return [(question.kind, slot) for question in program.questions if is_reader(question)
             for slot in (program.names.texts[question.name],) if !(question.kind in (Compiler.ASK_FUNCTION, Compiler.ASK_BODY, Compiler.ASK_LOCAL_FACTS) && has_open_field(slot))]
@@ -175,8 +207,8 @@ function check_edited_program(checked)
         text = get_definition_text(checked.program, thing)
         for name in find_content_names(text)
             any(name in names for names in values(RANDOM_NAMES)) && length(get_live_things(checked.program, name)) == 1 || continue
-            # An argument, a variable, the name of a result, and the name of a fact or of a value in a `declares` are no things.
-            contains(text, Regex("\\b$name(::| = | -> )|\\bdeclares\\($name\\b")) || name in find_argument_names(text) || error("$name has no thing in $text")
+            # An argument, a variable, the name of a result, the name of a fact or of a value in a `declares`, a type parameter, and a symbol are no things.
+            contains(text, Regex("\\b$name(::| = | -> )|\\bdeclares\\($name\\b|(\\bwhere |^(struct|abstract type) \\S+)\\{$name\\b|:$name\\}", "m")) || name in find_argument_names(text) || error("$name has no thing in $text")
         end
     end
     (; names, short_numbers) = checked.program
@@ -241,7 +273,7 @@ function check_random_edits(random, edit_count)
                 changes = try
                     edit_program(Giulia.make_edit("set", String[], text), after).changes
                 catch exception
-                    is_name_unclear(exception, [content.text]) ? (counts[:unclear] += 1; []) : rethrow()
+                    is_name_unclear(exception, [text]) ? (counts[:unclear] += 1; []) : rethrow()
                 end
                 isempty(changes) || error("the text does not lead back: $text")
             end

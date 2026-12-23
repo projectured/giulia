@@ -16,9 +16,9 @@ function with_server(action, folder; options...)
     end
 end
 
-"Call a function, and stop a process when it takes too long. A test that waits for an answer that never comes must end."
-function with_time_limit(action, process)
-    limit = Timer(_ -> kill(process, Base.SIGKILL), 30)
+"Call a function, and stop a process after a number of seconds. A test that waits for an answer that never comes must end."
+function with_time_limit(action, process, seconds = 30)
+    limit = Timer(_ -> kill(process, Base.SIGKILL), seconds)
     try
         return action()
     finally
@@ -46,26 +46,28 @@ end
 
 """
 Send a command to the server of the store in a folder. Return the exit code and the answer. An edit without the number of a program is
-from the last one of its branch, and it is sent again when another agent was faster.
+from the last one of its branch, and it is sent again when another agent was faster. `limit` is the most seconds of a request.
 """
-function send_command(folder, arguments...; input = "")
+function send_command(folder, arguments...; input = "", limit = 30)
     read_number(branch) = something(match(r"^# program (\d+)", last(send_request(folder, ["show", branch]))), ("0",))[1]
     while true
-        code, answer = send_request(folder, add_program_number(read_number, arguments...), input)
+        code, answer = send_request(folder, add_program_number(read_number, arguments...), input, limit)
         contains(answer, "; read the program again") && !("--from" in arguments) || return code, answer
     end
 end
 
-function send_request(folder, arguments, input = "")
+function send_request(folder, arguments, input = "", limit = 30)
     answer = IOBuffer()
     client = run(pipeline(`$(joinpath(folder, "giulia")) $arguments`; stdin = IOBuffer(input), stdout = answer); wait = false)
-    with_time_limit(() -> wait(client), client)
+    with_time_limit(() -> wait(client), client, limit)
     client.termsignal == 0 || error("the command $(join(arguments, ' ')) got no answer in time")
     return client.exitcode, String(take!(answer))
 end
 
 "Start a server in a process of its own, and call a function with a function that sends a command to it."
 function with_server_process(action, folder)
+    runtime_path = joinpath(folder, "giulia")
+    ispath(runtime_path) || cp(get_runtime_path(), runtime_path)    # the server does not build it again
     julia = `$(Base.julia_cmd()) --startup-file=no --threads=4 --project=$(Base.active_project()) -m Giulia $folder`
     process = open(pipeline(julia; stderr))
     try

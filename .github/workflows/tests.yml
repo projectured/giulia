@@ -36,6 +36,17 @@ jobs:
           needs_tests=true
           is_entry=false
           kinds=
+          # A job works for about 75 s before its tests, and GitHub runs 20 jobs at a time. So at most eight jobs share the comparisons: each one,
+          # with the longest first, goes to the job with the least time. `times` has the seconds of the long ones on GitHub, and a wrong number
+          # makes the jobs only less equal.
+          times=' proof 265 collect 235 again 185 executables 180 language 157 memory 152 builds 140 harmless 136 reports 117 questions 116 programs 107 store 106 '
+          share_kinds() {
+            for kind in $kinds; do
+              if [[ "$times" =~ \ $kind\ ([0-9]+) ]]; then echo "${BASH_REMATCH[1]} $kind"; else echo "80 $kind"; fi
+            done | sort -rn | awk '{ best = 1; for (job = 2; job <= 8; job++) if (time[job] + 0 < time[best] + 0) best = job
+                                     time[best] += $1; names[best] = names[best] " " $2 }
+                                   END { for (job = 1; job in names; job++) print "run-comparisons.jl" names[job] }'
+          }
           # Without an answer of GitHub, the count is no number, and then the tests run.
           count_green_runs() { gh run list --workflow tests.yml --commit "$1" --status success --json databaseId --jq length; }
           if [[ "$GITHUB_REF" == refs/heads/queue/* ]]; then
@@ -53,7 +64,7 @@ jobs:
             if [ -z "$others" ] && { $is_entry || [ "$(count_green_runs "$BEFORE")" -gt 0 ]; }; then needs_tests=false; fi
           fi
           work=$({ if $needs_tests; then printf 'runtests.jl --part %s/3\n' 1 2 3; fi
-                   for kind in $kinds; do echo "run-comparisons.jl $kind"; done; } | jq -cRn '[inputs]')
+                   share_kinds; } | jq -cRn '[inputs]')
           echo "work=$work" | tee -a "$GITHUB_OUTPUT"
       - uses: julia-actions/setup-julia@v3
         with:
@@ -90,8 +101,30 @@ jobs:
       # One runner can be two times slower than another one, so a file has more time than on the machine of an agent.
       - name: The tests
         shell: bash
-        run: julia --project test/$WORK --limit 360 2>&1 | tee tests.txt
+        run: |
+          if [[ "$WORK" != run-comparisons.jl* ]]; then julia --project test/$WORK --limit 360 2>&1 | tee tests.txt; exit; fi
+          is_equal=true
+          for kind in ${WORK#run-comparisons.jl}; do
+            julia --project test/run-comparisons.jl "$kind" --limit 360 2>&1 | tee -a tests.txt || is_equal=false
+          done
+          $is_equal
       - name: The summary
         if: ${{ !cancelled() }}
         shell: bash
         run: if [ -f tests.txt ]; then { echo '```'; head -c 900000 tests.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
+
+  # GitHub takes a commit on `main` only when it has this check, because the names of the other jobs change with each entry.
+  green:
+    needs: [documents, tests]
+    if: ${{ always() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    steps:
+      - name: The results of the other jobs
+        env:
+          DOCUMENTS: ${{ needs.documents.result }}
+          TESTS: ${{ needs.tests.result }}
+          WORK: ${{ needs.documents.outputs.work }}
+        run: |
+          echo "the documents: $DOCUMENTS, the tests: $TESTS, the work: $WORK"
+          [ "$DOCUMENTS" = success ] && { [ "$TESTS" = success ] || [ "$TESTS $WORK" = 'skipped []' ]; }

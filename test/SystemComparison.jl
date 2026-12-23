@@ -1,7 +1,7 @@
 # The random comparisons of the whole system. Each one does random work with a server, and compares the results with those of another
 # way to get them: an empty store, stock Julia, a server that works alone, or a server that deletes nothing.
 
-using Giulia: StructCheck, close_server!, find_obstacles, get_branch_state!, open_server, run_branch_tests!, write_json, write_program
+using Giulia: AbstractTypeDefinition, StructCheck, close_server!, find_obstacles, get_branch_state!, open_server, run_branch_tests!, write_json, write_program
 
 load_helpers("BinderComparison", "JuliaComparison", "LoadComparison", "NamedProgram", "RandomEdit", "RandomProgram", "ServerUse", "StoreUse")
 
@@ -26,7 +26,8 @@ const MAXIMUM_CALL_COUNT, MAXIMUM_STACK_SIZE = 1_000_000, 4_000_000
 
 """
 The outcome of some tests in stock Julia, each with the slots of the functions that ran. A test that calls too deep or
-too often has the outcome "no end", and a test with a call that no method fits, or two without a winner, "stopped".
+too often has the outcome "no end". A test has the outcome "stopped" when no method or constructor fits a call, or two without a winner, when a value does not have the
+field that a use finds by its name, when a write finds a field of a struct that can not change, or when a number does not fit into the type of a field.
 """
 function run_tests_in_julia(program, tests)
     used_slots, call_count, stack_address = Set{String}(), Ref(0), get_stack_address()
@@ -44,15 +45,33 @@ function run_tests_in_julia(program, tests)
                     outcome = try
                         Base.invokelatest(run_test) ? "passed" : "failed"
                     catch exception
-                        # A call that no method fits, or that two methods fit without a winner, stops the run, as in the language.
-                        exception isa MethodError ? "stopped" : exception isa NoEndException ? "no end" : rethrow()
+                        # These stop the run, as in the language.
+                        is_stop = exception isa Union{MethodError,FieldError,InexactError} ||
+                                  exception isa ErrorException && startswith(exception.msg, "setfield!: immutable struct")
+                        is_stop ? "stopped" : exception isa NoEndException ? "no end" : rethrow()
                     end
                     (outcome, copy(used_slots))
                 end for test in tests)
 end
 
+"Whether a slot is the selection of the constructor of a struct when the program runs, such as `select S1(Union{Bool,Int})`."
+function selects_constructor(program, slot)
+    found = match(r"^select (\w+)\(", slot)
+    return found !== nothing && any(definition -> definition isa StructDefinition && definition.name == found[1], values(program.definitions))
+end
+
 "A program without the definitions that have an error or need one that has an error."
 remove_errors(program, checks) = Giulia.Program(filter(((slot, _),) -> is_valid(checks[slot]), program.definitions))
+
+"""
+The program of a checked one that stock Julia runs: the definitions with the number in each name that have no error in the checked program, and each type.
+"""
+function make_julia_program(checked::CheckedProgram)
+    slots = collect(String, keys(checked.checks))
+    # The members of a union have another order in the text than in the store.
+    valid = Set(sort_selection_names(slot) for (slot, stored) in zip(make_exact_slots(checked, slots), slots) if is_valid(checked.checks[stored]))
+    return Giulia.Program(filter(((slot, definition),) -> is_type_definition(definition) || sort_selection_names(slot) in valid, make_exact_program(checked).definitions))
+end
 
 """
 The program that stock Julia runs: the valid functions and constants, and each type. A valid function can name a type with an error, because no value of it exists.
@@ -93,8 +112,60 @@ function make_program_generator(random, definitions, functions; has_operations =
                             supertypes = Dict(definition.name => definition.supertype for definition in structs if definition.supertype != "Any"),
                             helpers = Set(only(callee.argument_types) for callee in functions
                                           if length(callee.argument_types) == 1 && callee.name == name_helper(only(callee.argument_types))),
-                            has_operations, planned)
+                            has_operations, planned, has_open_fields = true)
 end
+
+# `put_first` writes a field that it finds by its name. The value is never a number, because Julia converts a number to the type of the field.
+const OPEN_WRITE_PROGRAM = """
+    struct W1
+        x1::Int
+    end
+    mutable struct W2
+        x1::Any
+        x2::Int
+    end
+    mutable struct W3
+        x2::Int
+        x1::W1
+    end
+    function put_first(holder, value::Union{Nothing,W1})
+        holder.x1 = value
+        return 0
+    end
+    function test_put_1()
+        holder = W2(1, 2)
+        put_first(holder, W1(5))
+        return holder.x1 === W1(5)
+    end
+    function test_put_2()
+        holder = W3(1, W1(2))
+        put_first(holder, W1(6))
+        return holder.x1.x1 == 6
+    end
+    function test_put_3()
+        holder = W2(1, 2)
+        put_first(holder, nothing)
+        return holder.x1 === nothing
+    end
+    function test_put_4()
+        holder = W3(1, W1(2))
+        put_first(holder, nothing)
+        return true
+    end
+    function test_put_5()
+        return put_first(W1(3), W1(4)) == 0
+    end
+    """
+
+# A test that calls too deep. Few tests reach a random function that calls itself. The branch goes back after such an edit.
+const CIRCLE_PROGRAM = """
+    function count_up(number::Int)::Int
+        return count_up(number + 1)
+    end
+    function test_circle()
+        return count_up(1) == 0
+    end
+    """
 
 "A text that changes one function: a new body, sometimes with another result type or other arguments, or a new test."
 function make_function_edit(random, program, checks)
@@ -110,6 +181,7 @@ function make_function_edit(random, program, checks)
         return make_test(random, valid, load_in_julia(valid; is_interpreted = true), "test_$(rand(random, 1:99))", slot, result_types[slot])
     end
     choice < 0.36 && return make_narrower_method(random, valid)
+    choice > 0.85 && return CIRCLE_PROGRAM
     # Most functions call only those that do not call them, so most tests end.
     can_make_circle = rand(random) < 0.1
     callees = sort!([callee for callee in keys(result_types) if can_make_circle || !(slot in find_reached_slots(checks, [callee]))])
@@ -131,16 +203,26 @@ function make_function_edit(random, program, checks)
     return make_function(generator, name, argument_types, result_type; can_call_itself = can_make_circle)
 end
 
-"A text that gives a struct other fields. Mostly, it also changes the functions that use the struct."
+"A text that gives a struct another abstract type above it, or other fields. With other fields, it mostly also changes the functions that use the struct."
 function make_struct_edit(random, program)
     structs = filter(((_, definition),) -> definition isa StructDefinition, program.definitions)
     isempty(structs) && return nothing
     definition = structs[get_random_key(random, structs)]
     (; name, fields) = definition
     contains(definition.text, r"[₀-₉]") && return nothing
-    if rand(random) < 0.2 || isempty(fields)
+    supertypes = ["Any"; sort!([other.name for other in values(program.definitions) if other isa AbstractTypeDefinition])]
+    if length(supertypes) > 1 && rand(random) < 0.2
+        return write_struct(name, [field.name => field.type for field in fields]; supertype = rand(random, filter(!=(definition.supertype), supertypes)))
+    elseif rand(random) < 0.2 || isempty(fields)
         types = ["Int"; "Bool"; sort!(collect(keys(structs)))]
         return write_struct(name, ["x$position" => rand(random, types) for position in 1:rand(random, 0:4)]; definition.supertype)
+    elseif rand(random) < 0.3
+        # Two fields of one type change their places. No code changes, and a use that finds a field by its name reads another part of the value.
+        pairs = [(place, other) for place in eachindex(fields) for other in 1:(place - 1) if fields[place].type == fields[other].type]
+        isempty(pairs) && return nothing
+        (place, other), names = rand(random, pairs), [field.name for field in fields]
+        names[place], names[other] = names[other], names[place]
+        return write_struct(name, [field_name => field.type for (field_name, field) in zip(names, fields)]; definition.supertype)
     elseif rand(random) < 0.4
         field = rand(random, fields).name
         return replace(write_julia_program(program), Regex("\\b$field\\b") => "$(field)z")
@@ -162,9 +244,12 @@ function choose_name_edit(random, branch, checked)
     end
     things = filter(thing -> !(haskey(contents, thing) && Giulia.is_group(contents[thing])), collect(keys(names)))
     isempty(things) && return nothing
-    thing = rand(random, sort!(things))
+    # A field has a name and no content. Its new name is often that of a field in another struct, so a use that finds a field by its name finds another one.
+    fields = filter(thing -> !haskey(contents, thing), things)
+    is_field = !isempty(fields) && rand(random) < 0.5
+    thing = rand(random, sort!(is_field ? fields : things))
     # A test stays one. Sometimes two things get one name, and then the names in the texts have numbers.
-    name = rand(random) < 0.1 ? names[rand(random, sort!(things))] : "r$(rand(random, 1:999))"
+    name = is_field && rand(random) < 0.7 ? "x$(rand(random, 1:4))" : rand(random) < 0.1 ? names[rand(random, sort!(things))] : "r$(rand(random, 1:999))"
     startswith(names[thing], "test_") && !startswith(name, "test_") && (name = "test_$name")
     return ["rename", branch, only(make_exact_slots(checked, [Giulia.get_thing_slot(checked.program, thing)])), name]
 end
@@ -206,7 +291,7 @@ Sometimes the server starts again, and it deletes what it does not need. With `k
 happened.
 """
 function compare_three_systems(random, edit_count; known_store = nothing)
-    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :passed, :failed, :stopped, :no_end, :crashed, :blocked, :kept, :ran, :compiled, :changed, :merges, :late, :restarts, :renames, :moves))
+    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :passed, :failed, :stopped, :no_end, :crashed, :blocked, :kept, :ran, :compiled, :changed, :merges, :late, :restarts, :renames, :moves, :limited))
     folder = mktempdir()
     cp(get_runtime_path(), joinpath(folder, "giulia"))
     draw_seed = make_seed_source(1)
@@ -215,7 +300,7 @@ function compare_three_systems(random, edit_count; known_store = nothing)
     get_checked(branch) = get_branch_state!(server, branch).checked
     get_definitions(branch) = make_named_program(get_checked(branch)).definitions
     branches = ["main", "agent-a", "agent-b"]
-    ask("set", "main"; input = make_tested_program(random; operation_chance = OPERATION_CHANCE))
+    ask("set", "main"; input = make_tested_program(random; operation_chance = OPERATION_CHANCE) * "\n" * OPEN_WRITE_PROGRAM)
     foreach(branch -> ask("branch", branch, "main"), branches[2:end])
     old_texts, old_outcomes = String[], Dict(branch => Dict() for branch in branches)
     while counts[:edits] < edit_count
@@ -227,12 +312,12 @@ function compare_three_systems(random, edit_count; known_store = nothing)
         if choice < 0.12
             source = rand(random, branches)
             push!(sources, get_checked(source).program)
-            answer = ask("merge", source, branch)
+            answer = ask("merge", source, branch, "--all")
             if !answer.is_good
                 definitions = get_definitions(source)
                 slots = [match[1] for match in eachmatch(r"\{\"slot\": \"([^\"]*)\"", answer.text)]
                 removed = filter(slot -> !haskey(definitions, slot), slots)
-                answer = ask("merge", source, branch, removed..., "-"; input = join((definitions[slot].text for slot in setdiff(slots, removed)), "\n"))
+                answer = ask("merge", source, branch, removed..., "-", "--all"; input = join((definitions[slot].text for slot in setdiff(slots, removed)), "\n"))
                 has_text = true
             end
             counts[:merges] += 1
@@ -257,13 +342,13 @@ function compare_three_systems(random, edit_count; known_store = nothing)
                     choice < 0.60 && !isempty(old_texts) ? rand(random, old_texts) :
                     choice < 0.69 ? make_struct_edit(random, read_program) : make_function_edit(random, read_program, read_checks)
             input === nothing && continue
-            answer, has_text = ask("set", branch, "--from", "$from"; input), true
+            answer, has_text = ask("set", branch, "--from", "$from", "--all"; input), true
             counts[:late] += from != number && get_checked(branch) !== before
         end
         after = get_checked(branch)
         after === before && continue                                                          # nothing changed
         new_program = make_named_program(after)
-        # The answer names what came with a text.
+        # The answer names what came with a text, and `--all` gives the whole list.
         given_slots = [match[1] for match in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"change\": \"(added|changed)\"", answer.text)]
         check_kept_uses(sources, after, has_text ? union(String[], (Giulia.find_things(after, String(slot)) for slot in given_slots)...) : String[])
         check_load(random, after, make_checked_program(Giulia.EMPTY_PROGRAM.program))
@@ -282,15 +367,15 @@ function compare_three_systems(random, edit_count; known_store = nothing)
         report = run_branch_tests!(server, branch)
         ran_count, compiled_count = length(report.ran) + find_work("ran"), length(report.compiled) + find_work("compiled")
         (; outcomes, obstacles) = name_report(report)
-        new_report = compute_new_report(new_program, known_store)
+        new_report = compute_new_report(after, new_program, known_store)
         # The members of a union have the order of the long numbers of a store, so a new store can show a slot with another order.
         sort_slots(outcomes) = Dict(test => (outcome, Set(sort_selection_names.(used_slots))) for (test, (outcome, used_slots)) in outcomes)
         sort_obstacles(obstacles) = Dict(test => sort_selection_names(slot) for (test, slot) in obstacles)
         is_equal = sort_slots(outcomes) == sort_slots(new_report.outcomes) && sort_obstacles(obstacles) == sort_obstacles(new_report.obstacles)
-        new_checks, exact_program = check_program(new_program), make_exact_program(after)
+        new_checks, exact_program = check_program(new_program), make_julia_program(after)
         slots = collect(String, keys(after.checks))
         exact_slots = Dict(zip(show_names(after, slots), make_exact_slots(after, slots)))
-        julia_outcomes = run_tests_in_julia(make_julia_program(exact_program, check_program(exact_program)), [exact_slots[test] for test in keys(outcomes)])
+        julia_outcomes = run_tests_in_julia(exact_program, [exact_slots[test] for test in keys(outcomes)])
         # A slot of the store has the members of a union in the order of the long numbers, and the program in Julia has another order.
         definitions = Set(sort_selection_names.(keys(exact_program.definitions)))
         is_equal &= all(outcomes) do (test, (outcome, used_slots))
@@ -298,7 +383,12 @@ function compare_three_systems(random, edit_count; known_store = nothing)
             # Where a test that never ends stops is not the same in each system. Julia runs only the functions of the program, and no slot that the
             # compiler makes, such as `select f(T)` or `language !=(S1, S1)`.
             ran = intersect!(Set(sort_selection_names(exact_slots[slot]) for slot in used_slots), definitions)
-            return outcome == "no end" == first(julia_outcome) || (outcome, ran) == (first(julia_outcome), Set(sort_selection_names.(last(julia_outcome))))
+            julia_ran = Set(sort_selection_names.(last(julia_outcome)))
+            (outcome == "no end" == first(julia_outcome) || (outcome, ran) == (first(julia_outcome), julia_ran)) && return true
+            # A default constructor changes no number in a value of an open type, and Julia does. So the run stops here, and goes on in Julia.
+            is_limited = outcome == "stopped" && issubset(ran, julia_ran) && any(slot -> selects_constructor(new_program, slot), used_slots)
+            counts[:limited] += is_limited
+            return is_limited
         end
         is_equal || @error "the three systems do not agree" counts[:edits] branch report new_report julia_outcomes program = write_program(after)
         counts[:different] += !is_equal
@@ -326,14 +416,18 @@ end
 
 """
 The outcomes of the tests of a program, from a store that knows nothing about it, or from one that can have code from before. The program comes
-from a text, so it has names and no numbers of things.
+from a text, so it has names and no numbers of things. But the text of a struct with two fields of one name has their numbers, which say nothing to another store.
+Then the program comes with the numbers of its things.
 """
-function compute_new_report(program, known_store)
-    known_store === nothing && return with_store(store -> compute_new_report(program, store))
+function compute_new_report(after, program, known_store)
+    known_store === nothing && return with_store(store -> compute_new_report(after, program, store))
+    has_more_fields = any(definition -> definition isa StructDefinition && any(field -> contains(field.name, r"[₀-₉]"), definition.fields), values(program.definitions))
+    has_more_fields && (program = after.program)
     checked = make_checked_program(program)
-    obstacles = filter(((slot, _),) -> haskey(program.definitions, slot) && is_test(program, slot), find_obstacles(checked.checks))
+    obstacles = filter(((slot, _),) -> haskey(program.definitions, slot) && is_test(program, slot), find_obstacles(checked))
     tests = filter(slot -> is_test(program, slot) && !haskey(obstacles, slot), collect(keys(program.definitions)))
     results = compile_and_run_tests(get_runtime_path(), known_store, checked, tests; time_limit = 0.2)
+    has_more_fields && return name_report((; checked, results, obstacles, compiled = String[], ran = String[]))
     return (; outcomes = Dict(result.test => (describe_outcome(result), result.used_slots) for result in results), obstacles)
 end
 
@@ -443,7 +537,7 @@ end
 function restore_program!(server, branch, program)
     known = get_branch_state!(server, branch)
     changes = Giulia.find_changes(known.checked.program, program)
-    return Giulia.put_branch_state!(server, branch, known, [known.number], Giulia.EditedProgram(program, changes, Set()))
+    return Giulia.put_branch_state!(server, branch, known, [known.number], Giulia.EditedProgram(program, changes, Set()), typemax(Int))
 end
 
 "The fields in a type of a program, each with its number and its type."
@@ -505,7 +599,7 @@ function compare_with_twin(random, command_count)
                 continue
             elseif choice < 0.5
                 source = rand(random, branches)
-                answer = ask("merge", source, branch)
+                answer = ask("merge", source, branch, "--all")
                 if !answer.is_good
                     counts.conflicts[] += 1
                     definitions = get_named_program(server.store, source).definitions

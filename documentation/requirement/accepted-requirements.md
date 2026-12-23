@@ -81,7 +81,7 @@ function, or one that calls it.
 An agent asks the program, changes it, and controls the instances that run it, with few commands. It can use the same functions in its own code. Text is always a fallback, also
 for the whole program: print, edit, parse. A request takes effect completely, or not at all. The owner decided this on 2026-12-17. The queries, the edits by text, and the
 results of the tests in the answer of an edit are built as commands. The instances and the functions in code are built in the server in the language, by steps 4, 5 and 6 of
-[the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). [The tools of an agent](../design/agent-tools.md) says how the parts fit together.
+[the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md). [The tools of an agent](../design/agent-tools.md) says how the parts fit together.
 
 ### GR-OWN-CYCLE
 
@@ -93,10 +93,11 @@ An agent that changes the compiler with `giulia set` is step 7 of
 ### GR-BOUNDED-TESTS
 
 The tests of the system stay short while the system grows. An agent waits at most 60 s for all test files and at most 30 s for the random
-comparison of its part, with 8 free cores. The rest of the test work runs on GitHub: all test files after each push, and the heavy random work
-each night. This requirement comes from the owner, 2026-12-20: "guards to protect against the test framework becoming so big and slow that the
-development cycle becomes slow". The plan is
-[the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md).
+comparison of its part, with 8 free cores. The rest of the test work runs on GitHub: all test files for each land, and the heavy random work
+each night. So a land does not wait for free cores of the machine of the agents. This requirement comes from the owner, 2026-12-20: "guards to protect against the test
+framework becoming so big and slow that the development cycle becomes slow". The plans are
+[the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md) and
+[the plan of the lands on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md).
 
 ## Many agents on one machine
 
@@ -180,6 +181,8 @@ to run Julia programs." The compatibility goes one way: "We don't want giulia pr
   ([decision 101](../design/architecture-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)). A call with a value of an open type
   selects its method when the program runs, and stops with a fault where Julia gives a `MethodError`
   ([decision 106](../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)).
+  The use of a field of such a value finds the field by its name when the program runs, and gives the `FieldError` of Julia for a value without it
+  ([decision 53](../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)).
   For example, a search does not move a value whose address C saw, because Julia never moves a value
   ([decision 96](../design/architecture-decisions.md#96-a-value-whose-address-c-saw-does-not-move)).
 
@@ -208,6 +211,9 @@ a condition is data of the store, a field of a thing, and that a method has it.
 - A method declares that it gives the same result each time. The compiler refuses this against a step that can give another one, and at the safety
   level 2 the run ends at such a step
   ([decision 140](../design/architecture-decisions.md#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one)).
+- A method keeps a set of restrictions, such as no effect outside of the program and exact types. The compiler shows each word of the set for the method
+  and for all that it calls, or the method has an error. A promise does not count, and a caller relies on the set of its callee
+  ([decision 154](../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)).
 - The compiler checks 79 conditions of its own source
   ([decision 116](../design/architecture-decisions.md#116-the-compiler-checks-the-conditions-of-its-own-source)). The proof of stage 1 holds in
   10,000 random edits, and its measures are in

@@ -2,7 +2,7 @@
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P8. The owner decided its main points on the same day, one after the other
 > (section 2). Step 1, the probe, is done (2026-12-22): [what it showed](#what-the-probe-of-step-1-showed). The owner approved its seven
-> corrections C1 to C7 on the same day, and the rules below have them. Step 2 is done (2026-12-22): [what it gave](#what-step-2-gave). Steps 3 and 4 can start. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
+> corrections C1 to C7 on the same day, and the rules below have them. Steps 2 and 3 are done (2026-12-22): [what step 2 gave](#what-step-2-gave). Step 4 is done (2026-12-23). Step 5 can start. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
 
 ## 1. The goal
 
@@ -341,9 +341,14 @@ such a call itself.
 - **The call.** `show_row(item; indent = 4)` calls the slot `select show_row(Any; indent::Int)`. The values before the `;` select the method, as in Julia. The block of the methods has the
   small code of each method for exactly these keywords.
 - **A method without the keyword** has an entry that throws the `MethodError` of Julia. When no method that can fit has the keyword, the edit is refused (decision 2).
+  **This holds only for a method with other keywords.** Step 3 found that stock Julia selects a call with keywords only among the methods that have a keyword. A method without any keyword
+  does not take part, so `show_row(:name; indent = 7)` runs the method of `Any` and throws nothing, also when `show_row(::Symbol)` exists. Giulia does the same, because an accepted program gives
+  the result of Julia. When no method that fits has a keyword, all of them stay, and each gives its error. The owner approved this rule on 2026-12-22, which changes decision 2.
 - **A method with another type for the keyword.** The value must fit the type that the selected method declares. When it does not, the run throws the `TypeError` of Julia. When it fits no method, the edit is refused.
 - **A keyword without a default value** that the call does not give throws the `UndefKeywordError` of Julia.
 - **A value of an open type for a keyword** is tested in the entry of the method.
+- **The order** of Julia, found in step 3: the method looks at its keywords in the order of the definition. Each one gets its test, its default value or the `UndefKeywordError`. A keyword that the
+  method does not have throws the `MethodError` after them, so the default values run before it.
 
 **Rejected:** only a function with one method takes such a call. It covers 1,321 of the 1,416 pairs, but a second method then breaks callers that worked before.
 
@@ -362,6 +367,15 @@ end
   type, or `typeof(x)` of a variable. With `typeof(x)` of an open value, the run process selects. The converter gives this form to the 20 places with `@invoke`.
 - **Each value must have the written type.** An exact type that does not fit is an error in the edit. A value of an open type is tested, and the run throws the `TypeError` of Julia.
 - **Keywords** come after the `;`, as in each other call.
+
+**What step 3 found and decided** ([decision 145](../../documentation/design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select), proposals of the assistant):
+
+- *A written type beside `typeof(x)`.* The slot of such a call is `select read_gesture(Editor, ::Any)`. The `::` says that this type selects itself. At this place a method fits only when it accepts
+  each value of the type. So the default method that `invoke` calls is not in a cycle with the method that calls it, and it needs no written result type for this.
+- *The order* of Julia: all values run first, and then the types of the values are tested. The `TypeError` has the `func` of Julia. Its `expected` and `got` hold the first wrong type and value, where
+  Julia has two tuples, so a program can not read them.
+- *Limits:* at the place of `typeof(x)` of an open value stands `x` itself, a union has no place beside it, and `invoke` calls no default constructor and no function of the language. `@invoke f(x::T, y)`
+  of the editor always gives this form, because Julia writes `typeof(y)` for `y` itself.
 
 The plan of the calls left `invoke` out, because the method that runs is not the one that wins for the values. But one rule still selects it: the written types take the place of the
 types of the values.
@@ -428,10 +442,67 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* this plan has the list and the numbers. **If a limit does not hold, or a method of the editor does not fit a rule, the plan stops for a decision of the owner.**
 - [x] **Step 2: brackets and operations of a struct, with exact types** (2026-12-22). Section 4: the names with `Base.`, the methods in the store, P1, the fallbacks, and `==` of two arrays with the same type of elements.
   *Done when* each form of section 4 has a test with a struct that compares with stock Julia, a program without such a method has the machine code of today, and the first two rows of section 10 come from the real server.
-- [ ] **Step 3: keywords and `invoke`.** Sections 7 and 8.
+- [x] **Step 3: keywords and `invoke`** (2026-12-22). Sections 7 and 8. The owner approved the land and the push on 2026-12-22.
+  - [x] *Part 1: the keywords* (2026-12-22), with [decision 144](../../documentation/design/architecture-decisions.md#144-a-call-with-keywords-selects-its-method-when-the-program-runs).
+    The tests found a fault of `main` in `giulia explain`: a call with keywords that differs ended the server in the language with an index of 0, and the server in Julia named no function. Step 2
+    found the same fault for the calls of the language and corrected it in the branch `own-operations`. This branch has the same lines, and three things more: the server in Julia takes a keyword with a
+    default value, an expression in the body of a function with keywords has its text, and a run can end there.
+  - [x] *Part 2: `invoke`* (2026-12-22), with [decision 145](../../documentation/design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select).
+  - *The tests.* Each rule has a function of [LanguageProgram.gl](../../test/LanguageProgram.gl) that stock Julia runs too, also the ones that throw. 60 rounds of the comparison `language`, with 7,200 calls of random programs
+    that have both forms, gave no difference. Ten planted faults showed one missing test, which is there now.
+  - *With closures* (2026-12-22), which came to `main` at the same time. A call of a value gives no keyword, so each keyword gets its default value or the method throws an `UndefKeywordError`, as
+    in Julia; the closures had a `MethodError` there before. The type of a closure has the slot of its method in braces, with the `;` and the `::` of its keywords, so each search in a slot reads
+    outside of braces. A program can not read `expected` and `got` of a `TypeError`, also for `value::Type`, because one type of the field must hold for an `invoke` too. The function
+    `run_called_keywords` of [LanguageProgram.gl](../../test/LanguageProgram.gl) has each of these cases.
+  - *With tuples* (2026-12-23), which came to `main` at the same time too. A call selects no method by the types in a tuple that only the run knows. For a call with keywords, only the methods that have a
+    keyword count for this rule, and for an `invoke`, a written type such as `Tuple{Any,Int}` selects itself. So the check of this rule reads the slot of the call, which has the keywords and the written
+    types. A keyword and a value of an `invoke` can be a tuple, and the code tests its parts. The program `TUPLES_AND_KEYWORDS` of [TupleTest.jl](../../test/TupleTest.jl) has these cases.
+  - *With the small merge* (2026-12-23). The answer of `giulia merge --only` names each definition that the merged one calls. It missed the calls in the body of a method that has a keyword without a
+    default value, because the code of the definition only throws there. Now it reads the body too, and [SmallMergeTest.jl](../../test/SmallMergeTest.jl) has this case, a call with keywords that selects
+    when the program runs, and an `invoke`.
+  - *The measures* (2026-12-23). The step makes 12 exact rows worse, 7 of them by 2.1 to 2.9 %, and the owner accepted them. The source of the compiler is 1.7 % larger, and the same
+    source as before costs 0.02 % more. The first `load` of 10,000 functions has one more search of the memory, 14 in place of 13, which is 1.7 % of its 2.1 %.
+  - *The first numbers* of measures 3 and 4 of section 12, on a machine that did other work too. A loop over 1,000 values of an open type calls a method of a small body; the best of 7 runs:
+
+    | Call | ns for each call |
+    |---|---|
+    | `size_of(shape)` | 9.3 |
+    | `size_by(shape)`, where the keyword has its default value | 9.6 |
+    | `size_named(shape; name = "a")` | 9.6 |
+    | `size_by(shape; times = 2)` | 26.8 |
+    | `size_with(shape, 2)`, the same number without a keyword | 27.2 |
+    | `invoke(weigh, Tuple{Shape, Int, Int}, shape, round, 2)`, a direct call | 2.9 |
+
+    So the limit of measure 3, 2 ns more, holds for a value that is a pointer, and it does not hold for a number. The cause is no part of the keywords: a call that selects when the program runs gives
+    each value as one pointer, so a number gets a box, 17 ns, also as an argument without a keyword. **For the owner, with step 7:** an entry can take the number itself when it has the types of the
+    call in its slot, and not the declared types. Then two calls with other types of one keyword do not share an entry.
   *Done when* each rule of the two sections has a test that compares with stock Julia, also the ones that throw. *Needs* no more than `main` has.
-- [ ] **Step 4: two kinds of numbers, with exact types.** Section 5: the operations, the places with a type, the index, and `==` of two arrays with
-  different numbers, such as `[1] == [1.0]`.
+- [x] **Step 4: two kinds of numbers, with exact types** (2026-12-23). Section 5: the operations, the places with a type, the index, and `==` of two arrays with
+  different numbers, such as `[1] == [1.0]`. The owner approved the land and the push on 2026-12-23, when all tests pass. The design is
+  [decision 165](../../documentation/design/architecture-decisions.md#165-the-compiler-changes-a-number-where-julia-does-and-a-comparison-compares-exact-values).
+  - *The proof.* The comparison `numbers` of [run-comparisons.jl](../../test/run-comparisons.jl) has 3,887 cases: 18 operations with each pair of the 11 types of numbers with `Bool`, the operations of whole
+    numbers, of characters and with one number, and each place with each pair of types. One text runs in stock Julia and in Giulia. It makes its random pairs itself, with the limits of each type among them. Each
+    case gave the bits, the type and the type of the exception of Julia for 10,000 pairs. The comparison also checks that the compiler knows each type of an exception that a case threw.
+  - *A made fault is found.* Eight faults in the compiler, one after the other, were all found: a comparison that is not turned, a float taken as exact, the type of `div`, the distance of a shift, and others.
+  - *The random programs* of `language`, `memory` and six more kinds mix the types of numbers in operations, comparisons, indexes and places.
+  - *One row more than section 5:* `rem` of two floats. The instruction of LLVM calls the C library, which the code can not do. So the run process computes it, as it computes `^`.
+  - *A call of the default constructor* with a value of an open type that its field takes makes the value in place, when the struct has no method of its own. Before, the run process selected the constructor each time.
+    Without this, a number beside such a value did not change. **For step 5:** a struct with methods of its own, and a number in a value of an open type. For `S1(x, 1)` with
+    `x::Union{Bool,Int}` and a field `Bool`, the run stops now and Julia changes the number. The comparison `proof` counts such a stop as `limited`: 15 of 43,368 outcomes on 2026-12-23. Step 5 takes this exception out.
+  - *A fault of `main` that the work found and corrected:* a `Char` that becomes a float can throw a `Base.InvalidCharError`, and the fact of a method did not name it. So `throws_nothing` got a yes for such a method.
+  - *The merge with the scoped values* (2026-12-23): a `with` is a place with a type too. It computes all its values, then changes each number into the type of its scoped value, and then calls the
+    function. A run of stock Julia showed this order. The first value of a scoped value changes nothing, as before.
+  - *The merge with the small forms* (2026-12-23): `T[a, b]` has the rule of each other place, so `Union{Nothing,Int}[1.0]` holds the `Int` 1. It was refused before. Only there, an address becomes one of
+    another type, which the small forms brought.
+  - *A call of the default constructor with an open value has exact types,* because it selects no method when the program runs. The word `exact_types` accepts it.
+  - *A constructor that Julia finds ambiguous* (2026-12-23, found by the random programs): Julia has methods of its own that make a value of a type below `AbstractChar` or `Number`. For a `Letter <: AbstractChar` with a
+    field `Int`, Julia refuses `Letter(Int8(1))`. The compiler has no such methods, so it refuses the call at the edit. The rule comes from runs of stock Julia with about 20 structs.
+  - *Two older faults that the random programs found.* A line with a range, such as `for index in f(a, b):3`, could have more than 100 letters, because the print did not count what follows the `:`. It is corrected.
+    The text of a `TypeError` names the types of a union in another order than Julia. This stays, and [language.md](../../documentation/package/compiler/language.md) names it: Julia puts the types with one value
+    first, then those without a pointer, then the others, each by its name. A server keeps the text of a result with the numbers of the things and shows it with the names of now, and the old types of an
+    explanation can be gone. So the compiler can not know this order for each text. The tests compare the types of a union as a set.
+  - *What stays refused:* `Bool(x)` of a number, a float as an exponent, `for i in Int8(1):3`, `['a', 1]`, and an array or a tuple for a place with other numbers.
+    [language.md](../../documentation/package/compiler/language.md#limits-of-today) has the list.
   *Done when* each pair of types and each operation gives the bits and the type of stock Julia for 10,000 random pairs of values, with the limits of each type among them. *Needs* no other step.
 - [ ] **Step 5: operations with open types.** Section 6 with the two rules for the speed, and a value of an open type that goes into a place with a type.
   *Done when* the random programs of the language use operations with open types, and 3,000 of them give the result of stock Julia or stop with the message of P2. *Needs* steps 2 and 4. An index of an array of unknown elements
@@ -440,6 +511,9 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* each function of section 9 has a test that compares with stock Julia, and the last two rows of section 10 come from the real server. *Needs* functions as values, step 3 of the plan of the calls, for
   `list_argument_types` and `nameof(f)`. `Type{T}` and `Val{key}` need its step 4.
 - [ ] **Step 7: the proof and the measures.** Section 12, with a report in this plan. It comes after the JSON editor, as the last step of each language plan.
+
+**The order after step 4, a proposal of the assistant** (2026-12-23), which the session of the type parameters needs too: step 5 comes next, without the index `items[1]` of an array whose element type only the
+run knows. Then comes part 3 of the type parameters, in [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md). This index comes after it, as a small last part of step 5.
 
 **The order.** Steps 2 and 3 come first, because the tests of the cells need them. Steps 2, 3 and 4 do not need each other. The JSON editor needs steps 5 and 6 too: the kernel finds the wrappers and
 the backends of an editor in the methods of a function.
@@ -543,7 +617,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **The run process:** the table of selections with the types in its rows, the operations of two numbers and of an array whose types only the run knows, the names of now, and the stop of P2.
 - **The record of a test:** the rows `name T` and the rows with a list.
 - **The store:** a method can belong to a function of the language. The old seed starts a clone of step 2, so this step has no new seed.
-- **The documents:** [language.md](../../documentation/package/compiler/language.md) gets the forms, and three of its limits go away: a call with keywords, a function of the library that only takes a float, and a value of an open type for the default constructor. Decision 1 gets P2 as an exception: a program can stop where Julia goes on.
+- **The documents:** [language.md](../../documentation/package/compiler/language.md) gets the forms, and three of its limits go away: a call with keywords, a function that only takes a float, and a value of an open type for the default constructor. Decision 1 gets P2 as an exception: a program can stop where Julia goes on.
 - **Two other plans change with this one.** A row of the design of [plan A](the-language-gets-the-values-of-julia.md) says that `1.5 + 1` stays an error, and [the plan of the
   calls](a-call-selects-its-method-when-the-program-runs.md) refuses operations with open types and leaves `invoke` and `methods` out. Both say now that this plan changes it.
 

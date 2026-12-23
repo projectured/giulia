@@ -58,17 +58,17 @@ end
     @testset "only what the edit can reach is checked again" begin
         before = make_checked_program(make_program(EXAMPLE))
         find_checked(changes...) = (after = make_checked_program(make_program_like(before.program, replace(EXAMPLE, changes...)), before);
-                                    Set(slot for (slot, check) in after.checks if check isa FunctionCheck && check !== before.checks[slot]))
+                                    Set(slot for (slot, check) in after.checks if check isa FunctionCheck && check !== get(before.checks, slot, nothing)))
         @test find_checked() == Set()
         @test find_checked("< 100" => "< 50") == Set(["wrap(Int)"])
-        @test find_checked("return position\n" => "return true\n", "return 0\n" => "return false\n") ==
-              Set(["wrap(Int)", "advance(State)", "test_wrap()", "test_advance()", "test_second_step()"])
+        @test find_checked("return position\n" => "return nothing\n", "return 0\n" => "return nothing\n") ==
+              Set(["wrap(Int)", "advance(State)", "test_wrap()", "test_advance()", "test_second_step()", "language ==(Nothing, Int)"])
     end
 
     @testset "what stops a function that can not run" begin
         text = """
             function broken()::Int
-             return true
+             return "a"
             end
             function valid()
              return broken()
@@ -86,7 +86,7 @@ end
         # Of two definitions with errors, the first one counts, whatever the order in a table is.
         random = MersenneTwister(5)
         names = shuffle(random, ["broken_$(Char('a' + index))" for index in 0:19])
-        text = join("function $name()::Int\n return true\nend\n" for name in names) *
+        text = join("function $name()::Int\n return nothing\nend\n" for name in names) *
                join("function use_$index()\n return $(names[index])() + $(names[index+10])()\nend\n" for index in 1:10)
         obstacles = Giulia.find_obstacles(check_program(make_program(text)))
         @test all(index -> obstacles["use_$index()"] == minimum(names[[index, index + 10]]) * "()", 1:10)
@@ -107,6 +107,9 @@ end
             "function f(a::Int; j::Int = 1, k::Int = nothing_here())\n return a\nend\nfunction g()\n return f(1; j = 1)\nend\n" => "f(Int)",
             "function f(a::Int; j::Int = nothing_here(), k::Int = 2)::Int\n return a\nend\nfunction g()\n return f(1; j = 1)\nend\n" => "f(Int)",
             "function f(a::Int, b::Int = nothing_here())::Int\n return a\nend\nfunction g()\n return f(1)\nend\n" => "f(Int, Int)",
+            # A call that selects its method when the program runs reaches the slot with keywords of each method that can fit.
+            bad * "function f(a::Any; j::Int = 1)::Int\n return j\nend\nfunction f(a::Int; j::Int = 1, k::Int = 2)::Int\n return a + j + k + bad()\nend\n" *
+                "function g()\n items = Any[]\n return f(items[1]; j = 3)\nend\n" => "bad()",
             # A default constructor has no definition of its own, so its struct has the error, also when the call selects it when the program runs.
             box * "function g()\n return Box(1)\nend\n" => "Box",
             box * "function keep(x)::Any\n return x\nend\nfunction g()\n return Box(keep(1))\nend\n" => "Box"]
@@ -117,6 +120,30 @@ end
             blocked_by = checks["g()"].blocked_by
             @test blocked_by === nothing || !Giulia.is_made_slot(blocked_by)
         end
+    end
+
+    @testset "a call whose keyword has an error tells it after the error of an argument is gone" begin
+        definitions = "struct B <: Missing\nend\nstruct A\nend\nfunction A(x::Int; k::Int = 1)\n return 1\nend\nfunction f(x::Int; k::Int = 1)\n return 1\nend\n"
+        # The function asks for no result type after its first obstacle, so it names a slot with keywords that no method has.
+        for (call, message) in ["A(; k = 2)" => "A() has no keyword k", "A(1; q = 2)" => "A(Int) has no keyword q", "f(1; q = 2)" => "f(Int) has no keyword q",
+                                "f(1; k = \"a\")" => "the keyword k of f(Int) needs Int, the call gives String"]
+            text = definitions * "function g(a::B)\n $call\n return 1\nend\n"
+            checks = check_program(make_program(text))
+            @test isempty(checks["g(B)"].errors) && Giulia.find_obstacles(checks) == Dict("g(B)" => "B")
+            checks = check_program(make_program(replace(text, " <: Missing" => "")))
+            @test only(checks["g(B)"].errors).message == message
+        end
+    end
+
+    @testset "a default constructor has no keywords" begin
+        for (fields, method, call, message) in [("", "", "A(; k = 2)", "A() has no keyword k"), (" x::Int\n", "", "A(1; k = 2)", "A(Int) has no keyword k"),
+                                                (" x::Int\n", "function A(x::Int, y::Int)\n return 1\nend\n", "A(1; k = 2)", "A(Int) has no keyword k"),
+                                                (" x::Int\n", "", "A(a; k = 2)", "A(Int) has no keyword k")]
+            checks = check_program(make_program("struct A\n$(fields)end\n$(method)function g(a::Int)\n $call\n return 1\nend\n"))
+            @test only(checks["g(Int)"].errors).message == message
+        end
+        # A method of the struct with this keyword takes the call.
+        @test isempty(check_program(make_program("struct A\n x::Int\nend\nfunction A(x; k::Int = 1)\n return k\nend\nfunction g()\n return A(1; k = 2)\nend\n"))["g()"].errors)
     end
 
     @testset "a call that can select the default constructor of a struct with an error is blocked by the struct" begin

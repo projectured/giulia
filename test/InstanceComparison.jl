@@ -67,9 +67,22 @@ function make_instance_model(text, applied, value_kinds)
     Core.eval(program, :(crash() = throw($(CrashException()))))
     foreach(applied -> Core.eval(program, Meta.parse(applied)), applied)
     names = Base.invokelatest(list_global_names, program, Symbol[])
+    define_struct_prints(program, names)
     model = InstanceModel(program, names, Dict{Symbol,Any}(), String[], copy(applied), value_kinds, Dict{Vector{UInt8},Any}())
     model.state[:program] = Core.eval(program, :(BranchProgram("main")))
     return model
+end
+
+"""
+Give each struct below `Signed`, `AbstractString` or `AbstractChar` the print of a struct, such as `Money(3)`, which the instance shows. The print of
+Julia for these three types stops for a struct, because it reads the digits or the characters of the value.
+"""
+function define_struct_prints(program, names)
+    for name in names
+        type = Base.invokelatest(getglobal, program, name)
+        type isa DataType && isstructtype(type) && type <: Union{Signed,AbstractString,AbstractChar} && parentmodule(type) === program || continue
+        Core.eval(program, :(Base.show(io::IO, value::$type) = Base.show_default(io, value)))
+    end
 end
 
 "The names of the globals of a module, without those of `known`. The caller reads them in the newest world, which has the names that it made."
@@ -253,9 +266,11 @@ function run_in_model(model, text, edit_answer)
         exception isa ConditionError && return (outcome = "stopped", text = replace_invalid_bytes(exception.reason), exception = type, state = before, edits = String[],
                                                 is_no_value = false)
         exception isa ErrorException && return (outcome = "stopped", text = replace_invalid_bytes(exception.msg), exception = type, state = before, edits = String[], is_no_value = false)
+        # A random method can call itself again without an end, as `==` of a struct that calls a function with this `==` in it.
+        exception isa StackOverflowError && return (outcome = "stack_full", text = "", exception = type, state = before, edits = String[], is_no_value = false)
         # The comparison `language` checks the reasons of these stops.
         exception isa Union{BoundsError,StringIndexError,Base.CodePointError,Base.InvalidCharError,DivideError,InexactError,DomainError,ArgumentError,
-                            OverflowError,MethodError} && return (outcome = "stopped", text = "", exception = type, state = before, edits = String[], is_no_value = false)
+                            OverflowError,MethodError,TypeError,UndefKeywordError,UndefRefError} && return (outcome = "stopped", text = "", exception = type, state = before, edits = String[], is_no_value = false)
         # Another exception is a fault of the model. A value that is no exception is one that the program throws.
         exception isa Exception && rethrow()
         return (outcome = "stopped", text = "", exception = typeof(exception), state = before, edits = String[], is_no_value = false)

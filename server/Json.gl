@@ -124,6 +124,10 @@ end
 
 function write_texts_field!(writer::JsonWriter, name::String, texts::Vector{String})
     write_key!(writer, name)
+    write_texts!(writer, texts)
+end
+
+function write_texts!(writer::JsonWriter, texts::Vector{String})
     open_list!(writer)
     for text in texts
         start_value!(writer)
@@ -132,8 +136,23 @@ function write_texts_field!(writer::JsonWriter, name::String, texts::Vector{Stri
     close_list!(writer)
 end
 
+# A list of texts as a value of its own.
+function make_text_list(texts::Vector{String})
+    list = make_json_writer()
+    write_texts!(list, texts)
+    return list
+end
+
 # Write an object or a list that another writer made.
 function write_made_value!(writer::JsonWriter, value::JsonWriter)
     append_bytes!(writer.bytes, value.bytes)
     writer.is_first = false
+end
+
+# Write the fields that another writer made without an object around them, or nothing when it has none.
+function write_made_fields!(writer::JsonWriter, fields::JsonWriter)
+    if length(fields.bytes) > 0
+        start_value!(writer)
+        append_bytes!(writer.bytes, fields.bytes)
+    end
 end

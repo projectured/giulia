@@ -8,8 +8,8 @@ documents of the parts say how each concept is built, and the last section lists
 ## A program is a set of things in a database
 
 A program of Giulia is not a set of text files. It is a set of **things** in a **store**. A thing is a struct, a field, a function, a method, a
-constant or a group. Each thing has a number that never changes, and up to seven parts: a name, a place, a content, a small number, and the `requires`, the
-`provides` and the `declares` of a method.
+constant or a group. Each thing has a number that never changes, and up to eight parts: a name, a place, a content, a small number, and the `requires`, the
+`provides`, the `declares` and the `keeps` of a method.
 
 ```
  what an agent sees                            what the store has
@@ -27,7 +27,7 @@ constant or a group. Each thing has a number that never changes, and up to seven
 
 A name is stored one time. The content of each thing that uses `wrap` holds the number of `wrap`, and not its name. Three things follow:
 
-- A new name changes one part of one thing. It compiles nothing and runs no test.
+- A new name changes one part of one thing. It compiles nothing. Only a test that finds a field by its name can need a new run after it.
 - A use never means another thing because someone added a thing with the same name.
 - A question such as "where is this used?" reads the numbers, and finds no comment and no part of a longer word.
 
@@ -128,7 +128,7 @@ comparisons.
 | warning | a message of the compiler about a function that blocks nothing: a call with values of open types that can fit two methods without a winner, where the run stops | [language.md](../package/compiler/language.md#the-types) |
 | open type, exact type | an open type is `Any`, an abstract type or a union: its values can have more than one type. Each other type is exact. | [language.md](../package/compiler/language.md#the-types) |
 | box | the value of its own that a number gets in a place of an open type | [machine-code.md](../package/compiler/machine-code.md#what-belongs-to-the-code) |
-| selection | the method that a call with values of open types calls, which the run process selects for the types of the values. A `hasmethod` with `typeof` of such a value makes a selection too, also when no method fits. The record of a test names each selection, so a new method runs again only the tests whose selection it changes. | [runtime.md](../package/runtime/runtime.md#the-table-of-selections) |
+| selection | the method that a call with values of open types calls, which the run process selects for the types of the values. A `hasmethod` with `typeof` of such a value makes a selection too, also when no method fits, and so does an `invoke` with `typeof` of such a value. The record of a test names each selection, so a new method runs again only the tests whose selection it changes. | [runtime.md](../package/runtime/runtime.md#the-table-of-selections) |
 | default constructor, inner method | the method of a struct with the types of its fields, which the compiler makes, as in Julia. An inner method is a method of the struct that calls `new`, and a struct with one has no default constructor. The text of the struct holds its inner methods. | [language.md](../package/compiler/language.md#what-a-program-holds) |
 | slot | the number of a function, of a C function or of a type in the program table. It is the same in each program of a store. | [machine-code.md](../package/compiler/machine-code.md) |
 | program table | the list through which each call goes, with one entry for each slot | [machine-code.md](../package/compiler/machine-code.md) |

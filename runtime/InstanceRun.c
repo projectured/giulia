@@ -51,7 +51,9 @@
 //   evaluate:  the outcome, or -1 when the request does not fit the instance; the process; the microseconds of the code; the count of the
 //              changed variables and their names; the kind of the fault and its two numbers, which are 0 when the run did not stop; a text:
 //              the start of the print of the value, the text of the fault, or why the request does not fit. After a run that ended: the bytes
-//              of the whole print, its end, the count of the names of types that the print wrote, and each name with how often it wrote it
+//              of the whole print, its end, the count of the names of types that the print wrote, and each name with how often it wrote it. After
+//              both, the calls that waited, at the end of the run or in a value of `catch_backtrace()`: the count of them, and the slot and the place
+//              of each one that `WaitingCalls` holds
 //   forget:    the process, the count of the variables that it forgot, and their names
 //   state:     the process; the bytes of the region that the instance uses; the number of the program and of its code file; the seconds
 //              since the start; 1 when the instance makes a copy; the safety level; the name and the branch; the name of the instance that
@@ -82,7 +84,6 @@ enum { REQUEST_EVALUATE = 1, REQUEST_FORGET = 2, REQUEST_STATE = 3, REQUEST_STOP
 enum { REFUSED = -1 };                  // the outcome of a request that does not fit the instance
 enum { MESSAGE_BRANCH = 8, MESSAGE_PLACE = 11 };        // the messages of `server/Holder.gl` that an instance sends and takes; each other one ends it
 #define REQUEST_LIMIT ((int64_t)1 << 30)        // bytes
-#define SLOT_LIMIT ((int64_t)1 << 24)
 
 typedef struct {
     Text *name, *type;
@@ -380,7 +381,7 @@ static void free_evaluation(Evaluation *evaluation) {
     free(evaluation->results);
 }
 
-// The names of the types in a request: the slot and the text of each one.
+// The names in a request: the place of each one, as `set_name` has it, and its text.
 typedef struct {
     int64_t count;
     int64_t *slots;
@@ -419,7 +420,7 @@ static void add_function_type(int64_t slot) {
     function_types[function_type_count++] = slot;
 }
 
-// Give each slot its name. The slots are in the table. `can_keep` says whether a variable can keep a function after the request.
+// Put each name into its place. The places are in the table. `can_keep` says whether a variable can keep a function after the request.
 static void set_names(Names *names, bool can_keep) {
     for (int64_t index = 0; index < names->count; index++) {
         if (can_keep && is_function_type_name(names->texts[index])) add_function_type(names->slots[index]);
@@ -442,7 +443,7 @@ static const char *find_entries_refusal(const char *entries, int64_t entry_count
         if (entry[0] < 1 || entry[0] > slot_count || !has_code(&program, entry[1])) return "an entry of the request is outside the table or the code";
     }
     for (int64_t index = 0; index < names->count; index++)
-        if (names->slots[index] < 1 || names->slots[index] > slot_count) return "a name of the request is outside the table";
+        if (!has_name_place(names->slots[index], slot_count)) return "a name of the request is outside the table";
     return NULL;
 }
 
@@ -513,19 +514,28 @@ static int64_t measure_microseconds(const struct timespec *start) {
     return (now.tv_sec - start->tv_sec) * 1000000 + (now.tv_nsec - start->tv_nsec) / 1000;
 }
 
-static const int64_t no_fault[3] = {0, 0, 0};
+static const Fault no_fault = {.text = ""};
 
-// `fault` has the kind of the fault and its two numbers.
-static void send_failure(int connection, int64_t outcome, int64_t microseconds, const int64_t *fault, const char *text, int64_t size) {
+static void send_failure(int connection, int64_t outcome, int64_t microseconds, const Fault *fault) {
     Writer answer = make_answer();
     add_number(&answer, outcome);
     add_number(&answer, getpid());
     add_number(&answer, microseconds);
     add_number(&answer, 0);
-    for (int index = 0; index < 3; index++) add_number(&answer, fault[index]);
-    add_text(&answer, text, size);
+    add_number(&answer, fault->kind);
+    add_number(&answer, fault->first);
+    add_number(&answer, fault->second);
+    add_text(&answer, fault->text, fault->size);
+    int64_t calls[WAITING_CALL_NUMBERS];
+    for (int64_t index = 0, count = get_call_numbers(&fault->calls, calls); index < count; index++) add_number(&answer, calls[index]);
     send_answer(connection, &answer, 0);
 }
+
+// What a request that failed tells the copy. The text of the fault follows.
+typedef struct {
+    int64_t outcome, microseconds;
+    Fault fault;
+} Failure;
 
 // The copy waits until the instance says how the request ended, or until the connection closes. Return only when the copy is the instance now:
 // true when it answered, and false when the connection closed. The copy writes the answer of a request that failed, so a death of the instance at
@@ -558,15 +568,17 @@ static bool wait_as_backup(int done, int connection, pid_t instance) {
     }
     if (is_told && byte == 'd') _exit(0);
     if (!is_told && is_edited) _exit(0);
-    int64_t failure[6];                 // the outcome, the microseconds, the kind and the two numbers of the fault, the size of its text
-    char *fault = NULL;
-    bool has_failure = is_told && read_bytes(done, failure, sizeof failure) && failure[5] >= 0 && (fault = malloc(failure[5] + 1)) &&
-                       read_bytes(done, fault, failure[5]);
+    Failure failure;
+    char *text = NULL;
+    bool has_failure = is_told && read_bytes(done, &failure, sizeof failure) && failure.fault.size >= 0 && (text = malloc(failure.fault.size + 1)) &&
+                       read_bytes(done, text, failure.fault.size);
     close(done);
     stop_at_test_point(13);
-    if (has_failure) send_failure(connection, failure[0], failure[1], failure + 2, fault, failure[5]);
-    else send_failure(connection, CRASHED, 0, no_fault, "", 0);
-    free(fault);
+    if (has_failure) {
+        failure.fault.text = text;
+        send_failure(connection, failure.outcome, failure.microseconds, &failure.fault);
+    } else send_failure(connection, CRASHED, 0, &no_fault);
+    free(text);
     return true;
 }
 
@@ -574,8 +586,8 @@ static bool wait_as_backup(int done, int connection, pid_t instance) {
 // with no answer, because its variables can hold a part of the request.
 static _Noreturn void give_failure_to_backup(int done, enum Outcome outcome, int64_t microseconds, const Fault *fault) {
     stop_at_test_point(9);
-    int64_t failure[6] = {outcome, microseconds, fault->kind, fault->first, fault->second, fault->size};
-    if (try_to_write(done, "f", 1) && try_to_write(done, failure, sizeof failure)) {
+    Failure failure = {outcome, microseconds, *fault};
+    if (try_to_write(done, "f", 1) && try_to_write(done, &failure, sizeof failure)) {
         stop_at_test_point(10);
         try_to_write(done, fault->text, fault->size);
     }
@@ -632,6 +644,13 @@ static void add_print_parts(Writer *answer, const AnswerPrint *print) {
         add_text(answer, program.names[slot]->bytes, program.names[slot]->count);
         add_number(answer, print->name_counts[slot]);
     }
+}
+
+// The calls in the value of a request, or a list without a call.
+static void add_value_calls(Writer *answer, int64_t type, const char *value) {
+    const Array *calls = type > 0 ? find_backtrace_calls(program.table, type, value) : NULL;
+    if (!calls) add_number(answer, 0);
+    for (int64_t index = 0; calls && index < calls->count; index++) add_number(answer, ((const int64_t *)calls->elements)[index]);
 }
 
 // Run the code of a request with its own copy of the arguments. Return false when the connection closed.
@@ -691,8 +710,7 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
     if (outcome != COMPLETE) {
         const Fault *fault = get_fault();
         if (has_backup) give_failure_to_backup(done[1], outcome, microseconds, fault);
-        int64_t numbers[3] = {fault->kind, fault->first, fault->second};
-        send_failure(connection, outcome, microseconds, numbers, fault->text, fault->size);
+        send_failure(connection, outcome, microseconds, fault);
     } else {
         // The copy ends before the first byte of the answer: after it, a death of the instance loses the instance, and no answer says that
         // the request took effect when it did not. With an edit, the copy waits for the word of the copy of the holder.
@@ -726,6 +744,7 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
         add_text(&answer, print.start ? print.start : "", print.start_size);
         add_print_parts(&answer, &print);
         free_answer_print(&print);
+        add_value_calls(&answer, evaluation->value_type, result);
         send_answer(connection, &answer, 7);
         stop_at_test_point(8);
         if (is_edited) end_edited_request(connection, done[1], microseconds);
@@ -740,7 +759,10 @@ static bool evaluate(int connection, Reader *reader) {
     Evaluation evaluation = {0};
     const char *refusal = take_evaluation(reader, &evaluation);
     bool is_connected = !reader->is_short;
-    if (is_connected && refusal) send_failure(connection, REFUSED, 0, no_fault, refusal, strlen(refusal));
+    if (is_connected && refusal) {
+        Fault fault = {.text = refusal, .size = strlen(refusal)};
+        send_failure(connection, REFUSED, 0, &fault);
+    }
     else if (is_connected) is_connected = run_evaluation(connection, &evaluation);
     free_evaluation(&evaluation);
     return is_connected;

@@ -1,0 +1,233 @@
+# The scoped values of a program.
+#
+# `const DEPTH = ScopedValue(0)` defines a scoped value with its first value. Its type is the one of the first value, or the written one of
+# `ScopedValue{Union{Int, Nothing}}(0)`. `DEPTH[]` is its value: that of the innermost `with` that gives it one and that did not end, or else the
+# first value. `with(f, DEPTH => 2)` calls `f` while `DEPTH[]` is 2. Then the values before are back, also when an exception leaves the call.
+#
+# The first value is the result of the slot `first DEPTH()`, a method that the compiler makes from the definition. So the type of the scoped value is
+# the result type of this method, a read that finds no `with` marks its slot, and an edit of the first value reaches the reads as an edit of a method
+# does. The run process has one pointer for each scoped value, in the form of a value of an open type, at the number of this slot.
+
+const FIRST_SLOT_START = "first "
+
+# The function that stops a run in which a method with the declaration `same_result` reads a scoped value, as Julia names it.
+const SCOPED_READ_NAME = "getindex(ScopedValue)"
+
+function is_scoped_value(tree::Node)
+    return tree.kind == NODE_CONSTANT && tree.children[1].kind == NODE_CALL
+end
+
+function get_first_value(tree::Node)::Node
+    requires(is_scoped_value(tree))
+    value = tree.children[1].children[1]
+    if value.kind == NODE_TYPED_VALUE
+        return value.children[1]
+    end
+    return value
+end
+
+# The written type of a scoped value, or a `NODE_NONE`.
+function get_scoped_type(tree::Node)::Node
+    requires(is_scoped_value(tree))
+    value = tree.children[1].children[1]
+    if value.kind == NODE_TYPED_VALUE
+        return value.children[2]
+    end
+    return make_node(NODE_NONE, 0, Node[])
+end
+
+# Whether a name is that of a scoped value. A type in braces and a name of the language have no definition.
+function is_scoped_name(program::Program, name::Int)
+    names = program.names
+    if is_language_name(name) || has_braces(names, name)
+        return false
+    end
+    return is_scoped_value(ask_tree(program, name))
+end
+
+function get_first_slot(names::TextTable, name::Int)
+    return get_number!(names, combine_texts([FIRST_SLOT_START, get_text(names, name), "()"]))
+end
+
+# The name of the scoped value of a slot such as `first DEPTH()`.
+function get_scoped_name(program::Program, slot::Int)
+    requires(has_slot_start(program.names, slot, FIRST_SLOT_START))
+    return find_function_name(program, get_inner_slot(program.names, slot))
+end
+
+# The method that gives the first value of a scoped value, or a `NODE_NONE` when the program has no such scoped value.
+function make_first_tree(program::Program, slot::Int)
+    name = get_scoped_name(program, slot)
+    tree = ask_tree(program, name)
+    if !is_scoped_value(tree)
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    block = make_node(NODE_BLOCK, 0, [make_node(NODE_RETURN, 0, [get_first_value(tree)])])
+    return make_node(NODE_FUNCTION, name, [make_node(NODE_LIST, 0, Node[]), get_scoped_type(tree), block])
+end
+
+# The layout of a scoped value holds only the errors of its definition: a type that the program does not have, and a first value of another type.
+function make_scoped_layout(program::Program, tree::Node)
+    layout = make_layout(false)
+    layout.is_abstract = true
+    type = get_scoped_type(tree)
+    if type.kind == NODE_NONE
+        return layout
+    end
+    add_field_type!(program, layout, type, type.name)
+    value = get_first_value(tree)
+    found = get_literal_type(program.names, value)
+    if is_layout_valid(layout) && !is_subtype(program, found, type.name)
+        add_layout_error!(layout, value, combine_texts(["the scoped value ", get_text(program.names, tree.name), " needs ", get_text(program.names, type.name),
+            ", its first value gives ", get_text(program.names, found)]))
+    end
+    return layout
+end
+
+# The type of a literal or of `nothing`.
+function get_literal_type(names::TextTable, node::Node)
+    requires(is_literal(node) || node.kind == NODE_NAME && node.name == NAME_NOTHING)
+    if node.kind == NODE_INTEGER
+        return NAME_INT
+    elseif node.kind == NODE_FLOAT
+        return get_float_literal_type(names, node.name)
+    elseif node.kind == NODE_CHARACTER
+        return NAME_CHAR
+    elseif node.kind == NODE_SYMBOL
+        return NAME_SYMBOL
+    elseif node.kind == NODE_BOOL
+        return NAME_BOOL
+    elseif node.kind == NODE_TEXT
+        return NAME_STRING
+    end
+    return NAME_NOTHING_TYPE
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the check
+
+# The type of `T[]`, an empty array with elements of the type `T`, or of `DEPTH[]`, the value of a scoped value. The parser does not know which one it is.
+function find_empty_index_type!(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    name = node.children[1].name
+    node.target = 0
+    if is_scoped_name(checker.program, name)
+        return find_method_result_type!(checker, node, get_first_slot(names, name))
+    end
+    type = find_type!(checker, name, node)
+    if type == 0
+        return 0
+    end
+    return get_vector_type(names, type)
+end
+
+# The type of `with(f, NAME => value)` is the one of the call of `f`, which becomes a node of its own: the first child of the `with`, with its number.
+# A pair targets the slot `first NAME()`.
+function find_with_type!(checker::FunctionChecker, node::Node)::Int
+    program = checker.program
+    names = program.names
+    call = node.children[1]
+    if call.kind != NODE_VALUE_CALL || call.number != node.number
+        call = make_node(NODE_VALUE_CALL, 0, [node.children[1]])
+        call.number = node.number
+        node.children[1] = call
+    end
+    call.type = find_value_call_type!(checker, call)
+    for index in 2:length(node.children)
+        pair = node.children[index]
+        name = pair.children[1].name
+        value = pair.children[2]
+        found = find_value_type!(checker, value)
+        pair.target = 0
+        if is_scoped_name(program, name)
+            pair.type = find_method_result_type!(checker, pair, get_first_slot(names, name))
+            check_placed_value!(checker, value, found, pair.type, combine_texts(["the scoped value ", get_text(names, name)]))
+        else
+            add_check_error!(checker, pair, describe_missing_thing(program, name, "there is no scoped value ", "scoped value"))
+        end
+    end
+    return call.type
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the code
+
+# The number of the slot of the first value, which is the place of the scoped value in the run process.
+function get_scoped_number(node::Node)
+    requires(node.target != 0)
+    return combine_texts(["\$", make_number_text(node.target)])
+end
+
+# `DEPTH[]`: the value of a `with`, or the first value when the run process has none.
+function write_scoped_read!(writer::LlvmWriter, node::Node)
+    write_scoped_read_check!(writer, node)
+    value = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_READ_SCOPED_VALUE), "(ptr %table, i64 ", get_scoped_number(node), ")"])
+    is_missing = add_value!(writer, ["icmp eq ptr ", value, ", null"])
+    number = make_label_number!(writer)
+    add_line!(writer, ["br i1 ", is_missing, ", label %first", number, ", label %scoped", number])
+    add_label!(writer, "first", number)
+    first = write_call_of!(writer, node, String[])
+    first_label = writer.label
+    add_line!(writer, ["br label %read", number])
+    add_label!(writer, "scoped", number)
+    given = write_converted!(writer, value, NAME_ANY, node.type)
+    given_label = writer.label
+    add_line!(writer, ["br label %read", number])
+    add_label!(writer, "read", number)
+    if !has_data(writer.checker, node.type)
+        return "zeroinitializer"
+    end
+    return add_value!(writer, ["phi ", get_value_type(writer, node), " [ ", first, ", %", first_label, " ], [ ", given, ", %", given_label, " ]"])
+end
+
+# End the run before the read of a scoped value when a declaration `same_result` is active, at the safety level 2.
+function write_scoped_read_check!(writer::LlvmWriter, node::Node)
+    if get_safety_level(writer.checker.program) != 2
+        return
+    end
+    note_node!(writer, node)
+    declaration = add_value!(writer, ["load i64, ptr ", get_machine_entry!(writer, ACTIVE_DECLARATION_PLACE)])
+    is_free = add_value!(writer, ["icmp slt i64 ", declaration, ", ", make_number_text(FACT_SAME_RESULT * CONDITION_PLACE_UNIT)])
+    text = write_constant_text!(writer, SCOPED_READ_NAME)
+    bytes = add_value!(writer, ["getelementptr i8, ptr ", text, ", i64 8"])
+    name = add_value!(writer, ["ptrtoint ptr ", bytes, " to i64"])
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_CHECK), "(ptr %table, i1 ", is_free, ", i64 ", make_number_text(FAULT_DECLARES), ", i64 ",
+        declaration, ", i64 ", name, ")"])
+end
+
+# `with(f, DEPTH => 2)`: the function and the values, in the order of the text, then the change of each number into the type of its scoped value, the new
+# values of the scoped values, the call, and the values before. An exception that leaves the call takes the values back in the run process. Return the
+# value of the call, or a null address when a function that the run finds gives none.
+function write_with!(writer::LlvmWriter, node::Node)
+    checker = writer.checker
+    call = node.children[1]
+    called = write_value!(writer, call.children[1])
+    values = String[]
+    for index in 2:length(node.children)
+        push!(values, write_value!(writer, node.children[index].children[2]))
+    end
+    for index in 1:length(values)
+        pair = node.children[index + 1]
+        placed = write_placed!(writer, node, values[index], pair.children[2].type, pair.type)
+        values[index] = write_converted!(writer, placed, pair.type, NAME_ANY)
+    end
+    note_node!(writer, node)
+    for index in 1:length(values)
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_SET_SCOPED_VALUE), "(ptr %table, i64 ", get_scoped_number(node.children[index + 1]), ", ptr ",
+            values[index], ")"])
+    end
+    result = ""
+    if call.name != 0
+        result = write_value!(writer, call.children[2])
+    elseif call.target != 0
+        needed = get_called_types(checker, checker.called_slots[call.target])
+        result = write_call_of!(writer, call, [write_argument!(writer, called, call.children[1].type, needed[1])])
+    else
+        result = write_open_call!(writer, call, write_converted!(writer, called, call.children[1].type, NAME_ANY), "")
+    end
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_LEAVE_SCOPED_VALUES), "(ptr %table, i64 ", make_number_text(length(values)), ")"])
+    return result
+end
+
+# Whether the call in a `with` can give no value, so that a use of its value needs a check.
+function can_miss_value(node::Node)
+    return node.kind == NODE_CALL && node.name == NAME_WITH && node.children[1].name == 0 && node.type == NAME_ANY
+end

@@ -3,7 +3,8 @@
 > **Kind:** design · **For:** developer · **Status:** current · **Stands on:** [runtime.md](runtime.md), [machine-code.md](../compiler/machine-code.md)
 
 This document says where the values of a program lie while it runs, and how the run gets memory back. The plan is
-[the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md): its steps 1 and 2 are built.
+[the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md): its steps 1 and 2 are built, and
+parts of its steps 3 and 4 ([below](#limits-of-today)).
 
 ## The region and its two forms
 
@@ -31,7 +32,7 @@ pages:   | a  b  c  d  ... free |  e  f  g ... |  h (20 KB, pages of its own) | 
  New values lie one after the other in the room of a page. A value larger than 16 KB gets pages of its own. A page is cleared before
 its next use, so each part of a value that the code did not write yet is 0. Each run starts with all pages free. After a run, the process keeps
 16 MB of pages, and gives the others back to the system. An instance is the exception: it keeps its region between its requests, and the values
-that its variables reach live in each next run ([instance.md](instance.md)). A search gives pages back during the run too, in step 6 below.
+that its variables reach live in each next run ([instance.md](instance.md)). A search gives pages back during the run too, in step 7 below.
 
 ## When a search starts
 
@@ -48,18 +49,22 @@ The search (`search_memory`) first clears 16 KB of the stack below its frame. It
 old address there would keep a dead value alive.
 
 1. It reads each word of the stack of the run, from its own frame to the start of the run, and the registers that the callers keep. In an instance,
-   it also reads the words of the variables. A word counts
+   it also reads the words of the variables. The value of each `with` that waits counts as such a word. A word counts
    when it points into a value, with the 8 bytes before the value, or exactly to its end. In a page that got values after the last search, the values
    lie one after the other, so the search walks from the start of the page to the word. In another page, only a value with a mark of the last search
    counts, because a value without one was dead then.
 2. It clears the marks of the pages in use, because a page is free only with clear marks. Then it marks these values, each fixed value, and each
-   value that a pointer of a marked value names. The description of the type says where the pointers are.
+   value that a pointer of a marked value names. The description of the type says where the pointers are. A tuple in the place of an open type says it
+   itself: its form holds the types of its parts, and the search reads the description of each one (`find_next_pointer`).
    The 8 bytes before a value tell if it is in the pages, and not its address: an array without room has a block of 16 bytes, so the address of its
    elements is the end of the block, and it can be the end of the used pages. A block of
-   elements counts with all its room, because the code can hold the address of the elements without the array. A place behind the last element holds 0,
-   or a value that a search kept before.
-3. It frees each page without a marked value. A large value frees all its pages.
-4. It moves the values of each nearly empty page, with less than half of its bytes alive, into free pages, one after the other. The 8 bytes before an
+   elements counts with all its room, because the code can hold the address of the elements without the array. A place behind the last element holds no
+   address, because `pop!` clears the place of an address, as Julia does. So a value that left its array can become free. After `popfirst!`, the array starts at a
+   later element of its block, and the search finds the start of the block from the number before this element
+   ([An array that drops its first elements](#an-array-that-drops-its-first-elements)).
+3. It puts `nothing` into each marked weak reference whose value has no mark ([Weak references](#weak-references)).
+4. It frees each page without a marked value. A large value frees all its pages.
+5. It moves the values of each nearly empty page, with less than half of its bytes alive, into free pages, one after the other. The 8 bytes before an
    old value then hold its new address. A page that a word of the stack points into does not move, so a word of the stack never needs a correction.
    The page of a fixed value or of a value with the bit of C does not move, and for an array also the page of its block of elements, because C keeps
    the address of the elements. A page that the process still shares with a copy of itself, or with the process that it is a copy of, does not move,
@@ -67,9 +72,9 @@ old address there would keep a dead value alive.
    kernel, which it maps where the run read memory that it never wrote, does not count
    ([decision 97](../../design/architecture-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)).
    A page moves only when its values fit into free memory, and a large value never moves.
-5. It corrects each pointer of each marked value, and the elements of each array, to the new address. It writes only where a pointer changes. Then it
+6. It corrects each pointer of each marked value, and the elements of each array, to the new address. It writes only where a pointer changes. Then it
    frees the emptied pages.
-6. It gives the system back each free page that the run wrote, beyond as many as the run can take until the next search. The pages that stay cost
+7. It gives the system back each free page that the run wrote, beyond as many as the run can take until the next search. The pages that stay cost
    only a clear when the run takes them again.
 
 ```
@@ -80,6 +85,55 @@ after:   page 1 free             page 2 free                  page 3 | d . . . |
 The marks are one bit for each 8 bytes of the region, beside it. A walk over the marks of a page reads 64 bits at a time. The list of the pages, the marks and the lists of the search are mapped without memory
 behind them, so a run uses only what it writes ([decision 91](../../design/architecture-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
 [decision 92](../../design/architecture-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page)).
+
+## An array that drops its first elements
+
+An array is the address of its elements, their number and their room. The elements lie in a block of their own, after the type of the array and the
+room of the block. `popfirst!` leaves the other elements at their places. It moves the address by one element, and it writes the number of
+the dropped elements as a negative number into the 8 bytes before the new first element:
+
+```
+                 block                                             array
+[a, b, c]        | -type | room 4 |  a   |  b   |  c   |      |    elements at a, count 3, room 4
+popfirst!        | -type | room 4 |  -1  |  b   |  c   |      |    elements at b, count 2, room 3
+popfirst!        | -type | room 4 |  -1  |  -2  |  c   |      |    elements at c, count 1, room 2
+```
+
+- **A room is never negative,** so the sign of the 8 bytes before the elements says if the array dropped some. `get_block` of [Machine.c](../../../runtime/Machine.c) gives the
+  start of the block from this number. The code for an index, `length`, `push!`, `pop!` and a loop does not know about it.
+- **The place of a dropped element holds no pointer,** so its value does not stay alive.
+- **A `push!` into a full array that dropped as many elements as it has** moves the elements to the start of the block and takes no memory. So a queue
+  that keeps its length keeps its block, and each element moves about once. When an element has a pointer, the old places get 0.
+- **Elements whose size is no multiple of 8 bytes,** such as `Bool`, `UInt8`, `Int32` and `Char`, have no place for the number, so they move.
+- **In a traced run,** a full array always gets a new block, because both runs must ask for the same memory
+  ([decision 155](../../design/architecture-decisions.md#155-popfirst-leaves-the-other-elements-at-their-places)).
+
+## Weak references
+
+A `WeakRef` is a value in the pages with one field, `value`. Its description has the kind 6 in place of the kind of a struct, so the search
+treats this field in its own way ([decision 49](../../design/architecture-decisions.md#49-a-weak-reference-does-not-keep-its-value)):
+
+| Step of the search | What it does with a `WeakRef` |
+| --- | --- |
+| 2, the marks | It marks the `WeakRef`, but not its value. The page of the `WeakRef` gets a sign, so the next step finds it without a list. |
+| 3, the empty references | It walks through the marked values of each page with the sign. When the value of a `WeakRef` has no mark, the field gets the address of a value `nothing` that lies outside of the pages. |
+| 6, the correction | It writes the new address of a value that moved, as in each other struct. |
+
+- **When a value goes:** when no variable, no fixed value and no marked value names it, also when it lies in a circle of values. A word of the stack that
+  looks like its address keeps it.
+- **A variable keeps its value up to its last use, and not up to the end of its function,** as in Julia. But the machine code can keep the address longer than Julia
+  does. So a program that needs an empty reference drops the value in a function that ends before the search.
+- **A number, or a struct that can not change, goes with the first search.** The field has the type `Any`, so such a value gets a box, and only the
+  `WeakRef` names this box. In Julia, some of these values stay. So a weak reference is useful only for a value that can change, a text or an array.
+- **A shared page:** a correction of a `WeakRef` would write into a page that a copy of the process shares. So the page of its value does not move, as for each
+  other pointer of a shared page. A `WeakRef` that becomes empty writes into its page.
+- **The result of a test:** the run process notes that a search made a `WeakRef` empty, and the store then keeps no result of the test
+  ([runtime.md](runtime.md#the-run-of-a-test)).
+- **The fact "the same result each time"** is a no for a method that reads the value of a `WeakRef`, because the place of a search in the run decides what the read gives. It is unknown for a method
+  with a use such as `item.value` of a value of an open type, which only can be a `WeakRef`, so this method can declare `same_result`. A run at the safety level 2 ends at such a read in a method that declares `same_result`
+  ([decision 140](../../design/architecture-decisions.md#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one)).
+- **`@noinline`** keeps the code of a method out of its callers. A test uses it for the function that makes the values, because the address of a value can
+  stay in the frame of a function until the function ends.
 
 ## The settings of the tests
 
@@ -117,6 +171,7 @@ the rows "longest search for free memory".
 | Function of the language | What it does |
 | --- | --- |
 | `GC.gc()` | starts a search now ([decision 95](../../design/architecture-decisions.md#95-gcgc-starts-a-search-and-a-search-gives-free-pages-back-to-the-system)) |
+| `WeakRef(value)` | makes a reference that does not keep its value. Its field `value` gives the value, or `nothing` after a search that freed the value ([above](#weak-references)). |
 | `objectid(value)` | gives a number: from the contents of a value that can not change, and from the run at the first ask for a value that can change. The number stays when the value moves ([decision 98](../../design/architecture-decisions.md#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)). A value of an open type has the number that it has with its exact type ([decision 114](../../design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)). |
 | `fix_address!(value)`, `free_address!(value)` | keeps a value alive and at its place while C holds its address in a way that the compiler does not see ([machine-code.md](../compiler/machine-code.md#what-belongs-to-the-code)) |
 
@@ -129,10 +184,17 @@ A run that takes more memory than its region has ends with the outcome `stopped`
 ## Limits of today
 
 - A page that a word of the stack points into does not move. A word of the stack that looks like an address keeps a dead value alive.
-- A program has no weak references yet. A value stays fixed only until the end of its run, because the memory of the run ends then.
+  The start of the memory of a value is also the end of the value before it, and the end of a value counts. So a variable can keep the dead value that lies
+  right before its own value. In 428 random graphs of 400 values, with a search at each new value, this kept a dead array in two graphs, and a weak reference
+  to a value that this array names was not empty.
+- A traced run and the compiler in the process of Julia have no search, so no `WeakRef` becomes empty there. An `explain` of a test that needs an empty `WeakRef`
+  can then show another result than the test has.
+- `WeakKeyDict` is part 5 of step 4 of the plan.
+- A value stays fixed only until the end of its run, because the memory of the run ends then.
 - A large value never moves, so many large values of different sizes can leave free pages that no new large value fits into.
 - The search runs in the thread of the program. A run has one thread.
 - A search with many waiting calls is slow: about 10 µs for each call that holds an address in a new page, so 0.4 s with 40,000 calls (2026-12-22). For each
   address in such a page, the search goes through the values of the page from its start.
-- Step 3 of the plan has its parts 1 to 3: `try` and `throw`, the exceptions of the faults, and a full stack as an exception. The rest of step 3 and steps 4 to 6
-  are open: the list of the calls, the report of a fault with exceptions, scoped values and dictionaries, the check before an update, and the proof with its measures.
+- Step 3 of the plan has its parts 1 to 3: `try` and `throw`, the exceptions of the faults, and a full stack as an exception. Step 4 has its part 1:
+  weak references and `@noinline`, and its part 2: scoped values. The rest is open: the list of the calls, the report of a fault with exceptions, dictionaries, the check before an update, and the proof with its
+  measures.

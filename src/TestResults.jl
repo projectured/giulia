@@ -1,15 +1,17 @@
 # Keeps the results of tests. A result depends on the machine code of the functions that ran, on the methods that its calls with values
-# of open types selected, and on the run process. So a result holds in each program that has the same keys in the slots that ran and
+# of open types selected, on the fields that it found by their names, on the descriptions of types that the run read, and on the run process. So a result holds in each program that has the same keys in the slots that ran and
 # in the names of these selections. The store keeps the names of both with each run.
 
 # Only the code decides whether a test passes or fails. The other outcomes can come from the
 # machine. A test whose stack was full, also when a `catch` took the exception, depends on the size of
-# the frames in its code, and on a function that could not start. No mark tells which one it is.
+# the frames in its code, and on a function that could not start. No mark tells which one it is. A test
+# in which a search made a `WeakRef` empty depends on when the search started, and so on how much memory
+# its code uses. `depends_on_memory` says both.
 const KEPT_OUTCOMES = (passed, failed)
 
 "Whether the result of a test holds again. A C function can read what the store does not see, such as a file or a clock."
 is_kept(checked::CheckedProgram, result::TestResult) =
-    result.outcome in KEPT_OUTCOMES && !result.was_stack_full && all(slot -> depends_only_on_arguments(checked, slot), result.used_slots)
+    result.outcome in KEPT_OUTCOMES && !result.depends_on_memory && all(slot -> depends_only_on_arguments(checked, slot), result.used_slots)
 
 function compute_result_key(runtime_version::String, keys::Vector{String})
     text = IOBuffer()
@@ -20,7 +22,8 @@ end
 
 """
 The key of each name of a run in a checked program, or `nothing` when the program has no slot of one of them. A slot has the key of its
-code. A selection `selected f(M)` has the key of the methods that the call `f(M)` selects in the program.
+code. A selection `selected f(M)` has the key of the methods that the call `f(M)` selects in the program, a field `found size(Item)` that of the
+field that the compiler finds, and a type `type Box` that of its description.
 """
 function find_used_keys(checked::CheckedProgram, names)
     all(name -> is_selected_name(name) || haskey(checked.keys, name), names) || return nothing
@@ -28,15 +31,15 @@ function find_used_keys(checked::CheckedProgram, names)
     return String[is_selected_name(name) ? selection_keys[name] : checked.keys[name] for name in names]
 end
 
-"The key of each of some names `selected f(M)` in a checked program."
+"The key of each of some selections in a checked program."
 compute_selection_keys(checked::CheckedProgram, names) = isempty(names) ? Dict{String,String}() : @lock COMPILER_LOCK begin
     (; program) = use_questions!(checked)
     Dict{String,String}(name => compute_selection_key(program, name) for name in names)
 end
 
 function compute_selection_key(program::Compiler.Program, name::AbstractString)
-    call = Compiler.get_number!(program.names, String(chopprefix(name, Compiler.SELECTED_NAME_START)))
-    number = Compiler.get_question!(program, Compiler.ASK_SELECTION, call)
+    row = Compiler.get_number!(program.names, String(name))
+    number = Compiler.get_question!(program, Compiler.get_key_kind(program.names, row), Compiler.get_key_name(program.names, row))
     Compiler.find_answer!(program, number)
     return bytes2hex(sha256(string(name, '\n', program.answers.texts[program.questions[number].answer])))
 end
@@ -51,7 +54,7 @@ function find_result(store::Store, checked::CheckedProgram, runtime_version::Str
         keys === nothing && continue
         rows = run_query!(store.database, "SELECT outcome FROM results WHERE run = ? AND keys = ?", run, compute_result_key(runtime_version, keys))
         isempty(rows) || return TestResult(test, TestOutcome(only(only(rows))), 0, false, Set{String}(filter(!is_selected_name, names)),
-                                           Set{String}(filter(is_selected_name, names)), NO_FAULT)
+                                           Set{String}(filter(is_selected_name, names)), NO_FAULT, NO_CALLS)
     end
     return nothing
 end

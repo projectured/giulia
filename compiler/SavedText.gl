@@ -81,7 +81,7 @@ end
 
 function get_kept_text!(texts::Vector{SavedText}, index::Int)
     while length(texts) < index
-        push!(texts, SavedText("", "", "", "", 0, Int[], 0, ""))
+        push!(texts, SavedText("", "", "", "", "", 0, Int[], 0, ""))
     end
     return texts[index]
 end
@@ -186,11 +186,12 @@ function keep_thing_text!(bound::BoundProgram, texts::Vector{SavedText}, index::
     thing = load_thing!(bound, index)
     answer = get_method_answer(bound, index)
     if saved.version == 0 || saved.content != thing.content || saved.requires != thing.requires || saved.provides != thing.provides ||
-       saved.declares != thing.declares || saved.answer != answer || !has_same_numbers(saved.sources, sources)
+       saved.declares != thing.declares || saved.keeps != thing.keeps || saved.answer != answer || !has_same_numbers(saved.sources, sources)
         saved.content = thing.content
         saved.requires = thing.requires
         saved.provides = thing.provides
         saved.declares = thing.declares
+        saved.keeps = thing.keeps
         saved.answer = answer
         saved.sources = sources
         definition = make_shown_definition(bound, index, is_for_file)

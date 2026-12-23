@@ -42,6 +42,11 @@ value from the description of the type in its table, and from the name of the ty
 that its code reaches, with the long numbers of the things. The server shows the answer with the names of now, so a rename needs no new names
 in the instance. A value in a place of an open type has the number of its type before it, so the print reads its description there ([decision 114](../../design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)).
 
+A request can find a field by its name in a value of an open type, such as `items[1].size`. So each request also gives the names of the fields of
+each type that its code reaches ([decision 158](../../design/architecture-decisions.md#158-a-run-gets-the-names-of-the-fields-beside-its-table)). A
+variable can hold a value whose struct the code of a later request does not name, and a rename can change the name of its field in between. So a
+request with such a use reaches the description of each struct that a run of the store had, and it gets their names of now.
+
 The instance keeps the bytes of each variable with the text of its type. The copy of the holder first asks the instance for these types, and then
 sends the request, on one connection. The instance takes one connection at a time. So no other request changes a variable between the question
 and the request, and a second request waits for the first one.
@@ -61,6 +66,15 @@ Before the code runs, the instance makes a copy of itself, the *backup*, which w
 | the agent leaves during the code | nothing | sees that the connection closed, ends the instance, and is the instance now |
 
 So each request gets one answer. A death after `d` loses the instance with no answer.
+
+The fault holds the calls that waited, so the answer of a request that failed has them in the field `calls`, as the answer of a test ([runtime.md](runtime.md#the-calls-that-waited)).
+A request whose value comes from `catch_backtrace()` has the calls of this value there, because its print is only `Base.Backtrace()`:
+
+```text
+get_calls(1)     {"outcome": "passed", "value": "Base.Backtrace()", …, "calls": [{"method": "count_down(Int)", "expression": "error(\"the end\")"}, …]}
+```
+
+Such a value names a call by the method and by its place in the method. So after an update of the instance that changes this method, a value from before can show another expression.
 
 While the code of a request runs, the instance tells the system to write no report of a crash (`prctl` with `PR_SET_DUMPABLE`). The system
 closes the pipe only after it wrote the report, and on many systems this takes seconds. In this time, other processes of the user can not read
@@ -116,9 +130,10 @@ branch, and the instance belongs to this branch from then on. An update changes 
    answer has an empty list `changed`.
 2. It compares the structs of both programs. When the type of a variable is or holds a struct that changed, the update is refused. A place of
    an open type holds each struct below its type: the members of a union, or each struct below an abstract type or `Any`. The list
-   `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]`, and the struct. A variable that can hold a
-   function that the newer program does not have also refuses the update. A place can hold a function when its type is that of the function,
-   `Function` or `Any`, and the code of a request reached the type of the function before.
+   `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]`, `pair[2]` in a tuple or `size.width` in a tuple with names, and the struct.
+   A tuple of the type `NamedTuple` can have each struct and each function as a part. A variable that can hold a function that the newer program
+   does not have also refuses the update. A place can hold a function when its type is that of the function, `Function`, `NamedTuple` or `Any`, and
+   the code of a request reached the type of the function before.
    **A closure** has only its number in the text of its method, so the update compares the closures of both programs too. A closure is an old value
    when its method is gone, when it uses other variables, or when its text now has another number, as after a new closure before
    it. When its text is gone, the closure is still the same one as long as its method has as many closures as before: its variables stay, and it

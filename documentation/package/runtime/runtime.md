@@ -36,8 +36,10 @@ that runs a test closes the new number. A test and an instance also have an empt
 The client finds the socket of the server beside its own file. It sends the arguments of the command line, and it prints the answer
 ([Client.c](../../../runtime/Client.c)).
 
-- It makes a whole path from the folder of `save`, `load`, `write-seed` and `build`, because the server has another folder of work.
-- It reads its input only for `set`, or when the last argument is `-`.
+- It makes a whole path from the folder of `save`, `load`, `write-seed` and `build`, because the server has another folder of work. The file of `build` is its third word that is no
+  part of the options `--safety` and `--small`.
+- It reads its input only for `set`, for `evaluate` with the code `-`, and for `merge` with the option `-`, which can stand at each place after the two branches. In each other
+  command, `-` is a name or a text.
 - The first byte of an answer is `0` for a good request and `1` for another one. The exit code of the client is then 0 or 1.
 - The first byte `r` says that this process must run a program. The client then is the program that runs.
 - Without an answer, the client prints `the server gave no answer` and ends with the exit code 100.
@@ -70,7 +72,7 @@ ends as `stack_full`, with the reason `the stack is full`.
 ```
 
 - **The code of the program** can use the 8 MB and the reserve. It touches each page of its frames, so it always reaches the page without access.
-  The signal handler `handle_full_stack` of [Call.c](../../../runtime/Call.c) then writes the frame pointer, the place and the stack pointer of the
+  The signal handler `handle_full_stack` of [Call.c](../../../runtime/Call.c) then writes the place and the stack pointer of the
   last handler into the registers of the signal, and returns. So the run continues at the `catch`, as after a `throw`.
 - **A function of the machine** must not stop in the middle of its work, because a list or a table can then be wrong. So the code calls it through an
   entry that uses no stack: it compares the stack pointer with `stack_limit`, and below it, it reads the page without access. The same signal
@@ -98,10 +100,36 @@ names the call and the methods. Without a winner, these are the first two method
 the compiler names them for exact types. A run process that prints for the person itself keeps these names beside its table, as the program shows them
 ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)). A new code file empties the table, because it can put another block at the address of an old one.
 
-`===` with two values of open types asks the process too: `is_same_value` compares the two values by the description of their type.
+`===` with two values of open types asks the process too: `is_same_value` compares the two values by the description of their type. All tuples have one type number in such a place, so
+the process reads the types of the parts in the tuple itself (`Tuple` and `find_next_part` in [Runtime.h](../../../runtime/Runtime.h)). `===`, `objectid`, the print and the search use this one walk over the parts.
+All tuples with names have another number, and the first part of each one is a symbol with its names, so this walk compares the names too.
 
 `hasmethod` with `typeof` of a value of an open type asks `has_method`, which reads the block `has f(T)` and the same table. When no method fits, it
 gives `false`, and the row gets the entry 0, so a call with these types stops as on a miss ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
+
+`invoke` with `typeof` of such a value asks `select_method` as a call does. At the place of a written type, it gives this type in place of the type of the value
+([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)).
+
+## The fields that a run finds
+
+The code of `item.size` for a value of an open type calls `find_field`, `read_field` or `write_field` in [Machine.c](../../../runtime/Machine.c). The process keeps two kinds of names
+beside its table: for the slot `field size` the name of the field, and for the slot of each type the names of the fields of this type, in the order of its description. A request
+gives the second kind with the negative number of the slot. Only a request whose code has a slot `field X` has these names. They are the names of now, so a new name of a field
+changes no code ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)).
+
+The first use of a name with a type compares the names, and puts the place and the type of the field into the table of selections. The key of this row is the address of the names of the
+fields of the type, the slot of the use, and the description of the type. New names empty the table.
+
+A type without the field gives a `FieldError`. A mark before a name says that only Julia has the field, such as `size` of an array: the run then stops, and no `catch` takes this end.
+The same is so for a write into a struct that can not change, for a value that does not have the type of the field, for a tuple, and for a struct with more than one field of the name.
+The variables that a closure uses are names of fields with this mark, because Julia keeps them so. A read of the value of a `WeakRef` ends the run when a method declares
+`same_result`, as the code of a method does when it knows the type.
+
+Each kind of run gets the names in the same way: a test, a traced run, `giulia run`, an instance, a seed, and an executable, which has them in its file. The names
+of an executable do not change.
+
+The record of a test gets each new row, with the slot of the use and the type. A write also reads two descriptions: that of the struct, to know if it can change, and that of the
+type of the new value, for the abstract types above it. So the write marks the slots of these types, and the record names them.
 
 ## The table of symbols
 
@@ -131,11 +159,15 @@ The marks lie in memory that the copy shares with the run process, so they are k
 of the copy lies in such memory too. A test that needs more than 1,048,576 numbers for its rows stops.
 
 ```json
-{"test": "test_last()", "outcome": "stopped", "exception": "BoundsError", "reason": "the index 4 is outside, the number of elements is 3", "used": ["test_last()"]}
+{"test": "test_last()", "outcome": "stopped", "exception": "BoundsError", "reason": "the index 4 is outside, the number of elements is 3",
+ "calls": [{"method": "test_last()", "expression": "values[4]"}], "used": ["test_last()"]}
 ```
 
 The store keeps the outcomes `passed` and `failed`. A kept result holds in each program in which the slots that ran
-have the same keys, and the calls with values of open types select the same methods ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). The other outcomes can come from the machine, so these tests run each time. A test that called a C
+have the same keys, the calls with values of open types select the same methods, and the types whose abstract types the run read have the same descriptions ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). For a field that the run found by its
+name, the compiler finds the same field, place and type in the struct ([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)). The other outcomes can come from the machine, so these tests run each time.
+Two kinds of tests run each time also when they passed, because their results depend on the memory that the code uses: a test whose stack was full, and a
+test in which a search made a [`WeakRef`](memory.md#weak-references) empty. A test that called a C
 function also runs each time. But the program can declare that the function depends only on its arguments, with a constant
 such as `const LIBC_strlen_is_pure = true`. In the server in the language, a kept result also holds on another kind of processor, but not when C got or gave a float
 ([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)).
@@ -144,6 +176,38 @@ such as `const LIBC_strlen_is_pure = true`. In the server in the language, a kep
 
 The run process of the tests is in [TestRun.c](../../../runtime/TestRun.c). The server that starts it decides how many copies run at the same time, and
 it gives the time limit: `TEST_TIME_LIMIT` in [TestRun.gl](../../../server/TestRun.gl), and the same number in the server in Julia.
+
+## The calls that waited
+
+A run that ends with an exception or with a full stack has a list of the calls that waited for its last call. The answers of `test`, `explain` and `evaluate` give it in the field `calls`, the
+innermost call first:
+
+```text
+function check(x::Int)                      "calls": [{"method": "check(Int)", "expression": "throw(TooLarge(x))"},
+    if x > 3                                          {"method": "outer(Int)", "expression": "check(x + 1)"},
+        throw(TooLarge(x))                            {"method": "test_outer()", "expression": "outer(5)"}]
+    …
+```
+
+- **The list belongs to the throw.** `rethrow()` and the end of a `finally` throw the exception with the list of its first throw, and `throw(exception)` starts a new one. A throw writes the calls
+  up to the function with the `catch`. The calls that wait for this function follow when the exception goes on, or when the program calls `catch_backtrace()`
+  ([machine-code.md](../compiler/machine-code.md#exceptions)). A throw that a `catch` 10 calls up takes needs 0.05 to 0.11 µs.
+- **How the walk works.** The code of a call does nothing for the list. [WaitingCalls.c](../../../runtime/WaitingCalls.c) starts with a place in the code and the stack pointer there: that of the last entry of
+  the machine, or that of the signal of a full stack. The [table of the block](../compiler/machine-code.md#the-table-of-the-calls) says where the frame ends. The word there is the place in the
+  function before it, and so on until the start of the run.
+- **The run process knows no name.** It gives each call as two numbers: the slot of the method, and the place of the call among the calls of the method. The server asks the compiler for the expression
+  only when it writes an answer (`ASK_CALL_NODES`).
+- **A long list.** Of more than 20 calls, the answer has the first 15 and the last 5, and `more_calls` is the number of the others. The walk goes over all of them, but the list holds only
+  these 20, so it has one size and needs no memory of the program. It remembers what the table says
+  about 1,024 places, so a recursion reads the table one time for each of its calls in the text.
+- **A closure and an operator of a program** are calls as each other one. A closure has the name that each answer gives it, such as `closure 1 of test_sum()(Int)`, and the expression comes from
+  the text of its method. An expression with a `do` block of many lines ends after the first line with ` …`. The code between the call of a function as a value and the function has no line.
+- **A call without an expression** is one in code that the compiler makes, such as the method of a default value, and one in a closure of a request, whose text is in no method.
+- **No list** has a run that ends in another way: at a limit of the language, a broken declaration, the time limit or a crash. A full stack in a function of a C library has none either, because the
+  walk knows no frame of such a function.
+- **A call can be missing.** The call at the end of a function can be a jump, and then the function does not wait any more. The code of a request is in no list, because it is no method.
+- **An executable and the server itself** have no tables, so a run there has no list, and `catch_backtrace()` gives a value without calls. The run process of an executable
+  does not have the code of the walk, because only `open_program` of the code file of a store names it.
 
 ## A program that runs
 
@@ -161,7 +225,7 @@ of JSON for each of these events:
 {"step": 2, "fault": "stopped", "reason": "…"}               the same, for a program that ended its run
 ```
 
-The state holds numbers, characters, symbols, `Bool` values and structs of them that can not change. The memory of a step is free after it.
+The state holds numbers, characters, symbols, `Bool` values and structs of them that can not change, and no tuple yet. The memory of a step is free after it.
 A float in the state is a number of JSON in the form of `string` of Julia. JSON has no number for `NaN`, `Inf` and `-Inf`, so they
 are the texts `"NaN"`, `"Inf"` and `"-Inf"`. A character in the state is a text of JSON with its `repr` of Julia, such as `"'a'"`, and so is a symbol, such as `":size"`.
 An address of C is a text too, such as `"Ptr{Int32}(0x00007f12a4c81010)"`.
@@ -206,10 +270,11 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Runtime.h](../../../runtime/Runtime.h) | what the C files share: the program table, the layout of a value, the description of a type, the outcomes, and the functions of each file |
 | [Process.c](../../../runtime/Process.c) | the helpers of each run process: reads, writes, the file number of the answers, the memory of C, and `fail`, which prints a line and ends the process with the exit code 100 |
 | [Client.c](../../../runtime/Client.c) | sends a command and prints the answer |
-| [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types and of the blocks of methods beside it |
+| [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types, of the fields and of the blocks of methods beside it |
 | [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |
+| [WaitingCalls.c](../../../runtime/WaitingCalls.c) | the list of the calls that waited when a run ended |
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
-| [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers and a text, and the rows that each test added to the table of selections |
+| [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers, a text and the calls that waited, and the rows that each test added to the table of selections |
 | [FunctionRun.c](../../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
 | [TracedRun.c](../../../runtime/TracedRun.c), [TracedRun.h](../../../runtime/TracedRun.h), [Comparison.c](../../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
 | [ProgramRun.c](../../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |

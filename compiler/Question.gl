@@ -39,7 +39,11 @@ const ASK_ENDS = 32                          # the fact that each call of the me
 const ASK_SAME_RESULT = 33                   # the fact that the method in a slot gives the same result each time
 const ASK_THROWS_NOTHING = 34                # the fact that no exception leaves the method in a slot, and the types of those that can
 const ASK_CLOSURE = 35                       # the slot of the code of the closure with a type, and its layout, or "" for a closure in code that never runs
-const KIND_COUNT = 35
+const ASK_CALL_NODES = 36                    # the number of the expression of each call in the text for LLVM of the function in a slot, one in each line
+const ASK_EXACT_TYPES = 37                   # the fact that the method in a slot has no step whose cost depends on a type that only the run knows
+const ASK_FIELD = 38                         # what a use of a field by its name finds in a value of a type, such as `size(Item)`
+const ASK_FIELD_STRUCTS = 39                 # an input: the structs that have a field with a name, one in each line, for each name of an open use
+const KIND_COUNT = 39
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -124,11 +128,11 @@ end
 # other: the computation stops, and `find_answer!` continues with the question that it needs.
 function is_in_chain(kind::Int)
     return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_NO_OUTSIDE_EFFECT || kind == ASK_GROUP_CALLS ||
-           kind >= ASK_ENDS && kind <= ASK_CLOSURE
+           kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind == ASK_EXACT_TYPES
 end
 
 function is_input(kind::Int)
-    return kind <= ASK_CONSTANTS || kind == ASK_METHOD_GROUPS || kind == ASK_GROUP_METHODS
+    return kind <= ASK_CONSTANTS || kind == ASK_METHOD_GROUPS || kind == ASK_GROUP_METHODS || kind == ASK_FIELD_STRUCTS
 end
 
 function get_question_state(program::Program, number::Int)
@@ -211,13 +215,19 @@ end
 function ask_each(program::Program, kind::Int, names::Vector{Int})
     texts = String[]
     for name in names
-        needed = program.needed
-        push!(texts, ask(program, kind, name))
-        if needed != 0 && !has_known_answer(program, kind, name)
-            push!(program.also_needed, get_question!(program, kind, name))
-        end
+        push!(texts, ask_also(program, kind, name))
     end
     return texts
+end
+
+# Ask one of some questions that a computation reads together. When an answer before it is missing too, `program.also_needed` gets this question.
+function ask_also(program::Program, kind::Int, name::Int)
+    needed = program.needed
+    text = ask(program, kind, name)
+    if needed != 0 && !has_known_answer(program, kind, name)
+        push!(program.also_needed, get_question!(program, kind, name))
+    end
+    return text
 end
 
 # Whether the text of an answer is in the memory.
@@ -531,10 +541,16 @@ end
 # Put a definition into a slot, or remove the one that is there with an empty text.
 function set_definition!(program::Program, slot::Int, text::String)
     source = get_question!(program, ASK_SOURCE, slot)
-    had_definition = program.questions[source].answer > 0 && get_answer_text!(program, program.questions[source].answer) != ""
+    old_text = get_input_text!(program, ASK_SOURCE, slot)
+    had_definition = old_text != ""
     set_input!(program, ASK_SOURCE, slot, text)
     push!(program.changed_slots, slot)
     name = find_function_name(program, slot)
+    if name == 0 && !is_thing_number(get_text(program.names, slot))
+        # In a program without things, a field has its name in its struct. In another one, the thing of the field has the name.
+        change_field_struct!(program, slot, old_text, false)
+        change_field_struct!(program, slot, text, true)
+    end
     if name != 0 && had_definition != (text != "")
         push!(program.changed_methods, slot)
         slots = get_methods(program, name)
@@ -555,6 +571,30 @@ function set_definition!(program::Program, slot::Int, text::String)
         end
         sort_texts!(texts)
         set_input!(program, ASK_METHODS, name, join_texts(texts, "\n"))
+    end
+end
+
+# Put a struct into the input `ASK_FIELD_STRUCTS` of the name of each field that its definition has, or take it away.
+function change_field_struct!(program::Program, slot::Int, definition::String, is_added::Bool)
+    if definition == ""
+        return
+    end
+    tree = read_source(program, definition)
+    if !is_struct(tree)
+        return
+    end
+    for field in get_fields(tree)
+        texts = String[]
+        for other in read_lines(program, get_input_text!(program, ASK_FIELD_STRUCTS, field.name))
+            if other != slot
+                push!(texts, get_text(program.names, other))
+            end
+        end
+        if is_added
+            push!(texts, get_text(program.names, slot))
+        end
+        sort_texts!(texts)
+        set_input!(program, ASK_FIELD_STRUCTS, field.name, join_texts(texts, "\n"))
     end
 end
 
@@ -784,7 +824,7 @@ function get_layer(kind::Int)
     if kind == ASK_CYCLES
         return 2
     elseif kind >= ASK_FUNCTION && kind <= ASK_TRACED_CODE || kind == ASK_REQUEST || kind == ASK_SUMMARY || kind >= ASK_CYCLE && kind <= ASK_NO_OUTSIDE_EFFECT ||
-           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING
+           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING || kind == ASK_CALL_NODES || kind == ASK_EXACT_TYPES
         return 3
     end
     return 1
@@ -894,6 +934,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_caller(program, name)
     elseif kind == ASK_TRACED_CODE
         return compute_traced_code(program, name)
+    elseif kind == ASK_CALL_NODES
+        return compute_call_nodes(program, name)
     elseif kind == ASK_COMPILER_PARTS
         return compute_compiler_parts(program, name)
     elseif kind == ASK_NAME_ROLE
@@ -906,25 +948,23 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_local_facts(program, name)
     elseif kind == ASK_SUMMARY
         return compute_summary(program, name)
-    elseif kind == ASK_READS_ONLY
-        return compute_fact(program, FACT_READS_ONLY, name)
-    elseif kind == ASK_NO_OUTSIDE_EFFECT
-        return compute_fact(program, FACT_NO_OUTSIDE_EFFECT, name)
-    elseif kind == ASK_ENDS
-        return compute_fact(program, FACT_ENDS, name)
-    elseif kind == ASK_SAME_RESULT
-        return compute_fact(program, FACT_SAME_RESULT, name)
-    elseif kind == ASK_THROWS_NOTHING
-        return compute_fact(program, FACT_THROWS_NOTHING, name)
     elseif kind == ASK_CLOSURE
         return compute_closure(program, name)
+    elseif kind == ASK_FIELD
+        return compute_field(program, name)
+    end
+    for fact in 1:FACT_COUNT
+        if kind == get_fact_question(fact)
+            return compute_fact(program, fact, name)
+        end
     end
     error("there is no such question")
 end
 
 # The tree in a slot. The text of a program can be read, because the store takes no other text. The compiler makes the tree of a type that it
 # defines, the tree of a method of the language, the tree of a default constructor from the fields of its struct, and the tree of a method of default
-# values, of a slot with keywords and of the code of a closure from the definition of its method. The name of the method of a request holds its text.
+# values, of a slot with keywords and of the code of a closure from the definition of its method, and the tree of the first value of a scoped value from
+# its definition. The name of the method of a request holds its text.
 function compute_tree(program::Program, slot::Int)
     bytes = UInt8[]
     if has_keyword_part(program.names, slot)
@@ -944,6 +984,12 @@ function compute_tree(program::Program, slot::Int)
         return make_text(bytes)
     elseif has_slot_start(program.names, slot, DEFAULT_SLOT_START)
         tree = make_default_tree(program, slot)
+        if tree.kind == NODE_FUNCTION
+            append_tree!(bytes, program.names, tree)
+        end
+        return make_text(bytes)
+    elseif has_slot_start(program.names, slot, FIRST_SLOT_START)
+        tree = make_first_tree(program, slot)
         if tree.kind == NODE_FUNCTION
             append_tree!(bytes, program.names, tree)
         end
@@ -991,6 +1037,30 @@ function ask_tree(program::Program, slot::Int)
     tree = read_tree!(TextReader(text, 1), program.names)
     number_nodes!(tree, 1)
     return tree
+end
+
+# The kind of the tree in a slot, or `NODE_NONE`. The checker asks for the kind of each type that it meets, so this reads only the first byte of the text.
+function ask_tree_kind(program::Program, slot::Int)
+    text = ask(program, ASK_TREE, slot)
+    if text == ""
+        return NODE_NONE
+    end
+    return get_byte(text, 1)
+end
+
+# The supertype that the definition of a type names, or `Any`. It is the first child of the tree, so this reads only the start of the text.
+function ask_supertype(program::Program, type::Int)
+    text = ask(program, ASK_TREE, type)
+    if text == ""
+        return NAME_ANY
+    end
+    reader = TextReader(text, 1)
+    read_node_start!(reader, program.names)
+    if get_byte(text, reader.place) != NODE_SUPERTYPE
+        return NAME_ANY
+    end
+    supertype = read_node_start!(reader, program.names)
+    return supertype.name
 end
 
 # The lines of some nodes of the tree in a slot, counted from the first line of its source.

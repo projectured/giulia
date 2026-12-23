@@ -1,7 +1,8 @@
 # The tests of a land run on GitHub
 
 > **Status (2026-12-22):** written after a discussion with the owner. Approved by the owner on 2026-12-22 ("yes, land and push the plan, then start
-> step 1"). The decisions that section 2 marks as proposals are the assistant's, and the owner approved them with the plan. The owner decides about P10 after step 3.
+> step 1"). The decisions that section 2 marks as proposals are the assistant's, and the owner approved them with the plan. The owner decided about P10 after the two rounds
+> of step 3, on 2026-12-23 ("Yes, refuse without being green").
 
 ## 1. The goal
 
@@ -87,7 +88,8 @@ An example with three branches:
 - **`main` moved without the queue.** Git refuses the push, because it is not a step forward. The script then merges and tests again.
 - **A script stops before its end.** Its entry stays on GitHub. The next script in the queue lands a green entry before its own, and removes a red one.
 - **A branch changes only plans and documents.** GitHub runs only the check of the documents, and the entry still waits for the entries before it.
-- **GitHub does not answer for 30 minutes.** The script removes its entry and says so. Then a land goes as today, with a complete run on this machine.
+- **GitHub does not answer for 30 minutes.** The script removes its entry and says so. When GitHub gives no result for a long time, the owner can switch the
+  protection of `main` off, and then a land needs a complete run on this machine.
 
 ## 5. The workflow
 
@@ -128,12 +130,14 @@ Each push of a step, also one to a branch `queue/*`, needs the word of the owner
 
 - [x] **Step 1: the workflow.** The start for `queue/**`, the three parts, the job for the comparisons, no second run on `main`, and the limit of the night. Proof: one push to a
   branch `queue/0-try` shows the time of each part, and the parts together have all test files and all checks. On `main` since 2026-12-22 (56c9e782); section 11 has the results.
-- [ ] **Step 2: the command.** `.github/land.sh` and the test file `LandTest`. The test uses a git repository in a temporary folder in place of GitHub, and a file in place of
+- [x] **Step 2: the command.** `.github/land.sh` and the test file `LandTest`. The test uses a git repository in a temporary folder in place of GitHub, and a file in place of
   the results. It has one test for each row of section 4: a conflict, a red entry, a red entry before this one, a green chain, a `main` that moved, a script that stopped, and
-  a GitHub without an answer. Its limit is 0.3 % of the budget.
-- [ ] **Step 3: the proof on GitHub.** Three branches at the same time, then a planted fault between two good branches. Then the owner decides about P10, and a push
+  a GitHub without an answer. Its limit is 0.3 % of the budget. On `main` since 2026-12-22 (2538fa36); section 12 has the results.
+- [x] **Step 3: the proof on GitHub.** Three branches at the same time, then a planted fault between two good branches. Then the owner decides about P10, and a push
   of a commit without a green run must be refused. This step gives the measures 1 to 4.
-- [ ] **Step 4: the rules.** `CLAUDE.md`, the testing guide, decision 146 and the requirement `GR-BOUNDED-TESTS` describe the new way. A message tells the other sessions.
+  The two rounds ran in the night to 2026-12-23, and the measures 2 to 4 hold. The protection of `main` is on since then. Section 13 has the results.
+- [x] **Step 4: the rules.** `CLAUDE.md`, the testing guide, decision 146 and the requirement `GR-BOUNDED-TESTS` describe the new way. A message tells the other sessions.
+  The step also has the check of the budget of each day, `test/check-budget.sh`; section 14 says why.
 - [ ] **Step 5: three days of use.** The plan gets the results of the five measures, and then it moves to `plan/done/`.
 
 ## 9. Not in this plan
@@ -170,3 +174,79 @@ The branch `queue/0-try` had the merge of step 1 with `main`, and the comparison
 - **A comparison is the longest job.** `proof` takes 30 s with 8 free cores here, and 201 s on a runner with 4 cores.
 - **The push of the tested commit to `main`** started only the check of the documents, and the delete of the branch started nothing.
 - **The number of an entry** is the count of the commits in its history, so no place must keep the last number.
+
+## 12. What step 2 gave
+
+The command landed its own branch as the entry `queue/986-land-command`.
+
+- **The time from the command to `main` was 4 minutes 40 s,** with three parts and no comparison. The limit of measure 1 is 6 minutes.
+- **The processor time on this machine was 1.1 s.** The limit of measure 4 is 10 s.
+- **`LandTest` has 24 checks** and needs 0.3 % of the budget. Four planted faults in the command, one at a time, did not pass: a red entry that stays in the queue, a
+  green entry that lands before an older one without a result, an entry that starts from `main` and not from the end of the queue, and a good branch that
+  counts as red because of the branch before it.
+- **The command lands each green entry before its own.** So it does not fit with entries that a person makes by hand and wants to land later.
+- **A check of `WorkersTest` failed by chance** in one run on GitHub. Julia has two ways to show the calls of a task that waits, and the test knew only one of them. It now
+  knows both.
+
+## 13. What step 3 gave
+
+**Round 1: three branches at the same time.** `land-messages`, `land-results` and `group-comparisons` entered the queue in 16 s, and the last one named 17 comparisons.
+
+- **All three were on `main` after 8 minutes 26 seconds.** The limit of measure 2 is 10 minutes. The first two were there after 5 minutes 14 seconds.
+- **At most eight jobs share the comparisons of an entry.** Before, each of 17 comparisons had its own job. GitHub runs 20 jobs at a time, so four of them waited for more than two
+  minutes, and the entry needed 10 minutes. Now the same comparisons need about 7.5 minutes, and the longest job has 419 s.
+- **The network had two short gaps** in this time, and the commands went on. But a look in a gap gave an empty list of results. Now such a look counts as no look, and `LandTest`
+  has a test for it.
+
+**Round 2: a planted fault between two good branches.** The branch `planted-fault` had one test that always fails.
+
+| Entry | Result | Time from the command |
+|---|---|---|
+| `own-depot` | on `main` | 4 minutes 7 seconds |
+| `planted-fault` | exit code 1, with the page of the run, the name of the test and its line | 4 minutes 55 seconds |
+| `land-network-gap` | it entered again without the fault, and then it was on `main` | 10 minutes 26 seconds |
+
+- **Only the branch with the fault left the queue, and `main` never had it.** Measure 3 holds.
+- **A good branch behind a red one needs the time of two runs.** Its first run goes on after the entry left the queue, but nobody reads its result.
+- **Measure 1 has three lands with an empty queue** and three parts: 4:40, 5:14 and 4:07. The limit is 6 minutes, and the median needs two more lands.
+
+**The protection of `main`.** The last job of each run has the name `green`, and it passes when all others passed. The names of the other jobs change with each entry, so
+GitHub can not ask for them. The setting of the branch has these values:
+
+| Setting | Value |
+|---|---|
+| the check that a commit needs | `green`, from GitHub Actions |
+| it is also true for the owner of the repository | yes |
+| a push with `--force`, a delete of `main` | refused |
+| a pull request, a review | not needed |
+
+- **A direct push of a commit without a green run was refused.** The next land of the queue took the same commit after its run.
+- **Each change lands through the queue,** also one that changes only documents. Only the owner can switch the protection off, in the settings of the repository.
+
+## 14. What step 4 gave
+
+**The check of each day did not exist.** P8 needs a run of each day on this machine. The guard of each day is step 6 of
+[the plan of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), and it is not built. So step 4 has a small one for the budget alone. The owner approved this
+way on 2026-12-23.
+
+- **`test/check-budget.sh`** runs all test files of `main` two times, compares the second run with the limit, and writes a finding. `LandTest` has its test. Four planted faults
+  did not pass: one run in place of two, a limit that is ignored, a file that failed without a finding, and a file without growth in the list.
+- **A timer of systemd on the machine of the agents** starts it each day at 08:40, from 2026-12-24 on. The hours from 02:00 to 08:30 belong to the measures.
+- **The session "Giulia coordinator" reads the finding** and gives it to the session whose land added the most.
+- **The limit is 110 % until the branches that wait on 2026-12-23 are on `main`,** and 100 % after that.
+- **When step 6 of the plan of the measures is done,** its guard takes this check over.
+
+## 15. What the first night of use changed (2026-12-23)
+
+The entry `queue/1182-waiting-calls` hung in the job of the comparisons `again` and `harmless`, past the limit of 15 minutes, and GitHub gave no log. One process of
+`harmless` takes up to 5.2 GB, and the command planned 2 GB, so its processes probably filled the 16 GB of the machine. The owner approved these corrections:
+
+- **`harmless` and `reports` plan 5 GB for each process,** so two or three run at the same time on GitHub.
+- **A run of chosen test files builds the server first,** in a process of its own, when one of the files uses it. Such a file made the build itself before, and came to
+  3,300 to 3,400 MB of its 3,500 MB.
+- **`times` in the workflow has the seconds of twelve kinds,** measured in runs on GitHub.
+- **The testing guide says what a session does** when a job on GitHub does not answer.
+
+**A check of `WorkersTest` failed by chance** in the entry `queue/1217-plain-tuples` on the same day. A process that crashes must end within 5 s there, and it did not. The runner
+of the tests did not switch off the report of a crash, which takes seconds on GitHub (section 15 of
+[the plan of the short tests](../done/the-tests-stay-short-and-github-does-the-heavy-work.md) has the same cause for an instance). Now it does, and the check has 8 s.

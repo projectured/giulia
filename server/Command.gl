@@ -3,6 +3,10 @@
 
 const SAFETY_OPTION = "--safety"
 const ONLY_OPTION = "--only"                 # the names of the definitions of a small merge come after it
+const KNOWN_OPTION = "--known"               # a merge brings the definitions that both branches have
+const USED_OPTION = "--with-used"            # a small merge also brings what its definitions use
+const REPLACE_OPTION = "--replace"           # a small merge takes the version of the source in each case
+const SMALL_OPTION = "--small"               # `build` leaves out the names for a debugger
 const PROCESS_LEVEL = -1                     # a request without `--safety` runs at the safety level of its process
 const WRONG_LEVEL = -2
 const AGAIN_OPTION = "--again"               # `test` also runs the tests that have a kept result
@@ -40,10 +44,11 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
     elseif command == "show" && count >= 1
         words = get_texts_behind(parameters, 1)
         return answer_show(store, holder, parameters[1], remove_text(words, "--numbers"), has_text(words, "--numbers"))
-    elseif command == "test" && count == 1
-        return answer_tests(store, holder, parameters[1], level)
+    elseif command == "test" && length(remove_text(parameters, "--all")) == 1
+        return answer_tests(store, holder, remove_text(parameters, "--all")[1], level, read_answer_limit(parameters))
     elseif command == "test" && has_text(parameters, AGAIN_OPTION) && parameters[1] != AGAIN_OPTION
-        return answer_tests_again(store, holder, parameters[1], remove_text(get_texts_behind(parameters, 1), AGAIN_OPTION), level)
+        named_tests = remove_text(remove_text(get_texts_behind(parameters, 1), AGAIN_OPTION), "--all")
+        return answer_tests_again(store, holder, parameters[1], named_tests, level, read_answer_limit(parameters))
     elseif (command == "uses" || command == "list" || command == "compare") && count >= 1
         query = read_query_parameters(get_texts_behind(parameters, 1))
         references = length(query.references)
@@ -93,33 +98,46 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         return answer_save(store, holder, parameters[1], parameters[2])
     elseif command == "write-seed" && count == 2
         return answer_write_seed(store, parameters[1], parameters[2])
-    elseif command == "build" && count == 3
-        return answer_build(store, parameters[1], parameters[2], parameters[3], level)
+    elseif command == "build" && length(remove_text(parameters, SMALL_OPTION)) == 3
+        words = remove_text(parameters, SMALL_OPTION)
+        return answer_build(store, words[1], words[2], words[3], BuildOptions(level, has_text(parameters, SMALL_OPTION)))
     elseif command == "collect" && count == 0
         return answer_collect(store)
     elseif command == "load" && (count == 2 || count == 3)
         return answer_load(store, parameters[1], parameters[2], get_parameter(parameters, 3, "HEAD"))
     elseif command == "merge" && count >= 2
         words = get_texts_behind(parameters, 2)
+        limit = read_answer_limit(words)
+        words = remove_text(words, "--all")
         text = ""
         if has_text(words, "-")
             text = input
-            words = remove_text(words, "-")
+        end
+        is_known = has_text(words, KNOWN_OPTION)
+        has_used = has_text(words, USED_OPTION)
+        is_replaced = has_text(words, REPLACE_OPTION)
+        for option in ["-", KNOWN_OPTION, USED_OPTION, REPLACE_OPTION]
+            words = remove_text(words, option)
         end
         place = find_text_place(words, ONLY_OPTION)
-        if place == 0
-            return answer_merge(store, holder, parameters[1], parameters[2], text, words)
-        elseif place < length(words)
-            return answer_small_merge(store, holder, parameters[1], parameters[2], text, get_texts_before(words, place), get_texts_behind(words, place))
+        if place == 0 && !is_known && !has_used && !is_replaced
+            return answer_merge(store, holder, parameters[1], parameters[2], text, words, limit)
+        elseif place == 0 && is_known && !is_replaced
+            return answer_small_merge(store, holder, parameters[1], parameters[2], text, words, MergeOptions(String[], has_used, false, limit))
+        elseif place != 0 && place < length(words) && !is_known
+            options = MergeOptions(get_texts_behind(words, place), has_used, is_replaced, limit)
+            return answer_small_merge(store, holder, parameters[1], parameters[2], text, get_texts_before(words, place), options)
         end
     elseif count >= 3 && parameters[2] == "--from"
         words = get_texts_behind(parameters, 3)
+        limit = read_answer_limit(words)
+        words = remove_text(words, "--all")
         if command == "set" && has_text(words, "--whole")
             command = "set --whole"
             words = remove_text(words, "--whole")
         end
         if is_edit_command(command, length(words))
-            return answer_edit(store, holder, parameters[1], parameters[3], EditCommand(command, words, input))
+            return answer_edit(store, holder, parameters[1], parameters[3], EditCommand(command, words, input), limit)
         end
     end
     return Answer(false, write_usage())

@@ -57,7 +57,7 @@ level, the second argument, as the language does at level 2.
 The declaration `no_outside_effect` has the check of level 2 too: it is active while a method that declares it runs, and while a test runs that
 does not declare `outside_effect`. A `ccall` of a function without the pure declaration is then a `DeclarationError` with the reason of the
 language, and so is `unsafe_store!`. The declaration `same_result` has this check too, and `objectid` of a value that can change, `unsafe_load` and
-`unsafe_string` are then such an exception.
+`unsafe_string` are then such an exception. So is a read of the value of a `WeakRef` or of a scoped value.
 
 The declarations `reads_only` and `writes` have the check of level 2 too. The content of each argument that the declaration keeps gets a number
 before the first `requires` and after the last `provides`, and two different numbers are a `DeclarationError` with the reason of the language.
@@ -71,14 +71,19 @@ so is a measure that is less than 0. The measure of a `while` has such a check a
 The declarations `throws_nothing` and `throws` have the check of level 2 too. An exception that leaves the body or a `provides` of the method, and whose type
 the declaration does not name, is a `DeclarationError` with the reason of the language. A full stack goes by.
 
-Each other `declares` has no check, so it goes away. A `catch` of the program throws a `DeclarationError` again, so the run ends with the first one. Stock
+Each other `declares` has no check, so it goes away. A `keeps` and a constant with a set of restrictions go away too, because only the compiler of the
+language checks them. A `catch` of the program throws a `DeclarationError` again, so the run ends with the first one. Stock
 Julia runs a program of the language with these checks, and `CompilerInJulia` runs the source of the compiler with them.
 """
 function add_condition_checks(expression)
     expression isa Expr || return expression
+    is_restriction_set(expression) && return nothing
     Meta.isexpr(expression, :function) && length(expression.args) == 2 && return add_method_checks(expression)
     is_c_call(expression) && return add_c_call_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
     is_memory_call(expression) && return add_memory_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
+    is_value_read(expression) && return :($(GlobalRef(@__MODULE__, :read_value))($(add_condition_checks(expression.args[1]))))
+    is_assignment(expression) && return Expr(expression.head, add_target_checks(expression.args[1]), add_condition_checks(expression.args[2]))
+    is_scoped_read(expression) && return Expr(:call, GlobalRef(@__MODULE__, :read_scoped_value), expression.args[1])
     Meta.isexpr(expression, :try) && return pass_broken_declaration(Expr(:try, map(add_condition_checks, expression.args)...))
     return Expr(expression.head, map(add_condition_checks, expression.args)...)
 end
@@ -162,7 +167,11 @@ function check_thrown_type(exception, types::Tuple, start::String, program_modul
 end
 
 is_condition_call(statement) = Meta.isexpr(statement, :call) && statement.args[1] in (:requires, :provides)
-is_side_call(statement) = Meta.isexpr(statement, :call) && statement.args[1] in (:requires, :provides, :declares)
+is_side_call(statement) = Meta.isexpr(statement, :call) && statement.args[1] in (:requires, :provides, :declares, :keeps)
+
+"Whether an expression is a constant with a set of restrictions, as `const Algorithm = restrictions(ends)`."
+is_restriction_set(expression) = Meta.isexpr(expression, :const) && Meta.isexpr(expression.args[1], :(=)) &&
+                                 Meta.isexpr(expression.args[1].args[2], :call) && expression.args[1].args[2].args[1] === :restrictions
 
 """
 The start of the reason of a run that breaks the declaration `same_result` or `no_outside_effect` of a method, as the language writes it, or "" when
@@ -320,14 +329,17 @@ end
 """
 The walk of the content of a value, as the run process of the language makes it for a method that declares what it changes. An array and a struct
 that can change is an object: it has the number of its place in the order in which the walk finds the objects. Each other value has only its
-content.
+content. A search for free memory can make a weak reference empty at each moment, so only the walk of a declared argument follows a `WeakRef`.
 """
 mutable struct ContentWalk
     objects::IdDict{Any,Int}
     parts::Vector{Any}                  # what the walk still reads, in the order in which it found it
     skipped::Tuple                      # pairs of a type and the name of a field that the walk does not read
+    follows_weak_references::Bool
     number::UInt
 end
+
+ContentWalk(skipped::Tuple, follows_weak_references::Bool) = ContentWalk(IdDict{Any,Int}(), Any[], skipped, follows_weak_references, UInt(0))
 
 "Whether a value is an array or a struct that can change. Julia says that a text and a type can change, but the language does not."
 is_content_object(value) = value isa Union{Array,GenericMemory} || (ismutable(value) && !(value isa Union{String,Symbol,Type,Module}))
@@ -368,6 +380,7 @@ function mix_content_value!(walk::ContentWalk, value, is_inline::Bool)
 end
 
 function read_content_fields!(walk::ContentWalk, value)
+    value isa WeakRef && !walk.follows_weak_references && return nothing
     type = typeof(value)
     for index in 1:nfields(value)
         is_skipped = any(pair -> value isa pair[1] && fieldname(type, index) === pair[2], walk.skipped)
@@ -406,7 +419,7 @@ end
 
 "The objects that the arguments which a declaration names reach, without the fields that it names."
 function find_declared_objects(values::Tuple, skipped::Tuple)
-    walk = ContentWalk(IdDict{Any,Int}(), Any[], skipped, UInt(0))
+    walk = ContentWalk(skipped, true)
     foreach(value -> walk_content!(walk, value), values)
     return walk.objects
 end
@@ -416,7 +429,7 @@ A number of the content of a value and of each value that it reaches, without th
 one of the objects of `declared`, and it is not 0 in each other case.
 """
 function compute_content(value, skipped::Tuple, declared::IdDict{Any,Int})
-    walk = walk_content!(ContentWalk(IdDict{Any,Int}(), Any[], skipped, UInt(0)), value)
+    walk = walk_content!(ContentWalk(skipped, false), value)
     any(object -> haskey(declared, object), keys(walk.objects)) && return UInt(0)
     return walk.number == 0 ? UInt(1) : walk.number
 end
@@ -470,6 +483,33 @@ function check_same_result(function_name::String)
     start = ACTIVE_DECLARATION[]
     is_same_result(start) && throw(DeclarationError("$start `$function_name`"))
     return nothing
+end
+
+"Whether an expression is `name[]`, which can be the read of a scoped value."
+is_scoped_read(expression) = Meta.isexpr(expression, :ref, 1) && expression.args[1] isa Symbol
+
+"The value of `name[]`. The value of a scoped value is no part of the arguments of a method, so its read breaks an active `same_result`."
+function read_scoped_value(value)
+    value isa Base.ScopedValues.ScopedValue && is_same_result(ACTIVE_DECLARATION[]) && throw(DeclarationError("$(ACTIVE_DECLARATION[]) `getindex(ScopedValue)`"))
+    return value[]
+end
+
+"Whether an expression reads a field with the name `value`, which can be that of a `WeakRef`."
+is_value_read(expression) = Meta.isexpr(expression, :., 2) && expression.args[2] == QuoteNode(:value)
+is_assignment(expression) = length(expression.args) == 2 && endswith(string(expression.head), "=")
+
+"The left side of an assignment with its checks. A field that gets a value is no read, also in a tuple of places."
+function add_target_checks(target)
+    is_scoped_read(target) && return target
+    is_value_read(target) && return Expr(:., add_condition_checks(target.args[1]), target.args[2])
+    Meta.isexpr(target, :tuple) && return Expr(:tuple, map(add_target_checks, target.args)...)
+    return add_condition_checks(target)
+end
+
+"The field `value` of an object. A search for free memory can make a `WeakRef` empty, so its value breaks an active `same_result`."
+function read_value(object)
+    object isa WeakRef && is_same_result(ACTIVE_DECLARATION[]) && throw(DeclarationError("$(ACTIVE_DECLARATION[]) `getproperty(WeakRef, :value)`"))
+    return object.value
 end
 
 "Whether an expression is a call of a C function as the language writes it: `ccall((:name, LIBRARY), Result, (Type,), value)`."

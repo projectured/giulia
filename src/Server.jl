@@ -72,12 +72,12 @@ end
 """
 Put an edited program of a branch into the store, and return its state and the answer that describes the edit. The program was made from the programs
 `origins`, and `known` is the state with the first one. Return `nothing` when the branch has another program now. The answer is made before the store
-changes, so a fault in it changes nothing.
+changes, so a fault in it changes nothing. Its entries have at most `room` characters together.
 """
-function put_branch_state!(server::Server, branch::String, known::BranchState, origins::Vector{Int}, edited::EditedProgram)
+function put_branch_state!(server::Server, branch::String, known::BranchState, origins::Vector{Int}, edited::EditedProgram, room::Int)
     (; store) = server
     checked = make_checked_program(edited.program, known.checked)
-    answer = describe_edit(known.checked, checked, edited)
+    answer = describe_edit(known.checked, checked, edited, room)
     @lock store.lock begin
         number = put_program!(store, branch, origins, edited)
         number === nothing && return nothing
@@ -145,7 +145,7 @@ function run_checked_tests(server::Server, checked::CheckedProgram, tests::Vecto
     (; store) = server
     code = use_code!(store, checked, find_reached_slots(checked.checks, tests), [TEST_SIGNATURE])
     try
-        return run_tests(server.runtime_path, store, code, tests; server.time_limit), code.compiled
+        return run_tests(server.runtime_path, store, checked, code, tests; server.time_limit), code.compiled
     finally
         release_code!(store, code)
     end

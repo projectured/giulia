@@ -67,30 +67,73 @@ function describe_stop(checked::CheckedProgram, fault::RunFault, reason::String 
 end
 
 """
+The calls that waited when a run ended, the innermost one first: the slot of the method of each one, and its place among the calls in the text for LLVM of
+the method. `count` is the count of all calls. Of a long list, only the first 15 calls and the last 5 are in `calls` (`runtime/WaitingCalls.c`).
+"""
+struct WaitingCalls
+    count::Int
+    calls::Vector{Tuple{String,Int}}
+end
+
+const NO_CALLS = WaitingCalls(0, [])
+const WAITING_CALL_LIMIT = 20                # as in `runtime/Runtime.h`
+
+"Read the calls from the numbers of an answer of a run process, from a place on. Return also the place after them."
+function read_waiting_calls(slots, numbers::Vector{Int}, first::Int)
+    count = numbers[first]
+    last = first + 2 * min(count, WAITING_CALL_LIMIT)
+    return WaitingCalls(count, [(slots[numbers[index]], numbers[index+1]) for index in first+1:2:last]), last + 1
+end
+
+"The text of the expression that a call is, or `nothing` for a call in the code of a tree that the compiler made, such as that of a method of default values."
+function show_waiting_call(checked::CheckedProgram, slot::String, place::Int)
+    node = @lock COMPILER_LOCK begin
+        (; program) = use_questions!(checked)
+        nodes = split(ask_compiler(Compiler, program, Compiler.ASK_CALL_NODES, Compiler.get_number!(program.names, slot)), '\n'; keepempty = false)
+        parse(Int, get(nodes, place, "0"))
+    end
+    return show_expression(checked, slot, node)
+end
+
+"What an answer says about the calls that waited: the method and the expression of each one, and how many calls it leaves out before the last 5."
+function describe_waiting_calls(checked::CheckedProgram, waiting::WaitingCalls)
+    waiting.count == 0 && return (;)
+    calls = map(waiting.calls) do (method, place)
+        expression = show_waiting_call(checked, method, place)
+        expression === nothing ? (; method) : (; method, expression)
+    end
+    more_calls = waiting.count - length(calls)
+    return more_calls == 0 ? (; calls) : (; calls, more_calls)
+end
+
+"""
 The result of a test. `signal` is the signal of a crash, or 0. `used_slots` holds the function in each
 slot that ran for the test, also when the test did not end. `selections` names each method that a call with values of open types
-selected, as `selected f(M)`. `fault` says why a test stopped. `was_stack_full` says that the test called too deep, also when a `catch`
-took the exception and the test passed.
+selected, as `selected f(M)`, each field that the run found by its name, as `found size(Item)`, and each type whose description the run read, as `type Box`. `fault` says why a test stopped.
+`depends_on_memory` says that the test called too deep, also when a `catch`
+took the exception and the test passed, or that a search for free memory made a `WeakRef` empty. `calls` has the
+calls that waited when a fault or a full stack ended the test.
 """
 struct TestResult
     test::String
     outcome::TestOutcome
     signal::Int
-    was_stack_full::Bool
+    depends_on_memory::Bool
     used_slots::Set{String}
     selections::Set{String}
     fault::RunFault
+    calls::WaitingCalls
 end
 
 "The signature of a test: no argument, and a `Bool` as its result."
 const TEST_SIGNATURE = SignatureInput([], "Bool", [], [])
 
 """
-Run tests, and return a result for each test. `code` is the code of each function that the tests reach and of
+Run tests of a checked program, and return a result for each test. `code` is the code of each function that the tests reach and of
 `TEST_SIGNATURE`, as `use_code!` returns it. `time_limit` is in seconds of processor time, for each test.
 `copy_count` is the number of tests that run at the same time.
 """
-function run_tests(runtime_path::String, store::Store, code::CodeUse, tests::Vector{String};
+function run_tests(runtime_path::String, store::Store, checked::CheckedProgram, code::CodeUse, tests::Vector{String};
                    time_limit::Real = 1.0, copy_count::Int = Sys.CPU_THREADS)
     (; offsets) = code
     slot_numbers = @lock store.lock SlotNumbers(slot => get_slot_number!(store, slot) for slot in keys(offsets))
@@ -100,26 +143,33 @@ function run_tests(runtime_path::String, store::Store, code::CodeUse, tests::Vec
     entries = [number for (slot, offset) in offsets for number in (slot_numbers[slot], offset)]
     request = IOBuffer()
     write(request, header, entries)
-    write_slot_names(request, Pair{Int,String}[slot_numbers[slot] => name for (slot, name) in find_type_names(keys(offsets))])
+    write_slot_names(request, find_run_names(checked, slot_numbers))
     write(request, [slot_numbers[test] for test in tests])
     answer = run_process(`$runtime_path run-tests $(store.code_path)`, take!(request))
     numbers = collect(reinterpret(Int, answer))
     results = Dict{String,TestResult}()
     position = 1
     while position <= length(numbers)
-        test, outcome, signal, was_stack_full, kind, first_number, _, size, count, selection_size = numbers[position:position+9]
-        used_slots = Set(slots[number] for number in numbers[position+10:position+9+count])
+        test, outcome, signal, depends_on_memory, kind, first_number, _, size, count, selection_size = numbers[position:position+9]
+        marked_slots = Set(slots[number] for number in numbers[position+10:position+9+count])
+        used_slots = filter(!is_type_slot, marked_slots)
         position += 10 + count
-        selections = read_selections(slots, numbers[position:position+selection_size-1])
-        position += selection_size
+        selections = union!(filter(is_type_slot, marked_slots), read_selections(slots, numbers[position:position+selection_size-1]))
+        calls, position = read_waiting_calls(slots, numbers, position + selection_size)
         fault = read_run_fault(slots, kind, first_number, String(reinterpret(UInt8, numbers[position:position+cld(size, 8)-1])[1:size]))
-        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, was_stack_full == 1, used_slots, selections, fault)
+        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, depends_on_memory == 1, used_slots, selections, fault, calls)
         position += cld(size, 8)
     end
     return [results[test] for test in tests]
 end
 
-"The names of the selections of a test, from the numbers of each row: the slot of `select`, the number of the types, and the types."
+"The names of the types and of the fields for a run process that runs code of a checked program, each with its number in the request."
+function find_run_names(checked::CheckedProgram, slot_numbers::Dict{String,Int})
+    types = Pair{Int,String}[slot_numbers[slot] => name for (slot, name) in find_type_names(keys(slot_numbers))]
+    return @lock COMPILER_LOCK [types; find_field_names(use_questions!(checked).program, slot_numbers)]
+end
+
+"The names of the selections of a test, from the numbers of each row: its slot, the number of the types, and the types."
 function read_selections(slots::Dict{Int,String}, numbers::Vector{Int})
     selections = Set{String}()
     place = 1

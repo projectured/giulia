@@ -60,8 +60,9 @@ end
 # program that `giulia save` wrote into a folder or that `giulia load` read. `commits` holds the program of each commit
 # of git that a load read, for one folder of its repository. A commit whose files are no program stands there with the
 # programs of its parents. `test_runs` holds each set of slots that ran for a test, where `test` is the key of the test.
-# `results` has an outcome for one set of keys in these slots.
-const STORE_VERSION = 6
+# `results` has an outcome for one set of keys in these slots. `code` has the offset of each block in the code file and its size with the table of
+# its calls behind it. The size of the block alone stands in the `BLOCK_START_SIZE` bytes before its offset.
+const STORE_VERSION = 7
 const STORE_TABLES = """
     PRAGMA locking_mode = EXCLUSIVE;
     PRAGMA journal_mode = WAL;

@@ -92,6 +92,11 @@ static void put_name(Printer *printer, int64_t type) {
     put_bytes(printer, name->bytes, name->count);
 }
 
+static bool is_any(Printer *printer, int64_t type) {
+    Text *const *names = ((const Machine *)printer->table[0])->names;
+    return names && names[type] && names[type]->count == 3 && memcmp(names[type]->bytes, "Any", 3) == 0;
+}
+
 static int64_t get_field_offset(const JuliaPart *part, int64_t field) { return part->fields[2 * field]; }
 
 static int64_t get_field_type(const JuliaPart *part, int64_t field) { return part->fields[2 * field + 1]; }
@@ -107,26 +112,106 @@ static const char *read_address(const char *value) {
 }
 
 // The type of the value in a place of an open type, and the place of the value as one of its type: the place holds the address of the value, and
-// the 8 bytes before the value start with the number of its type. A text, an array and a struct that can change are this address, and the
-// value of another type is in a box at it.
+// the 8 bytes before the value start with the number of its type. A text, an array, a struct that can change and a tuple are this address, and
+// the value of another type is in a box at it.
 static int64_t read_open_value(Printer *printer, const char *place, const char **value) {
     const char *address = read_address(place);
     int64_t type = *(const int32_t *)(address - HEADER_SIZE);
-    int64_t kind = get_kind(printer, type);
-    *value = kind == VALUE_TEXT || kind == VALUE_ARRAY || kind == VALUE_MUTABLE_STRUCT ? place : address;
+    *value = is_address_kind(get_kind(printer, type)) ? place : address;
     return type;
+}
+
+// Whether the program did not write an element of an array yet: the first address in it is 0, as `isassigned` of Julia says.
+static bool is_undefined(Printer *printer, int64_t type, const char *value) {
+    const JuliaPart *part = get_part(printer, type);
+    switch ((enum ValueKind)part->kind) {
+    case VALUE_TEXT: case VALUE_SYMBOL: case VALUE_ARRAY: case VALUE_MUTABLE_STRUCT: case VALUE_DATA_TYPE: case VALUE_OPEN: case VALUE_OPEN_TUPLE: return !read_address(value);
+    case VALUE_STRUCT: case VALUE_TUPLE: case VALUE_NAMED_TUPLE:
+        for (int64_t field = 0; field < part->count; field++)
+            if (is_undefined(printer, get_field_type(part, field), value + get_field_offset(part, field))) return true;
+        return false;
+    default: return false;
+    }
+}
+
+// A walk over the parts of a tuple: of one whose type names its parts, or of one in the place of an open type.
+typedef struct {
+    const JuliaPart *type_part;
+    const char *value;                  // of the tuple, whose type names its parts
+    const Text *names;                  // such as `width,height`, or NULL when the parts have no names, or when there is no part
+    TuplePart open;
+    int64_t count, index;               // the parts of the tuple, and those that the walk read
+    int64_t part_type;
+    const char *part_value;
+} PartWalk;
+
+static bool is_tuple_kind(int64_t kind) { return kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE || kind == VALUE_OPEN_TUPLE; }
+
+static PartWalk start_parts(Printer *printer, int64_t type, const char *value) {
+    PartWalk walk = {.type_part = get_part(printer, type), .value = value};
+    walk.count = walk.type_part->count;
+    if (walk.type_part->kind == VALUE_OPEN_TUPLE) {
+        walk.open.tuple = (const Tuple *)read_address(value);
+        walk.count = walk.open.tuple->count;
+    }
+    if (walk.count > 0 && has_part_names(walk.type_part)) {
+        if (walk.open.tuple) {
+            find_next_part(printer->table, &walk.open);
+            walk.names = (const Text *)read_address(walk.open.value);
+            walk.count--;
+        } else walk.names = get_part_names(walk.type_part);
+    }
+    return walk;
+}
+
+static bool read_next_part(Printer *printer, PartWalk *walk) {
+    if (walk->index == walk->count) return false;
+    if (walk->open.tuple) {
+        find_next_part(printer->table, &walk->open);
+        walk->part_type = walk->open.type;
+        walk->part_value = walk->open.value;
+    } else {
+        walk->part_type = get_field_type(walk->type_part, walk->index);
+        walk->part_value = walk->value + get_field_offset(walk->type_part, walk->index);
+    }
+    walk->index++;
+    return true;
 }
 
 static bool is_identity(int64_t kind) { return kind == VALUE_ARRAY || kind == VALUE_MUTABLE_STRUCT; }
 
-// Whether two values of a type are the same object, as `===` in Julia.
+static bool is_same(Printer *printer, int64_t type, const char *value, const char *other);
+
+static bool is_same_object(Printer *printer, int64_t type, const char *value, int64_t other_type, const char *other);
+
+// Whether the parts of two tuples are the same. Two tuples with names have one type only when each part has the same open type, or two times an exact one.
+static bool has_same_parts(Printer *printer, PartWalk *walk, PartWalk *other_walk, bool has_names) {
+    if (walk->count != other_walk->count) return false;
+    while (read_next_part(printer, walk) && read_next_part(printer, other_walk)) {
+        if (has_names && walk->part_type != other_walk->part_type &&
+            (get_kind(printer, walk->part_type) == VALUE_OPEN || get_kind(printer, other_walk->part_type) == VALUE_OPEN)) return false;
+        if (!is_same_object(printer, walk->part_type, walk->part_value, other_walk->part_type, other_walk->part_value)) return false;
+    }
+    return true;
+}
+
+// Whether two values are the same object, as `===` in Julia, where the places of the values can have two types.
+static bool is_same_object(Printer *printer, int64_t type, const char *value, int64_t other_type, const char *other) {
+    if (get_kind(printer, type) == VALUE_OPEN) type = read_open_value(printer, value, &value);
+    if (get_kind(printer, other_type) == VALUE_OPEN) other_type = read_open_value(printer, other, &other);
+    if (!is_tuple_kind(get_kind(printer, type)) || !is_tuple_kind(get_kind(printer, other_type)))
+        return type == other_type && is_same(printer, type, value, other);
+    PartWalk walk = start_parts(printer, type, value), other_walk = start_parts(printer, other_type, other);
+    bool has_names = has_part_names(walk.type_part);
+    if (has_names != has_part_names(other_walk.type_part)) return false;
+    if (walk.names && other_walk.names && strcmp(walk.names->bytes, other_walk.names->bytes) != 0) return false;
+    return has_same_parts(printer, &walk, &other_walk, has_names);
+}
+
+// The same for two values of one type.
 static bool is_same(Printer *printer, int64_t type, const char *value, const char *other) {
     const JuliaPart *part = get_part(printer, type);
-    if (part->kind == VALUE_OPEN) {
-        const char *open_value, *open_other;
-        int64_t value_type = read_open_value(printer, value, &open_value);
-        return value_type == read_open_value(printer, other, &open_other) && is_same(printer, value_type, open_value, open_other);
-    }
+    if (part->kind == VALUE_OPEN || is_tuple_kind(part->kind)) return is_same_object(printer, type, value, type, other);
     if (is_identity(part->kind) || part->kind == VALUE_TEXT || part->kind == VALUE_POINTER || part->kind == VALUE_DATA_TYPE)
         return read_address(value) == read_address(other);
     if (part->kind == VALUE_NOTHING) return true;
@@ -139,12 +224,21 @@ static bool is_same(Printer *printer, int64_t type, const char *value, const cha
     return true;
 }
 
+// Whether an outer value is the value. A tuple with names is there only when the print shows its parts as a tuple without names, so two tuples need no names.
+static bool is_shown(Printer *printer, const Shown *shown, int64_t type, const char *value) {
+    int64_t kind = get_kind(printer, type);
+    if (is_identity(kind)) return shown->type == type && shown->value == value;
+    if (is_tuple_kind(kind) && is_tuple_kind(get_kind(printer, shown->type))) {
+        PartWalk walk = start_parts(printer, shown->type, shown->value), other_walk = start_parts(printer, type, value);
+        return has_same_parts(printer, &walk, &other_walk, false);
+    }
+    return is_same_object(printer, shown->type, shown->value, type, value);
+}
+
 // Show the mark of a value that an outer one is. Julia counts the values that hold others, from the innermost one.
 static bool show_circular(Printer *printer, int64_t type, const char *value) {
     for (int64_t index = printer->shown_count - 1; index >= 0; index--) {
-        Shown *shown = &printer->shown[index];
-        if (shown->type == type &&
-            (is_identity(get_kind(printer, type)) ? shown->value == value : is_same(printer, type, shown->value, value))) {
+        if (is_shown(printer, &printer->shown[index], type, value)) {
             put_format(printer, "#= circular reference @-%*" PRIu64 " =#", printer->shown_count - index, 0);
             return true;
         }
@@ -163,6 +257,11 @@ static void push_shown(Printer *printer, int64_t type, const char *value) {
 // Whether the elements of an array show their type, as `typeinfo_implicit` in Julia.
 static bool is_implicit(Printer *printer, int64_t type) {
     const JuliaPart *part = get_part(printer, type);
+    if (part->kind == VALUE_TUPLE || part->kind == VALUE_NAMED_TUPLE) {
+        for (int64_t index = 0; index < part->count; index++)
+            if (!is_implicit(printer, get_field_type(part, index))) return false;
+        return true;
+    }
     return part->kind == VALUE_INT || part->kind == VALUE_FLOAT64 || part->kind == VALUE_CHAR || part->kind == VALUE_SYMBOL || part->kind == VALUE_TEXT ||
            part->kind == VALUE_NOTHING || (part->kind == VALUE_STRUCT && part->count == 0) || (part->kind == VALUE_ARRAY && is_implicit(printer, part->count));
 }
@@ -174,7 +273,8 @@ static void show_elements(Printer *printer, int64_t type, const Array *array, co
         push_shown(printer, type, (const char *)array);
         int64_t element = get_part(printer, type)->count, size = get_description(printer, type)->size;
         for (int64_t index = first; index <= last; index++) {
-            show(printer, element, array->elements + index * size, typeinfo);
+            if (is_undefined(printer, element, array->elements + index * size)) put(printer, "#undef");
+            else show(printer, element, array->elements + index * size, typeinfo);
             if (index < last) put(printer, ", ");
         }
         printer->shown_count--;
@@ -209,6 +309,120 @@ static void show_struct(Printer *printer, int64_t type, const char *bytes, const
         printer->shown_count--;
     }
     put(printer, ")");
+}
+
+// Shows `(1, "a")`. Where the type of the tuple is known, as in an array, the types of its parts are known too.
+static void show_tuple(Printer *printer, int64_t type, const char *value, int64_t typeinfo) {
+    put(printer, "(");
+    if (!show_circular(printer, type, value)) {
+        push_shown(printer, type, value);
+        PartWalk walk = start_parts(printer, type, value);
+        while (read_next_part(printer, &walk)) {
+            if (walk.index > 1) put(printer, ", ");
+            show(printer, walk.part_type, walk.part_value, typeinfo == type && !walk.names ? walk.part_type : typeinfo);
+        }
+        if (walk.count == 1) put(printer, ",");
+        printer->shown_count--;
+    }
+    put(printer, ")");
+}
+
+static void put_tuple_type(Printer *printer, int64_t type, const Tuple *tuple);
+
+// Shows `(a = 1, b = "a")`. A part with a written open type does not show its type, so the type of the tuple stands before the parts, which then have no names, as
+// in `@NamedTuple{a}((1,))`.
+static RARE void show_named_tuple(Printer *printer, int64_t type, const char *value, int64_t typeinfo) {
+    PartWalk walk = start_parts(printer, type, value);
+    if (walk.count == 0) {
+        put(printer, "NamedTuple()");
+        return;
+    }
+    bool is_written = walk.open.tuple || !has_parts_limit(walk.type_part);
+    for (PartWalk part = walk; is_written && read_next_part(printer, &part);) {
+        if (get_kind(printer, part.part_type) != VALUE_OPEN) continue;
+        if (walk.open.tuple) put_tuple_type(printer, type, walk.open.tuple);
+        else put_name(printer, type);
+        put(printer, "(");
+        show_tuple(printer, type, value, typeinfo);
+        put(printer, ")");
+        return;
+    }
+    const char *name = walk.names->bytes;
+    put(printer, "(");
+    while (read_next_part(printer, &walk)) {
+        if (walk.index > 1) put(printer, ", ");
+        size_t size = strcspn(name, ",");
+        put_bytes(printer, name, size);
+        name += size + 1;
+        put(printer, " = ");
+        // An array with elements of the type `NamedTuple` says nothing about the parts.
+        show(printer, walk.part_type, walk.part_value, typeinfo == type && !walk.open.tuple && is_written ? walk.part_type : 0);
+    }
+    put(printer, walk.count == 1 ? ",)" : ")");
+}
+
+// Whether two parts of a tuple have the same type.
+static bool has_same_type(Printer *printer, const TuplePart *part, const TuplePart *other) {
+    if (part->type != other->type) return false;
+    if (get_kind(printer, part->type) != VALUE_OPEN_TUPLE) return true;
+    TuplePart inner = {.tuple = (const Tuple *)read_address(part->value)}, other_inner = {.tuple = (const Tuple *)read_address(other->value)};
+    if (inner.tuple->count != other_inner.tuple->count) return false;
+    bool has_names = has_part_names(get_part(printer, part->type));
+    while (find_next_part(printer->table, &inner) && find_next_part(printer->table, &other_inner)) {
+        if (!has_same_type(printer, &inner, &other_inner)) return false;
+        if (has_names && inner.index == 1 && read_address(inner.value) != read_address(other_inner.value)) return false;
+    }
+    return true;
+}
+
+static void put_part_type(Printer *printer, const TuplePart *part) {
+    if (get_kind(printer, part->type) == VALUE_OPEN_TUPLE) put_tuple_type(printer, part->type, (const Tuple *)read_address(part->value));
+    else put_name(printer, part->type);
+}
+
+// Writes `@NamedTuple{a::Int64, b}`, where `b` has the type `Any`. `get_julia_named_tuple_name` of `compiler/NamedTuple.gl` has the same rule.
+static RARE void put_named_tuple_type(Printer *printer, const Tuple *tuple) {
+    TuplePart part = {.tuple = tuple};
+    const char *name = find_next_part(printer->table, &part) ? ((const Text *)read_address(part.value))->bytes : "";
+    put(printer, "@NamedTuple{");
+    while (find_next_part(printer->table, &part)) {
+        if (part.index > 2) put(printer, ", ");
+        size_t size = strcspn(name, ",");
+        put_bytes(printer, name, size);
+        name += size + 1;
+        if (is_any(printer, part.type)) continue;
+        put(printer, "::");
+        put_part_type(printer, &part);
+    }
+    put(printer, "}");
+}
+
+// Writes the name of the type of a tuple in the place of an open type, as Julia does: more than three equal types at the end are one, such as
+// `NTuple{4, Int64}` and `Tuple{String, Vararg{Int64, 4}}`. `get_julia_tuple_name` of `compiler/Tuple.gl` has the same rule. `type` is the number before
+// the tuple.
+static void put_tuple_type(Printer *printer, int64_t type, const Tuple *tuple) {
+    if (has_part_names(get_part(printer, type))) {
+        put_named_tuple_type(printer, tuple);
+        return;
+    }
+    int64_t count = tuple->count, tail = 0;
+    TuplePart *parts = allocate(count + 1, sizeof *parts);
+    TuplePart part = {.tuple = tuple};
+    while (find_next_part(printer->table, &part)) parts[part.index - 1] = part;
+    while (tail < count && has_same_type(printer, &parts[count - 1 - tail], &parts[count - 1])) tail++;
+    if (tail <= 3) tail = 1;
+    bool is_one = tail > 1, is_whole = is_one && tail == count;
+    if (is_whole) put_format(printer, "NTuple{%*" PRId64 ", ", (uint64_t)count, 0);
+    else put(printer, "Tuple{");
+    for (int64_t index = 0; index <= count - tail && index < count; index++) {
+        if (index > 0) put(printer, ", ");
+        bool is_vararg = is_one && !is_whole && index == count - tail;
+        if (is_vararg) put(printer, "Vararg{");
+        put_part_type(printer, &parts[index]);
+        if (is_vararg) put_format(printer, ", %*" PRId64 "}", (uint64_t)tail, 0);
+    }
+    put(printer, "}");
+    free(parts);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------- texts
@@ -539,6 +753,12 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
     case VALUE_STRUCT: show_struct(printer, type, value, value); break;
     case VALUE_MUTABLE_STRUCT: show_struct(printer, type, read_address(value), read_address(value)); break;
     case VALUE_FUNCTION: put_name(printer, type); break;
+    case VALUE_TUPLE:
+    case VALUE_NAMED_TUPLE:
+    case VALUE_OPEN_TUPLE:
+        if (has_part_names(get_part(printer, type))) show_named_tuple(printer, type, value, typeinfo);
+        else show_tuple(printer, type, value, typeinfo);
+        break;
     case VALUE_NOTHING: put(printer, "nothing"); break;
     case VALUE_DATA_TYPE: put_name(printer, find_julia_part((const TypeDescription *)read_address(value))->type); break;
     case VALUE_OPEN: {
@@ -560,6 +780,18 @@ void print_open_value(char **table, const char *place, char **text, size_t *size
     free(printer.shown);
     *text = printer.text;
     *size = printer.size;
+}
+
+char *make_type_name(char **table, const char *value) {
+    Printer printer = {.table = table};
+    Text *const *names = ((const Machine *)table[0])->names;
+    int64_t type = *(const int32_t *)(value - HEADER_SIZE);
+    bool is_tuple = get_kind(&printer, type) == VALUE_OPEN_TUPLE;
+    if (!names || (!is_tuple && !names[type])) return NULL;
+    if (is_tuple) put_tuple_type(&printer, type, (const Tuple *)value);
+    else put_name(&printer, type);
+    put_bytes(&printer, "", 1);
+    return printer.text;
 }
 
 // Prints a value for the answer of a request. Returns false when the request used its time before the print ended. `time_end` is the processor
@@ -588,6 +820,15 @@ bool print_answer_value(char **table, int64_t slot_count, int64_t type, const ch
         return false;
     }
     return true;
+}
+
+// The numbers of the calls that the value of a request holds, or NULL when it is no value of `catch_backtrace()`. The print shows none of them. The address
+// of the value is 0 when the request ends with the call of a value whose function gives no value.
+const Array *find_backtrace_calls(char **table, int64_t type, const char *place) {
+    int64_t kind = find_julia_part((const TypeDescription *)table[type])->kind;
+    if (kind != VALUE_OPEN && kind != VALUE_MUTABLE_STRUCT) return NULL;
+    const char *value = read_address(place);
+    return value && has_type_name(table, value, "Base.Backtrace") ? (const Array *)read_address(value) : NULL;
 }
 
 void free_answer_print(AnswerPrint *print) {

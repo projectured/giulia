@@ -1,0 +1,25 @@
+# Amounts of money. An amount is a number of cents.
+
+const CURRENCY = "EUR"
+
+# A part of an amount in percent, rounded to the nearest cent. A half cent goes up.
+function compute_part(amount::Int, percent::Int)
+    return div(amount * percent + 50, 100)
+end
+
+# An amount as a person reads it, such as `12.05 EUR`.
+function format_money(amount::Int)::String
+    if amount < 0
+        return join_texts(["-", format_money(-amount)], "")
+    end
+    return join_texts([make_number_text(div(amount, 100)), ".", make_two_digits(rem(amount, 100)), " ", CURRENCY], "")
+end
+
+# Read an amount such as `12.05`.
+function parse_money(text::String)
+    parts = split_text(text, '.')
+    if length(parts) != 2 || ncodeunits(parts[2]) != 2
+        error(join_texts(["`", text, "` is no amount, write it as `12.05`"], ""))
+    end
+    return 100 * parse_number(parts[1]) + parse_number(parts[2])
+end

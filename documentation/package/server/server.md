@@ -34,7 +34,8 @@ This is the server that agents use. The Julia package has a second one, which se
 | a holder | keeps the newest program of one branch in memory, and answers the reads of the branch | [Holder.gl](../../../server/Holder.gl) |
 | a request that is no such read | a copy of the server or of a holder. It opens the store, answers, and ends. | [Command.gl](../../../server/Command.gl) |
 | a compile process | a copy of a request that compiles a share of the functions | [Code.gl](../../../server/Code.gl) |
-| a test process | a copy of a request that starts `giulia run-tests` | [TestRun.gl](../../../server/TestRun.gl) |
+| a test process | a copy of a request that starts `giulia run-tests` | [AnswerList.gl](../../../server/AnswerList.gl) | the limit of an answer, and how its lists share the room ([decision 133](../../design/architecture-decisions.md#133-the-lists-of-an-answer-share-its-room)) |
+| [TestRun.gl](../../../server/TestRun.gl) |
 | an instance | `giulia run-instance`, with the variables of an agent | [Instance.gl](../../../server/Instance.gl), [instance.md](../runtime/instance.md) |
 
 Each request that is no read of a holder has a process of its own
@@ -121,7 +122,7 @@ this program, and reads from the store only what the holder does not have.
   program a check of its own ([Library.gl](../../../server/Library.gl)).
 - **The machine code.** A request that needs machine code makes a copy of itself for each processor, and each copy compiles a share of the
   functions. The blocks go into the code file behind the last one ([Code.gl](../../../server/Code.gl), [Llvm.gl](../../../server/Llvm.gl),
-  [CodeBlock.gl](../../../server/CodeBlock.gl)).
+  [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl)).
 - **The tests.** A copy of the request runs the tests with `giulia run-tests`, so a fault in the run ends only the copy, and the answer of the edit
   says why under `tests`. A result of a test that passed or failed holds for the answers `ASK_CODE` of the functions that ran. With `--again`, the copy runs
   also the tests with a kept result. It reads the old outcome of each one before the run. Then one transaction deletes each old result that holds in the program and
@@ -132,7 +133,7 @@ this program, and reads from the store only what the holder does not have.
 | Command | How it works | File |
 | --- | --- | --- |
 | `uses`, `list`, `compare` | read the things of the programs from the store | [QueryAnswer.gl](../../../server/QueryAnswer.gl) |
-| `merge` | reads the programs behind both branches with one query of SQLite, finds the last common programs of each definition, and merges the things that changed since them. With `--only`, it merges the things of the named definitions. | [MergeAnswer.gl](../../../server/MergeAnswer.gl), [OriginGraph.gl](../../../server/OriginGraph.gl) |
+| `merge` | reads the programs behind both branches with one query of SQLite, finds the last common programs of each definition, and merges the things that changed since them. With `--only`, it merges the things of the named definitions, and with `--known` those that both programs have. The answer of these two says what they left out. | [MergeAnswer.gl](../../../server/MergeAnswer.gl), [MergeReport.gl](../../../server/MergeReport.gl), [OriginGraph.gl](../../../server/OriginGraph.gl) |
 | `run` | The request stays with its client. It waits with `poll` for the client and for a change of the file `news`, and sends each new program of the branch. A request that adds or moves a branch writes one byte into `news` after its commit. A copy of the request makes each message, so a fault in it gives a refused line, and the program runs on. A run holds a shared lock of a file for its branch in `runs/`, so `delete-branch` refuses while a program runs with the branch ([decision 79](../../design/architecture-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)). | [ProgramRun.gl](../../../server/ProgramRun.gl) |
 | `explain` | makes the traced code of the functions that changed, and runs `giulia compare-test-runs` | [Explanation.gl](../../../server/Explanation.gl) |
 | `explain --facts` | reads the summary of each method that the name gives, and follows the cause of a fact through the summaries of the called methods | [FactsAnswer.gl](../../../server/FactsAnswer.gl) |
@@ -151,11 +152,12 @@ make it. A fact has the value `yes`, `no` or `unknown`:
 
 | Fact | What a `yes` says |
 | --- | --- |
-| `reads_only` | The method changes no object of its arguments, and not the memory of the run. With a `no`, `changes` has what the method can change: the name of an argument for the object of the argument, `the parts of` with the name for the objects that the argument holds, and `the memory of the run` when the method reaches `GC.gc`, `fix_address!`, `free_address!`, `unsafe_store!`, or `objectid` of a value that can change. `fields` has each field that the method can change in these objects, as `Counter.total`. An assignment to a field gives a field. A write of an array gives none: an assignment to an element, `push!`, `pop!`, and a C function without the pure declaration, which can change each array that it gets. Where the compiler can not say and the method declares `reads_only` or `writes`, the fact has the declared changes and `"from": "the declaration"`. A declared field can be in each object that the method reaches, so `changes` then has each argument that holds an object. |
+| `reads_only` | The method changes no object of its arguments, and not the memory of the run. With a `no`, `changes` has what the method can change: the name of an argument for the object of the argument, `the parts of` with the name for the objects that the argument holds, and `the memory of the run` when the method reaches `GC.gc`, `fix_address!`, `free_address!`, `unsafe_store!`, or `objectid` of a value that can change. `fields` has each field that the method can change in these objects, as `Counter.total`. An assignment to a field gives a field. A write of an array gives none: an assignment to an element, `push!`, `pop!`, `popfirst!`, and a C function without the pure declaration, which can change each array that it gets. Where the compiler can not say and the method declares `reads_only` or `writes`, the fact has the declared changes and `"from": "the declaration"`. A declared field can be in each object that the method reaches, so `changes` then has each argument that holds an object. |
 | `no_outside_effect` | The method has no effect outside of the program: it reaches no C function without the pure declaration and no `unsafe_store!`. A call that shows an effect makes the fact a `no`, also when nothing more is known about the method. Where the compiler can not say and the method has a `declares`, the value is that of the declaration. The fact then has `"from": "the declaration"`, and its `cause` says why the compiler can not find the value. |
 | `ends` | A run of the method ends. A fault ends the run too. The compiler gives `yes` or `unknown`, and never `no`. The fact is `unknown` when the method has a `while` without a measure, a `for` over an array whose body can change the array, or a C function without the pure declaration, which can wait for the outside. It is also `unknown` when the method calls a method that is not known to end, also in a condition, and when it is in a cycle of calls that the measures do not cut. A method of a cycle of calls that the measures cut has `yes` with `"from": "the measures of the cycle of calls"`, and its `cause` is its call of a method of the cycle. A method that ends by the measure of a `while` has `yes` with `"from": "the measure of a loop"`, and its `cause` is this `while`. A `for` over a range ends. The body of a `for` can change its array when it writes an array that can be the same one: both are arrays that the method made, or both come from outside of the method. So `add_all!(target, items)`, which pushes each element of `items` into `target`, is `unknown`: a caller can give one array two times. |
-| `same_result` | The method gives the same result each time: its result and what it changes in its arguments depend only on the values of the arguments. The fact is `no` when the method reaches a C function without the pure declaration, a function for the memory of C such as `unsafe_load`, or `objectid` of a value that can change, which gives a number of the run. So a method with this `yes` has the `yes` of `no_outside_effect` too. Where the compiler can not say, `same_result` in a `declares` gives both facts a `yes`, and `outside_effect` gives both a `no`, each with `"from": "the declaration"`. |
+| `same_result` | The method gives the same result each time: its result and what it changes in its arguments depend only on the values of the arguments. The fact is `no` when the method reaches a C function without the pure declaration, a function for the memory of C such as `unsafe_load`, `objectid` of a value that can change, which gives a number of the run, or a read of the value of a `WeakRef`, which a search for free memory can make empty. So a method with this `yes` has the `yes` of `no_outside_effect` too. Where the compiler can not say, `same_result` in a `declares` gives both facts a `yes`, and `outside_effect` gives both a `no`, each with `"from": "the declaration"`. |
 | `throws_nothing` | No exception leaves the method. The compiler gives `yes` or `unknown`, and never `no`. With an `unknown`, `types` has the types of the exceptions that can leave the method, and `Any` when nothing is known. The exceptions of the `requires` and of the measure of the method are the fault of its caller, so `types` of the caller has them. A full stack is no part of the fact. Where the compiler finds a type that the declaration does not have, `throws_nothing` in a `declares` gives a `yes`, and `throws` gives a `no` with its types, each with `"from": "the declaration"`. |
+| `exact_types` | No step of the method, and none of what it calls, has a cost that depends on a type that only the run knows. The fact is `no` when the method has a call that selects its method when the program runs, a value that gets a box, a `===` of two values of open types, an `objectid` of a value whose type is open, or a `hasmethod` that asks the run. A throw is no such step, and neither is a `with` whose scoped values have exact types. |
 
 A `no` and an `unknown` have a `cause`: the steps from the method down to the method whose own code is the cause. Each step has its method, its
 line in the text of the method that `show` prints, and what it does. A step in code that the compiler makes, such as the code for a call without
@@ -170,14 +172,20 @@ $ giulia explain main add_two --facts
   "no_outside_effect": {"value": "yes"},
   "ends": {"value": "yes"},
   "same_result": {"value": "yes"},
-  "throws_nothing": {"value": "yes"}}}]}
+  "throws_nothing": {"value": "yes"},
+  "exact_types": {"value": "yes"}}}]}
 ```
 
 Nothing is known about a method with an error, about a method that the compiler can not check because another definition has an error, and about
 a method that calls one of them. The last step of the cause says which one. The summary of a method names only the first step of the method
 itself that made a fact so. The server follows the calls from one summary to the next one (`write_cause!`), and a method that it saw already ends
-the way. For `ends`, a call of a method of the same cycle of calls is the cause itself, so the way ends there: "calls step(Vector{Int}, Int),
+the way. The parts of this way come from the compiler (`list_cause_parts` in [Cause.gl](../../../compiler/Cause.gl)), because an error of a `keeps` has them too.
+For `ends`, a call of a method of the same cycle of calls is the cause itself, so the way ends there: "calls step(Vector{Int}, Int),
 which is in the same cycle of calls".
+
+A `yes` can rest on a promise in what the method calls: on a `declares`, or on a measure. The fact then has `"from": "a promise in what the method calls"`, and its `cause` is
+the way to this promise. No `keeps` accepts such a `yes`. The facts of a method that keeps a set are those of its own steps, also when it breaks the set. Its callers read each word of the
+set as a `yes` ([decision 154](../../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)).
 
 ## The keeper
 
@@ -211,15 +219,16 @@ last process that closes the store brings the log into the database.
 | [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change, with the answers of the slots with keywords and of default values that its functions call |
 | [OpenProgram.gl](../../../server/OpenProgram.gl) | makes the store ready when the server starts, and opens a program of it for a request |
 | [Library.gl](../../../server/Library.gl) | the libraries of C that a program calls, and their versions |
-| [Llvm.gl](../../../server/Llvm.gl), [CodeBlock.gl](../../../server/CodeBlock.gl), [Code.gl](../../../server/Code.gl) | the library of LLVM; the block of machine code out of an object file; the machine code of the functions of a program in the code file |
+| [Llvm.gl](../../../server/Llvm.gl), [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl), [Code.gl](../../../server/Code.gl) | the library of LLVM; the block of machine code out of an object file; the table of its calls; the machine code of the functions of a program in the code file |
+| [WaitingCalls.gl](../../../server/WaitingCalls.gl) | the calls that waited when a run ended, with the expression of each one, for the answers |
 | [TestRun.gl](../../../server/TestRun.gl) | runs the tests of a program with the run process, and keeps their results |
 | [ShowAnswer.gl](../../../server/ShowAnswer.gl) | what the answers say about the definitions of a program: their names, their errors, what calls them, and which can not run |
 | [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |
-| [EditAnswer.gl](../../../server/EditAnswer.gl), [MergeAnswer.gl](../../../server/MergeAnswer.gl), [QueryAnswer.gl](../../../server/QueryAnswer.gl) | the edits of a branch; `merge`; `uses`, `list` and `compare` |
+| [EditAnswer.gl](../../../server/EditAnswer.gl), [MergeAnswer.gl](../../../server/MergeAnswer.gl), [MergeReport.gl](../../../server/MergeReport.gl), [QueryAnswer.gl](../../../server/QueryAnswer.gl) | the edits of a branch; `merge`; `uses`, `list` and `compare` |
 | [ProgramRun.gl](../../../server/ProgramRun.gl), [Explanation.gl](../../../server/Explanation.gl) | the programs that run; `explain` |
 | [FactsAnswer.gl](../../../server/FactsAnswer.gl) | `explain --facts`: the facts of a method, each with its cause |
 | [SaveAnswer.gl](../../../server/SaveAnswer.gl), [LoadAnswer.gl](../../../server/LoadAnswer.gl) | the files of a program in a folder of git; the programs of the commits of a repository |
-| [Collect.gl](../../../server/Collect.gl) | `collect` |
+| [Collect.gl](../../../server/Collect.gl), [ComputedTables.gl](../../../server/ComputedTables.gl) | `collect`; the computed tables of a store, in a new store and after another version of Giulia |
 | [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl) | the seed; an executable |
 | [BranchAnswer.gl](../../../server/BranchAnswer.gl) | `branch` and `delete-branch` |
 | [Keeper.gl](../../../server/Keeper.gl), [Server.gl](../../../server/Server.gl), [Holder.gl](../../../server/Holder.gl), [Instance.gl](../../../server/Instance.gl) | the keeper; the loop of the server; the holders; the instances |

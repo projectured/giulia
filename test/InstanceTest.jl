@@ -87,6 +87,9 @@ const INSTANCE_PROGRAM = """
         push!(labels, Label("a"))
         return labels
     end
+    function scale_number(number::Int; by::Int = 2)
+        return number * by
+    end
     function make_holder()
         holder = Holder(nothing)
         holder.item = holder
@@ -115,6 +118,29 @@ const INSTANCE_PROGRAM = """
             total = total + sum_rows(make_table(3))
         end
         return total
+    end
+    # Make `count` tuples with different lists of types: the digits of the index say which types the parts have.
+    function make_tuples(count::Int)
+        values = Any[]
+        push!(values, 1)
+        push!(values, "a")
+        push!(values, 1.5)
+        push!(values, UInt8(1))
+        push!(values, true)
+        push!(values, nothing)
+        push!(values, Point(1, 2))
+        push!(values, [1])
+        kept = Any[]
+        push!(kept, nothing)
+        size = 0
+        for index in 1:count
+            kept[1] = (values[rem(index, 8) + 1], values[rem(div(index, 8), 8) + 1], values[rem(div(index, 64), 8) + 1],
+                values[rem(div(index, 512), 8) + 1], values[rem(div(index, 4096), 8) + 1])
+            if kept[1] isa Tuple{Int,Any,Any,Any,Any}
+                size = size + 1
+            end
+        end
+        return size
     end
     function make_wide()
         return Wide(Int32(-3), UInt8(7), UInt32(9), UInt64(11), true, "w")
@@ -417,14 +443,7 @@ function add_needed_slots!(instance::TestInstance, slots)
 end
 
 "Put a block of code at the end of the code file, and return its offset."
-function add_code_block!(compiled::CompiledProgram, llvm_text)
-    return open(compiled.code_path, "a") do file
-        write(file, zeros(UInt8, mod(-position(file), 64)))
-        offset = position(file)
-        write(file, make_block(llvm_text))
-        offset
-    end
-end
+add_code_block!(compiled::CompiledProgram, llvm_text) = open(file -> append_block!(file, llvm_text), compiled.code_path, "a")
 
 write_instance_text(io, text) = (write(io, Int64(ncodeunits(text))); write(io, text))
 read_instance_text(io) = String(read(io, read(io, Int64)))
@@ -547,9 +566,9 @@ function stop_instance(instance::TestInstance)
     return io === nothing ? nothing : read(io, Int64)
 end
 
-"Compile the run process with its test points into a folder, and return its path."
-function build_test_point_runtime(folder)
-    path = joinpath(folder, "giulia")
+"The run process with its test points."
+const get_test_point_runtime = OncePerProcess{String}() do
+    path = joinpath(mktempdir(), "giulia")
     run(`sh $(joinpath(Giulia.RUNTIME_FOLDER, "compile.sh")) $path -DTEST_POINTS`)
     return path
 end
@@ -686,6 +705,20 @@ end
         stop_instance(instance)
     end
 
+    @testset "tuples with 10,000 different lists of types leave nothing behind" begin
+        # An update of the instance searches its memory, and the state names the memory after it. From some hundred values on, the searches use a page
+        # more than for 100 values, also when all tuples have the same types.
+        memory = map((100, 1000, 10000)) do count
+            instance = start_instance(compiled)
+            @test evaluate!(instance, "make_tuples($count)").text == string(div(count, 8))
+            @test first(update!(instance, 5)) == 0
+            memory = get_state(instance).memory
+            stop_instance(instance)
+            memory
+        end
+        @test memory[2] == memory[3] <= memory[1] + 65536
+    end
+
     @testset "a request that fails takes no effect" begin
         for has_backup in (true, false)
             instance = start_instance(compiled; has_backup)
@@ -707,7 +740,8 @@ end
             first_process = evaluate!(instance, "table = make_table(2)").process
             for (code, outcome, reason) in [("go_deep(100000000)", Giulia.stack_full, "the stack is full"), ("count_forever()", Giulia.time_over, ""),
                                             ("fill_memory()", Giulia.stopped, "the run used")]
-                answer = evaluate!(instance, "push!(table.rows, 9)\n$code"; time_limit = 0.5)
+                # A loop without an end uses its whole time, so it has less.
+                answer = evaluate!(instance, "push!(table.rows, 9)\n$code"; time_limit = outcome == Giulia.time_over ? 0.1 : 0.5)
                 @test (answer.outcome, startswith(answer.text, reason), answer.changed) == (outcome, true, [])
             end
             answer = evaluate!(instance, "table.rows")
@@ -844,11 +878,9 @@ end
 
     @testset "a connection that closes during the code ends the instance, and its copy keeps the values from before the request" begin
         instance = start_instance(compiled)
-        evaluate!(instance, "values = make_values(10)\nlimit = 20000")
-        code = "fill_values!(values, 1)\nmake_short_lived(limit)"
-        duration = @elapsed evaluate!(instance, code)
-        evaluate!(instance, "fill_values!(values, 0)\nlimit = $(max(20000, round(Int, 20000 * 2 / duration)))")
-        request = @async evaluate!(instance, code)
+        # The code needs minutes, so it runs when the connection closes, also on a fast machine.
+        evaluate!(instance, "values = make_values(10)\nlimit = 1000000000")
+        request = @async evaluate!(instance, "fill_values!(values, 1)\nmake_short_lived(limit)")
         sleep(0.3)
         close(instance.connection)
         @test fetch(request) === nothing
@@ -911,7 +943,7 @@ end
                  "[Int[]]", "Vector{Int}[]", "[[UInt8(1)]]", "[Int32(1)]", "[UInt64(1)]", "make_wide()", "[make_wide(), make_wide()]", "Empty()",
                  "[Empty(), Empty()]", "Empty[]", "Point(1, -2)", "[Point(1, 2)]", "[[Point(1, 2)]]", "make_table(0)", "make_table(25)",
                  "make_table(25).rows", "make_table(21).rows", "make_table(20).rows", "[make_table(2), make_table(1)]", "make_tree()",
-                 "[make_tree()]", "\"\"", "\"a\\\$b\\\"c\\\\d\"", "make_code_points(0, 127)", "make_nul_before_digit()",
+                 "[make_tree()]", "\"\"", "\"a\\\$b\\\"c\\\\d\"", "\"\$(1 + 1)a\$(nothing)\"", "x = 1.5f0\n\"\$x\$(x)a\"", "string('a', :b, true)", "make_code_points(0, 127)", "make_nul_before_digit()",
                  "[make_code_points(1, 2), \"\"]", "String[]", "[[\"a\"]]", "Box(2)", "make_shapes()", "make_shapes()[2]",
                  "make_values()", "make_labels()", "[nothing, nothing]", "Nothing[]", "x = nothing\nx", "Row(Box(1), true, nothing)",
                  "Row(Round(1), 2, Label(\"x\"))", "[Row(Box(1), [1], nothing)]", "typeof(Box(1))", "typeof([Box(1)])", "[typeof(Box(1))]",
@@ -927,40 +959,51 @@ end
                  "[[:a], Symbol[]]", "Named(:x, 2)", "[Named(Symbol(\"a b\"), 1)]",
                  "C_NULL", "C_NULL + 255", "Ptr{Cint}(C_NULL)", "Ptr{Int}(C_NULL) - 1", "Ptr{Ptr{UInt8}}(C_NULL)", "Ptr{Link}(C_NULL)", "[C_NULL, C_NULL + 1]",
                  "Ptr{Cdouble}[]", "typeof(C_NULL)", "Link(Ptr{Link}(C_NULL), Cint(1))", "[Link(Ptr{Link}(C_NULL + 16), Cint(1))]", "Int(C_NULL + 7)",
+                 "Int[1, UInt8(2), true]", "Any[1, \"a\", nothing]", "Shape[Box(1), Round(2)]", "[4, 5, 6][end - 1]", "make_shapes()[end]", "\"é\"[end]",
+                 "Vector{String}(undef, 2)", "[Vector{Any}(undef, 1)]", "Vector{Symbol}(undef, 1)", "Vector{Table}(undef, 25)", "Vector{Union{Nothing,Label}}(undef, 2)",
+                 "Vector{Union{Nothing,Int}}(undef, 2)", "Vector{Int}[Vector{Int}(undef, 0)]", "rows = Vector{Table}(undef, 2)\nrows[end] = make_table(1)\nrows",
+                 "\"\"\"\n  a\n    \"b\"\n  \"\"\"", "\"\\x41\\u00e9\\U1F600\"", "['\\x41', '\\u00e9']",
                  "values = Any[]\npush!(values, C_NULL)\nvalues", "typeof(Link(Ptr{Link}(C_NULL), Cint(1)).next)",
                  "word = ccall((:strchr, LIBC), Ptr{UInt8}, (Ptr{UInt8}, Cint), \"a word\", Cint(119))\n[unsafe_string(word), unsafe_string(word, 2)]",
                  "links = ccall((:calloc, LIBC), Ptr{Link}, (Csize_t, Csize_t), Csize_t(2), Csize_t(16))\n" *
-                 "unsafe_store!(links, Link(Ptr{Link}(C_NULL + 8), Cint(5)), 2)\n[unsafe_load(links), unsafe_load(links, 2)]"]
+                 "unsafe_store!(links, Link(Ptr{Link}(C_NULL + 8), Cint(5)), 2)\n[unsafe_load(links), unsafe_load(links, 2)]",
+                 "()", "(1,)", "(1, 2)", "(1, \"a\", 2.5, 'x', :y, true, nothing)", "(Int32(1), UInt8(2), 1.5f0)", "((1, 2), (\"a\",), ())", "(Point(1, 2), [1, 2])",
+                 "[(1, 2), (3, 4)]", "[(1, \"a\")]", "[(Int32(1), 2)]", "[((1, 2), Point(1, 2))]", "[(1,)]", "Tuple{Int,Int}[]", "[[(1, 2)], Tuple{Int,Int}[]]",
+                 "[()]", "[(UInt8(1), UInt8(2))]", "([UInt8(1)], Int[])", "a, b = 1, \"x\"", "c, d = 1, 2\nc, d = d, c", "(b, a, c, d)", "typeof((1, \"a\"))",
+                 "typeof((1, 2, 3, 4))", "typeof(())", "[typeof((1,))]", "values = Any[]\npush!(values, (1, \"a\"))\npush!(values, ())\nvalues",
+                 "values[1]", "objectid(values[1]) == objectid((1, \"a\"))", "values[1] === (1, \"a\")", "(1, \"a\", 2)[end]", "Tuple{Int,Any}[(1, \"a\"), (2, 3)]",
+                 "Vector{Tuple{String,Int}}(undef, 2)", "Vector{Tuple{Any,Int}}(undef, 1)", "Vector{Tuple{Int,Int}}(undef, 0)", "[(Vector{String}(undef, 1), 1)]",
+                 "(width = 3, height = 4)", "(a = 1,)", "(;)", "(; b, d)", "by = 3", "scale_number(2; by)", "(; by, d = 1)", "(a = 1, b = \"a\", c = 2.5, d = (x = :y, z = nothing), e = (1, 'x'))", "[(a = 1, b = \"x\")]",
+                 "@NamedTuple{a::Int,b}[]", "NamedTuple[]", "typeof((a = 1, b = \"x\"))", "size = (width = 3, height = 4)\nsize.width + size.height", "size",
+                 "note = (point = Point(1, 2), rows = [1, 2])\nnote.point.x + length(note.rows)", "note", "held = (value = values[1], count = 2)", "held", "held.value",
+                 "held === (value = (1, \"a\"), count = 2)", "options = NamedTuple[]\npush!(options, size)\npush!(options, (;))\npush!(options, held)\noptions",
+                 "option = options[1]", "option", "option === size", "objectid(option) == objectid(size)", "notes = @NamedTuple{value}[]\npush!(notes, (value = 1,))\nnotes",
+                 "notes[1]", "values = Any[]\npush!(values, notes[1])\npush!(values, option)\nvalues", "values[1] === notes[1]", "values[1] === (value = 1,)"]
         for code in codes
             answer = evaluate!(instance, code)
             @test (code, answer isa InstanceAnswer ? answer.text : answer) == (code, repr_in_julia(program_module, code))
         end
+        # Each request gives `number` the next value, so all requests have one text, and LLVM compiles it one time.
+        function check_prints(code, numbers; is_whole = false)
+            evaluate!(instance, "number = $(first(numbers) - 1)")
+            for number in numbers
+                expected = repr_in_julia(program_module, "number = $number\n$code")
+                answer = evaluate!(instance, "number = number + 1\n$code")
+                @test (code, number, answer isa InstanceAnswer ? answer.text : answer) == (code, number, expected)
+                is_whole && @test !contains(expected, " bytes ⋯ ")
+            end
+        end
         # A code point has at most 12 bytes in the print, as `\xed\xa0\x80` of a surrogate, so the answer shows each text of 832 code points whole.
-        for first in 0:832:0x10ffff
-            code = "make_code_points($first, $(min(first + 831, 0x10ffff)))"
-            expected = repr_in_julia(program_module, code)
-            @test (code, evaluate!(instance, code).text, contains(expected, " bytes ⋯ ")) == (code, expected, false)
-        end
-        for seed in 1:200
-            code = "make_bytes($seed, $(rem(seed, 40) + 1))"
-            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
-        end
+        check_prints("make_code_points(832 * number, 832 * number + 831)", 0:1338; is_whole = true)
+        check_prints("make_code_points(832 * number, 1114111)", [1339]; is_whole = true)
+        check_prints("make_bytes(number, rem(number, 40) + 1)", 1:200)
         # A variable of an open type keeps its value, which carries its type.
         @test evaluate!(instance, "shape = make_shapes()[2]").changed == ["shape"]
         @test evaluate!(instance, "shape").text == "Round(2)"
         @test evaluate!(instance, "objectid(shape) == objectid(Round(2))").text == "true"
-        for first in 0:16384:0x10ffff
-            code = "make_characters($first, $(first + 1023))"
-            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
-        end
-        for seed in 1:100
-            code = "make_byte_characters($seed, $(rem(seed, 40) + 1))"
-            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
-        end
-        for seed in 1:300
-            code = "make_symbols($seed, 8)"
-            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
-        end
+        check_prints("make_characters(16384 * number, 16384 * number + 1023)", 0:67)
+        check_prints("make_byte_characters(number, rem(number, 40) + 1)", 1:100)
+        check_prints("make_symbols(number, 8)", 1:300)
         stop_instance(instance)
     end
 
@@ -983,12 +1026,9 @@ end
                     "12" => (Giulia.passed, "1", nothing, nothing),
                     "13" => (Giulia.passed, "1", nothing, nothing),
                     "2,13" => (nothing, nothing, nothing, nothing)]
-        mktempdir() do folder
-            runtime = build_test_point_runtime(folder)
-            for (points, outcomes) in expected
-                found = (stop_at_points(compiled, runtime, points, succeeds)..., stop_at_points(compiled, runtime, points, fails)...)
-                @test (points, found) == (points, outcomes)
-            end
+        for (points, outcomes) in expected
+            found = (stop_at_points(compiled, get_test_point_runtime(), points, succeeds)..., stop_at_points(compiled, get_test_point_runtime(), points, fails)...)
+            @test (points, found) == (points, outcomes)
         end
     end
 
@@ -1005,12 +1045,9 @@ end
                     "16" => (kept, lost, ended),
                     "17" => (lost, dropped, ended),
                     "18" => (lost, dropped, ended)]
-        mktempdir() do folder
-            runtime = build_test_point_runtime(folder)
-            for (points, outcomes) in expected
-                found = Tuple(stop_edit_at_points(compiled, runtime, points, word) for word in (1, 0, nothing))
-                @test (points, found) == (points, outcomes)
-            end
+        for (points, outcomes) in expected
+            found = Tuple(stop_edit_at_points(compiled, get_test_point_runtime(), points, word) for word in (1, 0, nothing))
+            @test (points, found) == (points, outcomes)
         end
         # Without a backup, drop keeps the variables of the request.
         instance = start_instance(compiled; has_backup = false)
@@ -1036,11 +1073,8 @@ end
                     "23" => (0, "1", :gone),
                     "24" => (0, :gone, "1"),
                     "20,24" => (nothing, :gone, :gone)]
-        mktempdir() do folder
-            runtime = build_test_point_runtime(folder)
-            for (points, outcomes) in expected
-                @test (points, copy_at_points(compiled, runtime, points)) == (points, outcomes)
-            end
+        for (points, outcomes) in expected
+            @test (points, copy_at_points(compiled, get_test_point_runtime(), points)) == (points, outcomes)
         end
     end
 

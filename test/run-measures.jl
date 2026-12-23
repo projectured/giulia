@@ -19,7 +19,7 @@
 # cores. The group `work` runs all test files, so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
 
 include("Setup.jl")
-load_helpers("NewServerUse", "LanguageRun", "CompilerExecutable", "Example", "MeasureTable", "MeasurePrograms", "CloneUse")
+load_helpers("NewServerUse", "LanguageRun", "CompilerExecutable", "Example", "MeasureTable", "MeasurePrograms", "CloneUse", "CommandCount")
 
 using Libdl: Libdl
 using Statistics: median
@@ -29,7 +29,6 @@ foreach(name -> delete!(ENV, name), ("GIULIA_CHECK_MEMORY", "GIULIA_SEARCH_EACH"
 
 const PROJECT = dirname(@__DIR__)
 const TABLE_PATH = joinpath(PROJECT, "measure", "record.tsv")
-const COUNTER_PATH = joinpath(PROJECT, "build", "process-counts")
 const IS_EXACT = get(ARGS, 1, "") == "exact"
 const FUNCTION_COUNT, PROGRAM_COUNT = 10_000, 16
 const CALLER_COUNT = min(1000, FUNCTION_COUNT ÷ 2)
@@ -54,8 +53,6 @@ const PART_COUNT = 5
 const CHECK_FAILURES = String[]
 
 # A server under the counter of instructions.
-
-build_counter() = run(`cc -O2 -Wall -Wextra -o $(joinpath(mkpath(dirname(COUNTER_PATH)), basename(COUNTER_PATH))) $(joinpath(PROJECT, "measure", "ProcessCounts.c"))`)
 
 "A server in the language in a folder of its own, under the counter, and the count of the lines that the counter wrote."
 mutable struct CountedServer
@@ -546,21 +543,6 @@ function measure_server_memory()
     end
 end
 
-"""
-Run a command under the counter, and return what it wrote and the numbers that the counter wrote at its end. An exact run gives the command fixed
-addresses: with random addresses, a call that selects its method when the program runs costs more in about one run of five.
-"""
-function count_command(command::Cmd; has_fixed_addresses = IS_EXACT)
-    path = tempname()
-    options = has_fixed_addresses ? ["--fixed-addresses"] : String[]
-    output = read(`$COUNTER_PATH $options $path $command`, String)
-    words = split(last(readlines(path)))
-    rm(path)
-    counts = Dict(words[index] => parse(Int, words[index+1]) for index in 1:2:length(words))
-    counts["status"] == 0 || error("$command ended with the status $(counts["status"])")
-    return output, counts
-end
-
 "The times in ms of runs of a file without arguments, from the start of its process to its end."
 function measure_process_times(path, count)
     times = Float64[]
@@ -616,7 +598,7 @@ read_branch_program(folder, branch) = something(match(r"^# program (\d+)", last(
 read_program(answer) = parse(Int, match(r"\"program\": (\d+)", answer)[1])
 read_compiled(answer) = parse(Int, match(r"\"compiled\": (\d+)", answer)[1])
 
-# The instances: the limits of `plan/pending/the-tools-of-an-agent-are-functions.md`.
+# The instances: the limits of `plan/done/the-tools-of-an-agent-are-functions.md`.
 
 "Send code to an instance, and return the answer. A request that does not pass does not measure what it must."
 function evaluate_code(folder, instance, code)
@@ -728,7 +710,7 @@ function measure_executables()
         send_checked(folder, "build", "zero", "give_zero()", zero)
         push!(results, MeasureResult("the size of a file that only gives a number", filesize(zero)))
         push!(results, make_median_result("from the start to the end of this file", measure_process_times(zero, PROCESS_RUNS)))
-        zero_counts = last(count_command(`$zero`))
+        zero_counts = last(count_command(`$zero`; has_fixed_addresses = IS_EXACT))
         push!(results, MeasureResult("from the start to the end of this file, instructions", zero_counts["instructions"]))
         # The rows of the programs have only the memory that their work adds, so this row shows the memory that each executable takes at its start.
         push!(results, MeasureResult("the largest memory of this file", zero_counts["largest_kB"]))
@@ -769,13 +751,13 @@ function measure_executables()
         # The compiler as a file compiles its own source, and gives the same bytes as the code of the tests.
         input = joinpath(folder, "compiler.gl")
         write(input, CompilerInJulia.SOURCE)
-        output, counts = count_command(`$compiler $input`)
+        output, counts = count_command(`$compiler $input`; has_fixed_addresses = IS_EXACT)
         push!(results, MeasureResult("the compiler as a file compiles its source, instructions", counts["instructions"]))
         push!(results, MeasureResult("the compiler as a file compiles its source, largest memory", counts["largest_kB"]))
         # Its own source grows with each feature, so the source of one commit shows the cost of the compiler alone.
         fixed_input = joinpath(folder, "fixed.gl")
         write(fixed_input, read_compiler_source(FIXED_COMMIT))
-        fixed_counts = last(count_command(`$compiler $fixed_input`))
+        fixed_counts = last(count_command(`$compiler $fixed_input`; has_fixed_addresses = IS_EXACT))
         push!(results, MeasureResult("the compiler as a file compiles its source of $FIXED_COMMIT, instructions", fixed_counts["instructions"]))
         # `SelfCompileTest` checks the code of the tests, and the program `CompilerRounds` compares the compiler as an executable with stock Julia. So an
         # exact run leaves out this check, whose compile takes 12 s in this process and stops the other parts.
@@ -793,32 +775,11 @@ function measure_executables()
             push!(results, MeasureResult("the compiler as a file, against the code of the tests", round(median(file_times) / median(test_times); digits = 3)))
         end
         push!(results, MeasureResult("the highest minor version of the C library 2 that `giulia` needs", find_highest_glibc(get_runtime_path())))
+        send_checked(folder, "build", "zero", "give_zero()", zero, "--small")
+        push!(results, MeasureResult("the size of a file that only gives a number, with `--small`", filesize(zero)))
         return results
     end
 end
-
-"What runs of one program at one count of rounds gave: the medians of the counts of the counter, and the output of each run."
-struct ProgramRuns
-    instructions::Float64
-    processor_ns::Float64
-    largest_kB::Float64
-    outputs::Vector{String}
-end
-
-"Run a command of a count of rounds `run_count` times under the counter."
-function count_program_runs(make_command, rounds, run_count; options...)
-    outputs, counts = String[], Dict{String,Int}[]
-    for _ in 1:run_count
-        output, numbers = count_command(make_command(rounds); options...)
-        push!(outputs, output)
-        push!(counts, numbers)
-    end
-    get_median(name) = median([numbers[name] for numbers in counts])
-    return ProgramRuns(get_median("instructions"), get_median("processor_ns"), get_median("largest_kB"), outputs)
-end
-
-"The cost of a round: that of a run with 2R rounds, less that of a run with R rounds, divided by R (P5 of the plan)."
-compute_round_cost(single, double, field, rounds) = (getfield(double, field) - getfield(single, field)) / rounds
 
 """
 The time in ms of the longest search for free memory in a run of an executable, from the report that it writes at its end: the median of 3 runs,
@@ -861,7 +822,7 @@ function measure_program(path, program)
     make_command(count) = make_giulia_command(path, program, count)
     # `MeasureProgramTest` compares the small programs with stock Julia, but not the compiler, whose build costs too much for a test.
     julia_text = IS_EXACT && program.is_compiler ? @async(readchomp(make_julia_command([(program, 1)]))) : nothing
-    giulia = asyncmap(count -> count_program_runs(make_command, count, run_count), [0, rounds, 2rounds]; ntasks = IS_EXACT && program.is_compiler ? 3 : 1)
+    giulia = asyncmap(count -> count_program_runs(make_command, count, run_count; has_fixed_addresses = IS_EXACT), [0, rounds, 2rounds]; ntasks = IS_EXACT && program.is_compiler ? 3 : 1)
     all(runs -> allequal(runs.outputs), giulia) || push!(CHECK_FAILURES, "$name: two runs of one count write two numbers")
     giulia_instructions = round(compute_round_cost(giulia[2], giulia[3], :instructions, rounds))
     giulia_memory = max(0, giulia[2].largest_kB - giulia[1].largest_kB)
@@ -880,7 +841,7 @@ function measure_program(path, program)
     is_within_step(rule_step, first_cost, later_cost) ||
         push!(CHECK_FAILURES, "$name: a round of Giulia has $(format_value(first_cost)) instructions from R to 2R and " *
                               "$(format_value(later_cost)) from 2R to 4R")
-    julia = [count_program_runs(count -> make_julia_command([(program, count)]), count, run_count) for count in (0, rounds, 2rounds)]
+    julia = [count_program_runs(count -> make_julia_command([(program, count)]), count, run_count; has_fixed_addresses = IS_EXACT) for count in (0, rounds, 2rounds)]
     first.(getfield.(julia, :outputs)) == first.(getfield.(giulia, :outputs)) ||
         push!(CHECK_FAILURES, "$name: Giulia and Julia write other numbers")
     giulia_time = compute_round_cost(giulia[2], giulia[3], :processor_ns, rounds) / 1000

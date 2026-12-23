@@ -166,6 +166,22 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         g = hide(f)
         return combine_texts([show(f(1)), " ", show(g(1))])
     end
+    # The values of a text in a closure, and closures in the code of a text.
+    function run_joined_texts(text::String)
+        count = 1
+        name = :size
+        describe = (value::Int) -> "\$name \$value of \$count in '\$text'"
+        step = () -> begin
+            count = count + 1
+            return "\$count, \$(describe(count + 10))"
+        end
+        inner = "\$(step()) \$(step()) \$(((value::Int) -> value * count)(5)) \$(string((() -> text)(), count))"
+        long = "\$(map_numbers([1, 2]) do value
+            next = count + (value::Int)
+            return next
+        end)"
+        return "\$inner|\$long|\$count"
+    end
     function run_nested(text::String)
         a = ncodeunits(text)
         make = (b::Int) -> (c::Int) -> (d::Int) -> a * 1000 + b * 100 + c * 10 + d
@@ -575,6 +591,46 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         end
         return join_texts(texts, " ")
     end
+    # Each way out of a `try` runs the `finally` block, which has shared variables of its own: a `return`, a `break`, a `continue`, the end and an exception.
+    function leave_shared(way::Int, actions::Vector{Function})
+        for pass in 1:2
+            try
+                if way == 1
+                    return pass
+                elseif way == 2
+                    break
+                elseif way == 3
+                    continue
+                elseif way == 4
+                    error("stop")
+                end
+            finally
+                own = 10 * way + pass
+                push!(actions, () -> begin
+                    own = own + 1
+                    return own
+                end)
+                own = own + 100
+            end
+        end
+        return 0
+    end
+    function run_shared_leave(text::String)
+        actions = Function[]
+        texts = String[]
+        for way in 1:5
+            try
+                push!(texts, show(leave_shared(way, actions)))
+            catch
+                push!(texts, "stopped")
+            end
+        end
+        for action in actions
+            action()
+            push!(texts, show(action()))
+        end
+        return join_texts(texts, " ")
+    end
     # The search for free memory runs before the shared variables have a value, also in a new pass of a loop.
     function run_shared_early(text::String)
         GC.gc()
@@ -937,6 +993,41 @@ end
                 return "caught"
             end
         end
+        # `rethrow()` and the end of a `finally` throw an exception again. It leaves the method that declares as at its first throw.
+        function pass_on(action::Function, way::Int, is_caught::Bool)
+            if is_caught
+                try
+                    return action(way)
+                catch
+                    rethrow()
+                end
+            end
+            try
+                return action(way)
+            finally
+                div(way, 1)
+            end
+        end
+        function call_through(way::Int, is_caught::Bool)
+            declares(throws, NotFound)
+            return pass_on(make_action(way), way, is_caught)
+        end
+        function run_through(text::String, is_caught::Bool)
+            try
+                if call_through(ncodeunits(text), is_caught) isa Int
+                    return "a number"
+                end
+                return "another value"
+            catch
+                return "caught"
+            end
+        end
+        function run_rethrow(text::String)
+            return run_through(text, true)
+        end
+        function run_finally(text::String)
+            return run_through(text, false)
+        end
         # A closure throws through a method that declares, and a closure around a call of a method that declares.
         function run_around(text::String)
             way = ncodeunits(text)
@@ -1066,7 +1157,7 @@ end
             return make_number_text(count_named(3; step = ncodeunits(text)))
         end
         """
-    calls = ["run_$name" => "a"^count for name in ("quietly", "known", "around", "same", "inside", "reader", "walk", "loops", "named") for count in 0:(name == "reader" ? 3 : 4)]
+    calls = ["run_$name" => "a"^count for name in ("quietly", "known", "rethrow", "finally", "around", "same", "inside", "reader", "walk", "loops", "named") for count in 0:(name == "reader" ? 3 : 4)]
     for copy_limit in (Compiler.COPY_LIMIT, 0)
         @test find_differences(text, calls; copy_limit, safety_level = 2) == []
     end
@@ -1077,4 +1168,6 @@ end
     known(name) = threw("call_known(Cell, Int)", "throws, NotFound, TypeError", name)
     @test list_results("quietly") == ["a number", quietly("DivideError"), quietly("NotFound"), "another value", quietly("MethodError")]
     @test list_results("known") == ["7", known("DivideError"), "caught", "caught", known("MethodError")]
+    through(name) = threw("call_through(Int, Bool)", "throws, NotFound", name)
+    @test list_results("rethrow") == list_results("finally") == ["a number", through("DivideError"), "caught", "another value", through("MethodError")]
 end

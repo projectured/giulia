@@ -294,7 +294,7 @@ of the owner.
   - The small round of `QuestionTest` keeps its 100 edits (4.6 s alone). It also checks that the edits reach the declared facts, with limits
     that fit the 100 edits. The small round of `MergeTest` makes 37 requests now, so its limit for them is 25.
   - `QuestionTest` peaks at 3,023 to 3,096 MB, in its form of `main` too, over the limit of 3,000 MB. The limit of each test file is 3,500 MB
-    now, as the owner decided on 2026-12-20 for [the plan of the tools](../pending/the-tools-of-an-agent-are-functions.md) ("yes, raise the limit to
+    now, as the owner decided on 2026-12-20 for [the plan of the tools](the-tools-of-an-agent-are-functions.md) ("yes, raise the limit to
     3,500 MB"). The branch of that plan has the same change.
   *Part 6, room in the budget again (done 2026-12-22):*
   - At 91 % of the budget, the median of the quiet runs was 58.9 s, so 95 to 96 % would need about 62 s, over the limit of measure 1.
@@ -675,8 +675,63 @@ tests. So Giulia accepted `value.name"text"` again, which Julia refuses.
 More sessions work on 2026-12-22, and they run more jobs: 645 runs of chosen files against 187, and 221 runs of comparisons against 43. One run of a comparison
 takes 1.8 minutes against 2.8. The runs with faults lost most of their time.
 
+**The quiet runs (measures 1 and 2), 2026-12-23, 06:00 to 06:17,** on `main` at 674a9774. Each run had 8 held cores and less than 0.6 cores of other work.
+
+| | Result | Limit |
+|---|---|---|
+| 1, the time of all test files | a median of 71.0 s, from 70.2 to 71.4 s, with 103.5 to 104.1 % of the budget | 60 s: **does not hold** |
+| 2, the runs of ten in which a file did not pass | 0 | 0: holds. The other half of this measure, 10 runs beside other work, passed in step 2 |
+
+- **The run before them, which builds the package and does not count, had a file that did not pass.** The check of `InstanceTest` "a connection that closes during
+  the code" took the length of its loop from one time of a short call. The call took 39 ms in place of about 6 ms, so the loop ended before the connection closed.
+- **The budget is no longer 60 s.** On the same cores, by turns, the 40 files of 418e2cfe (step 2) need 58.7 s with 93.3 % of the budget, and the 51 files of
+  674a9774 need 70.6 s with 102.9 %. The clock of the cores is the same, 4.8 GHz. The new tests run more processes, and wait more for them. So 100 % of
+  the budget takes about 68 s now.
+- **Where the instructions go:** the processes of Julia 66 %, the programs of Giulia 28 %, and the C compiler 6 %. Julia compiles its code in 128 of the 547
+  seconds that the files take together. About 39 of these seconds compile a function that the process of another file compiles too.
+
+**Room, first part (2026-12-23, 96466a5b).** A complete run compiled the C program of the run process 13 times, and 6 of them made a
+file that was there. Now a server in a process of its own gets the run process of the tests, and `InstanceTest` compiles the one with test points one
+time. The endless loop of the check above needs no time measurement. All files need 68.9 s and 99.5 % of the budget.
+
+**Room, second part (2026-12-23).** The owner asked for two changes of this list, with their measured gain:
+
+- **The clone whose server has an error has a server of three functions.** Its start took the whole server and the compiler before, only to find one error. `CloneErrorTest` needs 0.7 %
+  in place of 4.1 %, and 2.6 s in place of 20.4 s. Without the error, the same clone stops at a later step with another message. `CloneTest` starts a clone with the whole server.
+- **Rejected: a package with the compiled code that many test processes need.** The trial had 695 functions of Julia and of the package, each one compiled by five or more files. All files
+  went from 101.5 % to 97.3 and 99.2 % of the budget, and from 99.8 s to 95 s beside other work. Each build after a change of the compiler or of the package needs 4.5 s
+  more, and the list gets old. An agent runs few files after most changes, so it would wait longer.
+
+In the same runs, the tests of the calls with keywords came to `main`, and `LanguageTest` went from 6.2 to 10.3 % of the budget. So all files need 101.5 % again, with both parts of the
+room.
+
+**Room, third part (2026-12-23).** The branches of the calls with keywords, of the text with values, of the small forms and of the two kinds of numbers brought all files to 108.3 % of the budget
+in one run, and 113.8 % in another one with one process. A copy of `run-test-file.jl` counted the instructions of each set of tests, and showed work that no check needs. The
+same run with one process needs 101.7 % after the change:
+
+| File | Share before | Share after | Checks before | Checks after | What changed |
+|---|---|---|---|---|---|
+| `SelfCompileTest` | 7.2 % | 3.2 % | 16 | 17 | LLVM compiled the whole compiler again. Now the test takes the machine code from the build of the server, for about nine of ten functions. |
+| `LanguageTest` | 7.5 % | 5.4 % | 298 | 298 | It compiles each program one time for all checks with the same settings. |
+| `InstanceCommandTest` | 6.5 % | 4.6 % | 442 | 441 | Runs up to a time limit took 5 s, and take 2 s now. One request with a print without an end checks what two requests checked, and `collect` meets a request that waits for a file. |
+| `InstanceTest` | 3.1 % | 1.8 % | 3,061 | 4,435 | About 2,000 requests for a print have six texts. The check that the answer shows the whole text is a check of its own now. |
+| `TestRunTest` | 3.0 % | 1.9 % | 52 | 52 | The test of a run process with another version gets a C compiler that copies the finished file. |
+| `ExplanationTest` | 2.7 % | 1.6 % | 64 | 63 | Both this file and `NewServerTest` ran 24 cases in the server in Julia. |
+| `NewServerTest` | 6.6 % | 5.9 % | 555 | 575 | It checks the expected difference of the 24 cases too. |
+
+**All files need 95.3 % now.** This is the second complete run of the branch, with two processes, which is the run that the daily check takes. The first run after the build used
+120.0 %, because it also filled the cache of machine code of Julia. The shares after the change in the table are those of the run with one process.
+
+The shares before are those of the run with 108.3 %. `InstanceTest` and `NewServerTest` send kills at random times, so their numbers of checks and their shares change from run to run.
+
+- **`SelfCompileTest` finds the same faults.** With the same 14 random faults in `LlvmText`, `LlvmOperation`, `CodeText` and `Checker`, the old and the new test find the same 6 and miss the same 8.
+  With the code of `starts_with` in the function `is_before` of the server, the new test fails.
+- **It tests the code that the server has.** This code is for each processor of the kind x86-64, and the code of the old test was for the processor of the machine.
+- **`run-faults.jl` builds the server before the first fault.** Without this, a process with a fault in the compiler built a server with this fault into the folder `build`.
+- **A shorter time limit of the random programs won nothing,** because their tests seldom reach it.
+- **The random rounds that also exist as a comparison** need about 19 % of the budget together. They are the next way to 60 s, and a loss for a run on this machine.
+
 **What is open:**
 
-- **Measures 1 and 2, the quiet runs.** A job runs them in the night of 2026-12-22 on `main`. If the median is over 60 s, a commit of its own makes room.
-- **Measure 7, three nights.** The first one is 2026-12-23. The counts of a night change when a job does not fit into its time.
-- **The budget is full again.** Runs of one commit differ by 10 % of the budget, and `main` needs 95 to 100 % of it. The owner decides what happens.
+- **The way to 60 s,** or another number. The owner decides.
+- **Measure 7, three nights.** GitHub started no scheduled run in the first night, 2026-12-23. The counts of a night change when a job does not fit into its time.

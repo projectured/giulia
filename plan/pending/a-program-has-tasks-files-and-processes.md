@@ -3,8 +3,8 @@
 > **Status (2026-12-20):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is done: measures 1 to 4 hold, and
 > [section 18](#18-the-probe-of-step-1) has the numbers. The owner accepted its proposal on 2026-12-20: a check counts down a word of the thread. Part 1 of step 2, the checks,
 > is done and on `main` since 2026-12-20. The owner accepted one change of point 2 of section 6 with it: a function that calls no function has no check at
-> its start ([section 19](#19-the-checks-part-1-of-step-2)). The other parts of step 2 need the closures of plan B and the exceptions and scoped values of plan C, which are not built
-> yet. It is the last of five language plans for the port of the projectured editor.
+> its start ([section 19](#19-the-checks-part-1-of-step-2)). Part 2 of step 2 can start: the closures of plan B and the exceptions and scoped values of plan C, which it needs, are
+> built. It is the last of five language plans for the port of the projectured editor.
 
 ## 1. The goal
 
@@ -364,7 +364,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Needs* step 2 of plan B, and the search of plan C.
 - [ ] **Step 6: instances and updates.** Sections 10 and 11.
   *Done when* each row of the table of section 10 has a test, and each refusal of section 11 too.
-  *Needs* the instances of [the tools of an agent](the-tools-of-an-agent-are-functions.md), and the check of plan C.
+  *Needs* the instances of [the tools of an agent](../done/the-tools-of-an-agent-are-functions.md), and the check of plan C.
 - [ ] **Step 7: the proof and the measures.** Section 14, with a report in this plan.
 
 ## 14. The proof and the measures
@@ -419,7 +419,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **The time of a file.** Files have the real time, and a test has its own clock. A test that compares the two gives a wrong result. It must set the time of the file itself, or use `declares(outside_effect)`.
 - **An address as a number.** A test that prints or compares the address of a value can give another result in each run. Plan C makes `objectid` a counter, so most code never sees an address.
 - **`declares(outside_effect)` in too many tests.** The store then keeps little. The answer counts these tests, so an agent sees the number grow.
-- **A C library with threads of its own** loses them in the backup. [The tools of an agent](the-tools-of-an-agent-are-functions.md) already names this limit.
+- **A C library with threads of its own** loses them in the backup. [The tools of an agent](../done/the-tools-of-an-agent-are-functions.md) already names this limit.
 - **A stop in the middle of a change.** Code without `disable_sigint` can leave its data half changed. The stop undoes nothing. An agent has the backup, and a person who uses the editor does not.
 - **Faults of threads in the run process** come rarely and are hard to find. The second part of the proof looks for them with many more searches than a real program has.
 

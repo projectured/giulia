@@ -19,6 +19,7 @@ This document adds no decision. Each rule states what a decision or a requiremen
 | [GAR-NO-GLOBAL-STATE](#gar-no-global-state) | The compiler and each program keep no state outside their arguments |
 | [GAR-NAME-STORED-ONCE](#gar-name-stored-once) | A name is stored one time, and a use holds the number of its thing |
 | [GAR-NUMBER-NEVER-USED-AGAIN](#gar-number-never-used-again) | The number of a thing, of a slot and of a program is never used for another one |
+| [GAR-MADE-DATA-ONLY-GROWS](#gar-made-data-only-grows) | The form of the data that somebody made only grows |
 | [GAR-ALL-OR-NOTHING](#gar-all-or-nothing) | An edit and a request take effect completely, or not at all |
 | [GAR-CODE-HOLDS-NO-ADDRESS](#gar-code-holds-no-address) | A block of machine code holds no address |
 | [GAR-CODE-STAYS-WHILE-CALLED](#gar-code-stays-while-called) | Machine code goes only when no process can call it |
@@ -89,7 +90,7 @@ beside the tree as notes.
 ### GAR-NAME-STORED-ONCE
 
 **A name is stored one time, and a use holds the number of its thing.** A content is a text with numbers in the place of names. So a new name
-changes no content, compiles nothing and runs no test.
+changes no content and compiles nothing. Only a test that finds a field by its name can need a new run after it.
 
 - **Stands on:** [GR-FIXED-MEANING](../requirement/accepted-requirements.md#gr-fixed-meaning),
   [decision 43](../design/architecture-decisions.md#43-a-content-is-a-text-with-numbers-in-the-place-of-names),
@@ -102,12 +103,24 @@ changes no content, compiles nothing and runs no test.
 ### GAR-NUMBER-NEVER-USED-AGAIN
 
 **The number of a thing, of a slot and of a program is never used for another one.** A kept answer, a block of machine code and a file in git
-name these numbers, and they can live longer than the thing.
+name these numbers, and they can live longer than the thing. The numbers of the slots start again only when a server throws all computed tables and all
+machine code away.
 
 - **Stands on:** [decision 19](../design/architecture-decisions.md#19-a-slot-is-named-by-what-the-caller-knows),
   [decision 70](../design/architecture-decisions.md#70-git-has-the-program-as-text-with-the-numbers).
 - **Kept by:** [CollectTest.jl](../../test/CollectTest.jl) and the random comparison `collect`: after `collect`, the answers are those of a store
   that keeps all.
+
+### GAR-MADE-DATA-ONLY-GROWS
+
+**The form of the data that somebody made only grows.** A new version of Giulia can add a table or a part of a thing. It never changes or removes one, and it
+never adds a column. Each version must read what an older one wrote, with the same meaning.
+
+- **Stands on:** [decision 148](../design/architecture-decisions.md#148-the-form-of-the-data-that-somebody-made-only-grows).
+- **In the code:** `MADE_TABLES` in [Store.gl](../../server/Store.gl) has these tables, and `COMPUTED_TABLES` has the others. So each new table says its kind.
+  A table that names a program also gives it a row in `kept`. It holds a text, and never the number of one.
+- **It also holds for three functions:** the hash of a text, the line of a program and the long number of a group. Their values are in these tables.
+- **Kept by:** [StoreFormTest.jl](../../test/StoreFormTest.jl) and the random comparison `forms`.
 
 ### GAR-ALL-OR-NOTHING
 
@@ -147,7 +160,7 @@ each process, and the hash of its text for LLVM can be its key.
   [decision 29](../design/architecture-decisions.md#29-the-text-for-llvm-is-the-key-of-the-machine-code).
 - **In the code:** the text for LLVM must not name a function of the C library, and each thing in the text that can differ between two runs
   must be a part of the text ([machine-code.md](../package/compiler/machine-code.md)).
-- **Kept by:** [CodeBlock.gl](../../server/CodeBlock.gl) and [CodeBlock.jl](../../src/CodeBlock.jl), which refuse a block that needs something
+- **Kept by:** [CodeBlock.gl](../../server/CodeBlock.gl) in both servers, which refuses a block that needs something
   outside it, and [SelfCompileTest.jl](../../test/SelfCompileTest.jl), which compiles the compiler two times to the same bytes.
 
 ### GAR-CODE-STAYS-WHILE-CALLED

@@ -144,9 +144,16 @@ read_group(path) = parse(Int, read(path * ".group", String))
 
     @testset "a process that the system ended gets another try" begin
         mktempdir() do folder
-            run_try(count) = run_job(Job("try", `sh -c "echo x >> $folder/$count; test \$(wc -l < $folder/$count) -gt $count || kill -9 \$\$"`); time_limit = 5, memory_limit = 2^30).fault
-            @test run_try.([1, 2, 3]) == ["", "", ENDED_BY_SYSTEM]
+            run_try(count) = run_job(Job("try", `sh -c "echo x >> $folder/$count; test \$(wc -l < $folder/$count) -gt $count || kill -9 \$\$"`); time_limit = 5, memory_limit = 2^30)
+            @test [(result.fault, result.tries) for result in run_try.([1, 2, 3])] == [("", 2), ("", 3), (ENDED_BY_SYSTEM, 3)]
         end
+    end
+
+    @testset "a crash in a job waits for no report of the system" begin
+        limits = run_job(Job("limits", `sh -c "grep 'Max core file size' /proc/self/limits"`); time_limit = 60, memory_limit = 2^30).output
+        # A process can not raise the limit when its highest one is 0.
+        soft, hard = split(limits)[5:6]
+        @test soft == (hard == "0" ? "0" : "1")
     end
 
     @testset "a piece of work that ends its process has a fault, and another process does the pieces after it" begin
@@ -159,17 +166,19 @@ read_group(path) = parse(Int, read(path * ".group", String))
                     piece == "2" && unsafe_store!(Ptr{Int}(8), 1)
                     piece == "4" && sleep(1000)
                     piece == "6" && exit(0)
-                    # The last two need more than the limit together.
-                    piece in ("7", "8") && sleep(3)
+                    # The last two need more than the limit together, and the start of the process has the other half of it.
+                    piece in ("7", "8") && sleep(4.1)
                     print_result(piece, "the text of \$piece")
                 end
                 """)
             results = PieceResult[]
-            run_pieces(result -> push!(results, result), pieces -> `$(make_julia_command()) $path $pieces`, 1:8; process_count = 2, piece_count = 4, time_limit = 5, memory_limit = 2^30)
+            process_results = run_pieces(result -> push!(results, result), pieces -> `$(make_julia_command()) $path $pieces`, 1:8; process_count = 2, piece_count = 4, time_limit = 8, memory_limit = 2^30)
+            # The pieces 2 and 6 end their processes, so another process does the pieces after each of them.
+            @test length(process_results) == 4 && all(result -> result.tries == 1 && result.memory > 0, process_results)
             sort!(results; by = result -> result.name)
             @test [result.name for result in results] == string.(1:8)
             @test [(result.name, result.fault) for result in results if !isempty(result.fault)] ==
-                  [("2", "ended with the signal 11"), ("4", "over the limit of 5 s"), ("6", "the process ended before the piece")]
+                  [("2", "ended with the signal 11"), ("4", "over the limit of 8 s"), ("6", "the process ended before the piece")]
             @test all(result -> result.text == (isempty(result.fault) ? "the text of $(result.name)" : ""), results)
             @test [split(result.output, '\n'; keepempty = false)[1] for result in results] == ["this is $piece" for piece in 1:8]
         end
@@ -180,8 +189,15 @@ read_group(path) = parse(Int, read(path * ".group", String))
         @test sort!(reduce(vcat, [select_part(TEST_FILES, "$number/3") for number in 1:3])) == sort(TEST_FILES)
     end
 
+    @testset "the command finds the files that use the server" begin
+        uses_server(name) = loads_helper(get_test_path(name), "NewServerUse")
+        # `CloneTest` and `InstanceComparisonTest` reach the helper through other helpers.
+        @test all(uses_server, ["HolderTest", "CloneTest", "InstanceComparisonTest"]) && !any(uses_server, ["NamesTest", "StoreTest", "MergeTest"])
+        @test !uses_server("no-file.jl")
+    end
+
     @testset "the budget of all files, and the limit of one file" begin
-        make_result(name, instructions) = JobResult(Job(name, `true`), "", String[], "", 1.0, 0, instructions)
+        make_result(name, instructions) = JobResult(Job(name, `true`), "", String[], "", 1.0, 0, instructions, 1)
         make_results(shares) = [make_result("File$index", round(Int, share * BUDGET)) for (index, share) in enumerate(shares)]
         @test describe_budget(make_results(fill(0.1, 9))) == (; share = "90.0 %", lines = String[], is_over = false)
         @test describe_budget(make_results([0.09, 0.095, 0.1, 0.085, 0.08, 0.075, 0.07, 0.065, 0.06, 0.06, 0.05, 0.089])) ==

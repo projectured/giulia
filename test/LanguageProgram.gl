@@ -1,5 +1,5 @@
 # A program of the language with a function for each rule that a test compares with stock Julia. The functions of `Text.gl` of the
-# compiler belong to the program. A test calls each function that gets one text and whose name starts with `run_` or `fail_`.
+# compiler and those of `Descriptions.gl` belong to the program. A test calls each function that gets one text and whose name starts with `run_` or `fail_`.
 
 const LIMIT = 10
 const NEGATIVE = -7
@@ -39,72 +39,6 @@ mutable struct Tree
 end
 
 # ------------------------------------------------------------------------------------------------------------------- descriptions
-
-function describe(number::Int)
-    return make_number_text(number)
-end
-
-function describe(number::UInt8)
-    return make_number_text(Int(number))
-end
-
-function describe(number::Int32)
-    return make_number_text(Int(number))
-end
-
-function describe(number::UInt32)
-    return make_number_text(Int(number))
-end
-
-function describe(number::Int8)
-    return make_number_text(Int(number))
-end
-
-function describe(number::Int16)
-    return make_number_text(Int(number))
-end
-
-function describe(number::UInt16)
-    return make_number_text(Int(number))
-end
-
-function describe(number::UInt64)
-    return combine_texts([make_number_text(Int(number >>> 1)), "*2+", make_number_text(Int(number & UInt64(1)))])
-end
-
-# A float as the text of its bits. Each `NaN` gives the text `NaN`, because two `NaN`s are equal in a comparison with Julia.
-function describe(number::Float64)
-    if number != number
-        return "NaN"
-    end
-    return describe(reinterpret(UInt64, number))
-end
-
-function describe(number::Float32)
-    if number != number
-        return "NaN32"
-    end
-    return describe(reinterpret(UInt32, number))
-end
-
-function describe(flag::Bool)
-    if flag
-        return "yes"
-    end
-    return "no"
-end
-
-function describe(text::String)
-    return combine_texts(["<", text, ">"])
-end
-
-function describe(numbers::Vector{Int})
-    texts = String[]
-    for number in numbers
-        push!(texts, describe(number))
-    end
-    return combine_texts(["[", join_texts(texts, " "), "]"])
-end
 
 function describe(mixed::Mixed)
     return join_texts([describe(mixed.small), describe(mixed.number), describe(mixed.flag), describe(mixed.middle)], "/")
@@ -391,6 +325,40 @@ function run_arrays(text::String)
                        describe(deep), describe(length(lists)), describe(length(other)), describe(lists[1])], "; ")
 end
 
+struct Mark
+    name::String
+    place::Int
+end
+
+# Each queue drops its first items while it gets new ones, so its items go to the start of their block and to larger blocks.
+function run_queues(text::String)
+    numbers = [1, 2, 3]
+    small = UInt8[]
+    marks = Mark[]
+    lists = [Int[], [1]]
+    empties = [Nothing_In_It(), Nothing_In_It()]
+    sum = popfirst!(numbers)
+    for index in 1:200
+        push!(numbers, index)
+        push!(small, UInt8(index))
+        push!(marks, Mark(describe(index), index))
+        push!(lists, [index])
+        push!(empties, Nothing_In_It())
+        if rem(index, 4) != 0
+            mark = popfirst!(marks)
+            sum = sum * 3 + popfirst!(numbers) * Int(popfirst!(small)) + ncodeunits(mark.name) * mark.place + length(popfirst!(lists))
+            popfirst!(empties)
+        end
+    end
+    other = copy(marks)
+    while length(marks) > 1
+        popfirst!(marks)
+    end
+    marks[1] = Mark("last", pop!(other).place)
+    return join_texts([describe(sum), describe(numbers), describe(length(small)), describe(marks[1].place), other[1].name, describe(length(other)),
+                       describe(lists[1]), describe(length(lists)), describe(length(empties))], "; ")
+end
+
 function run_large_arrays(text::String)
     numbers = Int[]
     small = UInt8[]
@@ -540,6 +508,14 @@ function fail_empty_array(text::String)
     values = [5]
     for index in 1:read_number(text)
         pop!(values)
+    end
+    return "complete"
+end
+
+function fail_empty_queue(text::String)
+    values = ["one"]
+    for index in 1:read_number(text)
+        popfirst!(values)
     end
     return "complete"
 end
@@ -1628,6 +1604,488 @@ function run_keywords(text::String)
     return join_texts([describe(numbers), join_texts(texts, ",")], " / ")
 end
 
+# The values before the `;` select the method also when the program runs, among the methods that have a keyword. Then the selected method looks at its
+# keywords in the order of the definition: a value with another type throws a `TypeError`, a keyword without a value gets its default value or
+# throws an `UndefKeywordError`, and a keyword that the method does not have throws a `MethodError` after them.
+function show_row(item; indent::Int = 2)
+    return combine_texts(["any ", describe(indent)])
+end
+
+function show_row(item::Box; indent::Int = 3, name::String = "box")
+    return combine_texts([name, " ", describe(indent)])
+end
+
+function show_row(item::Symbol)
+    return "symbol"
+end
+
+function show_row(item::Circle; indent::Union{String,Nothing} = nothing)
+    if indent === nothing
+        return "circle"
+    end
+    return combine_texts(["circle ", indent])
+end
+
+function show_row(item::Tag; depth::Int)
+    return combine_texts(["tag ", describe(depth)])
+end
+
+function make_items()
+    items = Any[]
+    push!(items, 1)
+    push!(items, "text")
+    push!(items, :name)
+    push!(items, Box(1, 2))
+    push!(items, Circle(2))
+    push!(items, Tag("t", Int[]))
+    return items
+end
+
+function run_keyword_selection(text::String)
+    texts = [show_row(:name; indent = 7)]
+    for item in make_items()
+        try
+            push!(texts, show_row(item))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        try
+            push!(texts, show_row(item; indent = 4))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        try
+            push!(texts, show_row(item; depth = 4))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        try
+            push!(texts, show_row(item; name = "x", indent = 4))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+    end
+    return join_texts(texts, "; ")
+end
+
+# A keyword gets a value of an open type, for a method that the compiler selects and for one that the run process selects.
+function run_open_keyword(text::String)
+    texts = String[]
+    for value in make_items()
+        for item in make_items()
+            try
+                push!(texts, show_row(item; indent = value))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+        try
+            push!(texts, show_row(Box(1, 2); indent = value))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        try
+            push!(texts, show_row(Circle(1); indent = value))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+    end
+    return join_texts(texts, "; ")
+end
+
+# Each default value adds a mark, so the result shows which ones ran before the exception, and in which order.
+function add_step(steps::Vector{String}, step::String)
+    push!(steps, step)
+    return 1
+end
+
+function sum_steps(steps::Vector{String}, item; first::Int = add_step(steps, "a"), second::Int = add_step(steps, "b"), third::String = "c")
+    return first + second
+end
+
+function sum_steps(steps::Vector{String}, item::Box; first::Int = add_step(steps, "c"), third::Int, second::Int = add_step(steps, "d"))
+    return first + second + third
+end
+
+function sum_steps(steps::Vector{String}, item::Circle; first::Int = add_step(steps, "e"), fourth::Int = 1)
+    return first + fourth
+end
+
+function run_keyword_order(text::String)
+    steps = String[]
+    for item in make_items()
+        for value in make_items()
+            try
+                push!(steps, describe(sum_steps(steps, item; second = value)))
+            catch exception
+                push!(steps, describe_exception(exception))
+            end
+            try
+                push!(steps, describe(sum_steps(steps, item; third = value)))
+            catch exception
+                push!(steps, describe_exception(exception))
+            end
+            try
+                push!(steps, describe(sum_steps(steps, item; fourth = value, first = 3)))
+            catch exception
+                push!(steps, describe_exception(exception))
+            end
+        end
+    end
+    return join_texts(steps, "; ")
+end
+
+# A method of default values calls the function again with all values and with the keywords, and this call selects its method again. An exact call can
+# then reach a method that always throws.
+function stretch(item, size::Int = 5; scale::Int = 1)
+    return size + scale
+end
+
+function stretch(item::Box, size::Int; scale::Int = 1, more::Int = 100)
+    return size + 10 * scale + more
+end
+
+function stretch(item::Circle, size::Int)
+    return 7
+end
+
+function stretch(item::Tag, size::Int; factor::Int)
+    return factor
+end
+
+function run_keyword_defaults(text::String)
+    texts = [describe(stretch(1)), describe(stretch(Box(1, 2); more = 1)), describe(stretch(Tag("t", Int[]); factor = 9)), describe(stretch(Circle(1)))]
+    for item in make_items()
+        try
+            push!(texts, describe(stretch(item)))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        for value in make_items()
+            try
+                push!(texts, describe(stretch(item; scale = value)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+            try
+                push!(texts, describe(stretch(item; more = value)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+            try
+                push!(texts, describe(stretch(item; factor = value)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+    end
+    return join_texts(texts, "; ")
+end
+
+# The argument is the place of the value of the keyword. The run ends when it does not fit.
+function fail_open_keyword(text::String)
+    return show_row(Box(1, 2); indent = make_items()[find_digit(text)])
+end
+
+function fail_selected_keyword(text::String)
+    return show_row(make_items()[find_digit(text)]; indent = make_items()[1])
+end
+
+function fail_missing_keyword(text::String)
+    return show_row(make_items()[find_digit(text)])
+end
+
+function fail_unknown_keyword(text::String)
+    return show_row(make_items()[find_digit(text)]; depth = 3)
+end
+
+# The text of the exception names the types of the union.
+function take_kinds(item::Int; part::Union{Tag,Vector{Mixed},Nothing_In_It,Nothing,Mixed,UInt8})
+    return "taken"
+end
+
+function fail_union_keyword(text::String)
+    return take_kinds(1; part = make_items()[find_digit(text)])
+end
+
+function find_digit(text::String)
+    return Int(codeunit(text, 1)) - 48
+end
+
+# `invoke(f, Tuple{T...}, values...)` runs the method that the types `T` select, and not the one that wins for the values. The compiler selects for
+# written types and for `typeof` of a value of an exact type, and the run process for `typeof` of a value of an open type.
+function get_weight(shape::Shape, scale::Any)
+    return 1
+end
+
+function get_weight(round::Round, scale::Int)
+    return 10 + scale
+end
+
+function get_weight(circle::Circle, scale::Int)
+    return 100 * scale + invoke(get_weight, Tuple{Round, Int}, circle, scale + 1)
+end
+
+function get_weight(box::Box, scale::Any)
+    return 1000 + invoke(get_weight, Tuple{Shape, Any}, box, scale)
+end
+
+function get_weight(box::Box, scale::String)
+    return 2000 + invoke(get_weight, Tuple{typeof(box), Any}, box, scale)
+end
+
+function get_weight(shape::Shape, scale::Any, more::Int; times::Int = 1, plus::Int = times)
+    return more * times + plus
+end
+
+function get_weight(circle::Circle, scale::Any, more::Int; times::Int = 1)
+    return 7 * times
+end
+
+# A method that gives no value, one with an open result, and one of a union.
+function add_label!(texts::Vector{String}, item::Any)
+    push!(texts, "any")
+end
+
+function add_label!(texts::Vector{String}, item::String)
+    push!(texts, item)
+    invoke(add_label!, Tuple{Vector{String}, Any}, texts, item)
+end
+
+function add_label!(texts::Vector{String}, item::Union{Int,Symbol})
+    push!(texts, "number or symbol")
+    invoke(add_label!, Tuple{Vector{String}, Any}, texts, item)
+end
+
+function pass_item(item::Any)::Any
+    return item
+end
+
+function pass_item(item::Int)
+    return "a number"
+end
+
+function pass_item(item::Union{Int,String})
+    return "one of two"
+end
+
+function find_shape(index::Int)::Shape
+    shapes = Shape[]
+    push!(shapes, Box(3, 4))
+    push!(shapes, Circle(5))
+    push!(shapes, Label("a"))
+    return shapes[index]
+end
+
+function run_invoke(text::String)
+    box = Box(1, 2)
+    circle = Circle(2)
+    numbers = [get_weight(box, 1), get_weight(box, "a"), get_weight(circle, 3), get_weight(circle, "a"), invoke(get_weight, Tuple{Shape, Int}, circle, 3),
+               invoke(get_weight, Tuple{Round, Int}, circle, 4), invoke(get_weight, Tuple{typeof(circle), Int}, circle, 5),
+               invoke(get_weight, Tuple{Shape, Any, Int}, circle, 1, 6), invoke(get_weight, Tuple{Shape, Any, Int}, circle, 1, 6; times = 2),
+               invoke(get_weight, Tuple{Circle, Any, Int}, circle, 1, 6; times = 2), invoke(get_weight, Tuple{Shape, Any, Int}, circle, 1, 6; plus = 5, times = 2),
+               invoke(paint, Tuple{Circle}, circle), invoke(paint, Tuple{Circle, Int}, circle, 4), invoke(scale_value, Tuple{Int}, 3)]
+    texts = [describe(numbers)]
+    add_label!(texts, text)
+    add_label!(texts, 1)
+    push!(texts, pass_item(1))
+    push!(texts, describe_open(invoke(pass_item, Tuple{Any}, 1)))
+    push!(texts, invoke(pass_item, Tuple{Union{Int,String}}, 1))
+    push!(texts, invoke(pass_item, Tuple{Int}, 1))
+    push!(texts, invoke(pass_item, Tuple{Union{Int,String}}, "a"))
+    push!(texts, describe_open(invoke(pass_item, Tuple{Any}, "a")))
+    push!(texts, invoke(Count, Tuple{String}, "abc").text)
+    return join_texts(texts, " / ")
+end
+
+# The values have open types: the compiler selects for the written types, and each value gets a test.
+function run_open_invoke(text::String)
+    texts = String[]
+    for item in make_items()
+        for scale in make_items()
+            try
+                push!(texts, describe(invoke(get_weight, Tuple{Shape, Any}, item, scale)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+            try
+                push!(texts, describe(invoke(get_weight, Tuple{Round, Int}, item, scale)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+            try
+                push!(texts, describe(invoke(get_weight, Tuple{Shape, Any, Int}, item, 1, scale; times = scale)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+    end
+    return join_texts(texts, "; ")
+end
+
+# The type of a value of an open type selects, and the written types beside it.
+function run_selecting_invoke(text::String)
+    texts = String[]
+    for index in 1:3
+        shape = find_shape(index)
+        push!(texts, describe(invoke(get_weight, Tuple{typeof(shape), Any}, shape, 7)))
+        for scale in make_items()
+            push!(texts, describe(invoke(get_weight, Tuple{typeof(shape), Any}, shape, scale)))
+            try
+                push!(texts, describe(invoke(get_weight, Tuple{typeof(shape), Int}, shape, scale)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+            push!(texts, describe(invoke(get_weight, Tuple{typeof(shape), typeof(scale)}, shape, scale)))
+            push!(texts, describe(invoke(get_weight, Tuple{Shape, typeof(scale)}, shape, scale)))
+            try
+                push!(texts, describe(invoke(get_weight, Tuple{typeof(shape), Any, Int}, shape, scale, 3; times = scale)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+    end
+    for item in make_items()
+        try
+            push!(texts, describe(invoke(paint, Tuple{typeof(item)}, item)))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        push!(texts, describe_open(invoke(pass_item, Tuple{typeof(item)}, item)))
+    end
+    return join_texts(texts, "; ")
+end
+
+# The values run from left to right, and all of them before the first test.
+function run_invoke_order(text::String)
+    steps = String[]
+    for item in make_items()
+        try
+            push!(steps, describe(invoke(get_weight, Tuple{Shape, Any, Int}, item, add_step(steps, "a"), add_step(steps, "b"); times = add_step(steps, "c"))))
+        catch exception
+            push!(steps, describe_exception(exception))
+        end
+    end
+    return join_texts(steps, "; ")
+end
+
+# A function as a value and a closure beside keywords. A call of a value gives no keyword, so each keyword gets its default value, or the method throws an
+# `UndefKeywordError`.
+function mark_item(item::Box; mark::String)
+    return mark
+end
+
+function count_marks(item::Box; factor::Int)
+    return factor
+end
+
+function count_marks(item::Circle; factor::Int = item.radius)
+    return factor
+end
+
+function count_marks(item::Symbol)
+    return 0
+end
+
+function apply_change(change, item; extra::Int = 2)
+    return combine_texts(["any ", describe(extra)])
+end
+
+function apply_change(change::Function, item::Circle; extra::Int = 1)
+    return describe(change(item.radius)::Int + extra)
+end
+
+function apply_change(change::Function, item::Box; second::Function = (size::Int) -> size - 1, extra = nothing)
+    text = describe(second(change(item.width)::Int)::Int)
+    if extra === nothing
+        return text
+    end
+    return combine_texts([text, " with extra"])
+end
+
+function list_changes(change::Function)
+    changes = Any[]
+    push!(changes, change)
+    push!(changes, 1)
+    push!(changes, paint)
+    return changes
+end
+
+# The type of each closure has the slot of this method with its keywords in its name.
+function apply_each(items::Vector{Any}; offset::Int = 5, extra::Int)
+    texts = String[]
+    move = (size::Int) -> size + offset
+    for item in items
+        for change in list_changes(move)
+            try
+                push!(texts, apply_change(change, item))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+            try
+                push!(texts, apply_change(change, item; second = change, extra = extra))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+        push!(texts, apply_change(move, item; extra = extra))
+        push!(texts, apply_change((size::Int) -> size * extra, item))
+        push!(texts, invoke(apply_change, Tuple{Any, typeof(item)}, move, item; extra = 3))
+        push!(texts, invoke(apply_change, Tuple{Any, Any}, move, item))
+        try
+            push!(texts, invoke(apply_change, Tuple{Function, Circle}, move, item))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+    end
+    call_all = () -> begin
+        for item in items
+            try
+                push!(texts, apply_change(move, item; extra = offset))
+                push!(texts, describe(invoke(get_weight, Tuple{Shape, Any}, item, offset)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+    end
+    call_all()
+    return texts
+end
+
+function run_called_keywords(text::String)
+    texts = apply_each(make_items(); extra = 4)
+    functions = Any[]
+    push!(functions, mark_item)
+    push!(functions, count_marks)
+    push!(functions, show_row)
+    push!(functions, stretch)
+    for called in functions
+        for item in make_items()
+            try
+                result = called(item)
+                if result isa Int
+                    push!(texts, describe(result))
+                elseif result isa String
+                    push!(texts, result)
+                end
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+    end
+    return join_texts(texts, "; ")
+end
+
+# The run ends when a value has not the written type, and when no method takes the type of a value.
+function fail_invoke(text::String)
+    return describe(invoke(get_weight, Tuple{Shape, Any}, make_items()[find_digit(text)], 1))
+end
+
+function fail_selecting_invoke(text::String)
+    item = make_items()[find_digit(text)]
+    return describe(invoke(paint, Tuple{typeof(item)}, item))
+end
+
 # ---------------------------------------------------------------------------------------------------------------------- operations
 # `a + b`, `grid[1, 2]` and `length(grid)` are calls of functions, and a program writes methods of them for its structs. A method can have default
 # values and keywords. The operators without a method use the others, as in Julia: `a != b` is `!(a == b)`, and `a >= b` is `b <= a`.
@@ -1782,6 +2240,29 @@ function Base.:*(a::Color, factor::Int)
     return factor * a
 end
 
+# An own method of a function of the language can have keywords. Then a call with a value of an open type selects it when the program runs.
+function Base.length(box::Box; extra::Int = 0)
+    return 2 + extra
+end
+
+function Base.length(circle::Circle; extra::Int)
+    return 1 + extra
+end
+
+function run_own_keywords(text::String)
+    texts = [describe(length(Box(1, 2))), describe(length(Circle(3); extra = 2))]
+    for item in make_items()
+        for index in 1:3
+            try
+                push!(texts, describe(length(find_shape(index); extra = item)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+    end
+    return join_texts(texts, "; ")
+end
+
 # A type without `==` compares its values with `===`, also with those of another type. Two arrays are equal when each two elements are.
 struct Point
     x::Int
@@ -1799,6 +2280,116 @@ function run_equal_fallbacks(text::String)
              [[1], [2, 3]] == [[1], [2, 3]], [[1], [2, 3]] == [[1], [2, 4]], [colors] == [others], [true] == [true], ['a'] == ['b'], [:a] == [:a],
              [1] == 1, 1 == [1], [1] != "a", colors == 1, Color(1, 1) != [1]]
     return describe_flags(flags)
+end
+
+# Two kinds of numbers in one operation give the type of Julia, and a comparison compares the exact values.
+function run_two_numbers(text::String)
+    whole = 7
+    small = Int8(-3)
+    large = UInt64(7)
+    types = [typeof(whole + small) === Int, typeof(whole - large) === UInt64, typeof(whole * 1.5f0) === Float32, typeof(1.5f0 / 2.5) === Float64, typeof(div(small, large)) === Int,
+             typeof(rem(large, small)) === UInt64, typeof(true + true) === Int, typeof(small ^ 2) === Int8, typeof(true << 1) === Int, typeof('a' + small) === Char,
+             typeof('b' - 'a') === Int, typeof(sqrt(small * small)) === Float64, typeof([1, 2.5]) === Vector{Float64}, typeof([true, small]) === Vector{Int8}]
+    flags = [2 ^ 53 + 1 == 2.0 ^ 53, 2 ^ 53 == 2.0 ^ 53, -1 < large, small >= large, 1 == 1.0, true == 1, 'a' == 97, 1 === 1.0, isless(1, 1.5), isless(0, -0.0), isless(-0.0, 0), isless(1, NaN),
+             whole < NaN, [1, 2] == [1.0, 2.0], [1] != [1.5], (1, 2.0) == (1.0, 2), [[1]] == [[1.0]]]
+    numbers = [1.5 + 1, whole / small, rem(7.5, 2), div(-7, 2.0), sqrt(9), true * 2.5, 1 - 0.5f0]
+    texts = [describe_flags(types), describe_flags(flags), describe(whole + small), describe(small - large), describe(div(small, UInt8(2))), describe(whole >>> UInt8(1)), describe('a' + 1 == 'b')]
+    for number in numbers
+        push!(texts, describe(number))
+    end
+    return join_texts(texts, " ")
+end
+
+# A place with a type changes a number, a `Bool` and a `Char` into its type: a field, an element, and a written result.
+mutable struct Measured
+    width::Float64
+    count::Int8
+    limit::Union{Nothing,Float64}
+    letter::Char
+end
+
+function get_width(number::Int)::Float64
+    return number
+end
+
+function describe(measured::Measured)
+    limit = measured.limit
+    shown = "nothing"
+    if limit isa Float64
+        shown = describe(limit)
+    end
+    return join_texts([describe(measured.width), describe(measured.count), shown, describe(Int(measured.letter))], ",")
+end
+
+function run_placed_numbers(text::String)
+    measured = Measured(3, 2.0, true, 98)
+    texts = [describe(measured)]
+    measured.width = 'a'
+    measured.count = UInt64(5)
+    measured.limit = 1.5f0
+    push!(texts, describe(measured))
+    measured.limit = nothing
+    measured.letter = UInt8(97) + 1
+    push!(texts, describe(measured))
+    sizes = Float64[1, true, 'a']
+    push!(sizes, 2)
+    sizes[UInt8(1)] = 5
+    for size in sizes
+        push!(texts, describe(size))
+    end
+    for number in [1, 2.5, UInt8(3)]
+        push!(texts, describe(number))
+    end
+    colors = Color[Color(1, 2), Color(3, 4)]
+    numbers = Vector{Int}[[1], [2, 3]]
+    values = Any[1, "a", 2.5]
+    push!(texts, describe(length(colors) + length(numbers[2]) + length(values)))
+    push!(texts, describe(get_width(4)))
+    return join_texts(texts, " ")
+end
+
+# The number changes before the index is checked and before the array grows, and a constructor computes all values before it changes the first one.
+function fail_placed_number!(numbers::Vector{Int}, text::String)
+    if text == "index"
+        numbers[9] = 1.5
+    elseif text == "grow"
+        push!(numbers, 1.5)
+    elseif text == "field"
+        Measured(1, 200, nothing, 'a')
+    elseif text == "order"
+        Measured(1, 200, nothing, 97 + length(push_number!(numbers)))
+    elseif text == "letter"
+        Measured(String(copy([UInt8(255)]))[1], 1, 1, 'a')
+    elseif text == "code"
+        Measured(1, 1, 1, 4_000_000)
+    elseif text == "large"
+        numbers[1] = reinterpret(UInt64, -1)
+    elseif text == "flag"
+        [true][1] = 2
+    elseif text == "rest"
+        numbers[1] = rem(numbers[1], false)
+    elseif text == "far"
+        numbers[1] = numbers[UInt8(4)]
+    end
+end
+
+function push_number!(numbers::Vector{Int})
+    push!(numbers, 1)
+    return numbers
+end
+
+function run_wrong_numbers(text::String)
+    texts = String[]
+    for name in ["index", "grow", "field", "order", "letter", "code", "large", "flag", "rest", "far"]
+        numbers = [1, 2, 3]
+        try
+            fail_placed_number!(numbers, name)
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        push!(texts, describe(numbers))
+    end
+    return join_texts(texts, "; ")
 end
 
 # The order of two values comes from `isless`, or from an own `<`.
@@ -1893,6 +2484,11 @@ function Base.push!(numbers::Vector{Int}, color::Color)
     push!(numbers, color.blue)
 end
 
+function Base.popfirst!(grid::Grid)
+    append_text!(grid.calls, "f")
+    return popfirst!(grid.numbers) + 1000
+end
+
 function Base.pop!(grid::Grid)
     return pop!(grid.numbers)
 end
@@ -1911,7 +2507,7 @@ function run_own_index(text::String)
     grid = Grid(2, [1, 2, 3, 4], UInt8[])
     other = copy(grid)
     push!(push!(grid, 5), 6)
-    numbers = [grid[], grid[2], grid[2, 1], length(grid), length(grid, 2), length(grid, 2; more = 7), pop!(grid)]
+    numbers = [grid[], grid[2], grid[2, 1], length(grid), length(grid, 2), length(grid, 2; more = 7), pop!(grid), popfirst!(grid)]
     grid[] = 10
     grid[2] = 20
     grid[2, 1] = 30
@@ -2282,6 +2878,155 @@ end
 # A fault of the language throws the exception of Julia. `cause_fault` has each fault, with values that the compiler does not know, and
 # `describe_exception` gives the type and the fields of the exception that a `catch` takes.
 
+# ------------------------------------------------------------------------------------------- the fields that a run finds by their names
+
+abstract type Fruit end
+
+struct Core
+    count::Int
+    is_hard::Bool
+end
+
+struct Apple <: Fruit
+    is_ripe::Bool
+    size::Int
+    name::String
+    seeds::Vector{Int}
+    core::Core
+    owner::Nothing
+end
+
+# The same names at other places and with other types.
+mutable struct Pear <: Fruit
+    name::String
+    core::Core
+    size::Int8
+    owner::Union{Nothing,Fruit}
+    weight::Float64
+end
+
+mutable struct Cherry <: Fruit
+    size::Float32
+    core::Core
+    name::Symbol
+    owner::Any
+    weight::Float64
+end
+
+struct Seed <: Fruit
+end
+
+function make_fruit(kind::Int)::Fruit
+    kind == 1 && return Apple(true, 70, "apple", [1, 2, 3], Core(5, false), nothing)
+    kind == 2 && return Pear("pear", Core(6, true), Int8(80), nothing, 1.5)
+    kind == 3 && return Cherry(2.5f0, Core(1, true), :cherry, "a text", 0.25)
+    return Seed()
+end
+
+function describe_part(value)::String
+    if value isa Int
+        return describe(value)
+    elseif value isa Int8
+        return combine_texts(["small ", describe(value)])
+    elseif value isa Float32
+        return describe(value)
+    elseif value isa String
+        return value
+    elseif value isa Symbol
+        value === :cherry && return "the symbol cherry"
+        return "another symbol"
+    elseif value isa Fruit
+        return combine_texts(["fruit ", describe_part(value.name)])
+    elseif value === nothing
+        return "nothing"
+    end
+    return "another part"
+end
+
+# All fields with the name `core` have one type, so the function reads the value itself. A field with two types gives a value of the type `Any`.
+function describe_fruit(fruit::Fruit)
+    core = fruit.core
+    return join_texts([describe_part(fruit.name), describe_part(fruit.size), describe(core.count), describe(fruit.core.is_hard), describe_part(fruit.owner)], " ")
+end
+
+function run_open_fields(text::String)
+    texts = String[]
+    for round in 1:2
+        for kind in 1:3
+            push!(texts, describe_fruit(make_fruit(kind)))
+        end
+    end
+    apple = make_fruit(1)
+    push!(texts, describe(apple.seeds))
+    push!(texts, describe(apple.is_ripe))
+    return join_texts(texts, "; ")
+end
+
+# A union with one struct knows its field, and the run looks only whether the value is of this struct.
+function find_pear(size::Int)::Union{Nothing,Pear}
+    size < 0 && return nothing
+    return Pear("found", Core(size, false), Int8(size), nothing, 2.0)
+end
+
+function read_flag(value::Union{Int,Bool,Core})
+    return value.is_hard
+end
+
+function run_union_fields(text::String)
+    pear = find_pear(7)
+    pear.size = Int8(9)
+    pear.owner = make_fruit(1)
+    pear.core = Core(8, true)
+    return join_texts([describe_part(pear.size), describe_part(pear.name), describe_part(pear.owner), describe(pear.core.count), describe(read_flag(Core(1, true)))], "; ")
+end
+
+function note_step!(steps::Vector{Int}, step::Int, fruit::Fruit)::Fruit
+    push!(steps, step)
+    return fruit
+end
+
+function note_size!(steps::Vector{Int}, step::Int, size)::Any
+    push!(steps, step)
+    return size
+end
+
+function change_fruit!(fruit::Fruit, name, size)
+    steps = Int[]
+    note_step!(steps, 1, fruit).name = name
+    note_step!(steps, 2, fruit).size = note_size!(steps, 3, size)
+    fruit.weight = fruit.weight + 1.0
+    fruit.core = Core(11, false)
+    fruit.owner = fruit
+    text = combine_texts([describe_fruit(fruit), " ", describe(steps), " ", describe(fruit.weight)])
+    fruit.owner = nothing
+    return combine_texts([text, " ", describe_part(fruit.owner)])
+end
+
+function run_open_field_writes(text::String)
+    return join_texts([change_fruit!(make_fruit(2), "green", Int8(3)), change_fruit!(make_fruit(3), :red, 4.5f0)], "; ")
+end
+
+# The value keeps the types of its field, also when the search for free memory moves the values.
+function run_many_open_fields(text::String)
+    fruits = Fruit[]
+    for index in 1:300
+        push!(fruits, make_fruit(rem(index, 3) + 1))
+    end
+    total = 0
+    for fruit in fruits
+        name = fruit.name
+        if name isa String
+            total = total + ncodeunits(name)
+        end
+        size = fruit.size
+        if size isa Int
+            total = total + size
+        end
+        total = total + fruit.core.count
+    end
+    return describe(total)
+end
+
 struct Caught <: Exception
     value::Any
 end
@@ -2362,6 +3107,19 @@ function cause_fault(text::String)::Any
         return text[4]
     elseif text == "character"
         return text[count + 1]
+    elseif text == "field"
+        return make_fruit(count - 5).core
+    elseif text == "open field"
+        return make_fruit(count - 10).name
+    elseif text == "other field"
+        return make_fruit(count - 10).is_ripe
+    elseif text == "new field"
+        fruit = make_fruit(count - 9)
+        fruit.name = text
+    elseif text == "union field"
+        return find_pear(count - 20).size
+    elseif text == "new union field"
+        find_pear(count - 20).size = Int8(1)
     elseif text == "divide"
         return div(count, count - 6)
     elseif text == "rem"
@@ -2395,6 +3153,9 @@ function cause_fault(text::String)::Any
     elseif text == "empty"
         empty = Int[]
         return pop!(empty)
+    elseif text == "queue"
+        empty = Int[]
+        return popfirst!(empty)
     elseif text == "zero"
         bytes = UInt8[]
         push!(bytes, UInt8(97))
@@ -2462,6 +3223,13 @@ function describe_exception(exception::Any)
         push!(texts, describe(exception.index))
     elseif exception isa DivideError
         push!(texts, "DivideError")
+    elseif exception isa FieldError
+        push!(texts, "FieldError")
+        exception.type === typeof(Seed()) && push!(texts, "Seed")
+        exception.type === typeof(nothing) && push!(texts, "Nothing")
+        exception.field === :core && push!(texts, "core")
+        exception.field === :name && push!(texts, "name")
+        exception.field === :size && push!(texts, "size")
     elseif exception isa StackOverflowError
         push!(texts, "StackOverflowError")
     elseif exception isa InexactError
@@ -2471,6 +3239,7 @@ function describe_exception(exception::Any)
         exception.func === :Int64 && push!(texts, "Int64")
         exception.func === :Int32 && push!(texts, "Int32")
         exception.func === :UInt8 && push!(texts, "UInt8")
+        exception.func === :Bool && push!(texts, "Bool")
     elseif exception isa DomainError
         push!(texts, "DomainError")
         push!(texts, exception.msg)
@@ -2491,6 +3260,23 @@ function describe_exception(exception::Any)
     elseif exception isa UndefKeywordError
         push!(texts, "UndefKeywordError")
         exception.var === :factor && push!(texts, "factor")
+        exception.var === :depth && push!(texts, "depth")
+        exception.var === :third && push!(texts, "third")
+        exception.var === :mark && push!(texts, "mark")
+    elseif exception isa TypeError
+        push!(texts, "TypeError")
+        exception.func === Symbol("keyword argument") && push!(texts, "keyword")
+        exception.func === Symbol("invoke: argument type error") && push!(texts, "invoke")
+        context = exception.context
+        context === :times && push!(texts, "times")
+        context isa String && push!(texts, "a text")
+        context === :indent && push!(texts, "indent")
+        context === :second && push!(texts, "second")
+        context === :third && push!(texts, "third")
+        context === :fourth && push!(texts, "fourth")
+        context === :scale && push!(texts, "scale")
+        context === :factor && push!(texts, "factor")
+        context === :more && push!(texts, "more")
     elseif exception isa ErrorException
         push!(texts, "ErrorException")
         push!(texts, exception.msg)
@@ -2544,6 +3330,22 @@ function fail_fault_again(text::String)
     return "no fault"
 end
 
+# The calls that waited at a throw are a value, which a program can keep and pass on. Each call of `catch_backtrace()` gives another object.
+function run_kept_calls(text::String)
+    kept = Any[]
+    try
+        cause_fault(text)
+    catch exception
+        push!(kept, catch_backtrace())
+        push!(kept, catch_backtrace())
+        if kept[1] isa Exception || kept[1] === nothing || kept[1] === kept[2] || kept[2] !== kept[2]
+            return "wrong calls"
+        end
+        return describe_exception(exception)
+    end
+    return "no fault"
+end
+
 # The print of an exception, for the types that a program can not name.
 function fail_caught(text::String)
     try
@@ -2568,6 +3370,8 @@ function make_exception(text::String)::Any
         return ArgumentError("the argument")
     elseif text == "keyword"
         return UndefKeywordError(:factor)
+    elseif text == "field"
+        return FieldError(typeof(Seed()), :size)
     end
     return ErrorException(text)
 end
@@ -2623,4 +3427,384 @@ function run_fault_in_loop(text::String)
         end
     end
     return join_texts([describe(total), describe(count)], ",")
+end
+
+# ------------------------------------------------------------------------------------------------------------------- texts with values
+
+# Each kind of value, in a text and as an argument of `string`, and each value of the language with a name.
+function run_text_of_values(text::String)
+    number = ncodeunits(text) - 7
+    small = Int8(-128)
+    flag = number < 0
+    symbol = Symbol(text)
+    lines = String[]
+    push!(lines, "$text|$number|$(number * 2)|$small|$(UInt8(200))|$(Int16(-300))|$(UInt16(65535))|$(Int32(-5))|$(UInt32(7))|$(UInt64(9))")
+    push!(lines, "$flag|$(!flag)|$symbol|$(:push!)|$('é')|$('\n')|$(Char(0))|$nothing|$LIMIT|$NEGATIVE|$IS_ON|$GREETING|$EMPTY_TEXT")
+    push!(lines, "$(1.5)$(1.5f0)$(-0.0)$(1.0e16)$(1.0f10)$Inf$NaN32$(-Inf32)$(5.0e-324)$(123456.0)$(0.0001)")
+    push!(lines, string(text, number, small, flag, symbol, 'x', 2.5, nothing, LIMIT))
+    push!(lines, string())
+    push!(lines, string("", ""))
+    push!(lines, string(text))
+    push!(lines, "$text")
+    push!(lines, "$(string())$("")")
+    push!(lines, string(symbol))
+    push!(lines, "$(9223372036854775807)$(-9223372036854775808)")
+    return join_texts(lines, "\n")
+end
+
+# A text in the code of a text, also with the signs that end a text or its code.
+function run_text_in_text(text::String)
+    count = ncodeunits(text)
+    inner = "<$("[$count$("($(count + 1))")]")>"
+    signs = "$(')')$("\"")$("a)")$(ncodeunits(")(\""))\$$count\\"
+    lines = "$count
+$(count +
+  1)
+"
+    return "$inner$signs$lines"
+end
+
+# The values have their order, and each one has its own place while the next ones make texts too.
+function add_letter!(log::Vector{UInt8}, letter::Int)
+    push!(log, UInt8(letter))
+    return "$(letter)$(length(log))"
+end
+
+function run_order_in_text(text::String)
+    log = UInt8[]
+    first = "$(add_letter!(log, 97)) $("$(add_letter!(log, 98))-$(add_letter!(log, 99))") $(add_letter!(log, 100))"
+    second = string(add_letter!(log, 101), string(add_letter!(log, 102), 1), add_letter!(log, 103))
+    return "$first|$second|$(String(copy(log)))"
+end
+
+# More numbers than the run process keeps in its frame.
+function run_long_text(text::String)
+    a = ncodeunits(text)
+    b = 1.25
+    return "$a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $text"
+end
+
+function run_texts_in_loop(text::String)
+    line = ""
+    for index in 1:300
+        line = "$line$(rem(index, 10))"
+        if rem(index, 60) == 0
+            line = "$line $index\n"
+        end
+    end
+    return line
+end
+
+# An exception in a value leaves no text.
+function run_text_in_try(text::String)
+    numbers = [1, 2]
+    line = "none"
+    for index in 1:3
+        try
+            line = "$line $(numbers[index])$(div(6, 3 - index))"
+        catch exception
+            line = "$line ($index $(exception isa BoundsError)$(exception isa DivideError))"
+        end
+    end
+    return line
+end
+
+function fail_in_text(text::String)
+    error("no text $(1 + 1) $text")
+end
+
+# Two texts with the same bytes are the same value.
+function run_same_texts(text::String)
+    number = 12
+    return "$("$number" == "12")$("$number" === string(1, 2))$(objectid("$number") == objectid("12"))$(ncodeunits("$(number)é"))$("$(number)é"[3])"
+end
+
+# Only the text in work holds the elements that `popfirst!` took out of the arrays, while the program makes the next part.
+function run_text_of_queue(text::String)
+    names = [string(text, 1), string(text, 2), string(text, 3)]
+    bytes = [UInt8(7), UInt8(8), UInt8(9)]
+    return "$(popfirst!(names)) $(popfirst!(bytes)) $(string(popfirst!(names), popfirst!(bytes))) $(popfirst!(names))$(length(names))$(popfirst!(bytes))"
+end
+
+# A value with a number, a next one, which can make a ring, and the weak references of its readers. A search can start at each new value, so a
+# program reads a weak reference to a value that nothing else holds only after `GC.gc()`. The functions that make values have `@noinline`, so no
+# address of a value stays in the frame of the function that calls `GC.gc()`. That function uses `kept` after the search, because Julia frees the
+# value of a variable after its last use.
+mutable struct Knot
+    number::Int
+    next::Union{Knot,Nothing}
+    readers::Vector{WeakRef}
+end
+
+struct Tie
+    knot::Knot
+    name::String
+end
+
+@noinline function make_knot(number::Int)
+    return Knot(number, nothing, WeakRef[])
+end
+
+# What a weak reference holds now: the number of its knot, "-" for no value, and the kind of each other value.
+@noinline function describe_reference(reference::WeakRef)::String
+    value = reference.value
+    if value === nothing
+        return "-"
+    elseif value isa Knot
+        return describe(value.number)
+    elseif value isa Tie
+        return combine_texts([value.name, describe(value.knot.number)])
+    elseif value isa Vector{Int}
+        return describe(value)
+    elseif value isa String
+        return value
+    elseif value isa Int
+        return describe(value)
+    elseif value isa WeakRef
+        return combine_texts(["(", describe_reference(value), ")"])
+    end
+    return "?"
+end
+
+@noinline function describe_references(references::Vector{WeakRef})
+    texts = String[]
+    for reference in references
+        push!(texts, describe_reference(reference))
+    end
+    return join_texts(texts, " ")
+end
+
+# Makes `count` knots, and keeps each third one.
+@noinline function add_knots!(references::Vector{WeakRef}, kept::Vector{Knot}, count::Int)
+    for index in 1:count
+        knot = make_knot(index)
+        push!(references, WeakRef(knot))
+        rem(index, 3) == 0 && push!(kept, knot)
+    end
+end
+
+@noinline function drop_knots!(kept::Vector{Knot}, count::Int)
+    for index in 1:count
+        pop!(kept)
+    end
+end
+
+@noinline function count_same(references::Vector{WeakRef}, kept::Vector{Knot})
+    count = 0
+    for reference in references
+        for knot in kept
+            if reference.value === knot
+                count = count + 1
+            end
+        end
+    end
+    return count
+end
+
+function run_weak_references(text::String)
+    references = WeakRef[]
+    kept = Knot[]
+    add_knots!(references, kept, 30)
+    GC.gc()
+    after = describe_references(references)
+    same = count_same(references, kept)
+    drop_knots!(kept, 4)
+    GC.gc()
+    return join_texts([after, describe(same), describe_references(references), describe(length(kept))], "; ")
+end
+
+# A ring that nothing else holds goes. A ring with one knot that the program holds stays.
+@noinline function add_ring!(references::Vector{WeakRef}, kept::Vector{Knot}, first::Int, is_kept::Bool)
+    start = make_knot(first)
+    last = start
+    push!(references, WeakRef(start))
+    for number in (first + 1):(first + 4)
+        knot = make_knot(number)
+        last.next = knot
+        push!(references, WeakRef(knot))
+        push!(knot.readers, WeakRef(last))
+        last = knot
+    end
+    last.next = start
+    is_kept && push!(kept, last)
+end
+
+@noinline function describe_readers(knot::Knot)
+    return describe_references(knot.readers)
+end
+
+function run_weak_rings(text::String)
+    references = WeakRef[]
+    kept = Knot[]
+    for index in 1:6
+        add_ring!(references, kept, 10 * index, rem(index, 2) == 0)
+    end
+    GC.gc()
+    return join_texts([describe_references(references), describe_readers(kept[1])], "; ")
+end
+
+# Each kind of value behind a weak reference. Nothing holds a value of the first list, and `kept` holds those of the second one.
+@noinline function add_kinds!(references::Vector{WeakRef}, kept::Vector{Any}, first::Int, is_kept::Bool)
+    numbers = [first, first + 1]
+    name = combine_texts(["name", make_number_text(first)])
+    tie = Tie(make_knot(first), name)
+    inner = WeakRef(tie.knot)
+    push!(references, WeakRef(numbers))
+    push!(references, WeakRef(name))
+    push!(references, WeakRef(tie.knot))
+    push!(references, WeakRef(inner))
+    if is_kept
+        push!(kept, numbers)
+        push!(kept, name)
+        push!(kept, tie)
+        push!(kept, inner)
+    end
+end
+
+function run_weak_kinds(text::String)
+    references = WeakRef[]
+    kept = Any[]
+    add_kinds!(references, kept, 1000, false)
+    add_kinds!(references, kept, 2000, true)
+    GC.gc()
+    return join_texts([describe_references(references), describe(length(kept))], "; ")
+end
+
+# Two weak references in a tuple with a knot. The tuple is in an array of open values, and it keeps its knot, but not the value of a weak reference.
+@noinline function add_tuples!(references::Vector{WeakRef}, kept::Vector{Any}, count::Int)
+    for index in 1:count
+        knot = make_knot(index)
+        push!(kept, (WeakRef(knot), WeakRef(make_knot(100 + index)), knot, index))
+        push!(references, WeakRef(knot))
+    end
+end
+
+function run_weak_tuples(text::String)
+    references = WeakRef[]
+    kept = Any[]
+    add_tuples!(references, kept, 5)
+    pop!(kept)
+    GC.gc()
+    texts = [describe_references(references)]
+    for value in kept
+        if value isa Tuple{WeakRef,WeakRef,Knot,Int}
+            push!(texts, describe_references([value[1], value[2], WeakRef(value[3])]))
+            push!(texts, describe(value[4]))
+        end
+    end
+    return join_texts(texts, "; ")
+end
+
+# The value of a weak reference can change, also after a search made it empty.
+@noinline function set_values!(references::Vector{WeakRef}, kept::Vector{Knot}, first::Int)
+    for index in 1:length(references)
+        knot = make_knot(first + index)
+        references[index].value = knot
+        rem(index, 2) == 0 && push!(kept, knot)
+    end
+end
+
+function run_weak_changes(text::String)
+    references = [WeakRef(nothing), WeakRef(nothing), WeakRef(nothing), WeakRef(nothing)]
+    kept = Knot[]
+    texts = [describe_references(references)]
+    for round in 1:3
+        set_values!(references, kept, 100 * round)
+        GC.gc()
+        push!(texts, describe_references(references))
+    end
+    push!(texts, describe(length(kept)))
+    return join_texts(texts, "; ")
+end
+
+# A graph whose arrows come from the text. A weak reference is empty exactly when no kept knot reaches its knot.
+mutable struct Place
+    number::Int
+    arrows::Vector{Place}
+    readers::Vector{WeakRef}
+    is_reached::Bool
+end
+
+@noinline function make_places!(references::Vector{WeakRef}, kept::Vector{Place}, count::Int, seed::Int)
+    places = Place[]
+    for number in 1:count
+        place = Place(number, Place[], WeakRef[], false)
+        push!(places, place)
+        push!(references, WeakRef(place))
+    end
+    state = seed
+    for index in 1:(count + div(count, 5))
+        state = rem(state * 48271, 2147483647)
+        source = places[1 + rem(state, count)]
+        state = rem(state * 48271, 2147483647)
+        target = places[1 + rem(state, count)]
+        push!(source.arrows, target)
+        push!(target.readers, WeakRef(source))
+    end
+    for index in 1:div(count, 10)
+        state = rem(state * 48271, 2147483647)
+        push!(kept, places[1 + rem(state, count)])
+    end
+end
+
+@noinline function mark_reached!(kept::Vector{Place}, is_reached::Vector{Bool})
+    waiting = copy(kept)
+    while length(waiting) > 0
+        place = pop!(waiting)
+        if !place.is_reached
+            place.is_reached = true
+            is_reached[place.number] = true
+            for next in place.arrows
+                push!(waiting, next)
+            end
+        end
+    end
+end
+
+@noinline function count_wrong_places(references::Vector{WeakRef}, is_reached::Vector{Bool})
+    count = 0
+    for index in 1:length(references)
+        value = references[index].value
+        if value isa Place
+            (is_reached[index] && value.number == index) || (count = count + 1)
+            for reader in value.readers
+                source = reader.value
+                if source isa Place
+                    is_reached[source.number] || (count = count + 1)
+                end
+            end
+        elseif is_reached[index]
+            count = count + 1
+        end
+    end
+    return count
+end
+
+@noinline function count_empty(references::Vector{WeakRef})
+    count = 0
+    for reference in references
+        if reference.value === nothing
+            count = count + 1
+        end
+    end
+    return count
+end
+
+function run_weak_graph(text::String)
+    counts = Int[]
+    for round in 1:5
+        references = WeakRef[]
+        kept = Place[]
+        make_places!(references, kept, 400, 7 * round + ncodeunits(text))
+        is_reached = Bool[]
+        for index in 1:400
+            push!(is_reached, false)
+        end
+        mark_reached!(kept, is_reached)
+        GC.gc()
+        push!(counts, count_wrong_places(references, is_reached))
+        push!(counts, count_empty(references))
+        push!(counts, length(kept))
+    end
+    return describe(counts)
 end

@@ -1,11 +1,11 @@
 # The server that is written in the language, and its commands.
 
-using Giulia: build_server
+using Giulia: build_server, run_query!
 
-load_helpers("ServerUse")
+load_helpers("NamedProgram", "ServerUse")
 
 """
-The server, which each process of the tests uses. A run of all files gives its path in `GIULIA_TEST_SERVER`. Without the path, the first use builds the
+The server, which each process of the tests uses. The test command gives its path in `GIULIA_TEST_SERVER`. Without the path, the first use builds the
 server, and the build keeps the machine code of the functions that did not change.
 """
 const get_server_program = OncePerProcess{String}() do
@@ -33,6 +33,18 @@ function with_new_server(action, folder; seed = 0)
     end
 end
 
+"The rows of a query on the store of a server in the language, or no rows for a command that writes."
+function run_store_query(folder, query, values...)
+    database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+    try
+        # The processes of the server can hold a lock of the store.
+        run_query!(database, "PRAGMA busy_timeout = 60000")
+        return run_query!(database, query, values...)
+    finally
+        Giulia.close_database!(database)
+    end
+end
+
 "The processes under a process: the number, the depth, the parent, the command line and the name of each one. A holder has the name `holder`."
 function list_process_tree(process_id, depth = 1)
     found = NamedTuple{(:id, :depth, :parent, :command, :name),Tuple{Int,Int,Int,String,String}}[]
@@ -45,4 +57,19 @@ function list_process_tree(process_id, depth = 1)
         end
     end
     return found
+end
+
+"Call a function with a function that sends a command for the branch `main` to both servers, checks that the answers are equal, and returns the answer."
+function with_both_servers(action)
+    with_server(; draw_seed = () -> UInt64(7)) do server
+        with_new_server(mktempdir(); seed = 7) do send
+            function ask(command, arguments...; input = "")
+                expected = ask_server(server, command, "main", arguments...; input)
+                code, text = send(command, "main", arguments...; input)
+                @test (code == 0, hide_numbers(text)) == (expected.is_good, hide_numbers(expected.text))
+                return text
+            end
+            action(ask)
+        end
+    end
 end

@@ -68,9 +68,8 @@ function find_defined_things!(edits::Vector{TextEdit}, covered::Vector{Int})
     end
     written_names = Int[]
     last_number = edits[1].bound.last_short_number
-    struct_names = find_struct_names(edits)
-    find_named_definitions!(edits, true, written_names, struct_names, covered)
-    find_named_definitions!(edits, false, written_names, struct_names, covered)
+    find_named_definitions!(edits, true, written_names, covered)
+    find_named_definitions!(edits, false, written_names, covered)
     for edit in edits
         for index in 1:length(edit.reading.definitions)
             # A new function stands where the text has its line, and otherwise before its first method.
@@ -94,17 +93,17 @@ function get_new_group!(edit::TextEdit)
 end
 
 # A method stands behind its function, so each definition has two places. `written_names` has the name of each thing that the text defines.
-# A method of a struct that the text defines comes after the types, so that it finds the struct. `struct_names` are the names of these structs.
-function find_named_definitions!(edits::Vector{TextEdit}, has_number::Bool, written_names::Vector{Int}, struct_names::Vector{Int}, covered::Vector{Int})
+# A method of a struct that the text defines comes after the types, so that it finds the struct.
+function find_named_definitions!(edits::Vector{TextEdit}, has_number::Bool, written_names::Vector{Int}, covered::Vector{Int})
+    struct_names = find_struct_names(edits, has_number)
     for is_late in [false, true]
         for edit in edits
-            struct_methods = find_struct_methods(edit.reading, struct_names)
             for index in 1:length(edit.reading.definitions)
                 definition = edit.reading.definitions[index]
-                is_struct_method = struct_methods[index]
-                if edit.bound.fault == "" && is_name_with_number(edit.bound, definition.tree.name) == has_number && is_struct_method == is_late
+                if edit.bound.fault == "" && is_name_with_number(edit.bound, definition.tree.name) == has_number &&
+                   is_method_of_struct(edit.reading.names, struct_names, definition.tree) == is_late
                     edit.place = 2 * index - 1
-                    edit.things[index] = find_defined_thing!(edit, definition, is_struct_method, covered)
+                    edit.things[index] = find_defined_thing!(edit, definition, is_late, covered)
                     if edit.bound.fault == ""
                         check_one_name!(edit.bound, edit.things[index], written_names)
                     end
@@ -114,13 +113,18 @@ function find_named_definitions!(edits::Vector{TextEdit}, has_number::Bool, writ
     end
 end
 
-# The names of the structs that a text defines, without their numbers.
-function find_struct_names(edits::Vector{TextEdit})
+# The names of the structs that a text defines, for the methods with a number or for those without one. Two structs can have one name. So a method with a
+# number needs the name as the text has it, and a method without a number the name without its number.
+function find_struct_names(edits::Vector{TextEdit}, has_number::Bool)
     struct_names = Int[]
     for edit in edits
         for definition in edit.reading.definitions
             if is_struct(definition.tree)
-                push!(struct_names, remove_short_number!(edit.bound.program.names, definition.tree.name))
+                name = definition.tree.name
+                if !has_number
+                    name = remove_short_number!(edit.bound.program.names, name)
+                end
+                push!(struct_names, name)
             end
         end
     end
@@ -137,13 +141,10 @@ function remove_short_number!(names::TextTable, name::Int)
     return get_number!(names, get_text_part(text, 1, place - 1))
 end
 
-# Whether each definition of a part of a text is a method of a struct that the text defines.
-function find_struct_methods(reading::Reading, struct_names::Vector{Int})
-    flags = Bool[]
-    for definition in reading.definitions
-        push!(flags, definition.tree.kind == NODE_FUNCTION && has_number(struct_names, remove_short_number!(reading.names, definition.tree.name)))
-    end
-    return flags
+# Whether a definition is a method of a struct that the text defines. The text can have the struct of a method with a number without its number.
+function is_method_of_struct(names::TextTable, struct_names::Vector{Int}, tree::Node)
+    return tree.kind == NODE_FUNCTION && length(struct_names) > 0 &&
+           (has_number(struct_names, tree.name) || has_number(struct_names, remove_short_number!(names, tree.name)))
 end
 
 # Two methods of a text can not give their function two names.
@@ -566,10 +567,61 @@ function read_method_answer(bound::BoundProgram, index::Int)
     return read_function_answer(program, get_answer_text!(program, question.answer))
 end
 
-# Bind the uses of fields whose object has a type with exactly one field of this name. Return whether a content changed.
-function bind_open_fields!(bound::BoundProgram)
+# The methods with a use of a field without a number that can get a number now, or that the edit gave: those that the edit gave, for the first answers of
+# the edit, and those whose answer is in `answered` from the place `first` on. Each other method has the answer that it had before the edit, so its
+# open uses stay open, and an edit does not read them.
+function list_changed_field_users(bound::BoundProgram, first::Int, is_first::Bool)
+    program = bound.program
+    users = Int[]
+    mark = start_mark!(program)
+    if is_first
+        for index in bound.given_things
+            thing = load_thing!(bound, index)
+            if thing.has_open_field && thing.kind == NODE_FUNCTION
+                push!(users, index)
+                program.questions[get_question!(program, ASK_FUNCTION, thing.slot)].mark = mark
+            end
+        end
+    end
+    for place in first:length(program.answered)
+        question = program.questions[program.answered[place]]
+        if question.kind == ASK_FUNCTION && question.mark != mark && question.answer > 0
+            question.mark = mark
+            text = get_answer_text!(program, question.answer)
+            if text != "" && length(read_function_answer(program, text).field_nodes) > 0
+                index = find_slot_method(bound, question.name)
+                if index != 0 && load_thing!(bound, index).has_open_field
+                    push!(users, index)
+                end
+            end
+        end
+    end
+    return users
+end
+
+# The method in a slot, or 0 for a slot without a definition.
+function find_slot_method(bound::BoundProgram, slot::Int)
+    name = find_function_name(bound.program, slot)
+    if name == 0 || is_made_slot(bound.program.names, slot)
+        return 0
+    end
+    owner = find_known_thing!(bound, name)
+    if owner != 0
+        for member in load_members!(bound, owner)
+            thing = load_thing!(bound, member)
+            if thing.kind == NODE_FUNCTION && thing.slot == slot
+                return member
+            end
+        end
+    end
+    return 0
+end
+
+# Bind the uses of fields in some methods whose object has a type with exactly one field of this name. An open use, whose object can be of more
+# than one struct, keeps its name, and the answer does not list it. Return whether a content changed.
+function bind_open_fields!(bound::BoundProgram, users::Vector{Int})
     has_changed = false
-    for index in copy(load_open_field_users!(bound))
+    for index in users
         answer = read_method_answer(bound, index)
         definition = Definition(0, make_node(NODE_NONE, 0, Node[]), 0, 0, 0, Note[])
         for place in 1:length(answer.field_nodes)
@@ -614,9 +666,13 @@ function finish_edit!(bound::BoundProgram)
     if bound.fault != ""
         return
     end
+    first = length(bound.program.answered) + 1
     update_program!(bound.program)
-    while bind_open_fields!(bound) && bound.fault == ""
+    users = list_changed_field_users(bound, first, true)
+    while bind_open_fields!(bound, users) && bound.fault == ""
+        first = length(bound.program.answered) + 1
         update_program!(bound.program)
+        users = list_changed_field_users(bound, first, false)
     end
     forget_names!(bound)
 end

@@ -43,7 +43,7 @@ print_row("collect(range)", n -> collect(1:n[1]), n -> L.collect(1:n[1]), n -> [
 print_row("vcat(a, b)", v -> vcat(v, v), v -> L.vcat(v, v), ints)
 print_row("append!(a, b)", v -> append!(v, v), v -> L.append!(v, v), ints)
 print_row("deleteat!(a, 1)", v -> deleteat!(v, 1), v -> L.deleteat!(v, 1), ints)
-print_row("popfirst!(a)", v -> popfirst!(v), v -> L.popfirst!(v), ints)
+print_row("deleteat!(a, 1:5)", v -> deleteat!(v, 1:5), v -> L.deleteat!(v, 1:5), ints)
 print_row("empty!(a)", v -> empty!(v), v -> L.empty!(v), ints)
 print_row("reverse(a)", v -> reverse(v), v -> L.reverse(v), ints)
 print_row("fill(0, n)", v -> fill(0, v[1]), v -> L.fill(0, v[1]), n -> [n])

@@ -24,7 +24,7 @@ end
 function compile_and_run_tests(runtime_path, store, checked, tests; options...)
     code = use_code!(store, checked, find_reached_slots(checked.checks, tests), [Giulia.TEST_SIGNATURE])
     try
-        return run_tests(runtime_path, store, code, tests; options...)
+        return run_tests(runtime_path, store, checked, code, tests; options...)
     finally
         release_code!(store, code)
     end
@@ -34,7 +34,7 @@ end
 function find_code_faults(store)
     rows = run_query!(store.database, "SELECT key, offset, size, hash FROM code ORDER BY offset")
     bytes = read(store.code_path)
-    faults = ["$key has other bytes" for (key, offset, size, hash) in rows if bytes2hex(sha256(bytes[offset+1:offset+size])) != hash]
+    faults = ["$key has other bytes" for (key, offset, size, hash) in rows if bytes2hex(sha256(bytes[offset-7:offset+size])) != hash]
     ends = [offset + size for (_, offset, size, _) in rows]
-    return append!(faults, [rows[index][1] * " has a place of another block" for index in 2:length(rows) if rows[index][2] < ends[index-1]])
+    return append!(faults, [rows[index][1] * " has a place of another block" for index in 2:length(rows) if rows[index][2] - 8 < ends[index-1]])
 end

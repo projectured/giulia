@@ -215,7 +215,7 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------- the reader
 
 function read_request(code::String, names::TextTable, variables::Vector{Int}, types::Vector{Int})
-    reading = Reading(code, names, "", Definition[], Int[], String[], Int[])
+    reading = Reading(code, names, "", Definition[], Int[], String[], Int[], Int[])
     request = RequestReading(reading, make_node(NODE_NONE, 0, Node[]), Int[])
     lexer = read_tokens(code, names)
     parser = make_parser(code, names, lexer.tokens)
@@ -246,11 +246,19 @@ end
 function find_request_arguments(block::Node, variables::Vector{Int})
     states = make_zeros(length(variables))  # 1 when the request gets the variable, 2 when it assigns it first
     for statement in block.children
-        if statement.kind == NODE_ASSIGNMENT && statement.children[1].kind == NODE_NAME
+        if statement.kind == NODE_ASSIGNMENT
             mark_used_variables!(states, statement.children[2], variables)
-            place = find_number_place(variables, statement.children[1].name)
-            if place != 0 && states[place] == 0
-                states[place] = 2
+            # The places get their values in the order that `check_taken_apart!` describes.
+            has_values = statement.children[2].kind == NODE_TUPLE
+            for place in list_given_places(statement)
+                if place.kind == NODE_NAME
+                    mark_assigned_variable!(states, place.name, variables)
+                elseif has_values
+                    mark_used_variables!(states, place, variables)
+                end
+            end
+            for place in list_given_places(statement)
+                mark_used_places!(states, place, variables)
             end
         elseif statement.kind == NODE_CLOSURE && statement.name != 0
             # In the block of a local function, its name is the function itself.
@@ -272,8 +280,24 @@ function find_request_arguments(block::Node, variables::Vector{Int})
     return arguments
 end
 
+# Mark a variable of the instance that the request assigns before each use of it.
+function mark_assigned_variable!(states::Vector{Int}, name::Int, variables::Vector{Int})
+    place = find_number_place(variables, name)
+    if place != 0 && states[place] == 0
+        states[place] = 2
+    end
+end
+
+# Mark the variables in a place that is a field or an element.
+function mark_used_places!(states::Vector{Int}, place::Node, variables::Vector{Int})
+    if place.kind != NODE_NAME
+        mark_used_variables!(states, place, variables)
+    end
+end
+
 # Mark each variable of the instance that a part of the code uses before the request assigns it. A type and the name of a library are no use. A call
-# with the name of a variable calls its value. The arguments of a closure hide the variables with their names.
+# with the name of a variable calls its value, and `scale` in `draw(text; scale)` and in `(; scale)` is a use. The arguments of a closure hide the variables with
+# their names.
 function mark_used_variables!(states::Vector{Int}, node::Node, variables::Vector{Int})
     if node.kind == NODE_CLOSURE
         before = copy(states)
@@ -286,7 +310,8 @@ function mark_used_variables!(states::Vector{Int}, node::Node, variables::Vector
         end
         return
     end
-    if node.kind == NODE_NAME || node.kind == NODE_FOR || node.kind == NODE_TRY || node.kind == NODE_CALL
+    is_short = node.kind == NODE_KEYWORD && length(node.children) == 0
+    if node.kind == NODE_NAME || node.kind == NODE_FOR || node.kind == NODE_TRY || node.kind == NODE_CALL || is_short
         place = find_number_place(variables, node.name)
         if place != 0 && states[place] == 0
             states[place] = 1
@@ -340,8 +365,9 @@ end
 # Whether a statement is a value, which only the last statement of a request can be.
 function is_request_value(node::Node)
     return node.kind == NODE_NAME || node.kind == NODE_INTEGER || node.kind == NODE_FLOAT || node.kind == NODE_CHARACTER || node.kind == NODE_SYMBOL ||
-           node.kind == NODE_BOOL || node.kind == NODE_TEXT || node.kind == NODE_FIELD ||
-           node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TYPED_VALUE ||
+           node.kind == NODE_BOOL || node.kind == NODE_TEXT || node.kind == NODE_JOINED_TEXT || node.kind == NODE_FIELD ||
+           node.kind == NODE_INDEX || node.kind == NODE_TUPLE || node.kind == NODE_NAMED_TUPLE || node.kind == NODE_ARRAY || node.kind == NODE_TYPED_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TYPED_VALUE ||
+           node.kind == NODE_INVOKE ||
            (node.kind == NODE_TYPED_NAME && node.name != 0) || node.kind == NODE_CLOSURE && node.name == 0 ||
            node.kind == NODE_CALL && node.name >= FIRST_SIGN && node.name <= LAST_SIGN
 end
@@ -433,8 +459,8 @@ end
 
 # A local function is an assignment of its name. The variables in a closure are its own.
 function mark_assigned_variables!(assigned::Vector{Int}, node::Node)
-    if (node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_NAME || node.kind == NODE_TRY || node.kind == NODE_CLOSURE && node.name != 0) && node.target != 0
-        assigned[node.target] = 1
+    for variable in list_given_variables(node)
+        assigned[variable] = 1
     end
     if node.kind == NODE_CLOSURE
         return
