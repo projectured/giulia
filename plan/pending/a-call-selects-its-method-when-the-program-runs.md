@@ -2212,7 +2212,7 @@ the questions keep an answer for each made thing.
   values and closures. *Done when* random calls select the method that stock Julia selects, with the same types.
 - [x] **Step 2.3: the two checks and the warning.** The check of the method itself has the unknown types, and an exact code with a fault stops at its place with the exception of Julia. *Done when* a warning compiles no caller.
 - [x] **Step 2.4: a method of a type in braces,** `function Box{T}(value) where {T}`, from its text to its code.
-- [ ] **Step 2.5: the ends.** The limit of 5 types inside each other, the errors for two slots with one type in Julia, the random comparisons, the documents and the decision.
+- [x] **Step 2.5: the ends.** The limit of 5 types inside each other, the errors for two slots with one type in Julia, the random comparisons, the documents and the decision.
 
 **The numbers for the last merge,** from the session "Giulia coordinator" on 2026-12-23. They change one time, at this merge, after one more question to that session: node kinds 55 and 56, `FAULT_NOT_YET` 34 as
 the last kind, question kinds 44 and 45 with their place in `list_row_constants()` of `server/ComputedTables.gl`, and decision 174.
@@ -2305,7 +2305,7 @@ the last kind, question kinds 44 and 45 with their place in `list_row_constants(
 **The checks of step 2.4:** 36,000 calls of random constructors and 28,000 calls of random methods selected the method that stock Julia selects. Eight programs with methods of types in braces gave the results of stock
 Julia, and the three programs below are among them. Both servers give the same answers about such methods, and a merge keeps the edits of both branches in one method.
 
-**What step 2.5 decided so far:**
+**What step 2.5 decided:**
 
 - **Two methods that accept the same calls are an error** at the method with type parameters, such as `f(#1<:Int, #1)` and `f(Int, Int)`. Julia keeps only the later one of them.
 - **A union in braces with a member below another one is an error,** and the message has the type to write. In an exact code, where only the types of the call make such a union, the code stops with "not in the
@@ -2314,8 +2314,8 @@ Julia, and the three programs below are among them. Both servers give the same a
 - **An unknown type meets a tuple type when its limit does.** Without this rule, `h((1, x))` with `x::T` had a wrong error. The random programs found this fault too.
 - **The random programs have type parameters:** structs with one or two of them, methods whose first value selects among up to four, functions that give a `T`, and methods of a type in braces. Their calls give
   such a method only values of exact types, because the others wait for part 3. The edits for the binder, the merges, the queries and the servers have methods of types in braces and calls of such types.
-- **The random rules have a kind of their own,** `type-parameters` of `run-comparisons.jl`, as each other random comparison has. So the comparison of the night also covers them. The number of its rounds is a
-  first guess until a run gives the time of one round.
+- **The random rules have a kind of their own,** `type-parameters` of `run-comparisons.jl`, as each other random comparison has. So the comparison of the night also covers them. One
+  round takes about 10 s on one core.
 
 **The faults that the random comparisons found in step 2.5,** each one corrected and with a test:
 
@@ -2325,9 +2325,23 @@ Julia, and the three programs below are among them. Both servers give the same a
 - The limit of a type parameter of a method had no check. `where {T<:Missing}` now gives the error `there is no type Missing`.
 - `uses` did not find a call that only the own check of a method knows, such as one in a condition of a method whose exact code has an error. It now reads the own check too.
 
-**The checks of step 2.5 so far, on 2026-12-23:** 40,000 random methods with a small set of types, of which 711 have an equal method, and 13 rounds of random subtypes and selections with the types above the
-numbers have no difference to stock Julia. 120 random programs with 720 calls and 888 selections gave the results of stock Julia. The test files that the change reaches pass: 14 of them, with the programs, the
-merges, the instances and both servers.
+**The checks of step 2.5, on 2026-12-23.** `queries` and `servers` ran after the corrections, and no round of them has a difference. `memory`, `questions` and a part of the other rounds ran before the last
+corrections, also without a difference:
+
+| Check | Result |
+|---|---|
+| random methods with a small set of types | 40,000 methods, of which 711 have an equal method |
+| `type-parameters` | 10 rounds: 15,000 pairs of types, 11,825 selected methods, 4,321 values from a method of a type in braces |
+| `language` | 17 rounds that ended: 340 programs. One more round went over its limit of 1,900 MB |
+| `memory`, `binder`, `merges` | 4, 8 and 10 rounds |
+| `queries` | 120 rounds: 577,000 uses |
+| `servers` | 4 rounds with 1,200 commands |
+| `questions` | 3 rounds: 1,681,447 answers |
+| the test files that the change reaches | 21 files pass |
+
+The model of `queries` had two gaps for the types in braces, and one that `main` has too: it did not follow `a < b` to the own method of `isless`.
+
+**What the land still needs:** the merge of `main` with the points above, all test files, the seed, the exact measures and the records, and the plan map.
 
 **What a call without exact types does until part 3:** a call that can reach a method with type parameters by a value of an open type has this method as its obstacle, with a message that names part 3.
 
