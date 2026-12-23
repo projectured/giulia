@@ -610,6 +610,8 @@ function drop_double_method!(merge::Merge, index::Int)
             if method.keeps != other.keeps
                 add_conflict!(merge, other_index, PART_KEEPS, method.keeps, other.keeps)
             end
+            push!(bound.double_methods, index)
+            push!(bound.double_methods, other_index)
             remove_thing!(bound, index)
         end
     end

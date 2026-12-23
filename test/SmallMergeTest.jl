@@ -289,6 +289,22 @@ end
             @test find_conflicts(ask("merge", "fred", "hal", "--only", "f")) == ["f(Box)"]
             @test is_good(ask("merge", "fred", "hal", "f(Box)", "--only", "f", "-"; input = write_tray))
             @test is_good(ask("merge", "fred", "hal")) && contains(show("hal"), write_tray)
+            # The source also deleted the struct, so its new method has an open name. It gets the struct of the target, and only then the two methods have the same types. The
+            # merge compares both: it asks only when both sides changed the method, and a later full merge keeps the method and does not ask again.
+            write_case(value) = "function g(x::Case)\n    return $value\nend"
+            has_only(branch, value) = contains(replace(show(branch), r"Case\S*\)" => "Case)"), write_case(value)) && count("function g(", show(branch)) == 1
+            ask("set", "main"; input = "struct Case\nend\n" * write_case(1)), foreach(name -> ask("branch", name, "main"), ("ivy", "jon", "kim", "leo"))
+            foreach(name -> ask("delete", "ivy", name), ("g(Case)", "Case"))
+            for (value, target) in ((1, "jon"), (2, "kim"))
+                ask("set", "ivy"; input = write_case(value))
+                @test is_good(ask("merge", "ivy", target, "--only", "g(Case)")) && has_only(target, value)
+                @test isempty(find_conflicts(ask("merge", "ivy", target))) && has_only(target, value)
+            end
+            ask("set", "leo"; input = write_case(3)), ask("branch", "leo-2", "leo")
+            @test find_conflicts(ask("merge", "ivy", "leo", "--only", "g(Case)")) == ["g(Case)"]
+            @test contains(ask("merge", "ivy", "leo", "--only", "g(Case)", "-"; input = write_case(4)), "\"result\": \"from the text\"")
+            @test isempty(find_conflicts(ask("merge", "ivy", "leo"))) && has_only("leo", 4)
+            @test is_good(ask("merge", "ivy", "leo-2", "--only", "g(Case)", "--replace")) && isempty(find_conflicts(ask("merge", "ivy", "leo-2"))) && has_only("leo-2", 2)
         end
     end
 
