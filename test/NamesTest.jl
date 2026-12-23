@@ -10,7 +10,7 @@ const SIGN_TEXTS = Dict(
     "NOT_EQUAL" => "!=", "SHIFT_LEFT" => "<<", "SHIFT_RIGHT" => ">>>", "PUSH" => "push!", "UNSAFE_STORE" => "unsafe_store!", "SETINDEX" => "setindex!", "POP" => "pop!", "POPFIRST" => "popfirst!", "FIX_ADDRESS" => "fix_address!", "FREE_ADDRESS" => "free_address!", "GC" => "GC.gc", "POINTER" => "Ptr{UInt8}",
     "UINT8" => "UInt8", "UINT16" => "UInt16", "UINT32" => "UInt32", "UINT64" => "UInt64", "NOTHING_TYPE" => "Nothing", "NTUPLE" => "NTuple", "NAMED_TUPLE" => "NamedTuple", "STRING_CALL" => "string", "DATA_TYPE" => "DataType", "TYPE_TYPE" => "Type",
     "ERROR_EXCEPTION" => "ErrorException", "BOUNDS_ERROR" => "BoundsError", "STRING_INDEX_ERROR" => "StringIndexError", "DIVIDE_ERROR" => "DivideError", "STACK_OVERFLOW_ERROR" => "StackOverflowError",
-    "INEXACT_ERROR" => "InexactError", "DOMAIN_ERROR" => "DomainError", "ARGUMENT_ERROR" => "ArgumentError", "METHOD_ERROR" => "MethodError",
+    "INEXACT_ERROR" => "InexactError", "OVERFLOW_ERROR" => "OverflowError", "DOMAIN_ERROR" => "DomainError", "ARGUMENT_ERROR" => "ArgumentError", "METHOD_ERROR" => "MethodError",
     "UNDEF_KEYWORD_ERROR" => "UndefKeywordError", "CODE_POINT_ERROR" => "Base.CodePointError{UInt32}", "INVALID_CHAR_ERROR" => "Base.InvalidCharError{Char}",
     "ABSTRACT_FLOAT" => "AbstractFloat", "ABSTRACT_STRING" => "AbstractString", "ABSTRACT_CHAR" => "AbstractChar",
     "FIELD_ERROR" => "FieldError", "CONDITION_ERROR" => "ConditionError", "WEAK_REFERENCE" => "WeakRef", "SCOPED_VALUE" => "ScopedValue", "FUNCTION_TYPE" => "Function", "TYPE_ERROR" => "TypeError", "UNDEF_REF_ERROR" => "UndefRefError", "BACKTRACE" => "Base.Backtrace",
