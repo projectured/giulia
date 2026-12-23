@@ -183,8 +183,8 @@ find_server(file, project) = project == PROJECT && loads_helper(get_test_path(fi
 
 const GIULIA_TESTS = "TestProgramTest"
 
-# The memory of the server of a branch and of the processes of its tests for one fault. Some faults need two times as much for a short time.
-const MEMORY_OF_A_GIULIA_FAULT = 2^29
+# The most memory that the server of a branch and the processes of its tests use for one fault. Most faults need half of it.
+const MEMORY_OF_A_GIULIA_FAULT = 2^30
 
 "Whether the tests in Giulia get a fault as an edit. A fault of a list is in a copy of the project, and there `TestProgramTest` builds the server with it."
 takes_edit(file, fault) = file == GIULIA_TESTS && !isempty(fault.text)
