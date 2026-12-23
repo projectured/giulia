@@ -1,8 +1,8 @@
 # A function keeps a set of restrictions
 
 > **Status (2026-12-23):** approved by the owner on 2026-12-22, with its proposals P1 to P7 (section 2), after a discussion on the same day. Step 1 is
-> done: a method keeps a set ([section 15](#15-the-text-and-the-store-as-built) to [section 17](#17-the-proof-as-built)). The owner said on 2026-12-23
-> to continue, so step 2 is in work ([section 18](#18-step-2-as-designed)). The steps 3 and 4 are open.
+> done: a method keeps a set ([section 15](#15-the-text-and-the-store-as-built) to [section 17](#17-the-proof-as-built)). Step 2 is done
+> too: a function keeps a set, and a call that selects its method relies on it ([section 18](#18-step-2-as-designed)). The steps 3 and 4 are open.
 
 ## 1. The goal
 
@@ -225,7 +225,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 
   *Done when* each word has a test with an edit that breaks it, in the method itself and in a callee, a promise in the reach gives an error, and two methods that
   call each other can not keep `ends`.
-- [ ] **Step 2: a set on a function.** It needs step 1. The part `keeps` of a function, the facts of a call that selects its method, and the edges of the cycles.
+- [x] **Step 2: a set on a function.** **Done on 2026-12-23, [section 18](#18-step-2-as-designed).** It needs step 1. The part `keeps` of a function, the facts of a call that selects its method, and the edges of the cycles.
   *Done when* a new method that breaks the set of its function gets the error and no caller is checked again, and a cycle through such a call does not keep `ends`.
 - [ ] **Step 3: a function as an argument.** It needs step 2 and part 2 of the closures.
   *Done when* each rule of section 8 has a test, and the two cases for `ends` are refused.
@@ -449,7 +449,7 @@ so each caller keeps its answer. Without `ends` in the set, the call is unknown 
 - [x] **Part 4:** the server and the tools: `show`, `explain --facts`, `compare`, a merge, and stock Julia.
   Four places did not know the line of a function: the errors in the answer of an edit, the merge of a set with an open name, the tests that wait for a method behind a call that
   selects, and the named definitions of a small merge. Stock Julia reads the line as `function area end`.
-- [ ] **Part 5:** the proof: the comparisons `questions` and `conditions` give sets to functions; the measures, the documents and the seed.
+- [x] **Part 5:** the proof: the comparisons `questions` and `conditions` give sets to functions; the measures, the documents and the seed.
   - [x] *The comparisons.* The random texts give functions sets, so eleven kinds of comparisons test them. The rounds had no difference at the end: `questions` 5 rounds, with 1,152
     facts of calls that select their method; `merges` 20 rounds, with 2,789 merges; `conditions` 3 rounds, with 52 sets of functions; `queries` 60 rounds; and `binder`,
     `loads`, `texts`, `servers`, `store`, `exchange` and `small-merges`.
@@ -477,9 +477,33 @@ so each caller keeps its answer. Without `ends` in the set, the call is unknown 
 
     The store grows by about 120 bytes for each function, one time and not with each edit: it keeps the name of the slot `keeps area` and who reads it, also for a function without a set.
     So a set that comes later runs the check of the methods of this function again. A store with 2,000 functions without a set has 2,000 of these names.
-  - [ ] *The seed and the records,* after the last merge of `main`. The branch lands after the 13 branches that wait before it.
-    The owner approved the land and the push on 2026-12-23, with a limit for three rows: 8 % for the largest memory of the compiler, 3 % for the store, and 4 % for the `set` of an edit in
-    the program of the compiler. When a row goes over its limit, or another row gets more than 2 % worse, the owner decides again.
+  - [x] *The records,* after the last merge of `main`. The owner approved the land and the push on 2026-12-23, with a limit for three rows: 8 % for the largest memory of the compiler, 3 % for
+    the store, and 4 % for the `set` of an edit in the program of the compiler. When a row goes over its limit, or another row gets more than 2 % worse, the owner decides again.
+
+    The exact run at 2fcdfafa, on the merge with `main` ff37c531 and with `print-parts`, against the records there:
+
+    | Row | Against the record |
+    |---|---|
+    | the first `load` of 10,000 functions into an empty store | +3.4 % |
+    | the store after an edit of 10,000 functions | +2.3 % |
+    | the largest memory of the compiler for its own source | +1.8 % |
+    | the first build of the compiler | +1.6 % |
+    | the machine code of the compiler | +1.4 % |
+    | the instructions of `CompilerRounds` | +1.2 % |
+    | the `list` of 10,000 functions | +1.1 % |
+    | the `set` of an edit in the program of the compiler | +0.5 % |
+    | the `load` of one more commit | -4.1 % |
+
+    The `load` into an empty store has a jump at 10,000 functions. Against the base alone, this branch gives 1.7 % at 7,000 functions, 1.4 % at 8,500, 3.1 % at 10,000, 1.4 % at 11,500 and
+    2.0 % at 13,000. The check of a method asks one time whether its function has a set, and the store keeps this question.
+    **The owner accepted this row on 2026-12-23,** up to 4 %.
+    **The other way, not taken:** all methods share one question for the whole program. Then the first set in a program checks each method again.
+
+    The `list` was 2.2 % worse at first, because it compared the set of each function with an empty text. Now it reads the length of the text.
+  - [x] *No seed of its own.* The seed in git comes from `open-operations`, and the branch of the conditions of a struct, which lands next, makes a new one. A clone starts with the seed in
+    git, and `CloneTest` needs 12.4 % of the budget of the tests, with a limit of 13 %.
+  - [x] *The merges before the land.* `main` got the words `makes_nothing`, `keeps_nothing` and `fresh_result`, and a call that selects its method does not keep them (section 18, "A call that
+    selects its method"). The kept answers of the compiler have eight short rounds with random programs in place of two long ones, because the sets of functions changed these programs.
 
 **Done when, with its tests.** "a new method that breaks the set of its function gets the error and no caller is checked again, and a cycle through such a call does not keep `ends`": both are in
 QuestionTest.
