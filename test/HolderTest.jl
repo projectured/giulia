@@ -317,6 +317,20 @@ end
         end
     end
 
+    @testset "a branch keeps its holder, whatever the length of its name" begin
+        # The last two names differ only in the last byte that a row of the table can have.
+        branches = [["a"^length for length in 1:9]; "a"^199 * "b"; "a"^199 * "c"]
+        with_holders(; holders = "20") do send, server, folder
+            send("set", "main"; input = EXAMPLE)
+            foreach(branch -> send("branch", branch, "main"), branches)
+            @test all(branch -> startswith(last(send("show", branch)), "# program 2"), branches)
+            holders = list_holders(server)
+            @test length(holders) == length(branches) + 1
+            @test all(branch -> startswith(last(send("show", branch)), "# program 2"), branches)
+            @test list_holders(server) == holders
+        end
+    end
+
     @testset "the holder that waited longest ends when a new one would be holder N + 1" begin
         with_holders(; holders = "2") do send, server, folder
             send("set", "main"; input = EXAMPLE), send("branch", "agent-a", "main"), send("branch", "agent-b", "main")

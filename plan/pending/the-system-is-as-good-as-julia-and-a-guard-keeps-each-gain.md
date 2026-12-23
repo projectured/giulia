@@ -1299,8 +1299,13 @@ The range of a row between three runs, in % of its median, for the two ways to t
 the bytes of the name need a loop. It changes seven lines. With one row, an event needs 2,700 instructions more than without a row, and not 13,600. The median of 12 requests `show main wrap` on 2 processors falls from 1.488 M to
 1.384 M, which is −7.0 %. Their range falls from 2.7 % to 1.3 %, and 10 of the 12 are in 0.4 %. The time is not measured.
 
-**The proposal, open for the owner,** on a branch of its own:
+**The row `show main wrap` after an edit of 100 functions of another branch** has the same fault. Its record is 28.77 M, and six branches measured 29.3 M on 2026-12-23, so the exact run stopped each of
+them. The history has 96 exact runs of this day. In a run, one count of five can be about 0.3 M lower than the others, and this is seldom at a load below 14. The largest count of a run is stable: 29.25 M at
+12:37 and 29.45 M at 17:29. So the record is such a low count, and the code of the day costs about 0.7 % more, in small parts from some lands.
 
-- [ ] Make the read of the table cheap. This removes the cause, and each request gains.
-- [ ] Take the median of the counts in place of the least, and give the rows new records with this reason.
-- [ ] Show the range of each row with ten exact runs of one commit.
+**The owner approved the proposal on 2026-12-23,** on the branch `holder-table`, which starts from `comment-search` and lands after it:
+
+- [x] Make the read of the table cheap: `read_file_words` in [System.gl](../../server/System.gl), and `list_holder_rows`. The counts are those of the probe: 1.488 M before and 1.384 M after. A new test in
+  [HolderTest.jl](../../test/HolderTest.jl) gives a holder to branches with names of 1 to 9 and of 200 bytes.
+- [x] Take the median of the counts in place of the least. The function for the least value is gone.
+- [ ] Show the range of each row with ten exact runs of one commit, in the evening. Give the rows new records with this reason, and ask the owner before the land.

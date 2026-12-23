@@ -2729,7 +2729,7 @@ the history: proposals P2, P3, P4, P7 and P11 of the plan, which the owner appro
   smaller value is better in each row.
 - **The kinds:** an `exact` row has a count of instructions in user mode, a size in bytes or in kB, or a count. Each other row is a `time`. An
   exact run gives the counted server and each executable fixed addresses, gives each server 4 processors, and does five parts of the groups at a time.
-  The instructions of a request are the least of its runs, and each counted request waits until the server is quiet, so that they contain no other work.
+  The instructions of a request are the median of its runs, and each counted request waits until the server is quiet, so that they contain no other work.
 - **The record** moves in one direction without a word: a value better than the record by more than the step must become the new record, and
   a worse one needs a reason. One land can make a row up to 2 % worse than on `main`. A larger loss, or one over a limit that holds on `main`, needs the
   word of the owner: `record --reason <text> --owner`.
