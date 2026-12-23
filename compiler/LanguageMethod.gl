@@ -147,6 +147,8 @@ end
 # the end of the shorter array, also when a method of `==` changes one of the two arrays.
 const EQUAL_VALUES_BODY = "return a === b"
 const EQUAL_ARRAYS_BODY = "if length(a) != length(b)\nreturn false\nend\nindex = 1\nwhile index <= length(a) && index <= length(b)\nif !(a[index] == b[index])\nreturn false\nend\nindex = index + 1\nend\nreturn true"
+# The run process gives two values of open types to this body only when both are arrays, or both are tuples, and when their counts and names are equal.
+const EQUAL_OPEN_BODY = "index = 1\nwhile index <= length(a)::Int && index <= length(b)::Int\nif !(a[index] == b[index])\nreturn false\nend\nindex = index + 1\nend\nreturn true"
 const DIFFERENT_BODY = "return !(a == b)"
 const LESS_BODY = "return isless(a, b)"
 const GREATER_BODY = "return b < a"
@@ -192,6 +194,8 @@ function get_language_body(names::TextTable, name::Int, type::Int, other::Int)
         return EQUAL_ARRAYS_BODY
     elseif name == NAME_EQUAL && is_tuple_type(names, type) && is_tuple_type(names, other)
         return make_equal_tuples_body(names, type, other)
+    elseif name == NAME_EQUAL && type == NAME_ANY
+        return EQUAL_OPEN_BODY
     elseif name == NAME_EQUAL
         return EQUAL_VALUES_BODY
     elseif name == NAME_NOT_EQUAL

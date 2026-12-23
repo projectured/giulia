@@ -16,7 +16,7 @@ compute_part_version(text::String) = bytes2hex(sha256(string(text, "\n", join(CO
 const PART_VERSIONS = map(compute_part_version, PART_TEXTS)
 
 const MACHINE_SOURCE = joinpath(@__DIR__, "CompilerMachine.c")
-foreach(include_dependency, (MACHINE_SOURCE, joinpath(RUNTIME_FOLDER, "Machine.c"), joinpath(RUNTIME_FOLDER, "Runtime.h")))
+foreach(include_dependency, (MACHINE_SOURCE, map(file -> joinpath(RUNTIME_FOLDER, file), ("Machine.c", "OpenOperation.h", "Print.c", "Runtime.h"))...))
 const MACHINE_LIBRARY = mktempdir() do folder
     path = joinpath(folder, "machine.so")
     run(`$C_COMPILER -shared -fPIC -o $path $MACHINE_SOURCE`)

@@ -160,7 +160,7 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         exception = Compiler.get_exception_name(program.questions.names, kind, kind == Compiler.FAULT_THROWN ? Compiler.get_number!(program.questions.names, slots[first]) : 0)
         !is_complete || exception in ("", "StackOverflowError") || can_throw(program.questions, "$name(String)", exception) ||
             error("$name($(repr(argument))) throws $exception, and the compiler says that it can throw only $(join(find_thrown_types(program.questions, "$name(String)"), ", "))")
-        CallResult(outcome, signal == 0 ? text : "signal $signal", find_exception_name(program, slots, kind, first), used_slots,
+        CallResult(outcome, signal == 0 ? text : "signal $signal", find_exception_name(program, slots, kind, first, text), used_slots,
                    Giulia.WaitingCalls(waiting_count, waiting))
     end
 end
@@ -195,13 +195,14 @@ end
 """
 The type of the exception that ended a run, as stock Julia names it. In the tests, Julia uses exceptions for three faults that are no exceptions: a
 `DeclarationError` for a broken declaration, `error` for `free_address!` of a value that is not fixed, and a `FieldError` for a name that no part of a tuple has.
+A `LimitError` is no exception of Julia: it says that Julia goes on, and that the language does not have what the program asks for.
 """
-function find_exception_name(program::CompiledProgram, slots, kind, first)
+function find_exception_name(program::CompiledProgram, slots, kind, first, text)
     kind == 0 && return ""
     (; names) = program.questions
     kind == Compiler.FAULT_THROWN && return Compiler.get_julia_type_name(program.questions, Compiler.get_slot_type(names, Compiler.get_number!(names, slots[first])))
     kind == Compiler.FAULT_DECLARES && return "DeclarationError"
-    kind == Compiler.FAULT_FIELD_LIMIT && return "FieldError"
+    kind == Compiler.FAULT_LANGUAGE_LIMIT && return startswith(text, "no part of the tuple") ? "FieldError" : "LimitError"
     exception = Compiler.get_exception_name(names, kind, 0)
     return isempty(exception) ? "ErrorException" : exception
 end
@@ -237,6 +238,7 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ArgumentError && startswith(exception.msg, "array must be") && return "`pop!`"
     exception isa ArgumentError && startswith(exception.msg, "step cannot be") && return "the step of the loop is 0"
     exception isa ArgumentError && startswith(exception.msg, "invalid GenericMemory size") && return "the count of a new array "
+    exception isa ArgumentError && startswith(exception.msg, "invalid index: ") && return exception.msg
     exception isa UndefRefError && return "the program reads an element "
     # The message reads the functions of the program, which are newer than the world of a test set.
     exception isa TypeError && exception.func === :typeassert && return "the value has the type "

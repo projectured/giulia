@@ -632,17 +632,27 @@ function find_lower_type(program::Program, type::Int, other::Int)
     return 0
 end
 
-# The result type of `select f(T)`: the join of the result types of the methods that can fit. Two exact types give `Any`. When a method can come
-# back without a value, the call gives none, so the checker refuses each use of its result. A method that never comes back adds nothing, and so does
-# one that always throws for the keywords of the call. When each method throws for them, the call has the errors of all.
+# The result type of `select f(T)`: the join of the result types of the methods that can fit, and of what the language gives. Two exact types give `Any`. When
+# a method can come back without a value, the call gives none, so the checker refuses each use of its result. A method that never comes back adds nothing, and
+# so does one that always throws for the keywords of the call. When each method throws for them, the call has the errors of all.
 function compute_select_result_type(program::Program, slot::Int)
     names = program.names
-    methods = find_possible_methods(program, get_inner_slot(names, slot))
-    if length(methods) == 0
+    call = get_inner_slot(names, slot)
+    methods = find_possible_methods(program, call)
+    joined = find_open_result(program, call)
+    if length(methods) == 0 && joined == 0
         return NO_FUNCTION
     end
-    joined = 0
-    gives_value = true
+    gives_value = joined != NAME_NOTHING
+    is_language = joined != 0
+    tree = find_open_tree(program, call)
+    if tree != 0
+        tree_result = find_tree_result(program, tree)
+        if tree_result == 0
+            return ""
+        end
+        joined = join_results(program, joined, tree_result)
+    end
     errors = String[]
     for method in methods
         text = ask(program, ASK_RESULT_TYPE, method)
@@ -655,16 +665,11 @@ function compute_select_result_type(program::Program, slot::Int)
         type = get_number!(names, text)
         if type == NAME_NOTHING
             gives_value = gives_value && never_comes_back(program, method)
-        elseif joined == 0
-            joined = type
         else
-            joined = join_types(program, joined, type)
-            if joined == 0
-                joined = NAME_ANY
-            end
+            joined = join_results(program, joined, type)
         end
     end
-    if length(errors) == length(methods)
+    if !is_language && length(errors) == length(methods)
         return make_call_error([join_texts(errors, "; ")])
     elseif !gives_value || joined == 0
         return get_text(names, NAME_NOTHING)

@@ -93,7 +93,7 @@ static struct {
 static bool is_exception(int64_t kind) {
     switch ((enum FaultKind)kind) {
     case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED:
-    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: case FAULT_FIELD_LIMIT: return false;
+    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: case FAULT_LANGUAGE_LIMIT: return false;
     default: return true;
     }
 }
@@ -333,7 +333,8 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     case FAULT_SYMBOL: set_fault(sprintf(fault_text, "the text of a symbol has a byte 0")); break;
     case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` or `popfirst!` of an array without elements")); break;
     case FAULT_ARGUMENT:
-        set_fault(sprintf(fault_text, first == ARGUMENT_STEP ? "the step of the loop is 0" : "the count of a new array is negative or too large"));
+        if (first == ARGUMENT_INDEX) set_fault(strlen(fault_text));
+        else set_fault(sprintf(fault_text, first == ARGUMENT_STEP ? "the step of the loop is 0" : "the count of a new array is negative or too large"));
         break;
     case FAULT_UNDEFINED: set_fault(sprintf(fault_text, "the program reads an element of an array before its first write")); break;
     case FAULT_REQUIRES: break;
@@ -365,7 +366,7 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         fault.first = fault.second = 0;
         break;
     }
-    case FAULT_FIELD_LIMIT: set_fault(strlen(fault_text)); break;
+    case FAULT_LANGUAGE_LIMIT: set_fault(strlen(fault_text)); break;
     case FAULT_NO_VALUE: set_fault(sprintf(fault_text, "the called function gives no value, and the place of its call needs one")); break;
     case FAULT_UNKNOWN_FUNCTION: set_fault(sprintf(fault_text, "the run called a function that the test did not call before")); break;
     case FAULT_NOT_FIXED: set_fault(sprintf(fault_text, "`free_address!` of a value that is not fixed")); break;
@@ -1025,7 +1026,7 @@ static char *take_named_part(char **table, const Tuple *tuple, const Text *name)
     }
     if (tuple->count) snprintf(fault_text, sizeof fault_text, "no part of the tuple has the name %s, its names are %s", name->bytes, names);
     else snprintf(fault_text, sizeof fault_text, "no part of the tuple has the name %s, because it is `NamedTuple()`", name->bytes);
-    stop(table, FAULT_FIELD_LIMIT, 0, 0);
+    stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
 }
 
 // The places of the types in the list of `take_exception`: the types that the compiler defines after `Exception`, in their order, and the types of
@@ -1121,7 +1122,7 @@ static char *make_exception(char **table, const int64_t *types) {
     }
     case FAULT_EMPTY_ARRAY: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, EMPTY_ARRAY_MESSAGE));
     case FAULT_SYMBOL: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, SYMBOL_MESSAGE));
-    case FAULT_ARGUMENT: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, first == ARGUMENT_STEP ? STEP_MESSAGE : COUNT_MESSAGE));
+    case FAULT_ARGUMENT: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, first == ARGUMENT_INDEX ? fault_text : first == ARGUMENT_STEP ? STEP_MESSAGE : COUNT_MESSAGE));
     case FAULT_UNDEFINED: return make_object(table, types[UNDEF_REF_ERROR], 0);
     case FAULT_CODE_POINT: return make_half_word(table, types[CODE_POINT_ERROR], (uint32_t)first);
     case FAULT_CHARACTER: return make_half_word(table, types[INVALID_CHAR_ERROR], (uint32_t)first);
@@ -1252,6 +1253,10 @@ static const int64_t CHECKS_WITHOUT_STOP = (int64_t)1 << 62;
 // table lies outside the region, so a search does not see it. A copy of the process of the tests starts with the table of this process,
 // which ran no function.
 
+// The bit in the number of the methods of a block, when the language computes the call for values that no method of the program takes, such as `a + b`.
+// `select_method` then gives NULL for such values, and the code of the call computes them.
+static const int64_t LANGUAGE_MARK = (int64_t)1 << 32;
+
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
     int64_t entry;                      // the slot of the entry, or 0 when no method fits; for the use of a field what `find_field_entry` gives
@@ -1366,7 +1371,7 @@ static void add_to_record(char **table, int64_t select_slot, const int64_t *type
 // and that no other method that fits beats, as the compiler names them for exact types.
 static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *types, int64_t count, int64_t *entry) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
-    int64_t method_count = methods[0];
+    int64_t method_count = methods[0] & ~LANGUAGE_MARK;
     int64_t row_size = (method_count + 63) / 64;
     bool fits[method_count > 0 ? method_count : 1];
     int64_t entries[method_count > 0 ? method_count : 1];
@@ -1586,8 +1591,9 @@ static int64_t find_entry(char **table, int64_t select_slot, int64_t methods_slo
 
 static char *select_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
     int64_t entry = find_entry(table, select_slot, methods_slot, types, count);
-    if (!entry) stop_selection(table, methods_slot, -1, -1);
-    return table[entry];
+    if (entry) return table[entry];
+    if (((const int64_t *)table[methods_slot])[0] & LANGUAGE_MARK) return NULL;
+    stop_selection(table, methods_slot, -1, -1);
 }
 
 static bool has_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
@@ -1612,7 +1618,7 @@ _Noreturn __attribute__((format(printf, 2, 3))) static void stop_field(char **ta
     va_start(arguments, format);
     vsnprintf(fault_text, sizeof fault_text, format, arguments);
     va_end(arguments);
-    stop(table, FAULT_FIELD_LIMIT, 0, 0);
+    stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
 }
 
 // Looks for the name in the names of the fields of a type: one in each line, with its mark, in the order of the description.
@@ -2055,10 +2061,13 @@ static uint64_t compute_content(char **table, int64_t type, const char *value, c
     return number ? number : 1;
 }
 
+#include "OpenOperation.h"
+
 // The entries of the machine for the code of a program. A `catch` or a `finally` near the end of the stack can have no stack for a function, so the
 // entry of `take_exception` gives an exception that is there itself: 256 is the place of `exception` in the machine.
 _Static_assert(offsetof(Machine, exception) == 256, "the entry of `take_exception` reads the wrong place");
 _Static_assert(offsetof(Machine, find_field) == 112 * sizeof(void *), "the code calls `find_field` at the wrong place");
+_Static_assert(offsetof(Machine, compute_operation) == 132 * sizeof(void *), "the code calls `compute_operation` at the wrong place");
 MAKE_ENTRY(take_exception, "\tmovq (%rdi), %rax\n\tmovq 256(%rax), %rax\n\ttestq %rax, %rax\n\tje 1f\n\tret\n1:\n");
 MAKE_ENTRY(stop, "");
 MAKE_ENTRY(grow_array, "");
@@ -2095,6 +2104,9 @@ MAKE_ENTRY(set_scoped_value, "");
 MAKE_ENTRY(leave_scoped_values, "");
 MAKE_ENTRY(compute_float_rest, "");
 MAKE_ENTRY(take_named_part, "");
+MAKE_ENTRY(compute_operation, "");
+MAKE_ENTRY(test_operation, "");
+MAKE_ENTRY(convert_value, "");
 MAKE_ENTRY(allocate_in_pages, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
@@ -2116,6 +2128,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .make_undefined_array = enter_make_undefined_array,
                      .compute_float_rest = enter_compute_float_rest,
                      .take_named_part = enter_take_named_part,
+                     .compute_operation = enter_compute_operation, .test_operation = enter_test_operation, .convert_value = enter_convert_value,
                      .region = region, .leave = leave};
 }
 

@@ -346,6 +346,14 @@ typedef struct {
     void (*write_field)(char **table, int64_t slot, char *value, char *new_value);
     // The part of an open tuple with the name `name`, which is a symbol, as a value of an open type. The run ends when no part has the name.
     char *(*take_named_part)(char **table, const Tuple *tuple, const Text *name);
+    void *free_entries[16];
+    // An operation of the language on values of open types, such as `a + b` with `a::Any`, uses the next three. `operation` is a number of
+    // `runtime/OpenOperation.h`, and `types` has the numbers of the types of its `enum LanguageType`. `compute_operation` gives the result as a value of an
+    // open type, and `test_operation` gives 0 or 1. The first one gives NULL, and the second one a number below 0, when a method of the program or a tree of
+    // the language computes the operation. `convert_value` gives the value for a place with a type.
+    char *(*compute_operation)(char **table, int64_t operation, char *first, char *second, char *third, const int64_t *types);
+    int64_t (*test_operation)(char **table, int64_t operation, char *first, char *second, const int64_t *types);
+    char *(*convert_value)(char **table, int64_t type, char *value, const int64_t *types);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     Text **field_names;
@@ -370,7 +378,7 @@ typedef struct {
 //   FAULT_TYPE                                         the address of the value, and the number of the type that it needs
 //   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
 //   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
-//   FAULT_FIELD_LIMIT                                  nothing, because the machine has the text of the reason
+//   FAULT_LANGUAGE_LIMIT                               nothing, because the machine has the text of the reason
 // The fault that a run gives has the number of the elements, of the parts or of the bytes in place of an address.
 // `FAULT_DECLARES` is a run that broke the declaration of a method. Its first number is the word of the declaration in the machine. For a
 // method that changed an argument which it declares to keep, the place of this argument times `DECLARATION_ARGUMENT_UNIT` times
@@ -383,8 +391,9 @@ enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAU
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
              FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
-             FAULT_FIELD, FAULT_FIELD_LIMIT };
-enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT };      // the step 0 of a loop, and a count of elements that is negative or too large
+             FAULT_FIELD, FAULT_LANGUAGE_LIMIT };
+// The step 0 of a loop, a count of elements that is negative or too large, and an index of an array that is no whole number, whose text the machine has.
+enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT, ARGUMENT_INDEX };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and

@@ -2255,14 +2255,16 @@ function find_method_type!(checker::FunctionChecker, node::Node, name::Int, type
     is_own = has_own_type(names, types)
     if has_number(types, 0) && is_own
         return 0
-    elseif has_number(types, 0) || !is_own && (find_language_method(names, name, types) != LANGUAGE_TREE || has_open_type(program, types))
+    elseif has_number(types, 0)
+        return NO_METHOD
+    elseif has_open_type(program, types)
+        return find_open_method_type!(checker, node, name, types)
+    elseif !is_own && find_language_method(names, name, types) != LANGUAGE_TREE
         return NO_METHOD
     end
     slot = get_slot!(names, name, types)
     if !is_own
         return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, slot))
-    elseif has_open_type(program, types)
-        return find_open_method_type!(checker, node, slot, types)
     elseif has_run_tuple(program, types) && !check_tuple_selection!(checker, node, slot)
         return 0
     end
@@ -2313,12 +2315,50 @@ function add_missing_method!(checker::FunctionChecker, node::Node, slot::Int, ty
     return length(texts) > 0
 end
 
-# A call with a value of an open type that can have a type of the program. An array of open elements takes such a value, when no method of the program can fit.
-# Each other call needs exact types.
-function find_open_method_type!(checker::FunctionChecker, node::Node, slot::Int, types::Vector{Int})
+# A call of a function of the language with a value of an open type selects its method when the program runs, as each other call does, and the language computes
+# it for the values that no method takes. An array takes each value for an element, so this is an instruction when no method of the program can fit.
+function find_open_method_type!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
     program = checker.program
     names = program.names
-    if is_vector_type(names, types[1]) && ask(program, ASK_RESULT_TYPE, make_selection_slot(names, SELECT_SLOT_START, slot)) == NO_FUNCTION
+    slot = get_slot!(names, name, types)
+    if name == NAME_POWER && node.children[2].target == 1
+        # The mark says that the exponent stands in the text as a number.
+        slot = get_number!(names, combine_texts(["^(", get_text(names, types[1]), ", ", WRITTEN_TYPE_START, get_text(names, types[2]), ")"]))
+    end
+    is_in_place = find_language_method(names, name, types) == LANGUAGE_IN_PLACE && !has_open_place(program, name, types)
+    if (is_in_place || name == NAME_BOOL || name == NAME_STRING || find_open_operation(name, length(types)) == OPERATION_OTHER_COUNT) &&
+       length(find_possible_methods(program, slot)) == 0
+        return NO_METHOD
+    end
+    ambiguous = find_ambiguous_method(program, slot)
+    if ambiguous != 0
+        add_check_error!(checker, node, combine_texts(["Julia has a method of `", get_text(names, name), "` for each array, and it finds the call ", get_text(names, get_slot!(names, name, types)),
+            " ambiguous for an array, because ", get_text(names, ambiguous), " takes other values too; write a method for arrays only, or give the first argument a type that holds no array"]))
+        return 0
+    elseif has_run_tuple(program, types) && !check_tuple_selection!(checker, node, slot)
+        return 0
+    elseif ask(program, ASK_RESULT_TYPE, make_selection_slot(names, SELECT_SLOT_START, slot)) == NO_FUNCTION
+        return find_missing_open_type!(checker, node, slot, types)
+    end
+    return find_select_type!(checker, node, slot)
+end
+
+# Whether the array or the index of a call that is an instruction has an open type. The new value of an element is the second value of `push!` and `setindex!`.
+function has_open_place(program::Program, name::Int, types::Vector{Int})
+    for index in 1:length(types)
+        if is_open_type(program, types[index]) && !(index == 2 && (name == NAME_PUSH || name == NAME_SETINDEX))
+            return true
+        end
+    end
+    return false
+end
+
+# The type of a call with a value of an open type that no method and no operation of the language can take. The checks of the language say what it needs, but for a
+# value of the program.
+function find_missing_open_type!(checker::FunctionChecker, node::Node, slot::Int, types::Vector{Int})
+    program = checker.program
+    names = program.names
+    if !has_own_type(names, types)
         return NO_METHOD
     end
     user = combine_texts(["`", get_text(names, find_function_name(program, slot)), "`"])
@@ -2886,7 +2926,7 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
     program = checker.program
     select = make_selection_slot(program.names, SELECT_SLOT_START, call)
     if checker.obstacle != 0
-        if length(find_possible_methods(program, call)) == 0
+        if length(find_possible_methods(program, call)) == 0 && find_call_operation(program, call) == 0
             add_missing_function!(checker, node, get_positional_slot(program.names, get_shown_call(program.names, call)))
         else
             add_call!(checker, node, select)
