@@ -1070,6 +1070,8 @@ for index in 1:20000                             # two tasks do this, and `compu
 end
 ```
 
+Stock Julia with one thread gave 40,000 in 100 runs. With a `yield()` after each 10,000 calls of `compute_step`, which does what a turn does, it gave 29,999.
+
 `@async` keeps a task on the thread of its maker, so in Julia this loop is right without a lock. The turns come with `@spawn` in step 5, for the tasks of `@spawn` only. There, Julia has no fixed order either.
 *What it costs:* `while !istaskdone(task) end` without a wait ends at the time limit of the test. In Julia with one thread it never ends.
 
@@ -1120,7 +1122,8 @@ Section 9 left open how a function of the library says that it is an input. **Th
 | names of paths | `joinpath`, `dirname`, `basename`, `splitext`, `splitdir`, `splitpath`, `abspath`, `normpath`, `relpath`, `isabspath` |
 
 - **An error is the exception of Julia,** `SystemError` or `IOError`, with its text.
-- **A file has the type `IOStream`.** The supertype `IO` is also a part of step 4 of [the plan of the values](the-language-gets-the-values-of-julia.md). The first of the two steps that comes to `main` adds it.
+- **A file has the type `IOStream`.** The supertype `IO` is also a part of step 4 of [the plan of the values](the-language-gets-the-values-of-julia.md). That step has started, so it adds `IO`, and
+  this one only uses it. A file then needs one method that writes bytes, and `print(file, x)` and `show(file, x)` reach it.
 - **A file that nobody closes stays open until the end of the run.** Julia closes it when the search for free memory finds it, and Giulia runs no code there.
 - **`homedir()` and `ENV`** read environment variables, which are the outside. They come with step 4.
 
