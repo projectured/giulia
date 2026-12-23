@@ -443,8 +443,9 @@ The rules follow stock Julia 1.14, from a run of 120 calls on this day.
   `AbstractString` there.
 - **A number in place of the name** is refused with a message, as in `getfield(x, 1)`.
 - **A field without a value is not in this step.** The language has no such field, because `new(...)` takes a value for each field. So `isdefined(x, name)` is the same as `hasfield(typeof(x), name)`. The cells of the editor need more: `new{T}()` in
-  `ReactiveCell.jl` leaves `value` without a value, and three places ask `isdefined(c, :value)`. It is the only `new()` without values in the editor, found by a search of its text on 2026-12-23. No plan has this form of `new`. It needs a decision of
-  the owner, before the cells run in Giulia.
+  `ReactiveCell.jl` leaves `value` without a value, and three places ask `isdefined(c, :value)`. A count with the parser of Julia on 2026-12-23 finds 23 calls of `new` in the 1,065 files of `source` and `package`, and 2 of them give fewer
+  values than the struct has fields: this one, and `ImitatedProcess.jl` with 3 of 4. In stock Julia, a field of plain data has no such state: `isdefined` is `true` from the start, and a read gives old bits of the memory, so the result of a
+  program can be another one in each run. No plan has this form of `new`. It needs a decision of the owner, before the cells run in Giulia.
 
 ### The run and the record
 
