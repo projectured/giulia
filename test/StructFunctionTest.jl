@@ -227,6 +227,68 @@ find_call_errors(body) = [message for (_, _, message) in find_errors(ask_about("
     end
     """))]
 
+# The run process selects a method by the type number of a value, and all tuples have one. So such a call ends the run, and it never throws the wrong `MethodError`.
+@testset "the call of an open struct selects no method by the types in a tuple" begin
+    text = """
+        struct Pair
+            first::Int
+        end
+        struct Reader
+            size::Int
+        end
+        struct Only
+            size::Int
+        end
+        function (reader::Reader)(is_deep::Bool, item::Tuple{UInt16,Pair})
+            return reader.size + item[2].first
+        end
+        function (reader::Reader)(item::Pair, other)
+            return 10 * item.first
+        end
+        function (reader::Reader)(item::Pair, other::Union{Int,@NamedTuple{size::Int}})
+            return 100 * item.first
+        end
+        function (reader::Reader)(item::Pair)
+            return item.first
+        end
+        function (only::Only)(is_deep::Bool, item::Tuple{UInt16,Int})
+            return item[2]
+        end
+        function call_open(reader, first, second)
+            try
+                return string(reader(first, second)::Int)
+            catch exception
+                if exception isa MethodError
+                    return "no method"
+                end
+                return "another exception"
+            end
+        end
+        function read_known(text::String)
+            return string(Reader(1)(true, (UInt16(1), Pair(5))), " ", Reader(1)(Pair(2), 5), " ", Reader(1)(Pair(2), (size = 5,)))
+        end
+        function read_open(text::String)
+            return string(call_open(Reader(1), Pair(2), 5), " ", call_open(Reader(1), Pair(2), "a"), " ", call_open(Reader(1), true, 5), " ", call_open(Only(1), true, (UInt16(1), 5)), " ",
+                          call_open(Only(1), true, (1, 5)))
+        end
+        function read_tuple(text::String)
+            return call_open(Reader(1), true, (UInt16(1), Pair(5)))
+        end
+        function read_named_tuple(text::String)
+            return call_open(Reader(1), Pair(2), (size = 5,))
+        end
+        function read_other_tuple(text::String)
+            return call_open(Reader(1), Pair(2), (1, 5))
+        end
+        """
+    for is_direct in (false, true)
+        @test find_differences(text, ["read_known" => "", "read_open" => ""]; is_direct) == []
+        limits = run_calls(compile_program(text; is_direct), [name => "" for name in ("read_tuple", "read_named_tuple", "read_other_tuple")])
+        @test all(limit -> limit.outcome == Giulia.stopped && limit.exception == "LimitError", limits)
+        @test [limit.text for limit in limits] == fill("the call of a value of the type Reader would select its method by the types in a tuple, which is not in the language yet", 3)
+    end
+end
+
 @testset "the errors of a call of a struct" begin
     for (body, message) in ("return plain(1)" => "a call needs a function, plain gives Plain",
                             "return circle(\"a\")" => "there is no ::(Circle, String); the methods for this value are ::(Shape, Int)",

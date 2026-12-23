@@ -3950,6 +3950,8 @@ with_calls         = the time of the samples in which it is in the list
   adds work to each check of each program.
 - **An instance** keeps the structs that a variable can hold in a place of an open type, beside the types of functions, because an update can change the calls of a value that is there already
   ([instance.md](../package/runtime/instance.md#an-update)).
+- **No call selects by the types in a tuple** ([decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)). When an open value is a struct whose methods need it, the code of `called ::(Reader, Any, Any)` ends the run at a
+  tuple, and no `catch` takes this end.
 - **Rejected:** a slot `value AtLeast(Int)` with one list of methods for each struct. The call of a `Shape` must then find the methods of each struct below `Shape`, a type parameter of the struct has no place in the slot, and each part of the selection gets
   a second form. **Rejected:** the text `(::AtLeast)(Int)` as the slot in the compiler. Each function that reads a slot searches its first parenthesis.
 - **Cost:** a new method of `::` asks again for each selection of a call of a struct, and for the list of calls of each struct. Their answers stay, so nothing else compiles.

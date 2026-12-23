@@ -492,6 +492,8 @@ end
 - **`struct AtLeast <: Function`** is allowed. Only such a struct fits an argument `test::Function`. Each struct with a method of its call fits an argument without a type.
 - **The result.** When the compiler knows that the value is a struct, or a value of an abstract type of the program, the result has the type of the methods, and the check refuses a call that no method can take. A
   value that can also be a closure or a function with a name, such as one of the type `Any` or `Function`, gives a result of the type `Any`.
+- **Not in the language yet:** the selection of the method by the types in a tuple. When two methods take the same count of values, and one of them has a tuple type at a place, the call of an open value with a tuple there ends the
+  run. No `catch` takes this end. A test such as `reader isa Reader` before the call gives the value its type.
 - **A command names the method as Julia does:** `show "(::AtLeast)(Int)"`. The method stands beside its struct, and a new name of the struct is the new name in the method.
 
 ## Tuples

@@ -166,6 +166,9 @@ Measured and tested on 2026-12-23, on the branch `struct-functions`.
 - **The exact measures against `main`** (`98a46cec`, three runs): the compiler as a file compiles its source with 0.8 % more instructions, and its first build needs 0.6 % more, because the compiler has 11 functions more. The `set` of an
   edit of the compiler needs 0.9 % more, `list main --in main.gl` 2.0 %, and `uses main wrap` 3.8 %, which is 0.1 million instructions. An edit with its tests needs the same as before. No program without this form has another code.
 - **The compiler keeps its seed.** It uses no method of this form itself.
+- **The call of an open struct threw a wrong `MethodError` for a tuple,** when two methods take the same count of values and one of them has a tuple type. The random programs of step 3 showed it. The run process selects by the type number of a
+  value, and all tuples have one, so no method did fit. The compiler refuses this selection for a function with a name and for a known struct, but it does not see which struct an open value holds. Such a call now ends the run with a reason
+  that no `catch` takes. The selection by the types in a tuple is part 6.2 of [the values](the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples).
 - **The printer has a fault that `main` has too,** which the new random programs showed: `S1(1, 1, Int32[])[copy(…), S3(1)]` gives a line that is longer than 100 bytes, when the first value in the brackets is long. It is not a part of this step.
 
 ## 5. The short forms

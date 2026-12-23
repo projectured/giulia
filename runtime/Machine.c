@@ -446,6 +446,10 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         kind = write_call_reason(table, first, second);
         first = second = 0;
     }
+    if (kind == FAULT_LANGUAGE_LIMIT && first) {
+        snprintf(fault_text, sizeof fault_text, "the call of a value of the type %s would select its method by the types in a tuple, which is not in the language yet", get_type_name(table, first));
+        first = 0;
+    }
     if (is_exception(kind)) {
         leave_throws(table, kind, NULL);
         list_thrown_calls(machine->handler);
