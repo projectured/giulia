@@ -29,8 +29,10 @@ function is_version(program, version, old)
     end
 end
 
-"The types of the arguments of a method in a text, also a union with its members, and its type parameters with their limits. A struct and a constant have none."
+"The types of the arguments of a method in a text, also a union with its members, and its type parameters with their limits. The condition of a struct has the struct. A struct and a constant have none."
 function get_head(text)
+    condition = match(r"^maintains\((\S+), "m, text)
+    condition === nothing || return [condition[1]]
     line = match(r"^function .*"m, text)
     line === nothing && return []
     return push!([match[1] for match in eachmatch(r"::((?:[^,(){}]|\{[^{}]*\})*)", line.match)], match(r"(?: where .*)?$", line.match).match)
@@ -94,7 +96,11 @@ function check_merged_parts(bases, source, target, merged; is_decided = false, i
         # A function that an agent removes can come back with one of its methods.
         is_decided && part == PART_PLACE && continue
         is_owner = part == PART_CONTENT && any(content -> content !== nothing && content.definition === nothing, (from, into))
-        allowed = has_source_edit && has_target_edit ? (get_hash(from) == get_hash(into) ? [from] : is_decided ? [from, into] : part == PART_PLACE || is_owner ? [into] : []) :
+        # One side deleted the line of a function, and the other one gave it another set: a conflict.
+        has_new_set(program) = any(base -> !is_version(program, get_part(program, thing, PART_KEEPS), get_part(base, thing, PART_KEEPS)), bases)
+        is_line_conflict = is_owner && !(nothing in old) && (from === nothing) != (into === nothing) && has_new_set(from === nothing ? target : source)
+        allowed = is_line_conflict ? (is_decided ? [from, into] : []) :
+                  has_source_edit && has_target_edit ? (get_hash(from) == get_hash(into) ? [from] : is_decided ? [from, into] : part == PART_PLACE || is_owner ? [into] : []) :
                   has_source_edit ? [from] : has_target_edit ? [into] : [from, into, old...]
         # A function, a struct and a group stay while something is in them.
         is_struct = part == PART_CONTENT && any(content -> content !== nothing && content.definition isa StructDefinition, (from, into))

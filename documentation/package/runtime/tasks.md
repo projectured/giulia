@@ -44,12 +44,14 @@ from the system at the first use, so a run without random numbers and tasks does
 
 ## The switch
 
-`switch_task` changes three things:
+`switch_task` changes four things:
 
 1. **The registers.** `switch_stack` puts the six registers that a function keeps for its caller on the stack, writes the stack pointer into the record, and takes the stack pointer and the registers of the next task.
 2. **The words of the machine:** the handler of the last `try`, the active declarations, the records of the measures, and the record of the declared exceptions. The record keeps them while the task waits.
 3. **The scoped values.** The machine has one list with the values of now, for a fast read. A switch takes the changes of the task that waits out of the list, and puts in those of the next task. So a switch costs more
    for a task with many `with`s that wait.
+4. **The list of the touched values,** which the run must still check against the `maintains` of their structs ([machine-code.md](../compiler/machine-code.md#the-condition-of-a-struct)). Each task has a list of its own,
+   because the check at the end of a method takes the newest values out. The machine holds the list of the task that runs. The numbers of the values are common to the run.
 
 The words that only the C code reads, which are the end of the stack and the page without access, are behind one pointer, `call_stack`. The walk of the calls that waited, the search and the signal of a full stack read them
 there, so they work in each task. While a switch lasts, `is_switching` says so.
@@ -72,6 +74,9 @@ The first frame of a task holds the address of `begin_task`, so the first switch
 The last handler of a task is at the base of its stack. An exception that no `try` of the task takes continues at `begin_failure`. The task then keeps the exception with the calls that waited at its throw, and its
 state is `:failed`. The field `is_monitored` of the object says whether somebody called `errormonitor` for the task. Then `write_task_failure` of [Machine.c](../../../runtime/Machine.c) writes the exception to the
 standard error in one call of `write`, so the lines of two processes do not mix. When a `TaskFailedException` ends the run, `write_reason` goes from task to task to the first exception, and gives its text and its calls.
+
+Before the task fails, `check_task_values` checks the values that the calls of the task touched, as a `catch` does, because another task can still use them. A broken value gives the task a `ConditionError` in place of its
+first exception.
 
 At the end of a task, each task that waits for it goes to the end of the line. When the function of the first task returns, the run ends, and `start_tasks` of the next run drops the other tasks.
 

@@ -39,6 +39,12 @@ const STEP_KEEP = 23                         # something that is no value of the
 const STEP_CONSTANT = 24                     # the target is a value that the method did not make, such as a written text, which is a part of the program
 const STEP_START = 25                        # a task gets the function that it will run; the slot is that of the function. The task works for the
                                              # method that makes it, so only its effect outside of the program and its open types count here
+const STEP_CONDITION = 26                    # the run checks the condition of a struct after a step that can break it; the slot is that of the condition, and the
+                                             # field is the exception of the check. When the method gives an array of the struct to a call, the source is the
+                                             # step of this call and the target is the array, and there is a check only when the call can change the array;
+                                             # else both are 0
+
+const STEP_LATE_CONDITION = 27               # the same for a step whose value the run checks at the end of the method, or at a `catch` when an exception left it
 
 const CALL_LEAVES = 1                        # the call runs only before an exception that leaves the method
 const CALL_GIVES_PART = 2                    # the result is a part of its place, such as a tuple
@@ -165,6 +171,8 @@ mutable struct Summary
     thrown::Vector{String}                   # the types of the exceptions that can leave the body of the method and its `provides`, in order; `Any` when
                                              # nothing is known
     start_thrown::Vector{String}             # those that can leave the call before the body: from a `requires` or from the measure of the method
+    late_thrown::Vector{String}              # those that the check of a value can throw which the call left with a broken condition: a `catch` around the call
+                                             # makes this check
     values::Vector{Int}                      # for each fact: `FACT_YES`, `FACT_NO`, `FACT_UNKNOWN`, or a declared value where the compiler can not say
     causes::Vector{Int}                      # for each fact that is no or unknown: the first step of the method that made it so, or 0 for the method itself
     promises::Vector{Int}                    # for each fact: the first step whose part of the value rests on a promise, which is a declaration that the compiler
@@ -188,6 +196,7 @@ mutable struct FactSolution
     is_end_known::Bool                       # each loop has a last pass, and each called method ends
     thrown::Vector{String}                   # as in the summary
     start_thrown::Vector{String}
+    late_thrown::Vector{String}
     arguments::Int                           # the objects of the arguments and of their parts
     holders::Int                             # those of them that can hold another object
     fixed::Int                               # those of them that no write can change
@@ -237,7 +246,17 @@ end
 
 # Whether a step is a call of a method: in the body, or in a condition or a measure.
 function is_call_step(kind::Int)
-    return kind == STEP_CALL || kind == STEP_SIDE_CALL
+    return kind == STEP_CALL || is_side_step(kind)
+end
+
+# Whether a step calls a condition or what a condition or a measure calls: such a call only reads.
+function is_side_step(kind::Int)
+    return kind == STEP_SIDE_CALL || is_condition_step(kind)
+end
+
+# Whether a step is the check of the condition of a struct.
+function is_condition_step(kind::Int)
+    return kind == STEP_CONDITION || kind == STEP_LATE_CONDITION
 end
 
 # Whether a step has the summary of a method: a call, or the start of a task.
@@ -307,7 +326,7 @@ const ANY_EXCEPTION = "Any"
 
 # The summary of a method about which nothing is known.
 function make_unknown_summary()
-    return Summary(false, 0, 0, String[], 0, 0, FACT_UNKNOWN, false, Int[], Int[], false, [ANY_EXCEPTION], String[], fill_facts(FACT_UNKNOWN), fill_facts(0), fill_facts(0), 0)
+    return Summary(false, 0, 0, String[], 0, 0, FACT_UNKNOWN, false, Int[], Int[], false, [ANY_EXCEPTION], String[], String[], fill_facts(FACT_UNKNOWN), fill_facts(0), fill_facts(0), 0)
 end
 
 # The summary at the start of the solution of a cycle of calls: the method changes nothing, it has no effect outside of the program, it gives
@@ -317,7 +336,7 @@ function make_first_summary(is_known::Bool)
     if !is_known
         return make_unknown_summary()
     end
-    summary = Summary(true, 0, 0, String[], 0, 0, 0, true, Int[], Int[], false, String[], String[], fill_facts(FACT_YES), fill_facts(0), fill_facts(0), 0)
+    summary = Summary(true, 0, 0, String[], 0, 0, 0, true, Int[], Int[], false, String[], String[], String[], fill_facts(FACT_YES), fill_facts(0), fill_facts(0), 0)
     summary.values[FACT_ENDS] = FACT_UNKNOWN
     return summary
 end
@@ -348,7 +367,7 @@ function make_called_summary(summary::Summary, is_in_cycle::Bool)
         kept = kept | get_fact_bit(FACT_NO_OUTSIDE_EFFECT)
     end
     called = Summary(summary.is_known, summary.changed, summary.array_changed, summary.fields, summary.given, summary.held, summary.new_result, summary.is_kept_known,
-                     summary.keepers, summary.kept_objects, summary.changes_run, summary.thrown, summary.start_thrown, copy(summary.values), summary.causes, copy(summary.promises), summary.kept)
+                     summary.keepers, summary.kept_objects, summary.changes_run, summary.thrown, summary.start_thrown, summary.late_thrown, copy(summary.values), summary.causes, copy(summary.promises), summary.kept)
     for fact in 1:FACT_COUNT
         if has_fact(kept, fact) && !(is_in_cycle && fact == FACT_ENDS)
             called.values[fact] = FACT_YES
@@ -396,6 +415,7 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
     facts = make_local_facts(0, 0)
     if tree.kind != NODE_FUNCTION
         facts.is_known = false
+        facts.kept = find_selected_facts(program, slot)
         return facts
     end
     checker = check_function(program, slot, tree)
@@ -431,7 +451,7 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
         facts.is_known = false
         return facts
     end
-    facts.kept = find_kept_facts(program, tree.children[3])
+    facts.kept = find_method_facts(program, slot, tree)
     add_all_steps!(facts, checker)
     return facts
 end
@@ -554,6 +574,40 @@ function add_side_steps!(facts::LocalFacts, checker::FunctionChecker, tree::Node
     for loop in list_measured_loops(tree)
         add_side_steps_of!(facts, checker, get_loop_measure(loop), false)
     end
+    add_condition_steps!(facts, checker)
+end
+
+# A step for each check of the condition of a struct. The run makes the check at the next call of a method or at the end, which can be outside of a `try`.
+# So the steps stand after those of the body.
+function add_condition_steps!(facts::LocalFacts, checker::FunctionChecker)
+    names = checker.program.names
+    count = length(facts.kinds)
+    for found in checker.struct_steps
+        array = 0
+        call = 0
+        if found.kind == BREAK_GIVE
+            call = find_call_step(facts, found.node, count)
+        end
+        if call != 0
+            array = facts.call_values[facts.call_starts[call] + found.argument - 1]
+        end
+        kind = STEP_LATE_CONDITION
+        if found.kind == BREAK_MAKE
+            kind = STEP_CONDITION
+        end
+        start_step!(facts, kind, array, call, get_condition_slot(names, found.type), found.node)
+        facts.fields[length(facts.fields)] = get_text(names, NAME_CONDITION_ERROR)
+    end
+end
+
+# The step of the call at a node among the first `count` steps, or 0.
+function find_call_step(facts::LocalFacts, node::Int, count::Int)
+    for step in 1:count
+        if facts.kinds[step] == STEP_CALL && facts.nodes[step] == node
+            return step
+        end
+    end
+    return 0
 end
 
 # Only the calls, the exceptions, the uses of open types and the made values of the steps count here, so the facts of the expression have no arguments of
@@ -1960,7 +2014,12 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         # It takes memory, and the `catch` around it has the step for this.
         return add_new_value!(facts, 0, node)
     end
-    for child in node.children
+    values = node.children
+    if is_print_name(name)
+        # A print makes no text of its values, and none of a joined text among them, as in `write_print!`.
+        values = list_joined_parts(program.names, node)
+    end
+    for child in values
         value = add_value_steps!(facts, checker, child)
         if value != 0 && name == NAME_FIX_ADDRESS
             add_step!(facts, STEP_KEEP, KEEPER_C, value, node)
@@ -2076,6 +2135,7 @@ function write_summary(summary::Summary)
     append_flag!(bytes, summary.changes_run)
     append_texts!(bytes, summary.thrown)
     append_texts!(bytes, summary.start_thrown)
+    append_texts!(bytes, summary.late_thrown)
     for fact in 1:FACT_COUNT
         append_number_field!(bytes, summary.values[fact])
         append_number_field!(bytes, summary.causes[fact])
@@ -2133,6 +2193,7 @@ function read_summary(text::String)
     summary.changes_run = read_number_field!(reader) == 1
     summary.thrown = read_texts!(reader)
     summary.start_thrown = read_texts!(reader)
+    summary.late_thrown = read_texts!(reader)
     for fact in 1:FACT_COUNT
         summary.values[fact] = read_number_field!(reader)
         summary.causes[fact] = read_number_field!(reader)
@@ -2148,7 +2209,8 @@ function is_same_summary(summary::Summary, other::Summary)
             return false
         end
     end
-    if !has_same_texts(summary.fields, other.fields) || !has_same_texts(summary.thrown, other.thrown) || !has_same_texts(summary.start_thrown, other.start_thrown)
+    if !has_same_texts(summary.fields, other.fields) || !has_same_texts(summary.thrown, other.thrown) || !has_same_texts(summary.start_thrown, other.start_thrown) ||
+       !has_same_texts(summary.late_thrown, other.late_thrown)
         return false
     end
     if summary.is_kept_known != other.is_kept_known || !has_same_numbers(summary.keepers, other.keepers) || !has_same_numbers(summary.kept_objects, other.kept_objects)
@@ -2180,7 +2242,7 @@ function make_summary(program::Program, facts::LocalFacts, solution::FactSolutio
         # What the new values in the result hold.
         held = compute_reach(solution, compute_contents(solution, (solution.result | arguments) - arguments)) & arguments
         summary = Summary(true, solution.changed & arguments, solution.array_changed & arguments, list_changed_fields(solution, is_closure), solution.result & arguments,
-                          held, solution.new_result, solution.is_kept_known, Int[], Int[], solution.changes_run, String[], String[], fill_facts(FACT_YES), fill_facts(0), fill_facts(0), 0)
+                          held, solution.new_result, solution.is_kept_known, Int[], Int[], solution.changes_run, String[], String[], String[], fill_facts(FACT_YES), fill_facts(0), fill_facts(0), 0)
         add_keepers!(summary, solution)
         if summary.changed != 0 || summary.changes_run || has_box_field(summary.fields)
             summary.values[FACT_READS_ONLY] = FACT_NO
@@ -2200,6 +2262,7 @@ function make_summary(program::Program, facts::LocalFacts, solution::FactSolutio
     set_stepped_value!(summary, facts, solution, FACT_FRESH_RESULT)
     summary.thrown = copy(solution.thrown)
     summary.start_thrown = copy(solution.start_thrown)
+    summary.late_thrown = copy(solution.late_thrown)
     summary.values[FACT_THROWS_NOTHING] = FACT_YES
     summary.causes[FACT_THROWS_NOTHING] = solution.unknown_causes[FACT_THROWS_NOTHING]
     if length(summary.thrown) > 0
@@ -2560,7 +2623,7 @@ end
 # The start of a solution: each argument is its own object. An argument that can hold another object holds the object of its parts, and the parts
 # hold their own object.
 function make_fact_solution(facts::LocalFacts)
-    solution = FactSolution(Int[], Int[], 0, 0, String[], 0, 0, Int[], facts.is_known, false, facts.is_known, facts.is_known, String[], String[],
+    solution = FactSolution(Int[], Int[], 0, 0, String[], 0, 0, Int[], facts.is_known, false, facts.is_known, facts.is_known, String[], String[], String[],
                             compute_argument_bits(facts.argument_count), facts.holders,
                             compute_argument_bits(facts.argument_count) - facts.changing, Int[], Int[], Int[], get_argument_object(facts.argument_count) + 1, 0, 0, fill_facts(0), fill_facts(0), 0, fill_facts(0))
     for value in 1:facts.value_count
@@ -2661,11 +2724,11 @@ end
 function add_promises!(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary})
     find_thrown_types!(solution, facts, summaries)
     for step in 1:length(facts.kinds)
-        if is_call_step(facts.kinds[step])
+        if is_call_step(facts.kinds[step]) && runs_step(solution, facts, summaries, step)
             summary = summaries[facts.places[step]]
             for fact in 1:FACT_COUNT
                 is_promise = has_promise(summary, fact)
-                if facts.kinds[step] == STEP_SIDE_CALL && (fact == FACT_READS_ONLY || fact == FACT_NO_OUTSIDE_EFFECT || fact == FACT_SAME_RESULT)
+                if is_side_step(facts.kinds[step]) && (fact == FACT_READS_ONLY || fact == FACT_NO_OUTSIDE_EFFECT || fact == FACT_SAME_RESULT)
                     is_promise = is_promise || summary.values[fact] == FACT_UNKNOWN
                 end
                 if fact == FACT_MAKES_NOTHING && (facts.sources[step] & CALL_LEAVES) != 0 && facts.kinds[step] == STEP_CALL
@@ -2920,6 +2983,7 @@ end
 function find_thrown_types!(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary})
     solution.thrown = String[]
     solution.start_thrown = String[]
+    solution.late_thrown = String[]
     solution.unknown_causes[FACT_THROWS_NOTHING] = 0
     if !facts.is_known
         push!(solution.thrown, ANY_EXCEPTION)
@@ -2935,7 +2999,7 @@ function find_thrown_types!(solution::FactSolution, facts::LocalFacts, summaries
             push!(tries, step)
             push!(caught, String[])
             push!(caught_promises, 0)
-        elseif kind == STEP_THROW || kind == STEP_RETHROW || is_call_step(kind)
+        elseif kind == STEP_THROW || kind == STEP_RETHROW || is_call_step(kind) && runs_step(solution, facts, summaries, step)
             types = String[]
             is_promise = false
             if kind == STEP_THROW
@@ -2944,7 +3008,10 @@ function find_thrown_types!(solution::FactSolution, facts::LocalFacts, summaries
                 types = caught[find_number_place(tries, facts.sources[step])]
                 is_promise = caught_promises[find_number_place(tries, facts.sources[step])] != 0
             else
-                types = summaries[facts.places[step]].thrown
+                types = copy(summaries[facts.places[step]].thrown)
+                if is_condition_step(kind)
+                    add_sorted_text!(types, facts.fields[step])
+                end
                 is_promise = has_promise(summaries[facts.places[step]], FACT_THROWS_NOTHING)
             end
             target = solution.thrown
@@ -2966,12 +3033,32 @@ function find_thrown_types!(solution::FactSolution, facts::LocalFacts, summaries
             add_sorted_texts!(target, types)
             if is_call_step(kind)
                 add_sorted_texts!(target, summaries[facts.places[step]].start_thrown)
+                late = summaries[facts.places[step]].late_thrown
+                if kind == STEP_LATE_CONDITION
+                    late = types
+                end
+                add_late_types!(solution, facts, step, late, tries, caught, place)
             end
             if solution.unknown_causes[FACT_THROWS_NOTHING] == 0 && length(solution.thrown) > 0
                 solution.unknown_causes[FACT_THROWS_NOTHING] = step
             end
         end
     end
+end
+
+# Add the types that the checks of the values can throw which a step left with a broken condition. The `catch` of each `try` around the step can find such a
+# value and throw to the next `try` around it. `place` is the place of the innermost `try` around the step, or 0.
+function add_late_types!(solution::FactSolution, facts::LocalFacts, step::Int, late::Vector{String}, tries::Vector{Int}, caught::Vector{Vector{String}}, place::Int)
+    add_sorted_texts!(solution.late_thrown, late)
+    if place == 0
+        return
+    end
+    for outer in 1:(place - 1)
+        if facts.targets[tries[outer]] >= step
+            add_sorted_texts!(caught[outer], late)
+        end
+    end
+    add_sorted_texts!(solution.thrown, late)
 end
 
 function add_sorted_texts!(texts::Vector{String}, others::Vector{String})
@@ -3003,12 +3090,21 @@ function is_end_unknown(solution::FactSolution, facts::LocalFacts, summaries::Ve
         return facts.sources[step] == NAME_CCALL || is_waiting_name(facts.sources[step])
     elseif is_call_step(kind)
         value = summaries[facts.places[step]].values[FACT_ENDS]
-        return value != FACT_YES && value != FACT_DECLARED_YES
+        return runs_step(solution, facts, summaries, step) && value != FACT_YES && value != FACT_DECLARED_YES
     elseif kind == STEP_FOR
         writes = compute_array_writes(solution, facts, summaries, step + 1, facts.targets[step])
         return !solution.is_known || can_change_array(solution, writes, solution.values[facts.sources[step]])
     end
     return false
+end
+
+# Whether the run does a step of a call. The check of the condition of a struct after a call has a use only when the call can change the array that it gets.
+function runs_step(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary}, step::Int)
+    if !is_condition_step(facts.kinds[step]) || facts.sources[step] == 0 || !solution.is_known
+        return true
+    end
+    writes = compute_array_writes(solution, facts, summaries, facts.sources[step], facts.sources[step])
+    return facts.targets[step] != 0 && (writes & solution.values[facts.targets[step]]) != 0
 end
 
 # Whether a write of an array that can be some objects can change an array that can be other objects. Two objects from outside of the method can be
@@ -3037,7 +3133,9 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
     source = facts.sources[step]
     if kind == STEP_CALL
         return apply_call!(solution, facts, step, summaries[facts.places[step]])
-    elseif kind == STEP_SIDE_CALL
+    elseif is_side_step(kind) && !runs_step(solution, facts, summaries, step)
+        return false
+    elseif is_side_step(kind)
         # The run of the method also runs its conditions and measures, so the cost of such a call is a cost of the method.
         summary = summaries[facts.places[step]]
         is_changed = apply_called_value!(solution, FACT_EXACT_TYPES, step, summary.values[FACT_EXACT_TYPES])
@@ -3384,7 +3482,7 @@ end
 # A summary for a call about which nothing is known, for a rule: the call changes nothing that the compiler knows, and its result can be or
 # hold each object that the call reaches.
 function make_reaching_summary()
-    return Summary(true, 0, 0, String[], 0 - 1, 0 - 1, FACT_UNKNOWN, false, Int[], Int[], false, [ANY_EXCEPTION], String[], fill_facts(FACT_UNKNOWN), fill_facts(0), fill_facts(0), 0)
+    return Summary(true, 0, 0, String[], 0 - 1, 0 - 1, FACT_UNKNOWN, false, Int[], Int[], false, [ANY_EXCEPTION], String[], String[], fill_facts(FACT_UNKNOWN), fill_facts(0), fill_facts(0), 0)
 end
 
 # The objects that some objects hold.
@@ -3556,6 +3654,13 @@ function check_condition_reads!(checker::FunctionChecker, statement::Node, expre
         elseif kind == STEP_EFFECT
             insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, `", get_text(program.names, facts.sources[step]),
                 "` changes the memory of the run"]))
+        elseif kind == STEP_RUN_READ && is_maintained_condition(checker.tree)
+            name = facts.slots[step]
+            if name == 0
+                name = facts.sources[step]
+            end
+            insert_check_error!(checker, node, combine_texts(["a ", user, " gives the same result each time, and ",
+                describe_no_step(program.names, name, FACT_SAME_RESULT)]))
         end
     end
 end
@@ -3597,11 +3702,31 @@ function check_called_summary!(checker::FunctionChecker, statement::Node, user::
         insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can change the memory of the run"]))
     elseif has_outside_effect(summary)
         insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can have an effect outside of the program"]))
+    elseif has_slot_start(program.names, facts.slots[step], SELECT_SLOT_START)
+        check_selected_summary!(checker, node, user, get_inner_slot(program.names, facts.slots[step]), summary)
     elseif summary.values[FACT_NO_OUTSIDE_EFFECT] == FACT_UNKNOWN && checker.obstacle == 0
         insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say whether ", method,
             " has an effect outside of the program; the method can declare `", NO_OUTSIDE_EFFECT_WORD, "`"]))
     elseif summary.values[FACT_ENDS] != FACT_YES && summary.values[FACT_ENDS] != FACT_DECLARED_YES && checker.obstacle == 0
         insert_check_error!(checker, node, combine_texts(["a ", user, " ends, and the compiler can not say that ", method, " ends"]))
+    elseif is_maintained_condition(checker.tree) && summary.values[FACT_SAME_RESULT] != FACT_YES && summary.values[FACT_SAME_RESULT] != FACT_DECLARED_YES && checker.obstacle == 0
+        insert_check_error!(checker, node, combine_texts(["a ", user, " gives the same result each time, and ", method, describe_no(FACT_SAME_RESULT, true)]))
+    end
+end
+
+# A call that selects its method only reads, because the set of its function has this word. The set can have the two other words of a condition too.
+function check_selected_summary!(checker::FunctionChecker, node::Node, user::String, call::Int, summary::Summary)
+    names = checker.program.names
+    if checker.obstacle != 0
+        return
+    end
+    name = get_text(names, find_function_name(checker.program, call))
+    if summary.values[FACT_NO_OUTSIDE_EFFECT] != FACT_YES
+        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say whether the call ", get_text(names, call),
+            " has an effect outside of the program; the function `", name, "` can keep `", NO_OUTSIDE_EFFECT_WORD, "` too"]))
+    elseif summary.values[FACT_ENDS] != FACT_YES
+        insert_check_error!(checker, node, combine_texts(["a ", user, " ends, and the compiler can not say that the call ", get_text(names, call),
+            " ends; the function `", name, "` can keep `", ENDS_WORD, "` too"]))
     end
 end
 

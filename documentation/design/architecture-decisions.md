@@ -2488,8 +2488,8 @@ without the pure declaration of [decision 9](#9-a-library-is-a-definition). File
 
 **What the system records or replaces is no effect outside (the owner, 2026-12-22):** a file that the library reads, the clock of the test, and its random numbers. They
 are inputs of the result ([decision 62](#62-a-file-that-a-test-reads-is-an-input-of-its-result)). A process, the network, an environment variable, a write outside
-of the temporary folder, and each other C function without the pure declaration stay outside. **Built** for the clock ([decision 180](#180-a-test-has-a-clock-of-its-own)),
-**planned** for the files and the random numbers, with step 3 of [plan E](../../plan/pending/a-program-has-tasks-files-and-processes.md).
+of the temporary folder, and each other C function without the pure declaration stay outside. **Built** for the clock and the random numbers ([decision 180](#180-a-test-has-a-clock-of-its-own)),
+**planned** for the files, with step 3 of [plan E](../../plan/pending/a-program-has-tasks-files-and-processes.md).
 
 ```julia
 function show_shape(shape::Shape)                    # unknown by the compiler: the call selects its method when the program runs
@@ -2730,7 +2730,7 @@ the history: proposals P2, P3, P4, P7 and P11 of the plan, which the owner appro
   smaller value is better in each row.
 - **The kinds:** an `exact` row has a count of instructions in user mode, a size in bytes or in kB, or a count. Each other row is a `time`. An
   exact run gives the counted server and each executable fixed addresses, gives each server 4 processors, and does five parts of the groups at a time.
-  The instructions of a request are the least of its runs, and each counted request waits until the server is quiet, so that they contain no other work.
+  The instructions of a request are the median of its runs, and each counted request waits until the server is quiet, so that they contain no other work.
 - **The record** moves in one direction without a word: a value better than the record by more than the step must become the new record, and
   a worse one needs a reason. One land can make a row up to 2 % worse than on `main`. A larger loss, or one over a limit that holds on `main`, needs the
   word of the owner: `record --reason <text> --owner`.
@@ -3940,6 +3940,35 @@ with_calls         = the time of the samples in which it is in the list
 - **Shown by:** [ProfileTest.jl](../../test/ProfileTest.jl), whose run process compares the list of a sample with the calls and the returns after each instruction, and [profile.jl](../../probe/profile.jl), which does it for the whole language program,
   compares the shares with `perf`, and measures the cost. The plan has the numbers.
 
+## 167. A function keeps a set of restrictions, and a call that selects its method can rely on it
+
+**Built in [Restriction.gl](../../compiler/Restriction.gl), [Cycle.gl](../../compiler/Cycle.gl) and [Selection.gl](../../compiler/Selection.gl)** by step 2 of
+[a function keeps a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md). **That a function has a set and its method can have a larger one: the owner,
+2026-12-22.** The form of the line is a proposal of the plan, which the owner approved. A set of a method ([decision 154](#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it))
+says nothing about the methods that come later. So the compiler knows nothing about a call that selects its method when the program runs. The line of the function says it for all of them:
+
+```julia
+keeps(area, no_outside_effect, ends)
+```
+
+- **The line is the definition of the function itself,** in the place of `function area end`, with one place in a group and with the comment of the function. The set is the side part `keeps` of
+  its thing, as for a method. So a merge, `compare`, `uses`, a new name of a set and the store need no form of their own.
+- **Each method keeps the words of its function and its own ones.** The error names what brought the word: "`ends` of `Algorithm`, which the function `area` keeps". An error in the line stands
+  one time, at the line, and it blocks each method.
+- **The call `select area(Shape)` has a yes for four words of the set:** `no_outside_effect`, `reads_only`, `same_result` and `ends`. The call itself is the step that breaks `exact_types`. It throws
+  when no method fits, or when two fit without a winner, so it does not have `throws_nothing`. It can put its result into a box, which is a new value, so it does not have `makes_nothing`. And
+  `keeps_nothing` and `fresh_result` are facts about objects ([decision 170](#170-a-summary-says-whether-the-result-of-a-call-is-new-and-whether-only-the-caller-has-it)): a caller needs to know
+  which objects the result and the arguments hold, and a word does not say it.
+- **A cycle of calls can go through such a call.** With `ends` in the set, the slot of the call is in the graph of the calls, and it calls each method that the run can select for the types of
+  the call. So a method that comes back to its caller through the selection has an error, and no two methods rely on each other. Without `ends` in the set, the graph does not have the slot.
+- **A new method runs the check of no caller again.** The caller reads the set and not the methods. It also looks for two methods without a winner, and this search is an answer of its own now,
+  `ASK_SELECTION` of the slot of the call.
+- **The rule looks at the default values of a method too,** because a call without these arguments runs them, and a call that selects its method can be such a call.
+- **Rejected: the common facts of the methods that exist.** Then a new method changes the facts of callers that nobody edited, and the error stands far from its cause.
+- **What it costs:** a method of a function without a set asks one input more. The machine code is the same with the line and without it.
+- **Shown by:** "each method of a function keeps the set of the function, and so does each default value" and "a call that selects its method keeps the set of the function" in
+  [CheckerTest.jl](../../test/CheckerTest.jl), "a new method of a function with a set runs the rule of no caller again" in [QuestionTest.jl](../../test/QuestionTest.jl), and the comparisons `questions` and `conditions`, with random sets of functions.
+
 ## 168. The call of a struct is a call of a function of the language, with the struct as its first value
 
 **Built** in step 2 of [the plan of the two gaps](../../plan/pending/a-struct-is-a-function-and-a-list-drops-its-first-item.md) ([Parser.gl](../../compiler/Parser.gl), [Reader.gl](../../compiler/Reader.gl),
@@ -3960,6 +3989,8 @@ with_calls         = the time of the samples in which it is in the list
   adds work to each check of each program.
 - **An instance** keeps the structs that a variable can hold in a place of an open type, beside the types of functions, because an update can change the calls of a value that is there already
   ([instance.md](../package/runtime/instance.md#an-update)).
+- **No call selects by the types in a tuple** ([decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)). When an open value is a struct whose methods need it, the code of `called ::(Reader, Any, Any)` ends the run at a
+  tuple, and no `catch` takes this end.
 - **Rejected:** a slot `value AtLeast(Int)` with one list of methods for each struct. The call of a `Shape` must then find the methods of each struct below `Shape`, a type parameter of the struct has no place in the slot, and each part of the selection gets
   a second form. **Rejected:** the text `(::AtLeast)(Int)` as the slot in the compiler. Each function that reads a slot searches its first parenthesis.
 - **Cost:** a new method of `::` asks again for each selection of a call of a struct, and for the list of calls of each struct. Their answers stay, so nothing else compiles.
@@ -4120,6 +4151,49 @@ corrections. The other points are proposals of the assistant in the work on the 
 - **Shown by:** [PrintTest.jl](../../test/PrintTest.jl), which has a test for each place of the text and each kind of method, and compares an executable with stock Julia. The random programs of
   [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) print: the comparison `executables` compares the output of a file with that of stock Julia, and `instances` the field `output`.
 
+## 175. A run at level 2 checks the condition of a struct where a method ends or calls
+
+**The owner** decided the form and the word on 2026-12-23: `maintains(List, list -> list.count <= length(list.items))` is a definition of its own beside the struct. The owner also decided that a run stops
+when a method gives a value with a broken condition to another method. All other points below are choices of the assistant inside [the plan of the facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), step 9.
+
+```julia
+function add!(list::List, item::Int)
+    list.count = list.count + 1          # the condition is broken here, and only this method can see it
+    push!(list.items, item)              # and it is true again
+    return list.count                    # the check runs here
+end
+```
+
+- **The end of a method checks each value that a step of the method can break,** and a call that makes a value checks it at once. The fault names the method, the condition and the value:
+  `` `drop!(List)` broke `list.count <= length(list.items)` of `List`, with list = List([1], 2) ``. **Rejected: a check after each step,** because `push!` and the new count are two steps.
+- **A method gives no value with a broken condition to another method.** So a method can rely on the condition of each value that it gets, and a later proof can use it. The run checks the values that the
+  method can have broken before each call whose arguments can hold one. A value that lies inside an argument counts too, as the list in `show(program)`. **Rejected: only a value that is the argument itself.**
+  Then the called method could reach a broken list through its program.
+- **The method that broke the value gets the fault, and only when it gives this value.** It can call a method with another list while the condition is broken, or with the array `list.items` alone.
+- **A `ConditionError` can hold a broken value,** because it names it. So a `catch` can give the exception to a method that describes it, and the check does not look into this exception.
+- **The condition is the method `maintains(List)`** of a function of the language, as `length(Stack)` is for `length(stack)`. So the store, the merge and the names need no new form, and an edit of the
+  condition does not change the struct. **Rejected: a part of the struct.** Then each reader of a struct reads again after an edit of the condition.
+- **The condition reads only what its value holds:** its fields and the arrays in them. A condition about another object is an error, because a method can change this object without the list.
+- **The values wait in a list of the run,** which has the address of the frame of the method for each one. A loop can touch many lists, one after another, and all of them must keep the condition only at
+  the end. **Rejected: a hidden variable for each step,** which holds one value.
+- **A step through a field that the run finds counts too,** as `value.count = 5` with `value::Any`: the code asks for each struct with a condition about `count` whether the value is one. **Rejected: no check for
+  such a use.** Then a method with `Any` could break the condition, and a later proof could not use it.
+- **An operation of the language on a value of an open type counts as the same operation on a typed value.** So `push!(value.items, 1)` with `value::Any` is a step that changes the array, and `push!(lists, list)` with
+  `lists::Any` gives the list to no method, unless the program has a method of `push!` that can take the values. A comparison such as `a < b` counts as a call each time, because it can call a method of `isless`.
+- **A call that gets an array and only reads it causes no check.** The facts of the called method say so. **Rejected: a check after each such call.** It costs a run of the condition for each read, and
+  it gives the fault to a method that changed nothing. About a call whose method the run selects, the facts say nothing, so
+  there each call that gets an array of the value causes a check, unless the set of the called function has `reads_only`, as in `keeps(measure, reads_only)`.
+- **A `catch` checks what the methods that the exception left have touched,** because the program can still use these values. So a `catch` around such a call can throw a `ConditionError`, and the facts of the
+  method say so. An exception that leaves the program needs no check.
+- **Each task has its own list of these values.** When an exception leaves the function of a task, the run checks the list as a `catch` does, because another task can still use the values. So the `ConditionError` stands in the
+  place of the exception of the task.
+- **A wait checks nothing, and the start of a task neither.** So another task can read a value while its condition is false. **Rejected: a check at each wait.** The run does not know which values another task has, so it would
+  stop a correct program that waits with a value of its own. **Rejected: a check at `@async`.** The task runs later, and the condition can be true again then. A later proof must treat each wait as a place where another task can read the value.
+- **A check is a test and no proof.** The compiler does not follow an array that another method gives as its result, nor one that a tuple in a variable, a closure or another struct holds.
+- **Stock Julia does not check it,** and at the levels 1 and 0 there is no check. The code of a program is then the same as without the `maintains`.
+- **Shown by:** [StructCheckTest.jl](../../test/StructCheckTest.jl), with a search for free memory at each value and at each check of the code, and with tasks that wait between two steps, and "the steps that can break the condition of a struct" in
+  [NewServerTest.jl](../../test/NewServerTest.jl).
+
 ## 176. The run process reads a number from a text as Julia does
 
 **Built** in step 4 of [a program prints values and reads numbers](../../plan/done/a-program-prints-values-and-reads-numbers.md) ([NumberText.c](../../runtime/NumberText.c),
@@ -4144,6 +4218,28 @@ assistant in the work on the step. [language.md](../package/compiler/language.md
   A program with an own function `parse` or `tryparse` gets an error with this version of Giulia, and a `rename` of the function repairs it.
 - **Shown by:** [NumberTextTest.jl](../../test/NumberTextTest.jl). It also builds [the towers of Hanoi](../../example/hanoi.gl) and compares the output for 1 to 10 disks with that of stock Julia.
   The random programs of the comparisons call `parse` and `tryparse`, and the comparison `conditions` has a method that throws an `OverflowError`.
+
+## 177. A comparison with one value and the opposite of a function are calls of methods of the program
+
+**Built** in step 3 of [a struct is a function, and a list drops its first item](../../plan/pending/a-struct-is-a-function-and-a-list-drops-its-first-item.md) ([Reader.gl](../../compiler/Reader.gl),
+[Checker.gl](../../compiler/Checker.gl), [OpenOperation.gl](../../compiler/OpenOperation.gl), [Printer.gl](../../compiler/Printer.gl)). **The owner** approved the proposals P2 and P3 of the plan on 2026-12-22: `==(x)` is a call
+of a method of the library, and the rule for the own methods of an operation gets two additions. The other points are proposals of the assistant in the work on the step.
+[language.md](../package/compiler/language.md#a-comparison-with-one-value-and-the-opposite-of-a-function) has the forms.
+
+- **`==(x)` calls a method with one argument,** which the program or its library writes. The method can take each type. The language gives the call no meaning, so the rule of
+  [decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs) still holds: no edit changes what a call with only types of the language means.
+- **`Function` counts as a type of the program,** so a program can write `Base.:!(test::Function)`. Each function that is a value comes from a program, and the language has only the comparison `===` for two of them. A method of
+  the call of a value still takes no `Function`, because it would change what each call of a closure means.
+- **A call of a comparison with one value selects as a call of a function of the program.** So its table gets the methods for values of all types, and the record of a test has a row for it also when no value has a type of
+  the program. An edit of the method for `Int` runs only the tests that called it with an `Int`.
+- **Without a method, the message names both ways out:** the method, and the closure `x -> x == value`. It does not name the library, because a program can not see yet whether it has one.
+- **At run time, the call without a method ends the run** as each operation that only Julia has, and no `catch` takes it. A `MethodError` would send the program another way than in Julia.
+- **The printer puts parentheses** around such a call directly behind `!`, `-` and the `:` of a range. Julia reads `!==(x)` as the operator `!==` and refuses `a:==(x)`, `a:<(x)` and `a:>(x)`, and the reader refuses them too. It reads `-==(x)`, which gets the same form.
+- **Rejected:** a type that only the compiler knows, for the result of `==(x)`. It needs a rule in each part of the system, and a struct that is a function needs none.
+- **Cost:** `<(a)` was an error of the reader, and it is one of the checker now. A program can write a method such as `length(::Function)`, which also takes the structs below `Function` of others. This is as in Julia.
+- **Shown by:** [ShortFormTest.jl](../../test/ShortFormTest.jl), which compares the methods of the library, as text without type parameters, with those of stock Julia; the texts in
+  [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl) and [PrinterTest.jl](../../test/PrinterTest.jl); the edits in [OperationServerTest.jl](../../test/OperationServerTest.jl); and the comparisons `operations` and `language`,
+  which have own comparisons with one value and own operations on functions.
 
 ## 180. A test has a clock of its own
 

@@ -130,6 +130,22 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
         end
     end
 
+    @testset "the set of a function" begin
+        with_stores(2) do folder, ask, (one, other)
+            share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
+            method = "function area(size::Int)\n    return size * size\nend"
+            ask(one, "set", "main", "sets.gl"; input = "const Algorithm = restrictions(no_outside_effect)"), ask(one, "set", "main", "a.gl"; input = "keeps(area, Algorithm)\n\n$method")
+            @test share() && contains(ask(other, "show", "main", "a.gl"), "keeps(area, Algorithm)\n\n$method")
+            ask(one, "rename", "main", "Algorithm", "Computation")
+            @test share() && contains(ask(other, "show", "main", "a.gl"), "keeps(area, Computation)")
+            # The load reads another set, a comment above the line, and a file without the line.
+            for line in ("keeps(area, ends)\n\n", "# The size.\nkeeps(area, Computation, ends)\n\n", "", "keeps(area, ends)\n\n")
+                ask(one, "set", "main", "a.gl", "--whole"; input = string(line, method))
+                @test share() && contains(ask(other, "show", "main", "a.gl"), string("\n\n", line, method))
+            end
+        end
+    end
+
     @testset "a name in a file that did not change" begin
         with_stores(2) do folder, ask, (one, other)
             share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
@@ -174,6 +190,23 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             @test share() && contains(ask(other, "show", "main"), "function (paint::Color)(factor::Int)")
             ask(one, "delete", "main", "(::Color)(Int)")
             @test share() && !contains(ask(other, "show", "main"), "factor")
+        end
+    end
+
+    @testset "the condition of a struct" begin
+        with_stores(2) do folder, ask, (one, other)
+            share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
+            keep(condition) = "# The items in use.\nmaintains(List, list -> $condition)\n"
+            ask(one, "set", "main"; input = "mutable struct List\n items::Vector{Int}\n count::Int\nend\n" * keep("list.count <= length(list.items)"))
+            @test share() && contains(read(joinpath(folder, "main.gl"), String), "\nend\n\n" * keep("list.count <= length(list.items)"))
+            ask(one, "set", "main"; input = keep("0 <= list.count")), ask(one, "move", "main", "maintains(List)", "other.gl")
+            @test share()
+            ask(one, "rename", "main", "List", "Stack"), ask(one, "rename", "main", "Stack.count", "size")
+            @test share() && contains(ask(other, "show", "main"), "maintains(Stack, list -> 0 <= list.size)")
+            ask(one, "delete", "main", "maintains(Stack)")
+            @test share() && !contains(ask(other, "show", "main"), "maintains")
+            ask(one, "set", "main"; input = "maintains(Stack, stack -> stack.size > 0)")
+            @test share()
         end
     end
 

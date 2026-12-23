@@ -549,7 +549,7 @@ describe_new_value(report::RunReport) = isempty(report.new_value) ? describe_run
 "The reason of the end of a run at a call. A fault in a condition names this condition."
 function describe_end_of_run(program::TracedProgram, fault::RunFault, call::TracedCall)
     reason = describe_run_fault(program.checked, fault)
-    (Compiler.is_condition_fault(fault.kind) || call.node <= 0) && return reason
+    (Compiler.is_condition_fault(fault.kind) || fault.kind == Compiler.FAULT_MAINTAINS || call.node <= 0) && return reason
     return @lock COMPILER_LOCK begin
         questions = use_questions!(program.checked)
         (; bound) = questions

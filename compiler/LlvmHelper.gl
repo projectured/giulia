@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 139 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 140 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -126,10 +126,18 @@
 # `print` and `println` use the next one:
 #   136    print_parts(table, parts, count, has_line_end)   gives the texts of the `count` values at `parts` to the output of the process, with a line
 #                                                        end after them when `has_line_end` is 1. It ends the run when `active_declaration` is above 0
+# The code of a method that can break the condition of a struct uses 137, 138 and 140, and the code of a `catch` uses 137 also:
+#   137    touched_values                                the address of a word with the address of the newest value whose condition waits for a check.
+#                                                        An entry has the address of the one before it, an address in the frame of the method, the
+#                                                        address of a constant with the slots of the method and of the condition, the address of the value, its
+#                                                        size, and a number that grows from entry to entry; an empty list has an entry with the number 0
+#   138    touch_value(table, mark, condition, value)    puts a value into this list, if it is not one of the newest there, and gives the number of its entry
 # `parse` and `tryparse` use the next one:
 #   139    parse_number(table, text, kind, bits, can_miss, word)   writes the number in a text to `word`, as a number of a `PART_` kind with `bits` bits.
 #                                                        It gives 1, and 0 for a text without such a number when `can_miss` is 1. Else it ends the run
-# The random numbers use the last three:
+#   140    is_given(table, entry, values, count, uncounted)   says whether one of `count` arguments at `values`, pairs of a type and an address, is or holds the
+#                                                        value of an entry. `count_memory` counts `uncounted` bytes less from then on
+# The random numbers use three more:
 #   143    draw_number(table, first, last, types)        gives a number of a range, or ends the run for an empty one
 #   144    fill_array(table, array, values, first, last, types)   writes random elements into a new array: those of `values`, or when it is null, floats
 #                                                        into an array of floats, and else numbers of a range
@@ -179,9 +187,12 @@ const FAULT_NO_VALUE = 27                    # a use of the value of a call whos
 const FAULT_ARGUMENT = 28                    # an argument that Julia refuses: `ARGUMENT_STEP`, or `ARGUMENT_COUNT`, which only the machine gives
 const FAULT_UNDEFINED = 29                   # an element of an array that the program reads before its first write
 const FAULT_FIELD = 30                       # a value whose type has no field with the name of a use: the number of the type, and the address of the symbol
-const FAULT_LANGUAGE_LIMIT = 31              # what Julia allows and Giulia does not, when only the run finds it: 0 and 0, because the machine has the text
+const FAULT_LANGUAGE_LIMIT = 31              # what Julia allows and Giulia does not, when only the run finds it: 0, because the machine has the text, or
+                                             # the address of a called value whose method depends on the types in a tuple; and 0
 const FAULT_NULL_ADDRESS = 32                # `unsafe_string` of the null address
 const FAULT_WAIT = 33                        # each task waits for another one, so none can go on
+const FAULT_MAINTAINS = 35                   # a condition of a struct that is false: the slot of the method that broke it, and the slot of the condition
+                                             # times `CONDITION_PLACE_UNIT`, and the address of the value
 const FAULT_NO_NUMBER = 36                   # a text that is no number of the type of a `parse`: 0 and 0, because the machine has the text
 const FAULT_OVERFLOW = 37                    # a text with a number that does not fit into the type of a `parse`: the same
 const FAULT_KIND_COUNT = 37
@@ -192,7 +203,8 @@ const OPERATION_PLACE = 133                  # the first of the three functions 
 const ARGUMENT_STEP = 1                      # the step 0 of a loop
 const ARGUMENT_COUNT = 2                     # a count of elements that is negative or too large
 
-# The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
+# The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number, or for the condition
+# of a struct the slot of this condition times this number. The first
 # number of a broken declaration, which is the word of the machine, is the slot of the method, and the number of the fact times this number.
 const CONDITION_PLACE_UNIT = 4294967296
 
@@ -213,6 +225,15 @@ const ACTIVE_THROWS_PLACE = 99
 const THROWS_RECORD_TYPE = "{ ptr, ptr }"
 # The place of the scoped values, before those of the two functions that change them.
 const SCOPED_VALUES_PLACE = 106
+# The place of the values whose conditions wait for a check, those of the two functions for them, and the type of the constant with a condition.
+const TOUCHED_VALUES_PLACE = 137
+const TOUCH_VALUE_PLACE = 138
+const IS_GIVEN_PLACE = 140
+const TOUCHED_NUMBER_PLACE = 5                # the word of an entry of the list that has its number
+# The mark of a method in this list: the number of the newest entry at the start of the method, and the number of the entry up to which the values of the
+# method need no check before the next call.
+const TOUCH_MARK_TYPE = "[2 x i64]"
+const TOUCHED_CONDITION_TYPE = "{ i32, i32, i64, i64, i64 }"
 # The place of the first function of the tasks. Those of the clock follow them.
 const MAKE_TASK_PLACE = 119
 # The place of the word `stop_delays`.
@@ -314,8 +335,11 @@ const HELPER_COMPUTE_OPERATION = 85           # the operations on values of open
 const HELPER_TEST_OPERATION = 86
 const HELPER_CONVERT_VALUE = 87
 const HELPER_PRINT_PARTS = 88
-const HELPER_PARSE_NUMBER = 91               # the numbers 89 and 90 are empty
-const HELPER_DRAW_NUMBER = 95                # the random numbers; the numbers 92 to 94 are empty
+const HELPER_TOUCH_VALUE = 89
+const HELPER_CHECK_TOUCHED = 90
+const HELPER_PARSE_NUMBER = 91
+const HELPER_CHECK_GIVEN = 92
+const HELPER_DRAW_NUMBER = 95                # the random numbers; the numbers 93 and 94 are empty
 const HELPER_FILL_ARRAY = 96
 const HELPER_SEED_NUMBERS = 97
 const HELPER_COUNT = 97
@@ -334,7 +358,7 @@ function get_helper_name(helper::Int)
              "@count_memory", "@check_effect", "@check_read", "@copy_c_text",
              "@make_task", "@get_current_task", "@schedule_task", "@yield_task", "@wait_for_task", "@wait_for_notice", "@notify_tasks", "@sleep_task",
              "@read_time", "@read_clock", "@add_waiter", "@monitor_task", "@compute_operation", "@test_operation", "@convert_value",
-             "@print_parts", "", "", "@parse_number", "", "", "", "@draw_number", "@fill_array", "@seed_numbers"]
+             "@print_parts", "@touch_value", "@check_touched", "@parse_number", "@check_given", "", "", "@draw_number", "@fill_array", "@seed_numbers"]
     return names[helper]
 end
 
@@ -358,8 +382,10 @@ function get_needed_helpers(helper::Int)
         return [HELPER_CHECK_INDEX, HELPER_CHECK, HELPER_STOP, HELPER_FIND_CHARACTER_START, HELPER_READ_CONTINUED]
     elseif helper == HELPER_NEXT_CHARACTER
         return [HELPER_READ_CONTINUED]
-    elseif helper == HELPER_FIND_ENTRY
+    elseif helper == HELPER_FIND_ENTRY || helper == HELPER_CHECK_TOUCHED
         return [HELPER_STOP]
+    elseif helper == HELPER_CHECK_GIVEN
+        return [HELPER_STOP, HELPER_STACK_SAVE, HELPER_SET_JUMP, HELPER_TOUCH_VALUE, HELPER_COUNT_MEMORY]
     elseif helper == HELPER_FIND_LAST_CHARACTER
         return [HELPER_FIND_CHARACTER_START]
     elseif helper == HELPER_KEEP_CALLS
@@ -538,6 +564,13 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_COUNT_MEMORY
         return combine_texts(["define internal i64 @count_memory(ptr %table) alwaysinline #0 {\n", read_machine(117),
             "  %count = call i64 %f(ptr %table)\n  ret i64 %count\n}\n"])
+    elseif helper == HELPER_TOUCH_VALUE
+        return combine_texts(["define internal i64 @touch_value(ptr %table, ptr %mark, ptr %condition, ptr %value) alwaysinline #0 {\n",
+            read_machine(TOUCH_VALUE_PLACE), "  %number = call i64 %f(ptr %table, ptr %mark, ptr %condition, ptr %value)\n  ret i64 %number\n}\n"])
+    elseif helper == HELPER_CHECK_TOUCHED
+        return write_check_touched_helper()
+    elseif helper == HELPER_CHECK_GIVEN
+        return write_check_given_helper()
     elseif helper == HELPER_CHECK_EFFECT
         return write_effect_helper()
     elseif helper == HELPER_CHECK_READ
@@ -715,6 +748,180 @@ end
 
 # A loop checks after each block of this many passes, so the passes of a block hold no call, and LLVM can join them.
 const CHECK_PASSES = 1024
+
+# Check the condition of each touched value that is newer than the entry with the number `%old`, and that has a mark below `%limit`. The run ends at the first one
+# that is false. The entry of a value stays in the list while its condition runs, without its condition, so a `catch` that takes an exception of the check does not
+# check it again. The condition can call a method that touches values of its own, whose entries come and go behind the newest one, and the entry itself stays at
+# its place. At the end, each entry that needs no check goes out of the list, up to the newest one that does.
+function write_check_touched_helper()
+    return combine_texts(["define internal void @check_touched(ptr %table, ptr %limit, i64 %old) #0 {
+start:
+", read_machine(TOUCHED_VALUES_PLACE), "  %newest = load ptr, ptr %f
+  br label %loop
+loop:
+  %entry = phi ptr [ %newest, %start ], [ %before, %next ]
+  %number_address = getelementptr i64, ptr %entry, i64 ", make_number_text(TOUCHED_NUMBER_PLACE), "
+  %number = load i64, ptr %number_address
+  %is_new = icmp sgt i64 %number, %old
+  br i1 %is_new, label %read, label %clean
+read:
+  %mark_address = getelementptr ptr, ptr %entry, i64 1
+  %mark = load ptr, ptr %mark_address
+  %is_inside = icmp ult ptr %mark, %limit
+  %condition_address = getelementptr ptr, ptr %entry, i64 2
+  %condition = load ptr, ptr %condition_address
+  %is_waiting = icmp ne ptr %condition, null
+  %is_taken = and i1 %is_inside, %is_waiting
+  br i1 %is_taken, label %check, label %next
+check:
+  store ptr null, ptr %condition_address
+  %slot_address = getelementptr ", TOUCHED_CONDITION_TYPE, ", ptr %condition, i32 0, i32 2
+  %slot = load i64, ptr %slot_address
+  %code_address = getelementptr ptr, ptr %table, i64 %slot
+  %code = load ptr, ptr %code_address
+  %value_address = getelementptr ptr, ptr %entry, i64 3
+  %value = load ptr, ptr %value_address
+  %is_good = call i1 %code(ptr %table, ptr %value)
+  br i1 %is_good, label %good, label %broken
+broken:
+  %first = load i64, ptr %condition
+  %second = ptrtoint ptr %value to i64
+  call void @stop(ptr %table, i64 ", make_number_text(FAULT_MAINTAINS), ", i64 %first, i64 %second)
+  unreachable
+good:
+  store ptr null, ptr %mark_address
+  br label %next
+next:
+  %before = load ptr, ptr %entry
+  br label %loop
+clean:
+  %last = load ptr, ptr %f
+  %last_number_address = getelementptr i64, ptr %last, i64 ", make_number_text(TOUCHED_NUMBER_PLACE), "
+  %last_number = load i64, ptr %last_number_address
+  %is_last_new = icmp sgt i64 %last_number, %old
+  br i1 %is_last_new, label %look, label %end
+look:
+  %last_condition_address = getelementptr ptr, ptr %last, i64 2
+  %last_condition = load ptr, ptr %last_condition_address
+  %is_done = icmp eq ptr %last_condition, null
+  br i1 %is_done, label %drop, label %end
+drop:
+  %last_before = load ptr, ptr %last
+  store ptr %last_before, ptr %f
+  br label %clean
+end:
+  ret void
+}
+"])
+end
+
+# Check the values of the method with a mark before a call with `%count` arguments, which are pairs of a type and an address at `%values`. The run ends when a
+# value with a broken condition is or lies in an argument. A method can break the condition of a value that it does not give, so the code first computes the
+# condition with a handler of its own, and an exception counts as a broken condition. For a given value it then computes the condition again without this
+# handler, so the exception leaves the method.
+#
+# An entry stays at its place while its condition runs, because it has none then, as in `check_touched`. The value of a call that stops goes into the list again:
+# a `catch` in the method can take the exception, and the end of the method then checks the value. The second word of the mark at the end is the number of
+# the newest entry, or the one before the oldest value whose condition is broken.
+function write_check_given_helper()
+    machine_entry = "  %machine = load ptr, ptr %table\n"
+    return combine_texts(["define internal void @check_given(ptr %table, ptr %mark, ptr %values, i64 %count) noinline #0 {
+start:
+  %handler = alloca ", HANDLER_TYPE, ", align 8
+", machine_entry, write_machine_place("list", TOUCHED_VALUES_PLACE), "  %list = load ptr, ptr %list_place
+", write_machine_place("handler", MACHINE_HANDLER), write_machine_place("active", ACTIVE_DECLARATION_PLACE), write_machine_place("delays", STOP_DELAYS_PLACE), "  %counted = call i64 @count_memory(ptr %table)
+  %stack = call ptr @llvm.stacksave.p0()
+  %stack_word = getelementptr ptr, ptr %handler, i64 2
+  store ptr %stack, ptr %stack_word
+  %before = load ptr, ptr %handler_place
+  %before_word = getelementptr ptr, ptr %handler, i64 5
+  store ptr %before, ptr %before_word
+  %active = load <2 x i64>, ptr %active_place, align 8
+  %delays = load i64, ptr %delays_place
+  %checked_address = getelementptr i64, ptr %mark, i64 1
+  %checked = load i64, ptr %checked_address
+  %newest = load ptr, ptr %list
+  %newest_number_address = getelementptr i64, ptr %newest, i64 ", make_number_text(TOUCHED_NUMBER_PLACE), "
+  %newest_number = load i64, ptr %newest_number_address
+  br label %loop
+loop:
+  %entry = phi ptr [ %newest, %start ], [ %next_entry, %next ]
+  %reached = phi i64 [ %newest_number, %start ], [ %next_reached, %next ]
+  %number_address = getelementptr i64, ptr %entry, i64 ", make_number_text(TOUCHED_NUMBER_PLACE), "
+  %number = load i64, ptr %number_address
+  %is_new = icmp sgt i64 %number, %checked
+  br i1 %is_new, label %read, label %end
+read:
+  %mark_address = getelementptr ptr, ptr %entry, i64 1
+  %entry_mark = load ptr, ptr %mark_address
+  %is_own = icmp eq ptr %entry_mark, %mark
+  %condition_address = getelementptr ptr, ptr %entry, i64 2
+  %condition = load ptr, ptr %condition_address
+  %is_waiting = icmp ne ptr %condition, null
+  %is_taken = and i1 %is_own, %is_waiting
+  br i1 %is_taken, label %check, label %next
+check:
+  store ptr null, ptr %condition_address
+  %slot_address = getelementptr ", TOUCHED_CONDITION_TYPE, ", ptr %condition, i32 0, i32 2
+  %slot = load i64, ptr %slot_address
+  %code_address = getelementptr ptr, ptr %table, i64 %slot
+  %code = load ptr, ptr %code_address
+  %value_address = getelementptr ptr, ptr %entry, i64 3
+  %value = load ptr, ptr %value_address
+  %last = load ptr, ptr %list
+  %last_number_address = getelementptr i64, ptr %last, i64 ", make_number_text(TOUCHED_NUMBER_PLACE), "
+  %last_number = load i64, ptr %last_number_address
+  store i64 %last_number, ptr %handler
+  %jump = call i32 @llvm.eh.sjlj.setjmp(ptr %handler) returns_twice
+  %is_thrown = icmp ne i32 %jump, 0
+  br i1 %is_thrown, label %thrown, label %entered
+entered:
+  store ptr %handler, ptr %handler_place
+  %is_good = call i1 %code(ptr %table, ptr %value)
+  store ptr %before, ptr %handler_place
+  br i1 %is_good, label %good, label %broken
+thrown:
+  store <2 x i64> %active, ptr %active_place, align 8
+  store i64 %delays, ptr %delays_place
+  store ptr %last, ptr %list
+  %now = call i64 @count_memory(ptr %table)
+  %thrown_size = sub i64 %now, %counted
+  br label %broken
+good:
+  store ptr %condition, ptr %condition_address
+  br label %next
+broken:
+  %uncounted = phi i64 [ 0, %entered ], [ %thrown_size, %thrown ]
+", write_machine_place("given", IS_GIVEN_PLACE), "  %is_given_code = load ptr, ptr %given_place
+  %found = call i64 %is_given_code(ptr %table, ptr %entry, ptr %values, i64 %count, i64 %uncounted)
+  %is_given = icmp ne i64 %found, 0
+  br i1 %is_given, label %given, label %kept
+kept:
+  store ptr %condition, ptr %condition_address
+  %before_number = sub i64 %number, 1
+  br label %next
+given:
+  call i64 @touch_value(ptr %table, ptr %mark, ptr %condition, ptr %value)
+  %is_good_now = call i1 %code(ptr %table, ptr %value)
+  %first = load i64, ptr %condition
+  %second = ptrtoint ptr %value to i64
+  call void @stop(ptr %table, i64 ", make_number_text(FAULT_MAINTAINS), ", i64 %first, i64 %second)
+  unreachable
+next:
+  %next_reached = phi i64 [ %reached, %read ], [ %reached, %good ], [ %before_number, %kept ]
+  %next_entry = load ptr, ptr %entry
+  br label %loop
+end:
+  store i64 %reached, ptr %checked_address
+  ret void
+}
+"])
+end
+
+# The address of an entry of the machine, as `%name_place`.
+function write_machine_place(name::String, entry::Int)
+    return combine_texts(["  %", name, "_place = getelementptr ptr, ptr %machine, i64 ", make_number_text(entry - 1), "\n"])
+end
 
 function write_stop_helper()
     return combine_texts(["define internal void @stop(ptr %table, i64 %fault, i64 %first, i64 %second) cold noinline noreturn #0 {\n", read_machine(3),

@@ -38,6 +38,7 @@ const DEFINED_NAME = r"^(?:mutable struct|struct|abstract type|const|function) (
 "The name and the types of the arguments of a definition."
 function find_head(block)
     line = match(r"^(?!#).*"m, block).match
+    startswith(line, "maintains") && return String(split(line, ',')[1]) * ")"
     startswith(line, "function") || return String(split(line, ' ')[startswith(line, "mutable") || startswith(line, "abstract") ? 3 : 2])
     endswith(line, " end") && !contains(line, '(') && return chopprefix(line, "function ")
     # An argument without a type takes each value, and its name can be the name of a struct.

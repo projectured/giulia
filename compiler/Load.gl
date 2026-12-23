@@ -336,8 +336,12 @@ function find_old_part!(bound::BoundProgram, text::String, first::Int, last::Int
     return FilePart(first, last, number, thing)
 end
 
-# The function of the language whose method a text defines at a place, as in `function Base.:(==)(a::Color₁₂, b::Color₁₂)`. Otherwise 0.
+# The function of the language whose method a text defines at a place, as in `function Base.:(==)(a::Color₁₂, b::Color₁₂)` and in
+# `maintains(List₁₂, list -> list.count₁₄ > 0)`. Otherwise 0.
 function find_language_function!(bound::BoundProgram, text::String, first::Int)
+    if has_text_at(text, first, "maintains(")
+        return get_thing!(bound, NAME_MAINTAINS)
+    end
     start = "function Base."
     if !has_text_at(text, first, start)
         return 0
@@ -526,15 +530,15 @@ function give_definition_name!(load::FileLoad, definition::Definition, index::In
     end
 end
 
-# Give a function the content without a comment, when it is new, and when it has no line of its own now. A struct has its own text.
+# Give a function the content without a comment and without a set, when it is new, and when it has no line of its own now. A struct has its own text.
 function give_function_line!(load::FileLoad, index::Int)
     bound = load.bound
     thing = load_thing!(bound, index)
     if is_struct_thing(thing) || is_language_thing(thing)
         return
     end
-    has_old_comment = find_byte(thing.content, 35) != 0 && get_state(load, index) != LOAD_PLACED && !is_in_other_file(load, index)
-    if !is_live(thing) || has_old_comment
+    has_old_text = has_function_text(thing) && get_state(load, index) != LOAD_PLACED && !is_in_other_file(load, index)
+    if !is_live(thing) || has_old_text
         set_content!(bound, index, print_content(bound.program.names, make_node(NODE_FUNCTION_NAME, thing.number, Node[]), Note[]))
     end
 end

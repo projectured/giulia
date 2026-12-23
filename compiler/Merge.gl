@@ -686,8 +686,9 @@ function show_conflicts!(merge::Merge)
         for conflict in conflicts
             push!(slots, show_slot(bound, conflict.index))
             push!(targets, show_version(bound, conflict, conflict.target))
+            kind = load_thing!(bound, conflict.index).kind
             source = ""
-            if conflict.part == PART_CONTENT && load_thing!(bound, conflict.index).kind != NODE_FUNCTION && load_thing!(bound, conflict.index).kind != KIND_GROUP && conflict.source != ""
+            if conflict.part == PART_CONTENT && kind != NODE_FUNCTION && kind != NODE_FUNCTION_NAME && kind != KIND_GROUP && conflict.source != ""
                 # A field that only the source has gets its number here, so the text can bring it back.
                 definition = show_names!(bound, read_content_text(bound, conflict.source), Int[], false)
                 source = print_content(bound.program.names, definition.tree, definition.notes)

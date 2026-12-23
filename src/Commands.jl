@@ -422,13 +422,14 @@ function find_change_kinds(before::CheckedProgram, after::CheckedProgram, edited
         slot = get_thing_slot(haskey(after.program.contents, thing) || !haskey(before.program.contents, thing) ? after.program : before.program, thing)
         return (; thing, slot, change)
     end
-    # A field that is new or that goes away is in the content of its struct. A method says the change of its function too, but not the comment of the function.
-    # A struct has a text of its own, so a method does not say its change.
+    # A field that is new or that goes away is in the content of its struct. A method says the change of its function too, but not the comment
+    # and the set of the function. A struct has a text of its own, so a method does not say its change.
     is_function(thing) = (content = get_content(after, before, thing); content !== nothing && content.definition === nothing && !is_group(content))
     said = Set((get_thing(content.definition), change) for (; thing, change) in kinds for content in (get_content(after, before, thing),)
                if content !== nothing && content.definition isa FunctionDefinition && is_function(get_thing(content.definition)))
-    has_comment(thing) = startswith(get_content(after, before, thing).text, '#')
-    is_said(thing, change) = change != "changed" && (thing, change) in said && !(change in ("added", "removed") && has_comment(thing))
+    get_program(thing) = haskey(after.program.contents, thing) ? after.program : before.program
+    has_text(thing) = haskey(get_program(thing).keeps, thing) || startswith(get_program(thing).contents[thing].text, '#')
+    is_said(thing, change) = change != "changed" && (thing, change) in said && !(change in ("added", "removed") && has_text(thing))
     # Two things can have the same slot, such as a method that went away and a new one. Then the long numbers give the order.
     return sort!(filter(((; thing, change),) -> change != "" && !is_said(thing, change), kinds); by = kind -> kind.thing)
 end
@@ -483,7 +484,7 @@ function describe_messages(checked::CheckedProgram, slot::String, messages::Vect
         nodes = get_nodes(read_answer(questions, slot))
         Compiler.find_shown_lines(bound, Compiler.find_slot_thing(bound, number), nodes)
     end
-    return show_names(checked, [(; slot, line, message.message) for (line, message) in zip(lines, messages)])
+    return show_names(checked, [(; slot = get_shown_slot(slot), line, message.message) for (line, message) in zip(lines, messages)])
 end
 
 describe_conflict(conflict::MergeConflict) =
@@ -524,14 +525,18 @@ function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Boo
         [get_text(bound, bound.things[index].number) for index in members if kind == Compiler.NODE_FUNCTION_NAME]
     end
     # A function with one method is this method.
-    length(methods) == 1 && !startswith(show_text(checked, thing), '#') && (thing = only(methods); methods = String[])
+    has_text = haskey(program.keeps, thing) || startswith(show_text(checked, thing), '#')
+    length(methods) == 1 && !has_text && (thing = only(methods); methods = String[])
     slot, text, group = get_thing_slot(program, thing), show_text(checked, thing, has_numbers), get_group(program, thing)
-    haskey(checks, slot) || return show_names(checked, (; slot, group, text, methods = sort_by_names!(checked, [get_thing_slot(program, method) for method in methods])))
-    check = checks[slot]
-    errors = [(; error.line, error.message) for error in describe_errors(checked, slot)]
-    check isa StructCheck && return show_names(checked, (; slot, group, text, errors, check.blocked_by))
+    definition_slot = something(find_definition_slot(program, thing), "")
+    is_function_line = program.contents[thing].definition === nothing
+    line = is_function_line ? (; slot, group, text, methods = sort_by_names!(checked, [get_thing_slot(program, method) for method in methods])) : (; slot, group, text)
+    haskey(checks, definition_slot) || return show_names(checked, line)
+    check = checks[definition_slot]
+    errors = [(; error.line, error.message) for error in describe_errors(checked, definition_slot)]
+    check isa StructCheck && return show_names(checked, (; line..., errors, blocked_by = get_shown_slot(check.blocked_by)))
     callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [slot])))))
-    return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, check.blocked_by))
+    return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, blocked_by = get_shown_slot(check.blocked_by)))
 end
 
 "The result of each test of a branch. The entries of the answer have at most `limit` characters together."
@@ -562,7 +567,7 @@ function list_test_faults(report::TestReport)
     problems = show([describe_problem(checked, result) for result in results])
     order = sortperm(problems; by = problem -> problem.test)
     short_problems = map(shorten_problem, problems)
-    blocked = sort!(show([(; test, error_in) for (test, error_in) in report.obstacles]); by = entry -> entry.test)
+    blocked = sort!(show([(; test, error_in = get_shown_slot(error_in)) for (test, error_in) in report.obstacles]); by = entry -> entry.test)
     return (; problems = AnswerList(problems[order], short_problems[order]), blocked = AnswerList(blocked))
 end
 
