@@ -1865,3 +1865,54 @@ shows `fresh_result` with its cause. The statement `declares(fresh_result)` is a
 - **The first value of a scoped value is a call for both facts.** The method of the first value makes the value, so a read that needs a box for it calls this method. Before, "exact types" said yes there.
 - **A method with an error in its arguments gets no check of its conditions.** The names of the conditions have no types then.
 - **The three questions are in a chain,** as the other facts, so the check of a `keeps` can wait for them.
+
+## 23. Step 9: the design in the work
+
+Fact 9 says what each value of a struct keeps, such as `count <= length(items)`. **The form and the word are the decision of the owner (2026-12-23).** Everything else below is **a proposal** of the
+assistant, inside section 8.
+
+```julia
+mutable struct List
+    items::Vector{Int}
+    count::Int
+end
+maintains(List, list -> list.count <= length(list.items))
+
+function add!(list::List, item::Int)
+    list.count = list.count + 1          # broken here, which only this method can see
+    push!(list.items, item)              # true again
+end
+
+function drop_all!(list::List)
+    list.items = Int[]                   # a run at level 2 ends at the end of this method: `drop_all!(List)` leaves a `List` that breaks
+end                                      # `list.count <= length(list.items)`
+```
+
+**What the condition means: each value of the struct that a method gets or gives keeps it.** So it is one more `requires` and one more `provides` of each method with such a value.
+
+- A method can break the condition only between its own steps. Before it calls a method that can get a value of the struct, and at its end, the condition is true again.
+- A constructor call gives a value that keeps the condition, or the run ends there.
+- So each method can rely on the condition of each value that it gets, and a proof of stage 4 can use it. The method that breaks it is always the one that the run names.
+- **Rejected: the condition counts only at the end of a method.** Then a helper can get a broken value, and no method can rely on the condition. *This choice waits for the word of the owner.*
+
+**The condition is a definition of its own, as a method of a function of the language.** `maintains(List, list -> ...)` is the method `maintains(List)`, as `Base.length(stack::Stack)` is the method
+`length(Stack)` ([decision 143](../../documentation/design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). Its argument is the
+name before the `->`, and its result is the condition.
+
+- So the store, the merge, `uses`, `rename`, `move` and the files of git need no new form, and the condition has its own check, its own facts and its own code.
+- An edit of the condition does not change the struct, so no reader of the fields starts again. Two branches that change a field and the condition have no conflict.
+- **Rejected: a part of the thing of the struct,** as section 8 had it. The store needs a new form for it, and each reader of a struct reads again after an edit of the condition.
+- A struct has one condition, and `&&` joins more of them. A second `maintains` for one struct is an error of the text, as a second method with the same types is.
+
+**The rule of the condition.** It gives a `Bool`, it only reads, it has no effect outside, and it ends, as each condition. It also reads only what the struct holds itself: its fields, and the items of
+the arrays in them. A condition about another object, as `list.owner.is_open`, is an error, because a method can change this object without the list.
+
+**Which methods can break it.** A method that calls the constructor, that assigns a field that the condition reads, or that changes an array that a value of the struct can hold. `explain` of the struct
+names each of them.
+
+**The work has four parts.**
+
+- [ ] **Part 1: the text.** The word, the reader, the printer, the binder, the shown and the saved text, and the check that it gives a `Bool`.
+- [ ] **Part 2: the rule of the condition.** It only reads, it ends, and it reads only what the struct holds.
+- [ ] **Part 3: the methods that can break it,** in the summary and in `explain`.
+- [ ] **Part 4: the check at level 2,** in a normal run, a traced run, an instance and an executable. Then the check in stock Julia, the random programs, the measures 1, 3 and 4, the documents and the decision.
