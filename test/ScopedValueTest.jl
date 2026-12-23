@@ -519,7 +519,7 @@ const SCOPED_FORM = ": write a scoped value as `const NAME = ScopedValue(value)`
         "return with(() -> 1, DEPTH => nothing)" => "the scoped value DEPTH needs Int, nothing gives Nothing",
         "return with(() -> 1, NAMES => [1])" => "the scoped value NAMES needs Union{Nothing,Vector{String}}, the value gives Vector{Int}",
         "return with(() -> 1, LIMIT => 5)" => "there is no scoped value LIMIT", "return with(() -> 1, OTHER => 1)" => "there is no scoped value OTHER",
-        "return with(y -> 1, DEPTH => 5)" => "Closure{1, f(Int)} takes 1 values, the call gives 0", "return with(x, DEPTH => 5)" => "a call needs a function, x gives Int",
+        "return with(y -> 1, DEPTH => 5)" => "Closure {1, f(Int)} takes 1 values, the call gives 0", "return with(x, DEPTH => 5)" => "a call needs a function, x gives Int",
         "return LIMIT[]" => "there is no type LIMIT", "return x[]" => "an index needs an array or a text, x gives Int",
         "return with(() -> 1, x => 5)" => "`x => 5`" * WITH_FORM, "return with(() -> 1, DEPTH[] => 5)" => "`DEPTH[] => 5`" * WITH_FORM,
         "return with()" => "`with()`" * WITH_FORM, "return with(() -> 1)" => "`with(() -> 1)`" * WITH_FORM, "return with(() -> 1, 5)" => "`5`" * WITH_FORM,
