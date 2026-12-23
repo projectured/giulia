@@ -112,6 +112,9 @@ this program, and reads from the store only what the holder does not have.
 - **An edit** writes its program, the check of the program and the move of the branch in one transaction
   ([StoreWrite.gl](../../../server/StoreWrite.gl)). When another agent moved the branch first, the request merges its edit into the new program and
   writes again.
+- **A `collect` can end between two transactions of a request.** It changes the lines of the programs that stay, and it deletes records. So a thing that the memory did not read before
+  would then look as if the program did not have it, and a new check could name a deleted record. Each request that writes a program or a check asks in its transaction whether this
+  occurred, and begins again then. The process of the tests and the print for a commit in git open the program again ([OpenProgram.gl](../../../server/OpenProgram.gl)).
 - **The answer of an edit** is made in two parts ([EditAnswer.gl](../../../server/EditAnswer.gl)). `start_change_answer` says what changed and what is wrong now,
   before the end of the transaction. So a fault in it changes nothing. `end_change_answer` runs the tests after the transaction, because a process of its own
   reads the program from the store. `merge` works in the same way. `merge` and `load` make the answer before their transaction when the branch only moves
@@ -272,6 +275,8 @@ The random comparison `kills` ends the processes of a holder at each place. The 
   functions, `show main` takes 193 ms without a holder.
 - The reads of one branch wait for each other. An edit waits for the reads before it, and then runs beside them.
 - `list main <text>` with 10,000 functions takes 8 to 21 ms, and its goal is 10 ms.
+- A request that writes no program, such as `test` or `build`, does not begin again when a `collect` ends while it runs. Its answer can then be a fault of the server or a wrong
+  error, and the same request after it gives the right answer. The store keeps nothing of it.
 - The server does not start a new keeper when the keeper ends.
 - The line of an error in the source of a clone is the line in the text of all files of the server together, and not the line of its file.
 - The server holds some limits of the measures only in part. Section 8.6 of

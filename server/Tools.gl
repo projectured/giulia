@@ -24,7 +24,7 @@ end
 
 # The program of an instance of the program `number` of a branch: the merge of this program with the program `tools` of the tools. The first instance of
 # each pair stores it, and each later one finds it.
-function find_instance_program!(store::Store, number::Int, tools::Int)
+function find_instance_program!(store::Store, number::Int, tools::Int)::Int
     found = find_instance_merge(store, number, tools)
     if found != 0
         return found
@@ -37,6 +37,11 @@ function find_instance_program!(store::Store, number::Int, tools::Int)
     changes = list_changes(bound)
     start_writing!(store)
     found = find_instance_merge(store, number, tools)
+    if found == 0 && !is_program_current(bound)
+        # A `collect` ended after this request read the program.
+        cancel_writing!(store)
+        return find_instance_program!(store, number, tools)
+    end
     if found == 0
         move_short_numbers!(bound, last_number)
         found = store_program!(bound, [number, tools], changes)

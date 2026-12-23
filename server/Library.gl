@@ -73,7 +73,7 @@ function write_new_libraries!(store::Store)
 end
 
 # A library of C can have another version than at the check of a program, such as after an agent built it again. Then the compiler gets the new version as an
-# input, and a new check of the same program gets the answers that changed.
+# input, and a new check of the same program gets the answers that changed. Return false when a `collect` ended meanwhile, and the caller must open the program again.
 function update_libraries!(bound::BoundProgram)
     program = bound.program
     link = program.store
@@ -91,12 +91,16 @@ function update_libraries!(bound::BoundProgram)
         end
     end
     if length(store.new_libraries) == 0 && !is_changed
-        return
+        return true
     end
     if is_changed
         update_program!(program)
     end
     start_writing!(store)
+    if !is_program_current(bound)
+        cancel_writing!(store)
+        return false
+    end
     check = link.check
     if is_changed
         check = add_check!(store, link.check_line, link.program, link.check)
@@ -104,4 +108,5 @@ function update_libraries!(bound::BoundProgram)
     end
     end_writing!(store)
     set_check_number!(link, check)
+    return is_program_current(bound)
 end
