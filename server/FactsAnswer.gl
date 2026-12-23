@@ -102,6 +102,8 @@ function get_fact_name(fact::Int)
         return "makes_nothing"
     elseif fact == FACT_KEEPS_NOTHING
         return "keeps_nothing"
+    elseif fact == FACT_FRESH_RESULT
+        return FRESH_RESULT_WORD
     end
     return "no_outside_effect"
 end
@@ -211,17 +213,21 @@ function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::
             is_cycle_call = fact == FACT_ENDS && is_call_step(cause.kind) && is_in_cycle_of(program, current, cause.name)
             # A call can put one argument into another one with a method that only moves the parts of one argument.
             is_own_keeper = fact == FACT_KEEPS_NOTHING && is_call_step(cause.kind) && find_summary!(program, cause.name).values[fact] != followed
+            # A call can put the result into another value, and then its own result is not the cause.
+            is_put_call = fact == FACT_FRESH_RESULT && is_call_step(cause.kind) && find_summary!(program, cause.name).new_result != followed
             is_start_call = fact == FACT_THROWS_NOTHING && is_call_step(cause.kind) && !is_open_call(names, cause) && length(find_summary!(program, cause.name).thrown) == 0
             if cause.kind == STEP_WHILE && is_declared_value(found)
                 write_text_field!(writer, "step", "a `while` ends by its measure")
             elseif is_open_call(names, cause)
                 write_text_field!(writer, "step", "calls a value, whose code the run finds")
+            elseif is_put_call
+                write_text_field!(writer, "step", combine_texts(["calls ", get_text(names, cause.name), ", and another value can hold the result after it"]))
             elseif is_start_call
                 write_text_field!(writer, "step", combine_texts(["calls ", get_text(names, cause.name), ", which can throw before its body, as for a broken `requires`"]))
             else
-                write_text_field!(writer, "step", describe_cause_step(program, cause, fact, is_cycle_call))
+                write_text_field!(writer, "step", describe_cause_step(program, cause, fact, found, is_cycle_call))
             end
-            if is_call_step(cause.kind) && !is_cycle_call && !is_start_call && !is_own_keeper && !is_open_call(names, cause)
+            if is_call_step(cause.kind) && !is_cycle_call && !is_start_call && !is_own_keeper && !is_put_call && !is_open_call(names, cause)
                 next = cause.name
             end
         else
@@ -297,7 +303,7 @@ end
 
 # What a step that is the cause of a value of a fact does, for a person. A call of a method of the same cycle of calls is the cause itself,
 # when the fact is that the method ends.
-function describe_cause_step(program::Program, cause::CauseStep, fact::Int, is_cycle_call::Bool)
+function describe_cause_step(program::Program, cause::CauseStep, fact::Int, value::Int, is_cycle_call::Bool)
     names = program.names
     if is_cycle_call
         return combine_texts(["calls ", get_text(names, cause.name), ", which is in the same cycle of calls"])
@@ -317,6 +323,14 @@ function describe_cause_step(program::Program, cause::CauseStep, fact::Int, is_c
         return describe_make(names, cause.kind, cause.name)
     elseif cause.kind == STEP_KEEP
         return "C can keep an address"
+    elseif fact == FACT_FRESH_RESULT && value == FACT_UNKNOWN && cause.kind == STEP_HOLD
+        return "the result can hold one object at two places"
+    elseif fact == FACT_FRESH_RESULT && value == FACT_UNKNOWN
+        return "the compiler can not tell the result from another value that the method made"
+    elseif fact == FACT_FRESH_RESULT && cause.kind == STEP_RETURN
+        return "the result can be a value that existed before the call"
+    elseif fact == FACT_FRESH_RESULT
+        return "another value can hold the result after the call"
     elseif cause.kind == STEP_RETURN
         return "the result can be or hold an object of an argument"
     elseif cause.kind == STEP_STORE && fact == FACT_KEEPS_NOTHING

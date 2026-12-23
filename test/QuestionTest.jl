@@ -1206,6 +1206,274 @@ end
     @test read_keep("add_each!") == (no, 0, [1 => second], store)
 end
 
+# Each method of this text has the answer about its result in the test below.
+const FRESH_RESULTS = """
+    const LIBC = "libc.so.6"
+    const NAME = "constant"
+    mutable struct Item
+        name::String
+        next::Any
+    end
+    mutable struct List
+        items::Vector{Item}
+    end
+    struct Both
+        items::Vector{Int}
+        name::String
+    end
+    abstract type Action end
+    struct Push <: Action
+        list::List
+    end
+    struct Skip <: Action
+        list::List
+    end
+    function act!(action::Push, item::Item)
+        push!(action.list.items, item)
+        return nothing
+    end
+    function act!(action::Skip, item::Item)
+        return nothing
+    end
+    function act_only!(action::Action, item::Item)
+        declares(reads_only)
+        act!(action, item)
+        return nothing
+    end
+    function make_array(count::Int)::Vector{Int}
+        return [count, 2]
+    end
+    function copy_items(items::Vector{Item})::Vector{Item}
+        return copy(items)
+    end
+    function make_item(name::String)::Item
+        return Item(name, nothing)
+    end
+    function call_make(name::String)::Item
+        item = make_item(name)
+        return item
+    end
+    function make_text(bytes::Vector{UInt8})::String
+        return String(copy(bytes))
+    end
+    function count_items(items::Vector{Item})::Int
+        return length(items)
+    end
+    function make_or_nothing(count::Int)::Union{Item,Nothing}
+        if count > 0
+            return Item("a", nothing)
+        end
+        return nothing
+    end
+    function make_and_drop(name::String)::Item
+        list = List(Item[])
+        item = make_item(name)
+        push!(list.items, item)
+        return item
+    end
+    function take_part(name::String)::Vector{Item}
+        list = List([make_item(name)])
+        return list.items
+    end
+    function take_last(name::String)::Item
+        items = [make_item(name)]
+        return pop!(items)
+    end
+    function make_box(count::Int)::Any
+        return count
+    end
+    function make_tuple(items::Vector{Int})::Tuple{Vector{Int},Int}
+        return (copy(items), length(items))
+    end
+    function make_deep(count::Int)::Tuple{Tuple{Vector{Int},Int},Vector{Int}}
+        return (([count], 1), [count])
+    end
+    function call_tuple(items::Vector{Int})::Vector{Int}
+        pair = make_tuple(items)
+        return pair[1]
+    end
+    function pass_tuple(items::Vector{Int})::Tuple{Vector{Int},Int}
+        pair = make_tuple(items)
+        return pair
+    end
+    function make_both(bytes::Vector{UInt8})::Both
+        return Both([1], make_text(bytes))
+    end
+    function make_again(count::Int)::Vector{Int}
+        if count == 0
+            return [count]
+        end
+        return make_again(count - 1)
+    end
+    function choose_new(items::Vector{Int})::Vector{Int}
+        inner = [1]
+        outer = [inner]
+        if length(items) > 0
+            return inner
+        end
+        return outer[1]
+    end
+    function make_reader(items::Vector{Int})::Function
+        own = copy(items)
+        return () -> length(own)
+    end
+
+    function give_argument(item::Item)::Item
+        return item
+    end
+    function give_part(list::List)::Vector{Item}
+        return list.items
+    end
+    function give_text(count::Int)::String
+        return "written"
+    end
+    function give_constant(count::Int)::String
+        return NAME
+    end
+    function choose_text(bytes::Vector{UInt8})::String
+        text = "none"
+        if length(bytes) > 0
+            text = String(copy(bytes))
+        end
+        return text
+    end
+    function call_text(count::Int)::String
+        return give_text(count)
+    end
+    function add_item!(list::List, name::String)::Item
+        item = make_item(name)
+        push!(list.items, item)
+        return item
+    end
+    function put_item!(list::List, item::Item)
+        push!(list.items, item)
+        return nothing
+    end
+    function add_through!(list::List, name::String)::Item
+        item = make_item(name)
+        put_item!(list, item)
+        return item
+    end
+    function give_through(list::List)::Vector{Item}
+        return give_part(list)
+    end
+    function read_bytes(count::Int)::Vector{Int}
+        bytes = [0]
+        ccall((:read, LIBC), Int, (Int32, Ptr{Int}, Int), Int32(0), bytes, 8)
+        return bytes
+    end
+    function share_box!(values::Vector{Any}, count::Int)::Any
+        cell = nothing
+        if count > 0
+            cell = count
+        end
+        push!(values, cell)
+        return cell
+    end
+    function choose_part!(values::Vector{Any}, index::Int)::Any
+        pair = (1, 2.5)
+        value = pair[index]
+        push!(values, value)
+        return value
+    end
+    function pair_argument(items::Vector{Int})::Tuple{Vector{Int},Int}
+        return (items, 1)
+    end
+    function pair_text(count::Int)::Tuple{String,Int}
+        return ("written", count)
+    end
+    function give_two(count::Int)::Tuple{Vector{Int},Vector{Vector{Int}}}
+        inner = [count]
+        outer = [inner]
+        return (inner, outer)
+    end
+    function push_pair!(pairs::Vector{Tuple{Vector{Int},Int}}, count::Int)::Tuple{Vector{Int},Int}
+        pair = ([count], count)
+        push!(pairs, pair)
+        return pair
+    end
+    function share_variable!(list::List, name::String)::Item
+        item = make_item(name)
+        put = () -> push!(list.items, item)
+        put()
+        return item
+    end
+
+    function make_chain(count::Int)::Item
+        item = Item("a", nothing)
+        for index in 1:count
+            item = Item("b", item)
+        end
+        return item
+    end
+    function make_circle(name::String)::Item
+        item = make_item(name)
+        item.next = item
+        return item
+    end
+    function give_twice(count::Int)::Tuple{Vector{Int},Vector{Int}}
+        items = [count]
+        return (items, items)
+    end
+    function make_lists(count::Int)::Vector{Vector{Int}}
+        inner = [count]
+        return [inner, inner]
+    end
+    function take_first(count::Int)::Vector{Int}
+        return make_lists(count)[1]
+    end
+    function call_twice(count::Int)::Tuple{Vector{Int},Vector{Int}}
+        return give_twice(count)
+    end
+    function trust!(action::Action, name::String)::Item
+        item = make_item(name)
+        act_only!(action, item)
+        return item
+    end
+    function catch_error(items::Vector{Int})::Any
+        try
+            pop!(items)
+        catch exception
+            return exception
+        end
+        return nothing
+    end
+    """
+
+@testset "a result is fresh when each object that it gives is new, and when nothing else holds one of them" begin
+    program = ask_about(FRESH_RESULTS)
+    @test find_errors(program) == []
+    yes, no, unknown = Compiler.FACT_YES, Compiler.FACT_NO, Compiler.FACT_UNKNOWN
+    "The fact of the method of a name, and the kind of the step that is its cause with the method that it calls."
+    function read_fresh(name)
+        slot = only(slot for slot in list_all_methods(program) if startswith(slot, "$name("))
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        value = Compiler.read_fact_value(get_answer(program, Compiler.ASK_FRESH_RESULT, slot))
+        value == summary.values[Compiler.FACT_FRESH_RESULT] || error("the summary and the question differ for $slot")
+        value == yes && return yes
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_FRESH_RESULT])
+        return value, cause.kind, cause.kind == Compiler.STEP_CALL ? first(split(program.names.texts[cause.name], '(')) : ""
+    end
+    for name in ("make_array", "copy_items", "make_item", "call_make", "make_text", "count_items", "make_or_nothing", "make_and_drop", "take_part", "take_last", "make_box",
+                 "make_tuple", "make_deep", "call_tuple", "pass_tuple", "make_both", "make_again", "choose_new", "make_reader", "make_lists")
+        @test (name, read_fresh(name)) == (name, yes)
+    end
+    give, store, hold, call, keep = Compiler.STEP_RETURN, Compiler.STEP_STORE, Compiler.STEP_HOLD, Compiler.STEP_CALL, Compiler.STEP_KEEP
+    for (name, cause...) in (("give_argument", give, ""), ("give_part", give, ""), ("give_text", give, ""), ("give_constant", give, ""), ("choose_text", give, ""),
+                             ("call_text", call, "give_text"), ("add_item!", store, ""), ("add_through!", call, "put_item!"), ("give_through", give, ""),
+                             ("read_bytes", keep, ""), ("share_box!", store, ""), ("choose_part!", give, ""), ("pair_argument", give, ""), ("pair_text", give, ""),
+                             ("give_two", hold, ""), ("push_pair!", store, ""), ("share_variable!", call, "Closure{1, share_variable!"),
+                             # The steps do not follow a thrown value, so a caught exception can be each object of the method.
+                             ("catch_error", give, ""))
+        @test (name, read_fresh(name)) == (name, (no, cause...))
+    end
+    for (name, cause...) in (("make_chain", give, ""), ("make_circle", give, ""), ("give_twice", hold, ""), ("take_first", give, ""), ("call_twice", call, "give_twice"),
+                             # A wrong declaration must not break the memory, so the fact does not trust it.
+                             ("trust!", call, "select act_only!"))
+        @test (name, read_fresh(name)) == (name, (unknown, cause...))
+    end
+end
+
 @testset "a closure takes memory for a box, and what it puts into a box stays with the method that made the box" begin
     source = """
         mutable struct Holder

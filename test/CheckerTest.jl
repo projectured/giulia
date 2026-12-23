@@ -873,6 +873,10 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         declare(line, lines = "") = "function f(values::Vector{Int})\n declares(makes_nothing)\n $line\nend\n$lines"
         @test find_check_errors("function f(a::Int)\n declares(makes_nothing, limit = a)\n return a\nend") ==
               Dict("f(Int)" => [(2, "`makes_nothing` takes no value")])
+        for declaration in ("fresh_result", "fresh_result, limit = a")
+            @test find_check_errors("function f(a::Int)\n declares($declaration)\n return a\nend") ==
+                  Dict("f(Int)" => [(2, "a method can not declare that its result is fresh, because a wrong declaration breaks the memory; the compiler finds this fact itself")])
+        end
         @test find_check_errors("function f(a::Int)\n declares(makes_nothing)\n declares(makes_nothing)\n return a\nend") ==
               Dict("f(Int)" => [(3, "the method declares the fact of `makes_nothing` in a `declares` before this one")])
         # The first step that can make a value is the error, and the message has the type of the value.

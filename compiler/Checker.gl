@@ -901,7 +901,9 @@ function check_declaration!(checker::FunctionChecker, statement::Node)
     is_writes = word == WRITES_WORD
     is_ends = word == ENDS_WORD
     is_throws = word == THROWS_WORD
-    if fact == 0
+    if word == FRESH_RESULT_WORD
+        add_check_error!(checker, statement, "a method can not declare that its result is fresh, because a wrong declaration breaks the memory; the compiler finds this fact itself")
+    elseif fact == 0
         add_check_error!(checker, statement, combine_texts(["`", word, "` is no fact that a method can declare"]))
     elseif is_writes && length(statement.children) == 0
         add_check_error!(checker, statement, "`writes` names what the method can change, as in `declares(writes, counter)`")

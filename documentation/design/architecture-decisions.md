@@ -3329,6 +3329,47 @@ end
   what the result and the objects of the arguments hold with the summary of the method. And the fact "makes nothing" of each method must be that of its machine code: no
   step that comes back takes memory in a method with a yes, and a step takes memory in a method with a no ([KeptObjects.jl](../../test/KeptObjects.jl)).
 
+## 161. A summary says whether the result of a call is new, and whether only the caller has it
+
+**Built in [Summary.gl](../../compiler/Summary.gl) and [FactsAnswer.gl](../../server/FactsAnswer.gl)** by step 8 of
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **The fact, and that no declaration gives it: the owner, 2026-12-19. The rest: a
+proposal.** A caller can free the result of a call only when it has the only reference to it.
+
+```julia
+function copy_items(items::Vector{Int})::Vector{Int}          # fresh
+    return copy(items)
+end
+
+function add_item!(list::List, name::String)::Item            # not fresh: `list` holds the item too
+    item = Item(name)
+    push!(list.items, item)
+    return item
+end
+
+function get_name(kind::Int)::String                          # not fresh: each call gives the same written text
+    return "item"
+end
+```
+
+- **The fact is about each object that the place of the result refers to.** A tuple and a struct that can not change lie in their place, so they stand for their parts: `(copy(items), 1)` is fresh, and
+  `(items, 1)` is not. In a place of an open type, such a value lies in a box, and the box is then the object. **Rejected: the fact about the tuple alone.** It is always a yes, and says nothing
+  about the arrays in it.
+- **What an object of the result holds is no part of the fact.** "Keeps nothing" says it ([decision 160](#160-a-summary-says-whether-a-call-makes-a-value-and-what-keeps-an-object-of-an-argument)). So a
+  copy of a list of old items is fresh.
+- **A result that is no object is a yes,** because the caller has nothing to free. So `Union{Item,Nothing}` can be fresh.
+- **A no has a step that shows it:** the result can be an object from before the call or a part of the program, or something that lives after the call can hold it: an argument, C, or another object of
+  the result. A value that a `catch` gets can be each object of the method, because the steps do not follow a thrown value.
+- **An unknown says that the compiler can not tell two values apart.** One step of a loop makes many nodes, and they are one object of the summary. So the summary can not say whether a node holds itself
+  or an earlier one. `(items, items)` is unknown too: one step can give two arrays or one array two times. **Rejected: a no,** because the values can be different ones in the run.
+- **The new values of a call are three objects:** the result, the new values in it when it is a part of its place, and all others. The summary of the called method says which of them the call needs, so
+  most calls have none or one. **Rejected: one object for all,** because then the result of each call that makes two values could hold itself, and no caller could be fresh. A caller can not tell the
+  values that a call puts into an argument from those in its result, so about ten methods of the parser of the compiler get a careful no.
+- **No declaration gives the fact, and no fact of a declaration leads to a yes.** `declares(fresh_result)` is an error. When the summary of a called method comes from `declares(reads_only)`, each new value
+  that the call reaches is unknown. A wrong declaration can stop a run at level 2, but it must never free a value that lives.
+- **Shown by:** "a result is fresh when each object that it gives is new, and when nothing else holds one of them" in [QuestionTest.jl](../../test/QuestionTest.jl), and `explain --facts` in
+  [NewServerTest.jl](../../test/NewServerTest.jl). In the comparison `language`, stock Julia checks each fresh result after its call: no object of it is an old one or a written text, and no object that
+  the arguments and the result reach holds it ([KeptObjects.jl](../../test/KeptObjects.jl)).
+
 ## Open decisions
 
 | Question | Used now |

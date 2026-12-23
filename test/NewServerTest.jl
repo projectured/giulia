@@ -1149,13 +1149,13 @@ end
         write_answer(methods...) = (0, string("{\"methods\": [", join(methods, ", "), "]}\n"))
         mktempdir() do folder
             with_new_server(folder) do send
-                # The exceptions that can leave a method, the made values and the kept objects have checks of their own below, so the text of the other facts comes
+                # The exceptions that can leave a method, the made values, the kept objects and the fresh result have checks of their own below, so the text of the other facts comes
                 # without them.
                 find_fact(name) = Regex(", \"$name\": (\\{(?:[^{}]|(?1))*\\})")
                 throws_fact = find_fact("throws_nothing")
                 function explain(method)
                     code, answer = send("explain", "main", method, "--facts")
-                    return code, replace(answer, (find_fact(name) => "" for name in ("throws_nothing", "makes_nothing", "keeps_nothing"))...)
+                    return code, replace(answer, (find_fact(name) => "" for name in ("throws_nothing", "makes_nothing", "keeps_nothing", "fresh_result"))...)
                 end
                 explain_fact(name, method) = only(match(find_fact(name), last(send("explain", "main", method, "--facts"))))
                 explain_throws(method) = [found[1] for found in eachmatch(throws_fact, last(send("explain", "main", method, "--facts")))]
@@ -1181,6 +1181,60 @@ end
                                                                             keeps = ", \"keeps\": [\"the result keeps groups\", \"groups keeps group\"]")
                 @test explain_kept("makes_nothing", "box_size") ==
                       give_no(step("box_size(Int)", 2, "puts a value of the type `Int` into a box, because its place has an open type"))
+                # A result that is not fresh has the step that gives a value from before the call, or the step after which another value can hold it.
+                fresh_program = """
+                    function make_group(size::Int)::Vector{Int}
+                        return [size]
+                    end
+                    function add_new!(groups::Vector{Vector{Int}}, size::Int)::Vector{Int}
+                        group = make_group(size)
+                        push!(groups, group)
+                        return group
+                    end
+                    function put_group!(groups::Vector{Vector{Int}}, group::Vector{Int})
+                        push!(groups, group)
+                        return nothing
+                    end
+                    function put_new!(groups::Vector{Vector{Int}}, size::Int)::Vector{Int}
+                        group = make_group(size)
+                        put_group!(groups, group)
+                        return group
+                    end
+                    function get_name(size::Int)::String
+                        return "name"
+                    end
+                    function call_name(size::Int)::String
+                        return get_name(size)
+                    end
+                    function give_twice(size::Int)::Tuple{Vector{Int},Vector{Int}}
+                        group = [size]
+                        return (group, group)
+                    end
+                    function make_chain(size::Int)::Vector{Any}
+                        values = Any[]
+                        for index in 1:size
+                            next = Any[]
+                            push!(next, values)
+                            values = next
+                        end
+                        return values
+                    end
+                    """
+                send("branch", "fresh", "main")
+                send("set", "fresh"; input = fresh_program)
+                explain_fresh(method) = only(match(find_fact("fresh_result"), last(send("explain", "fresh", method, "--facts"))))
+                @test explain_fresh("make_group") == "{\"value\": \"yes\"}"
+                add_new, put_new = ("$name(Vector{Vector{Int}}, Int)" for name in ("add_new!", "put_new!"))
+                put_group = "put_group!(Vector{Vector{Int}}, Vector{Int})"
+                name_step = step("get_name(Int)", 2, "the result can be a value that existed before the call")
+                @test explain_fresh("add_new!") == give_no(step(add_new, 3, "another value can hold the result after the call"))
+                @test explain_fresh("put_new!") == give_no(step(put_new, 3, "calls $put_group, and another value can hold the result after it"))
+                @test explain_fresh("get_name") == give_no(name_step)
+                @test explain_fresh("call_name") == give_no(step("call_name(Int)", 2, "calls get_name(Int)"), name_step)
+                give_unknown(cause) = replace(give_no(cause), "\"no\"" => "\"unknown\"")
+                @test explain_fresh("give_twice") == give_unknown(step("give_twice(Int)", 3, "the result can hold one object at two places"))
+                @test explain_fresh("make_chain") ==
+                      give_unknown(step("make_chain(Int)", 8, "the compiler can not tell the result from another value that the method made"))
                 @test explain("add") == write_answer(write_facts("add(Vector{Int}, Int)", changes("values", push_step), yes))
                 # A cause goes through the calls, down to the method whose own step it is. Only the second argument of `add_two` changes.
                 add_two = "add_two(Vector{Int}, Vector{Int})"

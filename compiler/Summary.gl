@@ -7,11 +7,11 @@ const STEP_COPY = 1                          # the target can be each object tha
 const STEP_LOAD = 2                          # the target can be each object that the objects of the source hold
 const STEP_STORE = 3                         # the objects of the target change, and they can hold the objects of the source, which can be 0;
                                              # the step of an assignment to a field has the field, and each other one is a write of an array
-const STEP_NEW = 4                           # the target is a new object
+const STEP_NEW = 4                           # the target is a new object; the source is 1 when it is a part of its place, which needs no memory
 const STEP_HOLD = 5                          # the new object of the target can hold the objects of the source
-const STEP_CALL = 6                          # the target, which can be 0, is the result of a call of a method with some values; the source is 1 when the
-                                             # call runs only before an exception that leaves the method
-const STEP_RETURN = 7                        # the result can be the objects of the source
+const STEP_CALL = 6                          # the target, which can be 0, is the result of a call of a method with some values; the source is the sum of what
+                                             # `CALL_LEAVES` and the numbers after it say
+const STEP_RETURN = 7                        # the result can be the objects of the source; the target is 1 when the result is a part of its place
 const STEP_EFFECT = 8                        # a function of the language with an effect; the source is its name, and the slot is that of a C function
 const STEP_CATCH = 9                         # the target is the exception that a `catch` gets
 const STEP_FOR = 10                          # a `for` over the elements of the source, an array; the target is the last step of its body
@@ -27,6 +27,11 @@ const STEP_MAKE = 17                         # the method makes a value in the m
                                              # language that takes memory. Only the first step of a method that makes a value has one
 const STEP_BOX = 18                          # as `STEP_MAKE`, for a value that gets a box because its place has an open type; the field is its type
 const STEP_KEEP = 19                         # C can keep the address of the objects of the source after the call
+const STEP_CONSTANT = 20                     # the target is a value that the method did not make, such as a written text, which is a part of the program
+
+const CALL_LEAVES = 1                        # the call runs only before an exception that leaves the method
+const CALL_GIVES_PART = 2                    # the result is a part of its place, such as a tuple
+const CALL_GIVES_HOLDER = 4                  # the result can hold another object
 
 # An object of the solution is an argument, the parts of an argument, or all values that one step of the method makes. The object `n` is the bit
 # `n - 1` of a number: the argument `n` is the object `n`, its parts are the object `n + ARGUMENT_LIMIT`, and the steps that make values have the
@@ -57,6 +62,7 @@ mutable struct LocalFacts
     nodes::Vector{Int}                       # the node of each step in the tree of the code; an answer does not hold it, and has 0
     places::Vector{Int}                      # for a call, the place of the summary of its method in the list that the solution reads
     box_value::Int                           # the value that is all boxes of the shared variables of the method, or 0; an answer does not hold it
+    constant_value::Int                      # the value that is each value of the `STEP_CONSTANT`, or 0; an answer does not hold it
     fields::Vector{String}                   # for an assignment to a field, the struct and the field, as `Counter.total`; for a `STEP_THROW`, the type of
                                              # the exception; "" for each other step
     declared::Vector{Int}                    # for each fact, what the method declares: `FACT_YES`, `FACT_NO`, or 0 for no declaration
@@ -83,7 +89,10 @@ const FACT_MAKES_NOTHING = 6                 # a call of the method that comes b
                                              # change, no text, and no box for a value in a place of an open type
 const FACT_KEEPS_NOTHING = 7                 # after a call of the method that comes back, nothing new holds an object of an argument: not the result, no other
                                              # argument, and not C. A no has who keeps what. An exception that leaves the call can hold each object
-const FACT_COUNT = 7
+const FACT_FRESH_RESULT = 8                  # after a call of the method that comes back, each object that the result is, or is a part of, is new, and the
+                                             # result has the only reference to it. A tuple is no object, but its parts are. An unknown is also for a
+                                             # result that the compiler can not tell from another value that the method made
+const FACT_COUNT = 8
 
 const FACT_YES = 1
 const FACT_NO = 2
@@ -109,6 +118,8 @@ const THROWS_NOTHING_WORD = "throws_nothing"
 const THROWS_WORD = "throws"
 # The word for the fact "makes no value", a yes.
 const MAKES_NOTHING_WORD = "makes_nothing"
+# The word for a fresh result, which no method can declare.
+const FRESH_RESULT_WORD = "fresh_result"
 
 # The objects are known as a whole, and "reads only" and "keeps nothing" are unknown when they are not, because the objects are their data. Each other
 # fact has an unknown of its own, and a step that shows a no is stronger than a call about which nothing is known. The facts "ends" and "throws nothing" have
@@ -121,6 +132,8 @@ mutable struct Summary
                                              # `Shared{Int}.value` says that it can change a box, which counts in no other field of the summary
     given::Int                               # the objects of the arguments that the result can be
     held::Int                                # the objects of the arguments that a new result can hold
+    new_result::Int                          # what the compiler knows about a result that is no object of an argument: `FACT_YES` when it is fresh, `FACT_NO`,
+                                             # `FACT_UNKNOWN`, or 0 when the method has no such result
     is_kept_known::Bool                      # the next two lists have all; when they do not, each changed object can hold each object that the call reaches
     keepers::Vector{Int}                     # the objects of the arguments that can hold another object after the call, and `KEEPER_C`, in order
     kept::Vector{Int}                        # for each keeper, the objects of the arguments that it can hold, and `KEPT_NEW_VALUES`
@@ -140,6 +153,7 @@ mutable struct FactSolution
     array_changed::Int
     fields::Vector{String}
     result::Int
+    new_result::Int                          # as in the summary
     kept::Vector{Int}                        # for each object of an argument, and for `KEEPER_C`, the objects that the method put into it
     is_kept_known::Bool                      # `kept` has all
     changes_run::Bool
@@ -150,7 +164,12 @@ mutable struct FactSolution
     arguments::Int                           # the objects of the arguments and of their parts
     holders::Int                             # those of them that can hold another object
     fixed::Int                               # those of them that no write can change
-    made::Vector{Int}                        # for each step that makes values, the bit of their object, and 0 for each other step
+    made::Vector{Int}                        # for each step that makes values, the bit of their object, and 0 for each other step; for a call, that of its result
+    parts::Vector{Int}                       # for a call whose result is a part of its place, the bit of the new objects in this result
+    others::Vector{Int}                      # for a call that can make another value, the bit of all its new values that the result is not
+    next_object::Int                         # the first object without values, or a number above `OBJECT_COUNT`
+    placed::Int                              # the objects that are a part of their place, such as a tuple
+    constants::Int                           # the object of the `STEP_CONSTANT`
     causes::Vector{Int}                      # for each fact, the first step that made it no, or 0
     unknown_causes::Vector{Int}              # for each fact, the first call that made it unknown, or 0
     declared_call::Int                       # the first call that makes no value by a declaration, or 0
@@ -158,7 +177,7 @@ end
 
 function make_local_facts(argument_count::Int, value_count::Int)
     arguments = compute_argument_bits(argument_count)
-    return LocalFacts(true, argument_count, value_count, arguments, arguments, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], 0, String[], fill_facts(0), 0, String[], String[], Int[], 0, false, false)
+    return LocalFacts(true, argument_count, value_count, arguments, arguments, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], 0, 0, String[], fill_facts(0), 0, String[], String[], Int[], 0, false, false)
 end
 
 # One number for each fact.
@@ -239,7 +258,7 @@ const ANY_EXCEPTION = "Any"
 
 # The summary of a method about which nothing is known.
 function make_unknown_summary()
-    return Summary(false, 0, 0, String[], 0, 0, false, Int[], Int[], false, [ANY_EXCEPTION], String[], fill_facts(FACT_UNKNOWN), fill_facts(0))
+    return Summary(false, 0, 0, String[], 0, 0, FACT_UNKNOWN, false, Int[], Int[], false, [ANY_EXCEPTION], String[], fill_facts(FACT_UNKNOWN), fill_facts(0))
 end
 
 # The summary at the start of the solution of a cycle of calls: the method changes nothing, it has no effect outside of the program, it gives
@@ -249,7 +268,7 @@ function make_first_summary(is_known::Bool)
     if !is_known
         return make_unknown_summary()
     end
-    summary = Summary(true, 0, 0, String[], 0, 0, true, Int[], Int[], false, String[], String[], fill_facts(FACT_YES), fill_facts(0))
+    summary = Summary(true, 0, 0, String[], 0, 0, 0, true, Int[], Int[], false, String[], String[], fill_facts(FACT_YES), fill_facts(0))
     summary.values[FACT_ENDS] = FACT_UNKNOWN
     return summary
 end
@@ -540,15 +559,33 @@ function add_step!(facts::LocalFacts, kind::Int, target::Int, source::Int, node:
     start_step!(facts, kind, target, source, 0, node.number)
 end
 
-function add_call_step!(facts::LocalFacts, target::Int, slot::Int, arguments::Vector{Int}, node::Int)
+# Add the call of the method in a slot with some values, and return its value, or 0 when it can hold no object.
+function add_call_step!(facts::LocalFacts, checker::FunctionChecker, node::Node, slot::Int, arguments::Vector{Int})::Int
+    program = checker.program
+    target = 0
     source = 0
-    if facts.is_leaving
-        source = 1
+    if can_hold_object(program, node.type)
+        target = make_value!(facts)
+        if can_hold_another(program, node.type, true)
+            source = CALL_GIVES_HOLDER
+        end
+        if is_part_of_place(program, node.type)
+            source = source | CALL_GIVES_PART
+        end
     end
-    start_step!(facts, STEP_CALL, target, source, slot, node)
+    if facts.is_leaving
+        source = source | CALL_LEAVES
+    end
+    start_step!(facts, STEP_CALL, target, source, slot, node.number)
     for value in arguments
         push!(facts.call_values, value)
     end
+    return target
+end
+
+# Whether a value of a type that can hold an object is a part of its place, and needs no memory: a tuple, a closure, and a struct that can not change.
+function is_part_of_place(program::Program, type::Int)
+    return can_hold_object(program, type) && !is_shared_type(program.names, type) && !is_pointer_type(program, type)
 end
 
 # Add a step, whose arguments come next in `call_values`.
@@ -659,9 +696,13 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
     elseif kind == NODE_RETURN
         if length(statement.children) > 0
             value = add_value_steps!(facts, checker, statement.children[1])
-            add_box!(facts, checker, statement.children[1].type, checker.result_type, statement)
+            value = place_value!(facts, checker, value, statement.children[1].type, checker.result_type, statement)
+            target = 0
+            if is_part_of_place(checker.program, checker.result_type)
+                target = 1
+            end
             if value != 0
-                add_step!(facts, STEP_RETURN, 0, value, statement)
+                add_step!(facts, STEP_RETURN, target, value, statement)
             end
         end
     elseif kind != NODE_BREAK && kind != NODE_CONTINUE && !is_condition(statement) && kind != NODE_DECLARES
@@ -823,7 +864,7 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
             # The code of a closure takes the box of a shared variable out of the closure.
             add_step!(facts, STEP_COPY, variable, value, node)
         elseif variable != 0
-            add_box!(facts, checker, type, checker.variable_types[variable], node)
+            value = place_value!(facts, checker, value, type, checker.variable_types[variable], node)
             if value != 0 || is_shared(checker, variable)
                 add_variable_step!(facts, checker, STEP_COPY, variable, value, node)
             end
@@ -832,18 +873,16 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
     end
     object = add_value_steps!(facts, checker, target.children[1])
     if calls_method(target)
-        arguments = [object, value]
         types = get_called_types(checker, checker.called_slots[target.target])
-        add_box!(facts, checker, target.children[1].type, types[1], target)
-        add_box!(facts, checker, type, types[2], node)
+        arguments = [place_value!(facts, checker, object, target.children[1].type, types[1], target), place_value!(facts, checker, value, type, types[2], node)]
         for index in 2:length(target.children)
-            push!(arguments, add_value_steps!(facts, checker, target.children[index]))
-            add_box!(facts, checker, target.children[index].type, types[index + 1], target)
+            place = add_value_steps!(facts, checker, target.children[index])
+            push!(arguments, place_value!(facts, checker, place, target.children[index].type, types[index + 1], target))
         end
-        add_method_call_step!(facts, checker, target, arguments)
+        add_call_step!(facts, checker, target, checker.called_slots[target.target], arguments)
         return
     end
-    add_box!(facts, checker, type, target.type, node)
+    value = place_value!(facts, checker, value, type, target.type, node)
     if target.kind == NODE_INDEX
         add_value_steps!(facts, checker, target.children[2])
         add_index_throws!(facts, checker, target)
@@ -878,6 +917,7 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     if values.kind == NODE_CALL && values.name == NAME_COLON
         add_value_steps!(facts, checker, values.children[1])
         add_value_steps!(facts, checker, values.children[2])
+        add_pass_steps!(facts, checker, 0, type, node.target, node)
     else
         array = add_value_steps!(facts, checker, values)
         # No body makes a text or a tuple longer, so only a loop over an array says in which array its elements are.
@@ -885,19 +925,17 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
             add_step!(facts, STEP_FOR, 0, array, node)
             loop = length(facts.kinds)
         end
-        if array != 0 && can_hold_object(checker.program, checker.variable_types[node.target])
-            add_variable_step!(facts, checker, STEP_LOAD, node.target, array, node)
-        end
+        add_pass_steps!(facts, checker, array, type, node.target, node)
         if node.name == 0
             add_part_throws!(facts, checker, checker.variable_types[node.target], node)
+            pass = 0
+            if can_hold_object(checker.program, type)
+                pass = node.target
+            end
             places = list_given_places(node)
             for index in 1:length(places)
-                place = places[index]
-                if place.target != 0 && can_hold_object(checker.program, checker.variable_types[place.target])
-                    add_variable_step!(facts, checker, STEP_LOAD, place.target, node.target, node)
-                end
-                if place.target != 0 && type != 0
-                    add_box!(facts, checker, get_read_type(checker, type, index), checker.variable_types[place.target], node)
+                if places[index].target != 0 && type != 0
+                    add_pass_steps!(facts, checker, pass, get_read_type(checker, type, index), places[index].target, node)
                 end
             end
         end
@@ -905,11 +943,24 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
             add_choice!(facts, checker, values.type, node)
         end
     end
-    # The variable has an open type when the body gives it values of other types.
-    add_box!(facts, checker, type, checker.variable_types[node.target], node)
     add_block_steps!(facts, checker, node.children[2])
     if loop != 0
         facts.targets[loop] = length(facts.kinds)
+    end
+end
+
+# A pass of a loop gives a variable a value of a type out of the value `values`, which is 0 when it can hold no object. The variable has an open type when the body
+# gives it values of other types.
+function add_pass_steps!(facts::LocalFacts, checker::FunctionChecker, values::Int, type::Int, variable::Int, node::Node)
+    place = checker.variable_types[variable]
+    if values != 0 && can_hold_object(checker.program, type)
+        add_box!(facts, checker, type, place, node)
+        add_variable_step!(facts, checker, STEP_LOAD, variable, values, node)
+        return
+    end
+    value = place_value!(facts, checker, 0, type, place, node)
+    if value != 0
+        add_variable_step!(facts, checker, STEP_COPY, variable, value, node)
     end
 end
 
@@ -993,15 +1044,51 @@ function add_read_box!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     end
 end
 
-# The values of a call get a box where the method in the slot has an argument of an open type.
-function add_argument_boxes!(facts::LocalFacts, checker::FunctionChecker, slot::Int, given::Vector{Node})
-    if facts.has_make
-        return
+# A value goes to a place, whose type can be another one than that of the value. Return the value in this place. A value of an exact type that is no object gets a
+# box in a place of an open type, and this box is an object. The value 0 stands for a value that can be or hold no object.
+function place_value!(facts::LocalFacts, checker::FunctionChecker, value::Int, from::Int, to::Int, node::Node)::Int
+    program = checker.program
+    add_box!(facts, checker, from, to, node)
+    if value != 0 || from == 0 || to == 0 || !can_hold_object(program, to)
+        return value
+    elseif !can_hold_object(program, from) && takes_box(checker, from, to)
+        box = add_new_value!(facts, 0, node)
+        if !is_part_of_place(program, to)
+            return box
+        end
+        # A tuple such as `Tuple{Int,Any}` has the box as a part.
+        value = add_new_value!(facts, 1, node)
+        add_step!(facts, STEP_HOLD, value, box, node)
+        return value
+    elseif has_data(checker, from)
+        return get_constant_value!(facts, node)
     end
+    return 0
+end
+
+# Add a step that makes a value, and return it. `source` is that of the step.
+function add_new_value!(facts::LocalFacts, source::Int, node::Node)
+    value = make_value!(facts)
+    add_step!(facts, STEP_NEW, value, source, node)
+    return value
+end
+
+# The value of each written text of the method, and of each other value that is an object without a step that makes it. They are one object, which each call
+# gives again.
+function get_constant_value!(facts::LocalFacts, node::Node)
+    if facts.constant_value == 0
+        facts.constant_value = make_value!(facts)
+        add_step!(facts, STEP_CONSTANT, facts.constant_value, 0, node)
+    end
+    return facts.constant_value
+end
+
+# Put the values of a call into the places of the arguments of the method in the slot. `given` has their nodes.
+function place_arguments!(facts::LocalFacts, checker::FunctionChecker, slot::Int, arguments::Vector{Int}, given::Vector{Node})
     types = get_called_types(checker, slot)
     for index in 1:length(given)
         argument = get_argument(given[index])
-        add_box!(facts, checker, argument.type, types[index], argument)
+        arguments[index] = place_value!(facts, checker, arguments[index], argument.type, types[index], argument)
     end
 end
 
@@ -1021,8 +1108,10 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         if node.target != 0
             add_read_box!(facts, checker, node)
         end
-        if node.target == 0 || !can_hold_object(program, node.type)
+        if !can_hold_object(program, node.type)
             return 0
+        elseif node.target == 0
+            return get_constant_value!(facts, node)
         end
         box = get_box_value(facts, checker, node.target)
         if box == 0
@@ -1038,8 +1127,9 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         for child in node.children
             push!(arguments, add_value_steps!(facts, checker, get_argument(child)))
         end
-        add_argument_boxes!(facts, checker, checker.called_slots[node.target], node.children)
-        return add_method_call_step!(facts, checker, node, arguments)
+        slot = checker.called_slots[node.target]
+        place_arguments!(facts, checker, slot, arguments, node.children)
+        return add_call_step!(facts, checker, node, slot, arguments)
     elseif kind == NODE_FIELD || kind == NODE_INDEX
         object = add_value_steps!(facts, checker, node.children[1])
         if kind == NODE_FIELD && node.children[1].type == NAME_WEAK_REFERENCE
@@ -1054,8 +1144,11 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
                 add_choice!(facts, checker, type, node)
             end
         end
-        if object == 0 || !can_hold_object(program, node.type)
+        if !can_hold_object(program, node.type)
             return 0
+        elseif object == 0
+            # The run chooses a part of a tuple without an object, such as `(1, 2.5)`.
+            return get_constant_value!(facts, node)
         end
         value = make_value!(facts)
         add_step!(facts, STEP_LOAD, value, object, node)
@@ -1067,14 +1160,19 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return 0
     elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY || kind == NODE_TUPLE
         # A tuple is a part of its place, as a struct that can not change.
+        source = 1
         if kind != NODE_TUPLE
             add_make!(facts, checker, node.type, node)
+            source = 0
         end
-        value = make_value!(facts)
-        add_step!(facts, STEP_NEW, value, 0, node)
+        value = add_new_value!(facts, source, node)
         if kind != NODE_EMPTY_ARRAY
             for child in node.children
-                add_held_value!(facts, checker, child, value, node)
+                type = child.type
+                if kind == NODE_ARRAY
+                    type = get_element_type(program.names, node.type)
+                end
+                add_held_value!(facts, checker, child, value, type, node)
             end
         end
         return value
@@ -1118,11 +1216,13 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         if !is_subtype(program, node.children[1].type, node.children[2].name)
             add_throw!(facts, checker, NAME_TYPE_ERROR, node)
         end
-        add_box!(facts, checker, node.children[1].type, node.type, node)
+        value = place_value!(facts, checker, value, node.children[1].type, node.type, node)
         if !can_hold_object(program, node.type)
             return 0
         end
         return value
+    elseif can_hold_object(program, node.type)
+        return get_constant_value!(facts, node)
     end
     return 0
 end
@@ -1133,10 +1233,9 @@ function add_closure_steps!(facts::LocalFacts, checker::FunctionChecker, node::N
     if !can_hold_object(checker.program, node.type)
         return 0
     end
-    value = make_value!(facts)
-    add_step!(facts, STEP_NEW, value, 0, node)
+    value = add_new_value!(facts, 1, node)
     for used in node.children[4].children
-        add_held_value!(facts, checker, used, value, node)
+        add_held_value!(facts, checker, used, value, used.type, node)
     end
     return value
 end
@@ -1156,23 +1255,19 @@ function add_value_call_steps!(facts::LocalFacts, checker::FunctionChecker, node
     slot = get_number!(checker.program.names, OPEN_CALL_SLOT)
     if node.target != 0
         slot = checker.called_slots[node.target]
-        add_argument_boxes!(facts, checker, slot, node.children)
+        place_arguments!(facts, checker, slot, arguments, node.children)
     else
-        for child in node.children
-            add_box!(facts, checker, child.type, NAME_ANY, child)
+        for index in 1:length(arguments)
+            child = node.children[index]
+            arguments[index] = place_value!(facts, checker, arguments[index], child.type, NAME_ANY, child)
         end
     end
-    value = 0
-    if can_hold_object(checker.program, node.type)
-        value = make_value!(facts)
-    end
-    add_call_step!(facts, value, slot, arguments, node.number)
-    return value
+    return add_call_step!(facts, checker, node, slot, arguments)
 end
 
-# A new value holds the objects of a value.
-function add_held_value!(facts::LocalFacts, checker::FunctionChecker, node::Node, holder::Int, owner::Node)
-    value = add_value_steps!(facts, checker, node)
+# A new value holds the objects of a value in a place of a type.
+function add_held_value!(facts::LocalFacts, checker::FunctionChecker, node::Node, holder::Int, type::Int, owner::Node)
+    value = place_value!(facts, checker, add_value_steps!(facts, checker, node), node.type, type, node)
     if value != 0
         add_step!(facts, STEP_HOLD, holder, value, owner)
     end
@@ -1187,9 +1282,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         # `String(copy(bytes))` makes the text directly from `bytes`.
         add_value_steps!(facts, checker, node.children[1].children[1])
         add_make!(facts, checker, NAME_STRING, node)
-        value = make_value!(facts)
-        add_step!(facts, STEP_NEW, value, 0, node)
-        return value
+        return add_new_value!(facts, 0, node)
     elseif (name >= FIRST_SIGN && name <= LAST_SIGN) || is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || is_address_type(program.names, name)
         for child in node.children
             add_value_steps!(facts, checker, child)
@@ -1207,23 +1300,25 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         # The call makes a value from its fields. A call of a struct with a target calls a method of the struct. A struct that can not change is a part of
         # its place, and needs no memory.
         layout = ask_layout(program, node.type)
+        source = 1
         if layout.is_mutable
             add_make!(facts, checker, node.type, node)
+            source = 0
         end
         value = 0
         if can_hold_object(program, node.type)
-            value = make_value!(facts)
-            add_step!(facts, STEP_NEW, value, 0, node)
+            value = add_new_value!(facts, source, node)
         end
         for index in 1:length(node.children)
             argument = get_argument(node.children[index])
+            type = argument.type
+            if index <= length(layout.field_types)
+                type = layout.field_types[index]
+            end
             if value == 0
                 add_value_steps!(facts, checker, argument)
             else
-                add_held_value!(facts, checker, argument, value, node)
-            end
-            if index <= length(layout.field_types)
-                add_box!(facts, checker, argument.type, layout.field_types[index], argument)
+                add_held_value!(facts, checker, argument, value, type, node)
             end
         end
         return value
@@ -1235,16 +1330,6 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     return 0
 end
 
-# Add the step of a call of a method, and return its value, or 0 when it can hold no object.
-function add_method_call_step!(facts::LocalFacts, checker::FunctionChecker, node::Node, arguments::Vector{Int})::Int
-    value = 0
-    if can_hold_object(checker.program, node.type)
-        value = make_value!(facts)
-    end
-    add_call_step!(facts, value, checker.called_slots[node.target], arguments, node.number)
-    return value
-end
-
 function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     program = checker.program
     name = node.name
@@ -1253,6 +1338,9 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         element = 0
         if name == NAME_PUSH
             element = add_value_steps!(facts, checker, node.children[2])
+            if node.children[1].type != 0
+                element = place_value!(facts, checker, element, node.children[2].type, get_element_type(program.names, node.children[1].type), node)
+            end
         end
         add_operation_throws!(facts, checker, node)
         if array == 0
@@ -1274,8 +1362,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
             return 0
         end
         add_make!(facts, checker, node.type, node)
-        value = make_value!(facts)
-        add_step!(facts, STEP_NEW, value, 0, node)
+        value = add_new_value!(facts, 0, node)
         if can_hold_object(program, get_element_type(program.names, node.type))
             element = make_value!(facts)
             add_step!(facts, STEP_LOAD, element, array, node)
@@ -1285,9 +1372,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
     end
     if name == NAME_CATCH_BACKTRACE
         # It takes memory, and the `catch` around it has the step for this.
-        value = make_value!(facts)
-        add_step!(facts, STEP_NEW, value, 0, node)
-        return value
+        return add_new_value!(facts, 0, node)
     end
     for child in node.children
         value = add_value_steps!(facts, checker, child)
@@ -1307,6 +1392,9 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         end
     end
     add_operation_throws!(facts, checker, node)
+    if can_hold_object(program, node.type)
+        return get_constant_value!(facts, node)
+    end
     return 0
 end
 
@@ -1374,6 +1462,7 @@ function write_summary(summary::Summary)
     append_texts!(bytes, summary.fields)
     append_number_field!(bytes, summary.given)
     append_number_field!(bytes, summary.held)
+    append_number_field!(bytes, summary.new_result)
     append_flag!(bytes, summary.is_kept_known)
     append_keepers!(bytes, summary)
     append_flag!(bytes, summary.changes_run)
@@ -1428,6 +1517,7 @@ function read_summary(text::String)
     summary.fields = read_texts!(reader)
     summary.given = read_number_field!(reader)
     summary.held = read_number_field!(reader)
+    summary.new_result = read_number_field!(reader)
     summary.is_kept_known = read_number_field!(reader) == 1
     read_keepers!(reader, summary)
     summary.changes_run = read_number_field!(reader) == 1
@@ -1453,7 +1543,7 @@ function is_same_summary(summary::Summary, other::Summary)
         return false
     end
     return summary.is_known == other.is_known && summary.changed == other.changed && summary.array_changed == other.array_changed &&
-           summary.given == other.given && summary.held == other.held && summary.changes_run == other.changes_run
+           summary.given == other.given && summary.held == other.held && summary.new_result == other.new_result && summary.changes_run == other.changes_run
 end
 
 # Whether two lists have the same texts in the same order.
@@ -1478,7 +1568,7 @@ function make_summary(program::Program, facts::LocalFacts, solution::FactSolutio
         # What the new values in the result hold.
         held = compute_reach(solution, compute_contents(solution, (solution.result | arguments) - arguments)) & arguments
         summary = Summary(true, solution.changed & arguments, solution.array_changed & arguments, list_changed_fields(solution, is_closure), solution.result & arguments,
-                          held, solution.is_kept_known, Int[], Int[], solution.changes_run, String[], String[], fill_facts(FACT_YES), fill_facts(0))
+                          held, solution.new_result, solution.is_kept_known, Int[], Int[], solution.changes_run, String[], String[], fill_facts(FACT_YES), fill_facts(0))
         add_keepers!(summary, solution)
         if summary.changed != 0 || summary.changes_run || has_box_field(summary.fields)
             summary.values[FACT_READS_ONLY] = FACT_NO
@@ -1492,6 +1582,7 @@ function make_summary(program::Program, facts::LocalFacts, solution::FactSolutio
     set_stepped_value!(summary, facts, solution, FACT_SAME_RESULT)
     set_stepped_value!(summary, facts, solution, FACT_MAKES_NOTHING)
     set_stepped_value!(summary, facts, solution, FACT_KEEPS_NOTHING)
+    set_stepped_value!(summary, facts, solution, FACT_FRESH_RESULT)
     summary.thrown = copy(solution.thrown)
     summary.start_thrown = copy(solution.start_thrown)
     summary.values[FACT_THROWS_NOTHING] = FACT_YES
@@ -1862,9 +1953,9 @@ end
 # The start of a solution: each argument is its own object. An argument that can hold another object holds the object of its parts, and the parts
 # hold their own object.
 function make_fact_solution(facts::LocalFacts)
-    solution = FactSolution(Int[], Int[], 0, 0, String[], 0, Int[], facts.is_known, false, facts.is_known, facts.is_known, String[], String[],
+    solution = FactSolution(Int[], Int[], 0, 0, String[], 0, 0, Int[], facts.is_known, false, facts.is_known, facts.is_known, String[], String[],
                             compute_argument_bits(facts.argument_count), facts.holders,
-                            compute_argument_bits(facts.argument_count) - facts.changing, list_made_objects(facts), fill_facts(0), fill_facts(0), 0)
+                            compute_argument_bits(facts.argument_count) - facts.changing, Int[], Int[], Int[], get_argument_object(facts.argument_count) + 1, 0, 0, fill_facts(0), fill_facts(0), 0)
     for value in 1:facts.value_count
         bits = 0
         if value <= facts.argument_count
@@ -1883,41 +1974,58 @@ function make_fact_solution(facts::LocalFacts)
             solution.contents[object + ARGUMENT_LIMIT] = get_object_bit(object + ARGUMENT_LIMIT)
         end
     end
+    for step in 1:length(facts.kinds)
+        push!(solution.made, 0)
+        push!(solution.parts, 0)
+        push!(solution.others, 0)
+    end
     return solution
 end
 
-# For each step that makes values, the bit of the object that stands for them, and 0 for each other step. A `catch` makes one, because the exception can
-# come from the machine or from a called method. A call makes one when it has a result that can hold an object, or gets an object: the called
-# method can put new values into it.
-function list_made_objects(facts::LocalFacts)
-    count = get_argument_object(facts.argument_count)
-    made = Int[]
-    object = count + 1
-    for step in 1:length(facts.kinds)
-        bit = 0
-        kind = facts.kinds[step]
-        if kind == STEP_NEW || kind == STEP_CATCH || kind == STEP_CALL && (facts.targets[step] != 0 || has_object_argument(facts, step))
-            if object == ARGUMENT_LIMIT + 1
-                object = ARGUMENT_LIMIT + count + 1
-            end
-            bit = get_object_bit(object)
-            if object < OBJECT_COUNT
-                object = object + 1
-            end
+# The object of the values that a step makes. A `catch` makes one, because the exception can come from the machine or from a called method.
+function make_step_object!(solution::FactSolution, facts::LocalFacts, step::Int)
+    if solution.made[step] == 0
+        solution.made[step] = make_object!(solution, facts)
+        if facts.kinds[step] == STEP_CONSTANT
+            solution.constants = solution.made[step]
+        elseif facts.kinds[step] == STEP_NEW && facts.sources[step] == 1 || facts.kinds[step] == STEP_CALL && (facts.sources[step] & CALL_GIVES_PART) != 0
+            solution.placed = solution.placed | solution.made[step]
         end
-        push!(made, bit)
     end
-    return made
+    return solution.made[step]
 end
 
-# Whether a value that a call gets can hold an object.
-function has_object_argument(facts::LocalFacts, step::Int)
-    for place in facts.call_starts[step]:get_call_end(facts, step)
-        if facts.call_values[place] != 0
-            return true
+# Make the objects of a call that its summary needs: one for its new result, one for the new objects in a result that is a part of its place, and one for all
+# other new values that the result or an argument can hold after the call. The caller can free a fresh result, so it must know it from the other values. There
+# are only `OBJECT_COUNT` objects, so a call gets no object that it does not need.
+function make_call_objects!(solution::FactSolution, facts::LocalFacts, step::Int, summary::Summary)
+    gives_others = !summary.is_kept_known
+    for kept in summary.kept
+        gives_others = gives_others || has_object(kept, KEPT_NEW_VALUES)
+    end
+    if facts.targets[step] != 0 && summary.new_result != 0
+        make_step_object!(solution, facts, step)
+        gives_others = gives_others || (facts.sources[step] & CALL_GIVES_HOLDER) != 0
+        if (facts.sources[step] & CALL_GIVES_PART) != 0 && solution.parts[step] == 0
+            solution.parts[step] = make_object!(solution, facts)
         end
     end
-    return false
+    if gives_others && solution.others[step] == 0
+        solution.others[step] = make_object!(solution, facts)
+    end
+end
+
+# The bit of a new object. The parts of the arguments have their own objects, and the last object stands for all values that get no other one.
+function make_object!(solution::FactSolution, facts::LocalFacts)
+    if solution.next_object == ARGUMENT_LIMIT + 1
+        solution.next_object = ARGUMENT_LIMIT + get_argument_object(facts.argument_count) + 1
+    end
+    object = solution.next_object
+    if object > OBJECT_COUNT
+        return get_object_bit(OBJECT_COUNT)
+    end
+    solution.next_object = object + 1
+    return get_object_bit(object)
 end
 
 # The objects of each value, with the summaries of the called methods, until no step adds more. A solution of smaller summaries is a start that
@@ -1935,6 +2043,7 @@ function solve_local_facts!(solution::FactSolution, facts::LocalFacts, summaries
     find_end_cause!(solution, facts, summaries)
     find_thrown_types!(solution, facts, summaries)
     find_keep_cause!(solution, facts, summaries)
+    find_fresh_result!(solution, facts, summaries)
 end
 
 # Find the first step that lets something keep an object of an argument: a write into another argument, a result, a C function without the pure
@@ -1962,7 +2071,7 @@ function is_keep_step(solution::FactSolution, facts::LocalFacts, summaries::Vect
     elseif kind == STEP_CALL
         summary = summaries[facts.places[step]]
         for index in 1:length(summary.keepers)
-            stored = compute_stored_objects(solution, facts, step, summary.kept[index])
+            stored = compute_stored_objects(solution, facts, step, summary, index)
             if summary.keepers[index] == KEEPER_C && (compute_reach(solution, stored) & solution.arguments) != 0 || summary.keepers[index] != KEEPER_C &&
                has_other_argument(solution, compute_called_objects(solution, facts, step, get_object_bit(summary.keepers[index])), stored)
                 return true
@@ -1987,6 +2096,176 @@ function has_other_argument(solution::FactSolution, objects::Int, stored::Int)
         end
     end
     return false
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------- a fresh result
+
+# Find whether the result is fresh, and the first step that is the cause of a no and of an unknown. The objects of the solution are complete here.
+function find_fresh_result!(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary})
+    solution.new_result = 0
+    solution.causes[FACT_FRESH_RESULT] = 0
+    solution.unknown_causes[FACT_FRESH_RESULT] = 0
+    if !solution.is_known
+        solution.new_result = FACT_UNKNOWN
+        solution.unknown_causes[FACT_FRESH_RESULT] = solution.unknown_causes[FACT_READS_ONLY]
+        return
+    end
+    seen = 0
+    for step in 1:length(facts.kinds)
+        if facts.kinds[step] == STEP_RETURN
+            returned = solution.values[facts.sources[step]]
+            if (returned & solution.arguments) != 0
+                keep_no_cause!(solution, FACT_FRESH_RESULT, step)
+            end
+            for object in 1:OBJECT_COUNT
+                if has_object(returned - (returned & (seen | solution.arguments)), object)
+                    check_result!(solution, facts, summaries, step, get_object_bit(object))
+                end
+            end
+            seen = seen | returned
+        end
+    end
+end
+
+# Check one object that the result of a `return` can be, and that is no object of an argument. A call gives one of the possible results, so another one of them holds
+# nothing after it. A result that is a part of its place, such as a tuple, stands for each object in it.
+function check_result!(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary}, step::Int, object::Int)
+    result = object
+    is_part = facts.targets[step] == 1
+    if is_part
+        result = compute_placed_objects(solution, object)
+    end
+    made = result - (result & solution.arguments)
+    keep_new_result!(solution, FACT_YES, step)
+    if made != result || (made & solution.constants) != 0
+        keep_new_result!(solution, FACT_NO, step)
+    end
+    if has_object(made, OBJECT_COUNT)
+        keep_new_result!(solution, FACT_UNKNOWN, step)
+    end
+    unknown = 0                              # the results of calls that are not fresh, which their methods say
+    for called in 1:length(facts.kinds)
+        if facts.kinds[called] == STEP_CALL
+            summary = summaries[facts.places[called]]
+            if (solution.made[called] & made) != 0 && !is_fresh(summary)
+                keep_new_result!(solution, summary.new_result, called)
+                unknown = unknown | solution.made[called]
+            end
+            if !summary.is_kept_known && (compute_called_objects(solution, facts, called, 0 - 1) & made) != 0
+                keep_new_result!(solution, FACT_UNKNOWN, called)
+            end
+        end
+    end
+    made = made - (made & (unknown | solution.constants))
+    if (compute_reach(solution, solution.kept[KEEPER_C]) & made) != 0
+        keep_new_result!(solution, FACT_NO, find_holding_step(solution, facts, summaries, 0, made, step))
+    end
+    outside = compute_reach(solution, solution.arguments)
+    alive = compute_reach(solution, outside | result)
+    for holder in 1:OBJECT_COUNT
+        bit = get_object_bit(holder)
+        held = solution.contents[holder] & made
+        if held != 0 && has_object(alive, holder)
+            if is_part && (bit & result & solution.placed) != 0
+                check_parts!(solution, facts, made, bit)
+            elseif (bit & outside) == 0 && is_in_circle(solution, bit, held)
+                keep_new_result!(solution, FACT_UNKNOWN, step)
+            else
+                keep_new_result!(solution, FACT_NO, find_holding_step(solution, facts, summaries, bit, held, step))
+            end
+        end
+    end
+end
+
+# Whether each of the objects that a holder holds can hold the holder too, also through others. Such a circle is a value that holds itself, or a value that holds an
+# earlier one of the same place, as in a list of nodes. The compiler can not say which one.
+function is_in_circle(solution::FactSolution, holder::Int, held::Int)
+    for object in 1:OBJECT_COUNT
+        if has_object(held, object) && (compute_reach(solution, get_object_bit(object)) & holder) == 0
+            return false
+        end
+    end
+    return true
+end
+
+# Check that a result that is a part of its place holds each object one time.
+function check_parts!(solution::FactSolution, facts::LocalFacts, made::Int, place::Int)
+    seen = 0
+    for step in 1:length(facts.kinds)
+        if facts.kinds[step] == STEP_HOLD && (solution.values[facts.targets[step]] & place) != 0
+            objects = compute_placed_objects(solution, solution.values[facts.sources[step]]) & made
+            if (seen & objects) != 0
+                keep_new_result!(solution, FACT_UNKNOWN, step)
+            end
+            seen = seen | objects
+        end
+    end
+end
+
+# Some objects, and each object in those that are a part of their place.
+function compute_placed_objects(solution::FactSolution, objects::Int)
+    found = objects
+    previous = 0 - 1
+    while found != previous
+        previous = found
+        found = found | compute_contents(solution, found & solution.placed)
+    end
+    return found
+end
+
+# Write down what a step says about a new result. A no is stronger than an unknown, and an unknown than a yes.
+function keep_new_result!(solution::FactSolution, value::Int, step::Int)
+    if value == FACT_NO
+        solution.new_result = FACT_NO
+        keep_no_cause!(solution, FACT_FRESH_RESULT, step)
+    elseif value == FACT_UNKNOWN
+        if solution.unknown_causes[FACT_FRESH_RESULT] == 0
+            solution.unknown_causes[FACT_FRESH_RESULT] = step
+        end
+        if solution.new_result != FACT_NO
+            solution.new_result = FACT_UNKNOWN
+        end
+    elseif solution.new_result == 0
+        solution.new_result = FACT_YES
+    end
+end
+
+# The first step that puts one of some objects into a holder, which is an object, or 0 for C, or `other` when no step does it alone.
+function find_holding_step(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary}, holder::Int, objects::Int, other::Int)
+    for step in 1:length(facts.kinds)
+        if is_holding_step(solution, facts, summaries, step, holder, objects)
+            return step
+        end
+    end
+    return other
+end
+
+function is_holding_step(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary}, step::Int, holder::Int, objects::Int)::Bool
+    kind = facts.kinds[step]
+    holders = holder
+    if (holder & solution.arguments) != 0
+        holders = solution.holders           # a write into one argument can be one into another argument, as in `store_objects!`
+    end
+    if kind == STEP_KEEP
+        return holder == 0 && (compute_reach(solution, solution.values[facts.sources[step]]) & objects) != 0
+    elseif (kind == STEP_STORE || kind == STEP_HOLD) && facts.sources[step] != 0
+        return (solution.values[facts.targets[step]] & holders) != 0 && (solution.values[facts.sources[step]] & objects) != 0
+    elseif kind != STEP_CALL
+        return false
+    end
+    summary = summaries[facts.places[step]]
+    for index in 1:length(summary.keepers)
+        stored = compute_stored_objects(solution, facts, step, summary, index)
+        if summary.keepers[index] == KEEPER_C
+            if holder == 0 && (compute_reach(solution, stored) & objects) != 0
+                return true
+            end
+        elseif (compute_called_objects(solution, facts, step, get_object_bit(summary.keepers[index])) & holders) != 0 && (stored & objects) != 0
+            return true
+        end
+    end
+    made = solution.made[step] | solution.parts[step] | solution.others[step]
+    return (made & holder) != 0 && (compute_called_objects(solution, facts, step, summary.held) & objects) != 0
 end
 
 # Find the types of the exceptions that can leave the method, and the first step that lets one leave the body. An exception of a step in the block of a
@@ -2111,8 +2390,8 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
         return keep_no_cause!(solution, FACT_MAKES_NOTHING, step)
     elseif solution.is_known && kind == STEP_KEEP
         return add_kept!(solution, KEEPER_C, solution.values[source])
-    elseif !solution.is_known || kind >= STEP_FOR
-        return false                         # the kinds from `STEP_FOR` on give no value an object
+    elseif !solution.is_known || kind >= STEP_FOR && kind != STEP_CONSTANT
+        return false                         # the other kinds from `STEP_FOR` on give no value an object
     elseif kind == STEP_COPY
         return add_value_bits!(solution, target, solution.values[source])
     elseif kind == STEP_LOAD
@@ -2134,17 +2413,23 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
         end
         return is_changed
     elseif kind == STEP_NEW
-        return add_value_bits!(solution, target, solution.made[step])
+        return add_value_bits!(solution, target, make_step_object!(solution, facts, step))
+    elseif kind == STEP_CONSTANT
+        # Nothing is known about what it holds, so it stands for this too.
+        object = make_step_object!(solution, facts, step)
+        is_changed = add_contents!(solution, object, object)
+        return add_value_bits!(solution, target, object) || is_changed
     elseif kind == STEP_HOLD
         return add_contents!(solution, solution.values[target], solution.values[source])
     elseif kind == STEP_CATCH
         # The steps do not follow a thrown value. A method can throw only what it reaches, so the exception is each object of the method or a new
         # one, which can hold each of them.
+        exception = make_step_object!(solution, facts, step)
         reached = solution.arguments
-        for made in solution.made
-            reached = reached | made
+        for other in 1:length(solution.made)
+            reached = reached | solution.made[other] | solution.parts[other] | solution.others[other]
         end
-        is_changed = add_contents!(solution, solution.made[step], reached)
+        is_changed = add_contents!(solution, exception, reached)
         return add_value_bits!(solution, target, reached) || is_changed
     end
     result = solution.result | solution.values[source]
@@ -2204,12 +2489,12 @@ end
 # A call changes the objects of the caller that the summary names, and puts into them what the summary says. A called method whose keepers are not known
 # can put each object that the arguments reach into them, and new values. The fields of the summary are fields of the caller when the call changes an
 # object of an argument of the caller. The call of a closure changes a box that the closure, the first value of the call, holds. The result of the call is a
-# new object, or one of the objects that the summary names. All new values of a call are one object, so it can hold itself. What is known about the called
-# method apart from the objects counts also when they are not known.
+# new object, or one of the objects that the summary names. All other new values of a call are one object, which can hold itself. They hold a fresh result
+# not, and each other result can be one of them. What is known about the called method apart from the objects counts also when they are not known.
 function apply_call!(solution::FactSolution, facts::LocalFacts, step::Int, summary::Summary)::Bool
     is_changed = apply_called_value!(solution, FACT_NO_OUTSIDE_EFFECT, step, summary.values[FACT_NO_OUTSIDE_EFFECT])
     is_changed = apply_called_value!(solution, FACT_SAME_RESULT, step, summary.values[FACT_SAME_RESULT]) || is_changed
-    if facts.sources[step] == 0
+    if (facts.sources[step] & CALL_LEAVES) == 0
         is_changed = apply_called_value!(solution, FACT_MAKES_NOTHING, step, summary.values[FACT_MAKES_NOTHING]) || is_changed
     end
     if !summary.is_known && solution.is_known
@@ -2238,8 +2523,9 @@ function apply_call!(solution::FactSolution, facts::LocalFacts, step::Int, summa
         is_changed = true
     end
     keep_change_cause!(solution, step)
-    made = solution.made[step]
-    held = made | compute_called_objects(solution, facts, step, summary.held)
+    make_call_objects!(solution, facts, step, summary)
+    others = get_other_values(solution, step, summary)
+    held = others | compute_called_objects(solution, facts, step, summary.held)
     if !summary.is_kept_known
         if solution.is_kept_known
             solution.is_kept_known = false
@@ -2252,7 +2538,7 @@ function apply_call!(solution::FactSolution, facts::LocalFacts, step::Int, summa
         end
     end
     for index in 1:length(summary.keepers)
-        stored = compute_stored_objects(solution, facts, step, summary.kept[index])
+        stored = compute_stored_objects(solution, facts, step, summary, index)
         if has_object(summary.kept[index], KEPT_NEW_VALUES)
             held = held | stored
         end
@@ -2263,19 +2549,43 @@ function apply_call!(solution::FactSolution, facts::LocalFacts, step::Int, summa
             is_changed = store_objects!(solution, keepers, stored) || is_changed
         end
     end
-    is_changed = add_contents!(solution, made, held) || is_changed
+    made = solution.made[step]
+    parts = solution.parts[step]
+    is_changed = add_contents!(solution, others | parts, held) || is_changed
+    if parts != 0 && is_fresh(summary)
+        is_changed = add_contents!(solution, made, parts) || is_changed
+    else
+        is_changed = add_contents!(solution, made, held) || is_changed
+    end
     if facts.targets[step] != 0
-        result = made | compute_called_objects(solution, facts, step, summary.given)
+        result = compute_called_objects(solution, facts, step, summary.given)
+        if summary.new_result != 0
+            result = result | made
+        end
         is_changed = add_value_bits!(solution, facts.targets[step], result) || is_changed
     end
     return is_changed
 end
 
-# What a call puts into a keeper: the objects of the caller, and the new values of the call.
-function compute_stored_objects(solution::FactSolution, facts::LocalFacts, step::Int, kept::Int)
+# Whether each new result of a method is fresh.
+function is_fresh(summary::Summary)
+    return summary.new_result == 0 || summary.new_result == FACT_YES
+end
+
+# The new values of a call that an argument or another new value can hold after it. A result that is not fresh is one of them.
+function get_other_values(solution::FactSolution, step::Int, summary::Summary)
+    if is_fresh(summary)
+        return solution.others[step]
+    end
+    return solution.others[step] | solution.made[step] | solution.parts[step]
+end
+
+# What a call puts into a keeper of its summary: the objects of the caller, and the new values of the call.
+function compute_stored_objects(solution::FactSolution, facts::LocalFacts, step::Int, summary::Summary, index::Int)
+    kept = summary.kept[index]
     objects = compute_called_objects(solution, facts, step, kept)
     if has_object(kept, KEPT_NEW_VALUES)
-        objects = objects | solution.made[step]
+        objects = objects | get_other_values(solution, step, summary)
     end
     return objects
 end
@@ -2371,7 +2681,7 @@ end
 # A summary for a call about which nothing is known, for a rule: the call changes nothing that the compiler knows, and its result can be or
 # hold each object that the call reaches.
 function make_reaching_summary()
-    return Summary(true, 0, 0, String[], 0 - 1, 0 - 1, false, Int[], Int[], false, [ANY_EXCEPTION], String[], fill_facts(FACT_UNKNOWN), fill_facts(0))
+    return Summary(true, 0, 0, String[], 0 - 1, 0 - 1, FACT_UNKNOWN, false, Int[], Int[], false, [ANY_EXCEPTION], String[], fill_facts(FACT_UNKNOWN), fill_facts(0))
 end
 
 # The objects that some objects hold.

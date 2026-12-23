@@ -178,12 +178,12 @@ families of each program with stock Julia. Each run also proves two facts of the
 checks what the result and the objects of the arguments hold after each call. After them, `count` programs of objects get this check too.
 """
 function compare_language_programs(random, count)
-    calls = different = no_winner = selections = made_nothing = checked = kept = results = 0
+    calls = different = no_winner = selections = made_nothing = checked = kept = results = fresh = 0
     for _ in 1:count
         text, runs = make_language_program(random)
         program_calls = [run => argument for run in runs for argument in ("", "héllo")]
         program = ask_about(TEXT_FUNCTIONS * text)
-        check = start_kept_check!(slot -> Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)))
+        check = start_kept_check!(slot -> Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)), slot -> is_open_result(program, slot))
         declared_text, declared = declare_made_nothing(program, text)
         memory = find_memory_differences(program)
         different += length(memory)
@@ -191,6 +191,7 @@ function compare_language_programs(random, count)
         differences = find_differences(declared_text, program_calls; known_text = TEXT_FUNCTIONS, known = CHECKED_TEXT_MODULE, is_interpreted = true,
                                        time_limit = 0.02, change = add_kept_check)
         made_nothing, checked, kept, results = made_nothing + declared, checked + sum(values(check.calls); init = 0), kept + check.kept, results + check.results
+        fresh += check.fresh
         different += length(check.faults)
         isempty(check.faults) || println("The objects differ from the summary: ", join(unique(check.faults), '\n'), "\nin the program:\n$text\n")
         calls += length(program_calls)
@@ -207,7 +208,7 @@ function compare_language_programs(random, count)
     end
     objects = compare_kept_objects(random, count)
     return (; calls, different = different + objects.different, no_winner, selections, made_nothing, checked = checked + objects.checked,
-            kept = kept + objects.kept, results = results + objects.results)
+            kept = kept + objects.kept, results = results + objects.results, fresh = fresh + objects.fresh)
 end
 
 """

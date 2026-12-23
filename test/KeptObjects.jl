@@ -40,26 +40,29 @@ struct CallStart
 end
 
 """
-The check of the calls of a program: the summary of each method, the objects of the constants, which each method reaches without its arguments, the
-faults, and what the check saw. `calls` has the calls of each method that the check read.
+The check of the calls of a program: the summary of each method, whether its result has an open type, the objects of the constants, which each method
+reaches without its arguments, the texts that a literal gave, the faults, and what the check saw. `calls` has the calls of each method that the check read.
 """
 mutable struct KeptCheck
     find_summary::Any
+    is_open_result::Any
     const summaries::Dict{String,Any}
     const constants::Set{UInt}
+    const literals::Dict{UInt,String}
     const faults::Vector{String}
     const calls::Dict{String,Int}
     kept::Int                                # the objects of an argument that another object held after a call, and not before it
     results::Int                             # the results that were or held an object of an argument
+    fresh::Int                               # the results with an object that the compiler finds fresh
 end
 
-const KEPT_CHECK = KeptCheck(nothing, Dict{String,Any}(), Set{UInt}(), String[], Dict{String,Int}(), 0, 0)
+const KEPT_CHECK = KeptCheck(nothing, nothing, Dict{String,Any}(), Set{UInt}(), Dict{UInt,String}(), String[], Dict{String,Int}(), 0, 0, 0)
 
-"Start the check of a program. `find_summary` gives the summary of a slot."
-function start_kept_check!(find_summary)
-    foreach(empty!, (KEPT_CHECK.summaries, KEPT_CHECK.constants, KEPT_CHECK.faults, KEPT_CHECK.calls))
-    KEPT_CHECK.find_summary = find_summary
-    KEPT_CHECK.kept = KEPT_CHECK.results = 0
+"Start the check of a program. `find_summary` gives the summary of a slot, and `is_open_result` whether its result has an open type."
+function start_kept_check!(find_summary, is_open_result)
+    foreach(empty!, (KEPT_CHECK.summaries, KEPT_CHECK.constants, KEPT_CHECK.literals, KEPT_CHECK.faults, KEPT_CHECK.calls))
+    KEPT_CHECK.find_summary, KEPT_CHECK.is_open_result = find_summary, is_open_result
+    KEPT_CHECK.kept = KEPT_CHECK.results = KEPT_CHECK.fresh = 0
     return KEPT_CHECK
 end
 
@@ -92,7 +95,11 @@ end
 has_result(body) = body isa Expr && !(body.head in (:function, :->)) && (Meta.isexpr(body, :return) ? body.args != [nothing] : any(has_result, body.args))
 copy_texts(expression) = expression isa String ? Expr(:call, copy_text, expression) :
                          !(expression isa Expr) || Giulia.is_c_call(expression) ? expression : Expr(expression.head, map(copy_texts, expression.args)...)
-copy_text(text::String) = String(copy(codeunits(text)))
+function copy_text(text::String)
+    copied = String(copy(codeunits(text)))
+    KEPT_CHECK.literals[get_address(copied)] = copied
+    return copied
+end
 add_constant(value) = visit_objects(object -> push!(KEPT_CHECK.constants, get_address(object)), value)
 
 "The slot of the body of a method: the types of the arguments, and then each keyword with its type."
@@ -163,6 +170,7 @@ end
 "Compare what the result and the objects of the arguments are and hold after a call with the summary of its method."
 function check_kept_call(start::CallStart, result)
     summary = KEPT_CHECK.summaries[start.slot]
+    summary.values[Compiler.FACT_FRESH_RESULT] == Compiler.FACT_YES && check_fresh_result!(start, summary, result)
     is_old = is_object(result) && haskey(start.objects, get_address(result))
     objects, _ = find_old_objects(start, list_objects(visit_objects, result))
     KEPT_CHECK.results += !isempty(objects)
@@ -182,6 +190,35 @@ function check_kept_call(start::CallStart, result)
     return nothing
 end
 check_kept_call(::Nothing, result) = nothing
+
+"""
+Check a result that the compiler finds fresh: each object that it gives is new and no text of the program, and after the call only the result refers to it. A
+struct that can not change lies in a box when its place has an open type. The box is then the object, which stock Julia does not show, so the check reads no such result.
+"""
+function check_fresh_result!(start::CallStart, summary, result)
+    is_object(result) || !KEPT_CHECK.is_open_result(start.slot) || return nothing
+    objects = list_objects(visit_objects, result)
+    isempty(objects) && return nothing
+    KEPT_CHECK.fresh += 1
+    addresses = map(get_address, objects)
+    add_fault!(text) = push!(KEPT_CHECK.faults, "after a call of $(start.slot), whose result is fresh for the compiler, the result of the type $(typeof(result)) $text")
+    allunique(addresses) || add_fault!("gives one object two times")
+    any(address -> haskey(start.objects, address), addresses) && add_fault!("gives an object of an argument")
+    any(address -> address in KEPT_CHECK.constants || haskey(KEPT_CHECK.literals, address), addresses) && add_fault!("gives a text of the program")
+    seen, waiting = Set{UInt}(), [collect(values(start.objects)); objects]
+    while !isempty(waiting)
+        object = pop!(waiting)
+        get_address(object) in seen && continue
+        push!(seen, get_address(object))
+        parts = list_objects(visit_parts, object)
+        any(part -> get_address(part) in addresses, parts) && return add_fault!("gives an object that an object of the type $(typeof(object)) holds")
+        append!(waiting, parts)
+    end
+    return nothing
+end
+
+"Whether the result of a method of a program has an open type, so that a value of it lies in a box."
+is_open_result(program, slot) = Compiler.is_open_type(program, Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, slot)).result_type)
 
 function add_kept_fault!(start::CallStart, summary, text, addresses)
     names = [object > Compiler.ARGUMENT_LIMIT ? "a part of the argument $(object - Compiler.ARGUMENT_LIMIT)" : "the argument $object"
@@ -473,16 +510,16 @@ end
 """
 Run `count` random programs of objects in stock Julia, and compare what the result and the objects of the arguments hold after each call with the summaries
 of the compiler. Return the calls that the check read, the results that were or held an object of an argument, the objects that something kept, and the
-differences. `change!` can make each summary wrong, which shows that the check finds a wrong one.
+fresh results with an object, and the differences. `change!` can make each summary wrong, which shows that the check finds a wrong one.
 """
 function compare_kept_objects(random, count; change! = identity)
-    checked = results = kept = different = 0
+    checked = results = kept = fresh = different = 0
     for _ in 1:count
         text = make_object_program(random)
         program = ask_about(text)
         errors = find_errors(program)
         isempty(errors) || error("$(join(errors, '\n')) in the program:\n$text")
-        check = start_kept_check!() do slot
+        check = start_kept_check!(slot -> is_open_result(program, slot)) do slot
             summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
             change!(summary)
             return summary
@@ -490,7 +527,8 @@ function compare_kept_objects(random, count; change! = identity)
         outcome, reason, _ = run_in_julia(define_in_julia(text; is_interpreted = true, change = add_kept_check), "run_objects", "text")
         outcome == Giulia.passed || error("$reason in the program:\n$text")
         checked, results, kept, different = checked + sum(values(check.calls)), results + check.results, kept + check.kept, different + length(check.faults)
+        fresh += check.fresh
         isempty(check.faults) || change! !== identity || println("The objects differ from the summary: ", join(unique(check.faults), '\n'), "\nin the program:\n$text\n")
     end
-    return (; checked, results, kept, different)
+    return (; checked, results, kept, fresh, different)
 end

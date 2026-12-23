@@ -91,7 +91,7 @@ function collect_answers(questions)
     end
     get_number(kind, slot) = Compiler.get_question!(program, kind, Compiler.get_number!(program.names, slot))
     waiting = [get_number(Giulia.get_answer_kind(slot), slot) for slot in keys(questions.known.definitions)]
-    append!(waiting, (get_number(kind, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')') for kind in (Compiler.ASK_CODE, Compiler.ASK_SUMMARY, Compiler.ASK_READS_ONLY, Compiler.ASK_NO_OUTSIDE_EFFECT, Compiler.ASK_ENDS, Compiler.ASK_SAME_RESULT, Compiler.ASK_THROWS_NOTHING, Compiler.ASK_MAKES_NOTHING, Compiler.ASK_KEEPS_NOTHING)))
+    append!(waiting, (get_number(kind, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')') for kind in (Compiler.ASK_CODE, Compiler.ASK_SUMMARY, Compiler.ASK_READS_ONLY, Compiler.ASK_NO_OUTSIDE_EFFECT, Compiler.ASK_ENDS, Compiler.ASK_SAME_RESULT, Compiler.ASK_THROWS_NOTHING, Compiler.ASK_MAKES_NOTHING, Compiler.ASK_KEEPS_NOTHING, Compiler.ASK_FRESH_RESULT)))
     foreach(number -> Compiler.find_answer!(program, number), waiting)
     while !isempty(waiting)
         number = pop!(waiting)
@@ -126,6 +126,7 @@ function read_facts(questions)
             no_outside_effect = read_values(Compiler.ASK_NO_OUTSIDE_EFFECT), ends = read_values(Compiler.ASK_ENDS),
             same_result = read_values(Compiler.ASK_SAME_RESULT), throws_nothing = read_values(Compiler.ASK_THROWS_NOTHING),
             makes_nothing = read_values(Compiler.ASK_MAKES_NOTHING), keeps_nothing = read_values(Compiler.ASK_KEEPS_NOTHING),
+            fresh_result = read_values(Compiler.ASK_FRESH_RESULT),
             fields = [Compiler.read_fact_fields(get_answer(program, Compiler.ASK_READS_ONLY, slot)) for slot in slots],
             by_loop = [ends_by_loop(program, slot) for slot in slots])
 end
@@ -310,7 +311,7 @@ function compare_questions(random, edit_count)
     cycles, cycle_edits, functions, in_cycles, changes, effects, unknown = "", 0, 0, 0, 0, 0, 0
     declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends = 0, 0, 0, 0, 0, 0, 0, 0, 0
     other_results, declared_same, unordered, throw_nothing, declared_nothing, declared_throws = 0, 0, 0, 0, 0, 0
-    make_nothing, make_values, declared_makes, keep_nothing, keep_objects = 0, 0, 0, 0, 0
+    make_nothing, make_values, declared_makes, keep_nothing, keep_objects, fresh_results, other_values, unknown_results = 0, 0, 0, 0, 0, 0, 0, 0
     programs = make_programs(random)
     set_copy_limit!(questions, limit)        # new questions take the settings of the environment, and a test file can have one
     try
@@ -377,6 +378,9 @@ function compare_questions(random, edit_count)
             declared_makes += count(==(Compiler.FACT_DECLARED_YES), facts.makes_nothing)
             keep_nothing += count(==(Compiler.FACT_YES), facts.keeps_nothing)
             keep_objects += count(==(Compiler.FACT_NO), facts.keeps_nothing)
+            fresh_results += count(==(Compiler.FACT_YES), facts.fresh_result)
+            other_values += count(==(Compiler.FACT_NO), facts.fresh_result)
+            unknown_results += count(==(Compiler.FACT_UNKNOWN), facts.fresh_result)
         end
     finally
         # The next random edits start from the same compiler. After a fault, the memory of the questions is not complete, so new questions get the change.
@@ -384,7 +388,8 @@ function compare_questions(random, edit_count)
     end
     return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, unknown, declared_yes, declared_no, field_changes,
             declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends, other_results, declared_same, unordered,
-            throw_nothing, declared_nothing, declared_throws, make_nothing, make_values, declared_makes, keep_nothing, keep_objects)
+            throw_nothing, declared_nothing, declared_throws, make_nothing, make_values, declared_makes, keep_nothing, keep_objects,
+            fresh_results, other_values, unknown_results)
 end
 
 set_copy_limit!((; program), limit) =
