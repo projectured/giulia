@@ -1171,7 +1171,7 @@ Each part ends with green tests, the documents up to date and one commit. Each p
 - [ ] **Part 2: files.** The functions of the language and the library. *Done when* each function above has a test that compares with stock Julia, also for the errors. A test with a file needs `declares(outside_effect)` until part 4.
 - [ ] **Part 3: the temporary folder.** *Done when* a test that writes and reads there needs no statement, and a test that writes to another place ends with the reason above.
 - [ ] **Part 4: files as inputs.** The copy, the record, the folder of the agent, and the look at the files before a kept result counts. *Done when* the rows of [section 12](#12-the-cost-of-an-edit) come from the real server.
-- [ ] **Part 5: the random numbers.** *Done when* 1,000 random calls give the numbers of stock Julia, also in tasks.
+- [x] **Part 5: the random numbers.** *Done when* 1,000 random calls give the numbers of stock Julia, also in tasks. **Built on 2026-12-23,** before part 2, which waits for `IO` and `write` of the plan of the values.
 - [ ] **Part 6: the proof.** 1,000 random programs with tasks, locks, channels, timers and files run 10 times each, half of them while other work takes all processors. Then measures 7 and 8 of [section 14](#14-the-proof-and-the-measures).
 
 **What part 1 built (2026-12-23), with the decisions of the assistant:**
@@ -1187,7 +1187,18 @@ Each part ends with green tests, the documents up to date and one commit. Each p
   selects its method had code only when both programs have it.
 - **Measured:** 1,000 tests that each call `sleep(10)` need 0.83 s in all with the compile of their 1,042 functions, and 0.13 s when they run again, while 7 other jobs ran on the machine.
 
+**What part 5 built (2026-12-23), with the decisions of the assistant:**
+
+- **The generator is a copy of the rules of Julia in C** ([Random.c](../../runtime/Random.c)): the numbers of 64 bits, the ranges, the arrays of floats with their 8 generators in turn, the seeds with SHA-256, and the state of a new
+  task. The compiler has the forms in [Random.gl](../../compiler/Random.gl), because a function of the library can not have the type of the elements of an array yet.
+- **Three entries of the run process** and not two: one number, one array, one seed. The code makes the float of `rand()` from a number of the full range.
+- **A test that declares `outside_effect` starts with numbers of the system,** as it has the clock of the system. It runs each time.
+- **A seed holds in an instance for the later requests,** and a request that fails gives its numbers back, because the state is a part of the memory that a backup keeps.
+- **`Random.seed!` gives no value.** Julia gives the generator, which is no value of the language.
+- **Refused with a message:** a range with a step, a range of another type than `Int`, `rand(Bool)`, and two counts.
+- **The comparison `tasks`** has random numbers, elements, arrays and seeds in the tasks of its programs.
+
 **Not in step 3:** processes, sockets, watched files, `ENV`, `stdin` and `stderr` (step 4), turns, `@spawn` and `--threads` (step 5).
 
-**What it needs:** about 9 entries of the run process, 7 for files and 2 for random numbers, and no new kind of question if the keys of the inputs can come from the server alone. Part 4 checks this first. The names of the language are in the
+**What it needs:** about 10 entries of the run process, 7 for files and 3 for random numbers, and no new kind of question if the keys of the inputs can come from the server alone. Part 4 checks this first. The names of the language are in the
 seed, so a part with new names needs a new seed only when [CloneTest.jl](../../test/CloneTest.jl) passes its limit.

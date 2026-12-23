@@ -4166,8 +4166,11 @@ end
 - **A test that declares `outside_effect` has the clocks of the system, and it runs each time.** Its result can depend on what the store does not see, also when it calls no C function. The answer has the number of these
   tests in `outside_count`, so an agent sees when it grows.
 - **`giulia run`, an instance and an executable** have the clocks of the system. The report and the profile of a test have the clock of the test.
+- **The random numbers follow the same rule.** A test starts as after `Random.seed!(0)`, and each task gets its numbers from its maker, as in Julia. So the numbers do not depend on the order of the tasks. They are those of Julia
+  for the same seed, because [Random.c](../../runtime/Random.c) follows its code. **Rejected: numbers of our own.** Then no test can compare a program with stock Julia, and a seed in a ported test gives other values.
 - **Shown by:** "a test has a clock of its own, which jumps when no task can run" in [TestRunTest.jl](../../test/TestRunTest.jl), and "a test has a clock of its own and keeps its result, and one that declares the
   effect has the clocks of the system and runs each time" in [NewServerTest.jl](../../test/NewServerTest.jl), for both servers.
+  For the numbers: [RandomTest.jl](../../test/RandomTest.jl), and the random programs of the comparison `tasks`.
 
 ## Open decisions
 

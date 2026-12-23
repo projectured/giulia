@@ -38,6 +38,10 @@ the tasks that sleep. `time()`, `time_ns()`, `sleep` and `Base._wait2(seconds, w
 the run ends. `use_test_clock` says which clock the next runs have: `run-tests`, `run-profile` and the traced run of a report give each test this clock, but not one that declares `outside_effect`. A program, an
 instance and an executable have the clocks of the system.
 
+**The random numbers of a task** are a state of five words: four for the generator, and one that gives each new task a state of its own. The state of a task is in its object, and that of the first task in the line. `make_task`
+makes the state of the new task from the one of its maker (`split_random_state` of [Random.c](../../../runtime/Random.c)). `start_tasks` starts a run with the clock of a test as after `Random.seed!(0)`. Each other run gets its state
+from the system at the first use, so a run without random numbers and tasks does not ask for it. An instance keeps the state for the next request.
+
 ## The switch
 
 `switch_task` changes three things:

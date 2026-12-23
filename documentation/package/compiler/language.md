@@ -171,6 +171,7 @@ place of an open type is an address also, and a number there gets a box
 | a scoped value | `DEPTH[]`, and `with(DEPTH => 1) do` … `end` or `with(f, DEPTH => 1)` ([below](#scoped-values)) |
 | a task | `@async value`, `Task(f)`, `schedule(task)`, `wait(task)`, `fetch(task)`, `yield()`, `current_task()` ([below](#tasks)) |
 | the clock | `sleep(seconds)`, `time()`, `time_ns()` ([below](#the-clock)) |
+| random numbers | `rand()`, `rand(count)`, `rand(first:last)`, `rand(values)`, `Random.seed!(number)` ([below](#random-numbers)) |
 | a call that a stop does not end | `disable_sigint(f)` and `disable_sigint() do … end` ([below](#the-stop-by-a-person)) |
 | a condition on which tasks wait | `Base.Condition()`, `wait(condition)`, `notify(condition)`, `Base.isempty(condition)` |
 | the end of another task | `errormonitor(task)`, `Base._wait2(task, waiter)` ([below](#tasks)) |
@@ -665,6 +666,26 @@ with the text of Julia, where Julia throws a type that it does not export. Julia
 
 **Difference from Julia.** Julia sleeps for whole milliseconds and 1 ms more, and this language for the time that the program gives.
 
+### Random numbers
+
+```julia
+rand()               # a Float64 from 0 to below 1
+rand(3)              # a Vector{Float64} with 3 of them
+rand(1:6)            # an Int from 1 to 6
+rand(names)          # an element of an array
+rand(1:6, 3)         # a Vector{Int} with 3 numbers
+rand(names, 3)       # an array with 3 elements
+Random.seed!(1234)   # starts the numbers again, and gives no value
+```
+
+- **The numbers are those of Julia** for the same seed, for each of these forms. An empty range, an array without elements and a negative count throw an `ArgumentError`.
+- **Each task has its own numbers,** which come from those of the task that makes it. So they do not depend on the order of the tasks, and a new task does not change the numbers of its maker.
+- **In a test,** the numbers start as after `Random.seed!(0)`, so the test gives the same result each time. A test with `declares(outside_effect)` and each other run start with numbers of the system. In an instance, a seed holds
+  for the later requests too.
+- **The facts of a method.** A random number is no effect outside of the program. But each one is another one, so a method with `rand` or `Random.seed!` can keep neither `reads_only` nor `same_result`.
+
+**Differences from Julia.** The numbers of a range have the type `Int`, and the range has no step. There is no `rand(Bool)`, `randn`, `shuffle` or `Xoshiro`, and `Random.seed!` needs a number. A program writes no `using Random`.
+
 ### The stop by a person
 
 Ctrl-C stops the run of a program with an `InterruptException`, also in a loop without calls. A `catch` can take it, and each `finally` runs.
@@ -969,6 +990,8 @@ default constructor of a struct with an error is blocked by the struct. A functi
 | ``write `schedule(task)`, …``, ``write `notify(condition)` or …`` | another number of values, or a keyword that Julia does not have there |
 | ``write `errormonitor(task)` ``, ``write `Base.isempty(condition)` ``, ``write `Base._wait2(task, waiter)` `` | another number of values, or a keyword |
 | ``write `sleep(seconds)` ``, ``sleep needs a number of seconds, …`` | a `sleep` without a value, with two values, or with a value that is no number |
+| ``write `rand()`, `rand(count)`, …``, ``write `Random.seed!(number)` `` | another number of values, a keyword, or a range with a step |
+| ``rand needs an array, …`` | a `rand` of a text, of a type, or of a count with a second count |
 | ``write `disable_sigint() do … end` or `disable_sigint(f)` `` | a `disable_sigint` without a function, or with two values |
 | ``wait needs a Task or a Base.Condition, x gives Int`` | a `wait` for another value; `fetch`, `errormonitor` and `Base._wait2` need a task, `notify` and `Base.isempty` a condition |
 | ``there is no type Condition; the condition on which tasks wait is `Base.Condition` `` | `Condition` without its `Base.` in a program that has no struct with this name |
