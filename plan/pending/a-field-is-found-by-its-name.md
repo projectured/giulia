@@ -356,6 +356,9 @@ The owner agreed to the four decisions and to the smaller points on 2026-12-22. 
   selections. It gets the read, the write, the `FieldError` and the ends without a `catch`.
   - The machine has three entries: `find_field` gives an address when all fields with the name have one exact type, `read_field` gives a value of an open type, and `write_field` compares
     the type of the new value with the type of the field.
+  - The compiler also takes `read_field` when the result is a tuple type with a part of an open type, and changes the value into this type. The type `Tuple{Any,Int}` is no open type,
+    but it is the result for fields of the types `Tuple{Any,Int}` and `Tuple{Int,Int}`, and their values lie in memory in two ways. With a direct read, the number of the second field was an
+    address, and the process ended with signal 11 *(found by the work on the facts and repaired 2026-12-23)*. The result does not become `Any`, because an index needs a tuple type.
   - A request gives the names of the fields of a type with the negative number of its slot. A mark before a name says that only Julia has the field.
   - A new name empties the table of selections, because a row holds the place of a field for the old names.
   - A write reads the abstract types above the type of the new value from its description. So it marks the slot of this type, and the key of a kept result has the description.
