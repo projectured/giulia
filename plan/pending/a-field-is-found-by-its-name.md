@@ -243,6 +243,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Needs* step 4 of plan B.
 - [ ] **Step 5: the lists.** Section 8, for `rename`, `delete`, `set`, `merge` and `uses`.
   *Done when* for 1,000 random new names, each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts.
+  *Decide first* if the answer to `rename` also runs the tests that found the field by its name. The owner agreed on 2026-12-23 to decide this here.
 - [ ] **Step 6: the proof and the measures.** Section 11, with a report in this plan.
 
 ## 11. The proof and the measures
