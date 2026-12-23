@@ -18,10 +18,11 @@ const NODE_CALL = 13                         # the arguments; `name` is a functi
 const NODE_FIELD = 14                        # the object; `name` is the field
 const NODE_OTHER = 15                        # not in the language; `name` is the number of a message
 const NODE_MUTABLE_STRUCT = 16               # as `NODE_STRUCT`
-const NODE_CONSTANT = 17                     # its value, which is a number, a `Bool`, a character, a symbol, a text or a type
+const NODE_CONSTANT = 17                     # its value, which is a literal or a type; for a scoped value, a call of `ScopedValue` with a literal or
+                                             # `nothing`, or with a typed value when its type is written
 const NODE_TEXT = 18                         # `name` is the number of the text itself
 const NODE_ARRAY = 19                        # the elements, at least one
-const NODE_EMPTY_ARRAY = 20                  # the type of its elements
+const NODE_EMPTY_ARRAY = 20                  # the type of its elements; or the name of a scoped value, and then `DEPTH[]` is its value and calls a method
 const NODE_INDEX = 21                        # the array, and the index
 const NODE_WHILE = 22                        # the condition, and the block
 const NODE_FOR = 23                          # the array, or a call of `:` with the first and the last number; the block; and for
@@ -164,6 +165,12 @@ function is_struct(node::Node)
     return node.kind == NODE_STRUCT || node.kind == NODE_MUTABLE_STRUCT
 end
 
+# Whether a node is a value that is written in the text: a number, a character, a symbol, a `Bool` or a text.
+function is_literal(node::Node)
+    return node.kind == NODE_INTEGER || node.kind == NODE_FLOAT || node.kind == NODE_CHARACTER || node.kind == NODE_SYMBOL || node.kind == NODE_BOOL ||
+           node.kind == NODE_TEXT
+end
+
 # Whether a method has `@noinline`, so that no caller holds a copy of its code.
 function has_noinline(node::Node)
     return node.kind == NODE_FUNCTION && node.children[length(node.children)].kind == NODE_NOINLINE
@@ -249,9 +256,11 @@ function gives_no_value(node::Node)
 end
 
 # Whether the checker found that the code of a node calls a method: a call, or a form of the language with a value of the program, such as `stack[1]`
-# or `a + b`. `target` is then the place of its slot in the called slots. A `hasmethod` only names a slot.
+# or `a + b`, or the read of a scoped value. `target` is then the place of its slot in the called slots. A `hasmethod` and a pair of a `with` only
+# name a slot.
 function calls_method(node::Node)
-    return node.target != 0 && (node.kind == NODE_INDEX || node.kind == NODE_CALL && node.name != NAME_HASMETHOD)
+    return node.target != 0 && (node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY ||
+                                node.kind == NODE_CALL && node.name != NAME_HASMETHOD && node.name != NAME_PAIR)
 end
 
 # Whether a closure is in a node.

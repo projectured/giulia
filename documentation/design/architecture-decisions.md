@@ -3367,6 +3367,40 @@ end
   [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia, and the tests of the same rule in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl). In [LanguageTest.jl](../../test/LanguageTest.jl) and in the comparisons `language` and
   `conditions`, each exception that ends a run must be in the list of the method.
 
+## 159. A scoped value has its first value in a method, and the run takes back what a `with` set
+
+> **Status:** a proposal of the assistant inside of the design that the owner approved on 2026-12-22 · **Read more:** [language.md](../package/compiler/language.md#scoped-values),
+> [machine-code.md](../package/compiler/machine-code.md#scoped-values)
+
+A program has no global state. A value that many calls need, such as the depth of a print, is a scoped value, as in Julia:
+
+```julia
+const DEPTH = ScopedValue(0)
+
+function print_deep(limit::Int)::Int
+    if DEPTH[] == limit
+        return DEPTH[]
+    end
+    return with(() -> print_deep(limit), DEPTH => DEPTH[] + 1)
+end
+```
+
+- **The first value is the result of a method that the compiler makes,** the slot `first DEPTH()`. So the type of a read, the record of a test, the edit of a first value in a program that runs, and the
+  report of a fault need no rule of their own. **Rejected: the first value in the code of each read.** Then an edit of it changes the code of each reader, and also the tests run again whose `with` always
+  sets the value.
+- **The compiler knows `with`, and its pairs are a part of the call.** So a `with` needs no `Pair` and no type parameter, and the compiler checks each value.
+  **Rejected: a scoped value as a value,** which a program can give to a function. Then nobody knows from the text which scoped values a method reads.
+- **The run has a list with one address for each slot.** A read is one load and one test. The list has room for the 2^24 slots that a program can have, and it needs memory only for the pages with a scoped
+  value. **Rejected: a list that grows,** because it needs more code in the run process of each executable. **Rejected: a number for each scoped value,** which the
+  run gives when it first loads code that names it. Then the run process has a second table of names.
+- **The end of a `with` is no `finally`.** Each change keeps its place in the stack, and an exception takes back each change below its handler, as for the records of the measures
+  ([decision 152](#152-a-method-declares-which-exceptions-can-leave-it-and-the-run-ends-where-another-one-is-thrown)). **Rejected: a handler for each `with`.** Each variable around it then lives in the frame, and
+  its method has no copies.
+- **What it costs:** less than 1 ns for a read in a `with`, about 1 ns for a read of the first value, and about 6 ns for a `with` with one value. Stock Julia needs 18 to 22 ns, 7 ns and 16 to 22 ns. A function without a scoped value has the same code as before.
+- **What differs from stock Julia:** `ScopedValue{Float64}(1)`, two pairs with one name, and a `with` without a pair are errors.
+- **Shown by:** [ScopedValueTest.jl](../../test/ScopedValueTest.jl) with stock Julia, [ScopedValueServerTest.jl](../../test/ScopedValueServerTest.jl) with both servers, the comparison `scopes` with random programs
+  ([ScopedComparison.jl](../../test/ScopedComparison.jl)), and [scoped-value-measures.jl](../../probe/scoped-value-measures.jl).
+
 ## Open decisions
 
 | Question | Used now |

@@ -3,8 +3,8 @@
 > **Status (2026-12-20):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is done: measures 1 to 4 hold, and
 > [section 18](#18-the-probe-of-step-1) has the numbers. The owner accepted its proposal on 2026-12-20: a check counts down a word of the thread. Part 1 of step 2, the checks,
 > is done and on `main` since 2026-12-20. The owner accepted one change of point 2 of section 6 with it: a function that calls no function has no check at
-> its start ([section 19](#19-the-checks-part-1-of-step-2)). The other parts of step 2 need the closures of plan B and the exceptions and scoped values of plan C, which are not built
-> yet. It is the last of five language plans for the port of the projectured editor.
+> its start ([section 19](#19-the-checks-part-1-of-step-2)). Part 2 of step 2 can start: the closures of plan B and the exceptions and scoped values of plan C, which it needs, are
+> built. It is the last of five language plans for the port of the projectured editor.
 
 ## 1. The goal
 
