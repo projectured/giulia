@@ -16,7 +16,7 @@ the first edit with its tests, the example	ms	time		10 %
 functions that the edit compiles, the example	count	exact		0 %	3	
 tests that the edit runs, the example	count	exact		0 %	3	
 from the edit to its results, 10000 functions, `advance` reaches all	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from the edit to its results, 10000 functions, `advance` reaches all, instructions	instructions	exact		1 %	455_185_578	worse since 2026-12-23: 1.9 % more on 2026-12-23 with the list of the calls that waited: LLVM numbers each call and writes the size of each frame, 4 % more work in the compile of a function; landed with the word of the owner
+from the edit to its results, 10000 functions, `advance` reaches all, instructions	instructions	exact		1 %	460_865_444	worse since 2026-12-23: 1.9 % more on 2026-12-23 with the list of the calls that waited: LLVM numbers each call and writes the size of each frame, 4 % more work in the compile of a function; landed with the word of the owner; 1.25 % more on 2026-12-23: 0.85 % is from lands that were each inside the step, and 0.40 % is because a run marks each type whose supertypes it reads, so that a kept test result is not used after a change of a supertype
 the first edit with its tests, 10000 functions, `advance` reaches all	ms	time		10 %		
 functions that the edit compiles, 10000 functions, `advance` reaches all	count	exact		0 %	3	
 tests that the edit runs, 10000 functions, `advance` reaches all	count	exact		0 %	3	
