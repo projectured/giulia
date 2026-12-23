@@ -81,20 +81,31 @@ function find_kept_origins(origins::Dict{Int,Vector{Int}}, kept::Set{Int})
     return kept_origins
 end
 
-# A block stays when a function of a branch needs it, or when a process uses it. A function that is not valid has no code, so it needs none of the slots that
-# its check names.
+# A block stays when a function of a branch that can have code needs it, or when a process uses it.
 function collect_code!(store::Store, checked_programs::Vector{CheckedProgram})
     used_keys = Set([compute_key(TEST_SIGNATURE)])
-    for checked in checked_programs
-        valid_slots = [slot for slot in keys(checked.program.definitions) if haskey(checked.keys, slot)]
-        needed_slots = Iterators.flatten((valid_slots, get_made_slots(checked.checks, valid_slots)))
-        union!(used_keys, (checked.keys[slot] for slot in needed_slots if haskey(checked.keys, slot)))
-    end
+    foreach(checked -> union!(used_keys, (checked.keys[slot] for slot in find_slots_with_code(checked))), checked_programs)
     foreach(use -> union!(used_keys, use.keys), store.code_uses)
     for (key,) in run_query!(store.database, "SELECT key FROM code")
         key in used_keys || run_query!(store.database, "DELETE FROM code WHERE key = ?", key)
     end
     foreach(empty!, (store.code_offsets, store.free_places))
+end
+
+"""
+The functions of a program without an error, and the slots without a definition that their code needs, such as the description of a type. What only a function
+with an error calls is no part of them, because this function has no code.
+"""
+function find_slots_with_code(checked::CheckedProgram)
+    found = Set{String}()
+    waiting = collect(keys(checked.program.definitions))
+    while !isempty(waiting)
+        slot = pop!(waiting)
+        (slot in found || !haskey(checked.keys, slot)) && continue
+        push!(found, slot)
+        append!(waiting, filter(is_made_slot, checked.checks[slot].called_slots))
+    end
+    return found
 end
 
 # A result stays when it answers a test of a branch.

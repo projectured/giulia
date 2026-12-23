@@ -73,42 +73,17 @@ end
         end
     end
 
-    @testset "a function with an error keeps no code of the calls in it" begin
-        program = """
-            struct Label
-                name::String
-            end
-
-            function Base.:(<)(label::Label, limit::Int)
-                return ncodeunits(label.name) < limit
-            end
-
-            function is_below(value::Union{Int,Label}, limit::Int)
-                return value < limit
-            end
-
-            function test_number()
-                return is_below(1, 2)
-            end
-            """
-        wrong = "function is_below(value::Union{Int,Label}, limit::Int)\n    return value < limit || missing_name\nend"
-        # Of the functions with code, only the operator stays valid. The other block calls the tests.
-        kept_code = """"code": 2, "results": 0}}"""
-        with_server() do server
-            ask(arguments...; input = "") = chomp(ask_server(server, arguments...; input).text)
-            ask("set", "main"; input = program)
-            @test contains(ask("test", "main"), "\"passed\": 1")
-            ask("set", "main"; input = wrong)
-            @test endswith(ask("collect"), kept_code)
-        end
-        mktempdir() do folder
-            with_new_server(folder) do send
-                @test first(send("set", "main"; input = program)) == 0
-                @test contains(last(send("test", "main")), "\"passed\": 1")
-                send("set", "main"; input = wrong)
-                @test endswith(chomp(last(send("collect"))), kept_code)
-            end
-        end
+    @testset "what only a function with an error needs goes, in both servers" begin
+        same(line) = "function is_same(x::Any, y::Any)\n    $(line)return x == y\nend\nfunction test_same()\n    return is_same(\"a\", \"a\")\nend\n"
+        requests = [["set", "main", "--from", "1"] => same(""), ["test", "main"] => "", ["collect"] => "", ["set", "main", "--from", "2"] => same("nothing_here()\n    "),
+                    ["collect"] => "", ["set", "main", "--from", "3"] => same(""), ["test", "main"] => "", ["collect"] => ""]
+        ask_all(ask) = [chomp(ask(arguments, input)) for (arguments, input) in requests]
+        julia_answers = with_server(server -> ask_all((arguments, input) -> ask_server(server, arguments...; input).text))
+        answers = mktempdir(folder -> with_new_server(send -> ask_all((arguments, input) -> last(send(arguments...; input))), folder))
+        # The descriptions of the types stay with the comparison of two values of open types, and go with it. The tests run again after the correction.
+        count_kept_code(answer) = parse(Int, match(r"\"kept\": .*\"code\": (\d+)", answer)[1])
+        @test count_kept_code(answers[3]) > 20 && count_kept_code(answers[5]) <= 1 && contains(answers[7], "\"passed\": 1")
+        @test answers[[3, 5, 8]] == julia_answers[[3, 5, 8]]
     end
 
     @testset "a store that deletes gives the answers of a store that keeps all" begin
