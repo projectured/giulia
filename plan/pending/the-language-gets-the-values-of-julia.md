@@ -842,6 +842,8 @@ The steps of part 6.3:
   - `can_hold_value` and `make_open_value` of `Machine.c` compare only the types of the parts. They must compare the names too, and know a field with the type `NamedTuple`.
   - `has_no_fields` of `OpenField.gl` must say no for a type of tuples with names. Else `x.size` with a union of a struct and such a type throws in place of a read.
   - `FieldError.type` can hold only `NamedTuple` for such a tuple, and not its whole type.
+  - **Decision for the merge:** `item.width` with `item::Any` still ends the run when the value is a tuple with names, and the reason names `isa NamedTuple`. The compiler gives such a read the type of the fields with this name in the
+    structs of the program, and a part of a tuple can have each type. After the test, `options.width` gives `Any`. Rejected: `Any` for each open read, because a tuple is rare there and a field of a struct is not.
 - [x] The requests of an instance, the facts of a method, the comparison of two runs, and the values of an instance after an edit of a struct, in both servers. Done on 2026-12-23, before the read by a name.
   - **The report about two runs** names a part with its name, as `result.size.height`, and describes the tuple as `(width = 3, height = 6)`. Two values can now show the same and have two types, as the part `value` of
     `@NamedTuple{value}` and of `(value = 1,)`. The report then says `1 of another type`. Before, it said `in another object` for each two values that show the same.
