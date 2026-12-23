@@ -143,7 +143,8 @@ const TYPE_KINDS = Dict("nothing" => 1, "Nothing" => 1, "Int" => 2, "UInt8" => 3
                         "UInt16" => 9, "Float64" => 10, "Float32" => 11, "Char" => 12, "Symbol" => 13, "Bool" => 14, "String" => 15,
                         "DataType" => 21)
 const KIND_ADDRESS = 16
-const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN, KIND_FUNCTION, KIND_TUPLE, KIND_OPEN_TUPLE = 17, 18, 19, 20, 22, 23, 24
+const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN, KIND_FUNCTION, KIND_TUPLE, KIND_OPEN_TUPLE, KIND_NAMED_TUPLE, KIND_OPEN_NAMED_TUPLE =
+    17, 18, 19, 20, 22, 23, 24, 25, 26
 
 """
 The definitions of the types that the compiler defines, such as `ErrorException`. No program holds them. A field that no program sees has no name,
@@ -184,7 +185,7 @@ function list_type_fields(checked::CheckedProgram, type::String)
     definition = find_type_definition(checked.program, type)
     definition isa StructDefinition && return definition.fields
     is_shared_type(type) && return [TypedName("", String(chopprefix(chopsuffix(type, "}"), Compiler.SHARED_TYPE_START)), 0)]
-    startswith(type, Compiler.TUPLE_TYPE_START) && return list_tuple_parts(checked, type)
+    (startswith(type, Compiler.TUPLE_TYPE_START) || startswith(type, Compiler.NAMED_TUPLE_TYPE_START)) && return list_tuple_parts(checked, type)
     startswith(type, Compiler.CLOSURE_TYPE_START) || return TypedName[]
     return @lock COMPILER_LOCK begin
         (; program) = use_questions!(checked)
@@ -195,21 +196,24 @@ function list_type_fields(checked::CheckedProgram, type::String)
     end
 end
 
-"The parts of a tuple type. The name of each one is its place."
+"The parts of a tuple type. The name of each one is its place in a tuple without names."
 list_tuple_parts(checked::CheckedProgram, type::String) = @lock COMPILER_LOCK begin
     (; names) = use_questions!(checked).program
-    [TypedName(string(index), names.texts[part], 0) for (index, part) in enumerate(Compiler.get_part_types(names, Compiler.get_number!(names, type)))]
+    number = Compiler.get_number!(names, type)
+    [TypedName(names.texts[name], names.texts[part], 0) for (name, part) in zip(Compiler.list_layout_names(names, number), Compiler.get_part_types(names, number))]
 end
 
-"The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types."
+"The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types, but each value of `NamedTuple` is a tuple."
 function get_type_kind(program::Program, type::String)
     is_function_type(type) && return KIND_FUNCTION
     is_shared_type(type) && return KIND_MUTABLE_STRUCT
+    type == "NamedTuple" && return KIND_OPEN_NAMED_TUPLE
     definition = find_type_definition(program, type)
     definition isa StructDefinition && return definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
     (definition isa AbstractTypeDefinition || type == "Any" || startswith(type, "Union{")) && return KIND_OPEN
     startswith(type, "Ptr{") && return KIND_ADDRESS
     startswith(type, Compiler.TUPLE_TYPE_START) && return KIND_TUPLE
+    startswith(type, Compiler.NAMED_TUPLE_TYPE_START) && return KIND_NAMED_TUPLE
     type == "Tuple" && return KIND_OPEN_TUPLE
     return get(TYPE_KINDS, type, KIND_ARRAY)
 end

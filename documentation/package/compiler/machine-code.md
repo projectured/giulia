@@ -66,7 +66,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
 
   So the search, `===`, `objectid` and `isa` read the names as they read a part. `(;)` has the count 0. A part of a written type such as `@NamedTuple{a::Any}` has the number of this open type, because
   `typeof` gives it, and its value is an address with the number of its own type before it. The slot is also the abstract type `NamedTuple`, so `isa NamedTuple` and a method with this type
-  only read the number. In a field or in an array, a tuple with names has no word with its type: the description of its type has the names as a text, for the print and for `objectid`.
+  only read the number. In a field or in an array, a tuple with names has no word with its type: the description of its type has the names as a text, for the print and for `objectid`. It also says
+  whether only the run knows the type of a part, because the print of `(a = item,)` shows no type, and the print of a value of `@NamedTuple{a}` does.
 - **Calls with values of open types.** `width(item)` with `item::Item` calls the slot `select width(Item)`. Its code gives the run process the type
   at each place, and calls the entry `open width(M)` or `boxed width(M)` that the run process gives, with each argument as one pointer. The block
   `methods width(Item)` lists the methods that can fit, the types that each accepts, and which one accepts fewer types than which other one

@@ -313,15 +313,16 @@ static void show_tuple(Printer *printer, int64_t type, const char *value, int64_
 
 static void put_tuple_type(Printer *printer, int64_t type, const Tuple *tuple);
 
-// Shows `(a = 1, b = "a")`. A part with an open type does not show its type, so the type of the tuple stands before the parts, which then have no names, as in
-// `@NamedTuple{a}((1,))`.
+// Shows `(a = 1, b = "a")`. A part with a written open type does not show its type, so the type of the tuple stands before the parts, which then have no names, as
+// in `@NamedTuple{a}((1,))`.
 static void show_named_tuple(Printer *printer, int64_t type, const char *value, int64_t typeinfo) {
     PartWalk walk = start_parts(printer, type, value);
     if (walk.count == 0) {
         put(printer, "NamedTuple()");
         return;
     }
-    for (PartWalk part = walk; read_next_part(printer, &part);) {
+    bool is_written = walk.open.tuple || !has_parts_limit(walk.type_part);
+    for (PartWalk part = walk; is_written && read_next_part(printer, &part);) {
         if (get_kind(printer, part.part_type) != VALUE_OPEN) continue;
         if (walk.open.tuple) put_tuple_type(printer, type, walk.open.tuple);
         else put_name(printer, type);
@@ -339,7 +340,7 @@ static void show_named_tuple(Printer *printer, int64_t type, const char *value, 
         name += size + 1;
         put(printer, " = ");
         // An array with elements of the type `NamedTuple` says nothing about the parts.
-        show(printer, walk.part_type, walk.part_value, typeinfo == type && !walk.open.tuple ? walk.part_type : 0);
+        show(printer, walk.part_type, walk.part_value, typeinfo == type && !walk.open.tuple && is_written ? walk.part_type : 0);
     }
     put(printer, walk.count == 1 ? ",)" : ")");
 }

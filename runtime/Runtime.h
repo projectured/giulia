@@ -82,7 +82,8 @@ typedef struct {
     int64_t seed;                       // the number with which `objectid` starts for the type
     int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`
     int64_t fields[];                   // for each field: its offset, and the type number of its type; for `WeakRef` also the type number of `Nothing`;
-                                        // for a tuple with names also the type number of `Symbol`, and a `Text` with the names
+                                        // for a tuple with names also the type number of `Symbol`, whether only the run
+                                        // knows the type of a part, and a `Text` with the names
 } JuliaPart;
 
 static inline const JuliaPart *find_julia_part(const TypeDescription *description) {
@@ -134,7 +135,10 @@ static inline bool has_part_names(const JuliaPart *part) {
 }
 
 // The names of the parts of a tuple of the kind `VALUE_NAMED_TUPLE`, such as `width,height`.
-static inline const Text *get_part_names(const JuliaPart *part) { return (const Text *)&part->fields[2 * part->count + 1]; }
+static inline const Text *get_part_names(const JuliaPart *part) { return (const Text *)&part->fields[2 * part->count + 2]; }
+
+// Whether a part with an open type in a tuple of this kind has the type of its value. The type of the tuple is then one that no program can write.
+static inline bool has_parts_limit(const JuliaPart *part) { return part->fields[2 * part->count + 1]; }
 
 typedef struct {
     char *elements;

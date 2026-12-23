@@ -829,8 +829,18 @@ The steps of part 6.3:
 - [x] The form in a place of an open type, the type `NamedTuple`, and the print. Done on 2026-12-23. The names stand as one symbol before the parts, so `find_next_part` reads them for the search, `===`, `objectid` and
   the content of a value. The description of a type such as `@NamedTuple{a::Int}` has the names as a text, for a tuple in a field or in an array. Julia prints a tuple with a part of an open type with its type, as
   `@NamedTuple{a}((1,))`, and the print follows it.
-- [ ] `getfield` with a name that is a value, and `FieldError`.
-- [ ] The requests of an instance, the facts of a method, the comparison of two runs, and the values of an instance after an edit of a struct, in both servers.
+- [ ] `getfield` with a name that is a value, and `FieldError`. This step waits until the branch `open-fields` has the `main` of now: it brings the read of a field by its name in the run, and `FieldError`. Its session named four facts for this step:
+  - `find_field` keeps its answer for the pair of a name and a type. All tuples with names have one type number in an open place, so they need a search of their own, without a row in the table.
+  - `can_hold_value` and `make_open_value` of `Machine.c` compare only the types of the parts. They must compare the names too, and know a field with the type `NamedTuple`.
+  - `has_no_fields` of `OpenField.gl` must say no for a type of tuples with names. Else `x.size` with a union of a struct and such a type throws in place of a read.
+  - `FieldError.type` can hold only `NamedTuple` for such a tuple, and not its whole type.
+- [x] The requests of an instance, the facts of a method, the comparison of two runs, and the values of an instance after an edit of a struct, in both servers. Done on 2026-12-23, before the step above, which waits for the
+  `FieldError` of the branch `open-fields`.
+  - **The report about two runs** names a part with its name, as `result.size.height`, and describes the tuple as `(width = 3, height = 6)`. Two values can now show the same and have two types, as the part `value` of
+    `@NamedTuple{value}` and of `(value = 1,)`. The report then says `1 of another type`. Before, it said `in another object` for each two values that show the same.
+  - **A variable of the type `NamedTuple` can hold each struct and each function,** so an update of the instance walks from it as from `Any`.
+  - **A request did not find the variable of a short keyword,** as in `draw(text; scale)`, and so not that of `(; scale)`. One line repaired both.
+  - **The description of a tuple with names says whether only the run knows the type of a part.** The instance prints a variable from the description of its type, and `(a = item,)` prints without a type in Julia.
 - [ ] The random programs, the documents, the seed and the exact measures.
 
 ### Part 7: the proof of the step

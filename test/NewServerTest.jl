@@ -2300,7 +2300,7 @@ end
     end
 
     @testset "the answers about a program with tuples are those of the server in Julia" begin
-        program = """
+        tuple_program = """
             abstract type Source end
             mutable struct Counter <: Source
                 total::Int
@@ -2360,7 +2360,74 @@ end
                 return true
             end
             """
-        function drive(send, folder, with_other)
+        added_text = "function swap(pair::Tuple{Counter,Int})::Tuple{Int,Counter}\n    return (pair[2], pair[1])\nend\nfunction test_swap()\n    return swap((Counter(1), 3))[1] == 3\nend"
+        # The same program with names of the parts. An argument converts nothing, so a function gives the tuple with a part of the type `Source`.
+        named_tuple_program = """
+            abstract type Source end
+            mutable struct Counter <: Source
+                total::Int
+            end
+            struct Problem <: Exception
+                value::Any
+            end
+            function read_total(counter::Counter)
+                counter.total = counter.total + 1
+                return counter.total
+            end
+            function add_total(pair::@NamedTuple{counter::Counter,step::Int}, limit::Int)::Int
+                requires(pair.step < limit)
+                counter, number = pair
+                return counter.total + number
+            end
+            function make_pair(counter::Counter, step::Int)::@NamedTuple{source::Source,step::Int}
+                return (source = counter, step = step)
+            end
+            function read_pair(pair::@NamedTuple{source::Source,step::Int})
+                declares(reads_only)
+                return read_total(pair.source) + pair.step
+            end
+            function read_items(items::Vector{Any}, pair::@NamedTuple{source::Source,step::Int})
+                declares(writes, pair)
+                item = items[1]
+                if item isa @NamedTuple{source::Source,step::Int}
+                    return read_total(item.source) + read_total(pair.source)
+                end
+                return 0
+            end
+            function make_items(total::Int)
+                items = Any[]
+                push!(items, make_pair(Counter(total), 2))
+                return items
+            end
+            function test_add()
+                return add_total((counter = Counter(1), step = 2), 5) == 3
+            end
+            function test_limit()
+                return add_total((counter = Counter(1), step = 7), 5) == 8
+            end
+            function test_pair()
+                return read_pair(make_pair(Counter(1), 2)) == 4
+            end
+            function test_items()
+                return read_items(make_items(1), make_pair(Counter(3), 1)) == 6
+            end
+            function test_shared()
+                counter = Counter(1)
+                items = Any[]
+                push!(items, make_pair(counter, 2))
+                return read_items(items, make_pair(counter, 1)) == 5
+            end
+            function test_throw()
+                items = make_items(1)
+                if length(items) == 1
+                    throw(Problem((first = 1, item = (counter = Counter(1), step = 2), rest = (;))))
+                end
+                return true
+            end
+            """
+        added_named_text = "function swap(pair::@NamedTuple{counter::Counter,step::Int})::@NamedTuple{step::Int,counter::Counter}\n    return (step = pair.step, counter = pair.counter)\nend\n" *
+                           "function test_swap()\n    return swap((counter = Counter(1), step = 3)).step == 3\nend"
+        function drive(send, folder, with_other, program, added)
             answers = String[]
             ask(arguments...; input = "") = push!(answers, send(arguments...; input))
             ask("set", "main"; input = program)
@@ -2371,7 +2438,7 @@ end
             ask("branch", "agent", "main")
             ask("rename", "main", "Counter", "Tally")
             ask("test", "main")
-            ask("set", "agent"; input = "function swap(pair::Tuple{Counter,Int})::Tuple{Int,Counter}\n    return (pair[2], pair[1])\nend\nfunction test_swap()\n    return swap((Counter(1), 3))[1] == 3\nend")
+            ask("set", "agent"; input = added)
             ask("merge", "agent", "main")
             ask("show", "main", "swap")
             # A struct in a tuple of an open place gets a field.
@@ -2390,18 +2457,32 @@ end
         end
         ask_julia(server) = (arguments...; input = "") -> chomp(ask_server(server, arguments...; input).text)
         ask_new(send) = (arguments...; input = "") -> chomp(last(send(arguments...; input)))
-        julia_answers = mktempdir(folder -> with_server(server -> drive(ask_julia(server), folder, action -> with_server(other -> action(ask_julia(other))))))
-        answers = mktempdir(folder -> with_new_server(send -> drive(ask_new(send), folder, action -> mktempdir(second -> with_new_server(other -> action(ask_new(other)), second))), folder))
-        @test answers == julia_answers
-        has_answer(part) = any(answer -> contains(answer, part), answers)
-        @test has_answer(""""reason": "the caller broke `pair[2] < limit` of `add_total(Tuple{Counter,Int}, Int)`", "call": "add_total((Counter(1), 7), 5)", "expression": "requires(pair[2] < limit)\"""")
-        # The check of a declaration reads the objects that a tuple holds, also in a place of an open type. An object in two arguments, of which the declaration names one, has no check.
-        @test has_answer(""""reason": "`read_pair(Tuple{Source,Int})` declares `reads_only`, and its run changed the argument `pair`", "call": "read_pair((Counter(2), 2))\"""")
-        @test has_answer("its run changed the argument `items` at a place that the declaration does not name\", \"call\": \"read_items([(Counter(2), 2)], (Counter(4), 1))\"")
-        @test has_answer("{\"passed\": 2, ") && has_answer(""""reason": "Problem((1, (Counter(1), 2), ()))\"""") && has_answer(""""reason": "Problem((1, (Tally(1), 2), ()))\"""")
-        # A new name compiles nothing, and the merge gives it to the types in the tuple types.
-        @test has_answer("function swap(pair::Tuple{Tally,Int})::Tuple{Int,Tally}")
-        @test has_answer(""""message": "Tally has 2 fields, it gets 1 values\"""")
+        cases = [(tuple_program, added_text, [
+                      """"reason": "the caller broke `pair[2] < limit` of `add_total(Tuple{Counter,Int}, Int)`", "call": "add_total((Counter(1), 7), 5)", "expression": "requires(pair[2] < limit)\"""",
+                      # The check of a declaration reads the objects that a tuple holds, also in a place of an open type. An object in two arguments, of which the declaration names one,
+                      # has no check.
+                      """"reason": "`read_pair(Tuple{Source,Int})` declares `reads_only`, and its run changed the argument `pair`", "call": "read_pair((Counter(2), 2))\"""",
+                      """its run changed the argument `items` at a place that the declaration does not name", "call": "read_items([(Counter(2), 2)], (Counter(4), 1))\"""",
+                      """"reason": "Problem((1, (Counter(1), 2), ()))\"""", """"reason": "Problem((1, (Tally(1), 2), ()))\"""",
+                      # A new name compiles nothing, and the merge gives it to the types in the tuple types.
+                      "function swap(pair::Tuple{Tally,Int})::Tuple{Int,Tally}"]),
+                 (named_tuple_program, added_named_text, [
+                      """"reason": "the caller broke `pair.step < limit` of `add_total(@NamedTuple{counter::Counter,step::Int}, Int)`", "call": "add_total((counter = Counter(1), step = 7), 5)\"""",
+                      """"reason": "`read_pair(@NamedTuple{source::Source,step::Int})` declares `reads_only`, and its run changed the argument `pair`", "call": "read_pair((source = Counter(2), step = 2))\"""",
+                      """its run changed the argument `items` at a place that the declaration does not name", "call": "read_items([(source = Counter(2), step = 2)], (source = Counter(4), step = 1))\"""",
+                      """"reason": "Problem((first = 1, item = (counter = Counter(1), step = 2), rest = NamedTuple()))\"""",
+                      """"reason": "Problem((first = 1, item = (counter = Tally(1), step = 2), rest = NamedTuple()))\"""",
+                      "function swap(pair::@NamedTuple{counter::Tally,step::Int})::@NamedTuple{step::Int,counter::Tally}"])]
+        for (program, added, parts) in cases
+            julia_answers = mktempdir(folder -> with_server(server -> drive(ask_julia(server), folder, action -> with_server(other -> action(ask_julia(other))), program, added)))
+            answers = mktempdir() do folder
+                with_new_server(send -> drive(ask_new(send), folder, action -> mktempdir(second -> with_new_server(other -> action(ask_new(other)), second)), program, added), folder)
+            end
+            @test answers == julia_answers
+            for part in [parts; "{\"passed\": 2, "; """"message": "Tally has 2 fields, it gets 1 values\""""]
+                @test (part, any(answer -> contains(answer, part), answers)) == (part, true)
+            end
+        end
     end
 
     @testset "a request runs at its safety level" begin

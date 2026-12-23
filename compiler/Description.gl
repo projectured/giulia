@@ -227,8 +227,8 @@ end
 # The words of the part of a description for the print and for `objectid`, each a constant of LLVM without its type: the kind of a value, the
 # type number of the type itself, the number with which `objectid` starts for the type, and then for an array the type number of its
 # elements, or for a struct and a tuple the count of its shown fields and, for each one, its offset and the type number of its type. A tuple with
-# names then has the type number of `Symbol` and a text with the names, such as `width,height`. It holds no other name: the print reads the names of the types in the names of the program. The type numbers are slots that it adds to `slots`, so a code that reaches
-# a type reaches each type that the print of its values can meet. `slots` starts with the slot of the type itself.
+# names then has the type number of `Symbol`, whether only the run knows the type of a part, and a text with the names, such as `width,height`. It holds no other
+# name: the print reads the names of the types in the names of the program. The type numbers are slots that it adds to `slots`, so a code that reaches a type reaches each type that the print of its values can meet. `slots` starts with the slot of the type itself.
 function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_type::String)
     names = program.names
     kind = get_value_kind(program, type)
@@ -248,6 +248,11 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_t
         end
         if kind == VALUE_NAMED_TUPLE
             push!(part, add_type_slot!(names, slots, NAME_SYMBOL))
+            if has_parts_limit(names, type)
+                push!(part, "1")
+            else
+                push!(part, "0")
+            end
             add_text_words!(part, join_part_names(names, type))
         end
     else
