@@ -811,6 +811,54 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "an executable names the condition of a struct that a method, a closure or a call of the struct breaks" begin
+        program = """
+            struct Mark
+                number::Int
+            end
+            mutable struct List
+                items::Vector{Mark}
+                count::Int
+            end
+            maintains(List, list -> list.count <= length(list.items))
+            maintains(Mark, mark -> mark.number < 9)
+            function add!(list::List; number::Int = 1)
+                list.count = list.count + number
+                return list.count
+            end
+            function drop_later!(list::List)
+                drop = () -> pop!(list.items)
+                drop()
+                return list.count
+            end
+            function show_list(arguments::Vector{String})::Int
+                list = List([Mark(1), Mark(2)], 2)
+                if length(arguments) == 1
+                    return add!(list; number = 3)
+                elseif length(arguments) == 2
+                    return drop_later!(list)
+                elseif length(arguments) == 3
+                    return Mark(9).number
+                end
+                return list.count
+            end
+            """
+        in_list(method, value) = "list: `$method` broke `list.count <= length(list.items)` of `List`, with list = List($value)\nlist: made from program 2 of main\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = program)
+                build(level) = first(send("build", "main", "show_list(Vector{String})", joinpath(folder, "list"), "--safety", level))
+                @test build("2") == 0
+                path = joinpath(folder, "list")
+                @test run_file(`$path`) == (2, "", "")
+                @test run_file(`$path a`) == (1, "", in_list("add!(List)", "[Mark(1), Mark(2)], 5"))
+                @test run_file(`$path a b`) == (1, "", in_list("Closure {1, drop_later!(List)}()", "[Mark(1)], 2"))
+                @test run_file(`$path a b c`) == (1, "", "list: `show_list(Vector{String})` broke `mark.number < 9` of `Mark`, with mark = Mark(9)\nlist: made from program 2 of main\n")
+                @test build("1") == 0 && run_file(`$path a`) == (5, "", "") && run_file(`$path a b c`) == (9, "", "")
+            end
+        end
+    end
+
     @testset "a second build compiles only the function that an edit changed, and one program gives the same bytes" begin
         mktempdir() do folder
             with_new_server(folder) do send

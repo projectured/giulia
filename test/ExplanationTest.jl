@@ -410,6 +410,32 @@ const LETTER_PROGRAM = """
         end
     end
 
+    @testset "a broken condition of a struct" begin
+        program = """
+            mutable struct List
+                items::Vector{Int}
+                count::Int
+            end
+            maintains(List, list -> list.count <= length(list.items))
+            function add!(list::List)
+                push!(list.items, 7)
+                list.count = list.count + 1
+                return list.count
+            end
+            function test_add()
+                return add!(List([5], 1)) == 2
+            end
+            """
+        reason(method, value) = "`$method` broke `list.count <= length(list.items)` of `List`, with list = List($value)"
+        # The traced run of the good program checks the same values as the traced run of the other one, and none of them is broken.
+        answer = explain_edits("test_add()", program, replace(program, "+ 1" => "+ 2"))
+        @test contains(answer, "\"exception\": \"ConditionError\", \"reason\": \"$(reason("add!(List)", "[5, 7], 3"))\"")
+        @test contains(answer, "\"ended\": {\"exception\": \"ConditionError\", \"reason\": \"$(reason("add!(List)", "[5, 7], 3"))\", \"call\": \"add!(List([5], 1))\"")
+        # The call of the struct has an expression.
+        answer = explain_edits("test_add()", program, replace(program, "[5], 1" => "[5], 2"))
+        @test contains(answer, "\"reason\": \"$(reason("test_add()", "[5], 2"))\", \"call\": \"test_add()\", \"expression\": \"List([5], 2)\"")
+    end
+
     @testset "a merge of two branches that pass" begin
         with_server() do server
             ask(arguments...; input = "") = ask_server(server, arguments...; input).text

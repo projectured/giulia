@@ -197,7 +197,7 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
                 append_text!(bytes, reason)
             end
         end
-        if tree.kind == NODE_FUNCTION && level == 2
+        if (tree.kind == NODE_FUNCTION || tree.kind == NODE_CLOSURE) && level == 2
             append_struct_conditions!(bytes, bound, slots, slot_numbers, index)
         end
         # The place 0 is the measure of the method, and each other place is that of a loop.

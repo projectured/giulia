@@ -1302,6 +1302,40 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "a request checks the condition of a struct, also for its own steps" begin
+        program = """
+            mutable struct List
+                items::Vector{Int}
+                count::Int
+            end
+            maintains(List, list -> list.count <= length(list.items))
+            function make_list()
+                return List([1, 2], 2)
+            end
+            function add_wrong!(list::List)
+                list.count = list.count + 1
+                return list.count
+            end
+            """
+        reason(breaker, value) = "$breaker broke `list.count <= length(list.items)` of `List`, with list = List($value)"
+        with_instance_server(; program) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            evaluate(text) = (answer = ask_json(send, "evaluate", "a", text); (answer["code"], get(answer, "value", nothing), get(answer, "reason", nothing)))
+            @test evaluate("list = make_list()\nlist.count = 1\npush!(list.items, 3)\nlist.count = 3\nlist.count") == (0, "3", nothing)
+            @test evaluate("add_wrong!(list)") == (1, nothing, reason("`add_wrong!(List)`", "[1, 2, 3], 4"))
+            # A request that ends with a fault changes no variable.
+            @test evaluate("list.count") == (0, "3", nothing)
+            @test evaluate("list.count = 4") == (1, nothing, reason("the request", "[1, 2, 3], 4"))
+            @test evaluate("pop!(list.items)") == (1, nothing, reason("the request", "[1, 2], 3"))
+            @test evaluate("drop = () -> pop!(list.items)\ndrop()\n1") == (1, nothing, reason("the request", "[1, 2], 3"))
+            @test evaluate("List([1], 2)") == (1, nothing, reason("the request", "[1], 2"))
+            @test evaluate("other = make_list()\ntext = \"no\"\ntry\n    add_wrong!(other)\ncatch exception\n    if exception isa ConditionError\n        text = \"caught\"\n    end\nend\ntext") ==
+                  (0, "\"caught\"", nothing)
+            @test ask_json(send, "delete", "main", "maintains(List)")["code"] == 0 && ask_json(send, "update", "a")["code"] == 0
+            @test evaluate("list.count = 4\nlist.count") == (0, "4", nothing)
+        end
+    end
+
     @testset "a value of a changed struct that no variable holds stays where no search reads it" begin
         with_instance_server(; program = PLACES_PROGRAM) do send, server, folder
             ask_json(send, "start", "main", "a")

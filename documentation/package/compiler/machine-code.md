@@ -150,6 +150,7 @@ and the 106th is the list of the scoped values ([Scoped values](#scoped-values))
 | `compute_content` | gives a number of the content of an argument, for a method that declares what it changes ([The content of an argument](#the-content-of-an-argument)) |
 | `make_tuple`, `find_part`, `take_part` | make an open tuple from values of open types; give the place of a part in it; give a part as a value of an open type |
 | `count_memory` | gives the bytes that the run took for its values until now, for a method that declares `makes_nothing` ([The memory that a method takes](#the-memory-that-a-method-takes)) |
+| `touch_value` | puts a value into the list of the values whose conditions wait for a check ([The condition of a struct](#the-condition-of-a-struct)) |
 | `throw` | continues the run at the handler of the last `try` that waits, or ends the run; it never returns |
 | `rethrow`, `make_backtrace` | throws an exception again with the calls that waited at its first throw; gives the value of `catch_backtrace()` |
 | `set_scoped_value`, `leave_scoped_values` | gives a scoped value a new value at the start of a `with`; takes the last changes back at its end |
@@ -338,6 +339,35 @@ The number only grows, also when a search for free memory gives pages back or mo
 the run closed, those of each large value, and those of the room from its start to `next`. In a traced run it has the bytes of both regions of the side.
 A method without this declaration, and all code at the levels 1 and 0, does not ask for the number.
 
+### The condition of a struct
+
+At the safety level 2, the run also checks each `maintains`
+([decision 171](../../design/architecture-decisions.md#171-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends)). [StructCheck.gl](../../../compiler/StructCheck.gl) writes the
+code. A call that makes a value calls the condition at once. Each other step puts the value into a list of the machine first, and the end of the method checks it:
+
+```text
+function drop!(list::List)
+    items = list.items                        touch_value(table, mark, condition, list)
+    pop!(items)
+    return length(items)                      check_touched(table, mark + 1), then the checks of the `provides`
+end
+```
+
+- **`mark` is an address in the frame of the method.** `check_touched` takes each value with a mark below its limit out of the list and calls the condition for it. The frames of the methods that
+  this method called lie below its own frame, so their marks do too.
+- **`condition` is a constant** (`TouchedCondition` of [Runtime.h](../../../runtime/Runtime.h)): the slots of the method and of the condition for the fault, the slot `open maintains(List)`, whose code takes the
+  address of a value, and the size of a struct that can not change. The bytes of such a value lie in the list, so the check makes no value in the memory of the program.
+- **An assignment to a field puts the value into the list at the assignment, and a change of an array at the read of the array from the value.** So nothing follows the array through the variables.
+- **An array that only goes to methods has a flag.** The code reads it from the constant `@g$0`, whose bytes are the answer of `ASK_CHANGED_READS`, and puts the value into the list only when one of the
+  methods can change the array.
+- **A loop can touch one value many times.** `touch_value` looks at the last 8 entries first. When the list reaches 1 MB, the machine takes equal entries out, and it makes the list longer only when
+  more than half of it is still there. A list of 256 MB ends the run as full memory does.
+- **An exception skips the end of a method,** so its values stay in the list. The code of a `catch` checks the values with a mark below the stack pointer of its handler, after it took the exception. A
+  `finally` checks none, because it throws the exception again. One with a `return`, a `break` or a `continue` that leaves it can drop the exception, so it checks them as a `catch` does.
+- **The run names a broken value one time.** When an exception ends the check of a value, the machine takes note that each other entry of this value which the exception leaves needs no check
+  (`leave_touched_values` of [Machine.c](../../../runtime/Machine.c)).
+- **The fault `FAULT_MAINTAINS` has two numbers:** the slot of the method with the slot of the condition, and the address of the value. The search for free memory keeps each value of the list alive.
+
 ## Floats
 
 Each operation with floats is an instruction of LLVM without a flag that lets LLVM join or reorder two of them. So a
@@ -513,7 +543,8 @@ function, so the marks of a test name each function whose code ran, also as a co
 so an edit of the small function gives the caller another key. A method of default values, such as `default f(Int)`, the first value of a scoped value, such as
 `first DEPTH()`, a slot with keywords and the definition of a method with keywords are never copied, so an edit of a default value, of a first value or of a keyword gives no caller another key. A function
 with a `try` is never copied either, because its handler belongs to its own frame. At the safety level 2, a method that declares `ends`,
-`throws_nothing` or `throws` is never copied: its record is in its frame, and the run finds the calls that an exception leaves by the places of their frames.
+`throws_nothing` or `throws` is never copied: its record is in its frame, and the run finds the calls that an exception leaves by the places of their frames. The same holds for a method that can
+break the condition of a struct.
 The word `@noinline` before a method says that no caller holds a copy of it, so an edit of the method gives no caller another key.
 
 The nodes of a side statement without code do not count for the limit: a condition whose check does not run at the safety level, and a

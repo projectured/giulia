@@ -3575,6 +3575,35 @@ end
   [NewServerTest.jl](../../test/NewServerTest.jl). In the comparison `language`, stock Julia checks each fresh result after its call: no object of it is an old one or a written text, and no object that
   the arguments and the result reach holds it ([KeptObjects.jl](../../test/KeptObjects.jl)).
 
+## 171. A run at level 2 checks the condition of a struct where a method ends
+
+**The owner** decided the form and the word on 2026-12-23: `maintains(List, list -> list.count <= length(list.items))` is a definition of its own beside the struct. All points below are choices of the
+assistant inside [the plan of the facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), step 9.
+
+```julia
+function add!(list::List, item::Int)
+    list.count = list.count + 1          # the condition is broken here, and only this method can see it
+    push!(list.items, item)              # and it is true again
+    return list.count                    # the check runs here
+end
+```
+
+- **The end of a method checks each value that a step of the method can break,** and a call that makes a value checks it at once. The fault names the method, the condition and the value:
+  `` `drop!(List)` broke `list.count <= length(list.items)` of `List`, with list = List([1], 2) ``. **Rejected: a check after each step,** because `push!` and the new count are two steps.
+- **The condition is the method `maintains(List)`** of a function of the language, as `length(Stack)` is for `length(stack)`. So the store, the merge and the names need no new form, and an edit of the
+  condition does not change the struct. **Rejected: a part of the struct.** Then each reader of a struct reads again after an edit of the condition.
+- **The condition reads only what its value holds:** its fields and the arrays in them. A condition about another object is an error, because a method can change this object without the list.
+- **The values wait in a list of the run,** which has the address of the frame of the method for each one. A loop can touch many lists, one after another, and all of them must keep the condition only at
+  the end. **Rejected: a hidden variable for each step,** which holds one value.
+- **A call that gets an array and only reads it causes no check.** The facts of the called method say so. **Rejected: a check after each such call.** It costs a run of the condition for each read, and
+  it gives the fault to a method that changed nothing.
+- **A `catch` checks what the methods that the exception left have touched,** because the program can still use these values. So a `catch` around such a call can throw a `ConditionError`, and the facts of the
+  method say so. An exception that leaves the program needs no check.
+- **A check is a test and no proof.** The compiler does not follow an array that another method gives as its result, nor one that a tuple in a variable, a closure or another struct holds.
+- **Stock Julia does not check it,** and at the levels 1 and 0 there is no check. The code of a program is then the same as without the `maintains`.
+- **Shown by:** [StructCheckTest.jl](../../test/StructCheckTest.jl), with a search for free memory at each value and at each check of the code, and "the steps that can break the condition of a struct" in
+  [NewServerTest.jl](../../test/NewServerTest.jl).
+
 ## Open decisions
 
 | Question | Used now |
