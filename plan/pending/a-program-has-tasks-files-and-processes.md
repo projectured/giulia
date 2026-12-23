@@ -981,6 +981,14 @@ Facts of the merge with `parse` and `tryparse`, 2026-12-23:
 - **The run process keeps the message of the last `parse` that failed in one word,** `number_message` in `runtime/Machine.c`. This is right on one thread, because the exception copies the message at once. Step 5 needs
   one word for each thread.
 
+Facts of the first land, 2026-12-23:
+
+- **Two programs of `TaskLibraryTest` were red on GitHub, and the test was wrong.** Their order or their upper bound came from the clock. On a slow machine, stock Julia itself gives another order. Such a program now looks at
+  the clock before each wait and tries again with longer pauses, and an upper bound holds for one of five tries. All programs with a clock gave one result in both languages with eight busy processes on two cores.
+- **An open difference: two late timers.** When a program makes two timers and computes past both times without a wait, Giulia calls their functions in the order in which the program made them, and Julia in the order of the times.
+  The task of a timer starts to sleep at the first wait, and `sleep` knows no time that is over. The repair needs a sleep until a fixed time, which is a function inside the run process.
+- **A task that fails drops the place of its last call first,** so a sample of a profile reads no old frame.
+
 The checks of the whole part, on 2026-12-23, with the code of all branches before this one:
 
 - All 65 test files pass. `TaskTest` needs 3.5 % of the budget of the test files, and `TaskLibraryTest` 1.1 %.

@@ -443,15 +443,34 @@ const TIMER_TEXT = TEXT_FUNCTIONS * """
         return join_texts(steps, " ")
     end
 
-    function time_order(text::String)
+    # A timer calls its function when a task waits, in Julia and in Giulia. On a slow machine, its time can come before each task of a program waits for it, and
+    # the order is then another one. So such a program checks the clock before each wait. When a wait starts too late, the program tries again with pauses of
+    # twice the length. Julia counts whole milliseconds, so a time can come up to 2 ms before its place.
+    function is_before(start::UInt64, seconds::Float64)::Bool
+        return Float64(time_ns() - start) < (seconds - 0.002) * 1.0e9
+    end
+    function try_until_early(action::Function)::String
+        pause = 0.01
+        steps = action(pause)::Vector{String}
+        while length(steps) == 0
+            pause = pause * 2.0
+            steps = action(pause)::Vector{String}
+        end
+        return join_texts(steps, " ")
+    end
+
+    function order_waits(pause::Float64)::Vector{String}
         steps = String[]
-        timer = Timer(0.05) do timer
+        is_early = true
+        start = time_ns()
+        timer = Timer(pause) do timer
             push!(steps, combine_texts(["called ", show(isopen(timer))]))
             return
         end
         others = Task[]
         for number in 1:3
             push!(others, @async begin
+                is_early = is_early && is_before(start, pause)
                 wait(timer)
                 push!(steps, make_number_text(number))
             end)
@@ -461,12 +480,20 @@ const TIMER_TEXT = TEXT_FUNCTIONS * """
         for other in others
             wait(other)
         end
-        return join_texts(steps, " ")
+        if !is_early
+            return String[]
+        end
+        return steps
+    end
+    function time_order(text::String)
+        return try_until_early(order_waits)
     end
 
-    function time_interval(text::String)
+    function repeat_calls(pause::Float64)::Vector{String}
         count = 0
-        timer = Timer(0.01; interval = 0.01) do timer
+        is_early = true
+        start = time_ns()
+        timer = Timer(pause; interval = pause) do timer
             count = count + 1
             if count == 3
                 close(timer)
@@ -475,17 +502,24 @@ const TIMER_TEXT = TEXT_FUNCTIONS * """
         end
         steps = String[]
         while isopen(timer)
+            is_early = is_early && is_before(start, pause * Float64(length(steps) + 1))
             push!(steps, catch_text(() -> wait(timer)))
         end
         push!(steps, catch_text(() -> wait(timer)))
         sleep(0.05)
         push!(steps, make_number_text(count))
-        return join_texts(steps, " ")
+        if !is_early
+            return String[]
+        end
+        return steps
+    end
+    function time_interval(text::String)
+        return try_until_early(repeat_calls)
     end
 
     function time_waits(text::String)
-        timer = Timer(0.005; interval = 0.005)
         start = time_ns()
+        timer = Timer(0.005; interval = 0.005)
         for number in 1:4
             wait(timer)
         end
@@ -532,24 +566,34 @@ const TIMER_TEXT = TEXT_FUNCTIONS * """
         return join_texts(steps, " ")
     end
 
-    function time_two(text::String)
+    function call_three(pause::Float64)::Vector{String}
         steps = String[]
-        late = Timer(timer -> push!(steps, "late"), 0.14)
-        early = Timer(timer -> push!(steps, "early"), 0.02)
-        middle = Timer(timer -> push!(steps, "middle"), 0.08; interval = 10)
+        start = time_ns()
+        late = Timer(timer -> push!(steps, "late"), pause * 14.0)
+        early = Timer(timer -> push!(steps, "early"), pause * 2.0)
+        middle = Timer(timer -> push!(steps, "middle"), pause * 8.0; interval = 100)
+        is_early = is_before(start, pause * 2.0)
         wait(late)
         push!(steps, show(isopen(middle)))
         close(middle)
-        return join_texts(steps, " ")
+        if !is_early
+            return String[]
+        end
+        return steps
+    end
+    function time_two(text::String)
+        return try_until_early(call_three)
     end
 
-    function time_slow_call(text::String)
+    # The function sleeps longer than the interval. So its next call starts at once, and the other task has more waits than the function has calls. A slow machine
+    # needs more time, so one of five tries must be in the time.
+    function call_slowly(pause::Float64)::String
         count = 0
         start = time_ns()
         ends = Float64[]
-        timer = Timer(0.02; interval = 0.02) do timer
+        timer = Timer(pause * 2.0; interval = pause * 2.0) do timer
             count = count + 1
-            sleep(0.05)
+            sleep(pause * 5.0)
             push!(ends, Float64(time_ns() - start) / 1.0e9)
             if count == 3
                 close(timer)
@@ -566,22 +610,39 @@ const TIMER_TEXT = TEXT_FUNCTIONS * """
             end
         end
         sleep(0.01)
-        return join_texts([make_number_text(count), show(waits >= 5), show(ends[3] > 0.165 && ends[3] < 0.215)], " ")
+        return join_texts([make_number_text(count), show(ends[3] > pause * 16.5), show(waits >= 5 && ends[3] < pause * 21.5)], " ")
+    end
+    function time_slow_call(text::String)
+        pause = 0.01
+        result = call_slowly(pause)
+        for number in 1:4
+            if result != "3 true false"
+                return result
+            end
+            pause = pause * 2.0
+            result = call_slowly(pause)
+        end
+        return result
     end
 
     function time_out(text::String)
         calls = 0
         start = time_ns()
-        steps = [show(timedwait(() -> true, 5)), show(timedwait(() -> false, 0.03; pollint = 0.01)), show(timedwait(() -> false, 0; pollint = 0.001))]
-        push!(steps, show(timedwait(10.0; pollint = 0.001) do
+        steps = [show(timedwait(() -> true, 30)), show(timedwait(() -> false, 0.03; pollint = 0.01)), show(timedwait(() -> false, 0; pollint = 0.001))]
+        push!(steps, show(timedwait(30.0; pollint = 0.001) do
             calls = calls + 1
             return calls == 7
         end))
         push!(steps, make_number_text(calls))
-        task = @async sleep(0.03)
+        gate = Event()
+        task = @async wait(gate)
         push!(steps, show(timedwait(() -> istaskdone(task), 0.001; pollint = 0.001)))
-        push!(steps, show(timedwait(() -> istaskdone(task), 5; pollint = 0.001)))
-        push!(steps, show(Float64(time_ns() - start) < 2.0e9))
+        @async begin
+            sleep(0.03)
+            notify(gate)
+        end
+        push!(steps, show(timedwait(() -> istaskdone(task), 30; pollint = 0.001)))
+        push!(steps, show(Float64(time_ns() - start) < 2.0e10))
         return join_texts(steps, " ")
     end
 
