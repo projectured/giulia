@@ -1186,6 +1186,12 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
     elseif node.name == NAME_ERROR && node.kind == NODE_CALL
         write_error!(writer, node)
         return false
+    elseif node.name == NAME_THROW && node.kind == NODE_CALL && is_missing_method(writer.checker, node.children[1])
+        note_node!(writer, node)
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_METHOD), ", i64 0, i64 \$",
+            make_number_text(node.children[1].target), ")"])
+        add_line!(writer, ["unreachable"])
+        return false
     elseif node.name == NAME_THROW && node.kind == NODE_CALL
         value = write_value!(writer, node.children[1])
         note_node!(writer, node)
@@ -1208,6 +1214,11 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
         keep_request_value!(writer, node, write_value!(writer, node))
     end
     return true
+end
+
+# Whether a value in a made tree is the exception of a call that no method fits. The machine makes it, with the names of the block `methods f(T)`.
+function is_missing_method(checker::FunctionChecker, node::Node)
+    return node.kind == NODE_CALL && node.target != 0 && has_slot_start(checker.program.names, checker.called_slots[node.target], METHODS_SLOT_START)
 end
 
 # The function computes its value, then leaves each `try` around the `return` with its `finally`, and then gives the value.
@@ -1885,6 +1896,8 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return value
     elseif node.kind == NODE_C_CALL
         return write_c_call!(writer, node)
+    elseif node.kind == NODE_INVOKE
+        return write_invoke!(writer, node)
     elseif node.name >= FIRST_SIGN && node.name <= LAST_SIGN
         return write_operator!(writer, node)
     elseif node.name == NAME_NEW
@@ -2104,6 +2117,48 @@ function write_call_of!(writer::LlvmWriter, node::Node, arguments::Vector{String
     return add_call_line!(writer, node, make_text(call))
 end
 
+# `invoke(f, Tuple{T...}, values...)`. As in Julia, the code computes all values and then looks at their types. A value whose type can be another one
+# than its written type gets a test.
+function write_invoke!(writer::LlvmWriter, node::Node)
+    checker = writer.checker
+    call = node.children[1]
+    values = String[]
+    for argument in call.children
+        push!(values, write_value!(writer, get_argument(argument)))
+    end
+    note_node!(writer, node)
+    written_types = list_question_types(node)
+    for index in 1:length(written_types)
+        if !is_subtype(checker.program, call.children[index].type, written_types[index])
+            write_argument_test!(writer, values[index], call.children[index].type, written_types[index])
+        end
+    end
+    types = get_called_types(checker, checker.called_slots[call.target])
+    arguments = String[]
+    for index in 1:length(values)
+        push!(arguments, write_argument!(writer, values[index], get_argument(call.children[index]).type, types[index]))
+    end
+    return write_call_of!(writer, call, arguments)
+end
+
+# Throw the exception of Julia when a value of the type `found` has not the written type of an `invoke`: a `TypeError`, whose last two fields hold this
+# type and this value.
+function write_argument_test!(writer::LlvmWriter, value::String, found::Int, type::Int)
+    number = make_label_number!(writer)
+    is_good = write_known_type_test!(writer, value, found, type)
+    add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %fits_not", number])
+    add_label!(writer, "fits_not", number)
+    func = write_value!(writer, make_node(NODE_SYMBOL, get_number!(writer.checker.program.names, "invoke: argument type error"), Node[]))
+    context = write_constant_text!(writer, "")
+    expected = write_type_value!(writer, type)
+    exception = make_node(NODE_CALL, NAME_TYPE_ERROR, Node[])
+    exception.type = NAME_TYPE_ERROR
+    got = write_converted!(writer, value, found, NAME_ANY)
+    fields = [combine_texts(["i64 ", func]), combine_texts(["ptr ", context]), combine_texts(["ptr ", expected]), combine_texts(["ptr ", got])]
+    write_throw!(writer, write_box!(writer, write_struct!(writer, exception, fields), NAME_TYPE_ERROR))
+    add_label!(writer, "fits", number)
+end
+
 # A closure is the values of the variables that it uses, as a value of a struct that can not change.
 function write_closure!(writer::LlvmWriter, node::Node)
     layout = get_layout!(writer.checker, node.type)
@@ -2199,9 +2254,12 @@ function write_struct!(writer::LlvmWriter, node::Node, arguments::Vector{String}
     return value
 end
 
-# The code that calls the function in the slot `index` of `called_slots` through the program table, or "" when the slot is that of a type. The
-# compiler can put the function itself into its place. `body` holds a call of it.
+# The code that calls the function in the slot `index` of `called_slots` through the program table, or "" when the slot is that of a type or of a
+# block of methods. The compiler can put the function itself into its place. `body` holds a call of it.
 function write_caller(checker::FunctionChecker, body::Node, index::Int)
+    if is_block_slot(checker.program.names, checker.called_slots[index])
+        return ""
+    end
     node = find_call(body, index)
     if node.kind == NODE_NONE
         return ""
@@ -2250,7 +2308,7 @@ function write_caller_function(result::String, number::String, types::Vector{Str
     return combine_texts([signature, "  %r = call ", call, "\n  ret ", result, " %r\n}\n"])
 end
 
-# The first call in a tree that goes to the slot `index` of `called_slots`. A `hasmethod` only names the block of `methods` in its slot.
+# The first call in a tree that goes to the slot `index` of `called_slots`.
 function find_call(node::Node, index::Int)::Node
     if node.target == index && (node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || calls_method(node))
         return node

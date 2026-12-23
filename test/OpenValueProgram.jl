@@ -85,6 +85,26 @@ const SHAPE_PROGRAM = """
     function test_corners()
         return count_corners(make_shapes()) == 1
     end
+    function grow(shape::Shape; by::Int = 1)
+        return by
+    end
+    function grow(ring::Ring; by::Int = 1, more::Int = 2)
+        return ring.size + by + more
+    end
+    function test_grow()
+        shapes = make_shapes()
+        return grow(shapes[1]; by = 4) + grow(shapes[2]; by = 5) == 12
+    end
+    function add_area(shape::Shape, item::Any)
+        return area(shape)
+    end
+    function add_area(ring::Ring, item::Int)
+        return item + invoke(add_area, Tuple{Shape, Any}, ring, item)
+    end
+    function test_next()
+        shape = make_shapes()[2]
+        return add_area(shape, 1) + invoke(add_area, Tuple{typeof(shape), Any}, shape, 1) == 7
+    end
     function make_items()
         items = Any[]
         push!(items, 1)
@@ -120,6 +140,20 @@ const ADDRESS_PROGRAM = """
     end
     function test_place()
         return Int(find_place(C_NULL, 2).next) == 16
+    end
+    """
+
+# A call with keywords whose method the server knows. The default value of a keyword calls a function.
+const KEYWORD_PROGRAM = """
+    function halve(size::Int)
+        return div(size, 2)
+    end
+    function grow(size::Int; by::Int = 1, more::Int = halve(size))
+        sizes = [size, by]
+        return sizes[2] + size + halve(by) + more
+    end
+    function test_grow()
+        return grow(1; by = 5) == 8
     end
     """
 
@@ -197,6 +231,16 @@ const OPEN_VALUE_CASES = [
     # A place in an argument of a call that selects, which a new method that wins writes.
     ("test_mark()", (SHAPE_PROGRAM, SHAPE_PROGRAM * "function mark!(holder::Holder, ring::Ring)\n    holder.item = Box(1)\n    return 0\nend\n"),
      ("mark!(Holder(Box(0)), Ring(1))", "argument 1.item", "Ring(1)", "Box(1)")),
+    # A call with a keyword selects a changed method, and a new method.
+    ("test_grow()", change_shapes("ring.size + by + more" => "ring.size + by - more"), ("grow(Ring(1), 5, 2)", "result", "8", "4")),
+    ("test_grow()", (SHAPE_PROGRAM, SHAPE_PROGRAM * "function grow(box::Box; by::Int = 1)\n    return 2 * by\nend\n"), ("grow(Box(2), 4)", "result", "4", "8")),
+    # A changed function that a default value calls, and a run that ends in the body of a function with keywords.
+    ("test_grow()", (KEYWORD_PROGRAM, replace(KEYWORD_PROGRAM, "div(size, 2)" => "div(size + 4, 2)")), ("halve(1)", "result", "0", "2")),
+    ("test_grow()", (KEYWORD_PROGRAM, replace(KEYWORD_PROGRAM, "sizes[2]" => "sizes[3]")),
+     ("grow(1, 5, 0)", nothing, "8", "the index 3 is outside, the number of elements is 2")),
+    # A method that an `invoke` names, and a new method that an `invoke` with `typeof` of a value of an open type selects.
+    ("test_next()", change_shapes("return area(shape)" => "return 2 * area(shape)"), ("add_area(Ring(1), 1)", "result", "3", "6")),
+    ("test_next()", (SHAPE_PROGRAM, SHAPE_PROGRAM * "function add_area(ring::Ring, item::Any)\n    return 9\nend\n"), ("add_area(Ring(1), 1)", "result", "3", "9")),
     # A new method that changes the answer of `hasmethod` in the run.
     ("test_corners()", (SHAPE_PROGRAM, SHAPE_PROGRAM * "function corner(box::Box)\n    return 4\nend\n"),
      ("count_corners([Box(2), Ring(1)])", "result", "1", "2")),

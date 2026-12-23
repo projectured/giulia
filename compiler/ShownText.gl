@@ -240,8 +240,8 @@ function find_slot_thing(bound::BoundProgram, slot::Int)
     return 0
 end
 
-# The thing whose text has the code of a slot, or 0 when the compiler makes the code. The slot that names each keyword of a method has the code of
-# its body.
+# The thing whose text has the expressions of the code of a slot, or 0 when the compiler makes this code. The code of the body of a function with
+# keywords has the expressions of its method.
 function find_code_thing(bound::BoundProgram, slot::Int)
     definition = find_code_definition(bound.program, slot)
     if definition == 0

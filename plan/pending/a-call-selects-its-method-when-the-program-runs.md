@@ -1728,7 +1728,8 @@ These points are decisions of the assistant. They change or complete the design 
   so a `catch` does not take it.
 - **The call of a value that fits no method, or that is no function, throws a `MethodError`,** with a reason that names the function and the types.
 - **`value::Type` throws a `TypeError`** with the four fields of Julia: `func`, `context`, `expected` and `got`.
-- **A limit:** a function as a value whose method has a keyword without a default value stops with a `MethodError`. Julia throws an `UndefKeywordError`.
+- **A function as a value whose method has a keyword without a default value** throws an `UndefKeywordError`, as in Julia. This is so since step 3 of the
+  [plan of the operations](an-operation-is-a-call-of-a-function.md), because the method itself looks at its keywords when it runs.
 - **A copy of a small closure into its caller** counts only the nodes of its text, and not the assignments that take its variables out of its value.
 
 **The answers to an agent**
