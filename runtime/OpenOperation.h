@@ -172,6 +172,12 @@ static bool holds_each_whole(int64_t kind, int64_t other) {
     return to->is_signed ? to->bits > from->bits : to->bits >= from->bits;
 }
 
+// The second number of the fault of a whole number that does not fit, as `make_conversion_number` of the compiler gives it.
+static int64_t make_conversion_number(const NumberKind *from, const NumberKind *to) {
+    int64_t function = to->bits == 1 ? 2 : from->is_signed != to->is_signed && from->bits == to->bits;
+    return function + 4 * to->type + 64 * from->type;
+}
+
 // The number as one of another kind, as `convert` of Julia, or an `InexactError`.
 static Number convert_number(char **table, Number number, int64_t kind) {
     if (number.kind == kind) return number;
@@ -186,11 +192,11 @@ static Number convert_number(char **table, Number number, int64_t kind) {
         stop(table, FAULT_FLOAT, write_bits(number.real), 2 * to->type + (number.kind == VALUE_FLOAT32));
     }
     if (kind == VALUE_BOOL) {
-        if ((uint64_t)number.whole >= 2) stop(table, FAULT_NUMBER, number.whole, 2);
+        if ((uint64_t)number.whole >= 2) stop(table, FAULT_NUMBER, number.whole, make_conversion_number(from, to));
     } else if (!holds_each_whole(kind, number.kind)) {
         // A number of the other sign fits when it is below the half of the range of the wider kind.
         bool fits = make_whole(kind, number.whole).whole == number.whole && is_negative(number) == (to->is_signed && number.whole < 0);
-        if (!fits) stop(table, FAULT_NUMBER, number.whole, from->is_signed != to->is_signed && from->bits == to->bits);
+        if (!fits) stop(table, FAULT_NUMBER, number.whole, make_conversion_number(from, to));
     }
     return make_whole(kind, number.whole);
 }
@@ -242,12 +248,24 @@ _Noreturn static RARE void stop_operation(char **table, int64_t operation, const
     stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
 }
 
+// Writes the text of Julia for an operation without a method. Julia computes `>`, `<=` and `>=` with `<`, and `<` with `isless`.
+static RARE void write_operation_text(char **table, int64_t operation, const Operand *first, const Operand *second) {
+    bool is_turned = operation == OPERATION_GREATER || operation == OPERATION_GREATER_EQUAL;
+    bool is_order = is_turned || operation == OPERATION_LESS || operation == OPERATION_LESS_EQUAL;
+    start_method_text("no method matching ");
+    add_method_text(&method_text, "%s(", is_order ? "isless" : operation_names[operation]);
+    add_value_argument(table, is_turned ? second->value : first->value);
+    if (second) add_value_argument(table, is_turned ? first->value : second->value);
+    add_method_text(&method_text, ")");
+}
+
 // Throws the `MethodError` of a list of types that Julia does not take either.
 _Noreturn static RARE void throw_missing_method(char **table, int64_t operation, const Operand *first, const Operand *second) {
     char name[TYPE_NAME_ROOM], other[TYPE_NAME_ROOM];
     write_type_name(table, name, first);
     if (second) write_type_name(table, other, second);
     snprintf(fault_text, sizeof fault_text, second ? "no method fits the call %s(%s, %s)" : "no method fits the call %s(%s)", operation_names[operation], name, other);
+    write_operation_text(table, operation, first, second);
     stop(table, FAULT_METHOD, 0, 0);
 }
 
@@ -666,6 +684,10 @@ static char *convert_value(char **table, int64_t type, char *value, const int64_
     char name[TYPE_NAME_ROOM];
     write_type_name(table, name, &operand);
     snprintf(fault_text, sizeof fault_text, "no method changes a value of %s into %s", name, name_type(table, type));
+    start_method_text("Cannot `convert` an object of type ");
+    add_value_type(table, value);
+    add_method_text(&method_text, " to an object of type ");
+    add_name_mark(type, NAME_WHOLE);
     stop(table, FAULT_METHOD, 0, 0);
 }
 
@@ -905,6 +927,11 @@ _Noreturn static RARE void refuse_change(char **table, int64_t type, const Opera
     char name[TYPE_NAME_ROOM];
     write_type_name(table, name, operand);
     snprintf(fault_text, sizeof fault_text, takes_value ? "Giulia has no `%s` of `%s` yet, and Julia has one" : "no method fits the call %s(%s)", name_type(table, type), name);
+    start_method_text("no method matching ");
+    add_name_mark(type, NAME_WHOLE);
+    add_method_text(&method_text, "(");
+    add_value_argument(table, operand->value);
+    add_method_text(&method_text, ")");
     stop(table, takes_value ? FAULT_LANGUAGE_LIMIT : FAULT_METHOD, 0, 0);
 }
 
@@ -965,6 +992,10 @@ _Noreturn static RARE void refuse_count(char **table, int64_t operation, int64_t
     const char *function = operation == OPERATION_CHANGE ? "Symbol" : operation_names[operation];
     snprintf(fault_text, sizeof fault_text, takes_value ? "Giulia has no `%s` of `%s` with %d %s yet, and Julia has one" :
              "no method fits the call %s(%s, ...) with %d %s", function, name, (int)count, count == 1 ? "value" : "values");
+    start_method_text("no method matching ");
+    add_method_text(&method_text, "%s(", function);
+    add_value_argument(table, first->value);
+    add_method_text(&method_text, count == 1 ? ")" : ", …) with %d values", (int)count);
     stop(table, takes_value ? FAULT_LANGUAGE_LIMIT : FAULT_METHOD, 0, 0);
 }
 

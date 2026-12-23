@@ -624,15 +624,15 @@ function takes_methods(name::Int)
            name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_ISLESS || is_wait_name(name) || name == NAME_WRITE || is_shown_name(name)
 end
 
-# Whether a name is `show` or `print`, whose own methods write one value of the program.
+# Whether a name is `show`, `print` or `showerror`, whose own methods write one value of the program.
 function is_shown_name(name::Int)
-    return name == NAME_SHOW || name == NAME_PRINT
+    return name == NAME_SHOW || name == NAME_PRINT || name == NAME_SHOWERROR
 end
 
 # Whether the methods that the language has of a function stand in a list beside those of the program, as `write(IOBuffer, String)`. A call of such a function
 # selects one of all these methods, as the call of a function of the program does. `LanguageText.gl` has their text.
 function is_listed_name(name::Int)
-    return name == NAME_WRITE || name == NAME_TAKE
+    return name == NAME_WRITE || name == NAME_TAKE || name == NAME_GET
 end
 
 # Whether a name is an operator that is a function, such as `+`. `&&`, `===` and `::` are none.
@@ -644,7 +644,7 @@ end
 # call of `getindex`, as `limit(5)` is of `::`. The functions of the tasks are no values.
 function is_value_function(name::Int)
     return name >= FIRST_FUNCTION && takes_methods(name) && name != NAME_GETINDEX && name != NAME_SETINDEX && name != NAME_DECLARE &&
-           !is_wait_name(name) && !is_shown_name(name)
+           !is_wait_name(name)
 end
 
 # Without a written supertype, it is `Any`, so `<: Any` is the same definition.
@@ -1563,7 +1563,7 @@ function read_call_keywords!(reading::Reading, node::Node)
         if child.kind == NODE_KEYWORD
             if child.name == 0 || is_method_operator(child.name)
                 add_code_error!(reading, child, "write a keyword of a call as `name = value`")
-            elseif is_language_name(node.name) && node.name != NAME_SCHEDULE && (!takes_methods(node.name) || node.name >= FIRST_SIGN) || is_name_of_new(reading.names, node.name)
+            elseif is_language_name(node.name) && node.name != NAME_SCHEDULE && node.name != NAME_REPR && (!takes_methods(node.name) || node.name >= FIRST_SIGN || is_shown_name(node.name)) || is_name_of_new(reading.names, node.name)
                 add_code_error!(reading, child, combine_texts(["`", get_text(reading.names, node.name), "` takes no keyword"]))
             end
             for other in 1:(index - 1)
@@ -1601,6 +1601,9 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
         return
     elseif node.name == NAME_DISABLE_SIGINT
         check_disable_sigint!(reader, node, assigned)
+        return
+    elseif node.name == NAME_IO_CONTEXT
+        check_context!(reader, node, assigned)
         return
     elseif node.name == NAME_INVOKE
         check_invoke!(reader, node, assigned)
@@ -1718,6 +1721,27 @@ function check_with!(reader::PathReader, node::Node, assigned::Vector{Bool})
     end
 end
 
+# `IOContext(io, :limit => true)`: an `IO`, and then pairs, each with a key and its value. `IOContext(io, context)` takes the keys of another `IO`.
+const CONTEXT_FORM = "write `IOContext(io, :key => value)` with one pair or more, `IOContext(io, context)` with another `IO`, or `IOContext(io)`"
+
+function check_context!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    count = length(node.children)
+    for index in 1:count
+        child = node.children[index]
+        if is_pair(child) && index > 1 && length(child.children) == 2
+            check_expression!(reader, child.children[1], assigned)
+            check_expression!(reader, child.children[2], assigned)
+        elseif is_pair(child) || child.kind == NODE_KEYWORD || child.kind == NODE_ASSIGNMENT || index > 1 && count > 2
+            add_code_error!(reader.reading, child, CONTEXT_FORM)
+        else
+            check_expression!(reader, child, assigned)
+        end
+    end
+    if count == 0
+        add_code_error!(reader.reading, node, CONTEXT_FORM)
+    end
+end
+
 # `disable_sigint(f)`: a function that takes no value. The parser gives the closure of a `do` block as the first child.
 function check_disable_sigint!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if length(node.children) != 1 || node.children[1].kind == NODE_KEYWORD
@@ -1817,11 +1841,17 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
         if length(node.children) > 0
             add_code_error!(reader.reading, node, "`IOBuffer` takes no value yet; write `IOBuffer()` and then `write(io, text)`")
         end
-    elseif node.name == NAME_IO_CONTEXT
-        add_code_error!(reader.reading, node, "`IOContext(io, …)` is not in the language yet: step 3 of part 4.4 of plan/pending/the-language-gets-the-values-of-julia.md gives it")
     elseif node.name == NAME_SHOW
         if length(node.children) != 2
             add_code_error!(reader.reading, node, "`show` needs 2 values, as in `show(io, value)`")
+        end
+    elseif node.name == NAME_SHOWERROR
+        if length(node.children) != 2 && length(node.children) != 3
+            add_code_error!(reader.reading, node, "`showerror` needs 2 or 3 values, as in `showerror(io, exception)` and `showerror(io, exception, catch_backtrace())`")
+        end
+    elseif node.name == NAME_REPR && length(node.children) > 0 && node.children[length(node.children)].kind == NODE_KEYWORD
+        if length(node.children) != 2 || get_text(reader.reading.names, node.children[2].name) != "context"
+            add_code_error!(reader.reading, node, "`repr` takes only the keyword `context`, as in `repr(value; context = io)`")
         end
     elseif takes_methods(node.name) && node.name != NAME_PRINT
         # A method of the program can take other values, so the checker counts them. It knows their types.

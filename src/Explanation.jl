@@ -221,9 +221,9 @@ end
 
 is_select_slot(slot::String) = startswith(slot, Compiler.SELECT_SLOT_START)
 
-"Whether a slot is data that code reads: the description of a type, a block `methods f(T)` or `has f(T)`, or the name of a field."
+"Whether a slot is data that code reads: the description of a type, a block `methods f(T)` or `has f(T)`, the name of a field, or the names of calls."
 is_data_slot(slot::String) = is_type_slot(slot) || startswith(slot, Compiler.METHODS_SLOT_START) || startswith(slot, Compiler.HAS_SLOT_START) ||
-                              startswith(slot, Compiler.FIELD_SLOT_START)
+                              startswith(slot, Compiler.FIELD_SLOT_START) || slot == Compiler.CALL_NAMES_SLOT
 
 "The slot `methods f(T)` of the block that the slot `select f(T)` reads."
 get_methods_slot(slot::String) = Compiler.METHODS_SLOT_START * chopprefix(slot, Compiler.SELECT_SLOT_START)
@@ -362,7 +362,7 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
     select_signatures = [Dict(slot => find_select_signature(program.checked, slot) for slot in slots if is_select_slot(slot))
                          for (program, slots) in zip(programs, traced_slots)]
     run_names = map(programs, data_slots) do program, slots
-        slot_numbers = @lock store.lock SlotNumbers(slot => get_slot_number!(store, slot) for slot in slots)
+        slot_numbers = @lock store.lock SlotNumbers(slot => get_slot_number!(store, slot) for slot in [slots; program.slots])
         find_run_names(program.checked, slot_numbers)
     end
     uses = CodeUse[]
@@ -549,8 +549,9 @@ function describe_difference(report::RunReport, program::TracedProgram, new_name
     c_slots = filter(slot -> is_c_slot(slot) && !depends_only_on_arguments(program.checked, slot), program.slots)
     reason = isempty(c_slots) ? "" : "; these functions of C can give something else each time: $(join(c_slots, ", "))"
     note = report.state == 0 ? "the test gave the same in both programs when it ran again" : "the two runs differ, and no changed function did it"
-    named = report.state == 0 || isempty(new_names) ? "" : "; a name in a text of the run changed: $(join(new_names, ", "))"
-    return (; first_difference = nothing, note = note * named * reason)
+    named = isempty(new_names) ? "" : "; a name in a text of the run changed: $(join(new_names, ", "))"
+    listed = Compiler.SHOW_CALLS_SLOT in program.slots ? "; a run for an explanation has an empty list of calls" : ""
+    return (; first_difference = nothing, note = note * named * listed * reason)
 end
 
 "What the call that differs gave in the new program. It is empty when the run ended there at a broken condition."

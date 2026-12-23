@@ -276,7 +276,7 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
 end
 
 # The names of the selections of a test, from the numbers of its rows between two places: the slot of the row, the number of the types, and the types. The slot
-# of a type stands for the name of this type in a text of the run.
+# of a type, of a method and of a block `methods f(T)` stands for its name in a text of the run.
 function read_selections(program::Program, slots::NumberMap, words::Vector{Int}, first::Int, after::Int)
     selections = Int[]
     place = first
@@ -286,7 +286,7 @@ function read_selections(program::Program, slots::NumberMap, words::Vector{Int},
             push!(types, find_value(slots, words[place + 1 + offset]))
         end
         slot = find_value(slots, words[place])
-        if is_type_slot(program.names, slot)
+        if is_shown_slot(program.names, slot)
             for name in list_shown_names(program, slot)
                 add_number!(selections, name)
             end

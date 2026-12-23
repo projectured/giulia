@@ -1,0 +1,42 @@
+# What a program does with the text that a function writes, with the names and the results of Julia: `sprint`, the bytes of an `IOBuffer`, and the keys of an
+# `IOContext`. The parts of the language that the compiler knows have other names: `Base.take!` and `Base.get`.
+
+# The bytes of a buffer, which is empty after it.
+function take!₁₁₀(io::IOBuffer)::Vector{UInt8}
+    return Base.take!(io)
+end
+
+# The value of a key that an `IOContext` around an output has, or `default`. The key `:limit` says that a long array shows only its ends.
+function get₅₇₉₂(io::IO, key::Symbol, default)
+    return Base.get(io, key, default)
+end
+
+# The text that a function writes to the `IO` that it gets, such as `sprint(show, value)`. The `IO` has the keys of `context`. The buffer grows by itself, so
+# nothing needs `sizehint`.
+function sprint₅₇₉₃(write_values::Function; context::Union{Nothing,IO} = nothing,
+                    sizehint::Int = 0)::String
+    buffer = IOBuffer()
+    write_values(add_context(buffer, context))
+    return String(Base.take!(buffer))
+end
+
+function sprint₅₇₉₃(write_values::Function, value; context::Union{Nothing,IO} = nothing,
+                    sizehint::Int = 0)::String
+    buffer = IOBuffer()
+    write_values(add_context(buffer, context), value)
+    return String(Base.take!(buffer))
+end
+
+function sprint₅₇₉₃(write_values::Function, value, other; context::Union{Nothing,IO} = nothing,
+                    sizehint::Int = 0)::String
+    buffer = IOBuffer()
+    write_values(add_context(buffer, context), value, other)
+    return String(Base.take!(buffer))
+end
+
+function add_context₅₇₉₄(buffer::IOBuffer, context::Union{Nothing,IO})::IO
+    if context isa IO
+        return IOContext(buffer, context)
+    end
+    return buffer
+end

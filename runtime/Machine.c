@@ -227,7 +227,7 @@ static void leave_throws(char **table, int64_t kind, const char *exception) {
     }
 }
 
-_Noreturn static void stop_selection(char **table, int64_t methods_slot, int64_t first, int64_t second);
+_Noreturn static void stop_selection(char **table, int64_t methods_slot, const int64_t *types, int64_t count, int64_t first, int64_t second);
 
 // The name of the type of a value of an open type, as the program shows it, in a text that lives until the next call.
 static const char *get_type_name(char **table, int64_t value) {
@@ -245,7 +245,80 @@ static bool has_julia_count(const char *type_name, int64_t count) {
     return false;
 }
 
-// Writes the reason of the call of a value that takes no such values, and returns the kind of the fault.
+// The number at the start of a text, or 0 without one. It is not `atoll`: with `_GNU_SOURCE`, the headers of the C library 2.38 make it `__isoc23_strtoll`, and an
+// executable then does not start with an older C library.
+static int64_t read_count(const char *text) {
+    int64_t count = 0;
+    for (; text != NULL && *text >= '0' && *text <= '9'; text++) count = 10 * count + (*text - '0');
+    return count;
+}
+
+// The text of `showerror` for a `MethodError`, behind the name of the exception, as Julia writes it: `no method matching area(::Int64)`. In the place of each name
+// stands a mark with the form of the name and with the number of its slot. `open_method_text` puts the names there when the program reads the text. So only a
+// run that reads it needs the names, and the record of a test has only the names that the test reads.
+enum NameForm {
+    NAME_WHOLE,                         // the name of a type; a mark of `make_type_mark` has this form too
+    NAME_CALLED,                        // the name of a type as that of a called value: `area` for `typeof(area)`, or `(::Adder)`
+    NAME_FUNCTION, NAME_CALL, NAME_KEYWORDS     // a line of the names of a block `methods f(T)`, as `make_call_text` of the compiler gives them
+};
+typedef struct {
+    size_t size;
+    char bytes[4000];
+} MethodText;
+static MethodText method_text;          // of the last fault
+
+static RARE void add_method_text(MethodText *text, const char *format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    size_t room = sizeof text->bytes - text->size;
+    size_t size = (size_t)vsnprintf(text->bytes + text->size, room, format, arguments);
+    va_end(arguments);
+    text->size += size < room ? size : room - 1;
+}
+
+static RARE void start_method_text(const char *start) {
+    method_text.size = 0;
+    add_method_text(&method_text, "%s", start);
+}
+
+static RARE void add_name_mark(int64_t slot, enum NameForm form) { add_method_text(&method_text, "\1%d%" PRId64 "\2", form, slot); }
+
+static RARE void add_argument_type(int64_t type) {
+    add_method_text(&method_text, method_text.bytes[method_text.size - 1] == '(' ? "::" : ", ::");
+    add_name_mark(type, NAME_WHOLE);
+}
+
+// The same for the type of a value. The mark of a tuple has the types of its parts.
+static RARE void add_value_type(char **table, const char *value) {
+    char *mark = make_type_mark(table, value);
+    add_method_text(&method_text, "%s", mark);
+    free(mark);
+}
+
+static RARE void add_value_argument(char **table, const char *value) {
+    add_method_text(&method_text, method_text.bytes[method_text.size - 1] == '(' ? "::" : ", ::");
+    add_value_type(table, value);
+}
+
+// The text for the call of a value. `types` has the count of the arguments and their types, or it is NULL for a wrong count, and then the text has only the count.
+static RARE void write_call_text(char **table, const char *called, int64_t count, const int64_t *types) {
+    int64_t type = *(const int32_t *)(called - HEADER_SIZE);
+    if (!((const TypeDescription *)table[type])->calls_place) {
+        start_method_text("objects of type ");
+        add_value_type(table, called);
+        add_method_text(&method_text, " are not callable.");
+        return;
+    }
+    start_method_text("no method matching ");
+    add_name_mark(type, NAME_CALLED);
+    add_method_text(&method_text, "(");
+    for (int64_t index = 1; types && index <= types[0]; index++) add_argument_type(types[index]);
+    if (types) add_method_text(&method_text, ")");
+    else add_method_text(&method_text, "…) with %" PRId64 " %s", count, count == 1 ? "value" : "values");
+}
+
+// Writes the reason of the call of a value that takes no such values, and returns the kind of the fault. A `count` below 0 is the address of the count and of the
+// types of the values.
 static int64_t write_call_reason(char **table, int64_t called, int64_t count) {
     int64_t type = *(const int32_t *)((const char *)called - HEADER_SIZE);
     int64_t kind = find_julia_part((const TypeDescription *)table[type])->kind;
@@ -254,6 +327,7 @@ static int64_t write_call_reason(char **table, int64_t called, int64_t count) {
         snprintf(fault_text, sizeof fault_text, "Giulia has no call of %s with %" PRId64 " %s yet, and Julia has one", name, count, count == 1 ? "value" : "values");
         return FAULT_LANGUAGE_LIMIT;
     }
+    write_call_text(table, (const char *)called, count, count < 0 ? (const int64_t *)-count : NULL);
     if (kind == VALUE_DATA_TYPE)
         snprintf(fault_text, sizeof fault_text, "no method fits the call of a value that is a type; the language does not call a type as a value yet");
     else if (kind != VALUE_FUNCTION)
@@ -438,7 +512,7 @@ _Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t
 _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
     Machine *machine = get_machine(table);
     if (kind == FAULT_DECLARES && first < 0) first = -first;            // the word of a test
-    if (kind == FAULT_METHOD && second) stop_selection(table, second, -1, -1);
+    if (kind == FAULT_METHOD && second) stop_selection(table, second, NULL, 0, -1, -1);
     if (kind == FAULT_CALL) {
         kind = write_call_reason(table, first, second);
         first = second = 0;
@@ -1259,6 +1333,27 @@ static int64_t find_named_symbol(char **table, const char *name) {
     return (int64_t)find_symbol(table, text);
 }
 
+// The text in the parentheses of `showerror` for the `InexactError` of a whole number: the type that the number does not fit, unless it is the function, and the
+// number. One without a sign has two digits for each byte, as `show` writes it. `conversion` is the number of `make_conversion_number`.
+static int64_t write_inexact_text(char **table, const int64_t *types, int64_t number, int64_t conversion) {
+    static const struct { const char *name; int digits; } whole_types[] = {{"Int64", 0}, {"UInt8", 2}, {"Int32", 0}, {"UInt32", 8}, {"UInt64", 16}, {"Int8", 0},
+                                                                          {"Int16", 0}, {"UInt16", 4}, [12] = {"Bool", 0}};      // as from `FIRST_TYPE` on
+    char text[64];
+    int size = conversion % 4 == 2 ? 0 : snprintf(text, sizeof text, "%s, ", whole_types[conversion / 4 % 16].name);
+    int digits = whole_types[conversion / 64].digits;
+    if (digits) snprintf(text + size, sizeof text - size, "0x%0*" PRIx64, digits, number);
+    else snprintf(text + size, sizeof text - size, "%" PRId64, number);
+    return copy_message(table, types, text);
+}
+
+static char *make_inexact_error(char **table, const int64_t *types, const char *function, char *number, int64_t text) {
+    int64_t *object = (int64_t *)make_object(table, types[INEXACT_ERROR], 3 * sizeof text);
+    object[0] = find_named_symbol(table, function);
+    object[1] = (int64_t)number;
+    object[2] = text;
+    return (char *)object;
+}
+
 static char *make_condition_error(char **table, const int64_t *types, const char *kind, int64_t value, int64_t condition) {
     int64_t *object = (int64_t *)make_object(table, types[CONDITION_ERROR], 3 * sizeof condition);
     object[0] = find_named_symbol(table, kind);
@@ -1289,7 +1384,7 @@ static char *make_float(char **table, const int64_t *types, int64_t bits, bool i
 // The exception of the last fault, with the type, the fields and the texts of Julia 1.14. Julia has no broken condition.
 static char *make_exception(char **table, const int64_t *types) {
     static const char *const types_of_floats[] = {"Int64", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", [12] = "Bool"};   // as from `FIRST_TYPE` on
-    static const char *const functions_of_numbers[] = {"trunc", "convert", "Bool"};
+    static const char *const functions_of_numbers[] = {"trunc", "convert", "Bool"};         // as in `make_conversion_number`
     int64_t first = thrown.first, second = thrown.second;
     switch ((enum FaultKind)thrown.kind) {
     case FAULT_INDEX:
@@ -1297,9 +1392,10 @@ static char *make_exception(char **table, const int64_t *types) {
     case FAULT_TEXT_INDEX: return make_two_words(table, types[STRING_INDEX_ERROR], second, first);
     case FAULT_DIVISION: return make_object(table, types[DIVIDE_ERROR], 0);
     case FAULT_NUMBER:
-        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, functions_of_numbers[second]), (int64_t)make_word(table, types[INT_TYPE], first));
+        return make_inexact_error(table, types, functions_of_numbers[second % 4], make_word(table, types[INT_TYPE], first), write_inexact_text(table, types, first, second));
     case FAULT_FLOAT:
-        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, types_of_floats[second / 2]), (int64_t)make_float(table, types, first, second % 2));
+        // The definition of `showerror` writes the float.
+        return make_inexact_error(table, types, types_of_floats[second / 2], make_float(table, types, first, second % 2), copy_message(table, types, ""));
     case FAULT_SQRT: {
         int64_t number = (int64_t)make_float(table, types, first, second);
         return make_two_words(table, types[DOMAIN_ERROR], number, copy_message(table, types, SQRT_MESSAGE));
@@ -1319,7 +1415,7 @@ static char *make_exception(char **table, const int64_t *types) {
     case FAULT_OVERFLOW: return make_word(table, types[OVERFLOW_ERROR], copy_message(table, types, number_message->bytes));
     case FAULT_CODE_POINT: return make_half_word(table, types[CODE_POINT_ERROR], (uint32_t)first);
     case FAULT_CHARACTER: return make_half_word(table, types[INVALID_CHAR_ERROR], (uint32_t)first);
-    case FAULT_METHOD: return make_word(table, types[METHOD_ERROR], copy_message(table, types, fault_text));
+    case FAULT_METHOD: return make_two_words(table, types[METHOD_ERROR], copy_message(table, types, fault_text), copy_message(table, types, method_text.bytes));
     case FAULT_TYPE: return make_type_error(table, types, first, second);
     case FAULT_C_FUNCTION: return make_word(table, types[ERROR_EXCEPTION], copy_message(table, types, fault_text));
     case FAULT_FIELD: return make_two_words(table, types[FIELD_ERROR], (int64_t)table[first], second);
@@ -1632,11 +1728,29 @@ static const char *find_selection_name(const char *names, int64_t number, int *s
     return name;
 }
 
+// Writes the text of Julia for a call that no method fits, or that is ambiguous. The first type of the call of a struct is that of the struct.
+static RARE void write_selection_text(int64_t methods_slot, const char *call, const int64_t *types, int64_t count, bool is_ambiguous) {
+    start_method_text(is_ambiguous ? "" : "no method matching ");
+    if (types) {
+        add_name_mark(-methods_slot, NAME_FUNCTION);
+        add_method_text(&method_text, "(");
+        for (int64_t index = strncmp(call, "::(", 3) == 0; index < count; index++) add_argument_type(types[index]);
+        add_name_mark(-methods_slot, NAME_KEYWORDS);
+        add_method_text(&method_text, ")");
+    } else {
+        add_name_mark(-methods_slot, NAME_CALL);
+    }
+    if (is_ambiguous) add_method_text(&method_text, " is ambiguous.");
+}
+
 // Throws a `MethodError` when no method fits the types, or when two fit and none of them accepts fewer types than the other. The names are those
 // of the block, or those that the process keeps beside its table for the slot of the block, which the program shows: the block has the long
 // numbers of the things.
-_Noreturn static void stop_selection(char **table, int64_t methods_slot, int64_t first, int64_t second) {
+//
+// `types` has the types of the values at the open places of the call, or it is NULL when the names of the call have each type.
+_Noreturn static void stop_selection(char **table, int64_t methods_slot, const int64_t *types, int64_t count, int64_t first, int64_t second) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
+    write_selection_text(methods_slot, (const char *)methods + methods[2], types, count, first >= 0);
     Text *const *kept = get_machine(table)->names;
     const char *names = kept && kept[methods_slot] ? kept[methods_slot]->bytes : (const char *)methods + methods[2];
     int call_size, first_size, second_size;
@@ -1706,7 +1820,7 @@ static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *ty
         else if (second < 0) second = method;
     }
     if (first < 0) return -1;
-    stop_selection(table, methods_slot, first, second);
+    stop_selection(table, methods_slot, types, count, first, second);
 }
 
 // Whether two values are the same, as `===` says: they have one type, and a text has the same bytes, a number, `Nothing` and a struct that can
@@ -1870,17 +1984,19 @@ static void add_selection_row(const int64_t *methods, const int64_t *key, int64_
     selection_count++;
 }
 
-// Puts the type whose name is in a text of a test into the record, one time, as the row of its slot without types. So a kept result of the test goes when the
-// type gets another name. The row in the table has the address of the name as its methods.
-static void record_type_name(char **table, int64_t type) {
+// Puts the slot whose name is in a text of a test into the record, one time, as its row without types: a type, a method in a list of calls, or a block of methods.
+// So a kept result of the test goes when a thing in the name gets another name. The row in the table has the address of the name as its methods.
+static void record_slot_name(char **table, int64_t slot, const Text *text) {
     if (!selection_record) return;
-    const int64_t *name = (const int64_t *)get_machine(table)->names[type];
+    const int64_t *name = (const int64_t *)text;
     int64_t *key = make_key_room(1);
-    key[0] = type;
+    key[0] = slot;
     if (selection_room && find_selection_row(name, key, 1)->methods) return;
-    add_to_record(table, type, key, 0);
+    add_to_record(table, slot, key, 0);
     add_selection_row(name, key, 1, 0);
 }
+
+static void record_type_name(char **table, int64_t type) { record_slot_name(table, type, get_machine(table)->names[type]); }
 
 // The slot of the entry of the method that wins for the types, or 0 when no method fits. A new row goes into the table and into the record of
 // a test. `select` is the slot of `select f(T)` or of `has f(T)`, which name the call of the row. In the block of `has f(T)`, the entry of a
@@ -1904,7 +2020,7 @@ static char *select_method(char **table, int64_t select_slot, int64_t methods_sl
     int64_t entry = find_entry(table, select_slot, methods_slot, types, count);
     if (entry) return table[entry];
     if (((const int64_t *)table[methods_slot])[0] & LANGUAGE_MARK) return NULL;
-    stop_selection(table, methods_slot, -1, -1);
+    stop_selection(table, methods_slot, types, count, -1, -1);
 }
 
 static bool has_method(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
@@ -3335,14 +3451,6 @@ void prepare_memory(size_t size, void (*leave)(void)) { machine = make_machine(s
 
 // Gives the text of each `print` of the next runs to a function of the process.
 void set_output(TakeOutput *take_output) { machine.take_output = take_output; }
-
-// The number in the text of a variable of the environment, or 0 without one. It is not `atoll`: with `_GNU_SOURCE`, the headers of the C library 2.38
-// make it `__isoc23_strtoll`, and an executable then does not start with an older C library.
-static int64_t read_count(const char *text) {
-    int64_t count = 0;
-    for (; text != NULL && *text >= '0' && *text <= '9'; text++) count = 10 * count + (*text - '0');
-    return count;
-}
 
 // Does the same for the runs of `call_function`, which keep their values in pages.
 void prepare_pages(size_t size, void (*leave)(void)) {

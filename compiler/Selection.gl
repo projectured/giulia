@@ -375,6 +375,12 @@ const BOXED_SLOT_START = "boxed "
 const HAS_SLOT_START = "has "
 const CALLED_SLOT_START = "called "
 
+# The slot that the code of `%call_name(…)` reaches. Only a run of a program that reaches it gets the names of its methods.
+const CALL_NAMES_SLOT = "names of calls"
+
+# The slot of the function of the print that writes a list of calls. The traced code of a run for an explanation has no table of its calls, so its lists are empty.
+const SHOW_CALLS_SLOT = "language %show_calls(IO, Vector{Int})"
+
 # The number of the types in a slot that are those of a called value and not of an argument: 1 for `::(AtLeast, Int)` and for `default ::(AtLeast)`, and 0 for
 # a slot of another function.
 function count_called_values(names::TextTable, slot::Int)
@@ -386,12 +392,19 @@ function count_called_values(names::TextTable, slot::Int)
     return 0
 end
 
-# Whether a slot stands behind a call with values of open types, or behind the use of a field that the run process finds by its name.
+# Whether the row of a slot in the record of a test stands for the name of this slot in a text of the run: that of a type, of a method or of a block `methods f(T)`.
+# Each other row is a selection of a method or a field that the run found.
+function is_shown_slot(names::TextTable, slot::Int)
+    text = get_text(names, slot)
+    return !starts_with(text, SELECT_SLOT_START) && !starts_with(text, HAS_SLOT_START) && !starts_with(text, FIELD_SLOT_START)
+end
+
+# Whether a slot stands behind a call with values of open types, behind the use of a field that the run process finds by its name, or behind the names of calls.
 function is_selection_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
     return starts_with(text, SELECT_SLOT_START) || starts_with(text, METHODS_SLOT_START) || starts_with(text, OPEN_SLOT_START) ||
         starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, CALLED_SLOT_START) ||
-        starts_with(text, FIELD_SLOT_START)
+        starts_with(text, FIELD_SLOT_START) || text == CALL_NAMES_SLOT
 end
 
 # Whether the entry of a slot is a block with methods, which only the run process reads.

@@ -373,6 +373,100 @@ end
 - **A struct below `Integer`, `AbstractString` or `AbstractChar`** has the print of a struct, such as `Money(3)`. The print of stock Julia stops for it, because it reads the digits or the characters of the value. With an own `show` or
   `print`, each text that stock Julia gives is that of the language.
 - `show` takes an output and a value. `show(value)` alone and `show(io, MIME("text/plain"), value)` are not in the language.
+- **`show`, `print` and `showerror` are values too,** as in `sprint(show, label)`. Such a value takes an output and one value, and `showerror` also takes the calls that waited.
+
+## The keys of an output
+
+`IOContext(io, :key => value)` is an output that writes to `io` and has a key more. `Base.get(io, :key, default)` reads the key, or gives `default`. So a caller can tell each `show` below it how to print:
+
+```julia
+struct Folder
+    name::String
+    parts::Vector{Folder}
+end
+
+function Base.show(io::IO, folder::Folder)
+    depth = Base.get(io, :depth, 0)::Int
+    print(io, folder.name)
+    for part in folder.parts
+        print(io, "\n", depth + 1, " ")
+        show(IOContext(io, :depth => depth + 1), part)
+    end
+end
+
+function describe_start(numbers::Vector{Int})
+    return repr(numbers; context = IOContext(IOBuffer(), :limit => true))        # the first and the last 10 numbers, with ` … ` between them
+end
+```
+
+| Form | What it gives |
+| --- | --- |
+| `IOContext(io, :depth => 1, :limit => true)` | an output with these keys. The last one of two equal keys counts. |
+| `IOContext(io, other)` | an output that writes to `io` and has the keys of `other` in place of its own |
+| `IOContext(io)` | an output that writes to `io` and has its keys |
+| `Base.get(io, key, default)` | the value of the key, with the type `Any`. An output without keys gives `default`. |
+| `repr(value; context = io)` | the text of `show` with the keys of `io`. `nothing` stands for no keys. |
+
+- **Two keys have a meaning for the print of the language,** as in Julia. With `:limit => true`, an array shows only its first and its last elements. `:typeinfo` is the type that the reader of the text knows already, so
+  `[1.5f0]` prints as `Float32[1.5]`. The print of an array sets it for its elements.
+- **`:compact` changes nothing** in the print of the language. In Julia, a float then has fewer digits. An own `show` can read it, as each other key.
+- **`get`, `take!` and `sprint` without the `Base.`** are functions of the [library](../library/library.md#what-it-has).
+
+## The text of an exception
+
+`showerror(io, exception)` writes the text of an exception for a person. A program writes own methods, with the rules of an own `show`:
+
+```julia
+struct NoLabel <: Exception
+    name::String
+end
+
+function Base.showerror(io::IO, exception::NoLabel)
+    return print(io, "there is no label ", exception.name)
+end
+
+function describe_failure(work::Function)
+    io = IOBuffer()
+    try
+        work()
+    catch exception
+        showerror(io, exception, catch_backtrace())
+    end
+    return String(Base.take!(io))
+end
+```
+
+- **An exception of the language has the text of Julia,** such as `BoundsError: attempt to access 3-element Vector{Int64} at index [5]`. Three texts are shorter, as below.
+- **Without an own method, the text is that of `show`,** with an own `show` too. This holds for each value that a program throws, and for a `ConditionError`.
+- **A third value adds the calls that waited,** as `catch_backtrace()` gives them:
+
+```text
+too large
+Stacktrace:
+ [1] (::Adder)(::Int64)
+ [2] (::closure 2 of run(String))(::Any)
+ [3] call_later(::Any, ::Int64)
+ [4] with_key(::Int64; width::Int64)
+```
+
+- **A line is the name of the method** with the types of its arguments. It has no file and no number of a line, because a method of a program has none. Of more than 20 calls, the list has the first 15 and the last 5, with a line `⋮` between them.
+- **The list is that of [the calls that waited](../runtime/runtime.md#the-calls-that-waited).** So a call at the end of a function, or a recursion that is a loop in the machine code, can be missing. An executable and a run for `explain` have no
+  names of calls, so the list is empty there and the text of the exception stands alone. An empty `Vector{Any}` gives no list, as in Julia. Each other third value throws a `MethodError`.
+- **The exception of a task** has the text and the list of the task after its own, in lines that start with four spaces more, as in Julia.
+- **The names in a text are the names of now,** as in [the print of a value](#the-print-of-a-value). A test repeats when the name of a method or of a type in its text changes. A test that takes a `MethodError` and does not write its text
+  does not depend on the names.
+
+**What is different from Julia:**
+
+| Text | In Giulia |
+| --- | --- |
+| a `FieldError` | has no list of the fields of the type: ``FieldError: type Point has no field `span` `` |
+| a `MethodError` | has only its first line: `MethodError: no method matching area(::Float64)`. The methods with a similar name, and the reason why they do not fit, are not in it. |
+| a tuple in the text of a `MethodError` | is `::Tuple` or `::NamedTuple`, without the types of its parts, when only the run knows its type |
+| a type in the text of a `MethodError` | is `::DataType`, where Julia writes `::Type{Int64}` |
+| a value that takes another count of values | `area(…) with 2 values`, without the types of the values |
+| a closure | has the name that each answer gives it, such as `closure 1 of run(String)` |
+| two equal calls that follow each other in a list | each one has its line, where Julia writes one line with a count |
 
 ## A number from a text
 
@@ -917,7 +1011,7 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 - **Some fields are not in the language yet:** `i` of a `BoundsError` and `args` of an `InexactError` or a `MethodError` are tuples, `f` of a
   `MethodError` can be a type, which is no value of its own yet, and `expected` and `got` of a `TypeError` hold tuples for an `invoke`. The compiler refuses to
   read them and names the plan that gives them. A program can not make a value of the first three types itself. The print of such an exception shows what the
-  field holds now: `BoundsError([5, 2, 3], 6)`, where Julia prints `BoundsError([5, 2, 3], (6,))`.
+  field holds now: `BoundsError([5, 2, 3], 6)`, where Julia prints `BoundsError([5, 2, 3], (6,))`. The print of a `MethodError` is `MethodError()`. `showerror` writes [the text of Julia](#the-text-of-an-exception) for all of them.
 - **The print of a `TypeError` can name the types of a `Union` in another order than Julia,** and it keeps a type below another one of them. The order of Julia depends on the names and the
   fields of the types, and a server shows a kept result with the names of now.
 - **What no `catch` takes:** the limits of Giulia, which Julia does not have: full memory, the time limit, the exponent of a float outside of -4096 to 24576, a use
@@ -927,12 +1021,12 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
   ([runtime.md](../runtime/runtime.md#a-full-stack)).
 - **A `try` always takes a full stack of its body.** Stock Julia does not count a full stack as a throw of a function. So it removes the `catch` of a call
   that can throw nothing else, and the exception goes to the `try` before it. Stock Julia also warns that a full stack can damage its own state.
-- **A `ConditionError`** has no text for the program. The reason of a run that it ends names the condition and the method with the names of now, also
+- **A `ConditionError`** has no `msg`, and `showerror` writes its two fields. The reason of a run that it ends names the condition and the method with the names of now, also
   after a `rethrow()`. Only a broken condition makes one: a program can not call `ConditionError(...)`. A run checks the conditions of its safety level,
   so a program must not use this exception to find its way: at level 0 the same call throws nothing.
 - **`catch_backtrace()`** gives the calls that waited at the throw that its `catch` took. A `rethrow()` and the end of a `finally` keep these calls. In stock Julia the value is a vector of
   machine addresses, which differ from run to run. Here it is closed: a program can keep it, pass it on, and print it as `Base.Backtrace()`, and it can not name its type. The answer of
-  `giulia evaluate` shows the calls of such a value ([instance.md](../runtime/instance.md#a-request-takes-effect-completely-or-not-at-all)). No function makes a text of it yet.
+  `giulia evaluate` shows the calls of such a value ([instance.md](../runtime/instance.md#a-request-takes-effect-completely-or-not-at-all)), and [`showerror`](#the-text-of-an-exception) writes them into a text.
 
 ## What the compiler says about a text that it rejects
 
@@ -1001,7 +1095,14 @@ default constructor of a struct with an error is blocked by the struct. A functi
 | ``` `$(…)` holds one value``` | `"$()"`, `"$(a, b)"`, `"$(a; b)"` |
 | ``write the comment outside of the text`` | a comment in the code of a text |
 | `` `show` needs an `IO` first, as in `show(io, value)`, x gives Int`` | a value as the first value of `show` |
-| ``a method of `Base.show` has two arguments, as in `Base.show(io::IO, label::Label)` `` | another count of arguments, or a keyword, in an own method of `show` or `print` |
+| ``a method of `Base.show` has two arguments, as in `Base.show(io::IO, label::Label)` `` | another count of arguments, or a keyword, in an own method of `show`, `print` or `showerror` |
+| `` `showerror` needs 2 or 3 values, as in `showerror(io, exception)` and …`` | another count of values |
+| ``write `IOContext(io, :key => value)` with one pair or more, …`` | another form of `IOContext`, such as a pair that is a value of its own |
+| ``a key of an `IOContext` needs Symbol, the value gives String`` | a key that is no symbol, such as `IOContext(io, "limit" => true)` |
+| ``the keys of an `IOContext` are pairs, as in `:limit => true`, or those of another `IO`, the value gives Int`` | a second value of `IOContext` that is no `IO` |
+| `` `repr` takes only the keyword `context`, as in `repr(value; context = io)` `` | another keyword of `repr` |
+| ``the `context` of a `repr` is an `IO`, as in …, or `nothing`, the value gives Bool`` | another value of this keyword |
+| ``` `print` as a value takes an `IO` and one value, as in `print(io, value)`, and the call gives 3 values``` | another count of values in a call of `show`, `print` or `showerror` as a value |
 | ``the second argument of a method of `Base.show` needs a struct or an abstract type of the program, …`` | a type of the language, `Function`, or a union with one of them at the second place |
 | `` `println` has an effect outside of the program, and the method declares `no_outside_effect` `` | a print in a method that declares `no_outside_effect` or `same_result`; a call of a method that prints gets the error of a call of a method with an effect |
 | ``a `requires` only reads, `println` has an effect outside of the program`` | a print in a condition |
@@ -1054,7 +1155,7 @@ default constructor of a struct with an error is blocked by the struct. A functi
 | ``the operators are `+`, `-`, …`` | another operator |
 | ``length is a function of the language; a method of it for a struct has the name `Base.length` `` | a definition with the name of a function, an operator or a type of the language, without `Base.` |
 | ``write a method of a function of the language as `function Base.length(argument::Type)`, …`` | another form after `function Base.`, such as `Base.:==`, which Julia does not read either, or a function without a method |
-| ``` `typeof` of Julia takes no method of a program here; a program can write methods of …``` | a method of another function of `Base`, such as `Base.show` |
+| ``` `typeof` of Julia takes no method of a program here; a program can write methods of …``` | a method of another function of `Base`, such as `Base.sort` |
 | ``the method of `Base.length` needs an argument that takes only structs and abstract types of the program, or `Function`, …`` | an own method that a call with only types of the language can reach |
 | ``a method of `Base.:(+)` has two arguments, as the operator`` | an own method of an operator with another number of arguments. A comparison and `-` have one or two. |
 | ``there is no method ==(Int); the language compares two values, and `==(value)` needs a method of the program, …`` | a comparison with one value, without a method of the program for it |
@@ -1172,7 +1273,7 @@ Each of them has a plan:
 | tuples of each length, dictionaries, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | `Ref` | [a-program-opens-a-window.md](../../../plan/pending/a-program-opens-a-window.md) |
 | `@lock` and `@sync`, a channel for one type, threads, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
-| `WeakKeyDict`, the text of an exception and of the calls that waited (`showerror`) | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
+| `WeakKeyDict` | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
 
 [delivery-roadmap.md](../../requirement/delivery-roadmap.md) gives the state of each plan.
 
@@ -1212,6 +1313,9 @@ Each of them has a plan:
 - `parse` and `tryparse` take no `base` and no `Bool`, and their type is written, not a variable.
 - `x = println(a)` is refused, where Julia gives `nothing`.
 - `IOBuffer` takes no value, no `read` and no `seek`.
+- `:key => value` stands only in the brackets of an `IOContext`. So `context = :limit => true` of `repr` and `sprint` is refused, and a program writes `context = IOContext(IOBuffer(), :limit => true)`.
+- `print` as a value takes an output and one value, so `f(io, 1, 2)` with `f = print` is refused. `println` is no value.
+- An own method of `showerror` has two arguments. Julia also takes one with a third argument for the calls that waited.
 - The print of a struct below `Integer`, `AbstractString` or `AbstractChar` works, where that of Julia stops ([The print of a value](#the-print-of-a-value)).
 - For an own type of `IO` with a method for a `String` and none for a byte, `print(io, 'a', 1.5)` calls this method. Julia writes a character and a float byte for byte, so it throws there.
 - An inner method in another group than its struct stands alone in the text of its group. The language reads this text, and Julia does not.

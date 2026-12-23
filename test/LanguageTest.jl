@@ -53,7 +53,8 @@ const get_language_program = OncePerProcess(() -> compile_program(LANGUAGE_PROGR
     end
 end
 
-# Three fields of the exceptions of Julia hold a tuple or a function. The print shows what they hold here: the index, the number and the reason.
+# Three fields of the exceptions of Julia hold a tuple or a function. The print shows what two of them hold here, the index and the number, and no field of a
+# `MethodError`, whose text only `showerror` writes.
 @testset "two kinds of numbers give the bits, the type and the exception of stock Julia" begin
     @test compare_random_numbers(MersenneTwister(1), 40, 300).different == 0
 end
@@ -62,7 +63,7 @@ end
     prints = Dict(
         "index" => "BoundsError([5, 2, 3], 6)", "write" => "BoundsError([5, 2, 3], 0)", "Int8" => "InexactError(:trunc, 304)",
         "UInt64" => "InexactError(:convert, -1)", "Int32" => "InexactError(:convert, 4294967045)", "half" => "InexactError(:Int64, 4.5)",
-        "single" => "InexactError(:UInt8, 6.5f0)", "method" => "MethodError(\"no method fits the call join_parts(Part, Part) with the types of its values\")")
+        "single" => "InexactError(:UInt8, 6.5f0)", "method" => "MethodError()")
     calls = ["fail_caught" => fault for fault in keys(prints)]
     results = run_calls(get_language_program(), calls)
     @test [fault => result.text for ((_, fault), result) in zip(calls, results) if result.text != "Caught($(prints[fault]))"] == []

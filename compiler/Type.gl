@@ -346,6 +346,7 @@ function make_defined_type_tree(names::TextTable, name::Int)
     elseif name == NAME_INEXACT_ERROR
         add_field!(children, names, "func", NAME_SYMBOL)
         add_field!(children, names, "args", NAME_ANY)
+        add_field!(children, names, "text", NAME_STRING)
     elseif name == NAME_DOMAIN_ERROR
         add_field!(children, names, "val", NAME_ANY)
         add_field!(children, names, "msg", NAME_STRING)
@@ -353,6 +354,7 @@ function make_defined_type_tree(names::TextTable, name::Int)
         add_field!(children, names, "msg", NAME_STRING)
     elseif name == NAME_METHOD_ERROR
         add_field!(children, names, "f", NAME_STRING)
+        add_field!(children, names, "text", NAME_STRING)
     elseif name == NAME_UNDEF_KEYWORD_ERROR
         add_field!(children, names, "var", NAME_SYMBOL)
     elseif name == NAME_CODE_POINT_ERROR
@@ -384,11 +386,14 @@ end
 const TASK_FIELD_COUNT = 3                    # the first fields of a `Task`, which a program can read: `state`, `result` and `exception`
 
 # The number of the fields of a type that the print and `objectid` show. The last field of a `ConditionError` is the first number of its fault,
-# which names the condition by the slot of its method. The field of the value of `catch_backtrace()` names each call by the slot of its method. Two stores
+# which names the condition by the slot of its method. The last field of an `InexactError` and of a `MethodError` is a part of the text of `showerror`, and the other
+# field of a `MethodError` has the reason for the answer of a command, with the long numbers of the things. The field of the value of `catch_backtrace()` names each call by the slot of its method. Two stores
 # give a method different slots, so no program sees these numbers. Of a `Task`, the first field is shown, which is its state, and of a `Base.Condition` none.
 function count_shown_fields(type::Int, count::Int)
-    if type == NAME_CONDITION_ERROR || type == NAME_BACKTRACE
+    if type == NAME_CONDITION_ERROR || type == NAME_BACKTRACE || type == NAME_INEXACT_ERROR
         return count - 1
+    elseif type == NAME_METHOD_ERROR
+        return 0
     elseif type == NAME_TASK
         return 1
     elseif type == NAME_CONDITION
@@ -409,6 +414,8 @@ function describe_missing_field(type::Int, field::String)
         return "is not in the language yet, because it is a tuple for an `invoke`: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
     elseif type == NAME_CONDITION_ERROR && field == "condition"
         return "is not for a program: it names the broken condition for the reason of the run"
+    elseif (type == NAME_INEXACT_ERROR || type == NAME_METHOD_ERROR) && field == "text"
+        return "is not for a program: `showerror(io, exception)` writes it"
     elseif type == NAME_BACKTRACE
         return "is not for a program: it names the calls by numbers of the store"
     elseif type == NAME_TASK && field != "state" && field != "result" && field != "exception"

@@ -4198,6 +4198,22 @@ tests that wrote it. The other points are proposals of the assistant. [language.
 - **Cost:** `show` and `repr` are names of the language. The compiler has about 1,000 lines more, and a program that prints a value of an open type has the code of the whole print.
 - **Shown by:** [ShowTest.jl](../../test/ShowTest.jl) with each kind of value and with the names in both servers, and the comparison `prints` with random structs, own methods and values against stock Julia.
 
+**The texts of the exceptions,** in step 3 of the same design ([LanguagePrint.gl](../../compiler/LanguagePrint.gl), [output.gl](../../library/library/output.gl)). **The owner** approved with the design that `showerror` writes the text of Julia, and that `sprint`
+and `take!` belong to the library. The other points are proposals of the assistant. [language.md](../package/compiler/language.md#the-text-of-an-exception) has the rules.
+
+- **`showerror` is a function with a list of methods, as `show` is.** Its texts for the exceptions of the language are code of the language. Only two of them need the run process: the types of a `MethodError` and the two numbers of an `InexactError` are known there
+  at the throw, and the exception keeps them in a field that no program can read.
+- **The text of a `MethodError` keeps marks and no names.** `showerror` puts the names of now in when it writes the text. **Rejected:** the names at the throw. Then each run needs the names of all methods, and the record of a test depended on the
+  other tests of the same run, because the run process makes the text of a call one time.
+- **A list of calls in a text has only the names of the methods.** A method has no file and no line. **Rejected:** the expression of each call, as in the answer to an agent. The run process does not have the text of the program, and a test would depend on this text.
+- **Only a run whose code can write the name of a call gets these names.** The code marks this with a slot in its record. **Rejected:** the names with each run, because most tests write no such text and the count of the names is that of all methods.
+- **A list has at most 20 calls,** the first 15 and the last 5, as [the answer to an agent](../package/runtime/runtime.md#the-calls-that-waited). Julia joins calls that repeat. This would need the whole list, and the run process keeps only these 20.
+- **`Base.get` and `Base.take!` are the names of the language,** so the library has `get` and `take!` with methods for dictionaries and channels too.
+- **`:key => value` stands only in the brackets of an `IOContext`,** until the language has pairs as values.
+- **What is shorter than in Julia:** the list of the fields in a `FieldError`, and the methods that Julia proposes behind a `MethodError`. An agent gets both from the compiler, with the names of now.
+- **Cost:** `showerror`, `IOContext`, `Base.get` and three names with a `%` are names of the language. An exception of a call that finds no method has one text more in memory.
+- **Shown by:** [ShowErrorTest.jl](../../test/ShowErrorTest.jl), with 151 exceptions, 62 uses of an output and its keys and 9 lists of calls against stock Julia or against their exact texts, and with the names in both servers.
+
 ## Open decisions
 
 | Question | Used now |

@@ -70,12 +70,30 @@ const TAKE_METHODS = """
     end
     """
 
+# The value of a key that an `IOContext` around `io` has. Each part of the print that knows a type sets `:typeinfo` in its own field.
+const GET_METHODS = """
+    function Base.get(io::IO, key::Symbol, default::Any)
+        context = io
+        while context isa IOContext
+            if key === :typeinfo && (context.key === :typeinfo || context.key === :SHOWN_SET)
+                return context.typeinfo
+            elseif context.key === key
+                return context.value
+            end
+            context = context.next
+        end
+        return default
+    end
+    """
+
 # The text with the methods that the language has of a function, or "".
 function get_language_text(names::TextTable, name::Int)
     if name == NAME_WRITE
         return WRITE_METHODS
     elseif name == NAME_TAKE
         return TAKE_METHODS
+    elseif name == NAME_GET
+        return GET_METHODS
     elseif is_shown_name(name) || is_print_helper(names, name)
         return PRINT_FUNCTIONS
     end
@@ -136,12 +154,15 @@ function read_definition_slot(text::String, first::Int)
     return make_text(bytes)
 end
 
-# The slots of the methods that the language has of a function with a list, such as `language write(IOBuffer, String)`. Those of `show` and `print` that stand
+# The slots of the methods that the language has of a function with a list, such as `language write(IOBuffer, String)`. Those of `show`, `print` and `showerror` that stand
 # for one exact type are in no list, because the compiler puts them in the place of the one for each value.
 function list_language_methods(names::TextTable, name::Int)
     slots = Int[]
     if is_shown_name(name)
         push!(slots, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, name, [NAME_IO, NAME_ANY])))
+        if name == NAME_SHOWERROR
+            push!(slots, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, name, [NAME_IO, NAME_ANY, NAME_ANY])))
+        end
         return slots
     end
     text = get_language_text(names, name)
@@ -199,7 +220,7 @@ function read_language_tree(program::Program, name::Int, source::String)
 end
 
 # Give each call of a function that is no name of the language the name that only the compiler has, such as `%append_text`, because a program can have a function with
-# the same name. The text `"%CHARACTER_CLASSES"` becomes the table with this name.
+# the same name. The type `Backtrace` has no name that a program can write. The text `"%CHARACTER_CLASSES"` becomes the table with this name.
 function name_machine_calls!(names::TextTable, node::Node)
     if node.kind == NODE_CALL && node.name > LAST_SIGN
         name = get_text(names, node.name)
@@ -207,6 +228,8 @@ function name_machine_calls!(names::TextTable, node::Node)
         if name == "make_context"
             node.name = NAME_IO_CONTEXT
         end
+    elseif node.kind == NODE_NAME && node.name > LAST_SIGN && get_text(names, node.name) == "Backtrace"
+        node.name = NAME_BACKTRACE
     elseif node.kind == NODE_TEXT
         text = get_text(names, node.name)
         if text == "%CHARACTER_CLASSES"

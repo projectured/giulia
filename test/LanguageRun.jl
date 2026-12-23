@@ -140,6 +140,7 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
     type_slots = filter(Giulia.is_type_slot, collect(keys(program.offsets)))
     names = [program.slot_numbers[slot] => Compiler.get_julia_type_name(program.questions, get_type(slot)) for slot in type_slots]
     append!(names, Giulia.find_field_names(program.questions, Dict{String,Int}(slot => program.slot_numbers[slot] for slot in keys(program.offsets))))
+    append!(names, Giulia.find_call_names(program.questions, Dict{String,Int}(slot => program.slot_numbers[slot] for slot in keys(program.offsets))))
     write_number(length(names))
     foreach(((place, name),) -> (write_number(place); write_text(name)), names)
     for (name, argument) in calls

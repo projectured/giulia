@@ -151,7 +151,7 @@ const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"no-realign
 const FAULT_ERROR = 1                        # `error(text)`
 const FAULT_INDEX = 2                        # an index outside of an array: the index, and the address of the array
 const FAULT_DIVISION = 3
-const FAULT_NUMBER = 4                       # the number that does not fit, and 1 when its type has as many bits as the other type, or 2 for a `Bool`
+const FAULT_NUMBER = 4                       # the number that does not fit, and the number of `make_conversion_number` for the two types
 const FAULT_EMPTY_ARRAY = 5                  # `pop!` or `popfirst!` of an array without elements
 const FAULT_REQUIRES = 6                     # a `requires` that is false; the first number is the slot of the method and the place of the condition
 const FAULT_PROVIDES = 7                     # a `provides` that is false; the same, and the address of the value that the method gives

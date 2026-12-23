@@ -273,7 +273,9 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
         call.number = node.number
         node.name = call.name
         node.children = [node.children[1], call]
-        if !is_method_operator(call.name)
+        if is_shown_name(call.name)
+            call.type = find_shown_value_type!(checker, call)
+        elseif !is_method_operator(call.name)
             call.type = find_call_type!(checker, call)
         elseif is_operator_count(call.name, length(call.children))
             # The exponent of `power(x, 2)` with `power = ^` is no written one.
@@ -298,6 +300,23 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
         return find_struct_call_type!(checker, node)
     end
     return NAME_ANY
+end
+
+# The type of the call of a value that is `show`, `print` or `showerror`. As a value, each one writes one value to an `IO`.
+function find_shown_value_type!(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    types = find_argument_types!(checker, node)
+    name = get_text(names, node.name)
+    form = combine_texts(["`", name, "` as a value takes an `IO` and one value, as in `", name, "(io, value)`"])
+    if has_number(types, 0)
+        return 0
+    elseif length(types) != 2 && (length(types) != 3 || node.name != NAME_SHOWERROR)
+        add_check_error!(checker, node, combine_texts([form, ", and the call gives ", make_number_text(length(types)), " values"]))
+        return 0
+    elseif !check_output!(checker, node.children[1], types[1], combine_texts([form, ", "]))
+        return 0
+    end
+    return find_print_method_type!(checker, node, types)
 end
 
 # Whether a value of a type can be a closure or a function with a name. A struct below `Function` is none of the two.

@@ -175,6 +175,20 @@ function find_field_names(program::Compiler.Program, slot_numbers::Dict{String,I
 end
 
 """
+The names of the methods in a list of calls, each with its number in the request, and with the number `-n` the text of `make_call_text` for the block
+`methods f(T)` with the slot number `n`. Only a run whose code writes such names needs them. The caller holds the lock of the compiler.
+"""
+function find_call_names(program::Compiler.Program, slot_numbers::Dict{String,Int})
+    names = Pair{Int,String}[]
+    haskey(slot_numbers, Compiler.CALL_NAMES_SLOT) || return names
+    for (slot, number) in slot_numbers
+        text = Compiler.make_call_text(program, Compiler.get_number!(program.names, slot))
+        isempty(text) || push!(names, (startswith(slot, Compiler.METHODS_SLOT_START) ? -number : number) => text)
+    end
+    return names
+end
+
+"""
 Write names after the entries of a request of a run process, which keeps them beside its table for its print and to find a field by its name: their
 count, and the number and the text of each one.
 """
@@ -184,7 +198,7 @@ function write_slot_names(io::IO, names::Vector{Pair{Int,String}})
 end
 is_selection_slot(slot::String) =
     any(start -> startswith(slot, start), (Compiler.SELECT_SLOT_START, Compiler.METHODS_SLOT_START, Compiler.OPEN_SLOT_START, Compiler.BOXED_SLOT_START,
-                                          Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START))
+                                          Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START)) || slot == Compiler.CALL_NAMES_SLOT
 
 """
 The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran, and

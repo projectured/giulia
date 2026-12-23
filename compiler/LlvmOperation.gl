@@ -549,20 +549,26 @@ function write_number_conversion!(writer::LlvmWriter, value::String, from::Int, 
     end
     wide = write_wide!(writer, from, value, is_signed(from))
     if to == NAME_BOOL
-        write_check!(writer, ["icmp ult i64 ", wide, ", 2"], FAULT_NUMBER, wide, "2")
+        write_check!(writer, ["icmp ult i64 ", wide, ", 2"], FAULT_NUMBER, wide, make_conversion_number(2, from, to))
     elseif from == NAME_BOOL || holds_each_number(to, from)
         return write_narrow!(writer, to, wide)
     elseif is_signed(from) && is_signed(to)
         # The numbers from -2^(n-1) to 2^(n-1) - 1 are those from 0 to 2^n - 1 after this addition.
         half = make_number_text(1 << (count_number_bits(to) - 1))
         moved = add_value!(writer, ["add i64 ", wide, ", ", half])
-        write_check!(writer, ["icmp ult i64 ", moved, ", ", make_number_text(1 << count_number_bits(to))], FAULT_NUMBER, wide, "0")
+        write_check!(writer, ["icmp ult i64 ", moved, ", ", make_number_text(1 << count_number_bits(to))], FAULT_NUMBER, wide, make_conversion_number(0, from, to))
     elseif count_number_bits(from) == count_number_bits(to)
-        write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(to)], FAULT_NUMBER, wide, "1")
+        write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(to)], FAULT_NUMBER, wide, make_conversion_number(1, from, to))
     else
-        write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(to)], FAULT_NUMBER, wide, "0")
+        write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(to)], FAULT_NUMBER, wide, make_conversion_number(0, from, to))
     end
     return write_narrow!(writer, to, wide)
+end
+
+# The second number of a `FAULT_NUMBER`: which function of Julia throws the exception (0 for `trunc`, 1 for `convert`, 2 for `Bool`), and the places of both types after
+# `Int`, from which the run process writes the text of `showerror`.
+function make_conversion_number(kind::Int, from::Int, to::Int)
+    return make_number_text(kind + 4 * (to - FIRST_TYPE) + 64 * (from - FIRST_TYPE))
 end
 
 # A number, or a `Bool`, as a float of the type `to`: the float nearest to its value, as in Julia.
@@ -1188,6 +1194,8 @@ const PART_TYPE = 15                         # the name of a type that is a valu
 const PART_VALUE_TYPE = 16                   # the name of the type of a value of an open type
 const PART_FUNCTION = 17                     # the name of the function whose type is this one
 const PART_PRINTED_VALUE = 18                # a plain value of an open type, as `print` writes it
+const PART_CALL = 19                         # the name of a method, by the number of its slot
+const PART_CALL_TEXT = 20                    # a text of the run process with marks for the names of a call
 const PART_PLACE_UNIT = 256                  # times a place: the name of the part at this place of a tuple with names
 
 # `"$a: $b"` and `string(a, b)`. The run process joins the texts of the parts, which lie in `%parts`: for each one its kind and 8 bytes. All values
@@ -1292,19 +1300,25 @@ function is_whole_text(part::Node)
     return part.type == NAME_STRING && !is_shown_part(part)
 end
 
-# Whether a part of a text writes a value as `show` does, or writes a name: `%shown(x)`, `%type_name(x)` or `%part_name(x, index)`.
+# Whether a part of a text writes a value as `show` does, or writes a name: `%shown(x)`, `%type_name(x)`, `%call_name(slot)` or `%part_name(x, index)`.
 function is_shown_part(part::Node)
-    return part.kind == NODE_CALL && (part.name == NAME_SHOWN || part.name == NAME_TYPE_NAME || part.name == NAME_PART_NAME)
+    return part.kind == NODE_CALL && (part.name == NAME_SHOWN || part.name == NAME_TYPE_NAME || part.name == NAME_CALL_NAME || part.name == NAME_PART_NAME)
 end
 
 # The kind of such a part. `%shown(x, true)` stands where the type of the value is known, and there a `Bool` is `1` or `0`. For a value of an open type, it is the
-# text of `print`.
+# text of `print`. The text in `%call_name(text)` is that of a `MethodError`, which has marks in the place of the names.
 function write_shown_kind!(writer::LlvmWriter, part::Node)
     program = writer.checker.program
     type = part.children[1].type
     is_known = length(part.children) == 2
     kind = get_part_kind(type)
-    if part.name == NAME_PART_NAME
+    if part.name == NAME_CALL_NAME
+        add_slot!(writer.checker, get_number!(program.names, CALL_NAMES_SLOT))
+        kind = PART_CALL
+        if type == NAME_STRING
+            kind = PART_CALL_TEXT
+        end
+    elseif part.name == NAME_PART_NAME
         return add_value!(writer, ["mul i64 ", write_value!(writer, part.children[2]), ", ", make_number_text(PART_PLACE_UNIT)])
     elseif part.name == NAME_TYPE_NAME && is_open_type(program, type)
         kind = PART_VALUE_TYPE

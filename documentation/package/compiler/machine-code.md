@@ -521,6 +521,13 @@ The print of a struct, an array, a tuple or a value of an open type is code of t
 - **A part of a text can be a name,** with a kind of its own: the name of a type, that of the type of a value, that of a function, and that of a part of a tuple. `open_parts` puts the name of now in its place. In a test it also writes a row for the name
   into the record ([store.md](../server/store.md#what-both-forms-share)).
 - **An `IOContext`** holds what a print must know of the values around it: the values that are not finished yet, for a value that holds itself, and the known type of the elements of an array. A print makes one only where the print of a part can depend on it.
+  Each key of a program is one `IOContext` more, with the output, the context before it, the key and the value, so `Base.get` goes from one to the next. `IOContext(io, other)` is `%take_keys(io, other)`, which keeps the chain of `other`.
+- **`showerror` selects its method as `show` does.** Its methods for the exceptions of the language stand in the same file. With a third value, `language showerror(IO, Label, Any)` calls the one with two and then `%show_backtrace`.
+- **A list of calls holds the slots of its methods,** and `%call_name(number)` is a part of a text with the name of the method with this slot. A text of a `MethodError` comes from the run process and not from the code: it is the first line of Julia, with a mark in the
+  place of each name, and `%call_name(text)` puts the names of now in. So a program that takes a `MethodError` and writes no text of it has no name in its record. The run process also gives an `InexactError` the end of its text, such as `UInt8, 300`: the
+  second number of the fault has the kind of the change and both types. For a float the code writes the end itself, from the value.
+- **The names of all methods are many,** so a run gets them only when its code can write one. The code with a `%call_name` marks its function with the slot `names of calls`, and the server sends the names when a run reaches this function. An instance gets them
+  also when it reaches the type of the value of `catch_backtrace()` or a `MethodError`, because a later request can write what an earlier one kept.
 
 ## A number from a text
 

@@ -89,7 +89,7 @@ A request whose value comes from `catch_backtrace()` has the calls of this value
 get_calls(1)     {"outcome": "passed", "value": "Base.Backtrace()", …, "calls": [{"method": "count_down(Int)", "expression": "error(\"the end\")"}, …]}
 ```
 
-Such a value names a call by the method and by its place in the method. So after an update of the instance that changes this method, a value from before can show another expression.
+`showerror` writes the same calls into a text, with the names of the methods. Such a value names a call by the method and by its place in the method. So after an update of the instance that changes this method, a value from before can show another expression.
 
 While the code of a request runs, the instance tells the system to write no report of a crash (`prctl` with `PR_SET_DUMPABLE`). The system
 closes the pipe only after it wrote the report, and on many systems this takes seconds. In this time, other processes of the user can not read

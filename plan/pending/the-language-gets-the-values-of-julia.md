@@ -1416,6 +1416,9 @@ ordinary call.
    Julia, and a new name repeats exactly the tests that printed it. **Done** on 2026-12-23. The comparison `prints` with 50 rounds of 200 values shows no difference, and [ShowTest.jl](../../test/ShowTest.jl) has the rule for the
    names. [What the work found](#what-step-2-found).
 3. **`showerror` and the context:** `showerror` for the exceptions of the language and for own ones, also with the calls of `catch_backtrace()`; `IOContext` and `get`; `sprint` and `take!` in the library. *Done when* the 47 checks of the cells that need the print run.
+   **Done** on 2026-12-23, with one limit: the cells have type parameters, which this branch does not have. So [ShowErrorTest.jl](../../test/ShowErrorTest.jl) has the own `show` and `showerror` of the seven types of the cells in a form without
+   type parameters, with the type of the value in a field, and their 14 texts are right. The 47 checks themselves run when [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4) are on `main`.
+   [What the work found](#what-step-3-found).
 4. **The executables and the proof:** an executable without the print in C, with `showerror` at its end; the comparison of the two prints; own `show` methods in the random programs; the measures of the table above again, with the real functions. If a row is slower or larger than
    today, the owner decides before the land, as the rule of the roadmap says.
    - **The buffer for the output of an executable** (branch `buffer-and-native`, which lands on its own) sets these rules for this step. A print gives its text to `take_output`, and never writes to the file 1 itself, so the order of
@@ -1452,6 +1455,36 @@ All points are decisions of the assistant, made before the code on 2026-12-23. T
 - **`Base.show(io::IO, money::Money)` is right for a `Money <: Signed`,** because the methods of Julia that write a value take each `IO`. The rule for the operations refused it.
 - **The print of stock Julia stops for a struct below `Integer`, `AbstractString` and `AbstractChar`.** The language shows the struct. Where Julia gives a text for a struct below one of its types, it follows the rule of the
   language: an own `show` is also the `print`. A run of Julia with 24 structs showed it, and [ShowTest.jl](../../test/ShowTest.jl) compares six of them.
+
+#### What step 3 found
+
+All points are decisions of the assistant. [The document of the language](../../documentation/package/compiler/language.md#the-text-of-an-exception) has the rules and the differences from Julia, and
+[decision 181](../../documentation/design/architecture-decisions.md#181-one-function-writes-the-bytes-and-its-methods-are-code-of-the-language) the reasons.
+
+- **The language has `Base.get`, and the library has `get`,** as with `take!`. The library needs methods of `get` for dictionaries, and rule P1 lets a name have only one owner.
+- **A third value of `showerror` can be each value,** because `catch_backtrace()` has a type that a program can not name. The code tests it in the run, and Julia throws a `MethodError` for a wrong one too.
+- **The code can not write the types of a `MethodError`:** the call that failed is code of the machine. The run process makes the text at the throw. It keeps marks in the place of the names, and `showerror` puts the names in. With the names at the throw,
+  the record of a test had the names that another test of the same run needed.
+- **An `InexactError` needs both types and the kind of the change.** The second number of the fault had only the type of the result, and now it has all three.
+- **The names of the methods go only to a run that can write one.** A slot `names of calls` in the record of a test says it. An instance gets them earlier, because a later request can write what an earlier one kept.
+- **The print of a `MethodError` in an answer is `MethodError()`.** It had the long numbers of the store before, which no person can read.
+- **A run for `explain` has no table of its calls,** so a test that compares the text of a list can give another result there. The note of `explain` says it.
+- **`atoi` and `strtoll` of a new C library need its version 2.38.** The build refuses this, so the run process reads a number with a function of its own.
+- **`context = :limit => true` waits for pairs as values.** Until then a program writes `context = IOContext(IOBuffer(), :limit => true)`.
+
+#### How step 4 is built
+
+All points are decisions of the assistant, made before the code on 2026-12-23. The work corrects them here when a fact is against one.
+
+- **At the end of a run, the machine calls a function of the program for the text of a value.** This is `language %describe_end(Any)`, code of the language, which calls `showerror` into a buffer. The machine calls it before the run leaves its stack, so the
+  value is still in memory. When `showerror` throws itself, a `catch` in this function gives the name of the type, and says that the print failed.
+- **`giulia` keeps the print in C at this place,** for a test, an `evaluate` and an `explain`. So the machine gets the print from the process that uses it, as it gets the function for the output, and the linker leaves `Print.c` and `SymbolText.h` out of an executable.
+- **Only the code that can need the text names it.** A `throw` of a value that is no `ErrorException`, a `provides` with a value, an index of an open type and an `errormonitor` add one slot to the list of the slots that their code needs. For a test, the code of this
+  slot is empty. For an executable (`ASK_DIRECT_CODE`), it is the function above. So a test compiles nothing more, and no run does more work.
+- **The text of a fault that the machine finds stays:** `count-words: the index 5 is outside, the number of elements is 1`. An executable that can end only in this way holds no print of a value. A value that the program throws has the text of `showerror`, so
+  `throw(ArgumentError("x"))` gives `ArgumentError: x`.
+- **Rejected: a `try` around the start function.** It would take each fault too, and an executable without a `throw` would then hold the print of every value.
+- **The comparison of the two prints** is a part of `prints`. Each second program has no own methods. A function gives `repr` of a value with `:limit`, and another one throws the value, so that the print in C is the reason of the end of the run.
 
 **Cost:** `show`, `repr`, `showerror` and `write` become names of the language. A program with an own function of such a name gets an error, and a `rename` repairs it. Six
 test programs had a helper with the name `show`, which is now `tell`.

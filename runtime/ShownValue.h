@@ -133,6 +133,51 @@ static void record_tuple_names(char **table, const Tuple *tuple) {
     }
 }
 
+// The name of a slot, or for `-n` the names of the block `methods f(T)` with the slot number `n`. It goes into the record of a test.
+static const Text *read_slot_name(char **table, int64_t number) {
+    const Machine *machine = get_machine(table);
+    int64_t slot = number < 0 ? -number : number;
+    Text *const *names = number < 0 ? machine->field_names : machine->names;
+    if (!names || !names[slot]) fail("a text needs a method or a type that has no name in the program");
+    record_slot_name(table, slot, names[slot]);
+    return names[slot];
+}
+
+// Puts the names in the place of the marks of `add_name_mark`. The result lives until the next call.
+static RARE const MethodText *open_method_text(char **table, const char *marked) {
+    static MethodText opened;
+    static const char START[] = "typeof(";
+    opened.size = 0;
+    // The last mark of a text that was too long can have no end.
+    for (const char *mark, *after; (mark = strchr(marked, 1)) && (after = strchr(mark, 2)); marked = after + 1) {
+        add_method_text(&opened, "%.*s", (int)(mark - marked), marked);
+        int form = mark[1] - '0';
+        int64_t number = mark[2] == '-' ? -read_count(mark + 3) : read_count(mark + 2);
+        const char *name = read_slot_name(table, number)->bytes;
+        int size = (int)strlen(name);
+        if (form == NAME_CALLED && strncmp(name, START, sizeof START - 1) == 0) {
+            add_method_text(&opened, "%.*s", size - (int)sizeof START, name + sizeof START - 1);
+        } else if (form == NAME_CALLED) {
+            add_method_text(&opened, "(::%s)", name);
+        } else {
+            if (form >= NAME_FUNCTION) name = find_selection_name(name, form - NAME_FUNCTION, &size);
+            add_method_text(&opened, "%.*s", size, name);
+        }
+    }
+    add_method_text(&opened, "%s", marked);
+    return &opened;
+}
+
+// Makes a part a text: the name of a method in a list of calls, or the text of a `MethodError`.
+static void name_call_part(char **table, TextPart *part, int64_t text_type) {
+    if (part->kind == PART_CALL) {
+        *part = (TextPart){PART_TEXT, (int64_t)read_slot_name(table, part->word)};
+        return;
+    }
+    const MethodText *opened = open_method_text(table, ((const Text *)part->word)->bytes);
+    *part = (TextPart){PART_TEXT, (int64_t)copy_to_text(table, text_type, opened->bytes, (int64_t)opened->size)};
+}
+
 // Makes a part a text: the name of a function, which is a part of the name `typeof(width)` of its type.
 static void name_function_part(char **table, TextPart *part, int64_t text_type, int64_t type) {
     static const char START[] = "typeof(";
@@ -174,6 +219,7 @@ static void open_parts(char **table, TextPart *parts, int64_t count, int64_t tex
         if (part->kind == PART_TYPE) name_part(table, part, find_julia_part((const TypeDescription *)part->word)->type);
         else if (part->kind == PART_VALUE_TYPE) name_value_part(table, part, text_type);
         else if (part->kind == PART_FUNCTION) name_function_part(table, part, text_type, find_julia_part((const TypeDescription *)part->word)->type);
+        else if (part->kind == PART_CALL || part->kind == PART_CALL_TEXT) name_call_part(table, part, text_type);
         else if (part->kind >= PART_PLACE_UNIT) name_tuple_part(table, part, text_type);
         else if (part->kind == PART_PRINTED_VALUE) *part = make_printed_part(table, (const char *)part->word);
         else *part = make_shown_part(table, (const char *)part->word);

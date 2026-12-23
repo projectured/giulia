@@ -229,8 +229,10 @@ function check(x::Int)                      "calls": [{"method": "check(Int)", "
 - **How the walk works.** The code of a call does nothing for the list. [WaitingCalls.c](../../../runtime/WaitingCalls.c) starts with a place in the code and the stack pointer there: that of the last entry of
   the machine, or that of the signal of a full stack. The [table of the block](../compiler/machine-code.md#the-table-of-the-calls) says where the frame ends. The word there is the place in the
   function before it, and so on until the start of the run.
-- **The run process knows no name.** It gives each call as two numbers: the slot of the method, and the place of the call among the calls of the method. The server asks the compiler for the expression
+- **The list has no name.** It gives each call as two numbers: the slot of the method, and the place of the call among the calls of the method. The server asks the compiler for the expression
   only when it writes an answer (`ASK_CALL_NODES`).
+- **A program can write the list into a text,** with [`showerror`](../compiler/language.md#the-text-of-an-exception). A run whose code can do this gets the names of the methods from the server
+  ([machine-code.md](../compiler/machine-code.md#the-print-of-a-value)). The text has the names and no expressions.
 - **A long list.** Of more than 20 calls, the answer has the first 15 and the last 5, and `more_calls` is the number of the others. The walk goes over all of them, but the list holds only
   these 20, so it has one size and needs no memory of the program. It remembers what the table says
   about 1,024 places, so a recursion reads the table one time for each of its calls in the text.
@@ -240,7 +242,7 @@ function check(x::Int)                      "calls": [{"method": "check(Int)", "
 - **No list** has a run that ends in another way: at a limit of the language, a broken declaration, the time limit or a crash. A full stack in a function of a C library has none either, because the
   walk knows no frame of such a function.
 - **A call can be missing.** The call at the end of a function can be a jump, and then the function does not wait any more. The code of a request is in no list, because it is no method.
-- **An executable and the server itself** have no tables, so a run there has no list, and `catch_backtrace()` gives a value without calls. The run process of an executable
+- **An executable, the server itself and a run for `explain`** have no tables, so a run there has no list, and `catch_backtrace()` gives a value without calls. The run process of an executable
   does not have the code of the walk, because only `open_program` of the code file of a store names it.
 
 ## A program that runs

@@ -74,7 +74,8 @@ end
 # The names of some slots, which a run process keeps beside its table: the number of each slot in the table, and its name. The name of a type is the one
 # that Julia prints. The name of a block `methods f(T)` holds the names of the call and of its methods, for the text of a selection that stops. The name
 # of a slot `field X` is the name of now of the field, and the number `-n` stands for the names of the fields of the type with the slot number `n`: the
-# run looks for the one name in the others.
+# run looks for the one name in the others. A method has its name in a list of calls, and the number `-n` of a block `methods f(T)` has the text of
+# `make_call_text` for the text of a `MethodError`.
 struct SlotNames
     numbers::Vector{Int}
     texts::Vector{String}
@@ -83,17 +84,24 @@ end
 # The names of the types and of the fields among some slots. Each one is the name of now, because a print of the program writes it into a text. The
 # run gets the names of the fields of each type when it can come to a slot `field X`. With `keeps_values`, a later run can find a field in a value of this
 # one. Then this run gets the names too, but not those of the structs of the language: they need a question for each struct, and the request of the later
-# run gives them.
+# run gives them. A run whose code writes the names of calls gets the texts of `make_call_text`, and with `keeps_values` also one that can keep a list of calls or a `MethodError`.
 function make_run_names(program::Program, reached::Vector{Int}, slot_numbers::Vector{Int}, keeps_values::Bool)
     numbers = Int[]
     texts = String[]
     types = Int[]
     finds_fields = false
+    shows_calls = false
     for index in 1:length(reached)
         if is_type_slot(program.names, reached[index])
             push!(types, index)
             push!(numbers, slot_numbers[index])
-            push!(texts, get_shown_type_name(program, get_slot_type(program.names, reached[index])))
+            type = get_slot_type(program.names, reached[index])
+            push!(texts, get_shown_type_name(program, type))
+            if keeps_values && (type == NAME_BACKTRACE || type == NAME_METHOD_ERROR)
+                shows_calls = true
+            end
+        elseif get_text(program.names, reached[index]) == CALL_NAMES_SLOT
+            shows_calls = true
         elseif has_slot_start(program.names, reached[index], FIELD_SLOT_START)
             finds_fields = true
             push!(numbers, slot_numbers[index])
@@ -106,6 +114,18 @@ function make_run_names(program::Program, reached::Vector{Int}, slot_numbers::Ve
             if finds_fields || is_thing_number(get_text(program.names, type)) || !can_have_layout(program.names, type)
                 push!(numbers, 0 - slot_numbers[index])
                 push!(texts, make_field_names(program, type))
+            end
+        end
+    end
+    if shows_calls
+        for index in 1:length(reached)
+            text = make_call_text(program, reached[index])
+            if text != ""
+                push!(numbers, slot_numbers[index])
+                if has_slot_start(program.names, reached[index], METHODS_SLOT_START)
+                    numbers[length(numbers)] = 0 - slot_numbers[index]
+                end
+                push!(texts, text)
             end
         end
     end

@@ -160,7 +160,7 @@ end
 
 function is_data_slot(names::TextTable, slot::Int)
     return is_type_slot(names, slot) || has_slot_start(names, slot, METHODS_SLOT_START) || has_slot_start(names, slot, HAS_SLOT_START) ||
-        has_slot_start(names, slot, FIELD_SLOT_START)
+        has_slot_start(names, slot, FIELD_SLOT_START) || get_text(names, slot) == CALL_NAMES_SLOT
 end
 
 function get_slot_name(program::TracedProgram, slot::String)
@@ -739,6 +739,12 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             end
         end
     end
+    # A list of calls has names of the functions that ran.
+    for slot in traced_program.slots
+        name = get_slot_name(traced_program, slot)
+        push!(data, name)
+        push!(data_numbers, get_slot_number!(program, name))
+    end
     append_slot_names!(bytes, make_run_names(program, data, data_numbers, false))
 end
 
@@ -1022,9 +1028,12 @@ function write_difference!(writer::JsonWriter, program::TracedProgram, report::R
     note = "the test gave the same in both programs when it ran again"
     if report.state != 0
         note = "the two runs differ, and no changed function did it"
-        if length(new_names) > 0
-            note = combine_texts([note, "; a name in a text of the run changed: ", join_texts(new_names, ", ")])
-        end
+    end
+    if length(new_names) > 0
+        note = combine_texts([note, "; a name in a text of the run changed: ", join_texts(new_names, ", ")])
+    end
+    if has_text(program.slots, SHOW_CALLS_SLOT)
+        note = combine_texts([note, "; a run for an explanation has an empty list of calls"])
     end
     parts = [note]
     for slot in program.slots

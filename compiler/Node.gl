@@ -262,7 +262,8 @@ end
 function gives_no_value(node::Node)
     name = node.name
     return node.kind == NODE_CALL && (name == NAME_PUSH || name == NAME_ERROR || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC ||
-                                      name == NAME_THROW || name == NAME_RETHROW || name == NAME_UNSAFE_STORE || name == NAME_DROP || name == NAME_SHOW || is_print_name(name))
+                                      name == NAME_THROW || name == NAME_RETHROW || name == NAME_UNSAFE_STORE || name == NAME_DROP || name == NAME_SHOW || name == NAME_SHOWERROR ||
+                                      is_print_name(name))
 end
 
 # Whether a name is `parse` or `tryparse`.
@@ -282,7 +283,7 @@ function returns_nothing(node::Node)
         return true
     end
     value = node.children[1]
-    return value.kind == NODE_CALL && (is_print_name(value.name) || value.name == NAME_SHOW || value.name == NAME_DROP)
+    return value.kind == NODE_CALL && (is_print_name(value.name) || value.name == NAME_SHOW || value.name == NAME_SHOWERROR || value.name == NAME_DROP)
 end
 
 # Whether a statement throws an exception and does nothing else.

@@ -1,5 +1,5 @@
-# The print of a value: the methods of `show` and `print` of the language, and the choice between them and those of the program. They write what Julia writes.
-# The rules are those of `base/show.jl`, `base/arrayshow.jl` and `base/strings/io.jl`.
+# The print of a value: the methods of `show`, `print` and `showerror` of the language, and the choice between them and those of the program. They write what Julia
+# writes. The rules are those of `base/show.jl`, `base/arrayshow.jl`, `base/strings/io.jl` and `base/errorshow.jl`.
 #
 # `show(io, x)` with an exact type gets a function from the type, such as `language show(IO, Label)`, which writes the name of the type and then each field. With
 # an open type, `language show(IO, Any)` asks the run process for the kind and for the parts of the value. An own method wins against both.
@@ -74,6 +74,305 @@ const PRINT_FUNCTIONS = """
         else
             write(io, string(shown(value)))
         end
+    end
+
+    function showerror(io::IO, exception::Any)
+        if exception isa ErrorException
+            showerror(io, exception)
+        elseif exception isa BoundsError
+            showerror(io, exception)
+        elseif exception isa MethodError
+            showerror(io, exception)
+        elseif exception isa ArgumentError
+            showerror(io, exception)
+        elseif exception isa InexactError
+            showerror(io, exception)
+        elseif exception isa DomainError
+            showerror(io, exception)
+        elseif exception isa OverflowError
+            showerror(io, exception)
+        elseif exception isa DivideError
+            showerror(io, exception)
+        elseif exception isa StringIndexError
+            showerror(io, exception)
+        elseif exception isa TypeError
+            showerror(io, exception)
+        elseif exception isa FieldError
+            showerror(io, exception)
+        elseif exception isa UndefKeywordError
+            showerror(io, exception)
+        elseif exception isa UndefRefError
+            showerror(io, exception)
+        elseif exception isa StackOverflowError
+            showerror(io, exception)
+        elseif exception isa InterruptException
+            showerror(io, exception)
+        elseif exception isa TaskFailedException
+            showerror(io, exception)
+        else
+            show(io, exception)
+        end
+    end
+
+    function showerror(io::IO, exception::Any, backtrace::Any)
+        if exception isa TaskFailedException
+            showerror(io, exception, backtrace)
+        else
+            showerror(io, exception)
+            show_backtrace(io, backtrace)
+        end
+    end
+
+    function showerror(io::IO, exception::ErrorException)
+        write(io, exception.msg)
+    end
+
+    function showerror(io::IO, exception::ArgumentError)
+        write(io, string("ArgumentError: ", exception.msg))
+    end
+
+    function showerror(io::IO, exception::OverflowError)
+        write(io, string("OverflowError: ", exception.msg))
+    end
+
+    function showerror(io::IO, exception::DivideError)
+        write(io, "DivideError: integer division error")
+    end
+
+    function showerror(io::IO, exception::UndefRefError)
+        write(io, "UndefRefError: access to undefined reference")
+    end
+
+    function showerror(io::IO, exception::StackOverflowError)
+        write(io, "StackOverflowError:")
+    end
+
+    function showerror(io::IO, exception::InterruptException)
+        write(io, "InterruptException:")
+    end
+
+    function showerror(io::IO, exception::UndefKeywordError)
+        write(io, string("UndefKeywordError: keyword argument `", exception.var, "` not assigned"))
+    end
+
+    function showerror(io::IO, exception::BoundsError)
+        write(io, "BoundsError: attempt to access ")
+        show_summary(io, exception.a)
+        write(io, string(" at index [", exception.i, "]"))
+    end
+
+    function showerror(io::IO, exception::StringIndexError)
+        text = exception.string
+        place = exception.index
+        write(io, string("StringIndexError: invalid index [", place, "]"))
+        if place < 1 || place > ncodeunits(text)
+            return
+        end
+        first = place
+        while first > 1 && first > place - 3 && codeunit(text, first) & 192 == 128
+            first = first - 1
+        end
+        if first + count_read_bytes(text, first) <= place
+            first = place
+        end
+        next = first + count_read_bytes(text, first)
+        if next <= ncodeunits(text)
+            write(io, string(", valid nearby indices [", first, "]=>'", escape_character(text, first), "', [", next, "]=>'", escape_character(text, next), "'"))
+        else
+            write(io, string(", valid nearby index [", first, "]=>'", escape_character(text, first), "'"))
+        end
+    end
+
+    function showerror(io::IO, exception::MethodError)
+        write(io, string("MethodError: ", call_name(exception.text)))
+    end
+
+    function showerror(io::IO, exception::InexactError)
+        write(io, string("InexactError: ", exception.func, "("))
+        if exception.text == ""
+            show(io, exception.args)
+        else
+            write(io, exception.text)
+        end
+        write(io, ")")
+    end
+
+    function showerror(io::IO, exception::DomainError)
+        value = exception.val
+        write(io, "DomainError with ")
+        if ask(1, value, 0) == 5
+            print(add_key(io, :limit, Base.get(io, :limit, true)), value)
+        else
+            print(io, value)
+        end
+        write(io, string(":\\n", exception.msg))
+    end
+
+    function showerror(io::IO, exception::TypeError)
+        got = exception.got
+        if exception.expected === Bool
+            write(io, string("TypeError: non-boolean (", type_name(got), ") used in boolean context"))
+            return
+        end
+        context = exception.context
+        place = string("in ", exception.func)
+        if exception.func === Symbol("keyword argument")
+            place = string("in keyword argument ", context)
+        elseif !(context isa String && context == "")
+            place = string(place, ", in ", context)
+        end
+        write(io, string("TypeError: ", place, ", expected ", exception.expected, ", got "))
+        if got isa DataType
+            write(io, string("Type{", got, "}"))
+        else
+            write(io, string("a value of type ", type_name(got)))
+        end
+    end
+
+    function showerror(io::IO, exception::FieldError)
+        write(io, string("FieldError: type ", find_type_start(string(exception.type)), " has no field `", exception.field, "`"))
+    end
+
+    function showerror(io::IO, exception::TaskFailedException)
+        write(io, "TaskFailedException")
+        show_failed_task(io, exception.task)
+    end
+
+    function showerror(io::IO, exception::TaskFailedException, backtrace::Any)
+        write(io, "TaskFailedException")
+        show_backtrace(io, backtrace)
+        show_failed_task(io, exception.task)
+    end
+
+    function show_failed_task(io::IO, task::Task)
+        inner = IOBuffer()
+        showerror(take_keys(inner, io), task.exception, task.backtrace)
+        bytes = UInt8[]
+        for byte in Base.take!(inner)
+            push!(bytes, byte)
+            if byte == 10
+                append_text(bytes, "    ")
+            end
+        end
+        write(io, string("\\n\\n    nested task error: ", String(copy(bytes))))
+    end
+
+    function show_summary(io::IO, value::Any)
+        if value isa String && value == ""
+            write(io, "empty String")
+        elseif value isa String
+            write(io, string(ncodeunits(value), "-codeunit String"))
+        elseif ask(1, value, 0) == 5
+            write(io, string(length(value)::Int, "-element ", type_name(value)))
+        else
+            write(io, string(type_name(value)))
+        end
+    end
+
+    function show_backtrace(io::IO, backtrace::Any)
+        if backtrace isa Vector{Any} && length(backtrace) == 0
+            return nothing
+        end
+        show_calls(io, convert_backtrace(backtrace).calls)
+        return nothing
+    end
+
+    function convert_backtrace(backtrace::Any)::Backtrace
+        return backtrace
+    end
+
+    function show_calls(io::IO, numbers::Vector{Int})
+        count = numbers[1]
+        kept = div(length(numbers) - 1, 2)
+        size = ncodeunits(string(count))
+        if count > 0
+            write(io, "\nStacktrace:")
+        end
+        for index in 1:kept
+            place = index
+            if count > kept && index > 15
+                place = count - kept + index
+            end
+            if count > kept && index == 16
+                write(io, string("\n ", repeat_text(" ", size), "  ⋮"))
+            end
+            number = string(place)
+            write(io, string("\n ", repeat_text(" ", size - ncodeunits(number)), "[", number, "] ", call_name(numbers[2 * index])))
+        end
+    end
+
+    function repeat_text(text::String, count::Int)::String
+        bytes = UInt8[]
+        for index in 1:count
+            append_text(bytes, text)
+        end
+        return String(copy(bytes))
+    end
+
+    function find_type_start(name::String)::String
+        place = 1
+        while place <= ncodeunits(name) && codeunit(name, place) != 123
+            place = place + 1
+        end
+        if place == 7 && has_bytes(name, 1, "Vector", 1, 6)
+            return "Array"
+        end
+        bytes = UInt8[]
+        append_part(bytes, name, 1, place - 1)
+        return String(copy(bytes))
+    end
+
+    function escape_character(text::String, place::Int)::String
+        bytes = UInt8[]
+        byte = codeunit(text, place)
+        if byte == 34 || byte == 92
+            append_text(bytes, "\\\\")
+            push!(bytes, byte)
+        elseif is_plain_byte(byte) || byte == 36
+            push!(bytes, byte)
+        elseif byte < 128
+            append_part(bytes, text, place, place)
+            character = String(copy(bytes))
+            bytes = UInt8[]
+            append_control(bytes, character, 1, Int(byte))
+        else
+            append_part(bytes, text, place, place + count_read_bytes(text, place) - 1)
+            character = String(copy(bytes))
+            bytes = UInt8[]
+            append_wide_character(bytes, character, 1)
+        end
+        return String(copy(bytes))
+    end
+
+    function make_output(io::IO)::IOContext
+        if io isa IOContext
+            return io
+        end
+        return make_context(io, io, Symbol("%none"), nothing, Any)
+    end
+
+    function take_keys(io::IO, context::IO)::IOContext
+        output = io
+        if io isa IOContext
+            output = io.io
+        end
+        if context isa IOContext
+            return make_context(output, context.next, context.key, context.value, context.typeinfo)
+        end
+        return make_context(output, output, Symbol("%none"), nothing, Any)
+    end
+
+    function add_key(io::IO, key::Symbol, value::Any)::IOContext
+        output = io
+        known = Any
+        if io isa IOContext
+            output = io.io
+            known = io.typeinfo
+        end
+        if key === :typeinfo && value isa DataType
+            known = value
+        end
+        return make_context(output, io, key, value, known)
     end
 
     function get_known_type(io::IO)::DataType
@@ -575,7 +874,7 @@ function compute_print_selection(program::Program, slot::Int)::String
     names = program.names
     name = find_function_name(program, slot)
     types = get_slot_types(names, slot)
-    type = types[length(types)]
+    type = types[2]
     has_own = false
     is_decided = true
     for method in find_possible_methods(program, slot)
@@ -593,6 +892,8 @@ function compute_print_selection(program::Program, slot::Int)::String
     elseif has_own && !is_exact_union(program, type)
         return get_text(names, make_selection_slot(names, SELECT_SLOT_START, slot))
     elseif !has_own && name == NAME_PRINT && !has_own_text(program, type)
+        return ask(program, ASK_SELECTION, get_slot!(names, NAME_SHOW, types))
+    elseif !has_own && name == NAME_SHOWERROR && !is_open_type(program, type) && find_language_definition(names, name, get_slot!(names, name, [NAME_IO, type])) == ""
         return ask(program, ASK_SELECTION, get_slot!(names, NAME_SHOW, types))
     elseif is_open_type(program, type) && !is_exact_union(program, type)
         type = NAME_ANY
@@ -962,8 +1263,8 @@ function add_member_lines!(body::PrintBody, names::TextTable, type::Int, name::S
     add_print_line!(body, combine_texts(["else\n", name, "(io, value)\nend"]))
 end
 
-# The tree of a print that the compiler makes from the types: `show` and `print` of one value of an exact type or of a union, `print` of more values, and `%text`
-# and `repr`, which give the text of a value.
+# The tree of a print that the compiler makes from the types: `show` and `print` of one value of an exact type, each print of one value of a union, `print` of more values
+# or with a first value that can be an `IO`, `showerror` with the calls that waited, and `%text` and `repr`, which give the text of a value.
 function make_print_tree(program::Program, name::Int, types::Vector{Int})
     names = program.names
     body = PrintBody(String[], String[], copy(types))
@@ -974,7 +1275,28 @@ function make_print_tree(program::Program, name::Int, types::Vector{Int})
         if name == NAME_REPR
             printed = "show"
         end
-        add_print_line!(body, combine_texts(["io = IOBuffer()\n", printed, "(io, value)\nreturn String(Base.take!(io))"]))
+        add_print_line!(body, "io = IOBuffer()")
+        if length(types) == 2
+            head = "(value::Type1, context::Type2)::String"
+            add_print_line!(body, "if context isa IO\nshow(take_keys(io, context), value)\nelse\nshow(io, value)\nend")
+        else
+            add_print_line!(body, combine_texts([printed, "(io, value)"]))
+        end
+        add_print_line!(body, "return String(Base.take!(io))")
+    elseif name == NAME_SHOWERROR && length(types) > 2
+        head = "(io::IO, exception::Type2, backtrace::Any)"
+        add_print_line!(body, "showerror(io, exception)\nshow_backtrace(io, backtrace)")
+    elseif types[1] != NAME_IO
+        # A value that is no `IO` goes to the output of the program, behind a text, which is no `IO`.
+        arguments = ["first::Any"]
+        values = ["first"]
+        for index in 2:length(types)
+            number = make_number_text(index)
+            push!(arguments, combine_texts(["value", number, "::Type", number]))
+            push!(values, combine_texts(["value", number]))
+        end
+        head = combine_texts(["(", join_texts(arguments, ", "), ")"])
+        add_print_line!(body, combine_texts(["if first isa IO\nprint(", join_texts(values, ", "), ")\nelse\nprint(\"\", ", join_texts(values, ", "), ")\nend"]))
     elseif length(types) > 2
         arguments = ["io::IO"]
         for index in 2:length(types)
@@ -992,8 +1314,8 @@ function make_print_tree(program::Program, name::Int, types::Vector{Int})
         body.types = [type]
         if !is_plain_type(type) && !is_open_type(program, type) && !stands_for_type(program, type) && !is_function_type(names, type)
             return make_node(NODE_NONE, 0, Node[])
-        elseif name == NAME_PRINT && is_union_type(names, type)
-            add_member_lines!(body, names, type, "print")
+        elseif name != NAME_SHOW && is_union_type(names, type)
+            add_member_lines!(body, names, type, get_text(names, name))
         elseif name == NAME_PRINT
             add_print_line!(body, "write(io, string(value))")
         else
