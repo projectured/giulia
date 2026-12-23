@@ -227,7 +227,7 @@ const PRINT_PROGRAM = """
                 end
 
                 send("start", "main", "first")
-                evaluate(code) = ask("evaluate", "first", code)
+                evaluate(code, options...) = ask("evaluate", "first", code, options...)
                 answer = evaluate("show_lines(1, 2)")
                 @test (answer["outcome"], answer["value"], answer["output"]) == ("passed", "2", "line 1\nline 2\n")
                 @test !haskey(evaluate("1 + 1"), "output")                                                  # the text is that of one request
@@ -242,7 +242,7 @@ const PRINT_PROGRAM = """
                 @test (answer["outcome"], answer["reason"], answer["output"]) == ("stopped", "too late", "before the \"error\"\n")
                 answer = evaluate("crash_late()")
                 @test (answer["outcome"], answer["output"]) == ("crashed", "before the crash\n")
-                answer = evaluate("loop_late()")
+                answer = evaluate("loop_late()", "--time", "1")
                 @test (answer["outcome"], answer["output"]) == ("time_over", "before the loop\n")
                 @test evaluate("println(3)")["output"] == "3\n"                                              # the instance lives on
                 # A copy of an instance has a text of its own.

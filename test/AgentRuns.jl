@@ -28,8 +28,14 @@ function read_way_text(name, program)
     return replace(join(lines), "{$program}" => "")
 end
 
+"The guide that each agent of a user gets. The way `tools` starts with it, so a comparison also tests this guide."
+read_agent_guide() = read(joinpath(dirname(@__DIR__), "documentation", "guide", "agent-guide.md"), String)
+
+"The texts about a way of work, which are the same for each task."
+make_way_text(way, program) = join([(way == "tools" ? [read_agent_guide()] : String[]); read_way_text(way, program); read_way_text("both", program)], "\n")
+
 "What the agent reads first: its way of work, the rules, and the task."
-make_prompt(run) = join([read_way_text(run.way, run.task.program), read_way_text("both", run.task.program), run.task.text], "\n")
+make_prompt(run) = join([make_way_text(run.way, run.task.program), run.task.text], "\n")
 
 # The sandbox.
 
