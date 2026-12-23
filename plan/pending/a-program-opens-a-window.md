@@ -1,7 +1,7 @@
 # A program opens a window
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 7 (section 2). Steps 1 to 3 are done. Step 4 needs parts 1
-> and 2 of the type parameters, which are in step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
+> **Status (2026-12-23):** approved by the owner on 2026-12-22, with its proposals 1 to 7 (section 2). Steps 1 to 3 are done. The design of step 4 is written. Its code waits for part 2
+> of the type parameters on `main`, which is in step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md). Part 1 is there.
 
 ## 1. The goal
 
@@ -123,6 +123,7 @@ Today the first function gets the address as an `Int` and copies the text of the
 | `unsafe_store!(address, value)`, `unsafe_store!(address, value, place)` | writes such a value | 3 |
 | `unsafe_string(address)`, `unsafe_string(address, count)` | a copy of the bytes, up to the byte 0 or with a count | 3 |
 | `Ref(value)`, `Ref{T}(value)`, `reference[]`, `reference[] = value` | a place for one value. C gets its address. | 4 |
+| `Ref{T}()` | a place that waits for the value of C, such as `Ref{Version}()` | 4 |
 
 **Messages for forms that Julia accepts, or where the result surprises:**
 
@@ -143,8 +144,8 @@ A `Bool` stays out of the memory of C, because a byte of C can hold another valu
 `Ptr{T}` gets the treatment of `Vector{T}`: its name is a text with the name of `T`, and a rename of `T` changes no use. Today `Ptr{UInt8}` is one fixed name at
 12 places of the compiler. It becomes one case of the new rule.
 
-- **An argument of C** with the type `Ptr{T}` takes an address of each type, an array of numbers, addresses or plain structs, and later a `Ref`. A text goes only
-  to a `Ptr{UInt8}` or a `Ptr{Int8}`. This is the rule of Julia.
+- **An argument of C** with the type `Ptr{T}` takes an address of each type, and an array of numbers, addresses or plain structs. A text goes only
+  to a `Ptr{UInt8}` or a `Ptr{Int8}`. A `Ref{S}` goes only to a `Ptr{S}` or a `Ptr{Cvoid}` (section 5.5). This is the rule of Julia.
 - **An `Int` stays possible** as the type of an address in a call of C, so the server needs no change.
 - **The print** gives `Ptr{Int32}(0x00007f12a4c81010)`, as in Julia. The state of `giulia run` can hold an address, with this text in its JSON.
 - **An address of a struct that changed** does not stop the update of an instance, because it holds no value of the struct.
@@ -185,9 +186,63 @@ At the safety level 2, the code of `unsafe_store!` reads the word of the active 
 
 ### 5.5 `Ref`
 
-After the type parameters, `Ref` is a struct of the library that can change, with one field. Its value goes to C as the address of the field, and the
-rule for an array holds: the value does not move while C can have its address. `T` must be a number, an address or a plain struct for a call of C only. A `Ref{Any}`
-is an ordinary value of the program.
+The design of 2026-12-23. All points are proposals of the assistant. The two probes behind them ran on the branch `exact-types` 3375a3d5, which has part 2 of the type
+parameters, and in stock Julia 1.14.
+
+**What works on that branch without a change of the compiler.** A program wrote `Ref` as a struct with two methods, and 16 tests of it passed. They cover numbers, plain structs,
+addresses, `Ref{Any}(nothing)`, a field and an argument with a default value of the type `Ref{...}`, a closure that changes a `Ref`, `isa`, `===`, and the `InexactError` of
+`Ref{Cint}(3)[] = 2.5`. Only the call of C refused it. So this step needs one file of the library and one new rule of the compiler.
+
+**1. The library** gets the file `library/library/reference.gl`:
+
+```julia
+mutable struct Ref{T}
+    x::T
+end
+
+function Ref{T}() where {T}
+    return Ref{T}(Vector{T}(undef, 1)[1])
+end
+
+function Base.getindex(reference::Ref{T}) where {T}
+    return reference.x
+end
+
+function Base.setindex!(reference::Ref{T}, value::S) where {T, S}
+    reference.x = value
+    return reference
+end
+```
+
+- **`Ref{T}()` starts with zeros** when `T` is a number, an address or a plain struct. In Julia its bytes can be of any value. The editor uses this form at 8 places, each with a plain struct that C fills.
+- **For another `T`,** such as `String`, `Ref{T}()` throws the `UndefRefError` at once. Julia throws it at the first read. No wrong result is possible, and the editor has no such place.
+- **The field has the name `x`,** as in Julia.
+
+**2. The call of C** takes a `Ref{S}` where it needs a `Ptr{S}` or a `Ptr{Cvoid}`, when `S` is a number, an address or a plain struct. C gets the address of the field. This is less than
+for an array, which goes to a `Ptr` of each type, and it is what Julia does:
+
+| A call of C in stock Julia | Result |
+|---|---|
+| a `Ref{Int32}` for a `Ptr{Int32}` or a `Ptr{Cvoid}` | C writes into it |
+| a `Ref{Int32}` for a `Ptr{UInt8}` or a `Ptr{Int64}` | a `MethodError` |
+| a `Vector{Int32}` for a `Ptr{Int64}` | C writes into it |
+| another struct that can change, for a `Ptr{Cvoid}` | a `MethodError` |
+
+- **The compiler knows a `Ref` by its name and its form:** a struct that can change, with the name `Ref`, one type parameter, and one field of the type of this parameter. The name is the one that a person
+  sees, as for `LIBC_strlen_is_pure`. So a rename of `Ref` gives an error at each call of C that takes one, and no wrong code.
+  **Rejected:** each struct that can change goes to C. Stock Julia refuses such a call, so the same program would run only in Giulia.
+  **Rejected:** `Ref` as a type of the compiler, as proposal 6 says.
+- **The value does not move** while C can have its address. The run process already has the sign for this in each struct that can change, so it does not change.
+- **The facts** are those of an array: C can change the `Ref` and keep its address, so the call changes the object that the variable holds. A pure C function does neither.
+- **A traced run** notes the write into the field, so `explain` shows what C changed.
+- **A `Ref{Float64}`,** and one of a struct with a float, counts as a float that C gets or gives.
+
+**Messages:**
+
+| Form | Message |
+|---|---|
+| a `Ref{Cint}` for a `Ptr{UInt8}` | C needs `Ptr{UInt8}`, and a `Ref{Int32}` goes only to a `Ptr{Int32}` or a `Ptr{Cvoid}` |
+| a `Ref{Any}`, a `Ref{Bool}` or a `Ref{String}` for a `Ptr{Cvoid}` | the types that C can have. Julia accepts these, and C then sees the memory of Julia. |
 
 ## 6. The test of the window
 
@@ -260,6 +315,12 @@ The number of steps is fixed. Each step ends with all tests green, a new seed wh
 - [ ] **Step 4: `Ref`.** Section 5.5. *Needs* parts 1 and 2 of step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md):
   the type parameters in the text, and their exact types and codes.
   *Done when* the program of the window uses `Ref` for each rectangle and for each result of C, its pixels did not change, and measure 2 holds again.
+  The work, in this order. The design and its probes are done since 2026-12-23. The code starts when part 2 is on `main`, because its base still changes until then.
+  - [ ] the file `reference.gl` of the library, with its calls in the comparison of the library
+  - [ ] the rule for a call of C: the check, the code, the facts, the trace, the floats, and the messages, each with a test that fails without it
+  - [ ] a run in which C keeps the address of a `Ref` while a search for free memory moves the other values
+  - [ ] the program of the window with `Ref`, and measures 1, 2 and 4 again
+  - [ ] a new seed, the records, the documents and the decision 179
 
 **The order with the branches.** The branches `closures` and `fault-exceptions` change the reader, the checker and the facts now. Step 1 touches none of these files.
 Step 2 starts after part 1 of the closures is on `main`, which it is since 2026-12-22.
@@ -301,6 +362,11 @@ over numbers has this difference, and not only a loop over the memory of C.
 - **Numbers such as `0x20` and constants such as `32 | 4`.** They are no part of C. The converter of the port can write the number with its type.
 - **The change of a number to the type of an argument of C,** as in `ccall(..., (Cint,), 4)`. Julia does it, and Giulia asks for `Cint(4)`. The converter
   can write it.
+- **A tuple in the memory of C,** as the field `data::NTuple{56,UInt8}` of `SDL_Event` in the Julia package of SDL. Its layout is that of an array in C, but a plain struct can not have such a field
+  yet. A program writes the fields that it needs, as `KeyEvent` of the test does. The binding of the port can do the same.
+- **The address of a `Ref` in a variable,** as in `Base.unsafe_convert(Ptr{SDL_Event}, event)`. The editor has two such lines. Both write one kind of event and give it
+  to SDL. Proposal 1 refuses them, and a `Ref` of a struct with the fields of this kind does the same work.
+- **`Ref{Cint}` as the type of an argument** in the list of types of a `ccall`, and `Ref(values, place)`. The editor uses none of the two.
 - **Fonts, pictures and the backend of the editor.** They belong to the port.
 
 ## 10. Risks
