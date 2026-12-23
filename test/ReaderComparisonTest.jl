@@ -23,6 +23,12 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
              "x = ((a, b), c|) -> a", "x = (a,|) -> a", "x = function ((a, b),|)\n return a\nend", "x = function ((a, b)|)\n return a\nend", "for (a, b,|) in x\n f(a)\nend", "for (a,|) in x\n f(a)\nend"]
     texts = ["function f(x, a, b)\n $(replace(list, "|" => gap))\n return x\nend" for list in lists for gap in ("", " ", "\n", "\n\n", " # c\n", "\n # c\n # d\n ", " #= c =# ")]
     @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
+    # Without parentheses, the `=` after the last comma is in the same line, and a value after a comma can be in a later line.
+    same_line = ["x, = f(a)", "x, #= c =# = f(a)", "x, a, = f(a)", "x,\na = f(a)", "x, # c\n\na = f(a)", "x = a,\nb"]
+    later_line = ["x,\n= f(a)", "x, # c\n = f(a)", "x, a,\n\n= f(a)", "x,\na,\n = f(a)", "x = a,\n= b"]
+    compare_statements(statements) = compare_readers("function f(x, a, b)\n $statement\n return x\nend" for statement in statements)
+    @test compare_statements(same_line) == (; accepted = length(same_line), rejected = 0, stricter = 0, different = 0)
+    @test compare_statements(later_line) == (; accepted = 0, rejected = length(later_line), stricter = 0, different = 0)
     result = compare_readers(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 400

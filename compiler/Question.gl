@@ -1003,6 +1003,30 @@ function ask_tree(program::Program, slot::Int)
     return tree
 end
 
+# The kind of the tree in a slot, or `NODE_NONE`. The checker asks for the kind of each type that it meets, so this reads only the first byte of the text.
+function ask_tree_kind(program::Program, slot::Int)
+    text = ask(program, ASK_TREE, slot)
+    if text == ""
+        return NODE_NONE
+    end
+    return get_byte(text, 1)
+end
+
+# The supertype that the definition of a type names, or `Any`. It is the first child of the tree, so this reads only the start of the text.
+function ask_supertype(program::Program, type::Int)
+    text = ask(program, ASK_TREE, type)
+    if text == ""
+        return NAME_ANY
+    end
+    reader = TextReader(text, 1)
+    read_node_start!(reader, program.names)
+    if get_byte(text, reader.place) != NODE_SUPERTYPE
+        return NAME_ANY
+    end
+    supertype = read_node_start!(reader, program.names)
+    return supertype.name
+end
+
 # The lines of some nodes of the tree in a slot, counted from the first line of its source.
 function find_lines(program::Program, slot::Int, nodes::Vector{Int})
     if length(nodes) == 0

@@ -710,8 +710,9 @@ function parse_value_list!(parser::Parser, start::Token, first::Node)::Node
     end
     while is_sign(get_token(parser), NAME_COMMA)
         take_token!(parser)
-        skip_new_lines!(parser)
+        # In `x, = value`, the `=` is in the line of the last comma.
         if !is_sign(get_token(parser), NAME_ASSIGN)
+            skip_new_lines!(parser)
             push!(parts, parse_operation!(parser, RANK_PAIR))
             if is_sign(get_token(parser), NAME_DOTS)
                 take_token!(parser)
