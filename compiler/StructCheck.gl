@@ -186,7 +186,7 @@ function compute_changed_reads(program::Program, slot::Int)
     changed = Int[]
     index = 0                                # the facts have a step for each step of the checker, in the same order
     for step in 1:length(facts.kinds)
-        if facts.kinds[step] == STEP_CONDITION
+        if is_condition_step(facts.kinds[step])
             index = index + 1
             if runs_step(solution, facts, summaries, step)
                 add_numbers!(changed, checker.struct_steps[index].reads)

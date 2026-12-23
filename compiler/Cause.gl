@@ -129,7 +129,7 @@ function find_next_method(program::Program, slot::Int, fact::Int, part::CausePar
     called = part.step.name
     if !is_call_step(part.step.kind) || is_open_call(program.names, part.step) || fact == FACT_ENDS && is_in_cycle_of(program, slot, called)
         return 0
-    elseif fact == FACT_THROWS_NOTHING && (part.step.kind == STEP_CONDITION || throws_only_at_start(program, called)) || is_cause_itself(program, slot, fact, called)
+    elseif fact == FACT_THROWS_NOTHING && (is_condition_step(part.step.kind) || throws_only_at_start(program, called)) || is_cause_itself(program, slot, fact, called)
         return 0
     end
     return called
@@ -217,7 +217,7 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return "calls a value, whose code the run finds"
     elseif is_call_step(kind) && !is_promise && fact == FACT_ENDS && is_in_cycle_of(program, slot, cause.name)
         return combine_texts(["calls ", name, ", which is in the same cycle of calls"])
-    elseif kind == STEP_CONDITION && fact == FACT_THROWS_NOTHING
+    elseif is_condition_step(kind) && fact == FACT_THROWS_NOTHING
         return combine_texts(["can break ", name])
     elseif is_call_step(kind) && !is_promise && fact == FACT_THROWS_NOTHING && throws_only_at_start(program, cause.name)
         return combine_texts(["calls ", name, ", which can throw before its body, as for a broken `requires`"])
@@ -297,7 +297,7 @@ end
 function list_break_parts(program::Program, slot::Int)
     parts = CausePart[]
     facts = make_body_facts(program, slot)
-    if program.needed != 0 || !facts.is_known || !has_number(facts.kinds, STEP_CONDITION)
+    if program.needed != 0 || !facts.is_known || !has_number(facts.kinds, STEP_CONDITION) && !has_number(facts.kinds, STEP_LATE_CONDITION)
         return parts
     end
     summaries = read_called_summaries!(facts, program)
@@ -307,7 +307,7 @@ function list_break_parts(program::Program, slot::Int)
     solution = make_fact_solution(facts)
     solve_local_facts!(solution, facts, summaries)
     for step in 1:length(facts.kinds)
-        if facts.kinds[step] == STEP_CONDITION && runs_step(solution, facts, summaries, step)
+        if is_condition_step(facts.kinds[step]) && runs_step(solution, facts, summaries, step)
             part = CausePart(facts.slots[step], find_cause_step(program, slot, step), describe_break(program, slot, facts, step), false)
             if !has_break_part(parts, part)
                 push!(parts, part)
