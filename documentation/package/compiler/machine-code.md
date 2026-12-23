@@ -346,15 +346,17 @@ At the safety level 2, the run also checks each `maintains`
 code. A call that makes a value calls the condition at once. Each other step puts the value into a list of the machine first, and the end of the method checks it:
 
 ```text
-function drop!(list::List)
-    items = list.items                        touch_value(table, mark, condition, list)
+function drop!(list::List)                    mark = the number of the newest value in the list, in the frame
+    items = list.items                        touch_value(table, &mark, condition, list)
     pop!(items)
-    return length(items)                      check_touched(table, mark + 1), then the checks of the `provides`
+    return length(items)                      check_touched(table, each address, mark), then the checks of the `provides`
 end
 ```
 
-- **`mark` is an address in the frame of the method.** `check_touched` takes each value with a mark below its limit out of the list and calls the condition for it. The frames of the methods that
-  this method called lie below its own frame, so their marks do too.
+- **The end of a method checks each value that is newer than its start,** and takes it out of the list. The numbers of the entries say which ones are newer. So the values that an exception left stay as they are while a
+  `finally` runs, also when the `finally` calls a method that touches values.
+- **A value has the address of `mark`,** which lies in the frame of the method. So a `catch` knows the values of the calls that the exception left: they are newer than its `try`, and their addresses lie
+  below the stack pointer of its handler. The first word of the handler has the number at the start of the `try`.
 - **`condition` is a constant** (`TouchedCondition` of [Runtime.h](../../../runtime/Runtime.h)): the slots of the method and of the condition for the fault, the slot `open maintains(List)`, whose code takes the
   address of a value, and the size of a struct that can not change. The bytes of such a value lie in the list, so the check makes no value in the memory of the program.
 - **An assignment to a field puts the value into the list at the assignment, and a change of an array at the read of the array from the value.** So nothing follows the array through the variables.
@@ -362,8 +364,7 @@ end
   methods can change the array.
 - **A loop can touch one value many times.** `touch_value` looks at the last 8 entries first. When the list reaches 1 MB, the machine takes equal entries out, and it makes the list longer only when
   more than half of it is still there. A list of 256 MB ends the run as full memory does.
-- **An exception skips the end of a method,** so its values stay in the list. The code of a `catch` checks the values with a mark below the stack pointer of its handler, after it took the exception. A
-  `finally` checks none, because it throws the exception again.
+- **An exception skips the end of a method,** so its values stay in the list. The code of a `catch` checks them after it took the exception. A `finally` checks none, because it throws the exception again.
 - **The run names a broken value one time.** When an exception ends the check of a value, the machine takes note that each other entry of this value which the exception leaves needs no check
   (`leave_touched_values` of [Machine.c](../../../runtime/Machine.c)).
 - **The fault `FAULT_MAINTAINS` has two numbers:** the slot of the method with the slot of the condition, and the address of the value. The search for free memory keeps each value of the list alive.
@@ -415,7 +416,8 @@ the exception of a `catch`, and then its type is wider. So the start of the func
 ## Exceptions
 
 A `try` keeps a handler of 8 words in the frame of its function. The code fills it as `llvm.eh.sjlj.setjmp` needs it: the second word is the
-place where the code continues, and the third one is the stack pointer. The first word is for a frame pointer, and nobody fills it. The sixth word holds the handler that waited before, and the entry `handler` of the
+place where the code continues, and the third one is the stack pointer. The first word has the number of the newest touched value
+([The condition of a struct](#the-condition-of-a-struct)), and LLVM does not read it. The sixth word holds the handler that waited before, and the entry `handler` of the
 machine then points to the new one. Each way out of the `try` puts the handler before it back into the machine. The entry `throw` takes the
 last handler from the machine and continues at its place with its stack pointer, as `llvm.eh.sjlj.longjmp` does.
 

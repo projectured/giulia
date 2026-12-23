@@ -81,9 +81,10 @@
 # The code of a method that declares that it makes no value uses the next one:
 #   110    count_memory(table)                           gives the bytes that the run took for its values until now
 # The code of a method that can break the condition of a struct uses the last two, and the first of them the code of a `catch`:
-#   111    touched_values                                the address of a word with the address of the newest value whose condition waits for a check, or null.
+#   111    touched_values                                the address of a word with the address of the newest value whose condition waits for a check.
 #                                                        An entry has the address of the one before it, an address in the frame of the method, the
-#                                                        address of a constant with the slots of the method and of the condition, and the address of the value
+#                                                        address of a constant with the slots of the method and of the condition, the address of the value, its
+#                                                        size, and a number that grows from entry to entry; an empty list has an entry with the number 0
 #   112    touch_value(table, mark, condition, value)    puts a value into this list
 # `runtime/Machine.c` has these functions.
 #
@@ -154,6 +155,7 @@ const THROWS_RECORD_TYPE = "{ ptr, ptr }"
 const SCOPED_VALUES_PLACE = 106
 # The place of the values whose conditions wait for a check, before that of the function that adds one, and the type of the constant with a condition.
 const TOUCHED_VALUES_PLACE = 111
+const TOUCHED_NUMBER_PLACE = 5                # the word of an entry of the list that has its number
 const TOUCHED_CONDITION_TYPE = "{ i32, i32, i64, i64, i64 }"
 
 # How a run broke the declaration `ends` of a method or of a loop.
@@ -540,27 +542,30 @@ end
 # A loop checks after each block of this many passes, so the passes of a block hold no call, and LLVM can join them.
 const CHECK_PASSES = 1024
 
-# Take each touched value with a mark below `%limit` out of the list, and check its condition. The run ends at the first one that is false. The entry of a
-# value stays in the list while its condition runs, without its condition, so a `catch` that takes an exception of the condition does not check it again. The
-# condition can call a method that touches values of its own, and the list can move then, so the code reads the address of the entry after the call.
+# Check the condition of each touched value that is newer than the entry with the number `%old`, and that has a mark below `%limit`. The run ends at the first one
+# that is false. The entry of a value stays in the list while its condition runs, without its condition, so a `catch` that takes an exception of the check does not
+# check it again. The condition can call a method that touches values of its own, whose entries come and go behind the newest one, and the entry itself stays at
+# its place. At the end, each entry that needs no check goes out of the list, up to the newest one that does.
 function write_check_touched_helper()
-    return combine_texts(["define internal void @check_touched(ptr %table, ptr %limit) #0 {
+    return combine_texts(["define internal void @check_touched(ptr %table, ptr %limit, i64 %old) #0 {
 start:
-", read_machine(TOUCHED_VALUES_PLACE), "  br label %loop
+", read_machine(TOUCHED_VALUES_PLACE), "  %newest = load ptr, ptr %f
+  br label %loop
 loop:
-  %entry = load ptr, ptr %f
-  %is_empty = icmp eq ptr %entry, null
-  br i1 %is_empty, label %end, label %read
+  %entry = phi ptr [ %newest, %start ], [ %before, %next ]
+  %number_address = getelementptr i64, ptr %entry, i64 ", make_number_text(TOUCHED_NUMBER_PLACE), "
+  %number = load i64, ptr %number_address
+  %is_new = icmp sgt i64 %number, %old
+  br i1 %is_new, label %read, label %clean
 read:
   %mark_address = getelementptr ptr, ptr %entry, i64 1
   %mark = load ptr, ptr %mark_address
   %is_inside = icmp ult ptr %mark, %limit
-  br i1 %is_inside, label %take, label %end
-take:
   %condition_address = getelementptr ptr, ptr %entry, i64 2
   %condition = load ptr, ptr %condition_address
-  %is_checked = icmp eq ptr %condition, null
-  br i1 %is_checked, label %drop, label %check
+  %is_waiting = icmp ne ptr %condition, null
+  %is_taken = and i1 %is_inside, %is_waiting
+  br i1 %is_taken, label %check, label %next
 check:
   store ptr null, ptr %condition_address
   %slot_address = getelementptr ", TOUCHED_CONDITION_TYPE, ", ptr %condition, i32 0, i32 2
@@ -570,19 +575,33 @@ check:
   %value_address = getelementptr ptr, ptr %entry, i64 3
   %value = load ptr, ptr %value_address
   %is_good = call i1 %code(ptr %table, ptr %value)
-  br i1 %is_good, label %drop, label %broken
+  br i1 %is_good, label %good, label %broken
 broken:
-  %broken_entry = load ptr, ptr %f
-  %broken_address = getelementptr ptr, ptr %broken_entry, i64 3
-  %broken_value = load i64, ptr %broken_address
   %first = load i64, ptr %condition
-  call void @stop(ptr %table, i64 ", make_number_text(FAULT_MAINTAINS), ", i64 %first, i64 %broken_value)
+  %second = ptrtoint ptr %value to i64
+  call void @stop(ptr %table, i64 ", make_number_text(FAULT_MAINTAINS), ", i64 %first, i64 %second)
   unreachable
-drop:
-  %dropped = load ptr, ptr %f
-  %before = load ptr, ptr %dropped
-  store ptr %before, ptr %f
+good:
+  store ptr null, ptr %mark_address
+  br label %next
+next:
+  %before = load ptr, ptr %entry
   br label %loop
+clean:
+  %last = load ptr, ptr %f
+  %last_number_address = getelementptr i64, ptr %last, i64 ", make_number_text(TOUCHED_NUMBER_PLACE), "
+  %last_number = load i64, ptr %last_number_address
+  %is_last_new = icmp sgt i64 %last_number, %old
+  br i1 %is_last_new, label %look, label %end
+look:
+  %last_condition_address = getelementptr ptr, ptr %last, i64 2
+  %last_condition = load ptr, ptr %last_condition_address
+  %is_done = icmp eq ptr %last_condition, null
+  br i1 %is_done, label %drop, label %end
+drop:
+  %last_before = load ptr, ptr %last
+  store ptr %last_before, ptr %f
+  br label %clean
 end:
   ret void
 }

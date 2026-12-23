@@ -1601,6 +1601,7 @@ function enter_handler!(writer::LlvmWriter, handler::String, caught::String, fin
     before = add_value!(writer, ["load ptr, ptr ", place])
     add_line!(writer, ["store ptr ", before, ", ptr ", get_handler_word!(writer, handler, HANDLER_BEFORE)])
     copy_declarations!(writer, handler, true)
+    write_try_number!(writer, handler)
     jump = add_value!(writer, ["call i32 ", use_helper!(writer, HELPER_SET_JUMP), "(ptr ", handler, ") returns_twice"])
     is_thrown = add_value!(writer, ["icmp ne i32 ", jump, ", 0"])
     number = make_label_number!(writer)

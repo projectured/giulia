@@ -148,12 +148,16 @@ void leave_scopes(ScopedValues *scoped, const Handler *handler) {
 
 // The values whose conditions wait for a check.
 //
-// A method puts a value into the list before it changes a part that the condition reads. Its end checks the values with a mark in its frame, or below it for a
-// call that an exception left. A loop can touch one value many times, so a touch looks at the last entries first, and the run takes the equal entries out when
-// the list becomes long. A value of a struct that can not change lies in the list with its bytes, so the check makes no value in the memory of the program.
+// A method puts a value into the list before it changes a part that the condition reads. Its end checks the values that are newer than its start, and a `catch`
+// checks those of the calls that the exception left. A loop can touch one value many times, so a touch looks at the last entries first, and the run takes the
+// equal entries out when the list becomes long. A value of a struct that can not change lies in the list with its bytes, so the check makes no value in the memory
+// of the program.
 enum { TOUCHED_ROOM = 256 << 20, TOUCHED_LIMIT = 1 << 20, TOUCH_SEARCH_COUNT = 8 };
 
-static TouchedValues main_touched_values;
+// The newest entry of an empty list, so that the code can read the number of the newest entry without a test.
+static TouchedValue no_touched_value;
+
+static TouchedValues main_touched_values = {.newest = &no_touched_value};
 
 static uint64_t mix_word(uint64_t hash, uint64_t word) {
     hash = (hash ^ word) * 0x9e3779b97f4a7c15u;
@@ -162,13 +166,16 @@ static uint64_t mix_word(uint64_t hash, uint64_t word) {
 
 static int64_t get_entry_size(const TouchedValue *entry) { return sizeof *entry + ((entry->size + 7) & -8); }
 
-static const char *get_touched_end(const TouchedValues *touched) {
-    return touched->newest ? (const char *)touched->newest + get_entry_size(touched->newest) : touched->memory;
+// The place behind an entry, or the start of the list for the entry of an empty list.
+static char *get_touched_end(const TouchedValues *touched, TouchedValue *entry) { return entry->number ? (char *)entry + get_entry_size(entry) : touched->memory; }
+
+static bool is_value_of(const TouchedValue *entry, int64_t type, const char *value) {
+    if (entry->header != type) return false;
+    return entry->size ? memcmp(entry->value, value, entry->size) == 0 : entry->value == value;
 }
 
 static bool is_same_touch(const TouchedValue *entry, const char *mark, const TouchedCondition *condition, const char *value) {
-    if (entry->mark != mark || entry->condition != condition) return false;
-    return entry->size ? memcmp(entry->value, value, entry->size) == 0 : entry->value == value;
+    return entry->mark == mark && entry->condition == condition && is_value_of(entry, condition->type, value);
 }
 
 static uint64_t hash_touch(const TouchedValue *entry) {
@@ -182,21 +189,21 @@ static uint64_t hash_touch(const TouchedValue *entry) {
     return hash;
 }
 
-// Takes out each entry that is equal to an older one. The other entries keep their order.
+// Takes out each entry that is equal to an older one. The other entries keep their order. While a check runs, its entry and the ones before it stay at their
+// places, because the check goes on there.
 static RARE void drop_equal_touches(TouchedValues *touched) {
-    const char *end = get_touched_end(touched);
+    const char *end = get_touched_end(touched, touched->newest);
     size_t room = 1024;
     while (room < 2 * (size_t)(end - touched->memory) / sizeof(TouchedValue)) room *= 2;
     TouchedValue **found = map_memory(room * sizeof *found, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
-    char *target = touched->memory;
-    touched->newest = NULL;
-    for (char *place = touched->memory; place < end;) {
+    while (touched->newest->number && touched->newest->condition) touched->newest = touched->newest->before;
+    char *target = get_touched_end(touched, touched->newest);
+    for (char *place = target; place < end;) {
         TouchedValue *entry = (TouchedValue *)place;
         int64_t size = get_entry_size(entry);
         place += size;
         size_t index = hash_touch(entry) & (room - 1);
-        while (found[index] && !(entry->condition && found[index]->size == entry->size && is_same_touch(found[index], entry->mark, entry->condition, entry->value)))
-            index = (index + 1) & (room - 1);
+        while (found[index] && !is_same_touch(found[index], entry->mark, entry->condition, entry->value)) index = (index + 1) & (room - 1);
         if (found[index]) continue;
         TouchedValue *kept = memmove(target, entry, size);
         if (kept->size) kept->value = (char *)(kept + 1);
@@ -210,45 +217,45 @@ static RARE void drop_equal_touches(TouchedValues *touched) {
 static void touch_value(char **table, const char *mark, const TouchedCondition *condition, char *value) {
     TouchedValues *touched = get_machine(table)->touched_values;
     const TouchedValue *other = touched->newest;
-    for (int count = 0; other && count < TOUCH_SEARCH_COUNT; count++, other = other->before)
+    for (int count = 0; other->number && count < TOUCH_SEARCH_COUNT; count++, other = other->before)
         if (is_same_touch(other, mark, condition, value)) return;
     if (!touched->memory) {
         touched->memory = map_memory(TOUCHED_ROOM, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
         touched->limit = TOUCHED_LIMIT;
     }
     int64_t size = sizeof(TouchedValue) + ((condition->size + 7) & -8);
-    if (get_touched_end(touched) + size > touched->memory + touched->limit) {
+    if (get_touched_end(touched, touched->newest) + size > touched->memory + touched->limit) {
         drop_equal_touches(touched);
-        int64_t used = get_touched_end(touched) - touched->memory;
+        int64_t used = get_touched_end(touched, touched->newest) - touched->memory;
         while (touched->limit < 2 * used + size && touched->limit < TOUCHED_ROOM) touched->limit *= 2;
         if (used + size > touched->limit) stop(table, FAULT_MEMORY, 0, 0);
     }
-    TouchedValue *entry = (TouchedValue *)get_touched_end(touched);
-    *entry = (TouchedValue){touched->newest, mark, condition, value, condition->size, condition->type};
+    TouchedValue *entry = (TouchedValue *)get_touched_end(touched, touched->newest);
+    *entry = (TouchedValue){touched->newest, mark, condition, value, condition->size, touched->newest->number + 1, condition->type};
     if (condition->size) entry->value = memcpy(entry + 1, value, condition->size);
     __atomic_signal_fence(__ATOMIC_SEQ_CST);
     touched->newest = entry;
 }
 
-// Takes note of the checks that an exception ends. The entry of such a check has no condition any more, and it stays in the list, because the exception can use
+// Takes note of the checks that an exception ends. The entry of such a check has a mark and no condition, and it stays in the list, because the exception can use
 // its bytes. Each other entry of the same value that the exception leaves needs no check then: the run names a broken value one time, and not again at each
-// `catch`. An entry that is done has no mark.
+// `catch`. An entry that needs no check has neither a mark nor a condition.
 static void leave_touched_values(const TouchedValues *touched, const Handler *handler) {
-    for (TouchedValue *checked = touched->newest; checked && is_left(checked->mark, handler); checked = checked->before) {
-        if (checked->condition || !checked->mark) continue;
-        checked->mark = NULL;
-        for (TouchedValue *other = checked->before; other && is_left(other->mark, handler); other = other->before) {
-            if (!other->condition || other->header != checked->header) continue;
-            if (checked->size ? memcmp(other->value, checked->value, checked->size) != 0 : other->value != checked->value) continue;
-            other->condition = NULL;
-            other->mark = NULL;
-        }
+    int64_t oldest = (int64_t)handler->registers[0] + 1;
+    if (oldest < 1) oldest = 1;
+    for (TouchedValue *ended = touched->newest; ended->number >= oldest; ended = ended->before) {
+        if (ended->condition || !ended->mark || !is_left(ended->mark, handler)) continue;
+        for (TouchedValue *other = touched->newest; other->number >= oldest; other = other->before)
+            if (other->condition && is_left(other->mark, handler) && is_value_of(other, ended->header, ended->value)) {
+                other->condition = NULL;
+                other->mark = NULL;
+            }
     }
 }
 
 // Makes the list empty, and gives the system back the pages of a long one.
 void clear_touched_values(TouchedValues *touched) {
-    touched->newest = NULL;
+    touched->newest = &no_touched_value;
     if (touched->limit > TOUCHED_LIMIT) madvise(touched->memory + TOUCHED_LIMIT, touched->limit - TOUCHED_LIMIT, MADV_DONTNEED);
     touched->limit = touched->memory ? TOUCHED_LIMIT : 0;
 }
@@ -1995,7 +2002,7 @@ static __attribute__((noinline)) void find_held_values(char **table) {
     add_held_words(table, memory.held_words, memory.held_word_count, 1);
     add_held_words(table, &machine->exception, 1, 1);
     add_held_words(table, machine->scoped_values->changes, machine->scoped_values->change_count, sizeof(ScopedChange) / sizeof(char *));
-    for (const TouchedValue *entry = machine->touched_values->newest; entry; entry = entry->before) {
+    for (const TouchedValue *entry = machine->touched_values->newest; entry->number; entry = entry->before) {
         if (entry->size) add_held_words(table, entry->value, entry->size / 8, 1);
         else add_held_word(table, entry->value);
     }

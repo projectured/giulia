@@ -146,7 +146,8 @@ typedef struct Call {
 } Call;
 
 // The handler of a `try` in the frame of its function. The code fills the second and the third word as `llvm.eh.sjlj.setjmp` needs them: the
-// place where the code continues, and the stack pointer. The handler before it in the list of the machine follows. Two words that only the code
+// place where the code continues, and the stack pointer. The first word has the number of the newest touched value at the start of the `try`, in a program with a
+// condition of a struct at the safety level 2. The handler before it in the list of the machine follows. Two words that only the code
 // reads and writes come after it.
 typedef struct Handler {
     void *registers[5];
@@ -217,16 +218,18 @@ typedef struct {
 // A value whose condition a method can break, in the list of the run. The frames of the methods that a method called are below its mark.
 typedef struct TouchedValue {
     struct TouchedValue *before;
-    const char *mark;                   // an address in the frame of the method, or NULL when an exception ended the check of the value
+    const char *mark;                   // an address in the frame of the method, or NULL when the value needs no check any more
     const TouchedCondition *condition;  // NULL when its check started
     char *value;                        // the object, or the address of the bytes behind this entry for a struct that can not change
     int64_t size;                       // the bytes behind this entry
+    int64_t number;                     // from 1 on, larger than that of each entry before it
     int64_t header;                     // the number of the type, as before each value
 } TouchedValue;
 
-// The values of a run whose conditions wait for a check, at the safety level 2. The entries lie one after the other in `memory`. The code reads the first word.
+// The values of a run whose conditions wait for a check, at the safety level 2. The entries lie one after the other in `memory`. The code reads the first word,
+// and takes entries out.
 typedef struct {
-    TouchedValue *newest;               // or NULL
+    TouchedValue *newest;               // or an entry with the number 0
     char *memory;
     int64_t limit;                      // the bytes that the entries can use before the run looks for equal ones
 } TouchedValues;
@@ -323,8 +326,8 @@ typedef struct {
     // took for its values until now. A search for free memory does not change the number.
     int64_t (*count_memory)(char **table);
     // The code of a method that can break the condition of a struct uses these two, at the safety level 2. The function puts a value into the list before the
-    // method changes it, with an address in the frame of the method. The end of the method takes out the values with an address in its frame or below it, and
-    // checks each one. A `catch` does so for the calls that the exception left.
+    // method changes it, with an address in the frame of the method. The end of the method checks the values that are newer than its start, and takes them out. A
+    // `catch` does so for the calls that the exception left: the values that are newer than its `try`, with an address in the frames of these calls.
     TouchedValues *touched_values;
     void (*touch_value)(char **table, const char *mark, const TouchedCondition *condition, char *value);
     // Only the process uses the rest.

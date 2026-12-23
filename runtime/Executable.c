@@ -136,7 +136,7 @@ static char *describe_method_fault(int file, int64_t place, int64_t size, int64_
             *reason_size = snprintf(text, entry.reason_size + fault->size + 4, "%.*s `%.*s`", (int)entry.reason_size, reason, (int)fault->size, fault->text);
             return text;
         }
-        if (entry.kind != FAULT_PROVIDES && entry.kind != FAULT_MAINTAINS || entry.name_size == 0 || fault->size == 0) {
+        if ((entry.kind != FAULT_PROVIDES && entry.kind != FAULT_MAINTAINS) || entry.name_size == 0 || fault->size == 0) {
             *reason_size = entry.reason_size;
             return (char *)reason;
         }

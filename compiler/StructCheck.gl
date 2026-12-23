@@ -2,20 +2,28 @@
 #
 # A call that makes a value checks its condition at once. Each other step that can break a condition puts the value into a list of the run, before the step
 # (`touch_value`). An assignment to a field does so at the assignment, and a change of an array at the read of the array from the value. The end of the method
-# takes its values out of the list and checks each one (`check_touched`), so between its own steps the method can break the condition. A value has a mark in the
-# list: an address in the frame of the method. An exception leaves the values of a call in the list, and the `catch` that takes it checks them: their marks lie
-# below its frame.
+# checks each value that is newer than its start and takes it out of the list (`check_touched`), so between its own steps the method can break the condition. A
+# value has a mark in the list: an address in the frame of the method. An exception leaves the values of a call in the list, and the `catch` that takes it checks
+# them: they are newer than its `try`, and their marks lie below its frame. A `finally` leaves them there, and the methods that it calls have newer values.
 
 # Whether the run checks the conditions of the structs.
 function has_struct_checks(writer::LlvmWriter)
     return writer.checker.uses_condition && get_safety_level(writer.checker.program) == 2
 end
 
-# Make the mark of a function that puts values into the list.
+# Make the mark of a function that puts values into the list. It holds the number of the newest value at the start of the function.
 function write_touch_mark!(writer::LlvmWriter)
     if has_struct_checks(writer) && touches_values(writer.checker)
         writer.touch_mark = add_value!(writer, ["alloca i64"])
+        add_line!(writer, ["store i64 ", write_newest_number!(writer), ", ptr ", writer.touch_mark])
     end
+end
+
+# The number of the newest value in the list, or 0 for an empty list.
+function write_newest_number!(writer::LlvmWriter)
+    list = add_value!(writer, ["load ptr, ptr ", get_machine_entry!(writer, TOUCHED_VALUES_PLACE)])
+    newest = add_value!(writer, ["load ptr, ptr ", list])
+    return add_value!(writer, ["load i64, ptr ", add_value!(writer, ["getelementptr i64, ptr ", newest, ", i64 ", make_number_text(TOUCHED_NUMBER_PLACE)])])
 end
 
 # Put a value into the list before the assignment to one of its fields.
@@ -101,27 +109,41 @@ function write_touched_end!(writer::LlvmWriter)
         add_line!(writer, ["br i1 ", write_changed_flag!(writer, 0), ", label %touched", number, ", label %kept", number])
         add_label!(writer, "touched", number)
     end
-    write_touched_check!(writer, add_value!(writer, ["getelementptr i8, ptr ", writer.touch_mark, ", i64 1"]))
+    write_touched_check!(writer, "inttoptr (i64 -1 to ptr)", add_value!(writer, ["load i64, ptr ", writer.touch_mark]))
     if is_flagged
         add_line!(writer, ["br label %kept", number])
         add_label!(writer, "kept", number)
     end
 end
 
-# Check the values of the calls that an exception left, at the start of the `catch` with a handler. The stack pointer of the handler is above their frames.
-function write_caught_check!(writer::LlvmWriter, handler::String)
-    program = writer.checker.program
-    if get_safety_level(program) == 2 && ask(program, ASK_METHODS, NAME_MAINTAINS) != ""
-        write_touched_check!(writer, add_value!(writer, ["load ptr, ptr ", get_handler_word!(writer, handler, 2)]))
+# Whether an exception can leave values in the list of the program.
+function has_left_values(program::Program)
+    return get_safety_level(program) == 2 && ask(program, ASK_METHODS, NAME_MAINTAINS) != ""
+end
+
+# Keep the number of the newest value at the start of a `try` in the first word of its handler.
+function write_try_number!(writer::LlvmWriter, handler::String)
+    if has_left_values(writer.checker.program)
+        number = write_newest_number!(writer)
+        add_line!(writer, ["store i64 ", number, ", ptr ", handler])
     end
 end
 
-function write_touched_check!(writer::LlvmWriter, limit::String)
+# Check the values of the calls that an exception left, at the start of the `catch` with a handler. The stack pointer of the handler is above their frames.
+function write_caught_check!(writer::LlvmWriter, handler::String)
+    if has_left_values(writer.checker.program)
+        limit = add_value!(writer, ["load ptr, ptr ", get_handler_word!(writer, handler, 2)])
+        write_touched_check!(writer, limit, add_value!(writer, ["load i64, ptr ", handler]))
+    end
+end
+
+# Check the values that are newer than the one with the number `old` and that have a mark below `limit`.
+function write_touched_check!(writer::LlvmWriter, limit::String, old::String)
     writer.node = 0
     if writer.is_traced
         add_line!(writer, ["store volatile i64 0, ptr %node"])
     end
-    add_line!(writer, ["call void ", use_helper!(writer, HELPER_CHECK_TOUCHED), "(ptr %table, ptr ", limit, ")"])
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_CHECK_TOUCHED), "(ptr %table, ptr ", limit, ", i64 ", old, ")"])
 end
 
 # Check the condition of a value that a call of the struct made.
