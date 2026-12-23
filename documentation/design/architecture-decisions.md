@@ -1866,8 +1866,8 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
   ([decision 131](#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)).
 - **The code of `select`** gives the run process the type at each place of the call: the type in each open value, and the type of the call at each
   other place. The run process gives the entry of the method that wins, and the code calls it with each argument as one pointer.
-- **The run process** keeps a table of selections outside the pages of the values. The key of a row is the address of the block and the types, and
-  its value is the slot of the entry. On a miss, `select_method` reads the block: a method fits when it accepts the type at each place, the type
+- **The run process** keeps a table of selections outside the pages of the values. The key of a row is the address of the block and the addresses of
+  the descriptions of the types, and its value is the slot of the entry. On a miss, `select_method` reads the block: a method fits when it accepts the type at each place, the type
   itself or a type above it. The compiler writes into the block which method accepts fewer types than which other one, so the rule is that of
   `ASK_SELECTION`, and the run process compares no two methods.
 - **No method, or two without a winner,** stop the run with "no method fits the call f(Shape) with the types of its values" or "the call
@@ -3700,7 +3700,7 @@ end
   `fix_address!`. A struct that can not change is a part of its place, and a written text is a part of the program. Neither of them needs memory.
 - **A use of a field by its name makes a value only when the run needs a box for it:** the run process gives the value of the field as a value of an open type, so a number in the field gets a
   box, and an array does not. A new value for such a field gets its box too. A part of a tuple with names that the run finds by its name always counts, because the tuple goes to the run process
-  as a value of an open type.
+  as a value of an open type. A field with a tuple type such as `Tuple{Any,Int}` always counts too, because the code takes the parts out of a value of an open type.
 - **A closure needs no memory, but each variable that it shares with its method does:** the variable lies in a box ([decision 20](#20-a-closure-is-named-by-its-place)). A closure
   is a struct that can not change, so it only needs a box in a place of the type `Function`. A closure that puts an argument into a shared variable lets the box
   keep it, and nothing more when the box goes away with the call. For the call of a value whose code the run finds, both facts are unknown.

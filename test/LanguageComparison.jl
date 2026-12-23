@@ -251,11 +251,13 @@ function is_no_winner(program_module, reason::AbstractString)
         length(pair) == 2 || error("stock Julia has not the two methods of the text: $reason")
         call_types = [Core.eval(program_module, Meta.parse(type)) for type in split_top_level(first(split(found[2], ';')))]
         choices = [filter(type -> type <: call_type, list_exact_types(program_module)) for call_type in call_types]
+        # Only the methods that have a keyword take part in a call with keywords.
+        find_winner(types) = contains(found[2], ';') ? which(Core.kwcall, Tuple{NamedTuple,typeof(function_value),types...}) : which(function_value, Tuple{types...})
         for types in Iterators.product(choices...)
             signature = Tuple{typeof(function_value),types...}
             all(method -> signature <: method.sig, pair) || continue
             winner = try
-                which(function_value, Tuple{types...})
+                find_winner(types)
             catch exception
                 exception isa ErrorException || rethrow()
                 nothing

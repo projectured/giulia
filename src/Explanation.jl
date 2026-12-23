@@ -258,6 +258,47 @@ struct CallList
     calls::Vector{TracedCall}
 end
 
+"The slots `type X` of the abstract types that are above one of the types in one program and not in another one."
+list_moved_supertypes(programs, types::Vector{String}) =
+    unique!(String[supertype for type in types for supertype in list_different(list_supertype_slots.(programs, type))])
+
+"The items that not each of some lists has."
+list_different(lists) = setdiff(union(lists...), intersect(lists...))
+
+list_supertype_slots(program::TracedProgram, slot::String) = @lock COMPILER_LOCK begin
+    (; program) = use_questions!(program.checked)
+    type = Compiler.get_slot_type(program.names, Compiler.get_number!(program.names, slot))
+    String[Compiler.get_text(program.names, Compiler.get_type_slot(program.names, supertype)) for supertype in Compiler.find_supertypes(program, type)]
+end
+
+"The slots that the code of a kind of a slot names."
+get_code_slots(checked::CheckedProgram, slot::String, kind::Int) = @lock COMPILER_LOCK last(get_llvm_text(use_questions!(checked), slot, kind))
+
+"""
+Whether the use of a field by its name finds the same in each of the types that the runs of all programs can have. A write also reads the description of a
+type.
+"""
+finds_same_field(programs, slot::String, types::Vector{String}) =
+    all(type -> allequal(program -> get(program.checked.keys, type, nothing), programs), types) &&
+    allequal(program -> compute_selection_keys(program.checked, [make_selected_name(slot, [type]) for type in types]), programs)
+
+"""
+Whether a slot does the same work in each program: its code of a kind is the same, and so are the data that this code reads. These are the block of
+methods of a slot `select f(T)`, each block `has f(T)`, the field that a use finds by its name, and the supertypes of a value. Code that reads
+supertypes names the abstract type that it looks for. The normal code of a function also names the data of the functions whose copies it holds.
+`types` has the slots of the types that the runs of all programs can have, and `moved` those of `list_moved_supertypes`.
+"""
+function has_same_work(programs, slot::String, kind::Int, types::Vector{String}, moved::Vector{String})
+    get_key(program) = get(kind == Compiler.ASK_CODE ? program.checked.keys : program.keys, slot, nothing)
+    allequal(get_key, programs) || return false
+    is_select_slot(slot) && return has_same_work(programs, get_methods_slot(slot), Compiler.ASK_CODE, types, moved)
+    return all(get_code_slots(last(programs).checked, slot, kind)) do called
+        !(called in moved) &&
+            (!startswith(called, Compiler.HAS_SLOT_START) || called == slot || has_same_work(programs, called, Compiler.ASK_CODE, types, moved)) &&
+            (!startswith(called, Compiler.FIELD_SLOT_START) || finds_same_field(programs, called, types))
+    end
+end
+
 "The answer of the run process. `state` is 1 when a call differs, and 2 when the runs differ and no changed function did it."
 struct RunReport
     state::Int
@@ -282,26 +323,19 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
     (; store) = server
     programs = (old_programs..., new_program)
     common_slots = intersect((program.slots for program in programs)...)
-    # A function that did not change can hold a copy of one that did. Then its normal code is another one or reads other data, but not its traced
-    # code. A call that selects its method changes with its block of methods, a function that asks `hasmethod` in the run changes with its block
-    # `has f(T)`, and a function that finds a field by its name changes with the field. Then it needs its traced code in both tables.
-    has_same_code(slot) = allequal(program -> get(program.checked.keys, slot, nothing), programs)
-    list_code_slots(slot, kind) = @lock COMPILER_LOCK unique!([called for program in programs for called in last(get_llvm_text(use_questions!(program.checked), slot, kind))])
     # The descriptions, the names of fields and the blocks `methods f(T)` and `has f(T)` that the code of the functions that ran can read. They mark no slot,
     # and they have only normal code.
     data_slots = [sort!(collect(String, filter(is_data_slot, find_reached_slots(program.checked.checks, program.slots)))) for program in programs]
+    # A function that did not change can hold a copy of one that did. Then its normal code is another one or reads other data, but not its traced
+    # code. A call that selects its method changes with its block of methods, a function that asks `hasmethod` in the run changes with its block
+    # `has f(T)`, and a function that finds a field by its name changes with the field. Each of them changes too when a type has another supertype
+    # that its code or its block names. Then it needs its traced code in both tables.
     common_types = filter(is_type_slot, intersect(data_slots...))
-    # A write into the field also reads the description of a type.
-    finds_same_field(slot) = all(has_same_code, common_types) &&
-                             allequal(program -> compute_selection_keys(program.checked, [make_selected_name(slot, [type]) for type in common_types]), programs)
-    # The normal code of a function also has the uses of the functions whose copies it holds.
-    reads_same_data(slot, kind) = is_select_slot(slot) ? has_same_code(get_methods_slot(slot)) : all(list_code_slots(slot, kind)) do called
-        startswith(called, Compiler.HAS_SLOT_START) ? has_same_code(called) : !startswith(called, Compiler.FIELD_SLOT_START) || finds_same_field(called)
-    end
-    normal_slots = filter(slot -> has_same_code(slot) && reads_same_data(slot, Compiler.ASK_CODE), common_slots)
+    moved = list_moved_supertypes(programs, common_types)
+    normal_slots = filter(slot -> has_same_work(programs, slot, Compiler.ASK_CODE, common_types, moved), common_slots)
     other_slots = setdiff(common_slots, normal_slots)
     foreach(program -> add_traced_keys!(program, other_slots), programs)
-    changed_slots = filter(slot -> !allequal(program -> program.keys[slot], programs) || !reads_same_data(slot, Compiler.ASK_TRACED_CODE), other_slots)
+    changed_slots = filter(slot -> !has_same_work(programs, slot, Compiler.ASK_TRACED_CODE, common_types, moved), other_slots)
     # A run that gives no result can end in each function. A call that selects needs its traced code only when it changed.
     traced_slots = [filter(slot -> !is_select_slot(slot) || slot in changed_slots,
                            result.outcome == failed ? find_traced_slots(program, changed_slots, test) : program.slots) for program in programs]

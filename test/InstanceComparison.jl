@@ -177,6 +177,9 @@ is the one of the program, such as `Int` and `Union{Nothing,S1}`. So the model h
 is_same_exception(model, given, expected) = given == expected
 is_same_exception(model, given, expected::Type) = Base.invokelatest(Core.eval, model.program, Meta.parse(given)) === expected
 
+"Whether a request assigns a variable inside a block, such as a loop: `v = 1`, or the parts of a tuple as in `(v, _) = pair`."
+is_assigned_inside(text, variable) = occursin(Regex("^ +(\\((\\w+, *)*)?$variable\\b[\\w, ]*\\)? = ", "m"), text)
+
 "Whether the variables of the instance, each with its text, are those of the model."
 is_same_state(given, expected) = keys(given) == keys(expected) && all(name -> is_shown_value(given[name], expected[name]), keys(expected))
 
@@ -502,7 +505,7 @@ function compare_instances(random, count)
                 # its own when no global of the name exists when the loop starts, as after an `if` whose branch with the first assignment did not run.
                 # So the instance can have a variable that Julia does not have. The comparison counts it, and forgets it in the instance.
                 extra = read === nothing ? String[] : [variable for variable in keys(first(read)) if !haskey(after_values, variable) && !haskey(before_values, variable)]
-                if !is_before && !is_after && !isempty(extra) && main_text == after_text && all(variable -> occursin(Regex("^ +$variable = ", "m"), text), extra) &&
+                if !is_before && !is_after && !isempty(extra) && main_text == after_text && all(variable -> is_assigned_inside(text, variable), extra) &&
                    all(variable -> variable in extra || haskey(first(read), variable) && is_shown_value(first(read)[variable], after_values[variable]), keys(after_values))
                     counts["scope_differences"] += 1
                     first(send("forget", name, extra...)) == 0 || error("`forget` is refused")

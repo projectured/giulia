@@ -1428,23 +1428,23 @@ static const int64_t CHECKS_WITHOUT_STOP = (int64_t)1 << 62;
 // ---------------------------------------------------------------------------------------------------------------- the table of selections
 //
 // A call with values of open types asks `select_method` for the entry of the method that wins for the types of these values, and `hasmethod`
-// asks `has_method`. A row of the table holds the block of `methods` of the call, the types, and the slot of the entry, or 0 when no method
-// fits: `has_method` then gives false, and a call ends the run. The block of `compiler/SelectionCode.gl` names the methods that can fit.
-// Two programs with another block have other rows, so a traced run and a program after an edit never use a row of another program. The
-// table lies outside the region, so a search does not see it. A copy of the process of the tests starts with the table of this process,
-// which ran no function.
+// asks `has_method`. A row of the table holds the block of `methods` of the call, the descriptions of the types, and the slot of the entry, or 0 when no
+// method fits: `has_method` then gives false, and a call ends the run. The block of `compiler/SelectionCode.gl` names the methods that can fit, and
+// the description of a type its supertypes. Two programs with another block or with another supertype of a type have other rows, so a traced run, a program
+// after an edit and an instance after an update never use a row of another program. The table lies outside the region, so a search does not see it. A
+// copy of the process of the tests starts with the table of this process, which ran no function.
 
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
     int64_t entry;                      // the slot of the entry, or 0 when no method fits; for the use of a field what `find_field_entry` gives
-    int64_t types_place, count;         // the types in `selection_types`
+    int64_t key_place, count;           // the key of the row beside `methods`, in `selection_keys`
 } Selection;
 
 static Selection *selections;
 static int64_t selection_room;          // a power of 2
 static int64_t selection_count;
-static int64_t *selection_types;
-static int64_t selection_types_count, selection_types_room;
+static int64_t *selection_keys;
+static int64_t selection_keys_count, selection_keys_room;
 // The record of a test: each new row, as the slot of `select`, the number of the types, and the types. The first number is the number of
 // the numbers after it.
 static int64_t *selection_record;
@@ -1455,17 +1455,34 @@ void record_selections(int64_t *record, int64_t size) {
     selection_record_size = size;
 }
 
-static uint64_t hash_selection(const int64_t *methods, const int64_t *types, int64_t count) {
+// The place for the key of a call, after the keys of the rows. A new row keeps it there, so a call that finds its row copies nothing.
+static int64_t *make_key_room(int64_t count) {
+    if (selection_keys_count + count > selection_keys_room) {
+        selection_keys_room = 2 * (selection_keys_count + count) + 16;
+        selection_keys = reallocate(selection_keys, selection_keys_room * sizeof *selection_keys);
+    }
+    return selection_keys + selection_keys_count;
+}
+
+static uint64_t hash_selection(const int64_t *methods, const int64_t *key, int64_t count) {
     uint64_t hash = (uint64_t)methods * 0x9E3779B97F4A7C15u;
-    for (int64_t index = 0; index < count; index++) hash = (hash ^ (uint64_t)types[index]) * 0x9E3779B97F4A7C15u;
+    for (int64_t index = 0; index < count; index++) hash = (hash ^ (uint64_t)key[index]) * 0x9E3779B97F4A7C15u;
     return hash ^ (hash >> 29);
 }
 
-static Selection *find_selection_row(const int64_t *methods, const int64_t *types, int64_t count) {
-    uint64_t index = hash_selection(methods, types, count) & (selection_room - 1);
+// A key has few numbers, so a loop compares them with fewer instructions than `memcmp`.
+static bool has_same_key(const Selection *row, const int64_t *key) {
+    const int64_t *other = selection_keys + row->key_place;
+    for (int64_t index = 0; index < row->count; index++)
+        if (other[index] != key[index]) return false;
+    return true;
+}
+
+static Selection *find_selection_row(const int64_t *methods, const int64_t *key, int64_t count) {
+    uint64_t index = hash_selection(methods, key, count) & (selection_room - 1);
     while (selections[index].methods) {
         Selection *row = &selections[index];
-        if (row->methods == methods && row->count == count && memcmp(selection_types + row->types_place, types, count * sizeof *types) == 0) return row;
+        if (row->methods == methods && row->count == count && has_same_key(row, key)) return row;
         index = (index + 1) & (selection_room - 1);
     }
     return &selections[index];
@@ -1479,7 +1496,7 @@ static void grow_selections(void) {
     memset(selections, 0, selection_room * sizeof *selections);
     for (int64_t index = 0; index < old_room; index++) {
         if (!old[index].methods) continue;
-        *find_selection_row(old[index].methods, selection_types + old[index].types_place, old[index].count) = old[index];
+        *find_selection_row(old[index].methods, selection_keys + old[index].key_place, old[index].count) = old[index];
     }
     free(old);
 }
@@ -1731,22 +1748,17 @@ static int64_t compute_open_object_id(char **table, char *value) {
 // A new code file can put another block at the address of an old one, so its program starts with an empty table of selections.
 void clear_selections(void) {
     free(selections);
-    free(selection_types);
+    free(selection_keys);
     selections = NULL;
-    selection_types = NULL;
-    selection_room = selection_count = selection_types_count = selection_types_room = 0;
+    selection_keys = NULL;
+    selection_room = selection_count = selection_keys_count = selection_keys_room = 0;
 }
 
-// Puts a new row into the table.
-static void add_selection_row(const int64_t *methods, const int64_t *types, int64_t count, int64_t entry) {
+// Puts a new row into the table. Its key lies at the place that `make_key_room` gave.
+static void add_selection_row(const int64_t *methods, const int64_t *key, int64_t count, int64_t entry) {
     if (2 * (selection_count + 1) > selection_room) grow_selections();
-    if (selection_types_count + count > selection_types_room) {
-        selection_types_room = 2 * (selection_types_count + count) + 16;
-        selection_types = reallocate(selection_types, selection_types_room * sizeof *selection_types);
-    }
-    memcpy(selection_types + selection_types_count, types, count * sizeof *types);
-    *find_selection_row(methods, types, count) = (Selection){.methods = methods, .entry = entry, .types_place = selection_types_count, .count = count};
-    selection_types_count += count;
+    *find_selection_row(methods, key, count) = (Selection){.methods = methods, .entry = entry, .key_place = selection_keys_count, .count = count};
+    selection_keys_count += count;
     selection_count++;
 }
 
@@ -1755,14 +1767,16 @@ static void add_selection_row(const int64_t *methods, const int64_t *types, int6
 // method is its place in the block.
 static int64_t find_entry(char **table, int64_t select_slot, int64_t methods_slot, const int64_t *types, int64_t count) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
+    int64_t *key = make_key_room(count);
+    for (int64_t index = 0; index < count; index++) key[index] = (int64_t)table[types[index]];
     if (selection_room) {
-        Selection *row = find_selection_row(methods, types, count);
+        Selection *row = find_selection_row(methods, key, count);
         if (row->methods) return row->entry;
     }
     int64_t entry = 0;
     find_winner(table, methods_slot, types, count, &entry);
     if (selection_record) add_to_record(table, select_slot, types, count);
-    add_selection_row(methods, types, count, entry);
+    add_selection_row(methods, key, count, entry);
     return entry;
 }
 
@@ -1823,7 +1837,9 @@ static const int64_t *find_field_part(char **table, int64_t slot, const char *va
     int64_t type = get_type(value);
     const Text *name = machine->names[slot], *fields = machine->field_names ? machine->field_names[type] : NULL;
     if (!name || !fields) fail("the process does not have the names of the fields");
-    int64_t key[] = {slot, (int64_t)table[type]};
+    int64_t *key = make_key_room(2);
+    key[0] = slot;
+    key[1] = (int64_t)table[type];
     int64_t entry;
     Selection *row = selection_room ? find_selection_row((const int64_t *)fields, key, 2) : NULL;
     if (row && row->methods) {

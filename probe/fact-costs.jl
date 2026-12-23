@@ -10,7 +10,9 @@
 #   one time     the cycles of calls of the whole program are solved one time, the called ones first, as the compiler does.
 #
 # Each order must give the same values of the summary of each method, and so must the answer of the compiler. The probe checks this, and that
-# the cycles of calls of the compiler are those of the local facts. The step that a summary names as the cause of a fact can differ between two
+# the cycles of calls of the compiler are those of the local facts. One difference is right: the solution of a method has only `OBJECT_COUNT` objects, and all
+# values after them share the last one. In a cycle of calls the order says which values share it, so the summary of such a method and those of its callers can be
+# less exact in one order. The probe counts them as `shared_differ`, and stops at each other difference. The step that a summary names as the cause of a fact can differ between two
 # orders in a cycle of calls, so the probe only counts the answers of the compiler with another cause than the order "one time", and each of them must be in a cycle.
 # Part 2 also counts the methods that end and, for each other method, why it is not known to end, the methods that throw nothing, and the
 # methods for each type of an exception that can leave them.
@@ -142,6 +144,21 @@ start_summary(facts) = C.make_first_summary(facts.is_known)
 has_same_values(summary, other) = summary.is_known == other.is_known && summary.changed == other.changed && summary.given == other.given && summary.held == other.held &&
                                   summary.values == other.values && summary.thrown == other.thrown && summary.start_thrown == other.start_thrown
 
+"""
+Check the methods of a reach whose summaries differ from the ones of the order "one time". Each one must have a cause: its solution, or that of a method that it calls through others that
+differ, has more values than objects.
+"""
+function check_shared_objects(name, reach, summaries, final, solutions, calls)
+    different = Set(method for method in reach if !has_same_values(summaries[method], final[method]))
+    explained = filter(method -> solutions[method].next_object > C.OBJECT_COUNT, different)
+    while true
+        callers = filter(method -> !(method in explained) && any(in(explained), calls[method]), different)
+        isempty(callers) && break
+        union!(explained, callers)
+    end
+    length(explained) == length(different) || error("$name: another summary by the whole reach than one time")
+end
+
 "Solve some methods in rounds, in an order, until no summary changes. Return the count of solutions. The compiler has no closures."
 function solve_in_rounds!(program, summaries, solutions, all_facts, methods)
     solved, is_changed = 0, true
@@ -253,7 +270,7 @@ function count_work()
     final = copy(summaries)
     ends = count_ends(final, solutions, all_facts, component_of)
     # the answers of the compiler
-    answers_differ = causes_differ = cycles_differ = 0
+    answers_differ = causes_differ = cycles_differ = shared_differ = 0
     is_cycle(component) = length(component) > 1 || component[1] in calls[component[1]]
     for method in 1:count
         number = C.get_number!(program.names, names[method])
@@ -276,7 +293,10 @@ function count_work()
         reach = find_reach(calls, method)
         reset!(summaries, solutions, all_facts, reach)
         solved = solve_in_rounds!(program, summaries, solutions, all_facts, reverse(reach))
-        has_same_values(summaries[method], final[method]) || error("$(names[method]): another summary by the whole reach than one time")
+        if !has_same_values(summaries[method], final[method])
+            check_shared_objects(names[method], reach, summaries, final, solutions, calls)
+            shared_differ += 1
+        end
         read_reach += length(reach)
         solved_reach += solved
         push!(reach_sizes, length(reach))
@@ -297,7 +317,7 @@ function count_work()
             reach_sum = sum(reach_sizes), rounds_median = median(rounds), rounds_largest = maximum(rounds), read_reach, solved_reach, solved_components,
             edit_solved_median = median(edit_solved), edit_solved_largest = maximum(edit_solved), edit_read_median = median(edit_read),
             edit_read_largest = maximum(edit_read),
-            one_time_solved, answers_differ, causes_differ, cycles_differ, local_facts_time, reach_time, components_time, one_time, ends...)
+            one_time_solved, answers_differ, causes_differ, cycles_differ, shared_differ, local_facts_time, reach_time, components_time, one_time, ends...)
 end
 
 function main()

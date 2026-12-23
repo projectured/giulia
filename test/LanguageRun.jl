@@ -263,7 +263,8 @@ end
 
 """
 Give each struct below `Signed`, `AbstractString` or `AbstractChar` the print of a struct, such as `Money(3)`, which the language shows. The print of
-Julia for these three types stops for a struct, because it reads the digits or the characters of the value.
+Julia for these three types stops for a struct, because it reads the digits or the characters of the value. The print of a struct asks for `sizeof`,
+which counts the characters of a value below `AbstractString`.
 """
 function define_struct_prints(program_module::Module)
     for name in Base.invokelatest(names, program_module; all = true)
@@ -271,6 +272,7 @@ function define_struct_prints(program_module::Module)
         type = Base.invokelatest(getglobal, program_module, name)
         type isa DataType && isstructtype(type) && type <: Union{Signed,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
         Core.eval(program_module, :(Base.show(io::IO, value::$type) = Base.show_default(io, value)))
+        type <: AbstractString && Core.eval(program_module, :(Base.sizeof(value::$type) = Core.sizeof(value)))
     end
 end
 

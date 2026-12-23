@@ -122,6 +122,11 @@ const PRINT_PROGRAM = """
         # A test that reaches a C function has the error of before, also when it prints first.
         @test errors_of("function test_f()\n println(1)\n return read_source(Parent(3)) == 3\nend") |> only |> last |> contains("read_source(Parent)")
         @test errors_of("function test_f()\n println(1)\n return show_lines(1, 2) == 2\nend") == []
+        # The call of a struct has the effect of its method.
+        greeting = "struct Greeting\n word::String\nend\nfunction (greeting::Greeting)(name::String)\n println(greeting.word, \" \", name)\n return 1\nend\n"
+        @test errors_of(greeting * "function test_f()\n return Greeting(\"Hello\")(\"you\") == 1\nend") == []
+        @test errors_of(greeting * "function f(greeting::Greeting)\n declares(no_outside_effect)\n return greeting(\"you\")\nend") ==
+              [("f(Greeting)", 3, "::(Greeting, String) can have an effect outside of the program, and the method declares `no_outside_effect`")]
         # A statement that the test does not need gets a warning.
         declared = PRINT_PROGRAM * "function test_f()\n declares(outside_effect)\n println(1)\n return true\nend"
         @test find_errors(ask_about(declared)) == []
