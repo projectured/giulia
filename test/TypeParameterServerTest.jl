@@ -332,3 +332,32 @@ end
         @test contains(ask("explain", "test_take()"), "{\"call\": \"take(Box{Box{Int}}(Box{Int}(1)))\", \"result\": \"1\"}")
     end
 end
+
+# An error in the line of a function blocks each method of the function, so the walk from a caller to the error goes through the method with type parameters.
+@testset "a wrong set of a function blocks its methods with type parameters in both servers" begin
+    with_both_servers() do ask
+        answer = ask("set"; input = """
+            const SIZE = 1
+            keeps(measure, SIZE)
+            function measure(value::T) where {T}
+                return 1
+            end
+            function measure(value::Int, count::T; scale::Int = 1) where {T}
+                return 2
+            end
+            function measure(value::Bool)
+                return 3
+            end
+            function test_measure()
+                return measure("a") == 1 && measure(1, "a") == 2
+            end
+            """)
+        @test count("\"message\":", answer) == 1 && contains(answer, "SIZE is no set of restrictions")
+        for method in ("measure(Any)", "measure(Int, Any)", "measure(Bool)")
+            @test (method, contains(ask("show", method), "\"errors\": [], \"blocked_by\": \"measure\"")) == (method, true)
+        end
+        @test ask("explain", "test_measure()") == "{\"error\": \"test_measure() can not run, because keeps measure has an error\"}\n"
+        ask("set"; input = "keeps(measure, reads_only)")
+        @test contains(ask("test"), "\"passed\": 1, \"problems\": []")
+    end
+end
