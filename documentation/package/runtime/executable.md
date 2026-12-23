@@ -103,15 +103,25 @@ sends names the source. An agent can write a test that calls the start function 
 
 ## The output
 
-A `print` or a `println` writes its text to the standard output at once, with one `write` when the system takes the whole text (`write_output` in
-[Executable.c](../../../runtime/Executable.c)). So the lines of the program and of a C library come in the order of their calls, and a crash loses no text.
+A terminal gets the text of each `print` and `println` at once. A file or a pipe gets it from a buffer of 64 kB (`write_output` in
+[Executable.c](../../../runtime/Executable.c)). So a program with a million short lines needs 700 calls of the system and not a million.
 
-| Case | What the process does |
+The buffer is the one of `stdout` of the C library. The run process gives the C library the memory of this buffer. So the lines of the program and of a C function such as `puts` come in the order of
+their calls. `fflush` of the C library also writes the text of the program.
+
+| When | What the process does |
 | --- | --- |
+| the buffer has no room for the next text | writes the buffer. A text of 64 kB or more goes out alone. |
+| the program sleeps, or all its tasks wait for a time | writes the buffer first, so a reader sees all lines |
+| the program ends, also with an error or with `exit` of C | writes the buffer, and then the reason of the error |
+| a signal ends the process: `SIGTERM`, as the command `timeout` sends it, `SIGHUP`, a second Ctrl-C, `abort` or a crash | writes what the reader takes without a wait. When the signal comes during a write, the rest of this text is lost. |
+| `SIGKILL` | the text in the buffer is lost |
 | the system takes only a part of the text | writes the rest |
 | the output is a pipe that does not wait, and it is full | waits with `poll` until there is room |
 | nobody reads the pipe any more, as in `./hanoi 20 \| head` | ends with the signal `SIGPIPE`, as a program in C. Julia throws an `IOError`. |
 | another error, such as a full disk | ends with exit code 1 and the line `hanoi: cannot write the output: No space left on device`; no `catch` of the program takes it |
+
+A C function that calls `write` for the standard output itself does not use this buffer, so its text can come before an older one of the program. This is as in C.
 
 ## What was measured
 

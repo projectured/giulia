@@ -7,7 +7,9 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
+#include <stdio_ext.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/auxv.h>
@@ -112,7 +114,10 @@ static const char *find_source_line(const char *source, const char *head, int *s
 }
 
 // Ends a run that broke, with a line for the reason and a line for the program that the file holds, so that an agent can find its source.
+static bool empty_output_buffer(void);
+
 _Noreturn static void stop_run(const char *reason, int reason_size) {
+    empty_output_buffer();              // the text of the program comes before the reason
     char *source = allocate(executable.source_size + 1, 1);
     read_at(executable.file, source, executable.source_size, executable.source_place);
     source[executable.source_size] = 0;
@@ -126,9 +131,18 @@ _Noreturn static void stop_run(const char *reason, int reason_size) {
     exit(1);
 }
 
-// Writes the text of a `print` to the standard output. The signal `SIGPIPE` ends the process when nobody reads a pipe any more. Another error, such as a full
-// disk, ends the run, and no `catch` of the program sees it.
-static void write_output(const char *bytes, int64_t size) {
+// The output of the program.
+//
+// The buffer is that of `stdout` of the C library, so the texts of the program and of a C library that uses `printf` come in the order of their calls. This
+// process gives the memory of the buffer and also empties it: the C library loses text when a pipe does not wait, and it gives no reason at a full disk.
+static char output_buffer[64 << 10];
+static bool is_output_buffered;
+static volatile bool is_writing;                             // a write of the output is in work, so nobody knows how much of its text is out
+enum { SAFE_PIECE_SIZE = 4096, SIGNAL_PATIENCE = 100 };      // a pipe with room takes this many bytes without a wait; milliseconds
+
+// Writes all bytes, and gives false at an error. The signal `SIGPIPE` ends the process when nobody reads a pipe any more.
+static bool write_all(const char *bytes, int64_t size) {
+    is_writing = true;
     while (size > 0) {
         ssize_t count = write(STDOUT_FILENO, bytes, size);
         if (count >= 0) {
@@ -138,9 +152,75 @@ static void write_output(const char *bytes, int64_t size) {
             // The process that started this one made the output a file without a wait.
             poll(&(struct pollfd){.fd = STDOUT_FILENO, .events = POLLOUT}, 1, -1);
         } else if (errno != EINTR) {
-            char reason[120];
-            stop_run(reason, snprintf(reason, sizeof reason, "cannot write the output: %.80s", strerror(errno)));
+            break;
         }
+    }
+    is_writing = false;
+    return size == 0;
+}
+
+// Writes what the buffer holds. The code of a program can give `stdout` another buffer, and then the C library empties it.
+static bool empty_output_buffer(void) {
+    if (__fbufsize(stdout) != sizeof output_buffer) return fflush(stdout) == 0;
+    size_t size = __fpending(stdout);
+    if (size == 0) return true;
+    bool is_written = write_all(output_buffer, size);
+    int error = errno;
+    __fpurge(stdout);
+    errno = error;
+    return is_written;
+}
+
+// An error such as a full disk ends the run, and no `catch` of the program sees it.
+_Noreturn static void stop_at_output_error(void) {
+    char reason[120];
+    int size = snprintf(reason, sizeof reason, "cannot write the output: %.80s", strerror(errno));
+    __fpurge(stdout);
+    stop_run(reason, size);
+}
+
+// Writes the buffer before the process ends by a signal, such as the `SIGTERM` of the command `timeout`. A pipe that nobody reads must not hold the process,
+// so each piece goes out only when it needs no wait. A signal in the middle of a write leaves the rest of its text out, because no text must come twice. A
+// handler of a signal can call all functions here.
+static void write_last_output(void) {
+    if (is_writing) return;
+    const char *bytes = output_buffer;
+    size_t size = __fbufsize(stdout) == sizeof output_buffer ? __fpending(stdout) : 0;
+    while (size > 0 && poll(&(struct pollfd){.fd = STDOUT_FILENO, .events = POLLOUT}, 1, SIGNAL_PATIENCE) == 1) {
+        ssize_t count = write(STDOUT_FILENO, bytes, size < SAFE_PIECE_SIZE ? size : SAFE_PIECE_SIZE);
+        if (count <= 0) return;
+        bytes += count;
+        size -= count;
+    }
+}
+
+static void finish_program_output(bool is_signal) {
+    if (is_signal) write_last_output();
+    else if (!empty_output_buffer()) stop_at_output_error();
+}
+
+// Takes the text of a `print`. A terminal gets it at once.
+static void write_output(const char *bytes, int64_t size) {
+    size_t room = __fbufsize(stdout);
+    if (!is_output_buffered || size > (int64_t)(room - __fpending(stdout))) finish_program_output(false);
+    if (is_output_buffered && size < (int64_t)room) fwrite_unlocked(bytes, 1, size, stdout);
+    else if (!write_all(bytes, size)) stop_at_output_error();
+}
+
+static void end_at_signal(int number) {
+    write_last_output();
+    signal(number, SIG_DFL);
+    raise(number);
+}
+
+static void prepare_output(void) {
+    is_output_buffered = !isatty(STDOUT_FILENO);
+    if (is_output_buffered) setvbuf(stdout, output_buffer, _IOFBF, sizeof output_buffer);
+    set_output(write_output, finish_program_output);
+    static const int signals[] = {SIGTERM, SIGHUP, SIGABRT, SIGBUS, SIGFPE, SIGILL};
+    for (size_t index = 0; is_output_buffered && index < sizeof signals / sizeof *signals; index++) {
+        struct sigaction before, end = {.sa_handler = end_at_signal, .sa_flags = SA_ONSTACK};
+        if (sigaction(signals[index], NULL, &before) == 0 && before.sa_handler == SIG_DFL) sigaction(signals[index], &end, NULL);
     }
 }
 
@@ -205,7 +285,7 @@ void run_executable(int argument_count, char **arguments) {
     executable.source_place = lseek(file, 0, SEEK_CUR);
     executable.source_size = header.source_size;
     prepare_calls(find_region_size());
-    set_output(write_output);
+    prepare_output();
     take_interrupts();
     atexit(report_searches);
 
@@ -219,6 +299,7 @@ void run_executable(int argument_count, char **arguments) {
         if (!reason) reason = get_fault_reason(&size);
         stop_run(reason, (int)size);
     }
+    finish_program_output(false);
     if (!(header.form & GIVES_NUMBER)) exit(0);
     if (result < 0 || result > 255) {
         char reason[80];

@@ -42,7 +42,7 @@ that runs a test closes the new number. A test and an instance also have an empt
 | `compare-test-runs` | keeps the start and the end of the text of the run in the program of now ([fault-report.md](fault-report.md)) |
 | `run-instance` | keeps the start and the end of the text of the request ([instance.md](instance.md#what-a-request-prints)) |
 | `run` | prints a line for the text ([below](#a-program-that-runs)) |
-| an executable | writes the text to the standard output ([executable.md](executable.md#the-output)) |
+| an executable | writes the text to the standard output, with a buffer when it is no terminal ([executable.md](executable.md#the-output)) |
 
 `KeptOutput` of [Runtime.h](../../../runtime/Runtime.h) holds the first 5,050 bytes and the last 4,950 bytes, in memory that a copy of the process shares. So a program can print
 without end, and the text of a run that crashed is still there. The server cuts a text of more than 10,000 bytes as it cuts the value of a request

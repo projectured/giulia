@@ -3256,8 +3256,18 @@ void check_memory(char **table) {
 // Copies of the process keep what this function does.
 void prepare_memory(size_t size, void (*leave)(void)) { machine = make_machine(size, leave); }
 
-// Gives the text of each `print` of the next runs to a function of the process.
-void set_output(TakeOutput *take_output) { machine.take_output = take_output; }
+// Gives the text of each `print` of the next runs to a function of the process. `finish` writes what this function kept, or it is NULL.
+static void (*finish_kept_output)(bool is_signal);
+
+void set_output(TakeOutput *take_output, void (*finish)(bool is_signal)) {
+    machine.take_output = take_output;
+    finish_kept_output = finish;
+}
+
+// Writes the text of the program that is still in a buffer: before the program waits, so that a reader sees all lines, and before a signal ends the process.
+void finish_output(bool is_signal) {
+    if (finish_kept_output) finish_kept_output(is_signal);
+}
 
 // The number in the text of a variable of the environment, or 0 without one. It is not `atoll`: with `_GNU_SOURCE`, the headers of the C library 2.38
 // make it `__isoc23_strtoll`, and an executable then does not start with an older C library.
