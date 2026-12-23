@@ -1356,7 +1356,7 @@ loop, we should think about that". The points below are proposals of the assista
 
 - [x] The buffer (23.1). [Section 23.4](#234-the-buffer-and-the-native-code-as-built) has the results.
 - [x] The native code (23.2).
-- [ ] The probe of the read of a page (23.3). It changes nothing in the product, and the owner decides after it.
+- [x] The probe of the read of a page (23.3). [Section 23.5](#235-the-probe-of-the-read-of-a-page) has the results. It changed nothing in the product, and the owner decides after it.
 
 ### 23.1 A buffer for the output of an executable
 
@@ -1437,3 +1437,29 @@ of a round fall much more: `GrownArray` 29 %, `MatrixProduct` 22 %, `Quicksort` 
 - **A measuring script must take away the variables of the tests.** `Setup.jl` sets `GIULIA_SEARCH_EACH` and two others. With them, `TextWork` needed 14 times its time.
 - **The records** of the exact run can have the native code or the code for each x86-64 processor. With native code, 8 rows get better and 7 get worse. The table already holds for one processor only, so native code
   costs no comparison. **The owner decides.**
+
+### 23.5 The probe of the read of a page
+
+Three copies of the compiler wrote another check into each `while` loop, and each copy built the same programs. A `for` loop and the start of a function kept their check. The least time of 15 to 41 runs in turns on
+2026-12-23, on 4 cores of a machine with other work, against the count of the passes as built:
+
+| Program | A read of a page in each pass | A read of the number of the stop, and a comparison with 0 | No check |
+|---|---|---|---|
+| `Fannkuch` | **8 to 10 % less** | 1.7 % more | 11 % less |
+| `Quicksort` | **5.5 % less** | 2.2 % less | 6 % less |
+| the compiler | 0.5 to 2.7 % less | 2.3 % less | 1.3 to 2.8 % less |
+| `GrownArray` | within 3 % | within 2 % | within 4 % |
+| the other seven, which have no `while` loop that matters | within 1.5 % | | within 1.5 % |
+
+- **The read of a page costs almost nothing:** it is within 3 % of a loop without a check. The file of the compiler gets 1.2 % smaller. Each pass has one instruction more and no second way out.
+- **The probe read the program table,** which has the same cost as a page beside it. So it shows the time of the check, and no stop.
+- **A read with a comparison does not help.** It would need no page and no signal, but the loop keeps two ways out. The probe read the word beside the number of the stop, which lies in the same line of the
+  cache.
+- **Against Julia,** `Fannkuch` would go from 1.4 to about 1.3 times its time, and `Quicksort` from 1.2 to about 1.15.
+
+**What it needs.** A stop takes the access to the page away with `mprotect`. The next read gives a `SIGSEGV`, and the handler lets the thread continue at a piece of code that saves all registers on the stack, calls
+`arrive_at_check` and goes back into the loop. The handler of a full stack already continues a run at another place. The search for free memory reads the stack, so it finds the values of the saved registers. The
+tests keep the count, because the turns of the tasks need it. So this is a second place where an executable has another code than a test, beside decision 161.
+
+**The proposal of the assistant:** build it in the code of executables, as a step of its own after the land of the buffer and of the native code. It changes
+[decision 59](../../documentation/design/architecture-decisions.md#59-a-thread-stops-at-a-check), which is one of the owner. **The owner decides.**
