@@ -113,6 +113,7 @@ answer says that only the server in the language has them
 | [Save.jl](../../../src/Save.jl) | writes the files of a program into a folder of git |
 | [Git.jl](../../../src/Git.jl), [Load.jl](../../../src/Load.jl) | reads commits and files with the command `git`; gives each commit its program |
 | [Server.jl](../../../src/Server.jl) | the state of each branch in memory, and the socket |
+| [AnswerList.jl](../../../src/AnswerList.jl) | the limit of an answer, and how its lists share the room |
 | [Commands.jl](../../../src/Commands.jl), [Query.jl](../../../src/Query.jl) | the answer to each command; the answers of `uses`, `list` and `compare` |
 | [Json.jl](../../../src/Json.jl) | writes an answer as JSON |
 | [Explanation.jl](../../../src/Explanation.jl) | the command `giulia explain` |

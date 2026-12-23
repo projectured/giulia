@@ -2885,6 +2885,30 @@ of it the name of each other. The code of `--before` runs in the instance, and t
 - **Shown by:** the tests "an agent goes back to the copy from before an update, and reads the newer values from the other process" and "a fault in a change of
   places changes no name, and a copy can take the place of an instance that ended" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
 
+## 133. The lists of an answer share its room
+
+**Built. The limit for an edit and for `test`: the owner, on a proposal of the assistant, on 2026-12-22. How the lists share the room: a proposal.** The
+entries of an answer of an edit and of `test` have at most 10,000 characters together, as those of a query
+([decision 74](#74-a-query-reads-the-things-and-not-files)). In the answer of an edit that runs tests, the changes and the faults have one half, and the
+tests have the other half. In a half, a list that needs less than an equal part is complete, and the others share the rest. A list that is not complete
+has the number of the callers of a change, of the functions that a test used, or of the calls that waited, in place of their names. `left_out` has a number for
+each list that is not complete, and `--all` gives each entry ([AnswerList.gl](../../server/AnswerList.gl)). The rule holds for `test --again` and the merges of
+[decision 149](#149-a-small-merge-says-what-it-leaves-out) too. The list `changed` of `test --again` and the lists of such a merge, such as `missing`, are among
+the lists that share the room.
+
+- **Why a limit:** in a program of 1.7 MB, an edit that broke 550 tests gave an answer of 853 KB. The shell of an agent shows the first 2 KB of such an
+  output. So the agent saw a few of the problems, and not how many there are.
+- **Why each list has a part:** the lists have different uses. One room for all of them, in the order of the answer, would show the changes of a large edit
+  and none of its errors.
+- **Why numbers in place of names:** a test of a large program can use hundreds of functions. One such problem alone would fill the room, and the answer
+  would name one test. Without the names, more than 100 problems fit, and `explain` or `--all` says more about one of them.
+- **Rejected:** one number under `left_out`, as in a query. It would not say if an error or only a change is missing. Also rejected: a fixed room for each
+  list, because most answers have one long list, and then most of the room would be empty.
+- **Cost:** the server measures each entry that it writes. It writes no entry behind the first one that does not fit into the whole room, and no short entry for
+  a list that fits into an equal part. So a large edit costs less than an answer with all entries: the first build of the compiler, which sets 1,100 functions
+  at once, needs 1.5 % fewer instructions.
+- **Shown by:** the test "an answer of an edit and of the tests has a limit" of [NewServerTest.jl](../../test/NewServerTest.jl), which compares both servers.
+
 ## 134. A small merge notes an origin for each definition
 
 **Built** in step 2 of [the plan of the small merge](../../plan/pending/a-merge-brings-single-definitions.md) ([MergeAnswer.gl](../../server/MergeAnswer.gl),
