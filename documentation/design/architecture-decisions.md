@@ -2518,7 +2518,8 @@ end
   runs. This statement takes the place of the call `allow_outside!` that decision 61 proposed, and the reason stands in a comment.
 - **The run checks the declaration at the safety level 2.** The word `active_declaration` of the machine holds the declaration that is active:
   the slot of the method with the number of the fact, or 0. The code of a method that declares `no_outside_effect`, and of a test that does not
-  declare `outside_effect`, writes the word at its start, and writes the old value back at each end. Each call of a C function runs the code of
+  declare `outside_effect`, writes the word at its start, and writes the old value back at each end. A test writes a word below 0, because it can print
+  ([decision 173](#173-a-print-is-an-effect-of-a-method-and-not-of-a-test)). Each call of a C function runs the code of
   its slot first. For a function without the pure declaration, this code ends the run when the word is not 0. So the run checks a declaration
   where the compiler can not: where a call selects its method when the program runs.
 - **The fault is data,** as a broken condition ([decision 104](#104-a-broken-condition-is-data-until-something-shows-it)): the kind
@@ -4052,6 +4053,30 @@ giulia build main 'give_zero()' zero --small      135,259 bytes
 - **Shown by:** "a build with --small leaves out the names for a debugger, and its file runs as the one without it" in [BuildTest.jl](../../test/BuildTest.jl), and the
   row "the size of a file that only gives a number, with `--small`" of [record.tsv](../../measure/record.tsv).
 
+## 173. A print is an effect of a method, and not of a test
+
+**Built** in step 3 of [a program prints values and reads numbers](../../plan/pending/a-program-prints-values-and-reads-numbers.md) ([Summary.gl](../../compiler/Summary.gl),
+[LlvmOperation.gl](../../compiler/LlvmOperation.gl), [Machine.c](../../runtime/Machine.c), [Output.c](../../runtime/Output.c), [ProgramOutput.gl](../../server/ProgramOutput.gl)).
+**The owner** approved the proposals P2 to P6 of the plan on 2026-12-22: the values of a print are those of a text, a test can print without a statement, each call writes at once, and only
+`evaluate` and `explain` show the output. The other points are proposals of the assistant in the work on the step. [language.md](../package/compiler/language.md#a-print) has the rules.
+
+- **One more value of a fact.** `FACT_ONLY_PRINTS` is a no of `no_outside_effect` and of `same_result` that only a print makes. The check of a test reads it, and each other rule reads it as a no. A
+  C function in the same method gives the no of before, which is stronger. So the error of a test names the C function, also when the test prints first.
+- **`same_result` gets the value too,** because each method with a yes of `same_result` has the yes of `no_outside_effect`. A caller can then leave out no call that prints.
+- **An unknown hides no print.** When the compiler can not say what a call reaches and another step prints, the fact is `FACT_ONLY_PRINTS`. At level 2, the run finds the C function.
+- **At level 2, the word of a test is below 0.** The word `active_declaration` says which declaration is active. A C function and `unsafe_store!` stop the run at each word but 0, and a print only
+  at a word above 0. The word of a method stays when it calls a test, so a test in it can not print.
+- **The run process makes the text in one piece** and gives it to a function that each process names. No text goes through the standard output of a process that answers there.
+- **The text of a request lies in shared memory,** so the answer of a request that crashed has it. The first 5,050 and the last 4,950 bytes stay, so a request can print without end.
+- **`explain` runs a test that can print to its end,** after the report is complete. Else the text would end at the place where the comparison stopped.
+- **An error of the output ends an executable** with a reason, and no `catch` takes it. A full disk is no fault of the program, and `IOError` does not exist before
+  [the plan of the files](../../plan/pending/a-program-has-tasks-files-and-processes.md).
+- **A test that declares `outside_effect` and only prints gets a warning,** as each `declares` that the compiler does not need.
+- **Rejected:** a print as an effect also in a test, no effect at all, and a buffer. [The plan](../../plan/pending/a-program-prints-values-and-reads-numbers.md#2-what-is-decided) has the reasons.
+- **Cost:** two names of the language, one entry of the machine, and 10 kB of memory for each instance. A program with an own function `print` or `println` gets an error with this version of
+  Giulia, and a `rename` of the function repairs it.
+- **Shown by:** [PrintTest.jl](../../test/PrintTest.jl), which has a test for each place of the text and each kind of method, and compares an executable with stock Julia. The random programs of
+  [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) print: the comparison `executables` compares the output of a file with that of stock Julia, and `instances` the field `output`.
 
 ## Open decisions
 

@@ -4,7 +4,9 @@
 // code checks. The code starts at a full page. A file without the mark has no program.
 
 #include "Runtime.h"
+#include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +35,13 @@ typedef struct {
 typedef struct {
     int64_t kind, first, reason_size, name_size;
 } ConditionEntry;
+
+// The executable that runs: the name of its command, its file, and the place of its source.
+static struct {
+    const char *name;
+    int file;
+    int64_t source_place, source_size;
+} executable;
 
 static void read_at(int file, void *bytes, size_t size, int64_t place) {
     if (pread(file, bytes, size, place) != (ssize_t)size) fail("cannot read the program of this executable");
@@ -103,18 +112,36 @@ static const char *find_source_line(const char *source, const char *head, int *s
 }
 
 // Ends a run that broke, with a line for the reason and a line for the program that the file holds, so that an agent can find its source.
-_Noreturn static void stop_run(const char *name, const char *reason, int reason_size, int file, int64_t source_place, int64_t source_size) {
-    char *source = allocate(source_size + 1, 1);
-    read_at(file, source, source_size, source_place);
-    source[source_size] = 0;
+_Noreturn static void stop_run(const char *reason, int reason_size) {
+    char *source = allocate(executable.source_size + 1, 1);
+    read_at(executable.file, source, executable.source_size, executable.source_place);
+    source[executable.source_size] = 0;
     int program_size, branch_size;
     const char *program = find_source_line(source, "program ", &program_size);
     const char *branch = find_source_line(source, "branch ", &branch_size);
     // The reason is written with fwrite, because the text of an error can hold a 0 byte.
-    fprintf(stderr, "%s: ", name);
+    fprintf(stderr, "%s: ", executable.name);
     fwrite(reason, 1, reason_size, stderr);
-    fprintf(stderr, "\n%s: made from program %.*s of %.*s\n", name, program_size, program, branch_size, branch);
+    fprintf(stderr, "\n%s: made from program %.*s of %.*s\n", executable.name, program_size, program, branch_size, branch);
     exit(1);
+}
+
+// Writes the text of a `print` to the standard output. The signal `SIGPIPE` ends the process when nobody reads a pipe any more. Another error, such as a full
+// disk, ends the run, and no `catch` of the program sees it.
+static void write_output(const char *bytes, int64_t size) {
+    while (size > 0) {
+        ssize_t count = write(STDOUT_FILENO, bytes, size);
+        if (count >= 0) {
+            bytes += count;
+            size -= count;
+        } else if (errno == EAGAIN) {
+            // The process that started this one made the output a file without a wait.
+            poll(&(struct pollfd){.fd = STDOUT_FILENO, .events = POLLOUT}, 1, -1);
+        } else if (errno != EINTR) {
+            char reason[120];
+            stop_run(reason, snprintf(reason, sizeof reason, "cannot write the output: %.80s", strerror(errno)));
+        }
+    }
 }
 
 // The reason of a broken condition or of a broken declaration with the names of the program of the build, from the conditions of the file: as
@@ -173,27 +200,30 @@ void run_executable(int argument_count, char **arguments) {
     free(entries);
     if (lseek(file, list + sizeof header + header.entry_count * 2 * sizeof(int64_t), SEEK_SET) < 0) fail("cannot read the program of this executable");
     read_names(&program, file);
-    int64_t source_place = lseek(file, 0, SEEK_CUR);
+    executable.name = strrchr(arguments[0], '/') ? strrchr(arguments[0], '/') + 1 : arguments[0];
+    executable.file = file;
+    executable.source_place = lseek(file, 0, SEEK_CUR);
+    executable.source_size = header.source_size;
     prepare_calls(find_region_size());
+    set_output(write_output);
     take_interrupts();
     atexit(report_searches);
 
-    const char *name = strrchr(arguments[0], '/') ? strrchr(arguments[0], '/') + 1 : arguments[0];
     Array *values = make_arguments(&header, argument_count - 1, arguments + 1);
     int64_t result = 0;
     enum Outcome outcome = call_function(&program, header.start_caller, header.start_slot, &result,
                                          header.form & TAKES_ARGUMENTS ? &values : NULL, 0);
     if (outcome != COMPLETE) {
         int64_t size;
-        const char *reason = describe_method_fault(file, source_place + header.source_size, header.condition_size, &size);
+        const char *reason = describe_method_fault(file, executable.source_place + header.source_size, header.condition_size, &size);
         if (!reason) reason = get_fault_reason(&size);
-        stop_run(name, reason, (int)size, file, source_place, header.source_size);
+        stop_run(reason, (int)size);
     }
     if (!(header.form & GIVES_NUMBER)) exit(0);
     if (result < 0 || result > 255) {
         char reason[80];
         int size = snprintf(reason, sizeof reason, "the exit code %lld is not from 0 to 255", (long long)result);
-        stop_run(name, reason, size, file, source_place, header.source_size);
+        stop_run(reason, size);
     }
     exit((int)result);
 }

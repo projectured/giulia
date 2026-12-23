@@ -56,8 +56,9 @@ level, the second argument, as the language does at level 2.
 
 The declaration `no_outside_effect` has the check of level 2 too: it is active while a method that declares it runs, and while a test runs that
 does not declare `outside_effect`. A `ccall` of a function without the pure declaration is then a `DeclarationError` with the reason of the
-language, and so is `unsafe_store!`. The declaration `same_result` has this check too, and `objectid` of a value that can change, `unsafe_load` and
-`unsafe_string` are then such an exception. So is a read of the value of a `WeakRef` or of a scoped value.
+language, and so is `unsafe_store!`. A `print` is one while the declaration of a method is active; a test can print. The declaration `same_result` has this check
+too, and `objectid` of a value that can change, `unsafe_load` and `unsafe_string` are then such an exception. So is a read of the value of a `WeakRef` or of a
+scoped value.
 
 The declarations `reads_only` and `writes` have the check of level 2 too. The content of each argument that the declaration keeps gets a number
 before the first `requires` and after the last `provides`, and two different numbers are a `DeclarationError` with the reason of the language.
@@ -82,6 +83,7 @@ function add_condition_checks(expression)
     is_restriction_set(expression) && return nothing
     Meta.isexpr(expression, :function) && length(expression.args) == 2 && return add_method_checks(expression)
     is_c_call(expression) && return add_c_call_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
+    is_print_call(expression) && return Expr(:call, GlobalRef(@__MODULE__, :print_values), string(expression.args[1]), map(add_condition_checks, expression.args)...)
     is_memory_call(expression) && return add_memory_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
     is_task_call(expression) && return add_task_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
     is_task_start(expression) && return add_start_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
@@ -191,7 +193,7 @@ function describe_active_declaration(head, side_statements)
     call = Meta.isexpr(head, :(::)) ? head.args[1] : head
     is_test = Meta.isexpr(call, :call) && length(call.args) == 1 && startswith(string(call.args[1]), "test_")
     is_test || return ""
-    return "the test `$method` has no effect outside of the program unless it declares `outside_effect`, and its run called the function"
+    return "$TEST_START$method` has no effect outside of the program unless it declares `outside_effect`, and its run called the function"
 end
 
 """
@@ -571,8 +573,27 @@ function add_c_call_check(call::Expr)
     return Expr(:block, :($is_pure || $(GlobalRef(@__MODULE__, :check_active_declaration))($(string(name)))), call)
 end
 
-"The declaration that is active in a method, from the start of its own reason: a `same_result` that is active before stays, but for one of its own."
-choose_declaration(start::String) = is_same_result(ACTIVE_DECLARATION[]) && !is_same_result(start) ? ACTIVE_DECLARATION[] : start
+"Whether an expression is a call of `print` or `println`."
+is_print_call(expression) = Meta.isexpr(expression, :call) && expression.args[1] in (:print, :println)
+
+"Print some values with the function `name`. The check comes after the values, as in the language. It ends the run when the declaration of a method is active."
+function print_values(name::String, print_function, values...)
+    startswith(ACTIVE_DECLARATION[], TEST_START) || check_active_declaration(name)
+    return print_function(values...)
+end
+
+"The start of the reason of a test without a statement about its effect. Such a test can print."
+const TEST_START = "the test `"
+
+"""
+The declaration that is active in a method, from the start of its own reason. A `same_result` that is active before stays, but for one of its own. In a test
+without a statement, each declaration of a method that is active before stays, because it is the stronger one.
+"""
+function choose_declaration(start::String)
+    active = ACTIVE_DECLARATION[]
+    startswith(start, TEST_START) && return isempty(active) || startswith(active, TEST_START) ? start : active
+    return is_same_result(active) && !is_same_result(start) ? active : start
+end
 
 "Whether the start of a reason is that of a method that declares `same_result`."
 is_same_result(start::String) = contains(start, "` declares `same_result`, ")

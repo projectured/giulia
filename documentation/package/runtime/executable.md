@@ -100,6 +100,18 @@ With the variable `GIULIA_SEARCH_REPORT`, each end but a crash also adds a line 
 Each end with the exit code 1 has a second line that names the program, such as `count-words: made from program 12 of main`. So the output that a person
 sends names the source. An agent can write a test that calls the start function with the same arguments, and then use `giulia explain`.
 
+## The output
+
+A `print` or a `println` writes its text to the standard output at once, with one `write` when the system takes the whole text (`write_output` in
+[Executable.c](../../../runtime/Executable.c)). So the lines of the program and of a C library come in the order of their calls, and a crash loses no text.
+
+| Case | What the process does |
+| --- | --- |
+| the system takes only a part of the text | writes the rest |
+| the output is a pipe that does not wait, and it is full | waits with `poll` until there is room |
+| nobody reads the pipe any more, as in `./hanoi 20 \| head` | ends with the signal `SIGPIPE`, as a program in C. Julia throws an `IOError`. |
+| another error, such as a full disk | ends with exit code 1 and the line `hanoi: cannot write the output: No space left on device`; no `catch` of the program takes it |
+
 ## What was measured
 
 The file of `count_words` has 51,105 bytes, and the file of a function that only gives a number has 49,243 bytes: one build of each, on

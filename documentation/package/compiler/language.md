@@ -164,6 +164,7 @@ place of an open type is an address also, and a number there gets a box
 | a new array | `Vector{T}(undef, count)`, with `count` elements without a value ([below](#the-cases-where-the-result-of-julia-needs-care)) |
 | a text | `codeunit`, `ncodeunits`, `==`, `String(copy(bytes))`, `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
 | a text from values | `"$name of $(count + 1)"` and `string(a, b, …)` ([below](#a-text-from-values)) |
+| a print | `print(a, b, …)` and `println(a, b, …)`, which give no value ([below](#a-print)) |
 | an error | `error(text)` throws an `ErrorException` with the text |
 | the calls that waited at a throw | `catch_backtrace()` in a `catch` |
 | a scoped value | `DEPTH[]`, and `with(DEPTH => 1) do` … `end` or `with(f, DEPTH => 1)` ([below](#scoped-values)) |
@@ -272,6 +273,32 @@ A `===` of two types stays `false`, and a character is never `==` to a number.
   ([decision 157](../../design/architecture-decisions.md#157-the-run-process-joins-the-values-of-a-text-and-only-plain-values-have-a-text)).
 - The text of a constant, and the first value of a scoped value, have no value in them.
 - `"$(DEPTH[])"` reads the scoped value `DEPTH` when the program makes the text. `"$DEPTH"` is an error, because `DEPTH` alone is no value.
+
+## A print
+
+`println("count: ", count)` writes the text of its values and a new line, and `print` writes no new line. The values are those of [a text](#a-text-from-values), and so are their
+texts. `println()` writes only the new line. A call gives no value, so it is a statement, and it takes no keyword. Each call writes its whole text at once, without a buffer.
+
+| Where the program runs | Where the text goes |
+| --- | --- |
+| [an executable](../runtime/executable.md#the-output) | the standard output |
+| `giulia evaluate` | the field `output` of the answer |
+| `giulia explain` of a test that does not pass | the field `output` of the answer: the text of the run in the program of now |
+| a test for `set`, `merge`, `test` or `build` | nowhere |
+| `giulia run` | a line of its own, such as `{"step": 3, "output": "count: 1\n"}`, before the line of the state |
+
+**A print is an effect outside of the program, but not in a test** ([decision 173](../../design/architecture-decisions.md#173-a-print-is-an-effect-of-a-method-and-not-of-a-test)):
+
+| The method | reaches only a print | reaches a C function without the pure declaration |
+| --- | --- | --- |
+| a test without a `declares` | runs, and the server keeps its result | an error |
+| a method with `declares(no_outside_effect)` or `declares(same_result)`, a `keeps` with one of these words, a condition, a measure | an error | an error |
+| each other method | its facts `no_outside_effect` and `same_result` are a `no` | the same |
+
+- A print changes no memory of the run, throws nothing and ends.
+- **A print gives no other [task](#tasks) a turn.** This is the order of stock Julia with its output in a file. With a terminal or a pipe, a print of stock Julia lets the tasks
+  that can run go on, so a program that needs one order says it with `wait` or `yield`. The text of one call stays whole in both.
+- `println(stderr, …)` and `print(io, …)` are not in the language yet.
 
 ## The own methods of an operation
 
@@ -528,7 +555,7 @@ end
 ```
 
 - **The order is that of stock Julia with one thread.** The tasks that can run stand in one line. `@async`, `schedule`, `yield`, a `notify` and the end of a task put tasks at the end of the line, and
-  a wait takes the first one.
+  a wait takes the first one. A print is not a wait ([A print](#a-print)).
 - **`@async value`** makes a task and puts it into the line. It gives the task. The value is the body of a closure, so it shares the variables around it. A block has the form `@async begin` … `end`, and it
   gives a value only with `return`. `fetch` of a task that gave no value, with a use of the result, ends the run.
 - **`Task(f)`** makes a task that does not run yet, for a function without arguments, a closure, or a struct with a method such as `(step::Step)()`. `schedule(task)` puts it into the line and gives the task.
@@ -795,6 +822,9 @@ default constructor of a struct with an error is blocked by the struct. A functi
 | ``` `$(…)` holds one value``` | `"$()"`, `"$(a, b)"`, `"$(a; b)"` |
 | ``write the comment outside of the text`` | a comment in the code of a text |
 | ``a text takes numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, shape gives Shape`` | a struct, an array, a type or an address in a text. For `string(shape)`, the message starts with `string`. |
+| ``` `println` takes numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, shape gives Shape``` | the same for a `print` or a `println` |
+| `` `println` has an effect outside of the program, and the method declares `no_outside_effect` `` | a print in a method that declares `no_outside_effect` or `same_result`; a call of a method that prints gets the error of a call of a method with an effect |
+| ``a `requires` only reads, `println` has an effect outside of the program`` | a print in a condition |
 | ``a character has the form `'a'`, with one letter, with one of …`` | another form of character, such as `''`, `'ab'`, `'\0'`, `'\e'` or `'\ud800'` |
 | ``write an index as `values[index]`, …`` | another form of index, such as `values[1:2]` and `values[begin]` |
 | ``write `Vector{T}(undef, count)` for an array with `count` elements, …`` | another form of a new array, and `undef` in another place |
@@ -988,7 +1018,8 @@ Each of them has a plan:
 - Two symbols have no `<`, and a symbol has no `hash`. Julia orders two symbols by their texts.
 - A text takes only plain values with an exact type ([A text from values](#a-text-from-values)). `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, `"$where"`, a comment in `$(…)` and a
   value in `"""…"""` are refused, and Julia reads them. A program writes `"$(a)é"`.
-- `string` takes no keyword, such as `base`, and a program can write no method of it.
+- `string` takes no keyword, such as `base`, and a program can write no method of it, of `print` or of `println`.
+- `print` and `println` take only plain values, and write only to the standard output. `x = println(a)` is refused, where Julia gives `nothing`.
 - An inner method in another group than its struct stands alone in the text of its group. The language reads this text, and Julia does not.
   Only a `move` or a merge puts an inner method there, because a new method of a struct goes into the group of the struct.
 - A method inside a struct that does not call `new` is a method of the struct as one outside of it, so the struct keeps its default constructor.

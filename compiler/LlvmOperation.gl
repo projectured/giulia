@@ -723,6 +723,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_round!(writer, node)
     elseif node.name == NAME_STRING_CALL
         return write_joined_text!(writer, node)
+    elseif is_print_name(node.name)
+        return write_print!(writer, node)
     elseif node.name == NAME_REINTERPRET
         value = write_value!(writer, node.children[2])
         return add_value!(writer, ["bitcast ", get_value_type(writer, node.children[2]), " ", value, " to ", get_value_type(writer, node)])
@@ -1140,6 +1142,28 @@ function write_joined_text!(writer::LlvmWriter, node::Node)::String
     elseif length(parts) == 1 && parts[1].type == NAME_STRING
         return write_value!(writer, parts[1])
     end
+    write_text_parts!(writer, parts)
+    note_node!(writer, node)
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_JOIN_PARTS), "(ptr %table, ptr %parts, i64 ", make_number_text(length(parts)), ", i64 ",
+        get_type_number!(writer, NAME_STRING), ")"])
+end
+
+# `print(a, b)` and `println(a, b)`: the run process gives the texts of the values to the output of the program.
+function write_print!(writer::LlvmWriter, node::Node)::String
+    write_text_parts!(writer, node.children)
+    parts = "null"
+    if length(node.children) > 0
+        parts = "%parts"
+    end
+    note_node!(writer, node)
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_PRINT_PARTS), "(ptr %table, ptr ", parts, ", i64 ", make_number_text(length(node.children)), ", i64 ",
+        make_number_text(node.name - NAME_PRINT), ")"])
+    return "zeroinitializer"
+end
+
+# Compute the values of a text, and then put each one with its kind into `%parts`, which the start of the function makes. A value can use `%parts` for a text
+# of its own.
+function write_text_parts!(writer::LlvmWriter, parts::Vector{Node})
     words = String[]
     for part in parts
         push!(words, write_part_word!(writer, part.type, write_value!(writer, part)))
@@ -1150,9 +1174,6 @@ function write_joined_text!(writer::LlvmWriter, node::Node)::String
         word_place = add_value!(writer, ["getelementptr i64, ptr ", place, ", i64 1"])
         add_line!(writer, ["store i64 ", words[index], ", ptr ", word_place])
     end
-    note_node!(writer, node)
-    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_JOIN_PARTS), "(ptr %table, ptr %parts, i64 ", make_number_text(length(parts)), ", i64 ",
-        get_type_number!(writer, NAME_STRING), ")"])
 end
 
 # The parts of a joined text, without each written text that is empty.
