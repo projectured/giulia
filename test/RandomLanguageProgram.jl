@@ -556,8 +556,10 @@ function make_function_text(generator, callee)
     generator.converts_result = result_type != "" && (!is_exact(result_type) || has_chance(generator, 0.3))
     body, _ = make_statements(generator, variables, result_type, 1, true, false)
     # A function that always ends with an error has no result, except a written one. A `return` in a branch can be one that never runs, so only a
-    # `return` outside of each branch tells that the function has a result.
-    written = generator.converts_result || result_type != "" && !occursin(r"^    return "m, body) ? "::$result_type" : ""
+    # `return` outside of each branch tells that the function has a result. No `return` runs after a branch that ends with an error and that the types
+    # select, with a test such as `isa` or `===`.
+    can_always_fail = !occursin(r"^    return "m, body) || occursin("error(", body) && occursin(r" isa | [=!]== ", body)
+    written = generator.converts_result || result_type != "" && can_always_fail ? "::$result_type" : ""
     push!(generator.functions, callee)
     return "function $(write_own_name(name))($text)$written\n$(body)end\n"
 end
