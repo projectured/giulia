@@ -230,6 +230,22 @@ static void touch_value(char **table, const char *mark, const TouchedCondition *
     touched->newest = entry;
 }
 
+// Takes note of the checks that an exception ends. The entry of such a check has no condition any more, and it stays in the list, because the exception can use
+// its bytes. Each other entry of the same value that the exception leaves needs no check then: the run names a broken value one time, and not again at each
+// `catch`. An entry that is done has no mark.
+static void leave_touched_values(const TouchedValues *touched, const Handler *handler) {
+    for (TouchedValue *checked = touched->newest; checked && is_left(checked->mark, handler); checked = checked->before) {
+        if (checked->condition || !checked->mark) continue;
+        checked->mark = NULL;
+        for (TouchedValue *other = checked->before; other && is_left(other->mark, handler); other = other->before) {
+            if (!other->condition || other->header != checked->header) continue;
+            if (checked->size ? memcmp(other->value, checked->value, checked->size) != 0 : other->value != checked->value) continue;
+            other->condition = NULL;
+            other->mark = NULL;
+        }
+    }
+}
+
 // Makes the list empty, and gives the system back the pages of a long one.
 void clear_touched_values(TouchedValues *touched) {
     touched->newest = NULL;
@@ -244,6 +260,7 @@ _Noreturn static void jump_to_handler(Machine *machine) {
     machine->handler = handler->before;
     leave_measures(machine, handler);
     leave_scopes(machine->scoped_values, handler);
+    leave_touched_values(machine->touched_values, handler);
     __asm__ volatile("movq 8(%0), %%rcx\n\tmovq 16(%0), %%rsp\n\tjmpq *%%rcx" : : "a"(handler) : "rcx", "memory");
     __builtin_unreachable();
 }
@@ -524,6 +541,7 @@ RARE const Handler *throw_full_stack(const Program *program, const char *instruc
     machine.handler = handler->before;
     leave_measures(&machine, handler);
     leave_scopes(machine.scoped_values, handler);
+    leave_touched_values(machine.touched_values, handler);
     // A declaration says nothing about a full stack.
     while (machine.active_throws && is_left(machine.active_throws, handler)) machine.active_throws = machine.active_throws->outer;
     return handler;

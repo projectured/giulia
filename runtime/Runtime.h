@@ -217,7 +217,7 @@ typedef struct {
 // A value whose condition a method can break, in the list of the run. The frames of the methods that a method called are below its mark.
 typedef struct TouchedValue {
     struct TouchedValue *before;
-    const char *mark;                   // an address in the frame of the method
+    const char *mark;                   // an address in the frame of the method, or NULL when an exception ended the check of the value
     const TouchedCondition *condition;  // NULL when its check started
     char *value;                        // the object, or the address of the bytes behind this entry for a struct that can not change
     int64_t size;                       // the bytes behind this entry

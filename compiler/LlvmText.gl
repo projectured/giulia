@@ -1574,6 +1574,9 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
         calls = combine_texts(["%finally_calls", memory])
         add_line!(writer, ["store ptr ", write_machine_exception!(writer), ", ptr ", pending])
         add_line!(writer, ["call void ", use_helper!(writer, HELPER_KEEP_CALLS), "(ptr %table, ptr ", calls, ")"])
+        if has_way_out(finally_block)
+            write_caught_check!(writer, finally_handler)
+        end
         if write_scope!(writer, finally_block)
             writer.node = 0
             write_rethrow!(writer, pending, calls)

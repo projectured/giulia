@@ -301,6 +301,22 @@ function has_jump(node::Node)::Bool
     return false
 end
 
+# Whether a `return`, a `break` or a `continue` in a node leaves the node, and not only a loop or a closure in it. A `finally` with such a way out can drop the
+# exception that it would throw again.
+function has_way_out(node::Node)::Bool
+    if node.kind == NODE_FOR || node.kind == NODE_WHILE
+        return has_return(node)
+    elseif node.kind != NODE_BLOCK && node.kind != NODE_IF && node.kind != NODE_TRY
+        return has_jump(node)
+    end
+    for child in node.children
+        if has_way_out(child)
+            return true
+        end
+    end
+    return false
+end
+
 # Whether the checker found that the code of a node calls a method: a call, or a form of the language with a value of the program, such as `stack[1]`
 # or `a + b`, or the read of a scoped value. `target` is then the place of its slot in the called slots. A `hasmethod` and a pair of a `with` only
 # name a slot.

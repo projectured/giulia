@@ -40,6 +40,7 @@ const STEP_CONDITION = 24                    # the run checks the condition of a
                                              # else both are 0
 
 const STEP_LATE_CONDITION = 25               # the same for a step whose value the run checks at the end of the method, or at a `catch` when an exception left it
+const STEP_DROP = 26                         # a `try` whose `finally` can drop an exception, as with a `return`; the target is the last step before the `finally`
 
 const CALL_LEAVES = 1                        # the call runs only before an exception that leaves the method
 const CALL_GIVES_PART = 2                    # the result is a part of its place, such as a tuple
@@ -869,8 +870,13 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
 end
 
 # A `catch` takes each exception of its `try`, so a `try` with a `catch` has a step with the last step of its block. `rethrow()` in the `catch`
-# block throws these exceptions again. A `finally` takes no exception.
+# block throws these exceptions again. A `finally` takes no exception, but one that can drop an exception checks the values that this exception left.
 function add_try_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    dropped = 0
+    if has_way_out(node.children[3])
+        add_step!(facts, STEP_DROP, 0, 0, node)
+        dropped = length(facts.kinds)
+    end
     if node.target != 0
         add_variable_step!(facts, checker, STEP_CATCH, node.target, 0, node)
     end
@@ -890,6 +896,9 @@ function add_try_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
         facts.open_catch = outer_catch
     else
         add_block_steps!(facts, checker, node.children[1])
+    end
+    if dropped != 0
+        facts.targets[dropped] = length(facts.kinds)
     end
     add_block_steps!(facts, checker, node.children[3])
 end
@@ -2664,12 +2673,17 @@ function find_thrown_types!(solution::FactSolution, facts::LocalFacts, summaries
                                              # rests on a promise, or 0
     caught = Vector{String}[]
     caught_promises = Int[]
+    dropped_end = 0                          # the last step that is in a `try` whose `finally` can drop an exception
     for step in 1:length(facts.kinds)
         kind = facts.kinds[step]
         if kind == STEP_TRY
             push!(tries, step)
             push!(caught, String[])
             push!(caught_promises, 0)
+        elseif kind == STEP_DROP
+            if facts.targets[step] > dropped_end
+                dropped_end = facts.targets[step]
+            end
         elseif kind == STEP_THROW || kind == STEP_RETHROW || is_call_step(kind) && runs_step(solution, facts, summaries, step)
             types = String[]
             is_promise = false
@@ -2708,7 +2722,7 @@ function find_thrown_types!(solution::FactSolution, facts::LocalFacts, summaries
                 if kind == STEP_LATE_CONDITION
                     late = types
                 end
-                add_late_types!(solution, facts, step, late, tries, caught, place)
+                add_late_types!(solution, facts, step, late, tries, caught, place, step <= dropped_end)
             end
             if solution.unknown_causes[FACT_THROWS_NOTHING] == 0 && length(solution.thrown) > 0
                 solution.unknown_causes[FACT_THROWS_NOTHING] = step
@@ -2718,13 +2732,18 @@ function find_thrown_types!(solution::FactSolution, facts::LocalFacts, summaries
 end
 
 # Add the types that the checks of the values can throw which a step left with a broken condition. The `catch` of each `try` around the step can find such a
-# value and throw to the next `try` around it. `place` is the place of the innermost `try` around the step, or 0.
-function add_late_types!(solution::FactSolution, facts::LocalFacts, step::Int, late::Vector{String}, tries::Vector{Int}, caught::Vector{Vector{String}}, place::Int)
+# value and throw to the next `try` around it, and so can a `finally` that can drop an exception. `place` is the place of the innermost `try` around the step, or
+# 0, and `is_dropped` says whether there is such a `finally`. It can lie outside of this `try` or in it, so then the first `catch` can get these types too.
+function add_late_types!(solution::FactSolution, facts::LocalFacts, step::Int, late::Vector{String}, tries::Vector{Int}, caught::Vector{Vector{String}}, place::Int,
+                         is_dropped::Bool)
     add_sorted_texts!(solution.late_thrown, late)
-    if place == 0
+    last = place - 1
+    if is_dropped
+        last = place
+    elseif place == 0
         return
     end
-    for outer in 1:(place - 1)
+    for outer in 1:last
         if facts.targets[tries[outer]] >= step
             add_sorted_texts!(caught[outer], late)
         end
