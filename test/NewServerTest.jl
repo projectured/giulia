@@ -199,6 +199,11 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                     @test (words, code, contains(answer, "\"conflicts\"")) == (words, 0, false)
                     @test contains(ask_text(send, "show", "bob$index"), "value - 4")
                 end
+                # An agent gives the input through a pipe. The end of the text comes after the 65,536 bytes that a pipe holds, so the client reads it to the end.
+                send("branch", "carol", "main"), send("set", "carol"; input = make_wrap(3))
+                long_text = replace(make_wrap(5), "    return" => "    # A comment.\n"^6000 * "    return")
+                @test first(run_client(folder, ["merge", "alice", "carol", "-"], IOBuffer(long_text))) == 0
+                @test contains(ask_text(send, "show", "carol"), "value - 5")
                 # In these commands, `-` is a text or a name, and the input of an agent can stay open.
                 number = match(r"^# program (\d+)", ask_text(send, "show", "main"))[1]
                 for words in (["list", "main", "-"], ["show", "main", "-"], ["delete", "main", "--from", number, "-"], ["merge", "-", "main"], ["evaluate", "-", "1"],
