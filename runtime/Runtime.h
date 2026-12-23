@@ -464,12 +464,15 @@ typedef struct {
     // `print` and `println` use the next one. It gives the texts of the parts, which it changes, and a line end after them to `take_output`. It ends the run
     // when `active_declaration` is above 0.
     void (*print_parts)(char **table, TextPart *parts, int64_t count, int64_t has_line_end);
-    // The methods of `write` for an `IOBuffer` use the next one. It adds the bytes of a text to the end of an array of bytes.
-    void (*append_text)(char **table, Array *array, const Text *text);
-    void *empty_entry;                  // the entry 138
-    // `parse` and `tryparse` use the last one. It writes the number in the text to `word`. For a text without such a number it gives false when `can_miss` is
+    // The entries 137 and 138 are empty.
+    void *empty_entries[2];
+    // `parse` and `tryparse` use the next one. It writes the number in the text to `word`. For a text without such a number it gives false when `can_miss` is
     // true, and it ends the run else.
     bool (*parse_number)(char **table, const Text *text, int64_t kind, int64_t bits, bool can_miss, int64_t *word);
+    // The entries 140 to 152 are empty.
+    void *other_empty_entries[13];
+    // The methods of `write` for an `IOBuffer` use the next one. It adds the bytes of a text to the end of an array of bytes.
+    void (*append_text)(char **table, Array *array, const Text *text);
     // Only the process uses the rest.
     TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
     Text **names;                       // those of the program that runs, which the print reads

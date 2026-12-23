@@ -1409,7 +1409,7 @@ ordinary call.
    - **The code of the language is a constant** in the file `LanguageText.gl`, between `"""`. So the design needs no generated file and no step of the build.
    - **`Base.take!(io)` came with this step,** because a test needs the bytes. It is a function of the language with its `Base.`, so step 3 can still bring `take!` in the library.
    - **`print(io, …)` becomes a call of `write` in the checker.** A name that only the compiler has, `%drop`, stands before this call, because a print gives no value.
-   - **The machine has the entry `append_text`** in the place 137, which was empty, and the helper has the empty number 89. The reserved numbers stay free.
+   - **The machine has the entry `append_text`** in the place 153, and its helper has the number 101. The coordinator of the sessions reserved the entries 153 to 158 and the helpers 101 to 104 for this part.
    - **Open for step 2:** a write of a byte without a method for it throws a `MethodError`. Julia throws an `ErrorException` with the name of the type, such as `Closed does not support byte I/O`. This needs the name of a type in a text.
    - **A known difference:** an own type of `IO` with a method for a `String` and none for a byte takes `print(io, 'a')`. Julia writes a character byte for byte and throws.
 2. **`show` and the names:** own methods of `show` and `print`, the print of each kind of value for exact and for open types, `repr`, and `string`, `"$x"` and `print` with each value. *Done when* 10,000 random values with own `show` methods print as in stock
