@@ -817,7 +817,8 @@ typedef struct {
 static CFunction *c_functions;
 static int64_t c_function_count;
 
-void replace_c_functions(FindCFunction *find, __typeof__(memcmp) *compare, __typeof__(memmove) *move) {
+void replace_c_functions(FindCFunction *find, int (*compare)(const void *bytes, const void *other, size_t count),
+                         void *(*move)(void *target, const void *source, size_t count)) {
     machine.find_c_function = find;
     machine.compare = compare;
     machine.move_bytes = move;

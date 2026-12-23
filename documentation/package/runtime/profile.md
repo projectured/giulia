@@ -92,5 +92,7 @@ with the calls and the returns that ran. `probe/profile.jl step` does the same w
 - The call at the end of a function can be a jump. Then the function does not wait any more, and it is in no list.
 - A C function that calls the program back does not exist yet, so a list has no C function in its middle.
 - `memcmp`, which the code calls to compare two texts, and `memmove`, which a `popfirst!` can call, count for `machine`.
+- The run has the code of the tests. An executable calls the methods of a value of an open type itself ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)), so such
+  a call costs less there than the profile shows.
 - A run of a function that changes files changes them in each run.
 - The server in Julia does not have the command.

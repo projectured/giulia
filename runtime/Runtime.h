@@ -410,7 +410,8 @@ bool is_searching(void);
 typedef void *FindCFunction(char **table, int64_t slot, const char *library, const char *name);
 __attribute__((visibility("hidden"))) FindCFunction find_c_function;
 // After this, the code asks `find` for the address of a C function, and calls `compare` in place of `memcmp` and `move` in place of `memmove`.
-void replace_c_functions(FindCFunction *find, __typeof__(memcmp) *compare, __typeof__(memmove) *move);
+void replace_c_functions(FindCFunction *find, int (*compare)(const void *bytes, const void *other, size_t count),
+                         void *(*move)(void *target, const void *source, size_t count));
 void start_run(Program *program, const char *stack_end);
 void prepare_walk(const Program *program, const char *start_code, const char *stack_end);
 AddWaitingCalls add_waiting_calls;

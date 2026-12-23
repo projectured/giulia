@@ -127,7 +127,7 @@ end
 
 # Compile what the function reaches, and run it for its profile.
 function run_profile(program::Program, slot::Int, result_type::String, time_limit::Int)
-    reached = find_reached_slots(program, [slot])
+    reached = find_reached_slots(program, ASK_CODE, [slot])
     use = use_code!(program, reached, [result_type])
     if use.fault != ""
         error(use.fault)
