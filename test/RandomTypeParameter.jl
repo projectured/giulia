@@ -1,0 +1,151 @@
+# The parts of the random programs of `RandomLanguageProgram.jl` that have type parameters: structs such as `P1{T,S}`, methods of one name such as `u1(a1::Vector{T}) where {T}`,
+# functions that give a value of a type parameter, and methods of a type in braces.
+
+"A struct with type parameters. Each of its types with exact parts, such as `P1{Int,S1}`, is a struct of the generator."
+struct ParameterStruct
+    name::String
+    parameters::Vector{String}
+    is_mutable::Bool
+    field_types::Vector{String}
+    supertypes::Vector{String}
+end
+
+is_parameter(type) = type in ("T", "S")
+has_parameter(type) = occursin(r"\b[TS]\b", type)
+put_types(text, names) = replace(text, r"\b[TS]\b" => name -> get(names, name, name))
+get_braces_parts(type) = split_top_level(type[(findfirst('{', type) + 1):(end - 1)])
+get_braces_depth(type) = maximum(cumsum([(letter == '{') - (letter == '}') for letter in type]))
+
+"Whether a type fits a pattern such as `Vector{T}`. It adds the type of each type parameter to `names`."
+function match_pattern!(names, pattern, type)
+    is_parameter(pattern) && return get!(names, pattern, type) == type
+    has_parameter(pattern) || return pattern == type
+    startswith(type, first(split(pattern, '{')) * "{") || return false
+    parts, types = get_braces_parts(pattern), get_braces_parts(type)
+    return length(parts) == length(types) && all(((part, other),) -> match_pattern!(names, part, other), zip(parts, types))
+end
+
+"The struct of a type in braces, or `nothing`. The parts can be type parameters, as in the body of a method."
+function make_struct_of(generator, type)
+    index = findfirst(owner -> startswith(type, owner.name * "{"), generator.parameter_structs)
+    index === nothing && return nothing
+    (; parameters, is_mutable, field_types, supertypes) = generator.parameter_structs[index]
+    names = Dict(zip(parameters, get_braces_parts(type)))
+    return LanguageStruct(type, is_mutable, [put_types(field, names) for field in field_types], supertypes)
+end
+
+"Add a type to the program, with each type that the description of its values needs."
+function add_type!(generator, type)
+    type in generator.types && return
+    push!(generator.types, type)
+    is_array(type) && return add_type!(generator, get_element(type))
+    is_tuple(type) && return foreach(part -> add_type!(generator, part), get_parts(type))
+    is_union(type) && return foreach(part -> part == "Nothing" || add_type!(generator, part), get_members(type))
+    owner = make_struct_of(generator, type)
+    owner === nothing && return
+    push!(generator.structs, owner)
+    foreach(field -> add_type!(generator, field), owner.field_types)
+    add_open_types!(generator, type)
+end
+
+"A struct with one or two type parameters, of which the program uses one to three exact types. Each type parameter is the type of a field."
+function make_parameter_struct!(generator, name)
+    parameters = choose(generator, (["T"], ["T"], ["T", "S"]))
+    own_type = "$name{$(join(parameters, ","))}"
+    fields = shuffle(generator.random, [parameters; [choose(generator, ("Int", "String", "T", "Vector{T}", "Vector{$own_type}")) for _ in 1:choose(generator, 0:2)]])
+    supertypes = isempty(generator.abstracts) || !has_chance(generator, 0.6) ? String[] : generator.abstracts[choose(generator, sort!(collect(keys(generator.abstracts))))]
+    # Julia has a method of its own for `P1{Int}(1)` below `Number`.
+    length(fields) == 1 && has_own_maker(generator, supertypes) && (supertypes = String[])
+    is_mutable = has_chance(generator, 0.5)
+    push!(generator.parameter_structs, ParameterStruct(name, parameters, is_mutable, fields, supertypes))
+    pool = filter(type -> get_braces_depth(type) <= 1 && length(type) < 30, generator.types)
+    foreach(_ -> add_type!(generator, "$name{$(join((choose(generator, pool) for _ in parameters), ","))}"), 1:choose(generator, 1:3))
+    head = isempty(supertypes) ? own_type : "$own_type <: $(first(supertypes))"
+    return "$(is_mutable ? "mutable " : "")struct $head\n$(join("    x$place::$type\n" for (place, type) in enumerate(fields)))end\n"
+end
+
+"""
+Methods of one name, each with one type parameter or none in its first argument. The last one takes each value, and for two others that take a value, one of them takes
+fewer types. So the first value of a call selects the method.
+"""
+function make_selected_methods!(generator, name)
+    limits = ["", "", "<:Real", "<:Integer", ("<:$abstract" for abstract in sort!(collect(keys(generator.abstracts))))...]
+    patterns = [[("T", limit) for limit in limits[3:end]]; [("Vector{T}", limit) for limit in limits[2:end]]; ("Vector{Vector{T}}", ""); ("Int", ""); ("Vector{Int}", "");
+                [(owner.name, "") for owner in generator.structs];
+                [("$(owner.name){$(join(parts, ","))}", "") for owner in generator.parameter_structs for parts in unique((owner.parameters, fill("T", length(owner.parameters))))]]
+    patterns = [shuffle(generator.random, patterns)[1:choose(generator, 1:3)]; ("T", "")]
+    result_type = choose(generator, generator.types)
+    extra = [choose_exact_type(generator) for _ in 1:choose(generator, 0:2)]
+    default_count = isempty(extra) || !has_chance(generator, 0.3) ? 0 : choose(generator, 1:length(extra))
+    texts, methods = String[], LanguageFunction[]
+    for (pattern, limit) in patterns
+        parameters = !has_parameter(pattern) ? "" : occursin(r"\bS\b", pattern) ? "{T,S}" : "{T$limit}"
+        push!(texts, make_function_text(generator, LanguageFunction(name, [pattern; extra], default_count, LanguageKeyword[], result_type, parameters)))
+        # A method calls no other one of its name, so each call ends.
+        push!(methods, pop!(generator.functions))
+    end
+    append!(generator.functions, methods)
+    return join(texts, "\n")
+end
+
+"A function whose result has a type parameter in its type, such as `v1(a1::T, a2::Vector{T}, a3::Int)::T where {T}`."
+function make_parameter_function!(generator, name)
+    owned = ["$(owner.name){$(join(fill("T", length(owner.parameters)), ","))}" for owner in generator.parameter_structs]
+    arguments = [choose(generator, ["T", "T", "Vector{T}", owned...]) for _ in 1:choose(generator, 1:3)]
+    extra = [choose_exact_type(generator) for _ in 1:choose(generator, 0:2)]
+    default_count = isempty(extra) || !has_chance(generator, 0.3) ? 0 : choose(generator, 1:length(extra))
+    keywords = has_chance(generator, 0.25) ? make_keywords(generator) : LanguageKeyword[]
+    return make_function_text(generator, LanguageFunction(name, [arguments; extra], default_count, keywords, choose(generator, ["T", "T", "Vector{T}", owned...]), "{T}"))
+end
+
+"A method of a type in braces, such as `P1{T}(a1::T, a2::Int) where {T}`. It has another number of arguments than the default constructor."
+function make_braces_method!(generator, owner)
+    type = "$(owner.name){$(join(owner.parameters, ","))}"
+    arguments = [choose(generator, [owner.parameters; "Vector{T}"; "Int"; choose_exact_type(generator)]) for _ in 1:choose(generator, filter(!=(length(owner.field_types)), 0:4))]
+    return make_function_text(generator, LanguageFunction(type, arguments, 0, LanguageKeyword[], type, "{$(join(owner.parameters, ","))}"))
+end
+
+"The types that the body of a method with type parameters uses in addition to those of the program."
+function list_body_types(generator, callee)
+    callee.parameters == "" && return String[]
+    owned = ["$(owner.name){$(join(fill("T", length(owner.parameters)), ","))}" for owner in generator.parameter_structs]
+    return [repeat(["T", "Vector{T}", owned...], 3); occursin("S", callee.parameters) ? ["S", "S", "Vector{S}"] : String[]]
+end
+
+"Whether a type is below the limit of a type parameter: `Real`, `Integer` or an abstract type of the program."
+fits_limit(generator, type, limit) = limit == "Real" ? type in REAL_TYPES : limit == "Integer" ? type in NUMBER_TYPES || type == "Bool" : is_below(generator, type, limit)
+
+"""
+A function with type parameters with the types of one call in their place, or `nothing` when no call of it gives the result type `type`. With the type "", the call can
+give each type. In a body, a value of the type `T` can be a value of an open type, and a call with an open value selects no method with type parameters yet. An argument
+of the type `T` always has an exact type.
+"""
+function choose_exact_callee(generator, variables, callee, type = "")
+    callee.parameters == "" && return type == "" || callee.result_type == type ? callee : nothing
+    names = Dict{String,String}()
+    type == "" || match_pattern!(names, callee.result_type, type) || return nothing
+    pool = filter(other -> !has_parameter(other) && get_braces_depth(other) <= 1 && length(other) < 40, unique(generator.types))
+    exact_names = [other for (name, other) in variables if startswith(name, 'a') && is_parameter(other)]
+    for name in ("T", "S")
+        occursin(Regex("\\b$name\\b"), callee.parameters) || continue
+        is_argument = name in callee.argument_types
+        limit = match(Regex("\\b$name<:(\\w+)"), callee.parameters)
+        possible = filter(other -> (is_exact(other) || !is_argument) && (limit === nothing || fits_limit(generator, other, limit[1])), pool)
+        isempty(possible) && return nothing
+        found = get!(() -> choose(generator, possible), names, name)
+        is_argument && !(is_exact(found) && (!has_parameter(found) || found in exact_names)) && return nothing
+        # The types in a body do not grow with each call.
+        (has_parameter(found) && !is_parameter(found) || get_braces_depth(found) > 2) && return nothing
+    end
+    keywords = [LanguageKeyword(keyword.name, put_types(keyword.type, names), keyword.has_default) for keyword in callee.keywords]
+    return LanguageFunction(put_types(callee.name, names), [put_types(argument, names) for argument in callee.argument_types], callee.default_count, keywords,
+                            put_types(callee.result_type, names), "")
+end
+
+"A value of a type parameter, for the end of the depth."
+function make_parameter_value(generator, variables, type)
+    names = sort!([name for (name, other) in variables if other == type])
+    isempty(names) || return choose(generator, names)
+    arrays = sort!([name for (name, other) in variables if other == "Vector{$type}"])
+    return isempty(arrays) ? "$type[][1]" : "$(choose(generator, arrays))[1]"
+end

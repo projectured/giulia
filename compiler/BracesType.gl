@@ -210,12 +210,12 @@ end
 # `AbstractBox{Int}`. The type can have more values than these, because it says nothing of two open parts that must be equal.
 function find_shared_type(program::Program, type::Int, other::Int)::Int
     names = program.names
-    if is_tuple_type(names, type)
-        return narrow_tuple_type(program, type, other)
-    elseif is_unknown_type(names, type)
+    if is_unknown_type(names, type)
         return find_unknown_share(program, type, other)
     elseif is_unknown_type(names, other)
         return find_unknown_share(program, other, type)
+    elseif is_tuple_type(names, type)
+        return narrow_tuple_type(program, type, other)
     elseif !is_abstract_type(program, type) || !is_abstract_type(program, other)
         return find_filled_share(program, type, other)
     end

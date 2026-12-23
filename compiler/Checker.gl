@@ -3697,10 +3697,19 @@ function uses_default_constructor(program::Program, name::Int, types::Vector{Int
     constructor = find_default_constructor(program, name)
     if constructor == 0 || !has_method
         return constructor != 0
-    elseif names_unknown_type(names, name) || has_number(types, 0) || has_open_type(program, types)
+    elseif names_unknown_type(names, name) || has_number(types, 0)
         return false
     end
-    return ask(program, ASK_SELECTION, get_slot!(names, name, types)) == get_text(names, constructor)
+    call = get_slot!(names, name, types)
+    if has_open_type(program, types)
+        for method in find_possible_methods(program, call)
+            if method != constructor
+                return false
+            end
+        end
+        return true
+    end
+    return ask(program, ASK_SELECTION, call) == get_text(names, constructor)
 end
 
 # The checks of the default constructor and of `new`: a value for each field, which the field can take. `types` are those of the values.
