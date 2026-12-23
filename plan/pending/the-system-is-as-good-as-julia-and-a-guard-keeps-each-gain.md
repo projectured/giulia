@@ -1495,6 +1495,15 @@ Three copies of the compiler wrote another check into each `while` loop, and eac
 ([the plan of the tasks](a-program-has-tasks-files-and-processes.md)). Its step 5 brings turns of 10,000 checks for the tasks of `@spawn`. The starts of functions and the `for` loops still count there, so the order
 of a test stays the same in each run. Only a `while` loop without a call, such as `while !done[] end`, does not end its turn. A correct loop of this kind reads an atomic value, so step 5 can count this read as a check.
 
+**A test on 2026-12-23 shows that no turn exists today.** The test starts a task with `@async` that sets a field of a `mutable struct`, and then waits with `while !signal.is_ready end`:
+
+- **In Giulia** (code of 0a3d70fc, with the count) the test ends as `time_over`. With a `yield()` in the loop, it passes.
+- **In stock Julia with one thread** the same function did not end in 6 s, and we stopped it. With the `yield()`, it gives `true`.
+- **The code agrees.** `arrive_at_check` of `main` (8e3d67fe) starts a search when the setting asks for it, and handles a stop.
+  Only this stop can move a task to the end of the line, and it closes the page too.
+
+So no test gets a turn from the count today, and a program with tasks does not need to keep the count in its `while` loops. The build of this step runs the two tests again.
+
 **What it costs:**
 
 - The text for LLVM of each function with a `while` loop changes one time. A clone then compiles these functions of the server again in its second round, so the land probably needs a new seed.
