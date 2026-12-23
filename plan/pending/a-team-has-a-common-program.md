@@ -1,8 +1,8 @@
 # A team has a common program
 
 > **Status (2026-12-23):** approved by the owner on 2026-12-22, with its proposals 1 to 15 (section 2). Step 1, the probe, is done on 2026-12-22. Section 9 has its results. The owner
-> approved its seven corrections on the same day, and sections 2 to 5 have them. Step 2, the git branch that follows, is done on 2026-12-23 on the
-> branch `git-branch-follows`, and section 10 says how it is built and what it costs. It is the plan of stage 8 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store
+> approved its seven corrections on the same day, and sections 2 to 5 have them. Step 2, the git branch that follows, is done on 2026-12-23, and
+> section 10 says how it is built and what it costs. Step 3, what the tests must show, is done on the same day, and section 11 says the same for it. It is the plan of stage 8 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store
 > with many agents. Step 4 waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md), and step 5 for its step 5.
 
 ## 1. The goal
@@ -291,7 +291,7 @@ and asks the owner.
   gives the version that the store had. Kills at random times lose no commit and make none two times, also a kill of git that leaves a lock file,
   a text for git that ends too early, and a commit of another writer between two tries. A commit of another writer to the files of the program stops the commits, and they go
   on after `load` and `merge`.
-- [ ] **Step 3: what the tests must show.** Section 3.2: the candidates, `no-worse`, `all-pass`, and `collect`.
+- [x] **Step 3: what the tests must show.** Done on 2026-12-23 ([section 11](#11-how-step-3-is-built)). Section 3.2: the candidates, `no-worse`, `all-pass`, and `collect`.
   *Done when* each command that moves a branch has a test with an edit that passes and with one that is refused, for both values. Each row of the table of section 3.2
   has a test, for a test and for an error. A refused edit changes nothing that a command shows. A crash between any two lines of section 3.2 leaves the branch at the
   version before or at the version after.
@@ -690,7 +690,7 @@ Step 3 started on 2026-12-23, with the word of the owner, on the branch `branch-
 
 - [x] **Part 1:** the setting, the candidate, the move after the tests, `no-worse`, `all-pass`, and `collect`.
 - [x] **Part 2:** the tests: each command with both values, each row of the table of section 3.2, a refused edit that changes nothing, and the crashes.
-- [ ] **Part 3:** the documents, the seed and the exact measures.
+- [x] **Part 3:** the documents, the exact measures, and the check that the old seed still passes `SeedTest` and `CloneTest`.
 
 ### 11.6 What the work found
 
@@ -704,4 +704,5 @@ Step 3 started on 2026-12-23, with the word of the owner, on the branch `branch-
 - **With `no-worse`, no `move` of a definition is refused,** because it changes no result. The tests have a refused `move` only with `all-pass`, where a fault of before counts. Each other command has an edit that passes
   and one that is refused, for both values.
 - **A branch without the setting pays nothing that the measures show.** In a program of 10,000 functions, a rename needs 2.09 to 2.16 million instructions, and 2.09 to 2.18 million without this step. The `show`, `uses` and `list` requests
-  differ by less than two runs of one commit do.
+  differ by less than two runs of one commit do. An edit of an older program with 20 edits by others needs 0.5 % more, and a build without an edit 0.4 to 1.0 % more. The `set` before a build needs the same.
+- **The rounds after the last change of the code:** 12 rounds of `git-moves` checked 168 moves against the setting of their time, and 38 of them were refused. No round has a difference.
