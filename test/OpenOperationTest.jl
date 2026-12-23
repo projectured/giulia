@@ -44,3 +44,39 @@ end
         @test find_differences(text, ["run" => "a"]; is_direct) == []
     end
 end
+
+# A call of the function as a value reaches the own method only when the program runs, so the error about the keyword is one of the run.
+@testset "an own method that misses a keyword has the exception of Julia when its function is a value" begin
+    text = """
+        struct Mark
+            size::Int
+        end
+        function Base.xor(mark::Mark, count::Int = 1; level::Int)
+            return mark.size + count + level
+        end
+        function call_one(action, value)
+            return action(value)
+        end
+        function call_two(action, value, other)
+            return action(value, other)
+        end
+        function run_one(argument::String)
+            if call_one(xor, Mark(1)) === nothing
+                return "none"
+            end
+            return argument
+        end
+        function run_two(argument::String)
+            if call_two(xor, Mark(1), 2) === nothing
+                return "none"
+            end
+            return argument
+        end
+        function run_numbers(argument::String)
+            return string(call_two(xor, 1, 3)::Int, argument)
+        end
+        """
+    for is_direct in (false, true)
+        @test find_differences(text, ["run_one" => "a", "run_two" => "a", "run_numbers" => "a"]; is_direct) == []
+    end
+end
