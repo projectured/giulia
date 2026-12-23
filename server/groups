@@ -16,6 +16,7 @@ compiler/Question.gl
 compiler/Layout.gl
 compiler/Subtype.gl
 compiler/Tuple.gl
+compiler/NamedTuple.gl
 compiler/Selection.gl
 compiler/Keyword.gl
 compiler/Closure.gl

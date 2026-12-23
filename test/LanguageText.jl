@@ -178,6 +178,33 @@ const TUPLE_PROGRAM = """
     end
     """
 
+# Each form of a tuple with names: its types, its values, and the read of a part.
+const NAMED_TUPLE_PROGRAM = """
+    struct Frame
+        size::@NamedTuple{width::Int,height::Int}
+        style::NamedTuple
+        notes::Vector{@NamedTuple{text::String,value}}
+        empty::@NamedTuple{}
+        mixed::Union{Nothing,@NamedTuple{a::Tuple{Int,@NamedTuple{b::Label}}}}
+    end
+
+    # Make a frame.
+    function make_frame(width::Int, frame::Frame, style::NamedTuple)::@NamedTuple{width::Int,frame}
+        size = (width = width + 1, height = 4)   # its size
+        note = (text = "a",)
+        rows = [(name = :a, list = nothing), (name = :b, list = (; width))]
+        size = (; width, height = size.height)
+        style isa @NamedTuple{color::Int} && return (; width, frame)
+        for row in rows
+            show((size[1], row.name))
+        end
+        found = @NamedTuple{name::Symbol,list::Union{Nothing,Symbol}}[]
+        show((;))
+        draw((a = (b = (c = 1,),),), (1, (d = 2,)); style = (line = 1, fill = x -> x))
+        return (; width = size.width, frame)
+    end
+    """
+
 # The server finds the library by its name, so a program names one that each machine has.
 const C_PROGRAM = """
     const LIBC = "libc.so.6"
@@ -240,6 +267,14 @@ const PIECES = [
     "x(1)", "x.f(1)", " x.f(1)", "f(1)(2)", "x[1](2)", "(x)(1)", "(5)(x)", "(true)(1)", "(\"a\")(1)", "(:a)(1)", "('a')(1)", "[1](2)", "Int[](1)", "(x + 1)(2)", "x.f(a = 1)", "x.f(; a = 1)", "x.f(x...)", "x(y; a = 1)",
     "::Int::Int", "(x)::Int", "f(x)::Int", " f(x)::Int", "-1::Int", "- 1::Int", "-x::Int", "!x::Bool", "1::Int", "1.5::Float64", "\"a\"::String", ":a::Symbol", "'a'::Char", "x::Int ^ 2", "2 ^ x::Int", "x::Int.y", "(x::Int).y", "x.y::Int", "x[1]::Int", "[x::Int]", "(x + 1)::Int",
     "(x, y)", " (x, y)", "(x,)", "(x, y,)", "(x,, y)", "(,)", "( )", "(x\n, y)", "(x,\ny)", "(x, (y, z))", "((x, y))", "(x, y...)", "(x; y)", "(; x)", "(x, y; z)", "(x, y = 1)", "(y = 1, x)",
+    "(y = 1,)", "(y = 1, z = 2)", "(; y = 1)", "(; x, y = 1)", "(; x.y)", "(; x.y, z = 1,)", "(;)", "( ; )", "(;;)", "(y = 1; z = 2)", "(; x; y)", "(y = 1, y = 2)", "(; x, x = 1)", "(; x...)", "(; x => 1)", "(; x[1])", "(; 1)",
+    "(x.y = 1,)", "(x[1] = 1,)", "(y = 1, ; z = 2)", "(y = z = 1,)", "(y = 1, z = y)", "(;\n x,\n y = 1\n)", "(y\n = 1,)", "(y =\n 1,)", "(y = 1,\n)", "(y::Int = 1,)", "(; y::Int)", "(Int = 1,)", "(; Int)", "(end = 1,)", "(_ = 1,)",
+    "(y = 1).y", "(y = 1,).y", "(y = 1,)[1]", "(y = 1,)(1)", "(y = 1,)y", "(y = 1,) == (z = 1,)", "(y = 1,) -> y", "(; y) -> y", "((; y),) -> y", "f((y = 1,))", "f((; x))", "f(; y = (; x))", "[(y = 1,)]", "(y += 1,)", "(; y += 1)", "(y = x...,)",
+    "(; y, z) = f(x)", "(; y) = f(x)", "y = (; x)", "x, y = (z = 1,), 2", "return (y = 1, z = 2)", "(length = 1,)", "(; length = 1)", "for (; y) in x f(y) end", "(requires = 1,)", "(ccall = 1,)", "(y = 1, z)", "(x, y = 1)", "(; y = 1, z = x)",
+    "::NamedTuple", "::@NamedTuple{}", "::@NamedTuple{y::Int}", "::@NamedTuple{y::Int, z}", "::@NamedTuple{y::Int,}", "::@NamedTuple{\n y::Int,\n z::Int\n}", "::@NamedTuple{y::Int, y::Int}", "::@NamedTuple{::Int}", "::@NamedTuple{Int}", "::@NamedTuple{1}",
+    "::@NamedTuple{y::1}", "::@NamedTuple{y = 1}", "::@NamedTuple{y::@NamedTuple{z::Cint}}", "::NamedTuple{y::Int}", "::NamedTuple{(:y,),Tuple{Int}}", "::NamedTuple{(:y,)}", "::Vector{NamedTuple}", "::Vector{@NamedTuple{y::Int}}", "::Tuple{NamedTuple}",
+    "::Union{Nothing,NamedTuple}", "::Ptr{NamedTuple}", "::Ptr{@NamedTuple{y::Int}}", "::@NamedTuple{y::Int; z}", "::@NamedTuple{y::Int z}", "::@Other{y::Int}", "@NamedTuple{y::Int}[]", "@NamedTuple{y::Int}", "NamedTuple", "NamedTuple[]", "NamedTuple()",
+    "NamedTuple(x)", "NamedTuple{(:y,)}((1,))", "@NamedTuple{y::Int}((1,))", "@NamedTuple{y::Int}[(y = 1,)]", "x isa NamedTuple", "x isa @NamedTuple{y::Int}", "NamedTuple = 1", "@NamedTuple{y::Int}.z", "@NamedTuple{y::Int} == x",
     "(x, y)[1]", "(x, y).x", "(x, y)(1)", "(x, y)x", "(x, y) == (y, x)", "(x, y) -> x", "((x, y),) -> x", "((x, y)) -> x", "((x, y), z) -> x", "((x, y)::Tuple{Int,Int},) -> x", "((x, y)::Tuple{Int,Int}) -> x",
     "((x, (y, z)),) -> x", "((x,),) -> x", "((),) -> 1", "(()) -> 1", "((x::Int, y),) -> x", "((x, x),) -> x", "((x, _),) -> x", "x -> (x, x)", "x -> (x, y = 1, 2)", "x -> ((y, z) = (1, 2))", "x -> return x, x",
     "x, y = 1, 2", " x, y = 1, 2", "x, y = f(x)", "(x, y) = f(x)", "x,\ny = 1, 2", "x, y = 1,\n2", "x, y =\n1, 2", "x, = f(x)", "x, y", "x, y = y = 1", "y = x, x = 1", "x, y += 1, 2", "x, y... = f(x)", "x, (y, z) = f(x)",

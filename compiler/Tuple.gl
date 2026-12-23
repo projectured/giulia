@@ -7,8 +7,10 @@
 
 const TUPLE_TYPE_START = "Tuple{"
 
+# Whether a type is that of a tuple whose count of parts the compiler knows. The parts can have names.
 function is_tuple_type(names::TextTable, type::Int)
-    return starts_with(get_text(names, type), TUPLE_TYPE_START)
+    text = get_text(names, type)
+    return starts_with(text, TUPLE_TYPE_START) || starts_with(text, NAMED_TUPLE_TYPE_START)
 end
 
 function make_tuple_type(names::TextTable, types::Vector{Int})
@@ -21,6 +23,9 @@ end
 
 # The types of the parts of a tuple type.
 function get_part_types(names::TextTable, type::Int)
+    if is_named_tuple_type(names, type)
+        return get_type_arguments(names, get_parts_tuple(names, type))
+    end
     return get_type_arguments(names, type)
 end
 

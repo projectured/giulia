@@ -66,6 +66,8 @@ function read_braces_type!(reading::Reading, node::Node)::Int
     elseif family == NAME_PTR && length(parts) == 1
         check_address_target!(reading, parts[1])
         return get_address_type(names, parts[1].name)
+    elseif family == NAME_NAMED_TUPLE
+        return read_named_tuple_type!(reading, node)
     elseif family == NAME_TUPLE || family == NAME_NTUPLE
         return read_tuple_type!(reading, node)
     elseif has_number(reading.type_parameters, family)
@@ -148,6 +150,8 @@ function check_made_type!(reader::PathReader, type::Node)
         type.kind = NODE_NAME
         type.children = Node[]
         return
+    elseif type.name == NAME_NAMED_TUPLE
+        add_code_error!(reading, type, NAMED_TUPLES_ARE)
     elseif type.name == NAME_NEW || type.name >= NAME_VECTOR && type.name <= NAME_TYPE_TYPE && type.name != NAME_PTR
         add_code_error!(reading, type, NOT_IN_LANGUAGE)
     end
@@ -289,7 +293,7 @@ end
 
 # Whether a type accepts more values when a part in its braces does: `Tuple{Any}` and `Union{Any}` do, and `Vector{Any}` is no wider type than `Vector{Int}`.
 function grows_with_parts(names::TextTable, type::Int)
-    return is_union_type(names, type) || is_tuple_type(names, type)
+    return is_union_type(names, type) || is_tuple_type(names, type) && !is_named_tuple_type(names, type)
 end
 
 # Put the limit of a type parameter into its places when the types then accept the same calls. Return whether this is so. No type names it then.

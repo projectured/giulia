@@ -822,7 +822,8 @@ selected by the types in a named tuple which only the run knows, until part 6.2.
 
 The steps of part 6.3:
 
-- [ ] The rules of the types and the text: the parser, the reader, the printer, and the uses of a type, compared with the parser of Julia.
+- [x] The rules of the types and the text: the parser, the reader, the printer, and the uses of a type, compared with the parser of Julia. Done on 2026-12-23. `NamedTuple` is a type that the compiler defines, beside `Function`,
+  so the checker treats it as an abstract type. A call of the type of a named tuple is refused with a message.
 - [ ] The checker and the code for a named tuple whose types the code knows, compared with stock Julia.
 - [ ] The form in a place of an open type, the type `NamedTuple`, and the print.
 - [ ] `getfield` with a name that is a value, and `FieldError`.

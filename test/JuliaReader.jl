@@ -242,9 +242,21 @@ function describe_typed_parts(expression)
     return (length(expression.args) == 1 ? "-" : expression.args[1], describe_type(expression.args[end]))
 end
 
+"Whether an expression is a type such as `@NamedTuple{width::Int, height}`."
+is_named_tuple_type(type) = Meta.isexpr(type, :macrocall, 3) && type.args[1] === Symbol("@NamedTuple") && Meta.isexpr(type.args[3], :braces)
+
+"The names of the parts, and the tuple type of the parts. Julia refuses two equal names when it makes the type."
+function describe_named_tuple_type(type)
+    parts = map(describe_typed_parts, type.args[3].args)
+    check(all(part -> part[1] isa Symbol, parts) && allunique(map(first, parts)))
+    names = map(part -> string(":", describe_name(part[1]), ","), parts)
+    return string("NamedTuple{", names..., "Tuple{", join(map(last, parts), ","), "}}")
+end
+
 function describe_type(type)
     type isa Symbol && return (check(!(type in (:Ptr, :Union, :Tuple, :NTuple, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
-    check(Meta.isexpr(type, :curly))
+    is_named_tuple_type(type) && return describe_named_tuple_type(type)
+    check(Meta.isexpr(type, :curly) && type.args[1] !== :NamedTuple)
     type.args[1] === :Tuple && return string("Tuple{", join(map(describe_type, type.args[2:end]), ","), "}")
     if type.args[1] === :NTuple
         check(length(type.args) == 3 && type.args[2] isa Int && 0 <= type.args[2] <= 100)
@@ -386,18 +398,20 @@ function describe_value(value)
     (; head, args) = value
     if head in (:&&, :||)
         return join_parts(head, map(describe_value, args)...)
-    elseif head === :curly
+    elseif head === :curly || is_named_tuple_type(value)
         return describe_type(value)
     elseif head === :.
         check(length(args) == 2 && args[2] isa QuoteNode && args[2].value isa Symbol && Base.isidentifier(args[2].value))
         return join_parts(".", describe_value(args[1]), args[2].value)
     elseif head === :ref
         # Only the program says whether the name in `name[]` is a type or a variable.
-        length(args) == 1 && (args[1] isa Symbol || Meta.isexpr(args[1], :curly)) && return join_parts("empty", describe_type(args[1]))
+        length(args) == 1 && (args[1] isa Symbol || Meta.isexpr(args[1], :curly) || is_named_tuple_type(args[1])) && return join_parts("empty", describe_type(args[1]))
         return join_parts("index", map(describe_value, args)...)
     elseif head === :vect
         check(!isempty(args))
         return join_parts("array", map(describe_value, args)...)
+    elseif head === :tuple && (length(args) == 1 && Meta.isexpr(args[1], :parameters) || any(part -> Meta.isexpr(part, (:(=), :kw)), args))
+        return join_parts("named", describe_named_parts(args)...)
     elseif head === :tuple
         check(!any(part -> Meta.isexpr(part, (:parameters, :(=), :kw, :...)), args))
         return join_parts("tuple", map(describe_value, args)...)
@@ -424,11 +438,11 @@ function describe_value(value)
         family = args[1].args[1]
         # `ScopedValue{T}(value)` is the call with a value that has a type.
         family === :ScopedValue && return describe_typed_scoped_value(args)
-        check(!(family in (:Vector, :Union, :Tuple, :NTuple, :Type)) && (family !== :Ptr || length(args) == 2) && (family !== :Val || length(args) == 1))
+        check(!(family in (:Vector, :Union, :Tuple, :NTuple, :NamedTuple, :Type)) && (family !== :Ptr || length(args) == 2) && (family !== :Val || length(args) == 1))
         check(family in (:Ptr, :Val) || !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
         return describe_call(describe_type(args[1]), args[2:end]; has_keywords = !(family in (:Ptr, :new)))
     elseif !(args[1] isa Symbol)
-        check(!any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
+        check(!is_named_tuple_type(args[1]) && !any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
         return join_parts("call", map(describe_value, args)...)
     end
     args[1] === :ccall && return describe_c_call(args)
@@ -440,7 +454,7 @@ function describe_value(value)
     values = map(describe_value, args[2:end])
     # The language has `a + b + c` as `(a + b) + c`.
     args[1] in (:+, :*) && length(values) > 2 && return foldl((left, right) -> join_parts(args[1], left, right), values)
-    check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Vector, :Type, :Ptr, :Nothing, :DataType, :Any, :Union, :Tuple, :NTuple, :nothing, :Cvoid, :begin, :end)))
+    check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Vector, :Type, :Ptr, :Nothing, :DataType, :Any, :Union, :Tuple, :NTuple, :NamedTuple, :nothing, :Cvoid, :begin, :end)))
     check(args[1] !== :+ || length(values) == 2)                 # the language has no `+x`
     return join_parts(get(C_TYPES, args[1], args[1]), values...)
 end
@@ -482,6 +496,19 @@ function describe_call_keyword_name(keyword)
     check(Meta.isexpr(keyword, :kw, 2) && keyword.args[1] isa Symbol)
     # The name before a `=` is no variable, so it can be `Vector`.
     return describe_name(keyword.args[1])
+end
+
+"The parts of `(width = 3,)` or of `(; width, size.height, depth = 4)`. Only behind the `;`, a variable or a field gives its name."
+function describe_named_parts(args)
+    is_behind_sign = Meta.isexpr(args[1], :parameters)
+    check(!is_behind_sign || length(args) == 1)                  # Julia refuses `(y = 1, ; z = 2)` after its parser
+    parts = map(is_behind_sign ? args[1].args : args) do part
+        Meta.isexpr(part, (:(=), :kw), 2) && part.args[1] isa Symbol && return (part.args[1], part.args[2])
+        check(is_behind_sign && (part isa Symbol || Meta.isexpr(part, :(.), 2) && part.args[2] isa QuoteNode && part.args[2].value isa Symbol))
+        return part isa Symbol ? (part, part) : (part.args[2].value, part)
+    end
+    check(allunique(map(first, parts)))
+    return [join_parts("kw", describe_name(name), describe_value(value)) for (name, value) in parts]
 end
 
 "`hasmethod(f, Tuple{T...})` with the name of a function, and with written types or `typeof(x)` of a variable."
@@ -573,6 +600,7 @@ function describe_node(names, node)
     # A call of a variable is a call as each other one in the tree of Julia.
     kind == Compiler.NODE_VALUE_CALL && return children[1].kind == Compiler.NODE_NAME ? join_parts(parts...) : join_parts("call", parts...)
     kind == Compiler.NODE_TYPED_VALUE && return join_parts("::", parts...)
+    kind == Compiler.NODE_NAMED_TUPLE && return join_parts("named", parts...)
     kind == Compiler.NODE_TUPLE && return join_parts("tuple", parts...)
     kind == Compiler.NODE_REQUIRES && return join_parts("requires", parts...)
     kind == Compiler.NODE_PROVIDES && return join_parts("provides", name == "" ? "-" : name, parts...)
