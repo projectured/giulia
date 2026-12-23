@@ -22,7 +22,11 @@ function that the run calls. Its record is in the line of the tasks, its stack i
 The tasks that can run stand in one line, which is a list of the objects. `schedule`, `yield`, `notify` and the end of a task put a task at the end of the line, and a wait continues the first task. Each condition
 and each task has such a list too, with the tasks that wait for it. So a task stands in one list at most, and a stop finds this list in the object and takes the task out of it.
 
-When a task must wait and the line is empty, no task can ever run again. The run ends with the fault `FAULT_WAIT`, whose reason is `each task waits for another one`.
+**The tasks that sleep** stand in a list of their own, in the order of their times. Each wait and each `yield` first looks at this list, and puts each task whose time came at the end of the line. When the line is empty
+then, the thread sleeps until the first time in the list (`sleep_in_run` of [Call.c](../../../runtime/Call.c)). The signal of Ctrl-C ends this sleep. The limit of a run is a timer for processor time, which stands still in a
+sleep, so `sleep_in_run` takes the time of the sleep away from it.
+
+When a task must wait, the line is empty and no task sleeps, no task can ever run again. The run ends with the fault `FAULT_WAIT`, whose reason is `each task waits for another one`.
 
 ## The switch
 
@@ -63,7 +67,7 @@ Ctrl-C sends `SIGINT` to the process. The handler in [Call.c](../../../runtime/C
 | The first task | What happens |
 | --- | --- |
 | runs | It gets the `InterruptException` at the check. |
-| waits for a condition or for a task | It leaves the list. Its wait ends with the exception, and it is the next task that runs. |
+| waits for a condition, for a task or for a time | It leaves the list. Its wait ends with the exception, and it is the next task that runs. |
 | stands in the line | It is the next task that runs, with the value of its wait. It gets the exception at its next check, so no value of a `notify` is lost. |
 | is in a `finally` or in a `disable_sigint` | Nothing. The word of the checks stays 0, so each check looks again until `stop_delays` of the first task is 0. |
 
@@ -82,7 +86,7 @@ processes end at a `SIGINT`.
 
 A word of a stack can keep a value alive ([memory.md](memory.md#the-search)). The stack of a task counts only when the task itself is alive:
 
-- **Always alive** are the task that runs, the first task, and the tasks in the line.
+- **Always alive** are the task that runs, the first task, the tasks in the line, and the tasks that sleep.
 - **Each other task** is alive when a value that lives names it: a variable, an array, or the list of a condition that lives.
 
 So the search first lists the values that each stack names. When it marks a task, it also marks the values of its stack. At the end, a task without a mark goes away with its stack. Nobody can wake it, so no part of the
@@ -90,7 +94,6 @@ program can see that it is gone. Its `finally` does not run, as in Julia. The pa
 
 ## Limits of today
 
-- There is no `sleep`. This is part 2.4 of the plan.
 - Only the first task gets a stop by a person, and only a wait of another task takes an exception from outside (`schedule`).
 - A run has one thread. Threads are step 5 of the plan.
 - A traced run and the compiler in the process of Julia have no search, so each task keeps its stack until the end of the run there.

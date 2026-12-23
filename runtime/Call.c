@@ -157,6 +157,28 @@ int64_t read_processor_time(void) {
     return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
 }
 
+// The nanoseconds of a clock that nobody sets.
+int64_t read_steady_time(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+}
+
+// Lets the thread sleep until a time of this clock, or until a signal. A sleep uses no processor time, so the limit of the run gets shorter by its time.
+void sleep_in_run(int64_t end) {
+    struct itimerval limit;
+    getitimer(ITIMER_PROF, &limit);
+    int64_t rest = (int64_t)limit.it_value.tv_sec * 1000000 + limit.it_value.tv_usec, start = read_steady_time();
+    bool is_limited = rest > 0;
+    if (is_limited && (end - start) / 1000 > rest) end = start + rest * 1000;
+    struct timespec time = {.tv_sec = end / 1000000000, .tv_nsec = end % 1000000000};
+    clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &time, NULL);
+    if (!is_limited) return;
+    rest -= (read_steady_time() - start) / 1000;
+    if (rest <= 0) end_run(TIME_OVER);
+    set_time_limit(rest);
+}
+
 // Calls the function in a slot with the code for its signature. `time_limit` is in microseconds.
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit) {
     call.program = program;

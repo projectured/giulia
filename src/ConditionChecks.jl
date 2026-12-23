@@ -185,11 +185,11 @@ function describe_active_declaration(head, side_statements)
     :outside_effect in words && return ""
     method = describe_method(head)
     :same_result in words && return "`$method` declares `same_result`, and its run called the function"
-    :no_outside_effect in words && return "`$method` declares `no_outside_effect`, and its run called the C function"
+    :no_outside_effect in words && return "`$method` declares `no_outside_effect`, and its run called the function"
     call = Meta.isexpr(head, :(::)) ? head.args[1] : head
     is_test = Meta.isexpr(call, :call) && length(call.args) == 1 && startswith(string(call.args[1]), "test_")
     is_test || return ""
-    return "the test `$method` has no effect outside of the program unless it declares `outside_effect`, and its run called the C function"
+    return "the test `$method` has no effect outside of the program unless it declares `outside_effect`, and its run called the function"
 end
 
 """

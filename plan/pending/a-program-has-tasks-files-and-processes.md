@@ -771,7 +771,7 @@ A new file `runtime/Task.c` has the line, the switch and the stacks.
 - **`sleep(seconds)`** puts the task into a list in the order of the time. When no task can run, the thread sleeps until the first time in the list. `epoll_wait` replaces this sleep in step 4.
 - **The time limit of a run** counts processor time, and a `sleep` uses none. So the time in which all tasks sleep counts too. A test that sleeps longer than its limit fails until step 3 gives it a clock that
   jumps. An executable has no limit.
-- **`sleep`, `time` and `time_ns` are an effect outside** until step 3, because their result depends on the machine. So a test that uses them needs `declares(outside_effect)` for now, and it runs each time.
+- **`sleep`, `time` and `time_ns` are an effect outside** until step 3, because their result depends on the machine. So a test that uses them needs `declares(outside_effect)` for now.
 - **`now()`** needs the struct `DateTime`. It comes with step 3, which gives the clock its rules.
 
 ### The facts of a method
@@ -836,7 +836,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [x] **Part 2.2: the tasks.** **Done on 2026-12-23** ([below](#facts-of-part-22)). The types, `@async`, the line, the switch, the stacks, the search, `schedule`, `wait`, `notify`, `fetch`, `yield`, and the exceptions of a task. *Done when* the order of random
   programs is that of stock Julia, also with a search at each check, and a task that nobody reaches gives its stack back.
 - [x] **Part 2.3: the stop.** **Done on 2026-12-23** ([below](#facts-of-part-23)). *Done when* a loop without calls stops at Ctrl-C with an `InterruptException` that a `catch` takes, and each rule of "The stop" has a test.
-- [ ] **Part 2.4: the time.** `sleep`, `time`, `time_ns`, and the limit of a run that sleeps. *Done when* each one has a test against stock Julia that does not depend on the load of the machine.
+- [x] **Part 2.4: the time.** **Done on 2026-12-23** ([below](#facts-of-part-24)). `sleep`, `time`, `time_ns`, and the limit of a run that sleeps. *Done when* each one has a test against stock Julia that does not depend on the load of the machine.
 - [ ] **Part 2.5: the library.** The locks, the conditions, the events, the timers and the channels. *Done when* each function gives the result, the exception and the order of stock Julia.
 - [ ] **Part 2.6: the reports, the comparison and the measures.** The report of a failed test with tasks, the rule for an instance, the comparison `tasks`, and measures 1 and 2 of section 14. *Done when* 1,000
   random programs with tasks, locks, channels and stops have the result and the order of stock Julia, and this section has the numbers.
@@ -867,6 +867,17 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - **The tests:** 19 programs with a stop at a fixed place, which the program makes with `raise`, at each safety level and with a search at each check. 40 real signals to an executable in a loop and in a recursion. The
   ends of an executable and of `giulia run`. Stock Julia is no reference here, because it takes the signal at another place in each run.
 - **`giulia run`** ends with the signal `SIGINT`, so a shell knows why.
+
+#### Facts of part 2.4
+
+- **The names** are functions of the language beside those of the tasks: `sleep`, `time` and `time_ns`. The machine has three entries for them. A program can still have a variable `time`, as it can have a variable `length`. The
+  editor names a variable or an argument so in about 220 lines.
+- **A sleep has no whole milliseconds.** Julia rounds up to a millisecond and adds one. So the order of two sleeps that differ by less than 1 ms can differ from the one of Julia.
+- **The numbers that throw** have the exception and the text of Julia, also for a `Float32` and for `NaN`.
+- **The reason of a broken `no_outside_effect`** now says ``its run called the function `getppid` ``, and no longer "the C function", because `sleep` and `time` break it too.
+- **A test with `declares(outside_effect)` keeps its result today,** also when it calls a C function. The rule that it runs each time ([section 9](#a-test-that-needs-the-outside)) comes with step 3, for all of these tests.
+- **The tests:** 7 programs give what stock Julia gives, also at the safety level 2 and with a search at each check. Two tasks whose order a test compares have times that lie 60 ms apart. A run whose tasks
+  sleep for an hour ends at its limit of 0.3 s. 20 real signals end a sleep in an executable.
 
 **Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the fixed order with turns and the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,
 whose five uses in the editor become scoped values.

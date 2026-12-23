@@ -3,14 +3,21 @@
 # `@async value` is `schedule(Task(() -> value))`: its only child is the closure `() -> value`. `runtime/Task.c` has the line, the stacks and the switch, and
 # the code calls it for each function here. `wait(task)` and `yield()` give `nothing`. `wait(condition)` gives the value of the `notify`, and `fetch(task)`
 # the value of the function of the task, or no value when this function gives none. Both have the type `Any`, as in Julia.
+#
+# The functions of the clock are here too, because `sleep(seconds)` is a wait. `time()` gives the seconds since 1970, and `time_ns()` the nanoseconds of a
+# clock that nobody sets. What they give depends on the machine, so they count as an effect outside of the program.
 
 const TASK_FORM = "write `Task(f)`, where `f` is a function without arguments, as in `Task(() -> value)`"
 const SCHEDULE_FORM = "write `schedule(task)`, `schedule(task, value)` or `schedule(task, exception; error = true)`"
 const NOTIFY_FORM = "write `notify(condition)` or `notify(condition, value)`, with the keywords `all` and `error`"
 
-# Whether a name is that of a function of the tasks which takes no method of a program. `Task` and `Base.Condition` are types.
+# Whether a name is that of a function of the tasks or of the clock which takes no method of a program. `Task` and `Base.Condition` are types.
 function is_task_name(name::Int)
-    return name >= NAME_SCHEDULE && name <= NAME_ASYNC || name == NAME_TASK || name == NAME_CONDITION
+    return name >= NAME_SCHEDULE && name <= NAME_ASYNC || is_clock_name(name) || name == NAME_TASK || name == NAME_CONDITION
+end
+
+function is_clock_name(name::Int)
+    return name == NAME_SLEEP || name == NAME_TIME || name == NAME_TIME_NS
 end
 
 # Whether a name is that of a function of the tasks for which a program can write methods, such as `Base.wait(event::Event)`.
@@ -27,10 +34,16 @@ function describe_task_values(node::Node)
         return "`Base.Condition()` takes no value"
     elseif node.name == NAME_SCHEDULE && count != 1 && count != 2
         return SCHEDULE_FORM
+    elseif node.name == NAME_SLEEP && count != 1
+        return "write `sleep(seconds)`"
     elseif node.name == NAME_CURRENT_TASK && count != 0
         return "`current_task()` takes no value"
     elseif node.name == NAME_YIELD && count != 0
         return "`yield()` takes no value"
+    elseif node.name == NAME_TIME && count != 0
+        return "`time()` takes no value"
+    elseif node.name == NAME_TIME_NS && count != 0
+        return "`time_ns()` takes no value"
     end
     return ""
 end
@@ -43,6 +56,16 @@ function find_task_call_type!(checker::FunctionChecker, node::Node)::Int
     if node.name == NAME_CONDITION
         return NAME_CONDITION
     elseif node.name == NAME_YIELD
+        return NAME_NOTHING_TYPE
+    elseif node.name == NAME_TIME
+        return NAME_FLOAT64
+    elseif node.name == NAME_TIME_NS
+        return NAME_UINT64
+    elseif node.name == NAME_SLEEP
+        if types[1] != 0 && !is_number_type(types[1])
+            add_check_error!(checker, node, combine_texts(["sleep needs a number of seconds, ", describe_value(checker, node.children[1]), " gives ",
+                get_text(checker.program.names, types[1])]))
+        end
         return NAME_NOTHING_TYPE
     elseif node.name == NAME_TASK || node.name == NAME_ASYNC
         check_task_function!(checker, node.children[1], types[1])
@@ -149,7 +172,7 @@ end
 
 # Whether a function of the tasks lets other tasks run before it returns.
 function is_waiting_name(name::Int)
-    return name == NAME_WAIT || name == NAME_FETCH || name == NAME_YIELD
+    return name == NAME_WAIT || name == NAME_FETCH || name == NAME_YIELD || name == NAME_SLEEP
 end
 
 # The slot of the code that a task will run, for a function with a type, or `OPEN_CALL_SLOT` when only the run finds the code.
@@ -181,6 +204,9 @@ function add_task_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         return 0
     elseif name != NAME_CONDITION
         add_step!(facts, STEP_EFFECT, 0, name, node)
+    end
+    if name == NAME_TIME || name == NAME_TIME_NS
+        return 0
     end
     if is_waiting_name(name)
         add_throw!(facts, checker, NAME_ANY, node)
@@ -251,6 +277,19 @@ function write_task_call!(writer::LlvmWriter, node::Node)::String
         note_node!(writer, node)
         add_line!(writer, ["call void ", use_helper!(writer, HELPER_YIELD_TASK), "(ptr %table)"])
         return "zeroinitializer"
+    elseif node.name == NAME_SLEEP
+        type = node.children[1].type
+        seconds = write_number_conversion!(writer, values[1], type, NAME_FLOAT64)
+        given = write_converted!(writer, values[1], type, NAME_ANY)
+        note_node!(writer, node)
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_SLEEP), "(ptr %table, double ", seconds, ", ptr ", given, ", ", write_task_types!(writer), ")"])
+        return "zeroinitializer"
+    elseif node.name == NAME_TIME
+        note_node!(writer, node)
+        return add_value!(writer, ["call double ", use_helper!(writer, HELPER_READ_TIME), "(ptr %table)"])
+    elseif node.name == NAME_TIME_NS
+        note_node!(writer, node)
+        return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_READ_CLOCK), "(ptr %table)"])
     elseif node.name == NAME_CURRENT_TASK
         return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_GET_CURRENT_TASK), "(ptr %table, ", write_task_types!(writer), ")"])
     elseif node.name == NAME_TASK || node.name == NAME_ASYNC

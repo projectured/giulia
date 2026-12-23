@@ -222,9 +222,9 @@ typedef struct {
     struct Task *first, *last;
 } TaskList;
 
-// Where a task waits: nowhere when it runs or was never scheduled, in the line of the tasks that can run, for a `Base.Condition`, or for the end of
-// another task.
-enum TaskWait { WAIT_NONE, WAIT_LINE, WAIT_CONDITION, WAIT_TASK };
+// Where a task waits: nowhere when it runs or was never scheduled, in the line of the tasks that can run, for a `Base.Condition`, for the end of
+// another task, or for a time.
+enum TaskWait { WAIT_NONE, WAIT_LINE, WAIT_CONDITION, WAIT_TASK, WAIT_TIME };
 
 // A value of the type `Task`. `make_defined_type_tree` of `compiler/Type.gl` has the same fields. Each address is that of a value, or NULL for none.
 typedef struct Task {
@@ -259,6 +259,7 @@ typedef struct TaskRecord {
     int64_t change_count, change_room;
     const char *const *entry_stack;
     int64_t stop_delays;
+    int64_t wake_time;                  // of a task that sleeps, on the clock of `read_clock`
     struct TaskRecord *before, *next;
     int64_t first_held, held_count;     // in a search: the values that the words of the stack point into, in the list of the held values
 } TaskRecord;
@@ -266,6 +267,7 @@ typedef struct TaskRecord {
 // The tasks of a run. The first two words are the line, a `TaskList`.
 typedef struct TaskLine {
     Task *first, *last;
+    TaskList sleeping;                  // the tasks that wait for a time, in the order of their times
     TaskRecord *current;
     TaskRecord first_record;            // of the task that the run starts with
     TaskRecord *records;                // of each other task that started and did not end
@@ -369,6 +371,10 @@ typedef struct {
     void (*wait_for_task)(char **table, Task *task, const int64_t *types);
     char *(*wait_for_notice)(char **table, TaskList *condition);
     int64_t (*notify_tasks)(char **table, TaskList *condition, char *value, bool wakes_all, bool is_exception);
+    // The functions of the clock use these three.
+    void (*sleep_task)(char **table, double seconds, char *value, const int64_t *types);
+    double (*read_time)(char **table);
+    int64_t (*read_clock)(char **table);
     // Only the process uses this one.
     TaskLine *tasks;
     // How many `finally` blocks and calls of `disable_sigint` the task that runs is in. A stop by a person waits while it is not 0. The code of a `try`
@@ -454,6 +460,8 @@ void end_at_interrupt(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 bool was_stack_full(void);
 int64_t read_processor_time(void);
+int64_t read_steady_time(void);
+void sleep_in_run(int64_t end);
 
 Machine make_machine(size_t size, void (*leave)(void));
 void set_c_address_bit(char *value);
@@ -484,6 +492,9 @@ void yield_task(char **table);
 void wait_for_task(char **table, Task *task, const int64_t *types);
 char *wait_for_notice(char **table, TaskList *condition);
 int64_t notify_tasks(char **table, TaskList *condition, char *value, bool wakes_all, bool is_exception);
+void sleep_task(char **table, double seconds, char *value, const int64_t *types);
+double read_time(char **table);
+int64_t read_clock(char **table);
 
 // What the tasks need from `Machine.c`.
 void set_stack(const CallStack *stack, const char *const *entry_stack);
@@ -493,6 +504,8 @@ _Noreturn void throw_in_run(char **table, char *exception);
 _Noreturn void throw_error(char **table, const char *message);
 _Noreturn void throw_task_failure(char **table, Task *task);
 void check_task_use(char **table, const char *function_name, bool is_wait);
+void check_clock_use(char **table, const char *function_name);
+_Noreturn void throw_sleep_error(char **table, double seconds, char *value);
 Task *make_task_object(char **table, const int64_t *types);
 void note_task_failure(char **table, Task *task);
 void stop_at_check(char **table);

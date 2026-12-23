@@ -319,6 +319,9 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 end
                 try
                     arguments[1] == "caught calls" && return count_calls(60)
+                    if arguments[1] == "caught sleep"
+                        wait(@async sleep(3600))
+                    end
                     return compute(1)
                 catch exception
                     exception isa InterruptException && return 7
@@ -346,7 +349,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 path = joinpath(folder, "run-mode")
                 @test first(send("build", "main", "run_mode(Vector{String})", path)) == 0
                 # A signal can come between the read and the write of the word of a check, so each mode runs many times.
-                for mode in ("caught loop", "caught calls"), _ in 1:20
+                for mode in ("caught loop", "caught calls", "caught sleep"), _ in 1:20
                     @test (mode, press(path, mode)) == (mode, (7, ""))
                 end
                 @test press(path, "loop") == press(path, "calls") == (1, "run-mode: InterruptException()")
@@ -601,7 +604,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 return sum_sources(sources)
             end
             """
-        broken = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`"
+        broken = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`"
         mktempdir() do folder
             with_new_server(folder) do send
                 send("set", "main"; input = program)

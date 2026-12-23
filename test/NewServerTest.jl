@@ -1791,8 +1791,8 @@ end
         with_effect = "function read_source(source::Parent)\n    return Int(ccall((:getppid, LIBC), Int32, ())) * 0 + source.scale\nend"
         declared = "function test_sources()\n    declares(outside_effect)\n    sources = make_sources()\n" *
                    "    return read_source(sources[1]) + read_source(sources[2]) == 7\nend"
-        of_test = "the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the C function `getppid`"
-        of_method = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`"
+        of_test = "the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function `getppid`"
+        of_method = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`"
         # The reason of each test that stopped.
         list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
         ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = with_effect), ask("test", "main"),
@@ -1830,6 +1830,17 @@ end
                 # A test that declares `outside_effect` has no check.
                 send("set", "main"; input = declared)
                 @test list_reasons(last(send("test", "main"))) == Dict("test_sum()" => replace(of_method, "sum_sources" => "add_sources"))
+            end
+        end
+    end
+
+    @testset "a test that sleeps declares an outside effect, and its sleep counts for its time limit" begin
+        program(first) = "function pause(seconds::Float64)\n    sleep(seconds)\n    return time() > 1.0\nend\nfunction test_pause()\n$first    return pause(0.01)\nend\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test contains(last(send("set", "main"; input = program(""))), "pause(Float64) can have an effect outside of the program, and a test has none unless it declares `outside_effect`")
+                @test contains(last(send("set", "main"; input = program("    declares(outside_effect)\n"))), "\"passed\": 1, \"problems\": []")
+                @test contains(last(send("set", "main"; input = program("    declares(outside_effect)\n    sleep(3600)\n"))), "{\"test\": \"test_pause()\", \"outcome\": \"time_over\"")
             end
         end
     end

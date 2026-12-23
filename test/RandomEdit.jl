@@ -190,7 +190,7 @@ Whether the message of an error in stock Julia is the reason of a run that broke
 below 0 or did not get smaller, or an exception left a method whose declaration does not name it.
 """
 is_broken_declaration(message) =
-    occursin(", and its run called the C function `", message) || is_broken_result(message) || is_broken_writes(message) || is_broken_measure(message) || is_broken_loop(message) ||
+    occursin(", and its run called the function `", message) || is_broken_result(message) || is_broken_writes(message) || is_broken_measure(message) || is_broken_loop(message) ||
     is_broken_throws(message)
 
 "Whether the message of an error in stock Julia is the reason of a run in which an exception left a method whose declaration does not name its type."

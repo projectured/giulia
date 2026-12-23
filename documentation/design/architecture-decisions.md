@@ -2492,8 +2492,8 @@ end
   where the compiler can not: where a call selects its method when the program runs.
 - **The fault is data,** as a broken condition ([decision 104](#104-a-broken-condition-is-data-until-something-shows-it)): the kind
   `FAULT_DECLARES`, the word, and the name of the C function. Each server writes the reason with the names of now, and an executable has it from
-  its build: "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`". For a test it is
-  "the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the C function
+  its build: "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`". For a test it is
+  "the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function
   `getppid`".
 - **The code comes from the text of the method and from the role of its name,** and not from its facts, because the facts read the calls of the
   code. So each test has this code at level 2, also a test for which the compiler finds a yes. The levels 1 and 0 have none of it: a method

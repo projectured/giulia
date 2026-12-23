@@ -122,13 +122,13 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 117 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 120 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
 ([The exceptions that leave a method](#the-exceptions-that-leave-a-method)), the 103rd is the list of the calls that waited at the last throw,
-the 106th is the list of the scoped values ([Scoped values](#scoped-values)), the 116th is the line of the tasks,
-and the 117th is the number of the blocks that delay a stop ([Exceptions](#exceptions)). The others are functions of
+the 106th is the list of the scoped values ([Scoped values](#scoped-values)), the 119th is the line of the tasks,
+and the 120th is the number of the blocks that delay a stop ([Exceptions](#exceptions)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) and [Task.c](../../../runtime/Task.c) that the code calls through the machine:
 
 | Entry | What it does |
@@ -156,6 +156,7 @@ and the 117th is the number of the blocks that delay a stop ([Exceptions](#excep
 | `make_task`, `get_current_task` | makes a task for a function; gives the task that runs |
 | `schedule_task`, `yield_task` | puts a task at the end of the line; does it with the task that runs |
 | `wait_for_task`, `wait_for_notice`, `notify_tasks` | returns when a task ended; gives the value of the `notify` that ends the wait for a condition; wakes the tasks that wait for a condition |
+| `sleep_task`, `read_time`, `read_clock` | for `sleep(seconds)`, `time()` and `time_ns()` |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.

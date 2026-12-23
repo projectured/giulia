@@ -1030,6 +1030,31 @@ void check_task_use(char **table, const char *function_name, bool is_wait) {
     if (is_wait) check_same_result(table, function_name);
 }
 
+// What a clock gives depends on the machine, so a function of the clock is an effect outside of the program, as a C function.
+void check_clock_use(char **table, const char *function_name) {
+    int64_t declaration = get_machine(table)->active_declaration;
+    if (declaration) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
+}
+
+// The exception of `sleep(seconds)` for a number below 0, for `NaN`, and for one whose milliseconds do not fit into a `UInt64`, as in Julia.
+enum { UINT64_PLACE = 4 };              // among the types of the language, from `FIRST_TYPE` on
+_Noreturn void throw_sleep_error(char **table, double seconds, char *value) {
+    const int64_t *types = get_machine(table)->tasks->types;
+    if (seconds > 0) {
+        int64_t bits;
+        memcpy(&bits, &seconds, sizeof bits);
+        stop(table, FAULT_FLOAT, bits, 2 * UINT64_PLACE);
+    }
+    char *whole = NULL, number[40], message[80];
+    size_t size;
+    int32_t type = get_type(value);
+    if (type == types[FLOAT64_TYPE] || type == types[FLOAT32_TYPE]) size = write_float_text(number, seconds, type == types[FLOAT32_TYPE], false, 'e');
+    else print_open_value(table, (const char *)&value, &whole, &size);
+    snprintf(message, sizeof message, "cannot sleep for %.*s seconds", (int)size, whole ? whole : number);
+    free(whole);
+    throw_exception(table, make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, message)));
+}
+
 int64_t get_named_symbol(char **table, const char *name) { return find_named_symbol(table, name); }
 
 Task *make_task_object(char **table, const int64_t *types) {
@@ -1739,6 +1764,9 @@ MAKE_OUTER_ENTRY(yield_task, "");
 MAKE_OUTER_ENTRY(wait_for_task, "");
 MAKE_OUTER_ENTRY(wait_for_notice, "");
 MAKE_OUTER_ENTRY(notify_tasks, "");
+MAKE_OUTER_ENTRY(sleep_task, "");
+MAKE_OUTER_ENTRY(read_time, "");
+MAKE_OUTER_ENTRY(read_clock, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
@@ -1756,6 +1784,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .scoped_values = &main_scoped_values, .set_scoped_value = enter_set_scoped_value, .leave_scoped_values = enter_leave_scoped_values,
                      .make_task = enter_make_task, .get_current_task = enter_get_current_task, .schedule_task = enter_schedule_task, .yield_task = enter_yield_task,
                      .wait_for_task = enter_wait_for_task, .wait_for_notice = enter_wait_for_notice, .notify_tasks = enter_notify_tasks,
+                     .sleep_task = enter_sleep_task, .read_time = enter_read_time, .read_clock = enter_read_clock,
                      .tasks = &main_tasks, .region = region, .leave = leave};
 }
 
@@ -2341,21 +2370,14 @@ static __attribute__((noinline)) void clear_stack(void) {
     explicit_bzero(area, sizeof area);
 }
 
-// The time of a clock that only goes forward, in ns.
-static int64_t read_clock(void) {
-    struct timespec time;
-    clock_gettime(CLOCK_MONOTONIC, &time);
-    return (int64_t)time.tv_sec * 1000000000 + time.tv_nsec;
-}
-
 // The frames of the search lie where a function that returned had its frames. The stack below is clear first, so that an old address there does not
 // keep a dead value alive.
 static __attribute__((noinline)) void search_memory(char **table) {
-    int64_t start = memory.report_path ? read_clock() : 0;
+    int64_t start = memory.report_path ? read_steady_time() : 0;
     clear_stack();
     search_pages(table);
     if (memory.report_path) {
-        int64_t time = read_clock() - start;
+        int64_t time = read_steady_time() - start;
         memory.search_count++;
         if (time > memory.longest_search) memory.longest_search = time;
     }

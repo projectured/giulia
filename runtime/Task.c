@@ -11,6 +11,7 @@
 #include "Runtime.h"
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/time.h>
 
 // The parts of the memory of a task. The reserve is that of `Call.c`.
 static const size_t CHANGES_SIZE = 4 << 20, CLOSED_SIZE = 4096, RESERVE_SIZE = 128 << 10, STACK_SIZE = 4 << 20;
@@ -202,6 +203,7 @@ void start_tasks(Machine *machine, const CallStack *stack) {
     finish_switch(tasks);
     give_back_records(tasks);
     tasks->first = tasks->last = NULL;
+    tasks->sleeping = (TaskList){0};
     tasks->first_record = (TaskRecord){.stack = *stack};
     tasks->current = &tasks->first_record;
     machine->scoped_values->changes = machine->scoped_values->first_changes;
@@ -214,7 +216,7 @@ void start_tasks(Machine *machine, const CallStack *stack) {
 void find_task_values(char **table) {
     TaskLine *tasks = get_machine(table)->tasks;
     const TaskRecord *first = &tasks->first_record;
-    const Task *held[] = {tasks->first, tasks->last, tasks->current->task, first->task};
+    const Task *held[] = {tasks->first, tasks->last, tasks->sleeping.first, tasks->sleeping.last, tasks->current->task, first->task};
     hold_task_words(table, (const char *const *)held, sizeof held / sizeof *held, NULL, 0);
     if (tasks->current != first) hold_task_words(table, (const char *const *)first->place, ((const char *)first->stack.end - first->place) / 8, first->changes, first->change_count);
 }
@@ -265,6 +267,7 @@ static Task *take_first(TaskList *list) {
 
 static TaskList *get_list(TaskLine *tasks, const Task *task) {
     if (task->wait == WAIT_LINE) return (TaskList *)&tasks->first;
+    if (task->wait == WAIT_TIME) return &tasks->sleeping;
     return task->wait == WAIT_TASK ? &((Task *)task->holder)->waiting : (TaskList *)task->holder;
 }
 
@@ -287,10 +290,39 @@ static void add_to_line(TaskLine *tasks, Task *task) {
     add_to_list((TaskList *)&tasks->first, task);
 }
 
-// Continues the first task of the line. The task that runs is in a list, or it ended.
+// Two tasks with one time stand in the order of their calls.
+static void add_sleeper(TaskLine *tasks, Task *task) {
+    TaskList *list = &tasks->sleeping;
+    int64_t time = task->record->wake_time;
+    if (!list->last || list->last->record->wake_time <= time) {
+        add_to_list(list, task);
+        return;
+    }
+    Task **place = &list->first;
+    while ((*place)->record->wake_time <= time) place = &(*place)->next;
+    task->next = *place;
+    *place = task;
+}
+
+// Each task whose time came goes to the end of the line.
+static void wake_sleepers(TaskLine *tasks) {
+    if (!tasks->sleeping.first) return;
+    int64_t now = read_steady_time();
+    while (tasks->sleeping.first && tasks->sleeping.first->record->wake_time <= now) add_to_line(tasks, take_first(&tasks->sleeping));
+}
+
+static bool take_stop(char **table);
+
+// Continues the first task of the line, or sleeps until one can run. The task that runs is in a list, or it ended.
 static void continue_line(char **table) {
     TaskLine *tasks = get_machine(table)->tasks;
-    if (!tasks->first) stop_in_run(table, FAULT_WAIT, 0, 0);
+    wake_sleepers(tasks);
+    while (!tasks->first) {
+        if (!tasks->sleeping.first) stop_in_run(table, FAULT_WAIT, 0, 0);
+        sleep_in_run(tasks->sleeping.first->record->wake_time);
+        if (is_stop_asked) take_stop(table);
+        wake_sleepers(tasks);
+    }
     Task *task = take_first((TaskList *)&tasks->first);
     TaskRecord *record = task->record ? task->record : add_record(table, task);
     if (record != tasks->current) switch_to(table, record);
@@ -340,12 +372,13 @@ static bool take_stop(char **table) {
 static char *wait_in_list(char **table, TaskList *list, char *holder, enum TaskWait wait) {
     TaskLine *tasks = get_machine(table)->tasks;
     if (is_stop_asked) take_stop(table);
-    if (!tasks->first) stop_in_run(table, FAULT_WAIT, 0, 0);
+    if (!tasks->first && !tasks->sleeping.first && wait != WAIT_TIME) stop_in_run(table, FAULT_WAIT, 0, 0);
     Task *task = find_current_task(table);
     if (task->wait != WAIT_NONE) throw_error(table, "the task waits already");
     task->holder = holder;
     task->wait = wait;
-    add_to_list(list, task);
+    if (wait == WAIT_TIME) add_sleeper(tasks, task);
+    else add_to_list(list, task);
     continue_line(table);
     char *value = task->given;
     bool is_exception = task->is_exception;
@@ -395,6 +428,7 @@ void yield_task(char **table) {
     check_task_use(table, "yield", true);
     TaskLine *tasks = get_machine(table)->tasks;
     if (is_stop_asked) take_stop(table);
+    wake_sleepers(tasks);
     if (tasks->first) wait_in_list(table, (TaskList *)&tasks->first, NULL, WAIT_LINE);
 }
 
@@ -426,6 +460,35 @@ int64_t notify_tasks(char **table, TaskList *condition, char *value, bool wakes_
         count++;
     }
     return count;
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------- the clock
+
+// `sleep(seconds)`. A time after the last one of the clock never comes.
+void sleep_task(char **table, double seconds, char *value, const int64_t *types) {
+    check_clock_use(table, "sleep");
+    check_task_use(table, "sleep", true);
+    TaskLine *tasks = get_machine(table)->tasks;
+    tasks->types = types;
+    if (!(seconds >= 0) || seconds * 1000 >= 0x1p64) throw_sleep_error(table, seconds, value);
+    int64_t now = read_steady_time();
+    double pause = seconds * 1e9;
+    tasks->current->wake_time = pause >= (double)(INT64_MAX - now) ? INT64_MAX : now + (int64_t)pause + 1;       // 1 for the part of a nanosecond
+    wait_in_list(table, &tasks->sleeping, NULL, WAIT_TIME);
+}
+
+// `time()`, with the microseconds that Julia gives.
+double read_time(char **table) {
+    check_clock_use(table, "time");
+    struct timeval now;
+    gettimeofday(&now, NULL);
+    return (double)now.tv_sec + (double)now.tv_usec * 1e-6;
+}
+
+// `time_ns()`.
+int64_t read_clock(char **table) {
+    check_clock_use(table, "time_ns");
+    return read_steady_time();
 }
 
 // ------------------------------------------------------------------------------------------------------------------- the start and the end
