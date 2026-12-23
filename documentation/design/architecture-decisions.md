@@ -4135,6 +4135,28 @@ assistant in the work on the step. [language.md](../package/compiler/language.md
 - **Shown by:** [NumberTextTest.jl](../../test/NumberTextTest.jl). It also builds [the towers of Hanoi](../../test/HanoiProgram.gl) and compares the output for 1 to 10 disks with that of stock Julia.
   The random programs of the comparisons call `parse` and `tryparse`, and the comparison `conditions` has a method that throws an `OverflowError`.
 
+## 177. A comparison with one value and the opposite of a function are calls of methods of the program
+
+**Built** in step 3 of [a struct is a function, and a list drops its first item](../../plan/pending/a-struct-is-a-function-and-a-list-drops-its-first-item.md) ([Reader.gl](../../compiler/Reader.gl),
+[Checker.gl](../../compiler/Checker.gl), [OpenOperation.gl](../../compiler/OpenOperation.gl), [Printer.gl](../../compiler/Printer.gl)). **The owner** approved the proposals P2 and P3 of the plan on 2026-12-22: `==(x)` is a call
+of a method of the library, and the rule for the own methods of an operation gets two additions. The other points are proposals of the assistant in the work on the step.
+[language.md](../package/compiler/language.md#a-comparison-with-one-value-and-the-opposite-of-a-function) has the forms.
+
+- **`==(x)` calls a method with one argument,** which the program or its library writes. The method can take each type. The language gives the call no meaning, so the rule of
+  [decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs) still holds: no edit changes what a call with only types of the language means.
+- **`Function` counts as a type of the program,** so a program can write `Base.:!(test::Function)`. Each function that is a value comes from a program, and the language has only the comparison `===` for two of them. A method of
+  the call of a value still takes no `Function`, because it would change what each call of a closure means.
+- **A call of a comparison with one value selects as a call of a function of the program.** So its table gets the methods for values of all types, and the record of a test has a row for it also when no value has a type of
+  the program. An edit of the method for `Int` runs only the tests that called it with an `Int`.
+- **Without a method, the message names both ways out:** the method, and the closure `x -> x == value`. It does not name the library, because a program can not see yet whether it has one.
+- **At run time, the call without a method ends the run** as each operation that only Julia has, and no `catch` takes it. A `MethodError` would send the program another way than in Julia.
+- **The printer puts parentheses** around such a call directly behind `!`, `-` and the `:` of a range. Julia reads `!==(x)` as the operator `!==` and refuses `a:==(x)`. It reads `-==(x)`, which gets the same form.
+- **Rejected:** a type that only the compiler knows, for the result of `==(x)`. It needs a rule in each part of the system, and a struct that is a function needs none.
+- **Cost:** `<(a)` was an error of the reader, and it is one of the checker now. A program can write a method such as `length(::Function)`, which also takes the structs below `Function` of others. This is as in Julia.
+- **Shown by:** [ShortFormTest.jl](../../test/ShortFormTest.jl), which compares the methods of the library, as text without type parameters, with those of stock Julia; the texts in
+  [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl) and [PrinterTest.jl](../../test/PrinterTest.jl); the edits in [OperationServerTest.jl](../../test/OperationServerTest.jl); and the comparisons `operations` and `language`,
+  which have own comparisons with one value and own operations on functions.
+
 ## Open decisions
 
 | Question | Used now |

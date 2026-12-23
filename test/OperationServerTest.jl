@@ -60,6 +60,75 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "an edit of a comparison with one value runs only the tests that call the method" begin
+        make_test(body, type) = "function Base.:(==)(value$type)\n    return Waiting($body)\nend\n"
+        make_opposite(body) = "function Base.:!(test::Function)\n    return Opposite($body, test)\nend\n"
+        program = """
+            struct Waiting <: Function
+                x::Any
+            end
+            function (waiting::Waiting)(value)
+                return value == waiting.x
+            end
+            struct Opposite <: Function
+                sign::Bool
+                test::Function
+            end
+            function (opposite::Opposite)(value)
+                return opposite.test(value)::Bool == opposite.sign
+            end
+            function call_with(f, value)
+                return f(value)
+            end
+            function test_number()
+                return (==(2))(1 + 1)::Bool
+            end
+            function test_text()
+                return (==("a"))("a")::Bool
+            end
+            function test_open()
+                return call_with(call_with(==, 3), 3)::Bool
+            end
+            function test_opposite()
+                return (!isodd_number)(2)::Bool
+            end
+            function isodd_number(x::Int)
+                return rem(x, 2) == 1
+            end
+            function test_two()
+                return 1 + 1 == 2 && !(1 == 2)
+            end
+            """
+        with_both_servers() do ask
+            find_failed(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"outcome\": \"failed\"", answer))
+            set(input) = ask("set"; input)
+            # Without the methods, a call with a known count is an error, and a call of a value throws in the run.
+            answer = set(program)
+            @test contains(answer, "there is no method ==(Int); the language compares two values")
+            @test contains(answer, "there is no method !(typeof(isodd_number)); the opposite of a function")
+            answer = set(make_test("value", "") * make_opposite("false"))
+            @test contains(answer, "\"passed\": 5")
+            # A method for `Int` takes the calls with an `Int`, and the comparisons of two values stay.
+            answer = set(make_test("value + 1", "::Int"))
+            @test find_failed(answer) == Set(["number", "open"]) && last(find_edit_counts(answer)) == 2
+            # The results from before the edit are kept.
+            answer = ask("delete", "==(Int)")
+            @test isempty(find_failed(answer)) && find_edit_counts(answer) == (0, 0)
+            answer = set(make_test("nothing", ""))
+            @test find_failed(answer) == Set(["number", "text", "open"]) && last(find_edit_counts(answer)) == 3
+            answer = set(make_opposite("true"))
+            @test find_failed(answer) == Set(["number", "text", "open", "opposite"]) && last(find_edit_counts(answer)) == 1
+            answer = set(make_test("value", "") * make_opposite("false"))
+            @test contains(answer, "\"passed\": 5") && find_edit_counts(answer) == (0, 0)
+            # An own method for one struct leaves the call with a value of another type without a method.
+            ask("delete", "==(Any)")
+            answer = set("struct Color\n    red::Int\nend\n" * make_test("value.red", "::Color") * "function test_open()\n    return call_with(call_with(==, Color(3)), 3)::Bool\nend\n")
+            @test isempty(find_failed(answer))
+            answer = set("function test_open()\n    return call_with(call_with(==, 3), 3)::Bool\nend\n")
+            @test contains(answer, "Giulia has no `==` of `Int64` with 1 value yet, and Julia has one") && contains(answer, "\"passed\": 2")
+        end
+    end
+
     @testset "an error in an own operation blocks its callers, and names its definition" begin
         with_both_servers() do ask
             ask("set"; input = OPERATION_PROGRAM)

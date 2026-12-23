@@ -237,14 +237,11 @@ static const char *get_type_name(char **table, int64_t value) {
     return name ? name : "of an unknown type";
 }
 
-// Whether Julia has a method of a function of the language for a count of values that no entry has: `+` of three numbers, and `==(1)`, which gives a function.
+// Whether Julia has a method of a function of the language for a count of values that no entry has, such as `+` of three numbers.
 static bool has_julia_count(const char *type_name, int64_t count) {
     static const char *const many[] = {"typeof(+)", "typeof(*)", "typeof(&)", "typeof(|)", "typeof(xor)", "typeof(push!)"};
-    static const char *const one[] = {"typeof(==)", "typeof(!=)", "typeof(<)", "typeof(<=)", "typeof(>)", "typeof(>=)"};
     for (size_t index = 0; index < sizeof many / sizeof many[0]; index++)
         if (count > 2 && strcmp(type_name, many[index]) == 0) return true;
-    for (size_t index = 0; index < sizeof one / sizeof one[0]; index++)
-        if (count == 1 && strcmp(type_name, one[index]) == 0) return true;
     return false;
 }
 

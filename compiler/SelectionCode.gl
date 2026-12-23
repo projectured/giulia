@@ -142,7 +142,7 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool, is_di
     # The memory for the types lies in the start block, so LLVM knows its place in the frame.
     is_operation = find_call_operation(program, call) != 0
     keys = ""
-    if !is_operation || can_have_methods(program, get_selecting_types(names, call))
+    if !is_operation || can_select_method(program, call)
         keys = write_key_memory!(writer, length(get_selecting_types(names, call)))
     end
     direct = DirectCalls(Int[], Int[], 0)
@@ -548,6 +548,7 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
         return write_slot_module(program, slot, checker, writer, "ptr", make_pointer_types(count + skipped), String[], is_traced)
     end
     block = add_slot!(checker, make_selection_slot(names, METHODS_SLOT_START, call))
+    # The memory for the types lies in the start block, so LLVM knows its place in the frame.
     keys = add_value!(writer, ["alloca [", make_number_text(count), " x i64]"])
     write_tuple_limit!(writer, call, methods)
     pointers = UInt8[]

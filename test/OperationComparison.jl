@@ -26,7 +26,7 @@ const KNOWN_ACTIONS = ["a < Color(2)", "Color(2) >= a", "a <= Color(2)", "Color(
 const OPEN_ACTIONS = ["a + b", "a - b", "a * b", "a / b", "a ^ b", "a & b", "a | b", "xor(a, b)", "a << b", "a >>> b", "div(a, b)", "rem(a, b)", "a == b", "a != b", "a < b",
     "a <= b", "a > b", "a >= b", "isless(a, b)", "a[b]", "codeunit(a, b)", "round(a, b)", "push!(a, b)",
     "-a", "!a", "a ^ 2", "a ^ 3", "sqrt(a)", "round(a)", "length(a)", "copy(a)", "ncodeunits(a)", "pop!(a)", "popfirst!(a)", "Int(a)", "UInt8(a)", "Int32(a)", "UInt32(a)", "UInt64(a)", "Int8(a)",
-    "Int16(a)", "UInt16(a)", "Float64(a)", "Float32(a)", "Char(a)", "Symbol(a)", "a[c] = b", KNOWN_ACTIONS..., PLACE_ACTIONS...]
+    "Int16(a)", "UInt16(a)", "Float64(a)", "Float32(a)", "Char(a)", "Symbol(a)", "a[c] = b", "==(a)", "!=(a)", "<(a)", ">=(a)", KNOWN_ACTIONS..., PLACE_ACTIONS...]
 count_action_values(action) = occursin("c]", action) ? 3 : occursin(r"\bb\b", action) ? 2 : 1
 changes_value(action) = occursin(r"push!|c\]", action)
 
@@ -112,6 +112,32 @@ const OPEN_PROGRAM = """
     function Base.pop!(a::Pen)::Pen
         a.width = a.width - 1
         return a
+    end
+    # The comparisons with one value have no meaning in the language, so a method can take each type. These take a part of the types.
+    function Base.:(==)(a::Color)
+        return a.red + 100
+    end
+    function Base.:<(a::Union{Pen,Color})::Int
+        return 200
+    end
+    function Base.:(!=)(a::UInt16)::Int
+        return a + 800
+    end
+    # The operations on functions. The language has none for them but `==`.
+    function Base.:(>=)(a::Function)::Int
+        return 300
+    end
+    function Base.:*(a::Function, b::Function)::Int
+        return 400
+    end
+    function Base.:&(a::Function, b)::Int
+        return 500
+    end
+    function Base.length(a::Function)::Int
+        return 600
+    end
+    function Base.copy(a::Function)::Int
+        return 700
     end
     function make_color(red::Int)
         return Color(red)
@@ -369,6 +395,8 @@ function has_julia_method(action, values)
         called, arguments = expression.head == :ref ? (:getindex, expression.args) : (expression.args[1], expression.args[2:end])
         return hasmethod(getglobal(Base, called), Tuple{(argument === :a ? typeof(values[1]) : typeof(eval(argument)) for argument in arguments)...})
     end
+    compared = match(r"^([<>=!]+)\(a\)$", action)
+    compared === nothing || return hasmethod(getglobal(Base, Symbol(compared[1])), typeof(values[1:1]))
     name = something(match(r"^a (\S+) b$", action), match(r"^([\w!]+)\(", action), match(r"^(-|!|a \^)", action), [action])[1]
     called = get(() -> getglobal(Base, Symbol(name == "a ^" ? "^" : name)), ACTION_FUNCTIONS, name)
     arguments = name == "a ^" ? (values[1], 2) : values[1:count_action_values(action)]

@@ -640,6 +640,10 @@ function make_operation(generator::LanguageGenerator)
     # Most often, the two values of a comparison have the same type.
     is_comparison_name(name) && has_chance(generator, 0.6) && fill!(argument_types, make_struct())
     is_operator && any(type -> find_struct_of(generator, type) !== nothing, argument_types) || (argument_types[1] = make_struct())
+    if is_operator && is_comparison_name(name) && rand(generator.open_random) < 0.25
+        # A comparison with one value, such as `==(a)`, gives a value of any type.
+        return LanguageFunction(name, [make_struct()], 0, LanguageKeyword[], choose(generator, generator.types))
+    end
     is_called = !is_operator && !(name in ("getindex", "setindex!", "isless"))
     free_count = is_called || name == "getindex" ? count - 1 : name == "setindex!" ? count - 2 : 0
     default_count = free_count > 0 && has_chance(generator, 0.25) ? choose(generator, 1:free_count) : 0

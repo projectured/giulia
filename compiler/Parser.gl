@@ -894,7 +894,7 @@ function parse_prefix!(parser::Parser)::Node
         place = parser.place
         arguments = parse_arguments!(parser)
         if length(arguments) != 1 || arguments[1].kind == NODE_OTHER || arguments[1].kind == NODE_KEYWORD || has_last_comma(parser) || !is_prefix_operator(start.name)
-            return parse_suffixes!(parser, start, finish_node(parser, start, NODE_CALL, start.name, arguments))
+            return parse_value_types!(parser, start, parse_suffixes!(parser, start, finish_node(parser, start, NODE_CALL, start.name, arguments)))
         end
         if !parser.has_fault
             parser.place = place
