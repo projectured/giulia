@@ -2494,10 +2494,25 @@ What the language has for open values then does the work: a field by its name, a
 - *The types that only the run makes:* a table of the process from a family and its parts to a type number. It starts with the types of the program that the process has. A number above the table of the program
   gets a description that the run process makes from the forms of the fields of the struct.
 
-- [ ] **Step 3.1: a test with a form.** `value isa Vector`, `value isa Box{<:Item}`, a call that selects a method with such a type, and a value that goes into such a place. *Done when* the checks of part 2 that refuse them
-  (`check_run_test!`, `check_run_change!`, `needs_field_form`) are gone, and random pairs of a value and a type give the answer of stock Julia.
-- [ ] **Step 3.2: the selection and the first general codes.** The block of the methods has the forms, the row of the table has the list of the types, and the general code gets the list as one more argument.
-  *Done when* a call with open values reaches each method with type parameters whose body does not use `T` as a type.
+- [x] **Step 3.1: a test with a form.** `value isa Vector`, `value isa Box{<:Item}`, a call that selects a method with such a type, and a value that goes into such a place. Done on 2026-12-23: the checks of part 2 that
+  refused them are gone, and 172,800 random pairs of a value and a type, 12 seeds of 120 types and 120 values, give the answer of stock Julia, each one with `isa` and with a call that selects.
+  - *The parts of a type are in its description,* after the words that it had: the number of the name, and for each place in the braces a type number and whether it is a limit. The place of these words is the upper half
+    of the word that held only the place of the list of calls. So no word moved, and the machine code of an older seed runs with the new run process.
+  - *A row of the table of selections keeps the types that its selection read,* with the address of each description. `Vector{Box}` is below `Vector{<:Shape}` until `Box` gets another supertype, and the type of the
+    array has the same description before and after. A test of the update of an instance found the old row.
+  - *Rejected:* an empty table after each new description. A program with selections would make each row again after each edit of a struct.
+  - A test asks `is_subtype` of the run process: helper 93, and the entry 141 of the machine.
+- [ ] **Step 3.2: the selection and the first general codes.** The block of the methods has the forms, and the general code of a method is a slot. *Done when* a call with open values reaches each method with type
+  parameters whose body does not use `T` as a type.
+  - *The slot of a general code is that of an exact code with the mark `*` for each type parameter,* such as `f(Vector) where {*}`. So the search for the method of a slot, the messages and `uses` need no other rule.
+  - *The types of its places are the opened ones:* `values::Vector{T}` with `T<:Item` has the type `Vector{<:Item}`, and `value::T` has the type `Item`.
+  - *What a general code can not do yet is a stop, and no error of the compiler:* a use of `T` as a type, and a written result type with `T`, until step 3.3; a form of the language that needs an exact type, until step 3.4. The run
+    then ends with "not in the language yet" (`FAULT_NOT_YET`), and no `catch` takes this end. So `describe_form_problem` and its message go away.
+  - *The block of `methods` has a mark for its new form,* in its first word. A block without the mark is that of a program without such methods, and also that of the machine code of an older seed. With the mark, each method has the
+    count of its type parameters, the limit of each one as a form, whether it stands in braces, and one form for each place.
+  - *The match in the run process has the rules of `TypeMatch.gl`,* as a C file of its own. Random methods and values compare it with stock Julia.
+  - *The list of the types* that the match found comes with step 3.3, because nothing reads it before.
+  - *A selection by the types in a tuple* stays "not in the language yet", as for a method without type parameters.
 - [ ] **Step 3.3: `T` as a type in a general code,** and the types that only the run makes. *Done when* the layouts of 10,000 random types are equal in the compiler and in the run process.
 - [ ] **Step 3.4: the forms of the language on open values,** which a general code needs where the exact code has exact types: `for value in values`, a tuple with an open part, a text with a value in it, and `[value]`.
   It also adds `maintains(Box, …)` for each type of a struct with type parameters, and `maintains(Box{Int}, …)` for one type.

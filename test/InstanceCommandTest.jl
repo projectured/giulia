@@ -1033,10 +1033,11 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             answer = ask_json(send, "update", "a")
             @test answer["code"] == 1
             @test sort([(value["variable"], value["way"], value["struct"]) for value in get(answer, "old_values", [])]) ==
-                  [("shapes", "shapes[...]", "Box"), ("shelf", "shelf.shape", "Box"), ("thing", "thing.shape", "Box"), ("things", "things[...].shape", "Box")]
+                  [("boxes", "boxes.shape", "Box"), ("shapes", "shapes[...]", "Box"), ("shelf", "shelf.shape", "Box"), ("thing", "thing.shape", "Box"),
+                   ("things", "things[...].shape", "Box")]
             # The refused update changed nothing.
             @test ask_values(questions..., "is_shape(shelf.shape)") == ["true", "true", "2", "2", "4", "true", "3", "true"]
-            ask_json(send, "forget", "a", "shelf", "shapes", "thing", "things")
+            ask_json(send, "forget", "a", "shelf", "shapes", "thing", "things", "boxes")
             @test ask_json(send, "update", "a")["code"] == 0
             @test ask_values("is_shape(box)", "describe(box)") == ["false", "1"]
         end
