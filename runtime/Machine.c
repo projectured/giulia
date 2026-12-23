@@ -1684,6 +1684,8 @@ static const int64_t CHECKS_WITHOUT_STOP = (int64_t)1 << 62;
 // The bit in the number of the methods of a block, when the language computes the call for values that no method of the program takes, such as `a + b`.
 // `select_method` then gives NULL for such values, and the code of the call computes them.
 static const int64_t LANGUAGE_MARK = (int64_t)1 << 32;
+// The bit there when the block has the types of its methods as forms, which `TypeMatch.h` reads.
+static const int64_t FORMS_MARK = (int64_t)1 << 33;
 
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
@@ -1875,6 +1877,8 @@ static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int
     return false;
 }
 
+#include "TypeMatch.h"
+
 // The line `number` of the names of a block of `methods`, which start with the call and end with a zero byte.
 static const char *find_selection_name(const char *names, int64_t number, int *size) {
     const char *name = names;
@@ -1925,13 +1929,18 @@ static void add_to_record(char **table, int64_t select_slot, const int64_t *type
 // and that no other method that fits beats, as the compiler names them for exact types.
 static int64_t find_winner(char **table, int64_t methods_slot, const int64_t *types, int64_t count, int64_t *entry) {
     const int64_t *methods = (const int64_t *)table[methods_slot];
-    int64_t method_count = methods[0] & ~LANGUAGE_MARK;
+    int64_t method_count = methods[0] & ~(LANGUAGE_MARK | FORMS_MARK);
     int64_t row_size = (method_count + 63) / 64;
     bool fits[method_count > 0 ? method_count : 1];
     int64_t entries[method_count > 0 ? method_count : 1];
     const int64_t *word = methods + 3;
     for (int64_t method = 0; method < method_count; method++) {
         entries[method] = *word++;
+        if (methods[0] & FORMS_MARK) {
+            fits[method] = fits_method(table, word, types, count, &selection_reads);
+            word = skip_method(word, count);
+            continue;
+        }
         fits[method] = true;
         for (int64_t place = 0; place < count; place++) {
             int64_t accepted_count = *word++;

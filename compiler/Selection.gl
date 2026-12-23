@@ -558,6 +558,15 @@ function find_possible_methods(program::Program, call::Int)::Vector{Int}
     return kept
 end
 
+# The slots whose code a call with values of open types can run: for each method that can fit it, the method itself or its general code.
+function find_possible_codes(program::Program, call::Int)
+    codes = Int[]
+    for method in find_possible_methods(program, call)
+        push!(codes, find_run_code(program, method))
+    end
+    return codes
+end
+
 # The slot `new Row(Any, Any)`, with `Any` for each field: the second default constructor of Julia, which changes each value into the type of its field. A
 # call with values of open types can select it when a value can have a type that the default constructor does not take. It is 0 for each other call, and
 # when a method of the program takes each value.
@@ -638,13 +647,15 @@ end
 # At most this many lists of types for each call, so that the search for a list without a winner has a bound.
 const MEET_LIST_LIMIT = 64
 
-# Why the run process can not select the method of a call with values of open types, or "". A method with type parameters has only exact codes.
+# Why the run process can not select the method of a call with values of open types, or "". The constructor of a struct with type parameters, and a method of a type in
+# braces, make a value whose type only the run knows.
 function describe_form_problem(program::Program, call::Int)
     names = program.names
     types = get_slot_types(names, get_positional_slot(names, call))
     for method in find_possible_methods(program, call)
         method = get_positional_slot(names, method)
-        has_parameters = length(ask_signature(program, method).parameters) > 0
+        makes_type = has_slot_start(names, method, NEW_SLOT_START) || has_braces(names, find_function_name(program, method))
+        has_parameters = makes_type && length(ask_signature(program, method).parameters) > 0
         for index in 1:length(types)
             if !is_exact_type(program, types[index]) && has_parameters
                 return combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ", get_text(names, types[index]),
@@ -777,7 +788,7 @@ function compute_select_result_type(program::Program, slot::Int)
         joined = join_results(program, joined, get_number!(names, text))
     end
     errors = String[]
-    for method in methods
+    for method in find_possible_codes(program, call)
         text = ask(program, ASK_RESULT_TYPE, method)
         if program.needed != 0 || text == "" || text == NO_FUNCTION
             return ""
@@ -794,6 +805,9 @@ function compute_select_result_type(program::Program, slot::Int)
     end
     if !is_language && length(errors) == length(methods)
         return make_call_error([join_texts(errors, "; ")])
+    elseif gives_value && joined == 0 && has_parameter_method(program, methods)
+        # Each code ends with a stop, and a general code can stop only because the language does not have a form yet.
+        return get_text(names, NAME_ANY)
     elseif !gives_value || joined == 0
         return get_text(names, NAME_NOTHING)
     end

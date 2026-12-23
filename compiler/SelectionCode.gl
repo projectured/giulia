@@ -9,7 +9,8 @@
 # The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, with `LANGUAGE_MARK` for a call that the language can compute, the
 # number of the places of the call, and the place in bytes of the names from the start of the block. Then for each method: the slot of its entry, or in the block `has f(T)` the place of
 # the method in the block, counted from 1, and for each place the number of the types that the method accepts there, 0 when it accepts each
-# value that the call can have there, and their type numbers. Then for each method a row of bits, one number for each 64 methods: the bit of
+# value that the call can have there, and their type numbers. When a method has type parameters, the first number also has `FORMS_MARK`, and each method has other numbers after its entry: how many
+# type parameters it has, for each one whether it stands in braces and the form of its limit, and the form of the type at each place. Then for each method a row of bits, one number for each 64 methods: the bit of
 # another method says that this method accepts fewer types than that one. The names are those of the call and of each method, with a line end
 # between two, and a zero byte at the end. `runtime/Machine.c` reads the block.
 #
@@ -20,6 +21,19 @@
 
 # The bit in the number of the methods in a block, when the language computes the call for values that no method takes.
 const LANGUAGE_MARK = 4294967296
+
+# The bit there when the block has the types of its methods as forms.
+const FORMS_MARK = 8589934592
+
+# The kinds of a form, which is the type of a place of a method as a list of numbers: the kind, and then what `runtime/TypeMatch.h` says for each one.
+const FORM_TYPE = 0
+const FORM_PARAMETER = 1
+const FORM_LIMIT = 2
+const FORM_BRACES = 3
+const FORM_UNION = 4
+const FORM_TUPLE = 5
+const FORM_NAMED_TUPLE = 6
+const FORM_ADDRESS = 7
 
 function compute_selection_code(program::Program, slot::Int)
     names = program.names
@@ -94,7 +108,7 @@ function has_boxed_results(program::Program, call::Int, result::Int)
     if is_open_type(program, result)
         return true
     end
-    for method in find_possible_methods(program, call)
+    for method in find_possible_codes(program, call)
         if find_known_result_type(program, method) != result
             return true
         end
@@ -263,7 +277,7 @@ function find_direct_calls(program::Program, call::Int)
     names = program.names
     types = get_selecting_types(names, call)
     possible = find_possible_methods(program, call)
-    if length(possible) > DIRECT_CALL_LIMIT
+    if length(possible) > DIRECT_CALL_LIMIT || has_parameter_method(program, possible)
         return DirectCalls(Int[], Int[], 0)
     end
     slots = Int[]
@@ -299,6 +313,16 @@ function find_direct_calls(program::Program, call::Int)
         return DirectCalls(Int[], Int[], 0)
     end
     return DirectCalls(slots, methods, find_sure_method(program, call, covered))
+end
+
+# Whether a method of a list has type parameters.
+function has_parameter_method(program::Program, methods::Vector{Int})
+    for method in methods
+        if length(ask_signature(program, get_positional_slot(program.names, method)).parameters) > 0
+            return true
+        end
+    end
+    return false
 end
 
 # The slot of a call for other types before the `;`.
@@ -854,8 +878,12 @@ function compute_methods_block(program::Program, slot::Int)
     place_count = length(types)
     checker = make_slot_checker(program, slot)
     count = length(methods)
+    has_forms = has_parameter_method(program, methods)
     if !is_question && find_call_operation(program, call) != 0
         count = count + LANGUAGE_MARK
+    end
+    if has_forms
+        count = count + FORMS_MARK
     end
     words = [make_number_text(count), make_number_text(place_count), ""]
     for index in 1:length(methods)
@@ -863,7 +891,11 @@ function compute_methods_block(program::Program, slot::Int)
         if is_question
             push!(words, make_number_text(index))
         else
-            push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, start, method)))]))
+            push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, start, find_run_code(program, method))))]))
+        end
+        if has_forms
+            add_method_forms!(checker, words, get_positional_slot(names, method), types)
+            continue
         end
         method_types = get_method_types(program, get_positional_slot(names, method))
         for place in 1:place_count
@@ -911,4 +943,77 @@ function compute_methods_block(program::Program, slot::Int)
         push!(slots, called)
     end
     return write_code(program, slots, make_text(bytes))
+end
+
+# Add the forms of a method to the words of a block: its type parameters, and the type of each place. `types` are those of the call.
+function add_method_forms!(checker::FunctionChecker, words::Vector{String}, method::Int, types::Vector{Int})
+    program = checker.program
+    names = program.names
+    signature = ask_signature(program, method)
+    match = make_match(program, signature, Int[])
+    push!(words, make_number_text(length(signature.parameters)))
+    for parameter in signature.parameters
+        stands_there = "0"
+        if stands_in_braces(match, parameter.name, signature.types)
+            stands_there = "1"
+        end
+        push!(words, stands_there)
+        add_form!(checker, words, match, parameter.children[1].name)
+    end
+    for place in 1:length(types)
+        accepted = signature.types[place]
+        if !names_parameter(match, accepted) && names_tuple(names, accepted) && is_subtype(program, types[place], accepted)
+            # As in a block without forms, each value of the call fits there.
+            accepted = NAME_ANY
+        end
+        add_form!(checker, words, match, accepted)
+    end
+end
+
+# Add the form of a type of a method, which can name its type parameters.
+function add_form!(checker::FunctionChecker, words::Vector{String}, match::TypeMatch, type::Int)
+    names = checker.program.names
+    index = find_parameter(match, type)
+    if is_limit(names, type)
+        push!(words, make_number_text(FORM_LIMIT))
+        add_form!(checker, words, match, get_limit_type(names, type))
+        return
+    elseif index != 0
+        push!(words, make_number_text(FORM_PARAMETER))
+        push!(words, make_number_text(index - 1))
+        return
+    elseif !names_parameter(match, type)
+        push!(words, make_number_text(FORM_TYPE))
+        push!(words, add_type_word!(checker, type))
+        return
+    elseif is_address_type(names, type)
+        push!(words, make_number_text(FORM_ADDRESS))
+        return
+    end
+    parts = get_type_arguments(names, type)
+    if is_union_type(names, type)
+        push!(words, make_number_text(FORM_UNION))
+    elseif is_named_tuple_type(names, type)
+        push!(words, make_number_text(FORM_NAMED_TUPLE))
+        push!(words, add_type_word!(checker, widen_type(match, type)))
+        parts = get_part_types(names, type)
+    elseif is_tuple_type(names, type)
+        push!(words, make_number_text(FORM_TUPLE))
+    else
+        push!(words, make_number_text(FORM_BRACES))
+        family = get_type_family(names, type)
+        if family == NAME_VECTOR
+            push!(words, "0")
+        else
+            push!(words, add_type_word!(checker, family))
+        end
+    end
+    push!(words, make_number_text(length(parts)))
+    for part in parts
+        add_form!(checker, words, match, part)
+    end
+end
+
+function add_type_word!(checker::FunctionChecker, type::Int)
+    return combine_texts(["\$", make_number_text(add_slot!(checker, get_type_slot(checker.program.names, type)))])
 end

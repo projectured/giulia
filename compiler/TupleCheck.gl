@@ -342,7 +342,7 @@ function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
     end
     written = list_written_places(names, call)
     for method in find_possible_methods(program, call)
-        method_types = get_method_types(program, get_positional_slot(names, method))
+        method_types = find_widest_types(program, get_positional_slot(names, method))
         for place in 1:length(types)
             if !has_number(written, place) && needs_tuple_test(program, types[place], method_types[place])
                 if length(ask_signature(program, get_positional_slot(names, method)).parameters) > 0 && add_form_error!(checker, node, call)

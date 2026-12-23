@@ -504,7 +504,11 @@ end
 
 # The same for the code of a function or of a request, or for the own check of a method with type parameters.
 function check_tree(program::Program, slot::Int, tree::Node, is_request::Bool, has_unknown_types::Bool)
-    checker = check_passes!(make_checker(program, slot, tree, is_request, has_unknown_types, Int[]))
+    checker = make_checker(program, slot, tree, is_request, has_unknown_types, Int[])
+    if !is_request && is_general_code(program.names, slot)
+        place_parameter_stops!(checker)
+    end
+    checker = check_passes!(checker)
     while place_stops!(checker)
         last = checker
         checker = make_checker(program, slot, tree, is_request, has_unknown_types, Int[])
@@ -3375,7 +3379,7 @@ function find_select_obstacle(program::Program, call::Int, select::Int)
     if tree != 0 && ask_tree_result(program, call, tree) == ""
         return tree
     end
-    for method in find_possible_methods(program, call)
+    for method in find_possible_codes(program, call)
         if ask(program, ASK_RESULT_TYPE, method) == ""
             return method
         end

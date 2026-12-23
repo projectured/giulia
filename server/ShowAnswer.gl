@@ -258,10 +258,10 @@ function is_selecting(program::Program, answer::Int, slot::Int, value_slot::Int)
     return false
 end
 
-# Whether a call with values of open types can call the function in a slot: a method that can fit it, or the tree of the language for a comparison. The tree of `==`
+# Whether a call with values of open types can call the function in a slot: a method that can fit it, the general code of one, or the tree of the language for a comparison. The tree of `==`
 # compares the elements of two arrays or of two tuples, so it can call each method of `==`. No question asks for the body of this tree, so its calls are named here.
 function can_select(program::Program, call::Int, slot::Int)
-    if has_number(find_possible_methods(program, call), slot)
+    if has_number(find_possible_methods(program, call), slot) || has_number(find_possible_codes(program, call), slot)
         return true
     end
     tree = find_open_tree(program, call)

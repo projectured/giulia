@@ -12,7 +12,7 @@ function compute_calls(program::Program, slot::Int)
     names = program.names
     texts = String[]
     if has_ending_methods(program, slot)
-        for method in find_possible_methods(program, get_inner_slot(names, slot))
+        for method in find_possible_codes(program, get_inner_slot(names, slot))
             push!(texts, get_text(names, method))
         end
     elseif !has_made_code(names, slot)

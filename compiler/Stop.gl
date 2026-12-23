@@ -79,14 +79,7 @@ end
 function plan_stop!(plan::StopPlan, number::Int, message::String)
     checker = plan.checker
     path = Node[]
-    if !find_path!(checker.tree.children[3], number, path)
-        return
-    end
-    # The last node of the path can be a type or a name. Then the part of the code around it stops.
-    while length(path) >= 2 && !is_code_part(checker, path[length(path) - 1], path[length(path)])
-        pop!(path)
-    end
-    if length(path) < 2 || has_side_statement(path)
+    if !find_path!(checker.tree.children[3], number, path) || !cut_to_code!(checker, path)
         return
     end
     node = path[length(path)]
@@ -111,6 +104,14 @@ function plan_stop!(plan::StopPlan, number::Int, message::String)
         push!(plan.nodes, node)
         push!(plan.stops, stop)
     end
+end
+
+# Shorten a path until it ends with a part of the code, because its last node can be a type or a name. Return whether the code can stop there.
+function cut_to_code!(checker::FunctionChecker, path::Vector{Node})
+    while length(path) >= 2 && !is_code_part(checker, path[length(path) - 1], path[length(path)])
+        pop!(path)
+    end
+    return length(path) >= 2 && !has_side_statement(path)
 end
 
 # Add the nodes from a node to the first one with a number inside of it. Return whether there is one.
@@ -214,6 +215,134 @@ function add_arguments!(parts::Vector{Node}, node::Node, first::Int)
     for index in first:length(node.children)
         push!(parts, get_argument(node.children[index]))
     end
+end
+
+# ------------------------------------------------------------------------------------------------------------------ the stops of a general code
+
+# Put a stop into the tree of a general code at each place that names a type parameter, because only the selection in the run finds its type. A closure that names one
+# stops as a whole, and so does the code of a method whose keywords or whose `declares` name one.
+function place_parameter_stops!(checker::FunctionChecker)
+    program = checker.program
+    names = program.names
+    method = ask_tree(program, get_general_slot(names, get_positional_slot(names, checker.slot)))
+    if has_slot_start(names, checker.slot, DEFAULT_SLOT_START)
+        method = ask_tree(program, find_default_method(program, get_general_slot(names, get_positional_slot(names, checker.slot))))
+    end
+    if method.kind != NODE_FUNCTION
+        return
+    end
+    parameters = get_type_parameters(method)
+    block = checker.tree.children[3]
+    for keyword in list_keywords(method)
+        used = find_used_parameter(names, keyword.children[1].name, parameters)
+        if used != 0
+            block.children = [make_parameter_stop(names, block, used, " as the type of a keyword")]
+            return
+        end
+    end
+    for argument in checker.tree.children[1].children
+        typed = get_argument(argument)
+        if length(typed.children) == 2 && find_unknown_use(names, typed.children[2]) != 0
+            pop!(typed.children)
+        end
+    end
+    plan = StopPlan(checker, Node[], Node[], 0)
+    result = 0
+    if method.children[2].kind != NODE_NONE && !has_slot_start(names, checker.slot, DEFAULT_SLOT_START)
+        result = find_used_parameter(names, method.children[2].name, parameters)
+    end
+    if !plan_parameter_stops!(plan, [block], result)
+        block.children = [make_parameter_stop(names, block, parameters[1].name, " in a declaration")]
+        return
+    end
+    place_inner_stops!(plan, block)
+end
+
+# Plan the stops inside the last node of a path. `result` is a type parameter that the written result type of the method names, or 0. Return whether each use of a type
+# parameter has a stop.
+function plan_parameter_stops!(plan::StopPlan, path::Vector{Node}, result::Int)::Bool
+    names = plan.checker.program.names
+    node = path[length(path)]
+    used = 0
+    if node.kind == NODE_CLOSURE
+        used = find_unknown_use(names, node)
+    elseif names_type_in_tree(node)
+        used = find_unknown_part(names, node.name)
+    end
+    if used != 0
+        kept = copy_first_nodes(path, length(path))
+        if !cut_to_code!(plan.checker, kept)
+            return false
+        end
+        push!(plan.nodes, kept[length(kept)])
+        push!(plan.stops, make_parameter_stop(names, kept[length(kept)], used, ""))
+        return true
+    elseif node.kind == NODE_CLOSURE
+        return true
+    elseif node.kind == NODE_RETURN && length(node.children) > 0 && result != 0
+        push!(plan.nodes, node.children[1])
+        push!(plan.stops, make_parameter_stop(names, node.children[1], result, " in the type of the result"))
+    end
+    for child in node.children
+        push!(path, child)
+        if !plan_parameter_stops!(plan, path, result)
+            return false
+        end
+        pop!(path)
+    end
+    return true
+end
+
+function make_parameter_stop(names::TextTable, node::Node, parameter::Int, place::String)
+    stop = make_node(NODE_STOP, get_number!(names, combine_texts(["the type ", show_unknown_types(get_text(names, parameter)), place, " in a call that selects its method in the run",
+        NOT_IN_RUN_YET])), Node[])
+    stop.number = node.number
+    stop.target = STOP_NOT_YET
+    return stop
+end
+
+# The first type parameter that a type names, or 0.
+function find_used_parameter(names::TextTable, type::Int, parameters::Vector{Node})
+    for parameter in parameters
+        if count_uses(names, type, parameter.name, USE_AT_EACH_PLACE) != 0
+            return parameter.name
+        end
+    end
+    return 0
+end
+
+# The first unknown type that a node or a node in it names, or 0.
+function find_unknown_use(names::TextTable, node::Node)::Int
+    if names_type_in_tree(node)
+        used = find_unknown_part(names, node.name)
+        if used != 0
+            return used
+        end
+    end
+    for child in node.children
+        used = find_unknown_use(names, child)
+        if used != 0
+            return used
+        end
+    end
+    return 0
+end
+
+# The first unknown type in a type, or 0.
+function find_unknown_part(names::TextTable, type::Int)::Int
+    if is_limit(names, type)
+        return find_unknown_part(names, get_limit_type(names, type))
+    elseif has_braces(names, type)
+        for part in get_type_arguments(names, type)
+            used = find_unknown_part(names, part)
+            if used != 0
+                return used
+            end
+        end
+    elseif is_unknown_type(names, type)
+        return type
+    end
+    return 0
 end
 
 # ------------------------------------------------------------------------------------------------------------------------- the kind of a stop

@@ -9,6 +9,10 @@ const EXACT_SLOT_PART = ") where {"
 # In the slot of an exact code, the mark of a type parameter that the call leaves without a type, as `T` of `f(x::Union{Nothing,T})` for `f(nothing)`.
 const NO_TYPE_MARK = "_"
 
+# In the slot of a general code, the mark of each type parameter: `f(Vector) where {*}`. This one code of a method runs for each list of types that a selection in the
+# run finds, so each place of it has the open type of the method there: `Vector` for `Vector{T}`, and the limit of `T` for `T`.
+const GENERAL_MARK = "*"
+
 # Whether a slot is that of the code of a method for a list of types. The text of a type can also end with a brace, but it has no parenthesis outside its braces.
 function is_exact_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
@@ -27,6 +31,29 @@ function make_exact_slot(names::TextTable, method::Int, types::Vector{Int})
     end
     text = get_text(names, method)
     return get_number!(names, combine_texts([get_text_part(text, 1, ncodeunits(text) - 1), EXACT_SLOT_PART, join_texts(texts, ", "), "}"]))
+end
+
+# Whether a slot is that of the general code of a method.
+function is_general_code(names::TextTable, slot::Int)
+    text = get_text(names, slot)
+    count = ncodeunits(text)
+    return count > 1 && get_byte(text, count) == 125 && get_byte(text, count - 1) == 42
+end
+
+# The slot whose code a selection in the run calls for a method: the general code of a method with type parameters, and else the method itself. The slot of a method can
+# have keywords.
+function find_run_code(program::Program, method::Int)
+    names = program.names
+    count = length(ask_signature(program, get_positional_slot(names, method)).parameters)
+    if count == 0 || is_exact_slot(names, method)
+        return method
+    end
+    marks = String[]
+    for index in 1:count
+        push!(marks, GENERAL_MARK)
+    end
+    text = get_text(names, method)
+    return get_number!(names, combine_texts([get_text_part(text, 1, ncodeunits(text) - 1), EXACT_SLOT_PART, join_texts(marks, ", "), "}"]))
 end
 
 # The slot without the list of types: `f(Vector)` for `f(Vector) where {Int}`.
@@ -118,7 +145,34 @@ function put_exact_types!(names::TextTable, slot::Int, tree::Node)
         end
     end
     tree.children = kept
+    if is_general_code(names, slot)
+        put_open_types!(names, tree, parameters)
+        return
+    end
     replace_tree_parameters!(names, tree, parameters, list_found_types(parameters, slot_types))
+end
+
+# Put the types of a general code into the tree of its method. The arguments and the result have open types. In the body, a type parameter is an unknown type, and the
+# check refuses each use of it there.
+function put_open_types!(names::TextTable, tree::Node, parameters::Vector{Node})
+    for argument in tree.children[1].children
+        type = get_argument(argument).children[1]
+        type.name = open_parameter_type(names, type.name, parameters)
+    end
+    if tree.children[2].kind != NODE_NONE
+        tree.children[2].name = open_parameter_type(names, tree.children[2].name, parameters)
+    end
+    replace_tree_parameters!(names, tree, parameters, list_unknown_types(names, parameters))
+end
+
+# The type of a place of a method for each type that its type parameters can be: `Vector{<:Item}` for `Vector{T}`, and `Item` for `T` with the limit `Item`.
+function open_parameter_type(names::TextTable, type::Int, parameters::Vector{Node})
+    types = Int[]
+    for parameter in parameters
+        limit = replace_parameters(names, parameter.children[1].name, parameters, types)
+        push!(types, make_unknown_type(names, make_number_text(length(types) + 1), limit))
+    end
+    return open_filled_type(names, replace_parameters(names, type, parameters, types))
 end
 
 # The type of each type parameter, or the type parameter itself where the call leaves it without a type.
