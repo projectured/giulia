@@ -88,7 +88,7 @@ edit is not refused.
 """
 function set_without_tests(server, branch, text; from = get_program_number(server.store, branch))
     try
-        Giulia.edit_branch!(Giulia.make_edit("set", String[], text), server, branch, string(from))
+        Giulia.edit_branch!(Giulia.make_edit("set", String[], text), server, branch, string(from), typemax(Int))
         return true
     catch exception
         exception isa Union{EditException,MergeException,ReadException} || rethrow()

@@ -294,7 +294,7 @@ of the owner.
   - The small round of `QuestionTest` keeps its 100 edits (4.6 s alone). It also checks that the edits reach the declared facts, with limits
     that fit the 100 edits. The small round of `MergeTest` makes 37 requests now, so its limit for them is 25.
   - `QuestionTest` peaks at 3,023 to 3,096 MB, in its form of `main` too, over the limit of 3,000 MB. The limit of each test file is 3,500 MB
-    now, as the owner decided on 2026-12-20 for [the plan of the tools](../pending/the-tools-of-an-agent-are-functions.md) ("yes, raise the limit to
+    now, as the owner decided on 2026-12-20 for [the plan of the tools](the-tools-of-an-agent-are-functions.md) ("yes, raise the limit to
     3,500 MB"). The branch of that plan has the same change.
   *Part 6, room in the budget again (done 2026-12-22):*
   - At 91 % of the budget, the median of the quiet runs was 58.9 s, so 95 to 96 % would need about 62 s, over the limit of measure 1.
@@ -718,6 +718,9 @@ same run with one process needs 101.7 % after the change:
 | `TestRunTest` | 3.0 % | 1.9 % | 52 | 52 | The test of a run process with another version gets a C compiler that copies the finished file. |
 | `ExplanationTest` | 2.7 % | 1.6 % | 64 | 63 | Both this file and `NewServerTest` ran 24 cases in the server in Julia. |
 | `NewServerTest` | 6.6 % | 5.9 % | 555 | 575 | It checks the expected difference of the 24 cases too. |
+
+**All files need 95.3 % now.** This is the second complete run of the branch, with two processes, which is the run that the daily check takes. The first run after the build used
+120.0 %, because it also filled the cache of machine code of Julia. The shares after the change in the table are those of the run with one process.
 
 The shares before are those of the run with 108.3 %. `InstanceTest` and `NewServerTest` send kills at random times, so their numbers of checks and their shares change from run to run.
 
