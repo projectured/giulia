@@ -69,6 +69,7 @@
 
 #include "Runtime.h"
 #include <errno.h>
+#include <inttypes.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -338,20 +339,21 @@ static bool forget_variable(const Text *name) {
     return true;
 }
 
-// Give the bytes of all variables to the search for free memory, each at an offset of a multiple of 8, as on the stack: each value that a
-// variable points to lives, and its page does not move. The bytes stay until the next call.
-static void hold_variables(void) {
+// Give the bytes of all variables, and those of the result of a request, to the search for free memory, each at an offset of a multiple of 8, as on the
+// stack: each value that a variable points to lives, and its page does not move. The bytes stay until the next call.
+static void hold_variables(const char *result, int64_t result_size) {
     static char *bytes;
     static int64_t room;
-    int64_t size = 0;
+    int64_t size = (result_size + 7) / 8 * 8, offset = 0;
     for (int64_t index = 0; index < variable_count; index++) size += (variables[index].size + 7) / 8 * 8;
     if (size > room) {
         room = 2 * size;
         bytes = reallocate(bytes, room);
     }
     if (size > 0) memset(bytes, 0, size);
-    for (int64_t index = 0, offset = 0; index < variable_count; offset += (variables[index].size + 7) / 8 * 8, index++)
+    for (int64_t index = 0; index < variable_count; offset += (variables[index].size + 7) / 8 * 8, index++)
         memcpy(bytes + offset, variables[index].bytes, variables[index].size);
+    if (result_size > 0) memcpy(bytes + offset, result, result_size);
     hold_words(bytes, size);
 }
 
@@ -667,6 +669,18 @@ static void add_value_calls(Writer *answer, int64_t type, const char *value) {
     for (int64_t index = 0; calls && index < calls->count; index++) add_number(answer, ((const int64_t *)calls->elements)[index]);
 }
 
+// End the tasks of a request whose code came to its end, and return how many of them did not end by themselves. A task that nobody can wake does not
+// count, because it goes away in the next search.
+static int64_t end_request_tasks(const char *result, int64_t result_size) {
+    if (count_open_tasks() > 0) {
+        hold_variables(result, result_size);
+        free_kept_tasks(&program);
+    }
+    int64_t count = count_open_tasks();
+    end_tasks(program.table, count == 0);
+    return count;
+}
+
 // Run the code of a request with its own copy of the arguments. Return false when the connection closed.
 static bool run_evaluation(int connection, Evaluation *evaluation) {
     char *arguments = aligned_alloc(16, (evaluation->argument_size + 15) / 16 * 16 + 16);
@@ -698,7 +712,7 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
         close(done[0]);
     }
     stop_at_test_point(2);
-    hold_variables();
+    hold_variables(NULL, 0);
     struct timespec start;
     clock_gettime(CLOCK_MONOTONIC, &start);
     question_connection = connection;
@@ -709,6 +723,17 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
     prctl(PR_SET_DUMPABLE, 0);
     enum Outcome outcome = call_function(&program, evaluation->code_offset, 0, result, arguments, evaluation->time_limit);
     question_connection = -1;
+    const Fault *fault = get_fault();
+    char open_text[80];
+    Fault open_fault = {.text = open_text};
+    if (outcome == COMPLETE) {
+        int64_t count = end_request_tasks(result, evaluation->result_size);
+        open_fault.size = snprintf(open_text, sizeof open_text, "%" PRId64 " task%s of the request did not end", count, count == 1 ? "" : "s");
+        if (count > 0) {
+            outcome = STOPPED;
+            fault = &open_fault;
+        }
+    } else end_tasks(program.table, false);
     // The print reads what the code made, so it comes before the first byte of the answer. It counts in the time of the request, so a value whose
     // print does not end in time stops the request as a run that does not.
     AnswerPrint print = {0};
@@ -722,7 +747,6 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
     prctl(PR_SET_DUMPABLE, 1);
     int64_t microseconds = measure_microseconds(&start);
     if (outcome != COMPLETE) {
-        const Fault *fault = get_fault();
         if (has_backup) give_failure_to_backup(done[1], outcome, microseconds, fault);
         send_failure(connection, outcome, microseconds, fault);
     } else {
@@ -921,7 +945,7 @@ static void start_copy(int connection, Text *name, const int *files) {
     munmap(output, sizeof *output);
     output = map_output();
     clock_gettime(CLOCK_MONOTONIC, &start_time);
-    hold_variables();
+    hold_variables(NULL, 0);
     search_kept_region(&program);
     stop_at_test_point(21);
     Writer answer = make_answer();

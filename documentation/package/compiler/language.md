@@ -95,6 +95,10 @@ error that names the plan, and nothing that uses it can run. The other definitio
 | `ErrorException` | the exception of `error(text)`, with the field `msg::String`, and of a C function that the system does not have |
 | `BoundsError`, `StringIndexError`, `DivideError`, `InexactError`, `DomainError`, `ArgumentError`, `MethodError`, `FieldError`, `TypeError`, `UndefKeywordError`, `UndefRefError` | the exceptions of Julia, with their fields ([below](#the-exceptions-of-the-faults)) |
 | `WeakRef` | a reference that does not keep its value, with the field `value::Any`, which can change. After a search for free memory, the field is `nothing` when nothing else holds the value ([memory.md](../runtime/memory.md#weak-references)). |
+| `Task` | a task, with the fields `state`, which is `:runnable`, `:done` or `:failed`, `result` and `exception`. A program can read them and not change them ([below](#tasks)). `result` and `exception` are `nothing` until the task ends. In stock Julia they show before that a value that `schedule` or `notify` gave to the wait of the task. |
+| `Base.Condition` | a list of tasks that wait. The name has the `Base.`, so a program can have a struct `Condition` of its own. |
+| `TaskFailedException` | the exception of a wait for a task that failed, with the field `task::Task` |
+| `InterruptException` | the exception of Ctrl-C ([below](#the-stop-by-a-person)) |
 | the name of an abstract type | each value of a struct below it |
 | `Any` | each value |
 | `Union{A,B}` | each value of one of the types |
@@ -164,6 +168,11 @@ place of an open type is an address also, and a number there gets a box
 | an error | `error(text)` throws an `ErrorException` with the text |
 | the calls that waited at a throw | `catch_backtrace()` in a `catch` |
 | a scoped value | `DEPTH[]`, and `with(DEPTH => 1) do` … `end` or `with(f, DEPTH => 1)` ([below](#scoped-values)) |
+| a task | `@async value`, `Task(f)`, `schedule(task)`, `wait(task)`, `fetch(task)`, `yield()`, `current_task()` ([below](#tasks)) |
+| the clock | `sleep(seconds)`, `time()`, `time_ns()` ([below](#the-clock)) |
+| a call that a stop does not end | `disable_sigint(f)` and `disable_sigint() do … end` ([below](#the-stop-by-a-person)) |
+| a condition on which tasks wait | `Base.Condition()`, `wait(condition)`, `notify(condition)`, `Base.isempty(condition)` |
+| the end of another task | `errormonitor(task)`, `Base._wait2(task, waiter)` ([below](#tasks)) |
 | a call of C | `ccall((:name, LIBRARY), Result, (Type,), value)`, where `LIBRARY` is a constant with the name of the library |
 | an index of a struct | `grid[]`, `grid[row]`, `grid[row, column]`, and the same with `= value` after it, for a struct with methods of `getindex` and `setindex!` |
 | an address of C | `C_NULL`, a `Ptr{Cvoid}`; `address + n` and `address - n`, which is `n` bytes away for each type; `Ptr{T}(address)`, the same address with another type; `==` and `!=`, also of addresses of two types; `Int(address)` and `UInt64(address)` |
@@ -308,7 +317,7 @@ end
 | --- | --- |
 | an index | `getindex(object, parts...)` for `object[parts...]`, and `setindex!(object, value, parts...)` for `object[parts...] = value`. A program writes only the brackets. |
 | an operator | `+`, `-`, `*`, `/`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `!`, `&`, `\|`, `<<`, `>>>`, with as many arguments as the operator |
-| a function | `length`, `push!`, `pop!`, `popfirst!`, `copy`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits` |
+| a function | `length`, `push!`, `pop!`, `popfirst!`, `copy`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify` |
 | a change of a type | the name of a type of numbers, `Bool`, `Char`, `Symbol`, `String` |
 
 - **A method needs a type of the program.** At one place or more, it takes only structs and abstract types of the program. So no edit changes what
@@ -368,6 +377,17 @@ when they are one closure of the text with the same values of its variables.
 - **For each other value,** the run finds the code, and the result has the type `Any`. `value::Type` makes it exact again: `if is_match(item)::Bool`.
 - **`value::Type`** gives the value the type `Type`. The run stops with a `TypeError` when the value has another type. The checker refuses a type that the
   value can never have.
+- **A function passes on that a call gave no value.** A `return` does not use the value of its call, and neither does a call as a statement. So `return action()` in a function around a block is right for each
+  block: when `action` gives no value, the function gives none either, and only a use of its result stops the run. A `provides` that names the result is such a use.
+
+  ```julia
+  function call_logged(action::Function, lines::Vector{String})
+      push!(lines, "start")
+      return action()                                 # a value, or none
+  end
+  call_logged(() -> push!(lines, "work"), lines)      # right: nobody uses a value
+  count = call_logged(() -> length(lines), lines)     # right: the block gives one
+  ```
 
 **A call of a value stops the run** in these cases. Each one but the last throws the exception of Julia:
 
@@ -484,6 +504,108 @@ end
 
 The reasons are in [decision 159](../../design/architecture-decisions.md#159-a-scoped-value-has-its-first-value-in-a-method-and-the-run-takes-back-what-a-with-set).
 
+## Tasks
+
+A program can have many tasks. All of them share one thread: one task runs until it waits or ends, and then the next one runs.
+
+```julia
+function count_in_tasks(numbers::Vector{Int})::Int
+    counts = Int[]
+    tasks = Task[]
+    for number in numbers
+        push!(tasks, @async begin
+            yield()                              # the other tasks run now
+            push!(counts, number)                # no lock: a task stops only where it waits
+        end)
+    end
+    for task in tasks
+        wait(task)
+    end
+    return length(counts)
+end
+```
+
+- **The order is that of stock Julia with one thread.** The tasks that can run stand in one line. `@async`, `schedule`, `yield`, a `notify` and the end of a task put tasks at the end of the line, and
+  a wait takes the first one.
+- **`@async value`** makes a task and puts it into the line. It gives the task. The value is the body of a closure, so it shares the variables around it. A block has the form `@async begin` … `end`, and it
+  gives a value only with `return`. `fetch` of a task that gave no value, with a use of the result, ends the run.
+- **`Task(f)`** makes a task that does not run yet, for a function without arguments. `schedule(task)` puts it into the line and gives the task.
+- **`wait(task)`** goes on when the task ended. **`fetch(task)`** also gives the value of its function. The value has the type `Any`, so a program writes `fetch(task)::Int`.
+- **`yield()`** lets each task that stands in the line run first. **`current_task()`** gives the task that runs.
+- **`wait(condition)`** waits until another task calls `notify(condition, value)`, and gives this value. `notify` wakes all tasks that wait, or the first one with `all = false`, and gives their number.
+  Without a value, the wait gives `nothing`. `wait(condition)` in a loop with a test is the way to wait for a state, because another task can change the state before the task runs again.
+- **An exception** that no `catch` in the task takes ends this task, and the others go on. `task.state` is then `:failed`, and `task.exception` has the exception. Each `wait` and `fetch` of the task throws a
+  `TaskFailedException`. When this exception ends the run, the reason of the run names the exception inside of the task and the calls that waited there. A failed task for which nobody waits says nothing, as in Julia.
+- **`errormonitor(task)`** gives the task, and writes one line to the standard error when an exception ends it: `UNHANDLED TASK ERROR: ` and the exception. It is an effect outside of the program.
+- **`Base.isempty(condition)`** says whether no task waits for the condition. **`Base._wait2(task, waiter)`** puts the task `waiter`, which did not start, into the line when `task` ends. The library uses both, and Julia
+  has them with these names.
+- **Locks, conditions with a lock, events, timers and channels** are functions of [the library](../library/library.md#the-tasks), such as `lock(owned) do` … `end` and `take!(channel)`.
+- **`schedule(task, exception; error = true)`** ends the wait of a task with an exception, which its `try` can take. A task that did not start fails with it. `notify(condition, exception; error = true)` does
+  the same for the tasks that wait for the condition.
+- **What a new task gets:** the scoped values and the declarations that are active where the program makes it. It gets no `try`, no measure and no `throws` of its maker.
+- **The end.** The run ends when its first task ends, which is the one that called the function of the run. The other tasks then go away without their `finally`, as at the end of a program in Julia. A request of an
+  instance fails then ([instance.md](../runtime/instance.md#the-tasks-of-a-request)).
+- **When each task waits,** the run ends with the reason `each task waits for another one`. No `catch` takes it. Stock Julia hangs there.
+- **A task that nobody can wake** goes away at the next search for free memory, without its `finally`, as in Julia.
+- **Own methods:** a program writes `Base.wait(event::Event)`, and the same for `fetch` and `notify`, for its own structs.
+- **The facts of a method.** A start, a wait and a `notify` change the memory of the run, so the method can not keep `reads_only`, and the result can differ, so it can not keep `same_result`. While a task waits,
+  another one can change each object and never wake it, so nothing is known about the end of a wait, and an exception of each type can come out of it. A method that starts a task has each outside effect of the
+  body of the task, but the exceptions of the body do not leave the method. A program that only starts tasks can keep `ends`.
+
+**Differences from Julia.** A `$` before a value in an `@async` is refused. So are `@spawn`, `@lock` and `@sync`, and the message names what to write now. `wait` of the task that runs throws an `ErrorException`
+with the text of Julia, where Julia throws a type that it does not export. Julia gives a block without `return` the value of its last statement, and this language gives it no value.
+
+### The clock
+
+- **`sleep(seconds)`** lets the task wait for this time or a little longer, and the other tasks run. The number has any number type. When all tasks sleep, the process uses no processor time. A number below 0 and `NaN`
+  throw an `ArgumentError`, and a number whose milliseconds do not fit into a `UInt64` throws an `InexactError`, as in Julia.
+- **Tasks that sleep** go on in the order of their times. Two with the same time go on in the order of their calls.
+- **`time()`** gives the seconds since 1970 as a `Float64`, and **`time_ns()`** the nanoseconds of a clock that nobody sets, as a `UInt64`.
+- **The facts of a method.** What the three functions do depends on the machine, so each one is an effect outside of the program. A test that uses them needs `declares(outside_effect)`. `sleep` is also a wait for other
+  tasks, as `yield()`.
+- **The time limit** of a test and of a request counts the time in which all tasks sleep.
+
+**Difference from Julia.** Julia sleeps for whole milliseconds and 1 ms more, and this language for the time that the program gives.
+
+### The stop by a person
+
+Ctrl-C stops the run of a program with an `InterruptException`, also in a loop without calls. A `catch` can take it, and each `finally` runs.
+
+```julia
+function run_steps(steps::Vector{Step})
+    try
+        for step in steps
+            run_step(step)
+        end
+    catch exception
+        exception isa InterruptException || rethrow()
+        return "stopped"
+    end
+    return "ready"
+end
+```
+
+- **The first task gets the exception,** at once when it runs, and else as the end of its wait. When another task computes at this moment, the first task runs before it. When the first task stands in the
+  line already, its wait has its value, and the exception comes after the wait.
+- **The place:** the start of a function that calls another one, a loop after at most 1,024 passes, and each wait. A C function comes to its end first.
+- **During a `finally` and inside `disable_sigint`,** the stop waits until the end of the block. `disable_sigint(f)` calls `f`, a function without arguments, and gives its value, as in Julia:
+
+  ```julia
+  disable_sigint() do
+      write_list(file, names)
+      write_list(file, sizes)          # the file has both lists, or none
+  end
+  ```
+
+- **A second Ctrl-C** ends the process when the first one did not arrive yet, without a `finally`.
+- **When no `catch` takes the exception,** the run ends with the reason `InterruptException()`. An executable then has the exit code 1. `giulia run` prints the fault of its step and ends.
+- **The facts of a method** do not name this exception, as they do not name a full stack. So a method that declares `throws_nothing` keeps its declaration.
+
+**Differences from Julia.** A `finally` of Julia can end in its middle at a Ctrl-C, and here it runs to its end. A script of Julia ends at Ctrl-C without an exception, unless it calls `Base.exit_on_sigint(false)`, and here the
+exception comes in each run.
+
+The reasons are in [decision 169](../../design/architecture-decisions.md#169-the-tasks-of-a-program-share-one-thread-and-have-the-order-of-julia). [tasks.md](../runtime/tasks.md) says how the run process does it.
+
 ## The cases where the result of Julia needs care
 
 - A throw that no `catch` takes ends the run in both systems. The reason is the text of an `ErrorException`, and the print of another value,
@@ -547,6 +669,7 @@ end
   other place, and a value without the field gives its `FieldError` before this change. The run itself changes no value: where Julia converts one then, Giulia ends the run. A struct
   that can not change ends the run too.
 - **A field that only Julia has,** such as `size` of an array, `hash` of a `DataType`, or a variable from outside that a closure uses, ends the run. No `catch` takes these ends.
+- **A `Task`** gives its `state`, `result` and `exception`, as when the compiler knows the type. A write into one of them ends the run.
 - **A tuple** without names has no field with a name, so the run ends there too. Julia throws a `FieldError` with the type of the tuple, and the language has no
   `typeof` of a tuple in the place of an open type.
 - **A tuple with names** ends the run too, also when it has a part with this name: the type of the result comes from the structs, and a part can have each type. A test comes first, as in
@@ -590,7 +713,8 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 - **The print of a `TypeError` can name the types of a `Union` in another order than Julia,** and it keeps a type below another one of them. The order of Julia depends on the names and the
   fields of the types, and a server shows a kept result with the names of now.
 - **What no `catch` takes:** the limits of Giulia, which Julia does not have: full memory, the time limit, the exponent of a float outside of -4096 to 24576, a use
-  of the result of a called value that gave none, some uses of [a field of a value of an open type](#a-field-of-a-value-of-an-open-type), and a name that no part of a tuple has ([Tuples with names](#tuples-with-names)). A broken
+  of the result of a called value that gave none, some uses of [a field of a value of an open type](#a-field-of-a-value-of-an-open-type), a name that no part of a tuple has ([Tuples with names](#tuples-with-names)), and a run in
+  which each task waits. A broken
   declaration ends the run too, because the program then states a wrong fact about itself. A full stack inside a function of a C library ends the run
   ([runtime.md](../runtime/runtime.md#a-full-stack)).
 - **A `try` always takes a full stack of its body.** Stock Julia does not count a full stack as a throw of a function. So it removes the `catch` of a call
@@ -736,6 +860,16 @@ default constructor of a struct with an error is blocked by the struct.
 | ``the scoped value DEPTH needs Int, the value gives String`` | a value of a `with` that does not fit |
 | ``the scoped value DEPTH needs Int, its first value gives Float64`` | a first value that does not fit the written type |
 | ``LIMIT is no scoped value`` | a `with` that names another constant |
+| ``write a task as `@async value` or as `@async begin … end`, …`` | an `@async` without a value or with two values, such as `@async x -1` |
+| ``a `$` before a value is not in the language; …`` | `@async show(\$x)`, where Julia copies the value into the task |
+| `` `@spawn` is not in the language yet; …`` | `@spawn value` and `Threads.@spawn value`; `@lock` gets a message with `lock(name) do` |
+| ``write `Task(f)`, where `f` is a function without arguments, …`` | a `Task` of another value, or of a function that takes values |
+| ``write `schedule(task)`, …``, ``write `notify(condition)` or …`` | another number of values, or a keyword that Julia does not have there |
+| ``write `errormonitor(task)` ``, ``write `Base.isempty(condition)` ``, ``write `Base._wait2(task, waiter)` `` | another number of values, or a keyword |
+| ``write `sleep(seconds)` ``, ``sleep needs a number of seconds, …`` | a `sleep` without a value, with two values, or with a value that is no number |
+| ``write `disable_sigint() do … end` or `disable_sigint(f)` `` | a `disable_sigint` without a function, or with two values |
+| ``wait needs a Task or a Base.Condition, x gives Int`` | a `wait` for another value; `fetch`, `errormonitor` and `Base._wait2` need a task, `notify` and `Base.isempty` a condition |
+| ``there is no type Condition; the condition on which tasks wait is `Base.Condition` `` | `Condition` without its `Base.` in a program that has no struct with this name |
 | ``write a loop as `for name in first:last`, …`` | another form of loop |
 | ``` `...` in a tuple is not in the language yet; …``` | `(a, items...)`, and `a, rest... = items` |
 | ``each part of a tuple with names has a name, as in `(width = 3, height = 4)`, …`` | `(width = 3, 4)`, `(; f(x))` |
@@ -806,7 +940,7 @@ messages about types come from [Checker.gl](../../../compiler/Checker.gl).
 
 ## What the language does not have
 
-The language has no macros, no global state but the scoped values, no type parameters that the checker knows, no tasks and no `Dict`.
+The language has no macros but `@async`, `@noinline`, no global state but the scoped values, no type parameters that the checker knows, one thread and no `Dict`.
 Each of them has a plan:
 
 | Not in the language | Plan |
@@ -816,7 +950,7 @@ Each of them has a plan:
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
 | tuples of each length, dictionaries, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | `Ref` | [a-program-opens-a-window.md](../../../plan/pending/a-program-opens-a-window.md) |
-| tasks, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
+| `@lock` and `@sync`, a channel for one type, threads, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
 | `WeakKeyDict`, the text of an exception and of the calls that waited (`showerror`) | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
 
 [delivery-roadmap.md](../../requirement/delivery-roadmap.md) gives the state of each plan.

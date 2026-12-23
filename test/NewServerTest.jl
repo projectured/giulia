@@ -2083,6 +2083,17 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "a test that sleeps declares an outside effect, and its sleep counts for its time limit" begin
+        program(first) = "function pause(seconds::Float64)\n    sleep(seconds)\n    return time() > 1.0\nend\nfunction test_pause()\n$first    return pause(0.01)\nend\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test contains(last(send("set", "main"; input = program(""))), "pause(Float64) can have an effect outside of the program, and a test has none unless it declares `outside_effect`")
+                @test contains(last(send("set", "main"; input = program("    declares(outside_effect)\n"))), "\"passed\": 1, \"problems\": []")
+                @test contains(last(send("set", "main"; input = program("    declares(outside_effect)\n    sleep(3600)\n"))), "{\"test\": \"test_pause()\", \"outcome\": \"time_over\"")
+            end
+        end
+    end
+
     @testset "a run at level 2 ends when an exception leaves a method whose declaration does not name it" begin
         program = """
             struct NotFound <: Exception

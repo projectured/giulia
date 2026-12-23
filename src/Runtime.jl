@@ -3,7 +3,7 @@
 const RUNTIME_FOLDER = joinpath(dirname(@__DIR__), "runtime")
 
 "The C compiler of the machine, with its options. The compiler in Julia compiles its machine code with it."
-const C_COMPILER = `cc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -rdynamic`
+const C_COMPILER = `cc -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -fcf-protection=none -rdynamic`
 
 """
 Compile the run process with `runtime/compile.sh`, and put it at a path. A file that has the same version stays. The script writes a new file and

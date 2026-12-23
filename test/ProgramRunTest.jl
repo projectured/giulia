@@ -187,6 +187,41 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
         end
     end
 
+    @testset "a stop by a person ends the program, in a step and between two steps" begin
+        # The program sends the signal of Ctrl-C to its own process, so the place of the stop is the same in each run.
+        press = """
+            const LIBC = "libc.so.6"
+            function press(position::Int)
+                ccall((:raise, LIBC), Int32, (Int32,), Int32(2))
+                while position > 0
+                    position = position + 1
+                end
+                return position
+            end
+            """
+        read_rest(process) = (lines = readlines(process); wait(process); (lines, process.termsignal))
+        with_open_server() do server, send
+            for (branch, limit, rest) in (("in-step", "press(state.position)", "{\"step\": 1, \"fault\": \"stopped\", \"reason\": \"InterruptException()\"}"),
+                                          ("at-end", "press(0)", "{\"step\": 1, \"state\": {\"position\": 0, \"speed\": 2}}"))
+                send("branch", branch, "main")
+                @test first(send("set", branch; input = replace(EXAMPLE, "State(0, 2)" => "State(1, 2)", "wrap(state.position + state.speed)" => limit) * press)) == 0
+                with_run(server, branch) do process
+                    @test startswith(readline(process), "{\"program\": ")
+                    @test readline(process) == """{"step": 0, "state": {"position": 1, "speed": 2}}"""
+                    @test read_rest(process) == ([rest], Base.SIGINT)
+                end
+            end
+            send("branch", "between", "main")
+            @test first(send("set", "between"; input = EXAMPLE)) == 0
+            with_run(server, "between", 3_600_000) do process
+                readline(process)
+                @test readline(process) == """{"step": 0, "state": {"position": 0, "speed": 2}}"""
+                kill(process, Base.SIGINT)
+                @test read_rest(process) == (String[], Base.SIGINT)
+            end
+        end
+    end
+
     @testset "the program table grows with the program" begin
         with_open_server() do server, send
             send("set", "main"; input = "function make_state()\n return 1\nend\nfunction keep(x::Int)\n return x\nend\nfunction advance(state::Int)\n return keep(state)\nend")

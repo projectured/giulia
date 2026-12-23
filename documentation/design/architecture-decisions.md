@@ -3925,6 +3925,44 @@ with_calls         = the time of the samples in which it is in the list
 - **Shown by:** [ProfileTest.jl](../../test/ProfileTest.jl), whose run process compares the list of a sample with the calls and the returns after each instruction, and [profile.jl](../../probe/profile.jl), which does it for the whole language program,
   compares the shares with `perf`, and measures the cost. The plan has the numbers.
 
+## 169. The tasks of a program share one thread, and have the order of Julia
+
+> **Status:** a proposal of the assistant inside of the design that the owner approved on 2026-12-23 · **Read more:** [language.md](../package/compiler/language.md#tasks),
+> [tasks.md](../package/runtime/tasks.md)
+
+```julia
+first = @async begin
+    push!(log, "a")
+    yield()
+    push!(log, "c")
+end
+push!(log, "b")                      # with `wait(first)` after it, the log is always b, a, c
+```
+
+- **The tasks that can run stand in one line, and only a wait or an end continues the next one.** This is what stock Julia does with one thread, so a test compares the exact order of two programs and not only
+  their results. A task needs no lock around a step without a wait. **Rejected: a task gives way at a check after some time.** Then the order depends on the speed of the machine, and a test does not give the same
+  result each time.
+- **`Base.Condition` is a list in the run process,** and not a struct of the library. A stop takes a task out of the list in which it waits. With a list in the library, an `unlock` could wake a task that a stop
+  already took, and then no other task gets the lock. Locks, channels and events are code of the language on this one type.
+- **A task is an object, and its stack counts only while the object lives.** So a task that waits for something that nobody can give goes away, as in Julia. **Rejected: each stack keeps its values until the end of
+  the run,** because a program with many lost tasks then needs memory for each of them.
+- **The run ends when each task waits.** Stock Julia hangs. A test that hangs would end only at its time limit, with a reason that does not name the cause. No `catch` takes it, because the line is empty and no
+  task can go on.
+- **A task keeps the declarations of the method that makes it.** So `no_outside_effect` holds for all that a method starts, also after the method ended. It does not keep the measures: a task is no part of the
+  recursion of its maker.
+- **The language has only what a list of tasks needs,** and the library has the rest. `Base.isempty(condition)` and `Base._wait2(task, waiter)` are in the language, because no code outside of the run process can answer
+  the first one, and the second one makes a task wait before it runs. **Rejected: a count of the waiting tasks in each lock,** because a stop changes the list without the lock, and then another task gets the lock than in Julia.
+- **The compiler knows the functions of the tasks,** because a wait lets other code run. So the facts of a method name the wait as their cause. **Rejected: C functions with a declaration,** because no declaration
+  says that other tasks run.
+- **A task keeps an object, as C does.** The line of the tasks that can run holds a task that no argument reaches, and a task holds the value that a `schedule` or a `notify` gives it. So `keeps_nothing` is a no for a
+  method that starts or wakes a task, and the result of `@async` is not fresh. A wait counts as a step that makes values, because the other tasks run in it. **Rejected: an unknown,** because the step that gives
+  the value away is known.
+- **The report of a failed test compares a call also where it gives way to another task,** because that task sees what the call did until then. The tasks that can run, with the values that they get, are a part of
+  this comparison. **Rejected: only the end of a call counts,** because a value that another task took out in the meantime is no longer there at the end, and the report would then name no function.
+- **What differs from stock Julia:** `$` in an `@async`, `@lock`, `@sync` and `@spawn` are errors with a message, and a block without `return` gives no value.
+- **Shown by:** [TaskTest.jl](../../test/TaskTest.jl) and [TaskLibraryTest.jl](../../test/TaskLibraryTest.jl), with random programs in the order of stock Julia, also with a search at each check, and the comparison
+  `tasks` ([TaskComparison.jl](../../test/TaskComparison.jl)) with random texts of programs and with the reports of random edits.
+
 ## 170. A summary says whether the result of a call is new, and whether only the caller has it
 
 **Built in [Summary.gl](../../compiler/Summary.gl) and [FactsAnswer.gl](../../server/FactsAnswer.gl)** by step 8 of

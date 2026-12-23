@@ -85,6 +85,8 @@ function add_condition_checks(expression)
     is_c_call(expression) && return add_c_call_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
     is_print_call(expression) && return Expr(:call, GlobalRef(@__MODULE__, :print_values), string(expression.args[1]), map(add_condition_checks, expression.args)...)
     is_memory_call(expression) && return add_memory_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
+    is_task_call(expression) && return add_task_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
+    is_task_start(expression) && return add_start_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
     is_value_read(expression) && return :($(GlobalRef(@__MODULE__, :read_value))($(add_condition_checks(expression.args[1]))))
     is_assignment(expression) && return Expr(expression.head, add_target_checks(expression.args[1]), add_condition_checks(expression.args[2]))
     is_scoped_read(expression) && return Expr(:call, GlobalRef(@__MODULE__, :read_scoped_value), expression.args[1])
@@ -487,6 +489,43 @@ function check_same_result(function_name::String)
     start = ACTIVE_DECLARATION[]
     is_same_result(start) && throw(DeclarationError("$start `$function_name`"))
     return nothing
+end
+
+"Whether an expression is a call of a function of the tasks that changes the memory of the run. `fetch` waits as `wait` does."
+is_task_call(expression) = Meta.isexpr(expression, :call) && expression.args[1] in (:schedule, :yield, :wait, :fetch, :notify)
+is_task_start(expression) = Meta.isexpr(expression, :macrocall) && expression.args[1] === Symbol("@async") || Meta.isexpr(expression, :call, 2) && expression.args[1] === :Task
+
+"""
+`Task(f)` and `@async value` whose function runs without the measures of the method that makes the task: the task is no part of the recursion of this
+method. An `@async` also puts the task into the line, which changes the memory of the run.
+"""
+function add_start_check(start::Expr)
+    run_without_measures = GlobalRef(@__MODULE__, :run_without_measures)
+    start.head === :call && return :(let action = $(start.args[2]); Task(() -> $run_without_measures(action)); end)
+    body = Expr(:call, run_without_measures, Expr(:->, Expr(:tuple), start.args[end]))
+    return Expr(:block, :($(GlobalRef(@__MODULE__, :check_memory_change))("schedule")), Expr(:macrocall, start.args[1:end-1]..., body))
+end
+
+run_without_measures(action) = Base.ScopedValues.with(action, ACTIVE_MEASURES => Base.ImmutableDict{String,Int}())
+
+"A call of a function of the tasks that goes to `call_task_function`. Keywords behind a `;` stay the first part of the call."
+function add_task_check(call::Expr)
+    is_first(argument) = Meta.isexpr(argument, :parameters)
+    values = call.args[2:end]
+    return Expr(:call, GlobalRef(@__MODULE__, :call_task_function), filter(is_first, values)..., call.args[1], filter(!is_first, values)...)
+end
+
+"""
+Call a function of the tasks behind its check. A method of the program, such as `Base.wait(event::Event)`, has no check. What a wait gives depends on
+the other tasks, so it breaks an active `same_result` too.
+"""
+function call_task_function(task_function, values...; keywords...)
+    if task_function in (schedule, yield, wait, fetch, notify) && (isempty(values) || values[1] isa Union{Task,Base.Condition})
+        name = task_function === fetch ? "wait" : string(nameof(task_function))
+        check_memory_change(name)
+        name in ("wait", "yield") && is_same_result(ACTIVE_DECLARATION[]) && throw(DeclarationError("$(ACTIVE_DECLARATION[]) `$name`"))
+    end
+    return task_function(values...; keywords...)
 end
 
 "Whether an expression is `name[]`, which can be the read of a scoped value."
