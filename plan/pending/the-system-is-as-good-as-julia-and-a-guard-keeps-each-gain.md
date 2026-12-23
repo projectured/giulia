@@ -1357,6 +1357,7 @@ loop, we should think about that". The points below are proposals of the assista
 - [x] The buffer (23.1). [Section 23.4](#234-the-buffer-and-the-native-code-as-built) has the results.
 - [x] The native code (23.2).
 - [x] The probe of the read of a page (23.3). [Section 23.5](#235-the-probe-of-the-read-of-a-page) has the results. It changed nothing in the product.
+- [ ] The towers of Hanoi in the measures, against Julia and against C, on a branch of its own after the land of the first two ([section 23.7](#237-the-towers-of-hanoi-in-the-measures)).
 - [ ] The read of a page in the `while` loops of all code, on a branch of its own after the land of the first two ([section 23.6](#236-the-design-of-the-read-of-a-page)).
 
 **The owner, 2026-12-23,** after the results: "Yes to both". So `buffer-and-native` lands with new records for native code and with the three rows above 2 % of section 23.4, and the read of a page follows after this
@@ -1522,3 +1523,18 @@ So no test gets a turn from the count today, and a program with tasks does not n
 
 **The end of the step:** `Fannkuch` needs at least 6 % less time and `Quicksort` at least 4 % less, no program of the measure gets slower by more than 1 %, and each test of a stop passes with an executable. The
 comparison `tasks`, `TaskTest` and `TaskLibraryTest` pass. One new test lets a stop arrive while another task computes and the first task is in a `while` loop without a call. When one of these does not hold, the count stays, and the plan gets the reason.
+
+### 23.7 The towers of Hanoi in the measures
+
+**The owner, 2026-12-24:** "yes, add Hanoi with both rows after the land". No program of the measures prints lines today, so nothing guards the gain of the buffer and of the print without a text. Only the count of the
+writes has a test ([PrintTest.jl](../../test/PrintTest.jl)). This step comes before the read of a page, because it is small.
+
+1. **The program** `measure/Hanoi.gl` prints the steps of [the towers of Hanoi](../../example/hanoi.gl). A round moves a fixed number of disks. It has the rows of the other programs, also those against Julia, and
+   the outputs of the systems must be the same, line by line.
+2. **The C version** `measure/Hanoi.c` prints with `printf`. It is built with `-O2` for the processor of this machine, and it has a buffer of 64 kB as Giulia has. So the row compares the code and not the size of the
+   buffer. The new rows are the processor time of a round in C, and Giulia against C with the limit 1.
+3. **No start counts,** for no system, because a round is the difference of two runs. So the ratios can differ from the first ones of 2026-12-23: 0.20 against Julia and 0.65 against C.
+4. **Before each land** the exact run compares the size of the file, the instructions of a round and the memory of the work. The two ratios are times, so only the run of the times compares them. No timer starts that run
+   before step 6 is done.
+
+**The end of the step:** the rows have records, and a version of Giulia without the buffer or with a text for each print fails a check. **Not in this step:** C versions of the other programs.
