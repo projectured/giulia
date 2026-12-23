@@ -320,6 +320,13 @@ If a limit does not hold, the report names the cause. The owner then decides how
 
 The linker puts code and data on pages of their own, so a file grows in steps of 4,096 bytes. In step 4, 2,664 bytes of the code make `parse` about as fast as in Julia.
 
+The run process is a part of each executable and of `giulia`, so these files grow too. The owner approved this on the same day, before the report had the numbers of this table:
+
+| | Before step 3 | With step 3 | With step 4 |
+|---|---|---|---|
+| An ordinary executable that only gives a number | 159,835 | 168,027, 5.1 % more | about 172,100, 2.4 % more, computed from the size of the run process |
+| `giulia` | 409,656 | 422,528, 3.1 % more | 435,736, 3.1 % more |
+
 ## 8. Not in this plan
 
 - **The text of a struct, an array, a type or an exception,** `show`, `repr`, `sprint` and `print(io, x)`: step 4 of the plan of the values.
