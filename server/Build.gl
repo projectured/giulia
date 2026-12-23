@@ -3,7 +3,7 @@
 # mark at its end.
 #
 # The parts of the file:
-#   the run process   the bytes of the small run process, which hold only the code of a run
+#   the run process   the bytes of the small run process, which hold only the code of a run. A small build leaves out the names for a debugger at their end.
 #   the list          64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function in the code,
 #                     the form, the place and the size of the code in the file, the size of the source, and the size of the conditions; then a slot and a
 #                     place for each block
@@ -17,6 +17,7 @@
 
 const EXECUTABLE_MARK = "giulia:1"           # the last 8 bytes of an executable
 const PAGE_SIZE = 4096
+const SEGMENT_HEADER_SIZE = 56               # in a file in the 64-bit ELF format
 const FORM_TAKES_ARGUMENTS = 1
 const FORM_GIVES_NUMBER = 2
 const EXECUTABLE_FORMS = "an executable starts with a function that takes Vector{String} or nothing, and gives Int or nothing"
@@ -40,9 +41,16 @@ struct Executable
     fault::String
 end
 
+# What the command says about the file.
+struct BuildOptions
+    level::Int                               # the safety level, or `PROCESS_LEVEL`
+    is_small::Bool                           # the file has no names for a debugger
+end
+
 # `giulia build`, at a safety level or at that of the process. A build below level 2 runs the tests at its level first, and its answer has their results. It
 # writes the file also when a test does not pass, as an edit is stored then.
-function answer_build(store::Store, branch::String, function_text::String, path::String, level::Int)
+function answer_build(store::Store, branch::String, function_text::String, path::String, options::BuildOptions)
+    level = options.level
     number = get_branch_program(store, branch)
     bound = open_program(store, number)
     tests = make_json_writer()
@@ -51,7 +59,7 @@ function answer_build(store::Store, branch::String, function_text::String, path:
         tests = find_test_answer(bound, make_test_request(true, level, ANSWER_LIMIT)).value
     end
     use_safety_level!(bound, level)
-    executable = make_executable(bound, branch, number, function_text)
+    executable = make_executable(bound, branch, number, function_text, options.is_small)
     if executable.fault != ""
         refuse_request(store, executable.fault)
     end
@@ -77,8 +85,8 @@ function refuse_executable(reason::String)
     return Executable(UInt8[], 0, 0, String[], reason)
 end
 
-# The executable that starts with a function of a program. The same program and function give the same bytes.
-function make_executable(bound::BoundProgram, branch::String, number::Int, function_text::String)
+# The executable that starts with a function of a program. The same program, function and `is_small` give the same bytes.
+function make_executable(bound::BoundProgram, branch::String, number::Int, function_text::String, is_small::Bool)
     program = bound.program
     names = program.names
     start = find_entry_slot(bound, function_text)
@@ -123,6 +131,9 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     slot_names = UInt8[]
     append_slot_names!(slot_names, make_shown_names(bound, reached, image.slot_numbers))
     bytes = read_run_process()
+    if is_small
+        bytes = remove_debugger_parts(bytes)
+    end
     list_place = length(bytes)
     text_type = 0
     array_type = 0
@@ -338,6 +349,29 @@ function read_run_process()
     bytes = make_bytes(size[1])
     ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Int, Int), bytes, address, size[1])
     return bytes
+end
+
+# The bytes of a run process without the parts that only a debugger reads: the names of its functions, and the table of the sections. A start of the file
+# loads its segments, so the result ends with the last segment, and its header says that there is no table of sections.
+function remove_debugger_parts(bytes::Vector{UInt8})
+    table = read_number(bytes, 32, 8)
+    count = read_number(bytes, 56, 2)
+    size = table + SEGMENT_HEADER_SIZE * count
+    for index in 0:(count - 1)
+        header = table + SEGMENT_HEADER_SIZE * index
+        segment_end = read_number(bytes, header + 8, 8) + read_number(bytes, header + 32, 8)
+        if segment_end > size
+            size = segment_end
+        end
+    end
+    others = UInt8[]
+    for index in 1:size
+        push!(others, bytes[index])
+    end
+    # The place of the table of the sections; then the size of a section header, their count, and the section with their names.
+    write_number!(others, 40, 0, 8)
+    write_number!(others, 58, 0, 6)
+    return others
 end
 
 # Write an executable in one step, so a process that runs the old file keeps the old file.

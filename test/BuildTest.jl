@@ -720,6 +720,59 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "a build with --small leaves out the names for a debugger, and its file runs as the one without it" begin
+        # The bytes of the run process in a file, and the machine code of its program.
+        function split_file(path)
+            bytes = read(path)
+            read_word(place) = only(reinterpret(Int64, bytes[place + 1:place + 8]))
+            list_place = read_word(length(bytes) - 16)
+            return bytes[1:list_place], bytes[read_word(list_place + 5 * 8) + 1:end - 16]
+        end
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = COUNT_WORDS)) == 0
+                notes = joinpath(folder, "notes.txt")
+                write(notes, NOTES)
+                # The files have one name in folders of their own, because a file names itself in each line of a fault.
+                function build(name, words...)
+                    path = joinpath(mkpath(joinpath(folder, name)), "count-words")
+                    code, answer = send("build", (word == "FILE" ? path : word for word in words)...)
+                    @test code == 0 && read_number_field(answer, "size") == filesize(path)
+                    return path
+                end
+                start = "count_words(Vector{String})"
+                whole = build("whole", "main", start, "FILE")
+                small = build("small", "main", start, "FILE", "--small")
+                whole_process, whole_code = split_file(whole)
+                small_process, small_code = split_file(small)
+                @test filesize(small) < filesize(whole) && small_code == whole_code
+                # The bytes that the system loads are the same, but for the table of the sections in the header of the file.
+                @test findall(whole_process[1:length(small_process)] .!= small_process) ⊆ [41:48; 59:64]
+                @test all(==(0), small_process[[41:48; 59:64]])
+                for (process, has_names) in ((whole_process, true), (small_process, false))
+                    names = String(copy(process))
+                    @test (occursin("run_executable", names), occursin(".symtab", names)) == (has_names, has_names)
+                end
+                for arguments in ([notes], String[], [joinpath(folder, "missing.txt")])
+                    @test run_file(`$small $arguments`) == run_file(`$whole $arguments`)
+                end
+                # The client makes a whole path from the name of the file, at each place of the options.
+                orders = [["--small", "main", start, "FILE"], ["main", "--small", start, "FILE"], ["main", start, "--small", "FILE"],
+                          ["--safety", "1", "main", "--small", start, "FILE"], ["main", start, "FILE", "--small", "--safety", "1"]]
+                paths = [build("order-$index", words...) for (index, words) in enumerate(orders)]
+                @test all(path -> read(path) == read(small), paths[1:3]) && read(paths[4]) == read(paths[5])
+                cd(folder) do
+                    @test first(send("build", "--small", "main", start, "relative")) == 0
+                end
+                @test read(joinpath(folder, "relative")) == read(small)
+                # A second build without the option has all names again, and an unknown word gives the help.
+                @test read(build("again", "main", start, "FILE")) == read(whole)
+                code, answer = send("build", "main", start, joinpath(folder, "unknown"), "--smaller")
+                @test code == 1 && startswith(answer, "usage:") && !ispath(joinpath(folder, "unknown"))
+            end
+        end
+    end
+
     @testset "an executable starts with the small run process that giulia carries, which has no code of the server" begin
         mktempdir() do folder
             with_new_server(folder) do send
