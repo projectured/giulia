@@ -27,10 +27,12 @@ compiler/Keyword.gl
 compiler/Closure.gl
 compiler/LanguageMethod.gl
 compiler/Checker.gl
+compiler/StructStep.gl
 compiler/ClosureCheck.gl
 compiler/TupleCheck.gl
 compiler/LlvmHelper.gl
 compiler/LlvmText.gl
+compiler/StructCheck.gl
 compiler/LlvmOperation.gl
 compiler/LlvmTuple.gl
 compiler/OpenOperation.gl
@@ -48,6 +50,7 @@ compiler/Summary.gl
 compiler/Task.gl
 compiler/Cause.gl
 compiler/Restriction.gl
+compiler/StructCondition.gl
 compiler/Cycle.gl
 compiler/Thing.gl
 compiler/Binder.gl

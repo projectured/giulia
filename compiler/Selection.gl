@@ -156,8 +156,30 @@ end
 # Whether a method of a struct calls `new`.
 function has_inner_method(program::Program, name::Int)
     for method in ask_methods(program, name)
-        if calls_new(program.names, ask_tree(program, method))
+        if has_call_of_new(ask(program, ASK_TREE, method))
             return true
+        end
+    end
+    return false
+end
+
+# Whether the text of a tree has a call of `new`, or of `new{T}`. The checker asks this for each call of a struct, so it makes no tree. After the kind of
+# a node comes its name with a zero byte.
+function has_call_of_new(text::String)
+    place = 1
+    while place <= ncodeunits(text)
+        kind = get_byte(text, place)
+        place = place + 1
+        if kind != NODE_END
+            first = place
+            while get_byte(text, place) != 0
+                place = place + 1
+            end
+            if kind == NODE_CALL && place >= first + 3 && get_byte(text, first) == 110 && get_byte(text, first + 1) == 101 && get_byte(text, first + 2) == 119 &&
+               (place == first + 3 || get_byte(text, first + 3) == 123)
+                return true
+            end
+            place = place + 1
         end
     end
     return false
@@ -363,6 +385,7 @@ end
 const SELECT_SLOT_START = "select "
 const METHODS_SLOT_START = "methods "
 const OPEN_SLOT_START = "open "
+const TOUCHED_SLOT_START = "open maintains("  # the code that checks the condition of a struct for the address of a value
 const BOXED_SLOT_START = "boxed "
 const HAS_SLOT_START = "has "
 const CALLED_SLOT_START = "called "

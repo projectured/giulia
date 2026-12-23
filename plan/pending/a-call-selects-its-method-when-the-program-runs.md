@@ -2322,8 +2322,24 @@ parameters showed four faults that came before this merge. Each rule below is a 
 The checks of this merge, on 2026-12-23: 67 of 69 test files pass (43,257 checks). `MergeTest` has the count that is too small by chance, and `DocumentationTest` had a wrong link in this plan. `CloneTest` and
 `KeptAnswerTest` wait for the seed.
 
-**The form of `KeptAnswerTest`** at the last merge, from the session "Giulia coordinator" on 2026-12-23: `struct-conditions` gives it eight rounds of 10 edits, numbers 7501 to 7508, and a round starts with a program. The
-merge takes this form, and no search for other seeds comes before it. A call that selects its method takes `reads_only` from the set of its function there, so the run does not check the condition of a struct after it.
+**The merge of `73cb804b`** (struct-conditions with the seed, short-forms, print-parts, the restrictions of a function and `main`), on 2026-12-23, brought `maintains(List, list -> list.count <= length(list.items))`: the
+condition that each value of a struct keeps. Each rule below is a decision of the assistant.
+
+- *A struct with type parameters has no `maintains` in part 2.* Both `maintains(Pile, …)` and `maintains(Pile{Int}, …)` get the error "a `maintains` of a struct with type parameters is not in the language yet". The
+  condition of one type needs the names of the things, the facts and the open uses, and the condition of all types needs general code. So step 3.4 adds both.
+- *A use of a field on an open value looks at the conditions of the structs without type parameters only* (`list_condition_structs`). A struct with type parameters is an open type itself, so the question about its
+  field asked itself again and never ended.
+- *The own check of a method with type parameters looks for no step that can break a condition.* Each exact code finds its steps, with the types of the call.
+- *The fault of a condition names the method as the servers do* (`describe_run_method`): `add_with!(List)` for a call with keywords.
+
+- *The checker finds an inner method in the text of a tree* (`has_call_of_new`) and makes no tree. It looks for one at each call of a struct with type parameters. Before, the trees were 64 % of the memory that one
+  random program of 40 KB needs: 492 MB, and now 182 MB. `QuestionTest` went over its limit of memory with this program.
+
+The checks of this merge, on 2026-12-23: 69 of 71 test files pass (42,575 checks), `KeptAnswerTest` in its new form too. `QuestionTest` passes after the correction above, and the small round of `MergeTest` has another
+number, because its counts were too small by chance. For four programs without type parameters, the compiler of this branch needs as much memory as `73cb804b`: 93 and 89 MB for the largest one. The start of a clone
+costs 9.3 % of the budget with the seed of `73cb804b`, and the limit is 13 %. So this branch makes no seed.
+
+**The form of `KeptAnswerTest`** is that of `struct-conditions`: eight rounds of 10 edits, numbers 7501 to 7508, and a round starts with a program. A call that selects its method takes `reads_only` from the set of its function there, so the run does not check the condition of a struct after it.
 
 **What step 2.1 decided:**
 

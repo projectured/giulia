@@ -51,7 +51,8 @@ const ASK_FRESH_RESULT = 43                  # the fact that the result of a cal
 const ASK_TYPE_NAMES = 44                    # an input: the constants that are names for types, such as `Cell` of `const Cell = Box{Any}`, one in each line; its name is
                                              # `NAME_MODULE`
 const ASK_SIGNATURE = 45                     # the types of the arguments of a method and its type parameters, or "" for a method without type parameters
-const KIND_COUNT = 45
+const ASK_CHANGED_READS = 46                 # for each array of a struct that the function in a slot gives to a method: whether this method can change it
+const KIND_COUNT = 46
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -136,7 +137,7 @@ end
 # other: the computation stops, and `find_answer!` continues with the question that it needs.
 function is_in_chain(kind::Int)
     return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_NO_OUTSIDE_EFFECT || kind == ASK_GROUP_CALLS ||
-           kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind == ASK_EXACT_TYPES || kind >= ASK_MAKES_NOTHING && kind <= ASK_FRESH_RESULT
+           kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind == ASK_EXACT_TYPES || kind >= ASK_MAKES_NOTHING && kind <= ASK_FRESH_RESULT || kind == ASK_CHANGED_READS
 end
 
 function is_input(kind::Int)
@@ -883,7 +884,7 @@ function get_layer(kind::Int)
     if kind == ASK_CYCLES
         return 2
     elseif kind >= ASK_FUNCTION && kind <= ASK_TRACED_CODE || kind == ASK_REQUEST || kind == ASK_SUMMARY || kind >= ASK_CYCLE && kind <= ASK_NO_OUTSIDE_EFFECT ||
-           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING || kind == ASK_CALL_NODES || kind == ASK_EXACT_TYPES || kind >= ASK_DIRECT_CODE && kind <= ASK_FRESH_RESULT
+           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING || kind == ASK_CALL_NODES || kind == ASK_EXACT_TYPES || kind >= ASK_DIRECT_CODE && kind <= ASK_FRESH_RESULT || kind == ASK_CHANGED_READS
         return 3
     end
     return 1
@@ -1011,6 +1012,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_summary(program, name)
     elseif kind == ASK_CLOSURE
         return compute_closure(program, name)
+    elseif kind == ASK_CHANGED_READS
+        return compute_changed_reads(program, name)
     elseif kind == ASK_FIELD
         return compute_field(program, name)
     elseif kind == ASK_SIGNATURE

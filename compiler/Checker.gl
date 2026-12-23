@@ -6,6 +6,20 @@
 const NO_BOX = -1
 const GIVEN_BOX = -2
 
+const BREAK_MAKE = 1                         # the call makes a value of the struct
+const BREAK_FIELD = 2                        # the assignment gives a field another value
+const BREAK_ARRAY = 3                        # the step changes an array of the value
+const BREAK_GIVE = 4                         # the call gives an array of the value to a method, which can change it
+
+# A step of a function that can break the condition of a struct, as `StructStep.gl` finds it.
+struct StructStep
+    kind::Int
+    node::Int                                # the number of the node of the step
+    type::Int                                # the struct
+    argument::Int                            # for a `BREAK_GIVE`, the place of the array in the arguments of the call, else 0
+    reads::Vector{Int}                       # for a `BREAK_ARRAY` and a `BREAK_GIVE`, the places in `struct_reads` of the reads that can give the array
+end
+
 mutable struct FunctionChecker
     program::Program
     slot::Int
@@ -51,6 +65,10 @@ mutable struct FunctionChecker
     value_slots::Vector{Int}                 # what the values of the function reach: the slots that its closures call, and the type of each function that is a value
     has_unknown_types::Bool                  # the function is a method with type parameters, and an unknown type stands in the place of each one
     never_calls::Vector{Node}                # the calls that give no value because they never come back, at a place that needs one
+    uses_condition::Bool                     # the function uses a struct with a condition
+    struct_steps::Vector{StructStep}         # the steps that can break the condition of a struct, after the whole check
+    struct_reads::Vector{Node}               # the reads of a field that a condition reads, whose arrays the search for these steps followed
+    shared_reads::Vector{Int}                # and the places of those whose arrays more than one variable can hold
 end
 
 # The text for LLVM of a function, in the parts that `compute_code` puts together.
@@ -113,10 +131,13 @@ function compute_result_type(program::Program, slot::Int)
     return compute_method_result_type(program, slot, tree)
 end
 
-# The type that the function in a slot gives, from the tree of its definition.
+# The type that the function in a slot gives, from the tree of its definition. The condition of a struct always gives a `Bool`, so a method that makes a value
+# of the struct has its type before the check of the condition, which can call this method.
 function compute_method_result_type(program::Program, slot::Int, tree::Node)
     written = tree.children[2]
-    if written.kind == NODE_NONE && !has_result(tree.children[3])
+    if is_maintained_condition(tree)
+        return get_text(program.names, NAME_BOOL)
+    elseif written.kind == NODE_NONE && !has_result(tree.children[3])
         return get_text(program.names, NAME_NOTHING)
     elseif written.kind == NODE_NONE
         answer = ask(program, ASK_BODY, slot)
@@ -191,9 +212,9 @@ function compute_body(program::Program, slot::Int)
 end
 
 # The answer about the function in a slot: the answer of its body, or an answer with the errors of the rules that need facts and without code. A
-# method with a condition has such a rule: a condition only reads. A method with a `declares`, also in a loop, and a test have the rule of a
-# declaration, which can also add a warning to the answer of the body. A method with a `keeps`, or of a function with a set, has the rule of its
-# restrictions. The definition of a method with keywords has the errors of its body, which is checked in the slot of the body.
+# method with a condition has such a rule: a condition only reads. The condition of a struct has it too. A method with a `declares`, also in a loop, and a
+# test have the rule of a declaration, which can also add a warning to the answer of the body. A method with a `keeps`, or of a function with a set, has the
+# rule of its restrictions. The definition of a method with keywords has the errors of its body, which is checked in the slot of the body.
 function compute_function(program::Program, slot::Int)
     requires(slot >= 1 && slot <= length(program.names.texts))
     if is_exact_slot(program.names, slot)
@@ -224,21 +245,24 @@ function compute_function(program::Program, slot::Int)
     has_side_part = has_child_of_kind(tree_text, 3, NODE_REQUIRES, NODE_PROVIDES) || has_child_of_kind(tree_text, 3, NODE_KEEPS, NODE_KEEPS) ||
                     has_node_of_kind(tree_text, NODE_DECLARES)
     function_name = find_function_name(program, slot)
+    is_struct_condition = function_name == NAME_MAINTAINS
     is_restricted = has_set(program, function_name)
-    if !has_side_part && !is_restricted && !has_empty_signature(program.names, slot)
+    if !has_side_part && !is_struct_condition && !is_restricted && !has_empty_signature(program.names, slot)
         return body
     end
     tree = ask_tree(program, slot)
     is_test = is_test_method(program, slot, tree)
     if program.needed != 0 && length(program.circle) == 0
         return ""
-    elseif !has_side_part && !is_restricted && !is_test
+    elseif !has_side_part && !is_struct_condition && !is_restricted && !is_test
         return body
     end
     checker = check_function(program, slot, tree)
     error_count = length(checker.error_nodes)
     warning_count = length(checker.warning_nodes)
-    if program.needed == 0
+    if program.needed == 0 && is_struct_condition
+        check_maintained_reads!(checker)
+    elseif program.needed == 0
         check_conditions_only_read!(checker)
     end
     if program.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
@@ -481,7 +505,7 @@ function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool,
     end
     return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Layout[], Int[], Int[],
                            String[], 0, 0, 0, Int[], Int[], is_request, 0, 0, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], 0,
-                           CheckedClosure[], Int[], has_unknown_types, Node[])
+                           CheckedClosure[], Int[], has_unknown_types, Node[], false, StructStep[], Node[], Int[])
 end
 
 # A function is checked again while the whole type of a variable grew after a read of it, so that a read in a loop sees the values of all its
@@ -507,6 +531,9 @@ function check_tree(program::Program, slot::Int, tree::Node, is_request::Bool, h
     end
     if checker.has_dead_code
         cut_block!(checker, tree.children[3])
+    end
+    if !has_unknown_types
+        find_struct_steps!(checker)
     end
     return checker
 end
@@ -584,6 +611,10 @@ function check_function_once!(checker::FunctionChecker)
             check_fits!(checker, typed.children[2], type, combine_texts([user, get_text(program.names, typed.name)]))
         end
         add_argument!(checker, typed.name, type)
+    end
+    if is_maintained_condition(tree)
+        check_maintained_condition!(checker)
+        return
     end
     check_default_methods!(checker, tree)
     if takes_methods(tree.name)
@@ -1031,6 +1062,7 @@ function get_layout!(checker::FunctionChecker, name::Int)
         if lacks_closures(layout)
             add_checked_types!(checker, layout)
         end
+        checker.uses_condition = checker.uses_condition || layout.has_condition
     end
     if can_change
         return layout
@@ -3085,6 +3117,7 @@ function find_open_use_type!(checker::FunctionChecker, node::Node, type::Int)
         return 0
     end
     node.target = 0
+    checker.uses_condition = checker.uses_condition || length(ask_field_conditions(program, node.name, type)) > 0
     return find_type!(checker, found.type, node)
 end
 
@@ -4012,11 +4045,12 @@ function uses_default_constructor(program::Program, name::Int, types::Vector{Int
     if !has_braces(names, name)
         return !has_method
     end
+    if has_method && (names_unknown_type(names, name) || has_number(types, 0))
+        return false
+    end
     constructor = find_default_constructor(program, name)
     if constructor == 0 || !has_method
         return constructor != 0
-    elseif names_unknown_type(names, name) || has_number(types, 0)
-        return false
     end
     call = get_slot!(names, name, types)
     if has_open_type(program, types)

@@ -112,6 +112,9 @@ this program, and reads from the store only what the holder does not have.
 - **An edit** writes its program, the check of the program and the move of the branch in one transaction
   ([StoreWrite.gl](../../../server/StoreWrite.gl)). When another agent moved the branch first, the request merges its edit into the new program and
   writes again.
+- **A `collect` can end between two transactions of a request.** It changes the lines of the programs that stay, and it deletes records. So a thing that the memory did not read before
+  would then look as if the program did not have it, and a new check could name a deleted record. Each request that writes a program or a check asks in its transaction whether this
+  occurred, and begins again then. The process of the tests and the print for a commit in git open the program again ([OpenProgram.gl](../../../server/OpenProgram.gl)).
 - **The answer of an edit** is made in two parts ([EditAnswer.gl](../../../server/EditAnswer.gl)). `start_change_answer` says what changed and what is wrong now,
   before the end of the transaction. So a fault in it changes nothing. `end_change_answer` runs the tests after the transaction, because a process of its own
   reads the program from the store. `merge` works in the same way. `merge` and `load` make the answer before their transaction when the branch only moves
@@ -199,6 +202,37 @@ A `yes` can rest on a promise in what the method calls: on a `declares`, or on a
 the way to this promise. No `keeps` accepts such a `yes`. The facts of a method that keeps a set are those of its own steps, also when it breaks the set. Its callers read each word of the
 set as a `yes` ([decision 154](../../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)).
 
+### The steps that can break the condition of a struct
+
+A struct can have a condition, as `maintains(List, list -> list.count <= length(list.items))`. For such a struct, `explain --facts` also gives `conditions`: the condition,
+and each step of a method that can break it, with its method and its line. A method that has such a step gives the same steps in `can_break`, with the condition of each one.
+This example shows the answer in more lines, and without the facts of `add!`:
+
+```
+$ giulia explain main List --facts
+{"conditions": [{"condition": "maintains(List)", "can_break": [
+  {"method": "make_list()", "line": 2, "step": "makes a value of the type List"},
+  {"method": "add!(List, Int)", "line": 2, "step": "`push!` changes an array of List"},
+  {"method": "add!(List, Int)", "line": 3, "step": "an assignment changes a value of the type List"},
+  {"method": "clear_list!(List)", "line": 3, "step": "gives an array of List to clear!(Vector{Int})"}]}], "methods": []}
+$ giulia explain main add! --facts
+{"methods": [{"method": "add!(List, Int)", "facts": {…}, "can_break": [
+  {"condition": "maintains(List)", "line": 2, "step": "`push!` changes an array of List"},
+  {"condition": "maintains(List)", "line": 3, "step": "an assignment changes a value of the type List"}]}]}
+```
+
+Four steps can break a condition:
+
+- **A call that makes a value of the struct:** `List(items, 0)`, or `new(items, 0)` in an inner method.
+- **An assignment to a field that the condition reads.** An assignment to another field can not break it.
+- **A change of an array that the method read out of the value:** `push!(list.items, 1)`, or the same through a variable, as after `items = list.items`. An array in an array and an
+  array of a struct that can not change belong to the value too.
+- **A call that gets such an array and can change it.** The summary of the called method says whether it can. The called method itself has no such step, because it does not know the list.
+
+The compiler does not follow an array that another method gives as its result, nor an array that a tuple, a closure or another struct holds. So the list of the steps can miss one that
+goes through such a value. The facts of a method count the condition: a method with such a step calls the condition, and `throws_nothing` has a `ConditionError` in its `types`. A run at the
+safety level 2 checks the values of these steps ([language.md](../compiler/language.md#the-check-of-the-condition-of-a-struct)).
+
 ## The keeper
 
 The keeper is a copy of the server that holds the store open. It waits for a change of the log of SQLite, `store.sqlite-wal`. Then it waits 10 s
@@ -240,7 +274,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |
 | [EditAnswer.gl](../../../server/EditAnswer.gl), [MergeAnswer.gl](../../../server/MergeAnswer.gl), [MergeReport.gl](../../../server/MergeReport.gl), [QueryAnswer.gl](../../../server/QueryAnswer.gl) | the edits of a branch; `merge`; `uses`, `list` and `compare` |
 | [ProgramRun.gl](../../../server/ProgramRun.gl), [Explanation.gl](../../../server/Explanation.gl) | the programs that run; `explain` |
-| [FactsAnswer.gl](../../../server/FactsAnswer.gl) | `explain --facts`: the facts of a method, each with its cause |
+| [FactsAnswer.gl](../../../server/FactsAnswer.gl) | `explain --facts`: the facts of a method, each with its cause, and the steps that can break the condition of a struct |
 | [Profile.gl](../../../server/Profile.gl) | `profile`: the methods that need the time of a function ([profile.md](../runtime/profile.md)) |
 | [SaveAnswer.gl](../../../server/SaveAnswer.gl), [SavedOrigins.gl](../../../server/SavedOrigins.gl), [LoadAnswer.gl](../../../server/LoadAnswer.gl) | the files of a program in a folder of git; its file `origins`; the programs of the commits of a repository |
 | [BranchMove.gl](../../../server/BranchMove.gl), [GitBranch.gl](../../../server/GitBranch.gl), [BranchSetting.gl](../../../server/BranchSetting.gl) | the lock and the list of the moves of a branch; the commits of the git branch that follows; `branch-settings` and `branches` |
@@ -272,6 +306,8 @@ The random comparison `kills` ends the processes of a holder at each place. The 
   functions, `show main` takes 193 ms without a holder.
 - The reads of one branch wait for each other. An edit waits for the reads before it, and then runs beside them.
 - `list main <text>` with 10,000 functions takes 8 to 21 ms, and its goal is 10 ms.
+- A request that writes no program, such as `test` or `build`, does not begin again when a `collect` ends while it runs. Its answer can then be a fault of the server or a wrong
+  error, and the same request after it gives the right answer. The store keeps nothing of it.
 - The server does not start a new keeper when the keeper ends.
 - The line of an error in the source of a clone is the line in the text of all files of the server together, and not the line of its file.
 - The server holds some limits of the measures only in part. Section 8.6 of

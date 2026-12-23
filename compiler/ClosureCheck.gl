@@ -188,6 +188,8 @@ function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Nod
             end
         end
     end
+    find_struct_steps!(inner)
+    checker.uses_condition = inner.uses_condition
     checker.obstacle = inner.obstacle
     checker.obstacle_node = inner.obstacle_node
     add_value_slots!(checker, inner.called_slots)
@@ -222,6 +224,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     inner.closure_method = checker.closure_method
     inner.base_scope = node.number
     inner.never_calls = checker.never_calls
+    inner.uses_condition = checker.uses_condition
     use_closures!(inner, checker)
     error_count = length(checker.error_nodes)
     arguments = node.children[1].children

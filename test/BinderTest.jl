@@ -390,6 +390,31 @@ const MOTION = """
         @test show_thing(start_program(show_thing(checked, "main.gl")), "main.gl") == show_thing(checked, "main.gl")
     end
 
+    @testset "the condition of a struct" begin
+        checked = start_program("mutable struct List\n    items::Vector{Int}\n    count::Int\nend\n\n# The items in use.\nmaintains(List, list -> list.count <= length(list.items))\n")
+        text = "# The items in use.\nmaintains(List, list -> list.count <= length(list.items))"
+        @test isempty(get_errors(checked)) && all(reference -> show_thing(checked, reference) == text, ("maintains(List)", "maintains"))
+        # A name of a type and a name of a field are no parts of the content, so a new name changes no condition.
+        next, edited = change(checked, "rename", "List.count", "size")
+        @test count_parts(edited) == 1 && show_thing(next, "maintains(List)") == replace(text, "count" => "size")
+        next, edited = change(next, "rename", "List", "Stack")
+        @test count_parts(edited) == 1 && show_thing(next, "maintains(Stack)") == replace(text, "count" => "size", "List" => "Stack")
+        # A struct has one condition: a new text of it is an edit.
+        next, edited = change(checked, "set"; input = "maintains(List, list -> 0 <= list.count)")
+        @test count_parts(edited) == 1 && show_thing(next, "maintains(List)") == "maintains(List, list -> 0 <= list.count)"
+        next, _ = change(checked, "delete", "maintains(List)")
+        @test refuse(next, "delete", "maintains(List)") == "the program has no maintains(List)" && isempty(get_errors(next))
+        next, _ = change(checked, "delete", "List")
+        @test get_errors(next) == ["Listₙ was deleted"]
+        for (arguments, message) in (
+                ("rename", "maintains(List)", "count") => "maintains(List) is a method; its name is that of the function maintains",
+                ("rename", "List", "maintains") => "`maintains` can not be a name here",
+                ("bind", "List", "maintains") => "maintains is a method, so a definition can not use it")
+            @test startswith(refuse(checked, arguments...), message)
+        end
+        @test show_thing(start_program(show_thing(checked, "main.gl")), "main.gl") == show_thing(checked, "main.gl")
+    end
+
     @testset "a struct behind an address of C" begin
         # Its name stands in the type of a field, an argument, a variable, an array, a conversion and a call of C, and as a value.
         text = """

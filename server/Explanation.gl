@@ -881,7 +881,11 @@ end
 # The fault of a traced run, whose slot is a number of the program table.
 function read_traced_fault(reader::AnswerReader, program::Program, kind::Int, first::Int, text::String)
     if has_fault_slot(kind)
-        return RunFault(kind, find_number_slot!(reader, program, rem(first, CONDITION_PLACE_UNIT)), div(first, CONDITION_PLACE_UNIT), text)
+        place = div(first, CONDITION_PLACE_UNIT)
+        if kind == FAULT_MAINTAINS
+            place = find_number_slot!(reader, program, place)
+        end
+        return RunFault(kind, find_number_slot!(reader, program, rem(first, CONDITION_PLACE_UNIT)), place, text)
     end
     return RunFault(kind, 0, 0, text)
 end
@@ -1023,7 +1027,7 @@ end
 # The reason of the end of a run at a call. A fault in a condition names this condition.
 function describe_end_of_run(bound::BoundProgram, fault::RunFault, call::TracedCall)
     reason = describe_run_fault(bound, fault)
-    if is_condition_fault(fault.kind) || call.node <= 0
+    if is_condition_fault(fault.kind) || fault.kind == FAULT_MAINTAINS || call.node <= 0
         return reason
     end
     thing = find_code_thing(bound, call.slot)

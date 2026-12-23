@@ -129,8 +129,26 @@ function describe_definition(expression)
         arguments = join_parts(called..., map(describe_argument, positional)..., map(describe_keyword_argument, keywords)...)
         return join_parts("function", function_name, arguments, result_type === nothing ? "-" : describe_type(result_type), describe_block(args[2]), braces...,
                           describe_type_parameters(parameters)...)
+    elseif head === :call && args[1] === :maintains
+        return describe_maintained_condition(args)
     end
     reject()
+end
+
+"`maintains(List, list -> condition)`: a method of `maintains` with the argument `list::List`, which returns the condition."
+function describe_maintained_condition(args)
+    check(length(args) == 3 && args[2] isa Symbol)
+    name, condition = split_named_condition(args[3])
+    return join_parts("function", "maintains", join_parts(join_parts(describe_variable(name), describe_name(args[2]))), "-", join_parts("block", join_parts("return", describe_value(condition))))
+end
+
+"The name of the value and the condition in `list -> condition`. `(list,) -> condition` has one argument too."
+function split_named_condition(closure)
+    check(Meta.isexpr(closure, :->, 2))
+    name, body = closure.args
+    name = Meta.isexpr(name, :tuple, 1) ? only(name.args) : name
+    check(name isa Symbol && Meta.isexpr(body, :block) && length(get_parts(body)) == 1)
+    return name, only(get_parts(body))
 end
 
 "The value before the arguments of a method of its call. Its type is one struct or one abstract type of the program."
@@ -342,13 +360,9 @@ function describe_condition(statement)
     default_level = args[1] === :requires ? 1 : 2
     levels = level === nothing || level == default_level ? String[] : [string(level)]
     args[1] === :requires && return join_parts("requires", describe_value(args[2]), levels...)
-    condition = args[2]
-    Meta.isexpr(condition, :->, 2) || return join_parts("provides", "-", describe_value(condition), levels...)
-    name, body = condition.args
-    # `(share,) -> …` has one argument, as `share -> …`.
-    name = Meta.isexpr(name, :tuple, 1) ? only(name.args) : name
-    check(name isa Symbol && Meta.isexpr(body, :block) && length(get_parts(body)) == 1)
-    return join_parts("provides", describe_variable(name), describe_value(only(get_parts(body))), levels...)
+    Meta.isexpr(args[2], :->, 2) || return join_parts("provides", "-", describe_value(args[2]), levels...)
+    name, condition = split_named_condition(args[2])
+    return join_parts("provides", describe_variable(name), describe_value(condition), levels...)
 end
 
 function describe_statement(statement)

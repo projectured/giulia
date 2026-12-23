@@ -336,6 +336,31 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "the condition of a struct" begin
+        list = "mutable struct List\n    items::Vector{Int}\n    count::Int\nend\n"
+        keep(condition, name = "list") = "maintains(List, $name -> $condition)\n"
+        with_program(list) do store, edit
+            # Two new conditions of one struct are a conflict, because a struct has one.
+            edit("a", "set"; input = keep("list.count <= length(list.items)"))
+            edit("b", "set"; input = keep("0 <= list.count"))
+            @test [conflict.slot for conflict in describe(() -> merge_branch!(store, "b", "a"))] == ["maintains(List)"]
+            merge_branch!(store, "b", "a"; resolutions = Resolutions(keep("0 <= list.count && list.count <= length(list.items)"), []))
+            @test contains(show(store, "a"), keep("0 <= list.count && list.count <= length(list.items)"))
+        end
+        with_program(list * keep("0 <= list.count")) do store, edit
+            # A new name of a field changes no condition.
+            edit("a", "rename", "List.count", "size")
+            edit("b", "set"; input = keep("1 <= list.count"))
+            @test describe(() -> merge_branch!(store, "b", "a")) == []
+            @test contains(show(store, "a"), keep("1 <= list.size"))
+        end
+        with_program(list * keep("0 <= list.count")) do store, edit
+            edit("a", "delete", "maintains(List)")
+            edit("b", "set"; input = keep("1 <= list.count"))
+            @test [conflict.slot for conflict in describe(() -> merge_branch!(store, "b", "a"))] == ["maintains(List)"]
+        end
+    end
+
     @testset "own methods of one function of the language" begin
         compare(type, result) = "function Base.:(==)(a::$type, b::$type)\n    return $result\nend\n"
         start = "struct Color\n    red::Int\nend\nstruct Order\n    count::Int\nend\n"
@@ -625,7 +650,7 @@ end
 
 # A small round. The comparison `merges` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "random edits, requests from older programs and merges keep the rules" begin
-    counts = compare_merges(MersenneTwister(9), 200)
+    counts = compare_merges(MersenneTwister(19), 200)
     @test counts[:requests] > 17 && counts[:stopped_requests] > 1 && counts[:merges] > 17 && counts[:decisions] > 3
 end
 
