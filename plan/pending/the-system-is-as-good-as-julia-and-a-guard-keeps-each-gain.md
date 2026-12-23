@@ -1285,5 +1285,12 @@ The range of a row between three runs, in % of its median, for the two ways to t
 | `uses main wrap` | 1.82 | 1.62 |
 | `show main wrap` | 2.92 | 4.66 |
 
-**The proposal, open for the owner:** first make the read of the table cheap, because this removes the cause and each request gains. Then take the median in place of the least, and give the rows new
-records with this reason. Before both, a probe measures the gain. After both, ten exact runs of one commit show the range of each row.
+**The probe of a cheap read of the table:** `list_holder_rows` in [Holder.gl](../../server/Holder.gl) reads the table into an array of `Int`, so each number is one element and not eight bytes, and only
+the bytes of the name need a loop. It changes seven lines. With one row, an event needs 2,700 instructions more than without a row, and not 13,600. The median of 12 requests `show main wrap` on 2 processors falls from 1.488 M to
+1.384 M, which is −7.0 %. Their range falls from 2.7 % to 1.3 %, and 10 of the 12 are in 0.4 %. The time is not measured.
+
+**The proposal, open for the owner,** on a branch of its own:
+
+- [ ] Make the read of the table cheap. This removes the cause, and each request gains.
+- [ ] Take the median of the counts in place of the least, and give the rows new records with this reason.
+- [ ] Show the range of each row with ten exact runs of one commit.
