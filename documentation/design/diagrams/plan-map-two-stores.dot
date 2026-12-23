@@ -7,6 +7,8 @@ digraph plan_map_two_stores {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  M4 [label="Small merge 4 · git", group=M];
+  T2 [label="Team 2 · the git branch\nthat follows", group=T];
   I1 [label="New version 1 · the two\nkinds of tables", group=I];
   R3 [label="Results 3 · the key\nof a result", group=R];
   T1 [label="Team 1 · the probe", group=T];
@@ -19,14 +21,14 @@ digraph plan_map_two_stores {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
-  M4 [label="Small merge 4 · git\n(done on a branch)", group=M];
-  T2 [label="Team 2 · the git branch\nthat follows\n(done on a branch)", group=T];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  M5 [label="Small merge 5 · proof\n(in work)", group=M];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  T3 [label="Team 3 · what the\ntests must show\n(can start now)", group=T];
   I2 [label="New version 2 · a server\nwith newer data\n(can start now)", group=I];
 
   // waits for the steps that its arrows come from
@@ -37,9 +39,7 @@ digraph plan_map_two_stores {
   V4 [label="Copy 4 · the copy"];
   V5 [label="Copy 5 · what stays,\nand ssh"];
   V6 [label="Copy 6 · proof\n(end of stage 7)"];
-  M5 [label="Small merge 5 · proof", group=M];
   M6 [label="Small merge 6 · another store\n(end of stage 9)", group=M];
-  T3 [label="Team 3 · what the\ntests must show", group=T];
   T4 [label="Team 4 · the shared\nbranches", group=T];
   T5 [label="Team 5 · the request\nfor a move", group=T];
   T6 [label="Team 6 · proof\n(end of stage 8)", group=T];
