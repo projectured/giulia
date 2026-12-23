@@ -1,5 +1,5 @@
-# Measure 3 of the steps 2 to 7 of the plan plan/pending/the-summary-of-a-method-holds-its-facts.md: a call of a method that declares a fact at
-# the safety level 2, against the same call at level 0. The limit is 2 times.
+# Measure 3 of the steps 2 to 7 and 9 of the plan plan/pending/the-summary-of-a-method-holds-its-facts.md: a call of a method that declares a fact, or that can break the condition
+# of a struct, at the safety level 2, against the same call at level 0. The limit is 2 times.
 #
 # At level 2, the code of a method that declares `no_outside_effect` keeps the word `active_declaration` of the machine, writes its own slot
 # there, and writes the old value back at its end. The code of a method that declares `reads_only` also asks the machine for a number of the
@@ -7,9 +7,9 @@
 # of the machine for its group of methods to the record of the nearest call of the same method, compares the two measures, and keeps a record
 # of its own in its frame. The code of a `while` with a measure computes the measure at each pass and compares it with that of the pass before. The code
 # of a method that declares `throws_nothing` or `throws` keeps a record in its frame with the declared types, and only a throw reads it. The
-# code of a method that declares `makes_nothing` asks the machine for the bytes that the run took, at its start and at its end. At level 0 the method
-# has none of this code. The probe builds each program into executables at both levels, and a third
-# executable at level 2 from the program without the `declares`:
+# code of a method that declares `makes_nothing` asks the machine for the bytes that the run took, at its start and at its end. The code of
+# a method that can break the `maintains` of a struct puts the value into a list of the machine and calls the condition at its end. At level 0 the method has none of
+# this code. The probe builds each program into executables at both levels, and a third executable at level 2 from the program without the `declares` and the `maintains`:
 #
 #   selects      the method declares `no_outside_effect` and calls a function with a value of an open type, so the call selects its method
 #                when the program runs. This is the call for which a declaration counts, because the compiler can not say what it reaches.
@@ -30,6 +30,11 @@
 #   throws catch the method declares `throws, BoundsError`, and each second call throws one, which its caller catches.
 #   makes small  the method declares `makes_nothing` and reads one number of an array, as the method of `throws small`.
 #   makes open   the method declares `makes_nothing` and calls a function with a value of an open type.
+#   keeps field  the method assigns a field of a list that its condition reads. The condition compares two numbers.
+#   keeps array  the method changes an element of the array of the list.
+#   keeps read   the method gives the array of the list to a method that only reads it, so it needs no check.
+#   keeps made   each pass makes a value of a struct that can not change.
+#   keeps loop   one call assigns the field of one list many times.
 #
 # Run: julia --startup-file=no --project probe/declaration-costs.jl [<program> ...]
 #
@@ -381,9 +386,79 @@ const MAKES_SMALL = replace(THROWS_SMALL, "declares(throws_nothing)" => "declare
 
 const MAKES_OPEN = replace(SELECTS, "declares(no_outside_effect)" => "declares(makes_nothing)")
 
-remove_declaration(program::String) = replace(program, r"    declares\([^\n]*\)\n" => "")
+const KEEPS_START = """
+    mutable struct List
+        items::Vector{Int}
+        count::Int
+    end
+    maintains(List, list -> list.count <= length(list.items))
+    struct Span
+        first::Int
+        last::Int
+    end
+    maintains(Span, span -> span.first <= span.last)
+    function make_list(size::Int)
+        items = Int[]
+        for index in 1:size
+            push!(items, index)
+        end
+        return List(items, 0)
+    end
+    function read_item(items::Vector{Int}, index::Int)
+        return items[index]
+    end
+    """
 
-"The median and the range of the runs of each executable of a program, in turns: level 2, level 0, and level 2 without the `declares`."
+"A program that does a step for each pass of a loop with a list of 1,000 numbers. `definitions` holds the method of the step."
+make_keeps_program(definitions::String, step::String, count::Int) = KEEPS_START * definitions * """
+    function run_loop(arguments::Vector{String})::Int
+        list = make_list(1000 + length(arguments))
+        total = 0
+        for index in 1:($count + length(arguments))
+            total = total + $step
+        end
+        return rem(total, 200)
+    end
+    """
+
+const KEEPS_FIELD = make_keeps_program("""
+    function set_count!(list::List, count::Int)
+        list.count = count
+        return count
+    end
+    """, "set_count!(list, rem(index, 1000))", 100_000_000)
+
+const KEEPS_ARRAY = make_keeps_program("""
+    function set_item!(list::List, index::Int)
+        list.items[index] = index
+        return index
+    end
+    """, "set_item!(list, 1 + rem(index, 1000))", 100_000_000)
+
+const KEEPS_READ = make_keeps_program("""
+    function give_item(list::List, index::Int)
+        return read_item(list.items, index)
+    end
+    """, "give_item(list, 1 + rem(index, 1000))", 100_000_000)
+
+const KEEPS_MADE = make_keeps_program("""
+    function get_size(span::Span)
+        return span.last - span.first
+    end
+    """, "get_size(Span(rem(index, 1000), 1000))", 200_000_000)
+
+const KEEPS_LOOP = make_keeps_program("""
+    function set_counts!(list::List, count::Int)
+        for index in 1:count
+            list.count = rem(index, 1000)
+        end
+        return list.count
+    end
+    """, "set_counts!(list, 10000)", 10_000)
+
+remove_declaration(program::String) = replace(program, r"^ *(declares|maintains)\([^\n]*\)\n"m => "")
+
+"The median and the range of the runs of each executable of a program, in turns: level 2, level 0, and level 2 without the declaration."
 function compare_levels(giulia::String, name::String, program::String)
     paths = [build_executable(giulia, "$name-level-2", program, 2), build_executable(giulia, "$name-level-0", program, 0),
              build_executable(giulia, "$name-without", remove_declaration(program), 2)]
@@ -404,10 +479,11 @@ function run_measure()
                                 ("reads-small", READS_SMALL), ("reads-first", READS_FIRST), ("reads-sum", READS_SUM),
                                 ("ends-self", ENDS_SELF), ("ends-pair", ENDS_PAIR), ("ends-far", ENDS_FAR), ("loop-search", LOOP_SEARCH), ("loop-sum", LOOP_SUM),
                                 ("throws-small", THROWS_SMALL), ("throws-open", THROWS_OPEN), ("throws-catch", THROWS_CATCH),
-                                ("makes-small", MAKES_SMALL), ("makes-open", MAKES_OPEN))
+                                ("makes-small", MAKES_SMALL), ("makes-open", MAKES_OPEN),
+                                ("keeps-field", KEEPS_FIELD), ("keeps-array", KEEPS_ARRAY), ("keeps-read", KEEPS_READ), ("keeps-made", KEEPS_MADE), ("keeps-loop", KEEPS_LOOP))
             isempty(ARGS) || name in ARGS || continue
             level_2, level_0, without = compare_levels(giulia, name, program)
-            println("$name: level 2 ", format_time(level_2), ", level 0 ", format_time(level_0), ", level 2 without the `declares` ", format_time(without),
+            println("$name: level 2 ", format_time(level_2), ", level 0 ", format_time(level_0), ", level 2 without the declaration ", format_time(without),
                     "; level 2 against level 0: ", round(first(level_2) / first(level_0); digits = 2), " times")
         end
     finally
