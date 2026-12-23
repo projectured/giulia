@@ -29,10 +29,11 @@ digraph plan_map_language {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
-  H3 [label="Struct as a function 3 ·\nshort forms, such as ==(x)\n(done on a branch)"];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  D3 [label="D3 · names as values\n(in work)", group=D];
+  A4P [label="A4 · print\n(in work)"];
   B4 [label="B4 · type parameters\npart 1 of 6 is done\n(part 2 on a branch)", group=B];
   A2M [label="A2 · named tuples\n(in work)", group=A];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
@@ -44,19 +45,18 @@ digraph plan_map_language {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  D3 [label="D3 · names as values\n(can start now)", group=D];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  H3 [label="Struct as a function 3 ·\nshort forms, such as ==(x)\n(half is done)"];
   C4D [label="C4 · dictionaries,\niterate", group=C];
   C5 [label="C5 · check before\nan update", group=C];
   A2N [label="A2 · tuples of\neach length\n(the design is approved)", group=A];
   A3 [label="A3 · arguments\nwith tuples", group=A];
   A4R [label="A4 · ranges, lists\nfrom a rule", group=A];
-  A4P [label="A4 · print"];
   D4 [label="D4 · own getproperty", group=D];
   D5 [label="D5 · lists for rename\nand merge", group=D];
   W4 [label="Window 4 · Ref", group=W];
@@ -76,6 +76,7 @@ digraph plan_map_language {
   A5T -> A5;
   P1 -> A5;
   B4 -> A4R;
+  B4 -> H3;
   J2 -> A4R;
   B3 -> A4P;
   J2 -> A4P;
