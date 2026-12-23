@@ -70,6 +70,9 @@ const SCOPED_PROGRAM = """
         @test ask("explain", "test_with()") |> contains(""""first_difference": {"call": "test_with()", "place": "result", "before": "true", "now": "false", "callers": []}, "last_calls": [{"call": "closure 1 of test_with()()", "result": "6"}]""")
         ask("set"; input = replace(SCOPED_PROGRAM, "push!(names, name)" => "push!(names, name)\n            push!(names, name)"))
         @test ask("explain", "test_names()") |> contains(""""first_difference": {"call": "add_name!(\\\"a\\\")", "place": "length(a Vector{String} in the memory)", "before": "1", "now": "2""")
+        ask("set"; input = replace(SCOPED_PROGRAM, "push!(names, name)" => "error(\"no\")"))
+        @test ask("explain", "test_names()") |> contains(""""calls": [{"method": "add_name!(String)", "expression": "error(\\"no\\")"}, {"method": "closure 1 of test_names()()", "expression": "add_name!(\\"a\\")"}, """ *
+                                                         """{"method": "test_names()", "expression": "with(NAMES => names) do …"}]""")
         # The results from before are still in the store.
         ask("set"; input = SCOPED_PROGRAM)
         answer = ask("set"; input = "const DEPTH = ScopedValue{Int}(1)")

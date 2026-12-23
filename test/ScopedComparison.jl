@@ -135,13 +135,13 @@ function make_scope_statements(generator, names, depth, can_leave, is_in_loop, i
             push!(lines, "$name = () -> begin\n$(make_block())$(indent)end")
             push!(lines, "total = $(choose(generator, ("$name()", "with($name, $(make_scope_pairs(generator, names)))", "$name() + with(() -> $name(), $(make_scope_pairs(generator, names)))")))")
         elseif kind <= 13 && depth < 5
-            # A closure that shares a variable with a `finally` block is around no `return`, `break` or `continue` that leaves the `try`.
+            # A `return`, `break` or `continue` that leaves the block of a `finally` is an error.
             has_finally = has_chance(generator, 0.4)
             taken = has_chance(generator, 0.8) || !has_finally
-            text = "try\n$(has_finally ? inside(false, false, false) : inside())"
+            text = "try\n$(inside())"
             name = has_chance(generator, 0.5) ? " exception" : ""
             shown = name == "" ? "" : "$indent    push!(log, describe(exception))\n"
-            taken && (text *= "$(indent)catch$name\n$shown$(has_finally ? inside(false, false, true) : inside(can_leave, is_in_loop, true))")
+            taken && (text *= "$(indent)catch$name\n$shown$(inside(can_leave, is_in_loop, true))")
             has_finally && (text *= "$(indent)finally\n$(inside(false, false, false))")
             push!(lines, "$text$(indent)end")
         elseif kind == 14

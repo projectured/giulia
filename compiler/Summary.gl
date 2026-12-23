@@ -1012,6 +1012,11 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         end
         return add_value_steps!(facts, checker, node.children[1])
     end
+    if name == NAME_CATCH_BACKTRACE
+        value = make_value!(facts)
+        add_step!(facts, STEP_NEW, value, 0, node)
+        return value
+    end
     for child in node.children
         add_value_steps!(facts, checker, child)
     end

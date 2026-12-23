@@ -71,7 +71,8 @@ end
 
 # The result of a test. `used` has each slot whose function ran, also when the test did not end. `selections` has the name `selected f(M)` of each method
 # that a call with values of open types selected. `signal` is that of a crash, and `fault` says why a test stopped. `depends_on_memory` says that the test
-# called too deep, also when a `catch` took the exception and the test passed, or that a search for free memory made a `WeakRef` empty. The slots are names in the memory.
+# called too deep, also when a `catch` took the exception and the test passed, or that a search for free memory made a `WeakRef` empty. `calls` has the
+# calls that waited when a fault or a full stack ended the test. The slots are names in the memory.
 struct TestResult
     test::Int
     outcome::Int
@@ -80,6 +81,7 @@ struct TestResult
     used::Vector{Int}
     selections::Vector{Int}
     fault::RunFault
+    calls::WaitingCalls
 end
 
 # What a request asks of the tests. `has_lists` gives the names of the compiled functions and of the tests that ran, and not only their number. `level` is the
@@ -251,9 +253,11 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
         selections_start = place + 10 + words[place + 8]
         start = selections_start + words[place + 9]
         selections = read_selections(program, slots, words, selections_start, start)
+        calls = read_waiting_calls(slots, words, start)
+        start = start + 1 + 2 * length(calls.slots)
         text = read_memory(get_text_address(ending.output) + 8 * (start - 1), size)
         fault = read_run_fault(slots, words[place + 4], words[place + 5], text)
-        push!(results, TestResult(find_value(slots, words[place]), words[place + 1], words[place + 2], words[place + 3] == 1, used, selections, fault))
+        push!(results, TestResult(find_value(slots, words[place]), words[place + 1], words[place + 2], words[place + 3] == 1, used, selections, fault, calls))
         place = start + div(size + 7, 8)
     end
     return results
@@ -322,7 +326,7 @@ end
 # The kept result of a test, or a result with the outcome -1.
 function find_kept_result(program::Program, test::Int)
     store = program.store.store
-    none = TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault())
+    none = TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault(), make_waiting_calls(0))
     key = find_question_answer!(program, ASK_CODE, test)
     if key == 0
         return none
@@ -344,7 +348,7 @@ function find_kept_result(program::Program, test::Int)
                     push!(used, name)
                 end
             end
-            return TestResult(test, outcome, 0, false, used, selections, make_no_fault())
+            return TestResult(test, outcome, 0, false, used, selections, make_no_fault(), make_waiting_calls(0))
         end
     end
     return none
@@ -606,6 +610,7 @@ function write_test_report!(writer::JsonWriter, bound::BoundProgram, request::Te
         else
             write_number_field!(writer, "signal", problem.signal)
         end
+        write_waiting_calls!(writer, bound, problem.calls)
         write_texts_field!(writer, "used", show_sorted_names(bound, problem.used))
         close_object!(writer)
     end
