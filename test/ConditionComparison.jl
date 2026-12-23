@@ -382,7 +382,7 @@ list_kept_words(program, definition) = union(list_restrictions(program, definiti
 function count_sets(program)
     checks = check_program(program)
     slots = [slot for (slot, definition) in program.definitions if definition isa FunctionDefinition && !isempty(list_kept_words(program, definition))]
-    broken = count(slot -> any(contains("` keeps `"), [error.message for error in checks[slot].errors]), slots)
+    broken = count(slot -> any(error -> is_broken_set(error.message), checks[slot].errors), slots)
     return count(slot -> is_valid(checks[slot]), slots), broken
 end
 

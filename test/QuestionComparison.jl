@@ -158,7 +158,7 @@ rule agrees with the facts: a word of the set holds when its fact is a yes that 
 function check_set(program, slot)
     summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
     messages = [message for (_, message) in get_function_errors(program, slot)]
-    broken = filter(contains("` keeps `"), messages)
+    broken = filter(is_broken_set, messages)
     (summary.kept == 0 || length(broken) < length(messages)) && return nothing, true
     has_answer(kind) = Compiler.read_function_answer(program, get_answer(program, kind, slot)).obstacle == 0
     has_answer(Compiler.ASK_FUNCTION) || return nothing, true
