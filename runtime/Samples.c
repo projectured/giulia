@@ -58,6 +58,7 @@ __attribute__((used, visibility("hidden"))) const char *last_c_call;
 __attribute__((visibility("hidden"))) extern const char enter_c_function[];
 __attribute__((visibility("hidden"))) extern FindCFunction enter_find_c_entry;
 __attribute__((visibility("hidden"))) extern __typeof__(memcmp) enter_memcmp;
+__attribute__((visibility("hidden"))) extern __typeof__(memmove) enter_memmove;
 static FindCFunction find_c_entry __attribute__((used));
 __asm__(".pushsection giulia_entries,\"ax\",@progbits\n"
         "enter_c_function:\n"
@@ -75,6 +76,10 @@ __asm__(".pushsection giulia_entries,\"ax\",@progbits\n"
         "enter_memcmp:\n"
         "\tmovq %rsp, entry_stack(%rip)\n"
         "\tjmp memcmp@PLT\n"
+        ".type enter_memmove, @function\n"
+        "enter_memmove:\n"
+        "\tmovq %rsp, entry_stack(%rip)\n"
+        "\tjmp memmove@PLT\n"
         ".popsection\n");
 
 static void *find_c_entry(char **table, int64_t slot, const char *library, const char *name) {
@@ -100,7 +105,7 @@ static void *find_c_entry(char **table, int64_t slot, const char *library, const
 static void make_c_entries(void) {
     c_entries = map_memory(C_ENTRY_ROOM, PROT_NONE, MAP_PRIVATE | MAP_NORESERVE);
     slot_entries = map_memory((SLOT_LIMIT + 1) * sizeof *slot_entries, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
-    replace_c_functions(enter_find_c_entry, enter_memcmp);
+    replace_c_functions(enter_find_c_entry, enter_memcmp, enter_memmove);
 }
 
 // Whether an instruction lies in an entry of the machine or of a C function.

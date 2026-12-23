@@ -655,6 +655,9 @@ end
         function take_item!(items::Vector{Int})
             return pop!(items)
         end
+        function take_first!(items::Vector{Int})
+            return popfirst!(items)
+        end
         function reset!(holder::Holder)
             holder.counter.total = 0
             return nothing
@@ -698,7 +701,7 @@ end
     # An assignment to a field changes the object of the argument, and names the field.
     @test read_writes("set_total!(Counter, Int)") == (no, first, 0, ["Counter.total"])
     # An assignment to an element, `pop!`, and a C function without the pure declaration are writes of an array, and name no field.
-    @test read_writes("set_item!(Vector{Int}, Int)") == read_writes("take_item!(Vector{Int})") == (no, first, first, [])
+    @test read_writes("set_item!(Vector{Int}, Int)") == read_writes("take_item!(Vector{Int})") == read_writes("take_first!(Vector{Int})") == (no, first, first, [])
     @test read_writes("read_bytes!(Int32, Vector{UInt8})") == (no, second, second, [])
     # `push!` to the array of a field changes the parts of the argument. A field of a part is a field of the parts.
     @test read_writes("add_item!(Counter, Int)") == (no, first_parts, first_parts, [])
@@ -884,6 +887,8 @@ end
              ("read_text(text::String, i::Int)", "Int(text[i])", ["Base.InvalidCharError{Char}", "BoundsError", "StringIndexError"], step_throw),
              ("read_byte(text::String, i::Int)", "Int(codeunit(text, i))", ["BoundsError"], step_throw),
              ("take!(values::Vector{Int})", "pop!(values)", ["ArgumentError"], step_throw),
+             ("take_first!(values::Vector{Int})", "popfirst!(values)", ["ArgumentError"], step_throw),
+             ("take_name!(names::Vector{String})", "popfirst!(names)", ["ArgumentError", "UndefRefError"], step_throw),
              ("divide(a::Int, b::Int)", "div(a, b) + rem(a, b)", ["DivideError"], step_throw),
              # A written divisor throws only for 0, and for -1 with the smallest number.
              ("halve(a::Int)", "div(a, 2) + rem(a, -1)", String[], 0),
@@ -924,7 +929,7 @@ end
               ("add_pair(pair::Tuple{Int,Int})", " a, b = pair\n return a + b", String[], 0),
               ("add_two(values::Vector{Int})", " a, b = values\n return a + b", ["BoundsError"], step_throw),
               ("add_pairs(pairs::Vector{Tuple{Int,Int}})", " total = 0\n for (a, b) in pairs\n  total = total + a * b\n end\n return total", String[], 0),
-              ("add_rows(rows::Vector{Vector{Int}})", " total = 0\n for (a, b) in rows\n  total = total + a * b\n end\n return total", ["BoundsError"], step_throw),
+              ("add_rows(rows::Vector{Vector{Int}})", " total = 0\n for (a, b) in rows\n  total = total + a * b\n end\n return total", ["BoundsError", "UndefRefError"], step_throw),
               # A `catch` takes each exception of its `try`, and none of its own block.
               ("catch_all(values::Vector{Int})", " try\n  return pop!(values) + read(values, 1)\n catch\n  return 0\n end", String[], 0),
               ("catch_and_divide(a::Int)", " try\n  return div(1, a)\n catch\n  return Int(UInt8(a))\n end", ["InexactError"], step_throw),
@@ -1672,6 +1677,9 @@ const OPEN_SHAPES = """
         "function compare_pairs(pair::Tuple{Int,Any}, other::Tuple{Int,Any})\n return pair === other\nend" => (Compiler.STEP_OPEN_USE, "==="),
         "function compare_open_pair(value::Any, pair::Tuple{Int,Any})\n return value === pair\nend" => (Compiler.STEP_OPEN_USE, "==="),
         "function get_pair_number(pair::Tuple{Int,Any})\n return objectid(pair)\nend" => (Compiler.STEP_OPEN_USE, "objectid"),
+        "function list_open(text::String, count::Int)\n return Any[text, count]\nend" => (Compiler.STEP_BOX, "Int"),
+        "function make_shapes(box::Box)\n return Shape[box]\nend" => (Compiler.STEP_BOX, "Box"),
+        "function list_union(count::Int)\n return Union{Float64,Nothing}[nothing, 1.5]\nend" => (Compiler.STEP_BOX, "Float64"),
         # A scoped value of an open type is a place of an open type for the value of a `with`.
         "function set_open_level(count::Int)\n return with(read_level, OPEN_LEVEL => count)\nend" => (Compiler.STEP_BOX, "Int"),
         "function call_with_level(compute::Function)\n return with(compute, LEVEL => 1)\nend" => (Compiler.STEP_SELECT, "the call of a value"),
@@ -1703,6 +1711,10 @@ const OPEN_SHAPES = """
         # The value of a `with` is in a box each time, as an exception. So this cost depends on no type of the run when the scoped value has an exact type.
         "function set_level(count::Int)\n return with(() -> read_level() + count, LEVEL => count + 1)\nend",
         "function read_open_level()\n return OPEN_LEVEL[]\nend",
+        # The compiler knows the last part of a tuple. An element without a value needs no box.
+        "function take_last(pair::Tuple{Int,String}, counts::Vector{Int})\n return ncodeunits(pair[end]) + counts[end - 1]\nend",
+        "function list_down(count::Int)\n counts = Int[count, true]\n for index in count:-2:1\n  push!(counts, index)\n end\n return counts\nend",
+        "function make_places(count::Int)\n places = Vector{Any}(undef, count)\n return places[count]\nend",
         "function throw_text(count::Int)\n if count == 0\n  error(\"none\")\n end\n throw(ErrorException(\"some\"))\nend"]
     helpers = "function take(value::Any)\n return 1\nend\nfunction is_open(value::Any)\n return true\nend\nstruct Marker\nend\n" *
               "const LEVEL = ScopedValue(0)\nconst OPEN_LEVEL = ScopedValue{Union{Int, Nothing}}(nothing)\nfunction read_level()\n return LEVEL[]\nend\n" *

@@ -2,7 +2,9 @@
 # union. Each other type is exact. A value of an open type is the address of a value with the number of its type before it.
 
 function is_abstract_type(program::Program, type::Int)
-    if is_plain_or_address(program.names, type) || is_vector_type(program.names, type) || is_union_type(program.names, type) ||
+    if is_language_supertype(type)
+        return true
+    elseif is_plain_or_address(program.names, type) || is_vector_type(program.names, type) || is_union_type(program.names, type) ||
        is_function_type(program.names, type) || is_tuple_type(program.names, type)
         return false
     end
@@ -23,8 +25,15 @@ end
 # type, and before a type that it already holds.
 function find_supertypes(program::Program, type::Int)
     found = Int[]
-    if type == NAME_ANY || is_plain_or_address(program.names, type) || is_vector_type(program.names, type) || is_union_type(program.names, type) ||
-       is_tuple_type(program.names, type)
+    if is_plain_type(type) || is_language_supertype(type)
+        supertype = get_language_supertype(type)
+        while supertype != NAME_ANY
+            push!(found, supertype)
+            supertype = get_language_supertype(supertype)
+        end
+        return found
+    elseif type == NAME_ANY || is_address_type(program.names, type) || is_vector_type(program.names, type) || is_union_type(program.names, type) ||
+           is_tuple_type(program.names, type)
         return found
     elseif is_function_type(program.names, type)
         push!(found, NAME_FUNCTION_TYPE)
@@ -60,6 +69,8 @@ function is_subtype(program::Program, type::Int, other::Int)::Bool
         return false
     elseif is_tuple_type(names, type)
         return is_tuple_type(names, other) && is_tuple_subtype(program, type, other)
+    elseif is_plain_type(type) && !is_language_supertype(other)
+        return false
     end
     return has_number(find_supertypes(program, type), other)
 end

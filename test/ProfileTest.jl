@@ -52,6 +52,8 @@ const STEP_PROGRAM = TEXT_FUNCTIONS * """
             if make_number_text(sum) != "0"
                 sum = sum + length(numbers)
             end
+            bytes = [0x01, 0x02, 0x03]
+            sum = sum + Int(popfirst!(bytes)) + ncodeunits("$sum of $(length(bytes))")
         end
         return make_number_text(sum)
     end

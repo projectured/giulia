@@ -71,8 +71,10 @@ old address there would keep a dead value alive.
    itself: its form holds the types of its parts, and the search reads the description of each one (`find_next_pointer`).
    The 8 bytes before a value tell if it is in the pages, and not its address: an array without room has a block of 16 bytes, so the address of its
    elements is the end of the block, and it can be the end of the used pages. A block of
-   elements counts with all its room, because the code can hold the address of the elements without the array. A place behind the last element holds 0,
-   because `pop!` clears the place of an address, as Julia does. So a value that left its array can become free.
+   elements counts with all its room, because the code can hold the address of the elements without the array. A place behind the last element holds no
+   address, because `pop!` clears the place of an address, as Julia does. So a value that left its array can become free. After `popfirst!`, the array starts at a
+   later element of its block, and the search finds the start of the block from the number before this element
+   ([An array that drops its first elements](#an-array-that-drops-its-first-elements)).
 3. It puts `nothing` into each marked weak reference whose value has no mark ([Weak references](#weak-references)).
 4. It frees each page without a marked value. A large value frees all its pages.
 5. It moves the values of each nearly empty page, with less than half of its bytes alive, into free pages, one after the other. The 8 bytes before an
@@ -96,6 +98,28 @@ after:   page 1 free             page 2 free                  page 3 | d . . . |
 The marks are one bit for each 8 bytes of the region, beside it. A walk over the marks of a page reads 64 bits at a time. The list of the pages, the marks and the lists of the search are mapped without memory
 behind them, so a run uses only what it writes ([decision 91](../../design/architecture-decisions.md#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value),
 [decision 92](../../design/architecture-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page)).
+
+## An array that drops its first elements
+
+An array is the address of its elements, their number and their room. The elements lie in a block of their own, after the type of the array and the
+room of the block. `popfirst!` leaves the other elements at their places. It moves the address by one element, and it writes the number of
+the dropped elements as a negative number into the 8 bytes before the new first element:
+
+```
+                 block                                             array
+[a, b, c]        | -type | room 4 |  a   |  b   |  c   |      |    elements at a, count 3, room 4
+popfirst!        | -type | room 4 |  -1  |  b   |  c   |      |    elements at b, count 2, room 3
+popfirst!        | -type | room 4 |  -1  |  -2  |  c   |      |    elements at c, count 1, room 2
+```
+
+- **A room is never negative,** so the sign of the 8 bytes before the elements says if the array dropped some. `get_block` of [Machine.c](../../../runtime/Machine.c) gives the
+  start of the block from this number. The code for an index, `length`, `push!`, `pop!` and a loop does not know about it.
+- **The place of a dropped element holds no pointer,** so its value does not stay alive.
+- **A `push!` into a full array that dropped as many elements as it has** moves the elements to the start of the block and takes no memory. So a queue
+  that keeps its length keeps its block, and each element moves about once. When an element has a pointer, the old places get 0.
+- **Elements whose size is no multiple of 8 bytes,** such as `Bool`, `UInt8`, `Int32` and `Char`, have no place for the number, so they move.
+- **In a traced run,** a full array always gets a new block, because both runs must ask for the same memory
+  ([decision 155](../../design/architecture-decisions.md#155-popfirst-leaves-the-other-elements-at-their-places)).
 
 ## Weak references
 

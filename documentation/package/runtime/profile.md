@@ -91,6 +91,6 @@ with the calls and the returns that ran. `probe/profile.jl step` does the same w
 - A copy of a small function counts for the function that has the copy, when the sample comes at no call.
 - The call at the end of a function can be a jump. Then the function does not wait any more, and it is in no list.
 - A C function that calls the program back does not exist yet, so a list has no C function in its middle.
-- `memcmp`, which the code calls to compare two texts, counts for `machine`.
+- `memcmp`, which the code calls to compare two texts, and `memmove`, which a `popfirst!` can call, count for `machine`.
 - A run of a function that changes files changes them in each run.
 - The server in Julia does not have the command.

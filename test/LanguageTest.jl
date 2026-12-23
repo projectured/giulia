@@ -9,7 +9,7 @@ const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "
 
 # The faults that `cause_fault` knows. The print of the exceptions of the second list differs from Julia, because a field of them is not in the
 # language yet.
-const FAULTS = ["text", "chär", "character", "divide", "rem", "smallest", "sqrt", "root", "power", "empty", "zero", "point", "bytes",
+const FAULTS = ["text", "chär", "character", "divide", "rem", "smallest", "sqrt", "root", "power", "empty", "queue", "zero", "point", "bytes",
                 "missing", "library", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last"]
 const FAULTS_WITH_MISSING_FIELD = ["index", "write", "Int8", "UInt8", "UInt64", "UInt32", "Int32", "wide", "half", "single", "round", "minus", "method", "two"]
 const MADE_EXCEPTIONS = ["string index", "divide", "stack", "domain", "argument", "keyword", "error"]
@@ -20,7 +20,9 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_new_element" => ["1", "2", "3", "0"],
     "fail_byte" => ["1", "3", "4", "0", "-1"],
     "fail_empty_array" => ["0", "1", "2"],
+    "fail_empty_queue" => ["0", "1", "2"],
     "fail_error" => ["", "a reason", "héllo\n"],
+    "run_text_of_values" => ["", "héllo", "\xff \$"],
     "fail_in_order" => string.(1:9),
     "fail_open_call" => ["0", "1", "2"],
     "fail_type_method" => ["0", "1"],
@@ -68,6 +70,51 @@ end
     get_ends(results) = [(result.outcome, result.text) for result in results]
     each_value = withenv(() -> run_calls(program, calls), "GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")
     @test get_ends(each_value) == get_ends(run_calls(program, calls))
+end
+
+# For each type whose values have a text, how 64 random bits give a value. The bits of a smaller number come after a shift, so its text has each size. A character is the first one
+# of a text with random bytes, so it can be no UTF-8.
+const VALUES_OF_BITS = Dict(
+    "Int" => "reinterpret(Int, bits >>> shift)", "UInt64" => "bits >>> shift", "Int32" => "reinterpret(Int32, UInt32(bits >>> 32) >>> (shift & 31))", "UInt32" => "UInt32(bits >>> 32) >>> (shift & 31)",
+    "Int16" => "reinterpret(Int16, UInt16(bits >>> 48))", "UInt16" => "UInt16(bits >>> 48)", "Int8" => "reinterpret(Int8, UInt8(bits >>> 56))", "UInt8" => "UInt8(bits >>> 56)",
+    "Float64" => "reinterpret(Float64, bits)", "Float64 with few digits" => "Float64(reinterpret(Int, bits >>> 1) >>> shift) / 10.0 ^ (shift & 7)",
+    "Float32" => "reinterpret(Float32, UInt32(bits >>> 32))", "Float32 with few digits" => "Float32(shift) / 8.0f0", "Bool" => "bits >>> 63 == UInt64(1)",
+    "Char" => "make_bytes(bits, shift, UInt8(0))[1]", "Symbol" => "Symbol(make_bytes(bits, shift, UInt8(1)))", "String" => "make_bytes(bits, shift, UInt8(0))", "Nothing" => "nothing")
+
+@testset "the text of 10,000 random values of each type is that of stock Julia" begin
+    types = sort!(collect(keys(VALUES_OF_BITS)))
+    program = TEXT_FUNCTIONS * """
+        # One to eight bytes, with `added` for a type that takes no byte 0.
+        function make_bytes(bits::UInt64, shift::Int, added::UInt8)
+            bytes = UInt8[]
+            for index in 0:(shift & 7)
+                push!(bytes, UInt8((bits >>> (8 * index)) & UInt64(255)) | added)
+            end
+            return String(copy(bytes))
+        end
+        """ * join("""
+        function run_$index(text::String)
+            bits = UInt64(88172645463325252)
+            bytes = UInt8[]
+            for index in 1:10000
+                bits = xor(bits, bits << 13)
+                bits = xor(bits, bits >>> 7)
+                bits = xor(bits, bits << 17)
+                shift = Int((bits >>> 20) & UInt64(63))
+                value = $(VALUES_OF_BITS[type])
+                append_text!(bytes, "\$value\n")
+            end
+            return make_text(bytes)
+        end
+        """ for (index, type) in enumerate(types))
+    program_module = define_in_julia(program)
+    for (type, result) in zip(types, run_calls(compile_program(program), ["run_$index" => "" for index in eachindex(types)]))
+        _, expected, _ = run_in_julia(program_module, "run_$(findfirst(==(type), types))", "")
+        @test (type, result.outcome, count(==(UInt8('\n')), codeunits(result.text)) >= 10000) == (type, Giulia.passed, true)
+        # Only the first lines with a difference, because each text has up to 250 KB.
+        @test (type, first([pair for pair in zip(split(result.text, '\n'), split(expected, '\n')) if !isequal(pair...)], 3)) == (type, [])
+        @test result.text == expected
+    end
 end
 
 # The comparison above has these results of stock Julia. With a search at each new value or at each check of the code, each reference becomes empty at
@@ -147,6 +194,7 @@ const WAYS_TO_FULL_STACK = Dict(
     "code" => "depth",
     "array" => "length([depth])",
     "text" => "ncodeunits(String(copy(way.bytes)))",
+    "join" => "ncodeunits(\"\$depth \$(way.size) \$(way.name)\")",
     "push" => "push_number(way.numbers, depth)",
     "power" => "way.count^rem(depth, 60)",
     "float" => "round(Int, way.size^rem(depth, 60))",
@@ -1394,11 +1442,39 @@ end
             end
             return make_number_text(sum)
         end
+        struct Load
+            numbers::Vector{Int}
+            place::Int
+        end
+        # A queue gets 512 arrays of 1.5 KB. After 256 drops, one more array moves the others to the start of the block. After 256 more drops,
+        # only this array lives. The arrays that come then need 11 of the 16 pages, and the values of 256 drops 6 pages. The number of the dropped
+        # elements does not stand at the place of the address of a dropped array.
+        function drop_values(text::String)
+            large = Int[]
+            for index in 1:192
+                push!(large, index)
+            end
+            queue = Load[]
+            for index in 1:512
+                push!(queue, Load(copy(large), index))
+            end
+            for index in 1:512
+                if index == 257
+                    push!(queue, Load(copy(large), index))
+                end
+                popfirst!(queue)
+            end
+            others = Vector{Int}[]
+            for index in 1:450
+                push!(others, copy(large))
+            end
+            return make_number_text(length(others) + length(queue))
+        end
         """)
     # Only the call without an end has a short time, because a slow machine needs more than this time for the good calls.
     (endless,) = run_calls(program, ["run_without_end" => ""]; time_limit = 0.1, memory_limit = 2^20)
-    calls = ["use_memory" => "", "use_memory_once" => "", "use_short_values" => "", "keep_some_values" => ""]
-    (large, small, short, kept) = run_calls(program, calls; memory_limit = 2^20)
+    calls = ["use_memory" => "", "use_memory_once" => "", "use_short_values" => "", "keep_some_values" => "", "drop_values" => ""]
+    (large, small, short, kept, dropped) = run_calls(program, calls; memory_limit = 2^20)
     @test endless.outcome == Giulia.time_over && endless.used_slots == Set(["run_without_end(String)"])
     @test (large.outcome, large.text) == (Giulia.stopped, "the run used 1048576 bytes of memory")
     @test (small.outcome, small.text) == (Giulia.passed, "1000")
@@ -1406,6 +1482,8 @@ end
     @test (short.outcome, short.text) == (Giulia.passed, string(sum(1:200000)))
     # It ends only when the search moves the live boxes out of the pages that are nearly empty.
     @test (kept.outcome, kept.text) == (Giulia.passed, string(sum(100:100:200000)))
+    # The place of a dropped element, and a place that its element left, keep no value alive.
+    @test (dropped.outcome, dropped.text) == (Giulia.passed, "451")
     # The copy of an empty array is an array and a block of 16 bytes without an element, so the address of its elements is the end of
     # the block. Here the block ends the last of three pages, so this address is the end of the used pages. The next value finds no free
     # page, and the search moves the array out of the third page. It must move the block too.

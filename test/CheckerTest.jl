@@ -63,6 +63,27 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("function g()\n return f(true)\nend") == Dict("g()" => [(2, "there is no function or struct f")])
     end
 
+    @testset "a text takes the values whose text holds no name of the program" begin
+        find_text_errors(value) = find_check_errors(STATE * "function f(x::Int, state::State, y::Union{Nothing,Int})\n return $value\nend")
+        for value in ("x", "UInt8(x)", "Int8(x)", "Int16(x)", "UInt16(x)", "Int32(x)", "UInt32(x)", "UInt64(x)", "1.5", "1.5f0", "'a'", ":a", "x < 1", "\"a\"", "nothing",
+                      "state.speed", "\"\$x\"", "string(x)")
+            @test (value, find_text_errors("\"\$($value)\"")) == (value, Dict())
+            @test (value, find_text_errors("string(1, $value)")) == (value, Dict())
+        end
+        for (value, name, type) in (("state", "state", "State"), ("[x]", "the value", "Vector{Int}"), ("Int", "Int", "DataType"), ("C_NULL", "C_NULL", "Ptr{Nothing}"))
+            reason = "takes numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, $name gives $type"
+            @test find_text_errors("\"a \$($value)\"") == Dict("f(Int, State, Union{Nothing,Int})" => [(2, "a text $reason")])
+            @test find_text_errors("string(1, $value)") == Dict("f(Int, State, Union{Nothing,Int})" => [(2, "`string` $reason")])
+        end
+        reason = "needs a value of an exact type, y gives Union{Nothing,Int}; test it with `isa` first"
+        @test find_text_errors("\"\$y\"") == Dict("f(Int, State, Union{Nothing,Int})" => [(2, "a text $reason")])
+        @test find_text_errors("string(y)") == Dict("f(Int, State, Union{Nothing,Int})" => [(2, "`string` $reason")])
+        # Each value with an error gives one, and the text stays a text for what is around it.
+        @test find_text_errors("\"\$z\$state\" + 1") |> values |> only |> length == 3
+        types = find_result_types(make_program("function f(x::Int)\n return \"\$x\"\nend\nfunction g()\n return string()\nend"))
+        @test (types["f(Int)"], types["g()"]) == ("String", "String")
+    end
+
     @testset "the call of a closure and of a function as a value has the type of its result when the compiler knows the function" begin
         text = """
             struct Box
@@ -189,9 +210,12 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test definition_errors("abstract type Base{T} end\nstruct Box <: Base\n x::Int\nend\nstruct Bag <: Base{Int}\nend\nfunction f(b::Base)\n return 1\nend") ==
               Dict("Base" => [(1, "an abstract type with type parameters")], "Box" => "Base", "Bag" => [(1, "the type Base{Int}")], "f(Base)" => "Base")
         uses = "function f(c::Cell)\n return c.size\nend\nfunction g()\n return Cell(1)\nend\nfunction h(x)\n return x isa Cell\nend\nfunction k()\n return Cell\nend\nfunction m()\n return Cell[]\nend\nstruct Bag\n c::Cell\nend\n" *
-               "struct Bug <: Cell\nend\nfunction n()\n return f(Box(1))\nend"
+               "struct Bug <: Cell\nend\nfunction n()\n return f(Box(1))\nend\nfunction p()\n return Cell[Box(1), Box(2)]\nend"
         @test definition_errors(box * "const Cell = Box\n" * uses) ==
-              Dict("Cell" => [(1, "a name for a type")], "n()" => "f(Cell)", (slot => "Cell" for slot in ("f(Cell)", "g()", "h(Any)", "k()", "m()", "Bag", "Bug"))...)
+              Dict("Cell" => [(1, "a name for a type")], "n()" => "f(Cell)", (slot => "Cell" for slot in ("f(Cell)", "g()", "h(Any)", "k()", "m()", "p()", "Bag", "Bug"))...)
+        # The conditions of such a method have no types, so they have no error.
+        @test definition_errors("function f(x::Vector{T}) where {T}\n requires(x[1] isa T && x[end] isa T)\n for y in x\n  g(y)\n end\n return T[x[1], x[end]]\nend") ==
+              Dict("f(Vector)" => [(1, "a method with type parameters")])
         # A type in the arguments, the result, a keyword, a field and an expression.
         for (type, refused) in ("Vector{<:Box}" => "Vector{<:Box}", "Vector" => "Vector", "Type{Box}" => "Type{Box}", "Val{:a}" => "Val{:a}", "Box{Int}" => "Box{Int}", "Vector{Box{Int}}" => "Box{Int}", "Union{Nothing,Type}" => "Type", "Gone{Int}" => "Gone{Int}", "Ptr{Box{Int}}" => "Box{Int}", "Tuple{Int,Vector{<:Box}}" => "Vector{<:Box}", "NTuple{2,Box{Int}}" => "Box{Int}")
             error = "the type $refused"
@@ -205,7 +229,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             end
         end
         @test definition_errors(box * "function f(x)\n function g(y)::Box{Int}\n  return y\n end\n return g(x)\nend")["f(Any)"] == [(2, "the type Box{Int}")]
-        for (value, type) in ("Val(:a)" => "Val", "Val{:a}()" => "Val{:a}", "Box{Int}(3)" => "Box{Int}", "Box{Int}.size" => "Box{Int}", "typeof(x) === Box{Int}" => "Box{Int}", "new{Int}(1)" => "new{Int}", "f(Val(:a))" => "Val")
+        for (value, type) in ("Val(:a)" => "Val", "Val{:a}()" => "Val{:a}", "Box{Int}(3)" => "Box{Int}", "Box{Int}.size" => "Box{Int}", "typeof(x) === Box{Int}" => "Box{Int}", "new{Int}(1)" => "new{Int}", "f(Val(:a))" => "Val",
+                              "Vector{<:Box}[x]" => "Vector{<:Box}", "Vector[x, x]" => "Vector", "Box{Int}[x, x][end]" => "Box{Int}", "Vector{Box{Int}}(undef, 3)" => "Box{Int}")
             @test definition_errors(box * "function f(x)\n return $value\nend") == Dict("f(Any)" => [(2, "the type $type")])
         end
         # A call does not run another method when a refused one can be the method that Julia selects.
@@ -729,6 +754,38 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "return length(s; depth = 1)" => "length(Stack) has no keyword depth", "return length(s, 1)" => "there is no length(Stack, Int); the methods for these values are length(Stack)", "return s < s" => "there is no method isless(Stack, Stack) for the order of two values; write `Base.isless`")
             @test find_check_errors(stack * methods * "function f(s::Stack, c::Color)\n $statement\nend") == Dict("f(Stack, Color)" => [(2, message)])
         end
+        # Julia has methods of its own for the types below `Number`, `Real`, `AbstractString` and `AbstractChar`, and they stop for a struct.
+        kinds = "struct Money <: Number\n cents::Int\nend\nstruct Coin <: Number\n cents::Int\nend\nabstract type Part <: Real end\nstruct Half <: Part\n top::Int\nend\n" *
+                "struct Letter <: AbstractChar\n code::Int\nend\nstruct Piece <: AbstractString\n size::Int\nend\n"
+        arguments = "m::Money, c::Coin, h::Half, l::Letter, p::Piece"
+        find_kind_errors(statement, methods = "") = only(values(find_check_errors(kinds * methods * "function f($arguments)\n return $statement\nend")))
+        for statement in ("m == m", "m != m", "h == h", "[m] == [m]", "m == \"a\"", "m == l", "l != p", "l === l", "p !== p", "m != :a")
+            @test isempty(find_check_errors(kinds * "function f($arguments)\n return $statement\nend"))
+        end
+        for (statement, slot, supertype, operator) in (("m == c", "==(Money, Coin)", "Number", "=="), ("m != c", "==(Money, Coin)", "Number", "=="), ("m == 1", "==(Money, Int)", "Number", "=="),
+                                                       ("true == h", "==(Bool, Half)", "Number", "=="), ("l == l", "==(Letter, Letter)", "AbstractChar", "=="), ("l == 'a'", "==(Letter, Char)", "AbstractChar", "=="),
+                                                       ("\"a\" != p", "==(String, Piece)", "AbstractString", "=="), ("[l] == [l]", "==(Letter, Letter)", "AbstractChar", "=="),
+                                                       ("h < h", "<(Half, Half)", "Real", "<"), ("h > h", "<(Half, Half)", "Real", "<"), ("h <= h", "<=(Half, Half)", "Real", "<="), ("h >= 1", "<=(Int, Half)", "Real", "<="))
+            @test find_kind_errors(statement) == [(2, "there is no method $slot, and Julia needs one for two values below $supertype; write `Base.:($operator)`")]
+        end
+        @test find_kind_errors("m < m") == [(2, "there is no method isless(Money, Money) for the order of two values; write `Base.isless`")]
+        order = "function Base.:<(a::Part, b::Part)\n return true\nend\n"
+        @test isempty(find_check_errors(kinds * order * "function f($arguments)\n return h > h\nend"))
+        # With an own method of `<`, `<=` still needs its own one, because Julia does not take the two others for two types.
+        @test last(only(find_kind_errors("h <= h", order))) == "there is no method <=(Half, Half), and Julia needs one for two values below Real; write `Base.:(<=)`"
+        # A method for such a type and any other value has no winner in Julia, because Julia has a method for two numbers.
+        for (head, name, below, type) in (("Base.:+(a::Money, b)", "Base.:(+)", "Money", "Any"), ("Base.:+(b::Real, a::Money)", "Base.:(+)", "Money", "Real"),
+                                          ("Base.length(b::Union{Money,Coin})", "Base.length", "Money", "Union{Coin,Money}"))
+            message = "Julia has methods of `$name` for the types below Number, and $below is one, so the argument b needs an exact type or an abstract type of the program, it has $type"
+            @test last.(only(values(find_check_errors(kinds * "function $head\n return 1\nend")))) == [message]
+        end
+        for head in ("Base.:+(a::Money, b::Int)", "Base.:+(a::Part, b::Part)", "Base.:+(a::Money, b::Vector{Any})", "Base.length(a::Part)", "add(a::Money, b)",
+                     "Base.length(a::Money; b)", "Base.length(a::Blank, b; c::Money)")
+            @test isempty(find_check_errors(kinds * "struct Blank\n size::Int\nend\nfunction $head\n return 1\nend"))
+        end
+        # Each method with some keywords has a slot of its own, and a keyword selects no method there either.
+        checks = check_program(make_program(kinds * "function Base.length(a::Money; b)\n return 1\nend\nfunction f(a::Money, b)\n return length(a; b = b)\nend"))
+        @test isempty(checks["length(Money; b::Any)"].errors)
         # The methods of the language need values of exact types for now.
         for (statement, message) in ("return x == 1" => "`==` needs a value of an exact type, x gives Any", "return length(x)" => "length needs a value of an exact type, x gives Any",
                                      "return x[1]" => "an index needs a value of an exact type, x gives Any", "return p == p" => "`==` needs a value of an exact type, p gives Paint",
@@ -796,6 +853,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test types == Dict("make_tree()" => "Tree", "get_children()" => "Vector{Tree}", "get_child(Int)" => "Tree", "get_byte()" => "UInt8",
                             "find_lists()" => "Vector{Vector{UInt32}}", "take(Vector{Bool})" => "Bool", "join(Vector{UInt8})" => "String",
                             "get_address()" => "Ptr{UInt8}", "get_number()" => "UInt64", "ccall((:malloc, LIBC))" => nothing, "type String" => nothing,
+                            "type AbstractString" => nothing, "type Number" => nothing, "type Real" => nothing, "type Integer" => nothing, "type Unsigned" => nothing,
                             "type Tree" => nothing, "type UInt32" => nothing, "type Vector{Tree}" => nothing, "type Vector{UInt32}" => nothing,
                             "type Vector{Vector{UInt32}}" => nothing)
         filter!(((slot, _),) -> !Giulia.is_made_slot(slot), types)
@@ -912,6 +970,14 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         end
         all_words = "no_outside_effect, reads_only, ends, same_result, throws_nothing, exact_types"
         @test find_check_errors(head(all_words) * method("f", " keeps(Small)\n", " total = 0\n for item in items\n  total = total + item\n end\n return total + count")) == Dict()
+        # A text with values in it keeps each restriction, and a value in it can break one.
+        for body in ("\"\$count: \$(count + 1)\"", "string(count, 'a', count > 1)")
+            @test find_check_errors(head(all_words) * method("f", " keeps(Small)\n", " return ncodeunits($body)")) == Dict()
+        end
+        for body in ("\"\$(items[1])\"", "string(items[1])")
+            @test find_check_errors(head("throws_nothing") * method("f", " keeps(throws_nothing)\n", " return ncodeunits($body)")) ==
+                  Dict("f$types" => [(3, "`f$types` keeps `throws_nothing`, and this can throw `BoundsError`")])
+        end
         # A long way names its first methods and its last one.
         chain = join((method("step$index", "", call("step$(index - 1)")) for index in 1:6)) * method("step0", "", " return Int(ccall((:getppid, LIBC), Cint, ()))")
         @test only(find_check_errors(head("no_outside_effect") * chain * method("f", " keeps(Small)\n", call("step6")))["f$types"]) ==
@@ -1452,6 +1518,12 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("function broken!(values::Vector{Int})\n push!(values, true)\n return true\nend\n" *
                                 "function f(values::Vector{Int})\n requires(broken!(values))\n return 1\nend") ==
               Dict("broken!(Vector{Int})" => [(2, "this array needs Int, the value gives Bool")], "f(Vector{Int})" => "broken!(Vector{Int})")
+        # The call of a method with an error has no type, in each form of the language around it.
+        for value in ("broken(x)[1]", "broken(x)[end]", "broken(x)[1, 2]", "[broken(x)][end]", "Int[broken(x), 2][1]", "Vector{Int}[broken(x)][1][1]", "length(Vector{Int}(undef, broken(x)))",
+                      "x[broken(x)]", "x[broken(x)[end] - 1]", "Int(broken(x))", "(broken(x), 1)[1]", "copy(broken(x))[1]", "round(Int, broken(x))", "broken(x) ^ 2", "broken(x).size")
+            errors = find_check_errors("function broken(x::Vector{Int})\n return missing_function(x)\nend\nfunction f(x::Vector{Int})\n requires($value == 1)\n return 1\nend")
+            @test (value, errors) == (value, Dict("broken(Vector{Int})" => [(2, "there is no function or struct missing_function")], "f(Vector{Int})" => "broken(Vector{Int})"))
+        end
         # A condition can reach its own method. The rule reads the facts after the check of the bodies, so the method needs no written result type for it.
         through_condition = "function a(values::Vector{Int})::Bool\n push!(values, 0)\n return b(values) > 0\nend\n" *
                             "function b(values::Vector{Int})\n requires(a(values))\n return 1\nend\n"
@@ -1555,7 +1627,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "y = push!(v, 1)" => "push! gives no value", "y = isless(\"a\", \"b\")" => "`isless` needs two numbers of one type, two characters or two Bool, it gets String and String",
                 "y = isless(s)" => "`isless` needs 2 values",
                 "y = s + s" => "`+` needs two numbers of one type, it gets State and State", "y = s[1]" => "an index needs an array or a text, s gives State",
-                "s[1] = 2" => "an index needs an array or a text, s gives State", "y = length(s)" => "length needs an array, s gives State",
+                "s[1] = 2" => "an index needs an array or a text, s gives State", "y = s[end]" => "an `end` in an index needs an array or a text, s gives State",
+                "s[1, end - 1] = 2" => "an `end` in an index needs an array or a text, s gives State", "y = x[end]" => "an index needs an array or a text, x gives Int", "y = length(s)" => "length needs an array, s gives State",
                 "y = s < s" => "there is no method isless(State, State) for the order of two values; write `Base.isless`", "y = [s] < [s]" => "`<` needs two numbers of one type, it gets Vector{State} and Vector{State}",
                 "y = Symbol(1)" => "Symbol needs String, the value gives Int", "y = Int(:a)" => "Int needs a number or a character, the value gives Symbol")
             text = STATE * "const NUMBER = 1\nconst LIBC = \"libc.so.6\"\nfunction f(v::Vector{Int}, x::Int, s::State)\n $statement\nend"
