@@ -724,10 +724,10 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         # The bytes of the run process in a file, and the machine code of its program.
         function split_file(path)
             bytes = read(path)
-            read_word(place) = only(reinterpret(Int64, bytes[place + 1:place + 8]))
-            list_place = read_word(length(bytes) - 16)
-            return bytes[1:list_place], bytes[read_word(list_place + 5 * 8) + 1:end - 16]
+            list_place = read_word(bytes, length(bytes) - 16)
+            return bytes[1:list_place], bytes[read_word(bytes, list_place + 5 * 8) + 1:end - 16]
         end
+        read_word(bytes, place) = only(reinterpret(Int64, bytes[place + 1:place + 8]))
         mktempdir() do folder
             with_new_server(folder) do send
                 @test first(send("set", "main"; input = COUNT_WORDS)) == 0
@@ -746,12 +746,19 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 whole_process, whole_code = split_file(whole)
                 small_process, small_code = split_file(small)
                 @test filesize(small) < filesize(whole) && small_code == whole_code
-                # The bytes that the system loads are the same, but for the table of the sections in the header of the file.
-                @test findall(whole_process[1:length(small_process)] .!= small_process) ⊆ [41:48; 59:64]
-                @test all(==(0), small_process[[41:48; 59:64]])
-                for (process, has_names) in ((whole_process, true), (small_process, false))
-                    names = String(copy(process))
-                    @test (occursin("run_executable", names), occursin(".symtab", names)) == (has_names, has_names)
+                # The last header of a section has the place where the loaded bytes end. They are the same in both files, but for the place and the count of
+                # these headers in the first 64 bytes.
+                loaded = read_word(small_process, length(small_process) - 64 + 24)
+                @test findall(whole_process[1:loaded] .!= small_process[1:loaded]) ⊆ [41:48; 61:64]
+                @test loaded + 2200 > length(small_process) > loaded
+                @test occursin("run_executable", String(copy(whole_process))) && !occursin("run_executable", String(copy(small_process)))
+                # The tools for a file of Linux, such as a debugger, open the file, and they find its code.
+                if Sys.which("objdump") === nothing
+                    @test_skip "objdump is not on this machine"
+                else
+                    read_code(path) = [split(line, '\t')[2] for line in eachline(`objdump -d --no-addresses $path`) if count(==('\t'), line) >= 2]
+                    @test length(read_code(small)) > 5000 && read_code(small) == read_code(whole)
+                    @test contains(read(`objdump -t $whole`, String), " run_executable\n") && contains(read(pipeline(`objdump -t $small`; stderr = devnull), String), "no symbols")
                 end
                 for arguments in ([notes], String[], [joinpath(folder, "missing.txt")])
                     @test run_file(`$small $arguments`) == run_file(`$whole $arguments`)

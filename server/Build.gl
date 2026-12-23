@@ -3,7 +3,7 @@
 # mark at its end.
 #
 # The parts of the file:
-#   the run process   the bytes of the small run process, which hold only the code of a run. A small build leaves out the names for a debugger at their end.
+#   the run process   the bytes of the small run process, which hold only the code of a run. A small build leaves out the names for a debugger.
 #   the list          64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function in the code,
 #                     the form, the place and the size of the code in the file, the size of the source, and the size of the conditions; then a slot and a
 #                     place for each block
@@ -17,7 +17,8 @@
 
 const EXECUTABLE_MARK = "giulia:1"           # the last 8 bytes of an executable
 const PAGE_SIZE = 4096
-const SEGMENT_HEADER_SIZE = 56               # in a file in the 64-bit ELF format
+const SECTION_HEADER_SIZE = 64               # in a file in the 64-bit ELF format
+const SECTION_ZEROS = 8                      # the type of a section without bytes in the file
 const FORM_TAKES_ARGUMENTS = 1
 const FORM_GIVES_NUMBER = 2
 const EXECUTABLE_FORMS = "an executable starts with a function that takes Vector{String} or nothing, and gives Int or nothing"
@@ -132,7 +133,7 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     append_slot_names!(slot_names, make_shown_names(bound, reached, image.slot_numbers))
     bytes = read_run_process()
     if is_small
-        bytes = remove_debugger_parts(bytes)
+        bytes = remove_debugger_names(bytes)
     end
     list_place = length(bytes)
     text_type = 0
@@ -351,27 +352,42 @@ function read_run_process()
     return bytes
 end
 
-# The bytes of a run process without the parts that only a debugger reads: the names of its functions, and the table of the sections. A start of the file
-# loads its segments, so the result ends with the last segment, and its header says that there is no table of sections.
-function remove_debugger_parts(bytes::Vector{UInt8})
-    table = read_number(bytes, 32, 8)
-    count = read_number(bytes, 56, 2)
-    size = table + SEGMENT_HEADER_SIZE * count
-    for index in 0:(count - 1)
-        header = table + SEGMENT_HEADER_SIZE * index
-        segment_end = read_number(bytes, header + 8, 8) + read_number(bytes, header + 32, 8)
-        if segment_end > size
-            size = segment_end
+# The bytes of a run process without the names of its functions, which only a debugger reads. The linker puts each section that a start of the file loads
+# before the others. So the result ends with the last of these sections, their names and their headers. A debugger needs the headers to open a file.
+function remove_debugger_names(bytes::Vector{UInt8})
+    sections = read_sections(bytes)
+    kept = 1                                 # the first header has no section
+    size = 0
+    while kept < length(sections) && (sections[kept + 1].flags & FLAG_MEMORY) != 0
+        kept = kept + 1
+        if sections[kept].type != SECTION_ZEROS
+            size = sections[kept].first + sections[kept].size
         end
     end
+    table = read_number(bytes, 40, 8)
+    names = read_number(bytes, 62, 2)
     others = UInt8[]
-    for index in 1:size
-        push!(others, bytes[index])
+    append_part!(others, bytes, 0, size)
+    append_part!(others, bytes, sections[names + 1].first, sections[names + 1].size)
+    while rem(length(others), 8) != 0
+        push!(others, UInt8(0))
     end
-    # The place of the table of the sections; then the size of a section header, their count, and the section with their names.
-    write_number!(others, 40, 0, 8)
-    write_number!(others, 58, 0, 6)
+    new_table = length(others)
+    append_part!(others, bytes, table, SECTION_HEADER_SIZE * kept)
+    append_part!(others, bytes, table + SECTION_HEADER_SIZE * names, SECTION_HEADER_SIZE)
+    write_number!(others, new_table + SECTION_HEADER_SIZE * kept + 24, size, 8)
+    # The place of the headers, their count, and the header of the section with the names.
+    write_number!(others, 40, new_table, 8)
+    write_number!(others, 60, kept + 1, 2)
+    write_number!(others, 62, kept, 2)
     return others
+end
+
+# Add `size` bytes of an array behind an offset.
+function append_part!(bytes::Vector{UInt8}, others::Vector{UInt8}, offset::Int, size::Int)
+    for index in 1:size
+        push!(bytes, others[offset + index])
+    end
 end
 
 # Write an executable in one step, so a process that runs the old file keeps the old file.
