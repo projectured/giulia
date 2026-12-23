@@ -5,7 +5,7 @@
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
 state of 2026-12-23, 00:20. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 26 open plans in [plan/pending/](../../plan/pending/) have 151 steps: 54 are done and on `main`, and 97 are open. The port of the editor is a
+The 26 open plans in [plan/pending/](../../plan/pending/) have 151 steps: 55 are done and on `main`, and 96 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 10 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -23,6 +23,7 @@ Nobody works on these steps, and they wait for no other step:
 | --- | --- |
 | the probe that gives one program to stores with other random numbers, and finds each answer that differs | [the compiler names all](../../plan/pending/the-compiler-names-all-and-never-picks-one.md), step 1 |
 | the named tuples, such as `(name = "a", count = 1)` | [the values](../../plan/pending/the-language-gets-the-values-of-julia.md), step 2, part 6.3 |
+| the file `origins` in git, so that a clone knows from where each definition came | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md), step 4 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
 
@@ -151,7 +152,6 @@ those of `main`.
 | `text-with-values` | Print 2 | In work: texts with values in them, such as `"$name"`. |
 | `two-kinds-of-tables` | New version 1 | Done: the tables that never change, and the tables that the system computes again. |
 | `git-branch-follows` | Team 2 | In work: a git branch follows a branch of the store, so a person can read each state of the program as files. It is built on `two-kinds-of-tables` and lands after it. |
-| `small-merge-answer` | Small merge 3 | Done: the answer names what is missing, and the options `--with-used`, `--replace` and `--known`. |
 | `compiler-tests` | No Julia 4 | In work: the tests of the compiler become a program of Giulia in the branch `tests` of the store. Part 1 of 7 is done, the tests of the reader. |
 
 ## How to change the map
