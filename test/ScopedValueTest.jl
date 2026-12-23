@@ -316,6 +316,34 @@ const SCOPED_TEXT = TEXT_FUNCTIONS * """
         return show_number(found + length(numbers))
     end
 
+    # A `with` changes a number into the type of its scoped value, after the values of all pairs and before the call.
+    function run_changed(text::String)
+        size = ncodeunits(text)
+        read = () -> combine_texts([describe_all(), " ", show_number(DEPTH[] * size)])
+        first = with(read, DEPTH => Float64(size) + 1.0, SCALE => size, IS_ON => 1.0, LETTER => UInt8(97))
+        return join_texts([first, with(read, SCALE => Float32(0.5), DEPTH => 'a', IS_ON => 0)], "; ")
+    end
+    function run_unchanged(text::String)
+        texts = String[]
+        note = (value::Float64) -> begin
+            push!(texts, show_number(DEPTH[]))
+            return value
+        end
+        for value in [2.0, 2.5, NaN]
+            try
+                with(() -> push!(texts, combine_texts(["call ", show_number(DEPTH[]), " ", show_number(Int(SCALE[] * 2.0))])), DEPTH => value, SCALE => note(0.5))
+            catch exception
+                if exception isa InexactError
+                    push!(texts, combine_texts(["inexact ", show_number(DEPTH[]), " ", show_number(Int(SCALE[] * 2.0))]))
+                end
+            end
+        end
+        return join_texts(texts, " ")
+    end
+    function fail_changed(text::String)
+        return show_number(with(() -> DEPTH[], DEPTH => ncodeunits(text) + 0.5))
+    end
+
     # -------------------------------------------------------------------------------------------------------------------------- exceptions
 
     function throw_at(limit::Int)
@@ -549,6 +577,7 @@ const SCOPED_FORM = ": write a scoped value as `const NAME = ScopedValue(value)`
         "return DEPTH + 1" => needs_index, "return DEPTH" => needs_index, "return DEPTH[1]" => needs_index, "return isa(DEPTH, Int)" => needs_index,
         "return \"\$DEPTH\"" => needs_index, "return string(DEPTH)" => needs_index,
         "return with(() -> 1, DEPTH => \"a\")" => "the scoped value DEPTH needs Int, the value gives String",
+        "return with(() -> 1, DEPTH => [1])" => "the scoped value DEPTH needs Int, the value gives Vector{Int}",
         "return with(() -> 1, DEPTH => nothing)" => "the scoped value DEPTH needs Int, nothing gives Nothing",
         "return with(() -> 1, NAMES => [1])" => "the scoped value NAMES needs Union{Nothing,Vector{String}}, the value gives Vector{Int}",
         "return with(() -> 1, LIMIT => 5)" => "there is no scoped value LIMIT", "return with(() -> 1, OTHER => 1)" => "there is no scoped value OTHER",
