@@ -4177,7 +4177,8 @@ end
 - **An operation of the language on a value of an open type counts as the same operation on a typed value.** So `push!(value.items, 1)` with `value::Any` is a step that changes the array, and `push!(lists, list)` with
   `lists::Any` gives the list to no method, unless the program has a method of `push!` that can take the values. A comparison such as `a < b` counts as a call each time, because it can call a method of `isless`.
 - **A call that gets an array and only reads it causes no check.** The facts of the called method say so. **Rejected: a check after each such call.** It costs a run of the condition for each read, and
-  it gives the fault to a method that changed nothing. In a method with a call whose method the run selects, the facts say nothing, so there each call that gets an array of the value causes a check.
+  it gives the fault to a method that changed nothing. About a call whose method the run selects, the facts say nothing, so
+  there each call that gets an array of the value causes a check, unless the set of the called function has `reads_only`, as in `keeps(measure, reads_only)`.
 - **A `catch` checks what the methods that the exception left have touched,** because the program can still use these values. So a `catch` around such a call can throw a `ConditionError`, and the facts of the
   method say so. An exception that leaves the program needs no check.
 - **Each task has its own list of these values.** When an exception leaves the function of a task, the run checks the list as a `catch` does, because another task can still use the values. So the `ConditionError` stands in the

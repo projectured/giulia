@@ -2084,8 +2084,8 @@ programs against the model.
 - **The tests:** 17 steps in `StructCheckTest`, in which two tasks touch lists and stacks and wait between two steps, with and without copies, and with a search for free memory at each value and at each check of the code.
 - **Fault trials:** 15 faults, one after another in the check, the switch and the search, each make `StructCheckTest` fail: 11 in the check before a call, and 4 with tasks (a switch that keeps the list, a search that leaves
   out the list of a waiting task or of the first task, and a task that fails without a check).
-- **The test of the kept answers needed more memory than its limit** (3,600 MB against 3,500 MB). It holds the compiler as a program, which is 1.5 GB, and each edit adds 20 to 100 MB to the kept questions of a round.
-  So it has four rounds of 25 edits in place of two rounds of 50, and it frees the memory of a round at its end. It needs 3,150 MB now.
+- **The test of the kept answers needed more memory than its limit** (3,600 MB against 3,500 MB), because each edit adds up to 80 MB to the kept questions of a round. So it frees the memory of a round at its end, and it
+  has shorter rounds. The merge with the sets of functions below has the last form.
 
 **The merge with the operations on open values (805b3988, 2026-12-23).** All points are proposals of the assistant.
 
@@ -2095,3 +2095,13 @@ programs against the model.
 - **A `return` in the condition is an error now,** as `maintains(List, list -> return list.count > 0)`. The random programs of the comparison `reader` found that the reader took it and the model did not. A condition
   is an expression, and a `provides` refuses the `return` too.
 - **The tests:** 7 more steps of a method that changes an array of an open value, and 3 of a method that gives a broken list to an operation, in `StructCheckTest`.
+
+**The merge with the sets of functions (acaecc88, 2026-12-23).** All points are proposals of the assistant.
+
+- **The set of a function counts for the check of an array.** `measure(list.items, unit)` with `unit::Any` selects its method in the run, so the compiler does not know whether the call changes the array, and the end of
+  the method checks the condition. With `keeps(measure, reads_only)` outside of a function, each method of `measure` only reads, so this check goes away. It needed no new rule, because the question about the changed
+  arrays reads the summary of the call. `StructCheckTest` has both cases.
+- **`keeps(maintains, reads_only)` is an error,** as each other use of the name `maintains`.
+- **The test of the kept answers has eight rounds of 10 edits, and a round starts with one of its programs.** Each merge changes the random programs, and three times the counts of the cases or the memory did not fit any
+  more. Before, the first edits of a round worked on an empty program. Now each eight rounds that follow each other in a measure of 20 rounds have all cases. The memory of one round of the 20 was over the limit of
+  3,500 MB, and the eight rounds of the test need 3,209 MB. A Julia process with the compiler needs 2,400 MB of this before the first question.
