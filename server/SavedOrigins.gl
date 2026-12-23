@@ -48,7 +48,16 @@ function get_origins_text(store::Store, number::Int)
     if program.hash != ""
         return read_git_origins(store, program)
     end
+    if !has_definition_entries(store)
+        return ""
+    end
     return print_origin_lines(find_origin_lines(store, number))
+end
+
+# Whether any program of the store has an entry for only one definition. Without one, no program has lines, so a `save` does not read all programs behind its own.
+function has_definition_entries(store::Store)
+    statement = prepare_query!(store, QUERY_HAS_ENTRIES, "SELECT EXISTS (SELECT 1 FROM origins WHERE definition != 0) OR EXISTS (SELECT 1 FROM waiting_origins)")
+    return take_number!(statement) != 0
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the lines
