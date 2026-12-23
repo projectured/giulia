@@ -33,6 +33,7 @@ methods exist. `can_be_same(type, other)` says whether two values without an own
 function can_compare(can_be_same, generator, name, type, other)
     has_planned(generator, name, type, other) && return false
     has_own_method(generator, name, type, other) && return true
+    needs_own_method(generator, name, type, other) && return false
     check(name, types...) = can_compare(can_be_same, generator, name, types...)
     name == "==" && return can_be_same(type, other)
     name == "!=" && return check("==", type, other)
@@ -42,6 +43,9 @@ function can_compare(can_be_same, generator, name, type, other)
     name == ">=" && return check("<=", other, type)
     return false
 end
+
+"Whether Julia compares two values of two types only with an own method. A generator with structs below the abstract types of the language has a method of it."
+needs_own_method(generator, name, type, other) = false
 
 "The operators that can compare two values of two types now."
 list_comparisons(can_be_same, generator, type, other) =

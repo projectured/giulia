@@ -578,7 +578,7 @@ changed function. The process then compares the result of the call and the place
 ## 39. A comment stands beside the tree
 
 **Built in [Note.gl](../../compiler/Note.gl). A proposal.** A tree holds only what the compiler needs. A list beside it holds the
-comments and the spelling of some numbers, such as `1_000`. Each entry has the number of a node.
+comments and the spelling of some numbers and texts, such as `1_000`, `"\x41"` and `"""…"""`. Each entry has the number of a node.
 
 - **Why:** the tree, the numbers of its nodes and the keys of the machine code are the same with and without comments. So a new comment
   compiles nothing, and no part of the compiler has to go over a comment.
@@ -588,8 +588,10 @@ comments and the spelling of some numbers, such as `1_000`. Each entry has the n
   with such a number.
 - **Rejected:** a place for a comment before an `else`. Of the 26,253 comments in lines of their own in the Julia sources of the projectured editor,
   3 stand there. They become the last lines of the block before it.
+- **A text in `"""…"""` is in the list without the spaces that its lines share.** The printer gives the lines the spaces of the new place. So the tree holds only the bytes of the
+  text, and `"a\nb"` and its long form have one key. A text in a place that must stay in one line, such as the head of an `if`, loses the long form.
 - **Limit:** empty lines in a function are lost. In the same sources, 569 of 8,160 functions have one.
-- **Shown by:** [PrinterTest.jl](../../test/PrinterTest.jl).
+- **Shown by:** [PrinterTest.jl](../../test/PrinterTest.jl), and [SmallFormTest.jl](../../test/SmallFormTest.jl) with 1,500 random texts.
 
 ## 40. The tree alone decides how the code looks
 
@@ -3156,6 +3158,9 @@ plan with it. The other points are proposals of the assistant in the work on the
   structs and abstract types of the program. The compiler asks no question for such a call, so no answer, no code and no record of a test gets a new part.
 - **A call with a value of a struct** selects from the own methods. When none fits, it takes the method of the language: `a === b` for `==`, and the fallbacks of Julia for the other
   comparisons. Such a method has a tree and a made slot, such as `language !=(Color, Color)`. So the first own `==` compiles the callers of `!=` again, as each new method that wins does.
+- **A struct below an abstract type of the language,** such as `Money <: Number`, gets the method of the language only where the one of Julia does the same. Julia has methods for two values below `Number`, `Real`,
+  `AbstractString` and `AbstractChar`, and most of them stop for a struct. The checker refuses such a comparison, and an own method where Julia finds no winner. **Rejected:** the fault of Julia when the program runs. The
+  types are known before, so an agent gets the error at the edit.
 - **The function belongs to the language, and its methods to the program.** The thing of `length` has its name as its number, and it is in no store. A method names it as its owner. So
   `rename` and `move` of `length` have nothing to change, and two branches that add methods of it have no conflict.
 - **A name such as `length` in a command** means the own methods of the program, because the function has no definition that a command could show.
@@ -3368,6 +3373,25 @@ end
   [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia, and the tests of the same rule in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl). In [LanguageTest.jl](../../test/LanguageTest.jl) and in the comparisons `language` and
   `conditions`, each exception that ends a run must be in the list of the method.
 
+## 153. An element without a value is the address 0, and each read of an address checks it
+
+**Built in [Layout.gl](../../compiler/Layout.gl), [LlvmText.gl](../../compiler/LlvmText.gl) and [Machine.c](../../runtime/Machine.c)** by part 4.1 of
+[the language gets the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md#how-part-41-is-built). **The rule that a number is 0 and that another element throws
+an `UndefRefError`: approved by the owner with the design, 2026-12-22. The form in memory and the place of the check: proposals of the assistant.** `Vector{T}(undef, count)` gives an array with elements that
+have no value.
+
+- **Why the address 0:** the memory of a new array is 0 already, no value has this address, and a search for free memory skips it. So the array needs no list beside it.
+- **Why a check at the read:** the type of an array does not say whether an element has no value, so each read of an address from an array has the check, also in a program without `undef`. An
+  element that is a number has none.
+- **Cost:** 2.1 % more bytes of machine code for the sources of the compiler (1,204,049 to 1,228,881 bytes), and 1.8 % more instructions when the compiler
+  compiles a fixed source. The program `Bodies`, whose rounds read 10,000 structs from an array, needs 6.6 % more instructions. A time showed no difference outside its noise of about 3 %.
+- **What it changes in the facts:** a method that reads an address from an array can throw an `UndefRefError`, so the fact "throws nothing" is unknown for it, as it is for the index.
+- **Rejected:** a type of its own for an array that can have such elements. Julia has one type, so a call with the array selects the same method.
+- **Rejected:** a value of each type for the elements, such as an empty text. Julia throws, and a wrong value hides the fault.
+- **Rejected:** no check while no code of the program makes an array with `undef`. The first line with `undef` would then make each function that reads such an element compile again.
+- **Rejected:** the check at the end of the function that made the array. The array can leave the function before, and Julia permits it.
+- **Shown by:** [SmallFormTest.jl](../../test/SmallFormTest.jl), also with a search for free memory at each new value, [InstanceTest.jl](../../test/InstanceTest.jl) for the print, and the comparison `language`.
+
 ## 154. A method keeps a set of restrictions, and each caller can rely on it
 
 **Built in [Restriction.gl](../../compiler/Restriction.gl), [Cause.gl](../../compiler/Cause.gl) and [Summary.gl](../../compiler/Summary.gl)** by step 1 of
@@ -3431,6 +3455,36 @@ out of an array, so each other element had to move, and a queue with 10,000 elem
 - **Shown by:** [QueueTest.jl](../../test/QueueTest.jl) and the comparison `queues`, with 21 types of elements of 0 to 40 bytes, against stock Julia, also with a search at each value and at each check that moves each page
   it can; and "an array that dropped its first elements" in [ExplanationTest.jl](../../test/ExplanationTest.jl). [drop-first-items-times.jl](../../probe/drop-first-items-times.jl) measures the time.
 
+## 157. The run process joins the values of a text, and only plain values have a text
+
+**Built in [Parser.gl](../../compiler/Parser.gl), [Printer.gl](../../compiler/Printer.gl), [Checker.gl](../../compiler/Checker.gl),
+[LlvmOperation.gl](../../compiler/LlvmOperation.gl) and [Machine.c](../../runtime/Machine.c)** by step 2 of
+[a program prints values and reads numbers](../../plan/pending/a-program-prints-values-and-reads-numbers.md). **The owner,** on 2026-12-22: `"$name"` and `string` are in the
+language, and the owner approved the rules P1 and P2 of the plan with it. The other points are proposals of the assistant in the work on the step.
+
+```julia
+function describe_step(count::Int, from::Symbol, to::Symbol)
+    return "Move disk $count from $from to $to"        # the text of `string("Move disk ", count, " from ", from, " to ", to)`
+end
+```
+
+- **`string` is a function of the language, with its code in C.** A function in Giulia needs `f(items...)` and type parameters, which do not exist yet.
+- **A value is a number, a `Bool`, a `Char`, a `String`, a `Symbol` or `nothing`, with an exact type.** The text of a struct, an array or a type holds names of the program. So a
+  rename would change the result of a test, and the store keeps this result for the same content of the code. Another value is an error of the edit.
+- **The tree keeps `"$a: $b"` as an own node, and not as a call of `string`.** So the printer gives back the form that the agent wrote. The children of the node are
+  a text, a value, a text, and so on, with an empty text where two values meet. The checker and the writer of the code have one function for the node and the call.
+- **A name in a text is a use as each other one.** So `rename`, `uses`, a merge and the code of a request need no rule for it. The text of a request gets `$(var"…")` in the
+  place of `$name`, because a number of a thing is no name that can follow a `$`.
+- **One printed form:** `$name` when the next byte can not belong to the name, and `$(name)` else. The lexer of Julia takes each letter of Unicode after a `$name`, and also
+  `!`. So Giulia refuses `"$aé"` with a message, and does not read it as `a` and `é`.
+- **The code gives the parts to the run process in a row on the stack.** The search for free memory reads the stack, so it keeps the texts of the parts and does not move them
+  during the allocation. **Rejected:** a text for each value and then a join, which makes one more value in the memory for each number.
+- **Cost:** a new kind of node, one name of the language, and one entry of the machine. A program with an own function `string` gets an error with this version of Giulia, and
+  a `rename` of the function repairs it.
+- **Shown by:** "the text of 10,000 random values of each type is that of stock Julia" and the functions `run_text_of_values` to `run_same_texts` in
+  [LanguageTest.jl](../../test/LanguageTest.jl), the forms in [ReaderTest.jl](../../test/ReaderTest.jl) and [PrinterTest.jl](../../test/PrinterTest.jl), "the names in a text" in
+  [BinderTest.jl](../../test/BinderTest.jl), and the random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl).
+
 ## 159. A scoped value has its first value in a method, and the run takes back what a `with` set
 
 > **Status:** a proposal of the assistant inside of the design that the owner approved on 2026-12-22 · **Read more:** [language.md](../package/compiler/language.md#scoped-values),
@@ -3481,12 +3535,12 @@ end
 - **A constructor changes a number last.** In Julia, the default constructor is a method for the types of the fields and another one for values of all types, and only the second one changes
   numbers. So the compiler asks for the change only when no method takes the values. A struct without a method of its own asks nothing: the code of the caller makes the value in place, also when a value
   has an open type that its field takes.
-- **`T[a, b]`** is an index in the text and in the tree, because the reader can not know that `T` is a type. The checker makes the array of it.
+- **`T[a, b]`** has the same rule for its values as each other place, so `Union{Nothing,Int}[1.0]` holds the `Int` 1. Only there, an address also becomes one of another type.
 - **Rejected:** a conversion as a call of a function `convert`. The editor has ten methods of it, and [the plan](../../plan/pending/an-operation-is-a-call-of-a-function.md#14-not-in-this-plan) leaves
   them to a later decision. With a call, each write of a field would have a second method that an edit can change.
 - **Rejected:** an error for an `Int` that meets a `UInt64`. It finds a mistake that Julia hides, and it refuses a program that Julia runs. The owner decided for Julia with this cost in view.
 - **Cost:** a wrong type gives a wrong number and no error.
-- **Shown by:** the comparison `numbers` of [run-comparisons.jl](../../test/run-comparisons.jl) with [NumberComparison.jl](../../test/NumberComparison.jl). It has 3,718 cases: each operation with each pair of
+- **Shown by:** the comparison `numbers` of [run-comparisons.jl](../../test/run-comparisons.jl) with [NumberComparison.jl](../../test/NumberComparison.jl). It has 3,887 cases: each operation with each pair of
   types, and each place with each pair of types. On 2026-12-23, each case gave the bits, the type and the exception of stock Julia for 10,000 random pairs. Eight faults that were put into the
   compiler were all found. The random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) mix the types of numbers in operations and places, and the rules that refuse a program are
   in [CheckerTest.jl](../../test/CheckerTest.jl).

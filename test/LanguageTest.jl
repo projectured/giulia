@@ -22,6 +22,7 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_empty_array" => ["0", "1", "2"],
     "fail_empty_queue" => ["0", "1", "2"],
     "fail_error" => ["", "a reason", "héllo\n"],
+    "run_text_of_values" => ["", "héllo", "\xff \$"],
     "fail_in_order" => string.(1:9),
     "fail_open_call" => ["0", "1", "2"],
     "fail_type_method" => ["0", "1"],
@@ -42,6 +43,9 @@ function make_language_calls()
     return [name => argument for name in names for argument in get(LANGUAGE_ARGUMENTS, name, [""])]
 end
 
+"The compiled language program, for the checks that only run it."
+const get_language_program = OncePerProcess(() -> compile_program(LANGUAGE_PROGRAM))
+
 @testset "the language" begin
     calls = make_language_calls()
     for copy_limit in (Compiler.COPY_LIMIT, 0)
@@ -60,22 +64,67 @@ end
         "UInt64" => "InexactError(:convert, -1)", "Int32" => "InexactError(:convert, 4294967045)", "half" => "InexactError(:Int64, 4.5)",
         "single" => "InexactError(:UInt8, 6.5f0)", "method" => "MethodError(\"no method fits the call join_parts(Part, Part) with the types of its values\")")
     calls = ["fail_caught" => fault for fault in keys(prints)]
-    results = run_calls(compile_program(LANGUAGE_PROGRAM), calls)
+    results = run_calls(get_language_program(), calls)
     @test [fault => result.text for ((_, fault), result) in zip(calls, results) if result.text != "Caught($(prints[fault]))"] == []
 end
 
 @testset "a search for free memory at each new value keeps the exception that a `catch` takes" begin
-    program = compile_program(LANGUAGE_PROGRAM)
+    program = get_language_program()
     calls = [name => fault for name in ("run_fault", "run_kept_calls", "fail_caught") for fault in [FAULTS; FAULTS_WITH_MISSING_FIELD]]
     get_ends(results) = [(result.outcome, result.text) for result in results]
     each_value = withenv(() -> run_calls(program, calls), "GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")
     @test get_ends(each_value) == get_ends(run_calls(program, calls))
 end
 
+# For each type whose values have a text, how 64 random bits give a value. The bits of a smaller number come after a shift, so its text has each size. A character is the first one
+# of a text with random bytes, so it can be no UTF-8.
+const VALUES_OF_BITS = Dict(
+    "Int" => "reinterpret(Int, bits >>> shift)", "UInt64" => "bits >>> shift", "Int32" => "reinterpret(Int32, UInt32(bits >>> 32) >>> (shift & 31))", "UInt32" => "UInt32(bits >>> 32) >>> (shift & 31)",
+    "Int16" => "reinterpret(Int16, UInt16(bits >>> 48))", "UInt16" => "UInt16(bits >>> 48)", "Int8" => "reinterpret(Int8, UInt8(bits >>> 56))", "UInt8" => "UInt8(bits >>> 56)",
+    "Float64" => "reinterpret(Float64, bits)", "Float64 with few digits" => "Float64(reinterpret(Int, bits >>> 1) >>> shift) / 10.0 ^ (shift & 7)",
+    "Float32" => "reinterpret(Float32, UInt32(bits >>> 32))", "Float32 with few digits" => "Float32(shift) / 8.0f0", "Bool" => "bits >>> 63 == UInt64(1)",
+    "Char" => "make_bytes(bits, shift, UInt8(0))[1]", "Symbol" => "Symbol(make_bytes(bits, shift, UInt8(1)))", "String" => "make_bytes(bits, shift, UInt8(0))", "Nothing" => "nothing")
+
+@testset "the text of 10,000 random values of each type is that of stock Julia" begin
+    types = sort!(collect(keys(VALUES_OF_BITS)))
+    program = TEXT_FUNCTIONS * """
+        # One to eight bytes, with `added` for a type that takes no byte 0.
+        function make_bytes(bits::UInt64, shift::Int, added::UInt8)
+            bytes = UInt8[]
+            for index in 0:(shift & 7)
+                push!(bytes, UInt8((bits >>> (8 * index)) & UInt64(255)) | added)
+            end
+            return String(copy(bytes))
+        end
+        """ * join("""
+        function run_$index(text::String)
+            bits = UInt64(88172645463325252)
+            bytes = UInt8[]
+            for index in 1:10000
+                bits = xor(bits, bits << 13)
+                bits = xor(bits, bits >>> 7)
+                bits = xor(bits, bits << 17)
+                shift = Int((bits >>> 20) & UInt64(63))
+                value = $(VALUES_OF_BITS[type])
+                append_text!(bytes, "\$value\n")
+            end
+            return make_text(bytes)
+        end
+        """ for (index, type) in enumerate(types))
+    program_module = define_in_julia(program)
+    for (type, result) in zip(types, run_calls(compile_program(program), ["run_$index" => "" for index in eachindex(types)]))
+        _, expected, _ = run_in_julia(program_module, "run_$(findfirst(==(type), types))", "")
+        @test (type, result.outcome, count(==(UInt8('\n')), codeunits(result.text)) >= 10000) == (type, Giulia.passed, true)
+        # Only the first lines with a difference, because each text has up to 250 KB.
+        @test (type, first([pair for pair in zip(split(result.text, '\n'), split(expected, '\n')) if !isequal(pair...)], 3)) == (type, [])
+        @test result.text == expected
+    end
+end
+
 # The comparison above has these results of stock Julia. With a search at each new value or at each check of the code, each reference becomes empty at
 # another place, and each value moves many times.
 @testset "a search at each place gives the weak references of stock Julia" begin
-    program = compile_program(LANGUAGE_PROGRAM)
+    program = get_language_program()
     calls = [name => "" for (name, _) in make_language_calls() if startswith(name, "run_weak_")]
     @test length(calls) == 6
     expected = [result.text for result in run_calls(program, calls)]
@@ -149,6 +198,7 @@ const WAYS_TO_FULL_STACK = Dict(
     "code" => "depth",
     "array" => "length([depth])",
     "text" => "ncodeunits(String(copy(way.bytes)))",
+    "join" => "ncodeunits(\"\$depth \$(way.size) \$(way.name)\")",
     "push" => "push_number(way.numbers, depth)",
     "power" => "way.count^rem(depth, 60)",
     "float" => "round(Int, way.size^rem(depth, 60))",
@@ -781,7 +831,7 @@ function make_number_program()
             append!(calls, ["convert_$(type)_$other" => String(UInt8[index]) for index in eachindex(values)])
         end
     end
-    return LANGUAGE_PROGRAM * join(parts), calls
+    return DESCRIPTION_FUNCTIONS * join(parts), calls
 end
 
 @testset "numbers" begin
@@ -1027,7 +1077,7 @@ function make_character_program()
     append!(calls, ["small_code_of" => String(UInt8[text, index, kind]) for text in (3, 4, 5, 8) for index in 1:2 for kind in 1:4])
     append!(calls, ["index_of" => String(UInt8[text, index]) for text in eachindex(character_counts) for index in 0:14])
     append!(calls, ["make_character" => String(UInt8[number, kind]) for number in 1:15 for kind in 1:4])
-    return LANGUAGE_PROGRAM * CHARACTER_PROGRAM, calls
+    return DESCRIPTION_FUNCTIONS * CHARACTER_PROGRAM, calls
 end
 
 @testset "characters" begin
@@ -1107,7 +1157,7 @@ const SYMBOL_PROGRAM = raw"""
 
 @testset "symbols" begin
     calls = ["compare_symbols" => "", "make_symbol" => "a", "make_symbol" => "b", "make_symbol" => "", "make_symbol" => "a\0", "make_symbol" => "\0"]
-    @test find_differences(LANGUAGE_PROGRAM * SYMBOL_PROGRAM, calls) == []
+    @test find_differences(DESCRIPTION_FUNCTIONS * SYMBOL_PROGRAM, calls) == []
 end
 
 @testset "the message of the fault of a symbol" begin

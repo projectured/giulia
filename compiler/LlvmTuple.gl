@@ -414,7 +414,9 @@ function write_read_part!(writer::LlvmWriter, node::Node, value::String, type::I
     write_index_check!(writer, make_number_text(index), write_length!(writer, value), FAULT_INDEX, value)
     elements = add_value!(writer, ["load ptr, ptr ", value])
     address = add_value!(writer, ["getelementptr ", llvm_type, ", ptr ", elements, ", i64 ", make_number_text(index - 1)])
-    return add_value!(writer, ["load ", llvm_type, ", ptr ", address])
+    element = add_value!(writer, ["load ", llvm_type, ", ptr ", address])
+    write_defined_check!(writer, element, get_element_type(checker.program.names, type))
+    return element
 end
 
 # `a, b = value`. The places get their parts in the order that `check_taken_apart!` describes, and a name such as `_` is no variable. Return the whole value.
@@ -432,13 +434,13 @@ function write_taken_apart!(writer::LlvmWriter, node::Node)
                 write_given_value!(writer, places[index].target, part, get_read_type(writer.checker, source.type, index))
             end
         elseif has_values
-            write_place!(writer, places[index], part, get_read_type(writer.checker, source.type, index))
+            write_place!(writer, places[index], "", part, get_read_type(writer.checker, source.type, index))
         end
     end
     if !has_values
         for index in 1:length(places)
             if places[index].kind != NODE_NAME
-                write_place!(writer, places[index], parts[index], get_read_type(writer.checker, source.type, index))
+                write_place!(writer, places[index], "", parts[index], get_read_type(writer.checker, source.type, index))
             end
         end
     end

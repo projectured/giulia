@@ -239,8 +239,9 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test contains(answer, "\"file\": \"$path\"") && contains(answer, "\"libraries\": [\"libc.so.6\"]")
                 # Four functions of the program, four of the C library, the descriptions of `Vector{UInt8}` and `String`, whose values the
                 # program makes, the description of `UInt8`, which the description of `Vector{UInt8}` names for the print, and the description
-                # of `Vector{String}`, the type of the arguments.
-                @test read_number_field(answer, "functions") == 4 + 4 + 4
+                # of `Vector{String}`, the type of the arguments. The descriptions of `String` and `UInt8` name the types above them, which are
+                # `AbstractString`, `Unsigned`, `Integer`, `Real` and `Number`.
+                @test read_number_field(answer, "functions") == 4 + 4 + 4 + 5
                 @test read_number_field(answer, "size") == filesize(path)
                 notes = joinpath(folder, "notes.txt")
                 write(notes, NOTES)
@@ -729,11 +730,12 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 bytes = read(path)
                 list_place = reinterpret(Int64, bytes[end - 15:end - 8])[1]
                 run_process = bytes[1:list_place]
-                @test occursin(String(copy(run_process)), String(read(get_server_program())))
-                # The names of the functions are in the file, but only those of a run.
-                names = String(copy(run_process))
-                @test occursin("run_executable", names) && occursin("call_function", names)
-                @test !occursin("start_server", names) && !occursin("run_instance", names) && !occursin("run_tests", names)
+                run_texts, server_texts = String(copy(run_process)), String(read(get_server_program()))
+                @test occursin(run_texts, server_texts)
+                # The texts of the faults of a run are in the file. Those of the server, of the tests and of an instance are only in `giulia`.
+                @test all(text -> occursin(text, run_texts), ("this file has no program", "cannot leave a run"))
+                only_in_server = ("the server can not run:", "a test has no code", "cannot wait for a request")
+                @test all(text -> occursin(text, server_texts) && !occursin(text, run_texts), only_in_server)
                 # The small run process alone is a file without a program.
                 alone = joinpath(folder, "alone")
                 write(alone, run_process)
@@ -794,7 +796,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test first(send("set", "main"; input = COUNT_WORDS)) == 0
                 paths = [joinpath(folder, "count-words-$number") for number in 1:3]
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[1])
-                @test code == 0 && read_number_field(answer, "compiled") == 4 + 4 + 4
+                @test code == 0 && read_number_field(answer, "compiled") == 4 + 4 + 4 + 5
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[2])
                 @test code == 0 && read_number_field(answer, "compiled") == 0
                 @test read(paths[1]) == read(paths[2])
@@ -931,8 +933,8 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
     @testset "collect keeps the general code of each function of a branch, and the code that calls a start function" begin
         mktempdir() do folder
             with_new_server(folder) do send
-                # A program without tests has only general code: 4 functions, 4 C functions, the descriptions of 4 types and the code that calls the
-                # start function.
+                # A program without tests has only general code: 4 functions, 4 C functions, the descriptions of 4 types and of the 5 types above them,
+                # and the code that calls the start function.
                 @test first(send("set", "main"; input = COUNT_WORDS)) == 0
                 paths = [joinpath(folder, "count-words-$number") for number in 1:2]
                 @test first(send("build", "main", "count_words(Vector{String})", paths[1])) == 0
@@ -942,12 +944,12 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 code, answer = send("collect")
                 count_code(part) = parse(Int, match(Regex("\"$part\": \\{[^}]*\"code\": (\\d+)"), answer)[1])
                 # Only the old code of is_space goes away. The C functions and the types are slots without a thing, and their code stays too.
-                @test code == 0 && (count_code("deleted"), count_code("kept")) == (1, 4 + 4 + 4 + 1)
+                @test code == 0 && (count_code("deleted"), count_code("kept")) == (1, 4 + 4 + 4 + 5 + 1)
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[2])
                 @test code == 0 && read_number_field(answer, "compiled") == 0
                 @test read(paths[1]) == read(paths[2])
                 code, answer = send("collect")
-                @test code == 0 && (count_code("deleted"), count_code("kept")) == (0, 4 + 4 + 4 + 1)
+                @test code == 0 && (count_code("deleted"), count_code("kept")) == (0, 4 + 4 + 4 + 5 + 1)
             end
         end
     end

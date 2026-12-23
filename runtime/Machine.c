@@ -175,12 +175,13 @@ static const char *get_exception_name(int64_t kind) {
     case FAULT_DIVISION: return "DivideError";
     case FAULT_NUMBER: case FAULT_FLOAT: return "InexactError";
     case FAULT_SQRT: case FAULT_EXPONENT: return "DomainError";
-    case FAULT_EMPTY_ARRAY: case FAULT_SYMBOL: return "ArgumentError";
+    case FAULT_EMPTY_ARRAY: case FAULT_SYMBOL: case FAULT_ARGUMENT: return "ArgumentError";
     case FAULT_CODE_POINT: return "Base.CodePointError{UInt32}";
     case FAULT_CHARACTER: return "Base.InvalidCharError{Char}";
     case FAULT_METHOD: return "MethodError";
     case FAULT_TYPE: return "TypeError";
     case FAULT_STACK: return "StackOverflowError";
+    case FAULT_UNDEFINED: return "UndefRefError";
     case FAULT_REQUIRES: case FAULT_PROVIDES: return "ConditionError";
     default: return "";
     }
@@ -311,6 +312,10 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         break;
     case FAULT_SYMBOL: set_fault(sprintf(fault_text, "the text of a symbol has a byte 0")); break;
     case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` or `popfirst!` of an array without elements")); break;
+    case FAULT_ARGUMENT:
+        set_fault(sprintf(fault_text, first == ARGUMENT_STEP ? "the step of the loop is 0" : "the count of a new array is negative or too large"));
+        break;
+    case FAULT_UNDEFINED: set_fault(sprintf(fault_text, "the program reads an element of an array before its first write")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:
         print_result(table, second);
@@ -472,6 +477,8 @@ static const char SQRT_MESSAGE[] = "sqrt was called with a negative real argumen
                                    "argument. Try sqrt(Complex(x)).";
 static const char EMPTY_ARRAY_MESSAGE[] = "array must be non-empty";
 static const char SYMBOL_MESSAGE[] = "Symbol name may not contain \\0";
+static const char STEP_MESSAGE[] = "step cannot be zero";
+static const char COUNT_MESSAGE[] = "invalid GenericMemory size: the number of elements is either negative or too large for system address width";
 enum { EXPONENT_MESSAGE_ROOM = 500 };
 
 static void write_exponent_message(char *message, int64_t n) {
@@ -514,6 +521,10 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
     } else if (has_type_name(table, exception, "ArgumentError")) {
         if (has_text((const Text *)fields[0], EMPTY_ARRAY_MESSAGE)) end_run(table, FAULT_EMPTY_ARRAY, 0, 0);
         if (has_text((const Text *)fields[0], SYMBOL_MESSAGE)) end_run(table, FAULT_SYMBOL, 0, 0);
+        if (has_text((const Text *)fields[0], STEP_MESSAGE)) end_run(table, FAULT_ARGUMENT, ARGUMENT_STEP, 0);
+        if (has_text((const Text *)fields[0], COUNT_MESSAGE)) end_run(table, FAULT_ARGUMENT, ARGUMENT_COUNT, 0);
+    } else if (has_type_name(table, exception, "UndefRefError")) {
+        end_run(table, FAULT_UNDEFINED, 0, 0);
     } else if (has_type_name(table, exception, "MethodError")) {
         end_run(table, FAULT_METHOD, fields[0], 0);
     } else if (has_type_name(table, exception, "TypeError")) {
@@ -688,12 +699,116 @@ static Array *copy_array(char **table, const Array *array, int64_t size) {
     return copy;
 }
 
+// A larger array has no place in the addresses of a process, and its size does not fit into a number.
+static const int64_t MOST_ELEMENT_BYTES = (int64_t)1 << 62;
+
+static Array *make_undefined_array(char **table, int64_t type, int64_t count, int64_t size, const char *filler) {
+    if (count < 0 || (size > 0 && count > MOST_ELEMENT_BYTES / size)) stop(table, FAULT_ARGUMENT, ARGUMENT_COUNT, 0);
+    Array *array = (Array *)make_object(table, type, sizeof *array);
+    *array = (Array){0};
+    char *elements = make_elements(table, (int32_t)type, count, size);
+    // A page is clear before its first use, so only a run without pages can get memory with old bytes.
+    if (!has_pages(get_machine(table)) && count * size > 0) memset(elements, 0, count * size);
+    if (filler)
+        for (int64_t index = 0; index < count; index++) memcpy(elements + index * size, &filler, sizeof filler);
+    *array = (Array){elements, count, count};
+    return array;
+}
+
 // A zero byte is after the text, as C needs it.
 static Text *make_text(char **table, const Array *bytes, int64_t type) {
     Text *text = (Text *)make_object(table, type, sizeof *text + bytes->count + 1);
     text->count = bytes->count;
     if (bytes->count > 0) memcpy(text->bytes, bytes->elements, bytes->count);
     text->bytes[text->count] = 0;
+    return text;
+}
+
+static void write_pair(char *bytes, uint32_t pair) {
+    static const char pairs[] = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869"
+                                "707172737475767778798081828384858687888990919293949596979899";
+    memcpy(bytes, pairs + 2 * pair, 2);
+}
+
+// Writes a number with decimal digits and returns their count. Each step takes eight digits, and the processor computes the four pairs of a step side by side.
+static int64_t write_digits(char *bytes, uint64_t value) {
+    static const uint64_t powers[20] = {1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000, 10000000000, 100000000000, 1000000000000,
+        10000000000000, 100000000000000, 1000000000000000, 10000000000000000, 100000000000000000, 1000000000000000000, 10000000000000000000u};
+    // 1233 / 4096 is a little more than the logarithm of 2 for the base 10. So this is the number of digits, or one less.
+    int64_t count = ((64 - __builtin_clzll(value | 1)) * 1233) >> 12;
+    count += (value | 1) >= powers[count];
+    char *end = bytes + count;
+    while (value >= 100000000) {
+        uint32_t part = (uint32_t)(value % 100000000), high = part / 10000, low = part % 10000;
+        value /= 100000000;
+        end -= 8;
+        write_pair(end, high / 100);
+        write_pair(end + 2, high % 100);
+        write_pair(end + 4, low / 100);
+        write_pair(end + 6, low % 100);
+    }
+    uint32_t rest = (uint32_t)value;
+    for (; rest >= 100; rest /= 100) write_pair(end -= 2, rest % 100);
+    if (rest >= 10) {
+        write_pair(end - 2, rest);
+    } else {
+        end[-1] = (char)('0' + rest);
+    }
+    return count;
+}
+
+// Writes the text of a value that is no text, as `string` of Julia gives it, and returns its size. The text has at most `PART_SIZE` bytes.
+enum { PART_SIZE = 32, SMALL_PART_COUNT = 16 };
+static int64_t write_part(char *bytes, const TextPart *part) {
+    int64_t size = 0;
+    if (part->kind == PART_FLOAT64 || part->kind == PART_FLOAT32) {
+        double value;
+        memcpy(&value, &part->word, sizeof value);
+        return write_float_text(bytes, value, part->kind == PART_FLOAT32, false, 'e');
+    } else if (part->kind == PART_BOOL) {
+        size = part->word ? 4 : 5;
+        memcpy(bytes, part->word ? "true" : "false", size);
+        return size;
+    } else if (part->kind == PART_CHARACTER) {
+        // The bytes of a character start at the highest byte of its 32 bits, and the bytes 0 at its end are no part of it.
+        uint32_t bits = (uint32_t)part->word;
+        do bytes[size++] = (char)(bits >> 24); while (bits <<= 8);
+        return size;
+    }
+    uint64_t rest = (uint64_t)part->word;
+    if (part->kind == PART_SIGNED && part->word < 0) {
+        bytes[size++] = '-';
+        rest = -rest;
+    }
+    return size + write_digits(bytes + size, rest);
+}
+
+// Gives one text with the texts of the parts. The parts lie in the frame of the caller, so the search for free memory sees their texts there. A part that
+// is no text becomes the size and the address of its text.
+static Text *join_parts(char **table, TextPart *parts, int64_t count, int64_t type) {
+    char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : reallocate(NULL, count * PART_SIZE), *next = written;
+    int64_t size = 0;
+    for (TextPart *part = parts; part < parts + count; part++) {
+        if (part->kind == PART_TEXT) {
+            size += ((const Text *)part->word)->count;
+        } else {
+            part->kind = write_part(next, part);
+            part->word = (int64_t)next;
+            next += part->kind;
+            size += part->kind;
+        }
+    }
+    Text *text = (Text *)make_object(table, type, sizeof *text + size + 1);
+    text->count = size;
+    char *bytes = text->bytes;
+    for (const TextPart *part = parts; part < parts + count; part++) {
+        const Text *value = (const Text *)part->word;
+        int64_t part_size = part->kind == PART_TEXT ? value->count : part->kind;
+        memcpy(bytes, part->kind == PART_TEXT ? value->bytes : (const char *)part->word, part_size);
+        bytes += part_size;
+    }
+    *bytes = 0;
+    if (written != small) free(written);
     return text;
 }
 
@@ -859,7 +974,7 @@ static char *take_part(char **table, const Tuple *tuple, int64_t index) {
 // The places of the types in the list of `take_exception`: the types that the compiler defines after `Exception`, in their order, and the types of
 // the values in them.
 enum ExceptionType { ERROR_EXCEPTION, BOUNDS_ERROR, STRING_INDEX_ERROR, DIVIDE_ERROR, INEXACT_ERROR, DOMAIN_ERROR, ARGUMENT_ERROR, METHOD_ERROR,
-                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, CONDITION_ERROR, TYPE_ERROR, TEXT_TYPE,
+                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, CONDITION_ERROR, TYPE_ERROR, UNDEF_REF_ERROR, TEXT_TYPE,
                      INT_TYPE, FLOAT64_TYPE, FLOAT32_TYPE, NOTHING_TYPE };
 
 // Gives a value with one word or with two words. The words of the caller can be the only place that names a value, and the search for free
@@ -925,7 +1040,8 @@ static char *make_float(char **table, const int64_t *types, int64_t bits, bool i
 
 // The exception of the last fault, with the type, the fields and the texts of Julia 1.14. Julia has no broken condition.
 static char *make_exception(char **table, const int64_t *types) {
-    static const char *const whole_types[] = {"Int64", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Bool"};     // as from `FIRST_TYPE` on, and `Bool`
+    static const char *const types_of_floats[] = {"Int64", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", [12] = "Bool"};   // as from `FIRST_TYPE` on
+    static const char *const functions_of_numbers[] = {"trunc", "convert", "Bool"};
     int64_t first = thrown.first, second = thrown.second;
     switch ((enum FaultKind)thrown.kind) {
     case FAULT_INDEX:
@@ -933,9 +1049,9 @@ static char *make_exception(char **table, const int64_t *types) {
     case FAULT_TEXT_INDEX: return make_two_words(table, types[STRING_INDEX_ERROR], second, first);
     case FAULT_DIVISION: return make_object(table, types[DIVIDE_ERROR], 0);
     case FAULT_NUMBER:
-        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, second == 2 ? "Bool" : second ? "convert" : "trunc"), (int64_t)make_word(table, types[INT_TYPE], first));
+        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, functions_of_numbers[second]), (int64_t)make_word(table, types[INT_TYPE], first));
     case FAULT_FLOAT:
-        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, whole_types[second / 2]), (int64_t)make_float(table, types, first, second % 2));
+        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, types_of_floats[second / 2]), (int64_t)make_float(table, types, first, second % 2));
     case FAULT_SQRT: {
         int64_t number = (int64_t)make_float(table, types, first, second);
         return make_two_words(table, types[DOMAIN_ERROR], number, copy_message(table, types, SQRT_MESSAGE));
@@ -948,6 +1064,8 @@ static char *make_exception(char **table, const int64_t *types) {
     }
     case FAULT_EMPTY_ARRAY: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, EMPTY_ARRAY_MESSAGE));
     case FAULT_SYMBOL: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, SYMBOL_MESSAGE));
+    case FAULT_ARGUMENT: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, first == ARGUMENT_STEP ? STEP_MESSAGE : COUNT_MESSAGE));
+    case FAULT_UNDEFINED: return make_object(table, types[UNDEF_REF_ERROR], 0);
     case FAULT_CODE_POINT: return make_half_word(table, types[CODE_POINT_ERROR], (uint32_t)first);
     case FAULT_CHARACTER: return make_half_word(table, types[INVALID_CHAR_ERROR], (uint32_t)first);
     case FAULT_METHOD: return make_word(table, types[METHOD_ERROR], copy_message(table, types, fault_text));
@@ -1647,7 +1765,9 @@ MAKE_ENTRY(take_exception, "\tmovq (%rdi), %rax\n\tmovq 256(%rax), %rax\n\ttestq
 MAKE_ENTRY(stop, "");
 MAKE_ENTRY(grow_array, "");
 MAKE_ENTRY(copy_array, "");
+MAKE_ENTRY(make_undefined_array, "");
 MAKE_ENTRY(make_text, "");
+MAKE_ENTRY(join_parts, "");
 MAKE_ENTRY(find_c_function, "");
 MAKE_ENTRY(fix_address, "");
 MAKE_ENTRY(free_address, "");
@@ -1681,7 +1801,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
     char *region = map_memory(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     fixed_count = 0;
     return (Machine){.next = region, .end = region + size, .stop = enter_stop, .allocate = allocate_in_region, .grow = enter_grow_array, .copy = enter_copy_array,
-                     .make_text = enter_make_text, .compare = memcmp, .find_c_function = enter_find_c_function, .fix_address = enter_fix_address,
+                     .make_text = enter_make_text, .join_parts = enter_join_parts, .compare = memcmp, .find_c_function = enter_find_c_function, .fix_address = enter_fix_address,
                      .free_address = enter_free_address, .search = enter_search_on_request, .note_c_address = enter_note_c_address,
                      .compute_object_number = enter_compute_object_number, .select_method = enter_select_method, .is_same_value = enter_is_same_value, .has_method = enter_has_method,
                      .compute_float_power = enter_raise_float, .compute_single_power = enter_raise_single, .compute_whole_power = enter_raise_whole, .find_symbol = enter_find_symbol,
@@ -1691,6 +1811,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .thrown_calls = &thrown_calls, .rethrow = enter_rethrow, .make_backtrace = enter_make_backtrace,
                      .scoped_values = &main_scoped_values, .set_scoped_value = enter_set_scoped_value, .leave_scoped_values = enter_leave_scoped_values,
                      .move_to_start = enter_move_to_start,
+                     .make_undefined_array = enter_make_undefined_array,
                      .compute_float_rest = enter_compute_float_rest,
                      .region = region, .leave = leave};
 }

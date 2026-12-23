@@ -480,7 +480,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [x] **Step 4: two kinds of numbers, with exact types** (2026-12-23). Section 5: the operations, the places with a type, the index, and `==` of two arrays with
   different numbers, such as `[1] == [1.0]`. The owner approved the land and the push on 2026-12-23, when all tests pass. The design is
   [decision 165](../../documentation/design/architecture-decisions.md#165-the-compiler-changes-a-number-where-julia-does-and-a-comparison-compares-exact-values).
-  - *The proof.* The comparison `numbers` of [run-comparisons.jl](../../test/run-comparisons.jl) has 3,718 cases: 18 operations with each pair of the 11 types of numbers with `Bool`, the operations of whole
+  - *The proof.* The comparison `numbers` of [run-comparisons.jl](../../test/run-comparisons.jl) has 3,887 cases: 18 operations with each pair of the 11 types of numbers with `Bool`, the operations of whole
     numbers, of characters and with one number, and each place with each pair of types. One text runs in stock Julia and in Giulia. It makes its random pairs itself, with the limits of each type among them. Each
     case gave the bits, the type and the type of the exception of Julia for 10,000 pairs. The comparison also checks that the compiler knows each type of an exception that a case threw.
   - *A made fault is found.* Eight faults in the compiler, one after the other, were all found: a comparison that is not turned, a float taken as exact, the type of `div`, the distance of a shift, and others.
@@ -489,6 +489,11 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   - *A call of the default constructor* with a value of an open type that its field takes makes the value in place, when the struct has no method of its own. Before, the run process selected the constructor each time.
     Without this, a number beside such a value did not change. **For step 5:** a struct with methods of its own, and a number in a value of an open type.
   - *A fault of `main` that the work found and corrected:* a `Char` that becomes a float can throw a `Base.InvalidCharError`, and the fact of a method did not name it. So `throws_nothing` got a yes for such a method.
+  - *The merge with the scoped values* (2026-12-23): a `with` is a place with a type too. It computes all its values, then changes each number into the type of its scoped value, and then calls the
+    function. A run of stock Julia showed this order. The first value of a scoped value changes nothing, as before.
+  - *The merge with the small forms* (2026-12-23): `T[a, b]` has the rule of each other place, so `Union{Nothing,Int}[1.0]` holds the `Int` 1. It was refused before. Only there, an address becomes one of
+    another type, which the small forms brought.
+  - *A call of the default constructor with an open value has exact types,* because it selects no method when the program runs. The word `exact_types` accepts it.
   - *What stays refused:* `Bool(x)` of a number, a float as an exponent, `for i in Int8(1):3`, `['a', 1]`, and an array or a tuple for a place with other numbers.
     [language.md](../../documentation/package/compiler/language.md#limits-of-today) has the list.
   *Done when* each pair of types and each operation gives the bits and the type of stock Julia for 10,000 random pairs of values, with the limits of each type among them. *Needs* no other step.

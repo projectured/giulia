@@ -39,6 +39,7 @@ const SCOPED_TEXT = TEXT_FUNCTIONS * """
     const SHAPE = ScopedValue{Union{Shape, Nothing}}(nothing)
     const PAIR = ScopedValue{Union{Tuple{Int, String}, Nothing}}(nothing)
     const HELD = ScopedValue{Union{WeakRef, Nothing}}(nothing)
+    const WHOLE = ScopedValue{Integer}(1)
 
     function show_number(number::Int)
         return make_number_text(number)
@@ -87,6 +88,31 @@ const SCOPED_TEXT = TEXT_FUNCTIONS * """
             return describe_all()
         end
         return join_texts([before, inside, describe_all()], "; ")
+    end
+    # A scoped value in an index, in a step and in the count of a new array, and one with a type above the numbers.
+    function run_small_forms(text::String)
+        numbers = with(DEPTH => 2, WHOLE => UInt8(3)) do
+            values = Vector{Int}(undef, DEPTH[] * 2)
+            for index in length(values):-1:1
+                values[index] = index * DEPTH[]
+            end
+            whole = WHOLE[]
+            if whole isa UInt8
+                values[end - DEPTH[]] = Int(whole)
+            end
+            for index in 1:DEPTH[]:4
+                values[index] = values[index] + ncodeunits(text)
+            end
+            return Int[values[DEPTH[]], values[end], values[1], values[end - DEPTH[] + 1]]
+        end
+        texts = String[]
+        for number in numbers
+            push!(texts, show_number(number))
+        end
+        if WHOLE[] isa Int
+            push!(texts, "Int")
+        end
+        return join_texts(texts, " \\x2d ")
     end
     function run_open(text::String)
         numbers = [1, 2, 3]
@@ -267,6 +293,12 @@ const SCOPED_TEXT = TEXT_FUNCTIONS * """
         end
         number, word = with(() -> (NUMBERS[], describe_pair()), PAIR => (size, "b"))
         return join_texts([show_number(size), inside, word, describe_pair(), show_number(Int(number === nothing))], "; ")
+    end
+    # A text reads the scoped values when the program makes it.
+    function run_joined_text(text::String)
+        describe = () -> "\$(DEPTH[]) \$(SCALE[]) \$(IS_ON[]) \$(LETTER[]) \$(KIND[]) \$(TITLE[]) \$(EMPTY[])"
+        inside = with(describe, DEPTH => ncodeunits(text), SCALE => 2.5, LETTER => 'z', TITLE => "<\$text>")
+        return string(describe(), "; ", inside, "; ", with(() -> "\$text \$(DEPTH[] + 1)", DEPTH => 4))
     end
     # A scoped value holds the weak reference, and nothing holds its object.
     function run_weak(text::String)
@@ -543,6 +575,7 @@ const SCOPED_FORM = ": write a scoped value as `const NAME = ScopedValue(value)`
     needs_index = "DEPTH is a scoped value; `DEPTH[]` is its value"
     for (body, message) in (
         "return DEPTH + 1" => needs_index, "return DEPTH" => needs_index, "return DEPTH[1]" => needs_index, "return isa(DEPTH, Int)" => needs_index,
+        "return \"\$DEPTH\"" => needs_index, "return string(DEPTH)" => needs_index,
         "return with(() -> 1, DEPTH => \"a\")" => "the scoped value DEPTH needs Int, the value gives String",
         "return with(() -> 1, DEPTH => [1])" => "the scoped value DEPTH needs Int, the value gives Vector{Int}",
         "return with(() -> 1, DEPTH => nothing)" => "the scoped value DEPTH needs Int, nothing gives Nothing",
@@ -564,7 +597,7 @@ const SCOPED_FORM = ": write a scoped value as `const NAME = ScopedValue(value)`
                              "{Vector{Int}}(nothing)" => "the scoped value A needs Vector{Int}, its first value gives Nothing")
         @test (value, find_messages("const A = ScopedValue$value", "A")) == (value, [message])
     end
-    for value in ("()", "(f(1))", "(1, 2)", "{Int}(x)", "([1])", "(nothing, 1)")
+    for value in ("()", "(f(1))", "(1, 2)", "{Int}(x)", "([1])", "(nothing, 1)", "(\"a \$(1)\")")
         @test find_messages("const A = ScopedValue$value", "A") == ["`const A = ScopedValue$value`" * SCOPED_FORM]
     end
     for (text, slot) in ("function with(x::Int)\n return x\nend" => "with(Int)", "struct ScopedValue\n x::Int\nend" => "ScopedValue", "const with = 1" => "with")
