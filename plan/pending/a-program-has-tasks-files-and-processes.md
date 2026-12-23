@@ -839,5 +839,8 @@ whose five uses in the editor become scoped values.
      `Channel{Any}` in Julia, and `Channel{T}` later replaces it. No program changes then, because `Channel(8)` stays right.
    - **B:** the compiler knows `Channel{T}` itself, as it knows `Vector{T}`. It works at once, and its code in the compiler goes away again when the type parameters come.
    - **C:** the channels wait for the type parameters.
+
+   **What `Channel{T}` needs from [part 2 of the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4):** a struct with a parameter and a field `Vector{T}`, a method of a type in
+   braces, `Channel{T}(size::Int) where {T}`, and a method whose result is the parameter, `take!(channel::Channel{T})::T where {T}`. That part has all three already, so its order does not change.
 2. **Can `@lock` and `@sync` wait for [the plan of the macros](the-macros-are-a-program-of-their-own.md)?** Section 4 names both. The editor has 4 uses of `@lock` and none of `@sync`, and `lock(owned) do … end` does the
    same work as `@lock`.
