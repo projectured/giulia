@@ -87,6 +87,9 @@ const INSTANCE_PROGRAM = """
         push!(labels, Label("a"))
         return labels
     end
+    function scale_number(number::Int; by::Int = 2)
+        return number * by
+    end
     function make_holder()
         holder = Holder(nothing)
         holder.item = holder
@@ -737,7 +740,8 @@ end
             first_process = evaluate!(instance, "table = make_table(2)").process
             for (code, outcome, reason) in [("go_deep(100000000)", Giulia.stack_full, "the stack is full"), ("count_forever()", Giulia.time_over, ""),
                                             ("fill_memory()", Giulia.stopped, "the run used")]
-                answer = evaluate!(instance, "push!(table.rows, 9)\n$code"; time_limit = 0.5)
+                # A loop without an end uses its whole time, so it has less.
+                answer = evaluate!(instance, "push!(table.rows, 9)\n$code"; time_limit = outcome == Giulia.time_over ? 0.1 : 0.5)
                 @test (answer.outcome, startswith(answer.text, reason), answer.changed) == (outcome, true, [])
             end
             answer = evaluate!(instance, "table.rows")
@@ -965,37 +969,38 @@ end
                  "[()]", "[(UInt8(1), UInt8(2))]", "([UInt8(1)], Int[])", "a, b = 1, \"x\"", "c, d = 1, 2\nc, d = d, c", "(b, a, c, d)", "typeof((1, \"a\"))",
                  "typeof((1, 2, 3, 4))", "typeof(())", "[typeof((1,))]", "values = Any[]\npush!(values, (1, \"a\"))\npush!(values, ())\nvalues",
                  "values[1]", "objectid(values[1]) == objectid((1, \"a\"))", "values[1] === (1, \"a\")", "(1, \"a\", 2)[end]", "Tuple{Int,Any}[(1, \"a\"), (2, 3)]",
-                 "Vector{Tuple{String,Int}}(undef, 2)", "Vector{Tuple{Any,Int}}(undef, 1)", "Vector{Tuple{Int,Int}}(undef, 0)", "[(Vector{String}(undef, 1), 1)]"]
+                 "Vector{Tuple{String,Int}}(undef, 2)", "Vector{Tuple{Any,Int}}(undef, 1)", "Vector{Tuple{Int,Int}}(undef, 0)", "[(Vector{String}(undef, 1), 1)]",
+                 "(width = 3, height = 4)", "(a = 1,)", "(;)", "(; b, d)", "by = 3", "scale_number(2; by)", "(; by, d = 1)", "(a = 1, b = \"a\", c = 2.5, d = (x = :y, z = nothing), e = (1, 'x'))", "[(a = 1, b = \"x\")]",
+                 "@NamedTuple{a::Int,b}[]", "NamedTuple[]", "typeof((a = 1, b = \"x\"))", "size = (width = 3, height = 4)\nsize.width + size.height", "size",
+                 "note = (point = Point(1, 2), rows = [1, 2])\nnote.point.x + length(note.rows)", "note", "held = (value = values[1], count = 2)", "held", "held.value",
+                 "held === (value = (1, \"a\"), count = 2)", "options = NamedTuple[]\npush!(options, size)\npush!(options, (;))\npush!(options, held)\noptions",
+                 "option = options[1]", "option", "option === size", "objectid(option) == objectid(size)", "notes = @NamedTuple{value}[]\npush!(notes, (value = 1,))\nnotes",
+                 "notes[1]", "values = Any[]\npush!(values, notes[1])\npush!(values, option)\nvalues", "values[1] === notes[1]", "values[1] === (value = 1,)"]
         for code in codes
             answer = evaluate!(instance, code)
             @test (code, answer isa InstanceAnswer ? answer.text : answer) == (code, repr_in_julia(program_module, code))
         end
+        # Each request gives `number` the next value, so all requests have one text, and LLVM compiles it one time.
+        function check_prints(code, numbers; is_whole = false)
+            evaluate!(instance, "number = $(first(numbers) - 1)")
+            for number in numbers
+                expected = repr_in_julia(program_module, "number = $number\n$code")
+                answer = evaluate!(instance, "number = number + 1\n$code")
+                @test (code, number, answer isa InstanceAnswer ? answer.text : answer) == (code, number, expected)
+                is_whole && @test !contains(expected, " bytes ⋯ ")
+            end
+        end
         # A code point has at most 12 bytes in the print, as `\xed\xa0\x80` of a surrogate, so the answer shows each text of 832 code points whole.
-        for first in 0:832:0x10ffff
-            code = "make_code_points($first, $(min(first + 831, 0x10ffff)))"
-            expected = repr_in_julia(program_module, code)
-            @test (code, evaluate!(instance, code).text, contains(expected, " bytes ⋯ ")) == (code, expected, false)
-        end
-        for seed in 1:200
-            code = "make_bytes($seed, $(rem(seed, 40) + 1))"
-            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
-        end
+        check_prints("make_code_points(832 * number, 832 * number + 831)", 0:1338; is_whole = true)
+        check_prints("make_code_points(832 * number, 1114111)", [1339]; is_whole = true)
+        check_prints("make_bytes(number, rem(number, 40) + 1)", 1:200)
         # A variable of an open type keeps its value, which carries its type.
         @test evaluate!(instance, "shape = make_shapes()[2]").changed == ["shape"]
         @test evaluate!(instance, "shape").text == "Round(2)"
         @test evaluate!(instance, "objectid(shape) == objectid(Round(2))").text == "true"
-        for first in 0:16384:0x10ffff
-            code = "make_characters($first, $(first + 1023))"
-            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
-        end
-        for seed in 1:100
-            code = "make_byte_characters($seed, $(rem(seed, 40) + 1))"
-            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
-        end
-        for seed in 1:300
-            code = "make_symbols($seed, 8)"
-            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
-        end
+        check_prints("make_characters(16384 * number, 16384 * number + 1023)", 0:67)
+        check_prints("make_byte_characters(number, rem(number, 40) + 1)", 1:100)
+        check_prints("make_symbols(number, 8)", 1:300)
         stop_instance(instance)
     end
 

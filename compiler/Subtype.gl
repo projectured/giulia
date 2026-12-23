@@ -34,6 +34,9 @@ function find_supertypes(program::Program, type::Int)
         return found
     elseif type == NAME_ANY || is_address_type(program.names, type) || is_vector_type(program.names, type) || is_union_type(program.names, type) ||
            is_tuple_type(program.names, type)
+        if is_named_tuple_type(program.names, type)
+            push!(found, NAME_NAMED_TUPLE)
+        end
         return found
     elseif is_function_type(program.names, type)
         push!(found, NAME_FUNCTION_TYPE)
@@ -68,16 +71,55 @@ function is_subtype(program::Program, type::Int, other::Int)::Bool
         end
         return false
     elseif is_tuple_type(names, type)
-        return is_tuple_type(names, other) && is_tuple_subtype(program, type, other)
+        return is_tuple_type(names, other) && is_tuple_subtype(program, type, other) || other == NAME_NAMED_TUPLE && is_named_tuple_type(names, type)
     elseif is_plain_type(type) && !is_language_supertype(other)
         return false
     end
     return has_number(find_supertypes(program, type), other)
 end
 
+# The type of numbers to which a value of the type `found` changes in a place of the type `type`, as `convert` of Julia does, or 0 when it does not change.
+# A place is a field, an element of an array, or the result of a method with a written type. A number, a `Bool` and a `Char` change into each of these types,
+# also in a place that takes `nothing` too.
+function find_placed_type(program::Program, found::Int, type::Int)
+    if type == 0 || !(is_real_type(found) || found == NAME_CHAR) || is_subtype(program, found, type)
+        return 0
+    end
+    needed = 0
+    for member in get_member_types(program.names, type)
+        if member != NAME_NOTHING_TYPE && needed != 0
+            return 0
+        elseif member != NAME_NOTHING_TYPE
+            needed = member
+        end
+    end
+    if is_real_type(needed) || needed == NAME_CHAR
+        return needed
+    end
+    return 0
+end
+
+# Whether a place of a type takes a value of the type `found`, which can change there.
+function fits_place(program::Program, found::Int, type::Int)
+    return can_take(program, type, found) || find_placed_type(program, found, type) != 0
+end
+
+# Whether the fields of a struct take values of some types, one for each field.
+function fits_places(program::Program, types::Vector{Int}, field_types::Vector{Int})
+    if length(types) != length(field_types)
+        return false
+    end
+    for index in 1:length(types)
+        if !fits_place(program, types[index], field_types[index])
+            return false
+        end
+    end
+    return true
+end
+
 # The type of a variable that gets values of two types, or 0 when it can have no type: the wider of two types, or a type with `Nothing`. Two functions
-# have the type `Function`, because no program can write the type of a closure. Two tuples join part by part. Two other types give 0, because the language takes no
-# union that a variable makes.
+# have the type `Function`, because no program can write the type of a closure. Two tuples join part by part, and two tuples with different names have the type
+# `NamedTuple`. Two other types give 0, because the language takes no union that a variable makes.
 function join_types(program::Program, type::Int, other::Int)::Int
     if type == 0 || is_subtype(program, type, other)
         return other
@@ -85,22 +127,25 @@ function join_types(program::Program, type::Int, other::Int)::Int
         return type
     elseif type == NAME_NOTHING_TYPE || other == NAME_NOTHING_TYPE
         return make_union_type(program.names, [type, other])
-    elseif holds_functions(program, type) && holds_functions(program, other)
-        joined = [NAME_FUNCTION_TYPE]
-        if can_meet(program, type, NAME_NOTHING_TYPE) || can_meet(program, other, NAME_NOTHING_TYPE)
-            push!(joined, NAME_NOTHING_TYPE)
-        end
-        return make_union_type(program.names, joined)
     elseif is_tuple_type(program.names, type) && is_tuple_type(program.names, other)
         return join_tuple_types(program, type, other)
+    end
+    for above in [NAME_FUNCTION_TYPE, NAME_NAMED_TUPLE]
+        if holds_only(program, type, above) && holds_only(program, other, above)
+            joined = [above]
+            if can_meet(program, type, NAME_NOTHING_TYPE) || can_meet(program, other, NAME_NOTHING_TYPE)
+                push!(joined, NAME_NOTHING_TYPE)
+            end
+            return make_union_type(program.names, joined)
+        end
     end
     return 0
 end
 
-# Whether each value of a type is a function or `nothing`.
-function holds_functions(program::Program, type::Int)
+# Whether each value of a type is one of the type `above` or `nothing`.
+function holds_only(program::Program, type::Int, above::Int)
     for member in get_member_types(program.names, type)
-        if member != NAME_NOTHING_TYPE && !is_subtype(program, member, NAME_FUNCTION_TYPE)
+        if member != NAME_NOTHING_TYPE && !is_subtype(program, member, above)
             return false
         end
     end

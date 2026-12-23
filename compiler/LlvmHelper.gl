@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 111 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 116 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -81,9 +81,17 @@
 # A text with values in it and `string` use the next one:
 #   110    join_parts(table, parts, count, type)         gives one text with the texts of the `count` values at `parts`, as `string` of Julia
 #                                                        writes them. A part is its kind, `PART_TEXT` to `PART_BOOL`, and 8 bytes.
-# `Vector{T}(undef, count)` uses the last one:
+# `Vector{T}(undef, count)` uses the next one:
 #   111    make_undefined_array(table, type, count, size, filler)   gives an array with `count` elements of a size, or throws for a bad count. Each
 #                                                        element is 0, or `filler` when this is not null
+# `rem` of two floats uses the next one:
+#   112    compute_float_rest(table, x, y)               the exact rest of a division of two `Float64`
+# The use of a field that the run process finds by its name uses the next three. `slot` is the slot `field X` of the name:
+#   113    find_field(table, slot, value)                gives the address of the field in a value of an open type, or throws a `FieldError`
+#   114    read_field(table, slot, value)                gives the value of the field, in a box when its type needs one
+#   115    write_field(table, slot, value, new_value)    writes a value of an open type into the field
+# The read of a part by its name uses the last one, where only the run knows the names or the name:
+#   116    take_named_part(table, tuple, name)           gives the part of an open tuple with the symbol `name`, as a value of an open type, or ends the run
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -106,7 +114,7 @@ const FAULT_REQUIRES = 6                     # a `requires` that is false; the f
 const FAULT_PROVIDES = 7                     # a `provides` that is false; the same, and the address of the value that the method gives
 const FAULT_C_FUNCTION = 9                   # a C function or its library that the system does not have
 const FAULT_FLOAT = 12                       # a float that is not whole or does not fit: its bits as a `Float64`, and two times the place of the
-                                             # other type after `FIRST_TYPE`, and 1 more for a `Float32`
+                                             # other type after `FIRST_TYPE`, where `Bool` stands after the whole numbers, and 1 more for a `Float32`
 const FAULT_SQRT = 13                        # `sqrt` of a negative number: its bits as a `Float64`, and 1 for a `Float32`
 const FAULT_EXPONENT = 14                    # a negative exponent of a whole number that is not 1 or -1
 const FAULT_CODE_POINT = 15                  # `Char(n)` of a number that is no code point
@@ -127,7 +135,9 @@ const FAULT_TYPE = 26                        # `value::Type` of a value of anoth
 const FAULT_NO_VALUE = 27                    # a use of the value of a call whose function gives none
 const FAULT_ARGUMENT = 28                    # an argument that Julia refuses: `ARGUMENT_STEP`, or `ARGUMENT_COUNT`, which only the machine gives
 const FAULT_UNDEFINED = 29                   # an element of an array that the program reads before its first write
-const FAULT_KIND_COUNT = 29
+const FAULT_FIELD = 30                       # a value whose type has no field with the name of a use: the number of the type, and the address of the symbol
+const FAULT_FIELD_LIMIT = 31                 # the use of a field that Julia allows and Giulia does not: 0 and 0, because the machine has the text
+const FAULT_KIND_COUNT = 31
 
 # The first number of `FAULT_ARGUMENT`. `runtime/Runtime.h` has the same numbers.
 const ARGUMENT_STEP = 1                      # the step 0 of a loop
@@ -224,7 +234,12 @@ const HELPER_DROP_FIRST = 60
 const HELPER_JOIN_PARTS = 61
 const HELPER_FIND_LAST_CHARACTER = 62
 const HELPER_MAKE_UNDEFINED_ARRAY = 63
-const HELPER_COUNT = 63
+const HELPER_FLOAT_REST = 64
+const HELPER_FIND_FIELD = 65
+const HELPER_READ_FIELD = 66
+const HELPER_WRITE_FIELD = 67
+const HELPER_TAKE_NAMED_PART = 68
+const HELPER_COUNT = 68
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -236,7 +251,7 @@ function get_helper_name(helper::Int)
              "@compute_open_object_id", "@compute_content", "@throw", "@take_exception", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp",
              "@find_entry", "@make_tuple", "@find_part", "@take_part", "@llvm.memcpy.inline.p0.p0.i64", "@keep_calls", "@rethrow", "@make_backtrace",
              "@read_scoped_value", "@set_scoped_value", "@leave_scoped_values", "@drop_first", "@join_parts", "@find_last_character",
-             "@make_undefined_array"]
+             "@make_undefined_array", "@compute_float_rest", "@find_field", "@read_field", "@write_field", "@take_named_part"]
     return names[helper]
 end
 
@@ -415,14 +430,31 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_JOIN_PARTS
         return combine_texts(["define internal ptr @join_parts(ptr %table, ptr %parts, i64 %count, i64 %type) alwaysinline #0 {\n", read_machine(110),
             "  %text = call ptr %f(ptr %table, ptr %parts, i64 %count, i64 %type)\n  ret ptr %text\n}\n"])
+    elseif helper == HELPER_FLOAT_REST
+        return combine_texts(["define internal double @compute_float_rest(ptr %table, double %x, double %y) alwaysinline #0 {\n", read_machine(112),
+            "  %rest = call double %f(ptr %table, double %x, double %y)\n  ret double %rest\n}\n"])
+    elseif helper == HELPER_FIND_FIELD
+        return write_field_helper("@find_field", 113)
+    elseif helper == HELPER_READ_FIELD
+        return write_field_helper("@read_field", 114)
+    elseif helper == HELPER_WRITE_FIELD
+        return combine_texts(["define internal void @write_field(ptr %table, i64 %slot, ptr %value, ptr %new_value) alwaysinline #0 {\n", read_machine(115),
+            "  call void %f(ptr %table, i64 %slot, ptr %value, ptr %new_value)\n  ret void\n}\n"])
+    elseif helper == HELPER_TAKE_NAMED_PART
+        return combine_texts(["define internal ptr @take_named_part(ptr %table, ptr %tuple, i64 %name) alwaysinline #0 {\n", read_machine(116),
+            "  %part = call ptr %f(ptr %table, ptr %tuple, i64 %name)\n  ret ptr %part\n}\n"])
     end
     return write_trace_helper(helper)
 end
 
-# Whether the type with a number has an abstract type above it. The entry of its slot is its description, whose supertypes follow its places.
+# Whether the type with a number has an abstract type above it. The entry of its slot is its description, whose supertypes follow its places. The mark of
+# the type says that a test read them: no code of a function has the supertypes, so only this mark tells a server that another supertype can change the result.
 function write_supertype_helper()
     return "define internal i1 @has_supertype(ptr %table, i64 %type, i64 %supertype) alwaysinline #0 {
 start:
+  %mark_place = sub i64 0, %type
+  %mark = getelementptr i8, ptr %table, i64 %mark_place
+  store i8 1, ptr %mark
   %entry = getelementptr ptr, ptr %table, i64 %type
   %description = load ptr, ptr %entry
   %place_count_address = getelementptr i64, ptr %description, i64 3
@@ -1106,6 +1138,11 @@ end
 function write_address_helper(name::String, place::Int)
     return combine_texts(["define internal void ", name, "(ptr %table, ptr %value) alwaysinline #0 {\n", read_machine(place),
         "  call void %f(ptr %table, ptr %value)\n  ret void\n}\n"])
+end
+
+function write_field_helper(name::String, place::Int)
+    return combine_texts(["define internal ptr ", name, "(ptr %table, i64 %slot, ptr %value) alwaysinline #0 {\n", read_machine(place),
+        "  %found = call ptr %f(ptr %table, i64 %slot, ptr %value)\n  ret ptr %found\n}\n"])
 end
 
 function write_trace_helper(helper::Int)

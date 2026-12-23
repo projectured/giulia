@@ -1,6 +1,6 @@
 # Compares each part of the language with stock Julia, also where a run ends with an error.
 
-load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
+load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "NumberComparison")
 
 # The functions of the exceptions, which get each text that `throw_for_text` knows.
 const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "run_finally_return", "run_finally_loop", "run_rethrow",
@@ -10,9 +10,9 @@ const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "
 # The faults that `cause_fault` knows. The print of the exceptions of the second list differs from Julia, because a field of them is not in the
 # language yet.
 const FAULTS = ["text", "chär", "character", "divide", "rem", "smallest", "sqrt", "root", "power", "empty", "queue", "zero", "point", "bytes",
-                "missing", "library", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last"]
+                "field", "open field", "other field", "new field", "union field", "new union field", "missing", "library", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last"]
 const FAULTS_WITH_MISSING_FIELD = ["index", "write", "Int8", "UInt8", "UInt64", "UInt32", "Int32", "wide", "half", "single", "round", "minus", "method", "two"]
-const MADE_EXCEPTIONS = ["string index", "divide", "stack", "domain", "argument", "keyword", "error"]
+const MADE_EXCEPTIONS = ["string index", "divide", "stack", "domain", "argument", "keyword", "field", "error"]
 
 # The functions that get an argument, with the arguments. Each other one gets an empty text.
 const LANGUAGE_ARGUMENTS = Dict(
@@ -28,7 +28,7 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_type_method" => ["0", "1"],
     "fail_inner_method" => ["0", "1"],
     "fail_hasmethod" => ["0", "1"],
-    (name => string.(1:6) for name in ["fail_open_keyword", "fail_selected_keyword", "fail_missing_keyword", "fail_unknown_keyword",
+    (name => string.(1:6) for name in ["fail_open_keyword", "fail_selected_keyword", "fail_missing_keyword", "fail_unknown_keyword", "fail_union_keyword",
                                        "fail_invoke", "fail_selecting_invoke"])...,
     "fail_own_index" => ["1", "2", "3"],
     "run_open_argument" => ["", "héllo"],
@@ -48,12 +48,16 @@ const get_language_program = OncePerProcess(() -> compile_program(LANGUAGE_PROGR
 
 @testset "the language" begin
     calls = make_language_calls()
-    for copy_limit in (Compiler.COPY_LIMIT, 0)
-        @test find_differences(LANGUAGE_PROGRAM, calls; copy_limit) == []
+    for program in (get_language_program(), compile_program(LANGUAGE_PROGRAM; copy_limit = 0))
+        @test find_differences(program, LANGUAGE_PROGRAM, calls) == []
     end
 end
 
 # Three fields of the exceptions of Julia hold a tuple or a function. The print shows what they hold here: the index, the number and the reason.
+@testset "two kinds of numbers give the bits, the type and the exception of stock Julia" begin
+    @test compare_random_numbers(MersenneTwister(1), 40, 300).different == 0
+end
+
 @testset "the print of an exception with a field that is not in the language" begin
     prints = Dict(
         "index" => "BoundsError([5, 2, 3], 6)", "write" => "BoundsError([5, 2, 3], 0)", "Int8" => "InexactError(:trunc, 304)",
@@ -199,6 +203,9 @@ const WAYS_TO_FULL_STACK = Dict(
     "power" => "way.count^rem(depth, 60)",
     "float" => "round(Int, way.size^rem(depth, 60))",
     "select" => "measure(way.value)",
+    "field" => "ncodeunits(way.value.text)",
+    "open_field" => "count_true(is_same(way.value.text, way.page.text))",
+    "new_field" => "write_page!(way.page, depth)",
     "question" => "count_true(can_measure(way.value))",
     "symbol" => "count_true(Symbol(way.name) === :name)",
     "number" => "count_true(objectid(way.numbers) != UInt64(0))",
@@ -215,6 +222,11 @@ const FULL_STACK_PROGRAM = """
     end
     struct Disk <: Shape
         name::String
+        text::String
+    end
+    mutable struct Page
+        depth::Int
+        text::String
     end
     struct Link
         value::Any
@@ -227,10 +239,16 @@ const FULL_STACK_PROGRAM = """
         name::String
         value::Any
         other::Any
+        page::Any
     end
 
     function make_way()
-        return Way([UInt8(65), UInt8(66)], Int[], 1, 1.0, "name", Disk("a disk"), Disk("a disk"))
+        return Way([UInt8(65), UInt8(66)], Int[], 1, 1.0, "name", Disk("a disk", "a text"), Disk("a disk", "a text"), Page(1, "a text"))
+    end
+
+    function write_page!(page::Any, depth::Int)
+        page.depth = depth
+        return 1
     end
 
     function measure(box::Box)
@@ -1366,7 +1384,7 @@ end
     calls = filter(call -> first(call) != "fail_deep_calls", make_language_calls())
     withenv("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1") do
         @test find_differences(text, ["count_in_loops" => ""]) == []
-        @test find_differences(LANGUAGE_PROGRAM, calls) == []
+        @test find_differences(get_language_program(), LANGUAGE_PROGRAM, calls) == []
     end
 end
 
@@ -1877,11 +1895,12 @@ end
     broken(method) = (Giulia.stopped, "`$method(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`")
     # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
     for copy_limit in (100, 0)
-        results = run_calls(compile_program(text; copy_limit), calls)
+        program = compile_program(text; copy_limit)
+        results = run_calls(program, calls)
         # The declaration of the method that runs is the active one: `sum_twice` reaches the C function before it calls `sum_sources`.
         @test [(result.outcome, result.text) for result in results] ==
               [(Giulia.passed, "6"), broken("sum_sources"), (Giulia.passed, "8"), (Giulia.passed, "12"), broken("sum_twice"), (Giulia.passed, "18")]
-        @test find_differences(text, calls; copy_limit) == []
+        @test find_differences(program, text, calls) == []
     end
     # The levels 1 and 0 have no check, and their code is that of a program without the declaration.
     plain = replace(text, "    declares(no_outside_effect)\n" => "")
@@ -1917,6 +1936,9 @@ end
         mutable struct Watched <: Source
             number::Int
         end
+        mutable struct Found <: Source
+            number::Int
+        end
         function read_source(source::Fixed)
             return read_open(source) + source.number
         end
@@ -1936,6 +1958,17 @@ end
                 return source.number
             end
             return 0
+        end
+        # The run finds the field by its name, and only then it knows that it reads a weak reference.
+        function read_source(source::Found)
+            item = make_reference(source)
+            if item.value === source
+                return source.number
+            end
+            return 0
+        end
+        function make_reference(source::Found)::Any
+            return WeakRef(source)
         end
         # The number of a value of an open type comes from the run process.
         function read_open(source::Source)
@@ -1963,6 +1996,8 @@ end
                 return Opened(4)
             elseif kind == "watched"
                 return Watched(5)
+            elseif kind == "found"
+                return Found(6)
             end
             return Fixed(1)
         end
@@ -1980,23 +2015,24 @@ end
             return make_number_text(read_same(Fixed(1)) + read_source(make_source(kind)))
         end
         """
-    kinds = ["fixed", "parent", "counted", "opened", "watched"]
-    functions = ("getppid", "objectid", "objectid", "getproperty(WeakRef, :value)")
+    kinds = ["fixed", "parent", "counted", "opened", "watched", "found"]
+    functions = ("getppid", "objectid", "objectid", "getproperty(WeakRef, :value)", "getproperty(WeakRef, :value)")
     calls = [name => kind for name in ("run_same", "run_inside", "run_nested", "run_after") for kind in kinds]
     passed(numbers...) = [(Giulia.passed, string(number)) for number in numbers]
     broken(method, functions...) = [(Giulia.stopped, "`$method(Source)` declares `same_result`, and its run called the function `$name`") for name in functions]
     of_effect = (Giulia.stopped, "`read_inside(Source)` declares `no_outside_effect`, and its run called the C function `getppid`")
     # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
     for copy_limit in (100, 0)
-        results = run_calls(compile_program(text; copy_limit), calls)
+        program = compile_program(text; copy_limit)
+        results = run_calls(program, calls)
         @test [(result.outcome, result.text) for result in results] ==
-              [passed(1); broken("read_same", functions...); passed(1); of_effect; passed(3, 4, 5);
-               passed(1); broken("read_nested", functions...); passed(2, 3, 4, 5, 6)]
-        @test find_differences(text, calls; copy_limit) == []
+              [passed(1); broken("read_same", functions...); passed(1); of_effect; passed(3, 4, 5, 6);
+               passed(1); broken("read_nested", functions...); passed(2, 3, 4, 5, 6, 7)]
+        @test find_differences(program, text, calls) == []
     end
     for safety_level in (1, 0)
         results = run_calls(compile_program(text; safety_level), calls)
-        @test [(result.outcome, result.text) for result in results] == [passed(1, 2, 3, 4, 5); passed(1, 2, 3, 4, 5); passed(1, 2, 3, 4, 5); passed(2, 3, 4, 5, 6)]
+        @test [(result.outcome, result.text) for result in results] == [passed(1:6...); passed(1:6...); passed(1:6...); passed(2:7...)]
     end
 end
 
@@ -2094,11 +2130,12 @@ end
     passed(text) = (Giulia.passed, text)
     broken = (Giulia.stopped, "`sum_caught(Source, Source)` declares `no_outside_effect`, and its run called the C function `getppid`")
     for copy_limit in (100, 0), safety_level in (2, 1, 0)
-        results = run_calls(compile_program(text; copy_limit, safety_level), calls)
+        program = compile_program(text; copy_limit, safety_level)
+        results = run_calls(program, calls)
         @test [(result.outcome, result.text) for result in results] ==
               [passed("3"), passed("12"), passed("1"), passed("10"), passed("5"), passed("7"), passed("1"),
                safety_level == 2 ? broken : passed("5"), passed("8"), passed("13")]
-        safety_level == 2 && @test find_differences(text, calls; copy_limit) == []
+        safety_level == 2 && @test find_differences(program, text, calls) == []
     end
     # Only the code of the level 2 keeps the declarations of a `try`.
     get_code(safety_level) = get_answer(ask_about(text; safety_level), Compiler.ASK_CODE, "run_effect(String)")
@@ -2655,9 +2692,10 @@ end
                 changed("count_other!(Action, Vector{Int}, Counter, Counter)", "writes", "other"), passed("8"), passed("1")]
     # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
     for copy_limit in (100, 0)
-        results = run_calls(compile_program(text; copy_limit), calls)
+        program = compile_program(text; copy_limit)
+        results = run_calls(program, calls)
         @test [(result.outcome, result.text) for result in results] == expected
-        @test find_differences(text, calls; copy_limit) == []
+        @test find_differences(program, text, calls) == []
     end
     # The levels 1 and 0 have no check, and their code is that of a program without the declarations.
     plain = replace(text, r"    declares\([a-zA-Z_., ]*\)\n" => "")

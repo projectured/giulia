@@ -165,12 +165,12 @@ function is_name_unclear(exception, texts)
 end
 
 """
-The answers about a checked program that read the name of a thing, and that must not. Only the fields of a struct give their names to an answer, for a use that has
-no number yet. Each other answer reads `ASK_NAME_ROLE`.
+The answers about a checked program that read the name of a thing, and that must not. Only the fields of a struct give their names to an answer: to the answer about a
+use that has no number, and to `ASK_FIELD`, which finds a field by its name. Each other answer reads `ASK_NAME_ROLE`.
 """
 function find_name_readers(checked)
     (; program) = Giulia.use_questions!(checked)
-    is_reader(question) = question.kind != Compiler.ASK_NAME_ROLE && any(number -> program.questions[number].kind == Compiler.ASK_NAME, question.reads[1:2:end])
+    is_reader(question) = !(question.kind in (Compiler.ASK_NAME_ROLE, Compiler.ASK_FIELD)) && any(number -> program.questions[number].kind == Compiler.ASK_NAME, question.reads[1:2:end])
     has_open_field(slot) = any(startswith('.') ∘ (name -> replace(name, r"^\.var\"~" => "")), find_content_names(checked.program.definitions[slot]))
     return [(question.kind, slot) for question in program.questions if is_reader(question)
             for slot in (program.names.texts[question.name],) if !(question.kind in (Compiler.ASK_FUNCTION, Compiler.ASK_BODY, Compiler.ASK_LOCAL_FACTS) && has_open_field(slot))]
@@ -273,7 +273,7 @@ function check_random_edits(random, edit_count)
                 changes = try
                     edit_program(Giulia.make_edit("set", String[], text), after).changes
                 catch exception
-                    is_name_unclear(exception, [content.text]) ? (counts[:unclear] += 1; []) : rethrow()
+                    is_name_unclear(exception, [get_definition_text(after.program, thing)]) ? (counts[:unclear] += 1; []) : rethrow()
                 end
                 isempty(changes) || error("the text does not lead back: $text")
             end

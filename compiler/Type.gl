@@ -163,7 +163,7 @@ function make_shared_tree(names::TextTable, type::Int)
 end
 
 # A text in which each type of a function is as a person reads it: `closure 1 of f(Int)` for `Closure {1, f(Int)}`, `closure 1 of a request` for a closure of a
-# request, and `typeof(width)` for `Typeof {width}`.
+# request, `typeof(width)` for `Typeof {width}`, and `@NamedTuple{width::Int}` for `NamedTuple{:width,Tuple{Int}}`.
 function show_function_types(text::String)
     if find_byte(text, 123) == 0
         return text
@@ -174,7 +174,13 @@ function show_function_types(text::String)
     index = 1
     while index <= ncodeunits(text)
         byte = get_byte(text, index)
-        if has_text_at(text, index, CLOSURE_TYPE_START)
+        after = 0
+        if has_text_at(text, index, NAMED_TUPLE_TYPE_START)
+            after = add_shown_named_tuple!(bytes, text, index)
+        end
+        if after != 0
+            index = after
+        elseif has_text_at(text, index, CLOSURE_TYPE_START)
             comma = find_comma(text, index)
             append_text!(bytes, "closure ")
             append_text!(bytes, get_text_part(text, index + ncodeunits(CLOSURE_TYPE_START), comma - 1))
@@ -232,7 +238,7 @@ function make_defined_type_tree(names::TextTable, name::Int)
         return make_node(NODE_MUTABLE_STRUCT, name, fields)
     end
     children = [make_node(NODE_SUPERTYPE, NAME_EXCEPTION, Node[])]
-    if name == NAME_EXCEPTION || name == NAME_FUNCTION_TYPE
+    if name == NAME_EXCEPTION || name == NAME_FUNCTION_TYPE || name == NAME_NAMED_TUPLE
         return make_node(NODE_ABSTRACT_TYPE, name, Node[])
     elseif is_language_supertype(name)
         supertype = get_language_supertype(name)
@@ -262,6 +268,9 @@ function make_defined_type_tree(names::TextTable, name::Int)
         add_field!(children, names, "code", NAME_UINT32)
     elseif name == NAME_INVALID_CHAR_ERROR
         add_field!(children, names, "char", NAME_CHAR)
+    elseif name == NAME_FIELD_ERROR
+        add_field!(children, names, "type", NAME_DATA_TYPE)
+        add_field!(children, names, "field", NAME_SYMBOL)
     elseif name == NAME_CONDITION_ERROR
         add_field!(children, names, "kind", NAME_SYMBOL)
         add_field!(children, names, "value", NAME_ANY)
@@ -346,6 +355,65 @@ end
 # Whether the highest bit of a number gives its sign.
 function is_signed(type::Int)
     return type == NAME_INT || type == NAME_INT32 || type == NAME_INT16 || type == NAME_INT8
+end
+
+# Whether a type is one of the numbers of Julia: a number type or `Bool`, which counts as 0 and 1.
+function is_real_type(type::Int)
+    return is_number_type(type) || type == NAME_BOOL
+end
+
+# Whether a type is one of the whole numbers of Julia, which `Bool` is too.
+function is_integer_type(type::Int)
+    return is_whole_type(type) || type == NAME_BOOL
+end
+
+# The type to which an operation changes two numbers, as `promote_type` of Julia: a float wins, then the larger type, and of two types with one size
+# the one without a sign. A `Bool` takes each other type.
+function find_common_number_type(type::Int, other::Int)
+    if type == NAME_FLOAT64 || other == NAME_FLOAT64
+        return NAME_FLOAT64
+    elseif type == NAME_FLOAT32 || other == NAME_FLOAT32
+        return NAME_FLOAT32
+    elseif type == NAME_BOOL || type == other
+        return other
+    elseif other == NAME_BOOL || count_number_bits(type) > count_number_bits(other)
+        return type
+    elseif count_number_bits(type) < count_number_bits(other) || is_signed(type)
+        return other
+    end
+    return type
+end
+
+# The type of `div` and `rem` of two numbers. It is the one of `find_common_number_type`, but for a type with a sign and one without: then the size is that
+# of the larger type, and the sign is that of the first one.
+function find_division_type(type::Int, other::Int)
+    common = find_common_number_type(type, other)
+    if !is_whole_type(type) || !is_whole_type(other) || is_signed(common) == is_signed(type)
+        return common
+    end
+    return get_type_of_other_sign(common)
+end
+
+# The type of whole numbers with the same size, and a sign when the type has none.
+function get_type_of_other_sign(type::Int)
+    requires(is_whole_type(type))
+    provides(result -> is_signed(result) != is_signed(type) && count_number_bits(result) == count_number_bits(type))
+    if type == NAME_INT
+        return NAME_UINT64
+    elseif type == NAME_UINT64
+        return NAME_INT
+    elseif type == NAME_INT32
+        return NAME_UINT32
+    elseif type == NAME_UINT32
+        return NAME_INT32
+    elseif type == NAME_INT16
+        return NAME_UINT16
+    elseif type == NAME_UINT16
+        return NAME_INT16
+    elseif type == NAME_INT8
+        return NAME_UINT8
+    end
+    return NAME_INT8
 end
 
 # The bits of a number type, of a `Bool` or of a `Char`.

@@ -200,8 +200,8 @@ function check_again!(bound::BoundProgram)
     end_writing!(link.store)
 end
 
-# Give the compiler each input about the program, from its things: their names and definitions, the constants with a name, and the groups of the methods. The
-# old check can lack them, because another compiler had other inputs.
+# Give the compiler each input about the program, from its things: their names and definitions, the constants with a name, the groups of the methods, and the
+# structs of each open use of a field. The old check can lack them, because another compiler had other inputs.
 function give_all_inputs!(bound::BoundProgram, count::Int)
     program = bound.program
     slots = Int[]
@@ -218,6 +218,9 @@ function give_all_inputs!(bound::BoundProgram, count::Int)
         end
     end
     set_all_methods!(program, slots)
+    for index in copy(load_open_field_users!(bound))
+        give_open_field_structs!(bound, index)
+    end
 end
 
 # Bring the inputs of a thing into the memory, and find the answers about its definition.

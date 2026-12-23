@@ -129,8 +129,8 @@ treats this field in its own way ([decision 49](../../design/architecture-decisi
   other pointer of a shared page. A `WeakRef` that becomes empty writes into its page.
 - **The result of a test:** the run process notes that a search made a `WeakRef` empty, and the store then keeps no result of the test
   ([runtime.md](runtime.md#the-run-of-a-test)).
-- **The fact "the same result each time"** is a no for a method that reads the value of a `WeakRef`, because the place of a search in the run decides what the
-  read gives. A run at the safety level 2 ends at such a read in a method that declares `same_result`
+- **The fact "the same result each time"** is a no for a method that reads the value of a `WeakRef`, because the place of a search in the run decides what the read gives. It is unknown for a method
+  with a use such as `item.value` of a value of an open type, which only can be a `WeakRef`, so this method can declare `same_result`. A run at the safety level 2 ends at such a read in a method that declares `same_result`
   ([decision 140](../../design/architecture-decisions.md#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one)).
 - **`@noinline`** keeps the code of a method out of its callers. A test uses it for the function that makes the values, because the address of a value can
   stay in the frame of a function until the function ends.

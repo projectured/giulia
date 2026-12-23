@@ -256,8 +256,28 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
-    @testset "the arguments of an executable know their types as values of an open type" begin
+    @testset "an executable knows the types of its arguments as values of an open type, and finds a field by its name" begin
         program = """
+            struct Label
+                size::Int
+            end
+            struct Row
+                width::Int
+                size::Int
+            end
+            function add_sizes(last::String)::Int
+                values = Any[]
+                push!(values, Label(3))
+                push!(values, Row(100, 20))
+                if last == "text"
+                    push!(values, last)
+                end
+                count = 0
+                for value in values
+                    count = count + value.size
+                end
+                return count
+            end
             function get_kind(value::String)::Int
                 return 1
             end
@@ -268,6 +288,9 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 return 100
             end
             function count_kinds(arguments::Vector{String})::Int
+                if length(arguments) == 2
+                    return add_sizes(arguments[2])
+                end
                 values = Any[]
                 push!(values, arguments)
                 push!(values, arguments[1])
@@ -283,7 +306,10 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test first(send("set", "main"; input = program)) == 0
                 path = joinpath(folder, "count-kinds")
                 @test first(send("build", "main", "count_kinds(Vector{String})", path)) == 0
-                @test run(ignorestatus(`$path one`)).exitcode == 11
+                @test run_file(`$path one`) == (11, "", "")
+                @test run_file(`$path one sizes`) == (23, "", "")
+                code, output, errors = run_file(`$path one text`)
+                @test (code, output) == (1, "") && startswith(errors, "count-kinds: a value of String has no field size\n")
             end
         end
     end
@@ -832,7 +858,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 # A call that selects its method when the program runs can reach a method with an error too.
                 @test first(send("set", "main"; input = """
                     function find_size(value::Int)::Int
-                        return value + true
+                        return value + :a
                     end
 
                     function find_size(value::String)::Int
@@ -848,7 +874,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     end
                     """)) == 0
                 code, answer = send("build", "main", "show_size(Vector{String})", path)
-                @test code == 1 && contains(answer, "show_size(Vector{String}) reaches errors") && contains(answer, "find_size(Int), line 2: `+` needs two numbers of one type")
+                @test code == 1 && contains(answer, "show_size(Vector{String}) reaches errors") && contains(answer, "find_size(Int), line 2: `+` needs two numbers, it gets")
                 @test !ispath(path)
             end
         end
@@ -956,7 +982,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
     @testset "a file of a random program gives what the code of the tests gives, and a build with kept code gives the bytes of a new one" begin
         counts = compare_executables(MersenneTwister(31), 2)
         @test counts.different == 0 && counts.calls + counts.memory == 2 * 3 * 2
-        builds = compare_kept_builds(MersenneTwister(32), 6)
+        builds = compare_kept_builds(MersenneTwister(43), 6)
         @test builds.different == 0 && builds.built + builds.refused == 6
     end
 

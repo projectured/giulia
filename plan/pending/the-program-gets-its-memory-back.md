@@ -281,7 +281,7 @@ For objects, it differs from process to process. The editor sorts the entries fi
 
 ## 10. The check before an update
 
-An update of an instance gives it new versions of structs and functions. [The tools of an agent](the-tools-of-an-agent-are-functions.md) looks at the
+An update of an instance gives it new versions of structs and functions. [The tools of an agent](../done/the-tools-of-an-agent-are-functions.md) looks at the
 types of the variables. In the editor, most fields can hold a value of any type, so this check would refuse each update of a struct. This plan replaces it:
 
 1. **Which types are old?** A struct whose fields or their types changed, and each type that holds it in its own memory. A closure that uses other variables is

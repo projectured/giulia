@@ -299,6 +299,8 @@ The code starts on the branch `two-kinds-of-tables` when the small merge is on `
     each method then goes through a list of all methods with its name.
   - **The restrictions came to `main` on 2026-12-23 with the part 8, `keeps`.** So `contents` has one more column, and no table that somebody made changed. The query for the side parts of a thing
     stops at the last part that this server knows. Without this, a part of a newer server stops each request.
+  - **A field that a run finds by its name brought a new input of the compiler** on 2026-12-23: the structs that have a field with a name. `check_again!` gives it with the others in
+    `give_all_inputs!`. A test in `StoreFormTest` fails without it. No table changed, and the number of the computed tables is another one, because two kinds of questions are new.
   - **The tests find 22 of 22 planted faults** that change a result, in the code of parts 1 and 2.
 - [ ] **Part 3: the comparison `forms`,** the documents, a new seed, and the measure of the time of part 2 with a program of 10,000 functions.
   - **`forms` is the comparison `store` with spoiled tables.** The server starts about 15 times in 300 commands. Each time, the test first drops a table, renames a column, writes wrong rows and
