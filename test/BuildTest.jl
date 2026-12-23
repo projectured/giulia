@@ -318,6 +318,77 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "Ctrl-C stops an executable with an exception that a `catch` can take, and a second one ends the process" begin
+        program = """
+            const LIBC = "libc.so.6"
+            function say(text::String)
+                ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
+                return nothing
+            end
+            function compute(number::Int)       # a loop without calls
+                while number >= 0
+                    number = xor(number, 1)
+                end
+                return number
+            end
+            function count_calls(depth::Int)::Int
+                depth == 0 && return 1
+                return count_calls(depth - 1) + count_calls(depth - 1)
+            end
+            function run_mode(arguments::Vector{String})::Int
+                say("ready\\n")
+                if arguments[1] == "loop"
+                    return compute(1)
+                elseif arguments[1] == "calls"
+                    return count_calls(60)
+                elseif arguments[1] == "finally"
+                    try
+                        return 3
+                    finally
+                        compute(1)
+                    end
+                end
+                try
+                    arguments[1] == "caught calls" && return count_calls(60)
+                    if arguments[1] == "caught sleep"
+                        wait(@async sleep(3600))
+                    end
+                    return compute(1)
+                catch exception
+                    exception isa InterruptException && return 7
+                end
+                return 0
+            end
+            """
+        # Start the program, press Ctrl-C when it says that it is ready, and press it again as long as the program runs when `is_repeated`.
+        function press(path, mode; is_repeated = false)
+            errors = IOBuffer()
+            process = open(pipeline(ignorestatus(`$path $mode`); stderr = errors))
+            readline(process)
+            kill(process, Base.SIGINT)
+            limit = time() + 60
+            while is_repeated && process_running(process) && time() < limit
+                sleep(0.02)
+                kill(process, Base.SIGINT)
+            end
+            wait(process)
+            return (process.termsignal != 0 ? -process.termsignal : process.exitcode, first(split(String(take!(errors)), '\n')))
+        end
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path = joinpath(folder, "run-mode")
+                @test first(send("build", "main", "run_mode(Vector{String})", path)) == 0
+                # A signal can come between the read and the write of the word of a check, so each mode runs many times.
+                for mode in ("caught loop", "caught calls", "caught sleep"), _ in 1:20
+                    @test (mode, press(path, mode)) == (mode, (7, ""))
+                end
+                @test press(path, "loop") == press(path, "calls") == (1, "run-mode: InterruptException()")
+                @test press(path, "finally"; is_repeated = true) == (-Base.SIGINT, "")
+            end
+        end
+    end
+
     @testset "an executable calls closures and functions as values, and names them in the reason of its end" begin
         program = """
             struct Cell
@@ -364,6 +435,63 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     code, output, errors = run_file(`$path $name`)
                     @test (code, output) == (1, "") && startswith(errors, "call-all: $reason\n")
                 end
+            end
+        end
+    end
+
+    @testset "an executable calls structs that are functions, and names them in the reason of its end" begin
+        program = """
+            abstract type Step end
+            struct Add <: Step
+                count::Int
+            end
+            struct Times <: Step
+                count::Int
+            end
+            function (add::Add)(value::Int)
+                return value + add.count
+            end
+            function (times::Times)(value::Int)
+                requires(value < 100)
+                return value * times.count
+            end
+            function find_step(name::String)::Any
+                if name == "add"
+                    return Add(3)
+                elseif name == "times"
+                    return Times(5)
+                elseif name == "closure"
+                    return value -> value::Int + 1
+                end
+                return name
+            end
+            function call_all(arguments::Vector{String})::Int
+                total = 1
+                steps = Step[]
+                for name in arguments
+                    step = find_step(name)
+                    total = step(total)::Int
+                    if step isa Step
+                        push!(steps, step)
+                    end
+                end
+                for step in steps
+                    total = step(total)
+                end
+                return total
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path = joinpath(folder, "call-all")
+                @test first(send("build", "main", "call_all(Vector{String})", path)) == 0
+                # The total is 1, 4, 20 and 21 for the names, and then 24 and 120 for the kept steps.
+                @test run_file(`$path add times closure`) == (120, "", "")
+                code, output, errors = run_file(`$path none`)
+                @test (code, output) == (1, "") && startswith(errors, "call-all: no method fits the call of a value of the type String, which is no function\n")
+                code, output, errors = run_file(`$path add times times times`)
+                @test (code, output) == (1, "") && contains(errors, "value < 100") && contains(errors, "(::Times)(Int)") && !contains(errors, "::(")
             end
         end
     end
@@ -583,7 +711,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 return sum_sources(sources)
             end
             """
-        broken = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`"
+        broken = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`"
         mktempdir() do folder
             with_new_server(folder) do send
                 send("set", "main"; input = program)
@@ -770,6 +898,66 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     # The container has no other program.
                     @test !success(pipeline(`$container /bin/sh -c true`; stderr = devnull))
                 end
+            end
+        end
+    end
+
+    @testset "a build with --small leaves out the names for a debugger, and its file runs as the one without it" begin
+        # The bytes of the run process in a file, and the machine code of its program.
+        function split_file(path)
+            bytes = read(path)
+            list_place = read_word(bytes, length(bytes) - 16)
+            return bytes[1:list_place], bytes[read_word(bytes, list_place + 5 * 8) + 1:end - 16]
+        end
+        read_word(bytes, place) = only(reinterpret(Int64, bytes[place + 1:place + 8]))
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = COUNT_WORDS)) == 0
+                notes = joinpath(folder, "notes.txt")
+                write(notes, NOTES)
+                # The files have one name in folders of their own, because a file names itself in each line of a fault.
+                function build(name, words...)
+                    path = joinpath(mkpath(joinpath(folder, name)), "count-words")
+                    code, answer = send("build", (word == "FILE" ? path : word for word in words)...)
+                    @test code == 0 && read_number_field(answer, "size") == filesize(path)
+                    return path
+                end
+                start = "count_words(Vector{String})"
+                whole = build("whole", "main", start, "FILE")
+                small = build("small", "main", start, "FILE", "--small")
+                whole_process, whole_code = split_file(whole)
+                small_process, small_code = split_file(small)
+                @test filesize(small) < filesize(whole) && small_code == whole_code
+                # The last header of a section has the place where the loaded bytes end. They are the same in both files, but for the place and the count of
+                # these headers in the first 64 bytes.
+                loaded = read_word(small_process, length(small_process) - 64 + 24)
+                @test findall(whole_process[1:loaded] .!= small_process[1:loaded]) ⊆ [41:48; 61:64]
+                @test loaded + 2300 > length(small_process) > loaded
+                @test occursin("run_executable", String(copy(whole_process))) && !occursin("run_executable", String(copy(small_process)))
+                # The tools for a file of Linux, such as a debugger, open the file, and they find its code.
+                if Sys.which("objdump") === nothing
+                    @test_skip "objdump is not on this machine"
+                else
+                    read_code(path) = [split(line, '\t')[2] for line in eachline(`objdump -d --no-addresses $path`) if count(==('\t'), line) >= 2]
+                    @test length(read_code(small)) > 5000 && read_code(small) == read_code(whole)
+                    @test contains(read(`objdump -t $whole`, String), " run_executable\n") && contains(read(pipeline(`objdump -t $small`; stderr = devnull), String), "no symbols")
+                end
+                for arguments in ([notes], String[], [joinpath(folder, "missing.txt")])
+                    @test run_file(`$small $arguments`) == run_file(`$whole $arguments`)
+                end
+                # The client makes a whole path from the name of the file, at each place of the options.
+                orders = [["--small", "main", start, "FILE"], ["main", "--small", start, "FILE"], ["main", start, "--small", "FILE"],
+                          ["--safety", "1", "main", "--small", start, "FILE"], ["main", start, "FILE", "--small", "--safety", "1"]]
+                paths = [build("order-$index", words...) for (index, words) in enumerate(orders)]
+                @test all(path -> read(path) == read(small), paths[1:3]) && read(paths[4]) == read(paths[5])
+                cd(folder) do
+                    @test first(send("build", "--small", "main", start, "relative")) == 0
+                end
+                @test read(joinpath(folder, "relative")) == read(small)
+                # A second build without the option has all names again, and an unknown word gives the help.
+                @test read(build("again", "main", start, "FILE")) == read(whole)
+                code, answer = send("build", "main", start, joinpath(folder, "unknown"), "--smaller")
+                @test code == 1 && startswith(answer, "usage:") && !ispath(joinpath(folder, "unknown"))
             end
         end
     end

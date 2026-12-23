@@ -24,6 +24,7 @@ and why it is built so. Read the document of a part before you change the part.
 | [compiler/machine-code.md](compiler/machine-code.md) | the program table, the layout of a value, the machine of a process, and the key of a block |
 | [runtime/runtime.md](runtime/runtime.md) | the forms of the program `giulia`, the run of a test, and a program that runs |
 | [runtime/memory.md](runtime/memory.md) | the pages of a run, and the search for free memory |
+| [runtime/tasks.md](runtime/tasks.md) | the line of the tasks, the switch, the stacks, and what keeps a task alive |
 | [runtime/fault-report.md](runtime/fault-report.md) | how `explain` finds the first call that gives something else |
 | [runtime/profile.md](runtime/profile.md) | how `giulia profile` finds the functions that need the time |
 | [runtime/instance.md](runtime/instance.md) | a process that keeps the variables of an agent, and its backup |

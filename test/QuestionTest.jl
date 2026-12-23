@@ -297,6 +297,36 @@ end
           [(no, 0, true, yes), (no, 0, true, no), (no, 0, true, yes)]
 end
 
+# A read of the memory of C changes nothing, but it can give another value each time. A write changes it, and C can have the address of a value of the
+# program there.
+@testset "the facts of a method that uses the memory of C" begin
+    program = ask_about("""
+        function read_number(place::Ptr{Int})
+            return unsafe_load(place, 2)
+        end
+        function read_text(place::Ptr{UInt8})
+            return unsafe_string(place)
+        end
+        function write_number(place::Ptr{Int})
+            unsafe_store!(place, 1)
+            return 1
+        end
+        function uses_write(place::Ptr{Int})
+            return write_number(place) + read_number(place)
+        end
+        """)
+    yes, no = Compiler.FACT_YES, Compiler.FACT_NO
+    function read_facts(slot)
+        reads_only, others... = (get_answer(program, kind, slot) for kind in (Compiler.ASK_READS_ONLY, Compiler.ASK_NO_OUTSIDE_EFFECT, Compiler.ASK_SAME_RESULT))
+        return (Compiler.read_fact_value(reads_only), Compiler.read_fact_run_change(reads_only), Compiler.read_fact_value.(others)...)
+    end
+    slots = ["read_number(Ptr{Int})", "read_text(Ptr{UInt8})", "write_number(Ptr{Int})", "uses_write(Ptr{Int})"]
+    @test read_facts.(slots) == [(yes, false, yes, no), (yes, false, yes, no), (no, true, no, no), (no, true, no, no)]
+    # Only a text of the memory of C is a value in the memory of the program. The text is new, and nothing else has it.
+    read_memory_facts(slot) = Tuple(Compiler.read_fact_value(get_answer(program, kind, slot)) for kind in (Compiler.ASK_MAKES_NOTHING, Compiler.ASK_KEEPS_NOTHING, Compiler.ASK_FRESH_RESULT))
+    @test read_memory_facts.(slots) == [(yes, yes, yes), (no, yes, yes), (yes, yes, yes), (yes, yes, yes)]
+end
+
 @testset "a shared variable lies in a box, which is no object of an argument, and which can hold one" begin
     source = """
         function count_items(values::Vector{Int})
@@ -2911,6 +2941,16 @@ const OPEN_SHAPES = """
         "function compare_pairs(pair::Tuple{Int,Any}, other::Tuple{Int,Any})\n return pair === other\nend" => (Compiler.STEP_OPEN_USE, "==="),
         "function compare_open_pair(value::Any, pair::Tuple{Int,Any})\n return value === pair\nend" => (Compiler.STEP_OPEN_USE, "==="),
         "function get_pair_number(pair::Tuple{Int,Any})\n return objectid(pair)\nend" => (Compiler.STEP_OPEN_USE, "objectid"),
+        # The type of a tuple with names is exact also with a part of an open type, but the run finds this part. The same holds for a tuple that holds such a tuple.
+        "function open_names(value::Any)\n if value isa @NamedTuple{a, b::Int}\n  return value.b\n end\n return 0\nend" => (Compiler.STEP_OPEN_USE, "NamedTuple{:a,:b,Tuple{Any,Int}}"),
+        "function open_typed_names(value::Any)\n names = value::@NamedTuple{a::Int, b::Union{Int,Nothing}}\n return names.a\nend" =>
+            (Compiler.STEP_OPEN_USE, "NamedTuple{:a,:b,Tuple{Int,Union{Nothing,Int}}}"),
+        "function open_inner_names(value::Any)\n names = value::@NamedTuple{a::Int, b::@NamedTuple{c, d::Int}}\n return names.a\nend" =>
+            (Compiler.STEP_OPEN_USE, "NamedTuple{:a,:b,Tuple{Int,NamedTuple{:c,:d,Tuple{Any,Int}}}}"),
+        "function open_pair_of_names(value::Any)\n if value isa Tuple{@NamedTuple{a, b::Int}, Int}\n  return value[2]\n end\n return 0\nend" =>
+            (Compiler.STEP_OPEN_USE, "Tuple{NamedTuple{:a,:b,Tuple{Any,Int}},Int}"),
+        "function compare_names(value::Any, names::@NamedTuple{a, b::Int})\n return value === names\nend" => (Compiler.STEP_OPEN_USE, "==="),
+        "function compare_inner_names(names::Tuple{Int, @NamedTuple{a, b::Int}}, value::Any)\n return names === value\nend" => (Compiler.STEP_OPEN_USE, "==="),
         "function list_open(text::String, count::Int)\n return Any[text, count]\nend" => (Compiler.STEP_BOX, "Int"),
         "function make_shapes(box::Box)\n return Shape[box]\nend" => (Compiler.STEP_BOX, "Box"),
         "function list_union(count::Int)\n return Union{Float64,Nothing}[nothing, 1.5]\nend" => (Compiler.STEP_BOX, "Float64"),
@@ -2949,6 +2989,8 @@ const OPEN_SHAPES = """
         "function read_pair(value::Any)\n if value isa Tuple{Int,Int}\n  return value[1] + value[2]\n end\n return 0\nend",
         "function pass_part(value::Any, pair::Tuple{Int,Any})\n if value isa Tuple{Int,Any}\n  return nothing\n end\n return pair[2]\nend",
         "function compare_exact_pair(value::Any, pair::Tuple{Int,String})\n return value === pair || pair === (1, \"a\")\nend",
+        "function read_names(value::Any, names::@NamedTuple{a::Int, b::Int})\n if value isa @NamedTuple{a::Int, b::Int}\n  names = value\n end\n return names.a\nend",
+        "function test_names(value::Any, names::@NamedTuple{a, b::Int})\n if value isa @NamedTuple{a, b::Int}\n  return nothing\n end\n return names.a\nend",
         "function read_weak(reference::WeakRef)\n return reference.value\nend",
         # The value of a `with` is in a box each time, as an exception. So this cost depends on no type of the run when the scoped value has an exact type.
         "function set_level(count::Int)\n return with(() -> read_level() + count, LEVEL => count + 1)\nend",
@@ -3523,6 +3565,20 @@ const MEMORY_OF_PLACES = """
             return 0
         end
     end
+    struct Near
+        pair::Tuple{Int,Any}
+        place::Tuple{Int,Int}
+    end
+    struct Far
+        pair::Tuple{Int,Any}
+        place::Tuple{Int,Int}
+    end
+    function makes_box_of_found_pair(value)
+        return value.pair[1]
+    end
+    function reads_found_place(value)
+        return value.place[1]
+    end
     function reads_symbol(name::Symbol)
         return name === :name
     end
@@ -3559,7 +3615,7 @@ const MEMORY_OF_PLACES = """
     program = ask_about(MEMORY_OF_PLACES)
     @test find_memory_differences(program) == []
     slots = filter(slot -> occursin(r"^(makes|reads|finds)_", slot), get_slots(program))
-    @test length(slots) == 22
+    @test length(slots) == 24
     for slot in slots
         expected = startswith(slot, "makes_") ? Compiler.FACT_NO : Compiler.FACT_YES
         @test (slot, Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot))) == (slot, expected)

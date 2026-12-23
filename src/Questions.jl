@@ -2,19 +2,21 @@
 
 """
 The program `known` in the memory of the compiler: its questions are `program`, and its things are `bound`. `before` is the program that the
-compiler had before, and `changed_things` are the things that have another part in one of the two. A report goes from one to the other some times.
+compiler had before, and `changed_things` are the things that have another part in one of the two. A report goes from one to the other some times, and
+`change_count` counts it: each time costs as much as an edit, so their number must not depend on the number of the functions.
 The compiler lists each question that got another answer since it had the program `listed`.
 Each edit uses more memory. When the questions use more than `size_limit` bytes, they start again.
 """
 mutable struct Questions
     known::Program
     size_limit::Int
+    change_count::Int
     bound::Compiler.BoundProgram
     program::Compiler.Program
     before::Program
     changed_things::Set{String}
     listed::Program
-    Questions(::Nothing) = new(Program(Dict{String,Definition}()), typemax(Int))          # the questions of no program
+    Questions(::Nothing) = new(Program(Dict{String,Definition}()), typemax(Int), 0)       # the questions of no program
 end
 
 Questions() = restart!(Questions(nothing))
@@ -84,6 +86,7 @@ end
 "Say that the compiler has another program now, and which things have another part in it."
 function set_known!(questions::Questions, new::Program, changed_things::Set{String})
     questions.before, questions.known, questions.changed_things = questions.known, new, changed_things
+    questions.change_count += 1
     return questions
 end
 
@@ -144,7 +147,10 @@ function read_answer(questions::Questions, slot::String)
     return endswith(slot, ')') ? Compiler.read_function_answer(program, get_answer_text(questions, slot)) : Compiler.ask_layout(program, Compiler.get_number!(program.names, slot))
 end
 
-is_c_slot(slot::String) = startswith(slot, Compiler.C_SLOT_START)
+"The slots of the functions for the memory of C, such as `unsafe_load`. Each one counts as a C function without the pure declaration."
+const MEMORY_SLOTS = split(Compiler.FIXED_NAMES)[Compiler.NAME_UNSAFE_LOAD:Compiler.NAME_UNSAFE_STRING]
+
+is_c_slot(slot::String) = startswith(slot, Compiler.C_SLOT_START) || slot in MEMORY_SLOTS
 is_type_slot(slot::String) = startswith(slot, Compiler.TYPE_SLOT_START)
 
 """

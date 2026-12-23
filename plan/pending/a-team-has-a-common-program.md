@@ -606,7 +606,7 @@ The commits wait until the store knows the version of this commit, and the branc
 - **`collect` can delete the program from which an agent edits,** because the branch moved. The edit is then refused. This is not new, but the random comparison meets it often.
 - **The `git` with faults of the tests could end the service manager of the user.** It ended its parent without a look at which process this is. In a round that also stops clients and the server, the
   parent can be gone before the script starts, and the script then has the service manager as its parent. On 2026-12-23 at 12:56 the manager got a KILL while `git-moves` ran, and all jobs on the machine
-  ended. The script now ends its parent only when this is a process of the same test, and the comparison counts each fault that hit no process (`missed_faults`). The server itself never did this:
+  ended. No log names the sender of the signal, so this script is the probable cause and not a proved one. The script now ends its parent only when this is a process of the same test, and the comparison counts each fault that hit no process (`missed_faults`). The server itself never did this:
   it sends its signals with `pidfd`.
 
 ### 10.7 The time of a commit
@@ -641,3 +641,7 @@ compiled the reader of git in Julia, and the file then used about 0.5 % more.
 
 **The merge with `two-kinds-of-tables` and `main` of 2026-12-23** had conflicts in seven files of the server and the compiler. A request there makes its answer before its transaction ends. Git makes the commit after the
 transaction, so `end_change_answer` writes the commit into the answer, before the tests. 18 test files of the parts that the merge changed pass, and 16 rounds of `git-moves` with 547 commits have no difference.
+
+**The cost, in the exact measures of 2026-12-23.** The seed in git is 2.9 % larger, because it has 97 more functions. The `set` in the code of the compiler needs 2.8 % more instructions, because an edit asks whether
+a git branch follows its branch. Four small requests need 4 to 7 % more, about 100,000 instructions each, because SQLite reads the text of three more tables at the start of each request. The owner accepted
+these costs on 2026-12-23. One query in place of two can make the `set` cheaper; it is not built. An edit of an older program needs 14 % fewer instructions.

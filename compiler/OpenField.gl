@@ -222,6 +222,9 @@ function make_field_names(program::Program, type::Int)
             name = ask_shown_name(program, field)
             if describe_missing_field(type, name) == ""
                 push!(texts, combine_texts([READ_FIELD_MARK, name]))
+            elseif type == NAME_TASK || type == NAME_CONDITION
+                # Only the run process uses the field, so it has no name for a program.
+                push!(texts, JULIA_FIELD_MARK)
             else
                 push!(texts, combine_texts([JULIA_FIELD_MARK, name]))
             end
@@ -246,6 +249,11 @@ function list_julia_fields(names::TextTable, type::Int)
         return ["name", "super", "parameters", "types", "instance", "layout", "hash", "flags"]
     elseif type == NAME_METHOD_ERROR
         return ["args", "world"]
+    elseif type == NAME_TASK
+        return ["next", "queue", "storage", "donenotify", "scope", "code", "backtrace", "sticky", "priority", "_state", "_isexception", "rngState0", "rngState1",
+                "rngState2", "rngState3", "rngState4", "metrics_enabled", "first_enqueued_at", "last_started_running_at", "running_time_ns", "finished_at", "invoked"]
+    elseif type == NAME_CONDITION
+        return ["waitq", "lock"]
     end
     return String[]
 end

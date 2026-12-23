@@ -68,15 +68,19 @@ function make_random_definition(random, program; operation_chance = 0.0)
             callee = rand(random, functions)
             # An assignment gives no value.
             callee.name == "setindex!" && return "missing(1)"
-            return write_call(callee.name, [make_value(argument.type, 1) for argument in callee.arguments]) * (rand(random) < 0.1 ? ".x1" : "")
+            values = [make_value(argument.type, 1) for argument in callee.arguments]
+            # Without the struct, the value that is called is a number, and `1(8)` is a product in Julia.
+            callee.name == "::" && first(values) == "1" && return "missing(1)"
+            return write_call(callee.name, values) * (rand(random) < 0.1 ? ".x1" : "")
         end
         return choice < 0.97 ? make_value(type(), 2) : "missing(1)"
     end
-    name = is_operation ? write_method_name(rand(random, ("==", "==", "!=", "<", "isless", "+", "getindex"))) : rand(random, ("f", "g", "h", "i", "j", "k"))
+    name = rand(random, is_operation ? ("==", "==", "!=", "<", "isless", "+", "getindex", "::", "::") : ("f", "g", "h", "i", "j", "k"))
     written = rand(random) < 0.2 ? "::$(type())" : ""
     value = make_any_value()
     block = rand(random) < 0.7 ? "" : " if 1 < 2\n  return $(rand(random, (value, make_any_value())))\n end\n"
-    return "function $name($(join(("a$i::$argument" for (i, argument) in enumerate(arguments)), ", ")))$written\n x = $(make_any_value())\n$block return $value\nend"
+    head = write_method_head(name, join(("a$i::$argument" for (i, argument) in enumerate(arguments)), ", "))
+    return "function $head$written\n x = $(make_any_value())\n$block return $value\nend"
 end
 
 is_struct(definition) = definition isa StructDefinition
@@ -108,7 +112,7 @@ function make_narrower_method(random, program)
     # The conditions stay as they are, because a number there can be the level of the condition.
     conditions = match(r"^(\s*(requires|provides)\([^\n]*\n)*", body).match
     body = conditions * replace(chopprefix(body, conditions), r"(?<![\w.])\d{1,3}(?![\w.])" => (number -> string(parse(Int, number) + 1)); count = 1)
-    return "function $(write_method_name(definition.name))($arguments)$written\n$body"
+    return "function $(write_method_head(definition.name, arguments))$written\n$body"
 end
 
 "A random program with tests of each function. Each test compares a call with the value that Julia gives, so it passes."
@@ -199,7 +203,7 @@ Whether the message of an error in stock Julia is the reason of a run that broke
 below 0 or did not get smaller, an exception left a method whose declaration does not name it, or a method that declares `makes_nothing` made a value.
 """
 is_broken_declaration(message) =
-    occursin(", and its run called the C function `", message) || is_broken_result(message) || is_broken_writes(message) || is_broken_measure(message) || is_broken_loop(message) ||
+    occursin(", and its run called the function `", message) || is_broken_result(message) || is_broken_writes(message) || is_broken_measure(message) || is_broken_loop(message) ||
     is_broken_throws(message) || is_broken_makes(message)
 
 "Whether the message is the reason of a run in which a method that declares `makes_nothing` made a value. Stock Julia has no such error."

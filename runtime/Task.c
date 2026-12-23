@@ -1,0 +1,625 @@
+// The tasks of a run, which share one thread.
+//
+// One task runs until it waits or ends. Then the first task of the line runs, as in Julia with one thread: `schedule` and `yield` put a task at the end of
+// the line. A task is an object in the memory of the run. From its first run on it also has a record outside of this memory, which holds its stack and the
+// words of the machine that belong to it. The record of a task lies at the top of its stack:
+//
+//   | changes of scoped values | page without access | reserve | stack, which grows down ← | record |
+//
+// The first task is the one that the run starts with. Its record is in the line itself, and its stack is the one of `Call.c`. When it ends, the run ends.
+
+#include "Runtime.h"
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/time.h>
+
+// The parts of the memory of a task. The reserve is that of `Call.c`.
+static const size_t CHANGES_SIZE = 4 << 20, CLOSED_SIZE = 4096, RESERVE_SIZE = 128 << 10, STACK_SIZE = 4 << 20;
+
+TaskLine main_tasks;
+const CallStack *call_stack;
+volatile bool is_switching, is_stop_asked;
+
+static Machine *get_machine(char **table) { return (Machine *)table[0]; }
+
+// ---------------------------------------------------------------------------------------------------------------------------- the switch
+
+// Saves the registers that a function keeps for its caller on the stack, writes the stack pointer to `place`, and continues at the stack pointer `next`,
+// where another call of this function or `prepare_start` wrote the same registers.
+__attribute__((visibility("hidden"))) void switch_stack(char **place, char *next);
+// The first code of a task and the code after an exception that its function did not catch. The stack pointer is right below the record.
+__attribute__((visibility("hidden"))) extern const char begin_task[], begin_failure[];
+__asm__(".pushsection .text\n"
+        ".type switch_stack, @function\n"
+        "switch_stack:\n"
+        "\tpushq %rbp\n\tpushq %rbx\n\tpushq %r12\n\tpushq %r13\n\tpushq %r14\n\tpushq %r15\n"
+        "\tmovq %rsp, (%rdi)\n"
+        "\tmovq %rsi, %rsp\n"
+        "\tpopq %r15\n\tpopq %r14\n\tpopq %r13\n\tpopq %r12\n\tpopq %rbx\n\tpopq %rbp\n"
+        "\tret\n"
+        "begin_task:\n"
+        "\tleaq 8(%rsp), %rdi\n"
+        "\tjmp start_task\n"
+        "begin_failure:\n"
+        "\tleaq 8(%rsp), %rdi\n"
+        "\tjmp fail_task\n"
+        ".popsection\n");
+
+// Takes the scoped values of the task that runs out of the list of the machine, and puts in those of another task.
+static void take_scopes_out(ScopedValues *scoped, TaskRecord *record) {
+    record->changes = scoped->changes;
+    record->change_count = scoped->change_count;
+    record->change_room = scoped->change_room;
+    for (int64_t index = scoped->change_count; index-- > 0;) scoped->values[scoped->changes[index].slot] = scoped->changes[index].before;
+}
+
+static void put_scopes_in(ScopedValues *scoped, const TaskRecord *record) {
+    scoped->changes = record->changes;
+    scoped->change_count = record->change_count;
+    scoped->change_room = record->change_room;
+    for (int64_t index = 0; index < scoped->change_count; index++) {
+        ScopedChange *change = &scoped->changes[index];
+        change->before = scoped->values[change->slot];
+        scoped->values[change->slot] = change->value;
+    }
+}
+
+
+void save_task_words(const Machine *machine, TaskWords *words) {
+    words->handler = machine->handler;
+    words->active_declaration = machine->active_declaration;
+    words->active_writes_declaration = machine->active_writes_declaration;
+    words->active_throws = machine->active_throws;
+    words->stop_delays = machine->stop_delays;
+    memcpy(words->active_measures, machine->active_measures, sizeof words->active_measures);
+}
+
+void load_task_words(Machine *machine, const TaskWords *words) {
+    machine->handler = words->handler;
+    machine->active_declaration = words->active_declaration;
+    machine->active_writes_declaration = words->active_writes_declaration;
+    machine->active_throws = words->active_throws;
+    machine->stop_delays = words->stop_delays;
+    memcpy(machine->active_measures, words->active_measures, sizeof words->active_measures);
+}
+
+// The first work of a task after each switch to it. The stack of a task that ended is free only now, because the task ran on it until the switch.
+static void finish_switch(TaskLine *tasks) {
+    is_switching = false;
+    if (!tasks->ended) return;
+    tasks->ended->next = tasks->free;
+    tasks->free = tasks->ended;
+    tasks->ended = NULL;
+}
+
+// Continues another task. The task that runs goes on from here when a switch comes back to it.
+void switch_task(char **table, TaskRecord *next) {
+    const Machine *machine = get_machine(table);
+    TaskLine *tasks = machine->tasks;
+    TaskRecord *record = tasks->current;
+    is_switching = true;
+    take_scopes_out(machine->scoped_values, record);
+    record->touched = machine->touched_values->list;
+    save_task_words(machine, &record->words);
+    record->table = table;
+    record->entry_stack = entry_stack;
+    put_scopes_in(machine->scoped_values, next);
+    machine->touched_values->list = next->touched;
+    load_task_words(get_machine(next->table), &next->words);
+    set_stack(&next->stack, next->entry_stack);
+    tasks->current = next;
+    switch_stack(&record->place, next->place);
+    finish_switch(tasks);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------- the stacks
+
+static size_t get_record_size(void) { return (sizeof(TaskRecord) + 15) & -16; }
+static size_t get_memory_size(void) { return CHANGES_SIZE + CLOSED_SIZE + RESERVE_SIZE + STACK_SIZE; }
+static char *get_memory_start(const TaskRecord *record) { return (char *)record->stack.end - get_memory_size(); }
+
+// Makes the memory of a task, or gives NULL when the system has none. A page of 2 MB would cost more memory than most tasks need. The closed page needs
+// no range of its own from Linux 6.13 on, so a process can then have more tasks than ranges.
+static TaskRecord *make_record(void) {
+    char *memory = mmap(NULL, get_memory_size(), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_STACK, -1, 0);
+    if (memory == MAP_FAILED) return NULL;
+    char *page = memory + CHANGES_SIZE;
+    madvise(memory, get_memory_size(), MADV_NOHUGEPAGE);
+#ifndef MADV_GUARD_INSTALL
+#define MADV_GUARD_INSTALL 102
+#endif
+    if (madvise(page, CLOSED_SIZE, MADV_GUARD_INSTALL) < 0 && mprotect(page, CLOSED_SIZE, PROT_NONE) < 0) {
+        munmap(memory, get_memory_size());
+        return NULL;
+    }
+    TaskRecord *record = (TaskRecord *)(memory + get_memory_size() - get_record_size());
+    record->stack = (CallStack){.page = page, .limit = page + CLOSED_SIZE + RESERVE_SIZE, .end = memory + get_memory_size()};
+    return record;
+}
+
+// The place of the return address of the first code of a task. It is `NULL`, so a walk over the calls finds no code of the program there.
+static const char **get_base(TaskRecord *record) { return (const char **)record - 1; }
+
+// Writes the first frame of a task, as `switch_stack` reads it: six registers, the place of the code, and the return address of nobody.
+static void prepare_start(TaskRecord *record) {
+    const char **frame = get_base(record);
+    *frame = NULL;
+    record->base = (Handler){.registers = {NULL, (void *)begin_failure, frame}};
+    record->words.handler = &record->base;
+    record->entry_stack = frame;
+    *--frame = begin_task;
+    for (int number = 0; number < 6; number++) *--frame = NULL;
+    record->place = (char *)frame;
+}
+
+// Gives a task its record, with the scoped values of the task that runs. Each value counts as one of a `with` around the function of the task.
+static TaskRecord *add_record(char **table, Task *task) {
+    TaskLine *tasks = get_machine(table)->tasks;
+    TaskRecord *record = tasks->free;
+    if (record) tasks->free = record->next;
+    else record = make_record();
+    if (!record) stop_in_run(table, FAULT_MEMORY, 0, 0);
+    CallStack stack = record->stack;
+    *record = (TaskRecord){.stack = stack, .task = task, .table = tasks->table ? tasks->table : table, .changes = (ScopedChange *)get_memory_start(record),
+                           .change_room = CHANGES_SIZE / sizeof(ScopedChange), .touched = make_touched_list(record->touched), .next = tasks->records,
+                           .words = {.active_declaration = task->active_declaration, .active_writes_declaration = task->active_writes_declaration}};
+    if (tasks->records) tasks->records->before = record;
+    tasks->records = record;
+    task->record = record;
+    prepare_start(record);
+    return record;
+}
+
+// The value that a `with` gives now is the one in the list of the machine. Each slot is empty there until all of them are in the record.
+static void copy_scopes(char **table, TaskRecord *record) {
+    ScopedValues *scoped = get_machine(table)->scoped_values;
+    for (int64_t index = scoped->change_count; index-- > 0 && record->change_count < record->change_room;) {
+        const ScopedChange *change = &scoped->changes[index];
+        if (!scoped->values[change->slot]) continue;
+        record->changes[record->change_count++] = (ScopedChange){.value = change->value, .slot = change->slot, .frame = record->stack.end};
+        scoped->values[change->slot] = NULL;
+    }
+    for (int64_t index = 0; index < record->change_count; index++) scoped->values[record->changes[index].slot] = record->changes[index].value;
+}
+
+static void unlink_record(TaskLine *tasks, TaskRecord *record) {
+    if (record->before) record->before->next = record->next;
+    else tasks->records = record->next;
+    if (record->next) record->next->before = record->before;
+}
+
+// Gives the system the memory of each record without a task.
+static void give_back_records(TaskLine *tasks) {
+    while (tasks->free) {
+        TaskRecord *record = tasks->free;
+        tasks->free = record->next;
+        free_touched_list(&record->touched);
+        munmap(get_memory_start(record), get_memory_size());
+    }
+}
+
+// The run of a machine starts with one task, whose stack is `stack`. The tasks of the run before go away. An instance can still have their objects.
+void start_tasks(Machine *machine, const CallStack *stack) {
+    TaskLine *tasks = machine->tasks;
+    if (tasks->current && tasks->current != &tasks->first_record) {
+        tasks->current->touched = machine->touched_values->list;
+        machine->touched_values->list = tasks->first_record.touched;
+    }
+    clear_touched_values(machine->touched_values);
+    if (tasks->first_record.task) tasks->first_record.task->record = NULL;
+    while (tasks->records) {
+        TaskRecord *record = tasks->records;
+        record->task->record = NULL;
+        tasks->records = record->next;
+        record->next = tasks->free;
+        tasks->free = record;
+    }
+    finish_switch(tasks);
+    give_back_records(tasks);
+    tasks->first = tasks->last = NULL;
+    tasks->sleeping = (TaskList){0};
+    tasks->first_record = (TaskRecord){.stack = *stack};
+    tasks->current = &tasks->first_record;
+    machine->scoped_values->changes = machine->scoped_values->first_changes;
+    machine->scoped_values->change_room = SCOPED_CHANGE_ROOM;
+    set_stack(&tasks->first_record.stack, NULL);
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------ the search
+
+void find_task_values(char **table) {
+    TaskLine *tasks = get_machine(table)->tasks;
+    const TaskRecord *first = &tasks->first_record;
+    const Task *held[] = {tasks->first, tasks->last, tasks->sleeping.first, tasks->sleeping.last, tasks->current->task, first->task};
+    hold_task_words(table, (const char *const *)held, sizeof held / sizeof *held, NULL, 0);
+    if (tasks->current == first) return;
+    hold_task_words(table, (const char *const *)first->place, ((const char *)first->stack.end - first->place) / 8, first->changes, first->change_count);
+    hold_touched_values(table, &first->touched);
+}
+
+// The words of the stack of a task keep values alive only when the search reaches the task. So `hold_task_words` lists the values of each stack before
+// the marks of the last search go, and `follow_task` marks them.
+void list_task_values(char **table) {
+    const TaskLine *tasks = get_machine(table)->tasks;
+    for (TaskRecord *record = tasks->records; record; record = record->next) {
+        record->first_held = get_held_count();
+        if (record != tasks->current) {
+            hold_task_words(table, (const char *const *)record->place, ((const char *)record->stack.end - record->place) / 8, record->changes, record->change_count);
+            hold_touched_values(table, &record->touched);
+        }
+        record->held_count = get_held_count() - record->first_held;
+    }
+}
+
+// The search marked each value that the run can reach. A task without a mark waits for something that nobody can give it.
+void free_lost_tasks(char **table) {
+    TaskLine *tasks = get_machine(table)->tasks;
+    for (TaskRecord *record = tasks->records, *next; record; record = next) {
+        next = record->next;
+        if (record == tasks->current || is_marked((const char *)record->task)) continue;
+        unlink_record(tasks, record);
+        record->next = tasks->free;
+        tasks->free = record;
+    }
+    give_back_records(tasks);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------- the lists of tasks
+
+static void add_to_list(TaskList *list, Task *task) {
+    task->next = NULL;
+    if (list->last) list->last->next = task;
+    else list->first = task;
+    list->last = task;
+}
+
+static Task *take_first(TaskList *list) {
+    Task *task = list->first;
+    list->first = task->next;
+    if (!list->first) list->last = NULL;
+    task->next = NULL;
+    task->holder = NULL;
+    task->wait = WAIT_NONE;
+    return task;
+}
+
+static TaskList *get_list(TaskLine *tasks, const Task *task) {
+    if (task->wait == WAIT_LINE) return (TaskList *)&tasks->first;
+    if (task->wait == WAIT_TIME) return &tasks->sleeping;
+    return task->wait == WAIT_TASK ? &((Task *)task->holder)->waiting : (TaskList *)task->holder;
+}
+
+// A run that a signal ended in the middle of a change can leave a task in no list.
+static void take_from_list(TaskLine *tasks, Task *task) {
+    TaskList *list = get_list(tasks, task);
+    Task **place = &list->first, *before = NULL;
+    while (*place && *place != task) {
+        before = *place;
+        place = &before->next;
+    }
+    if (*place) *place = task->next;
+    if (list->last == task) list->last = before;
+    task->next = NULL;
+    task->holder = NULL;
+    task->wait = WAIT_NONE;
+}
+
+static void add_to_line(TaskLine *tasks, Task *task) {
+    task->wait = WAIT_LINE;
+    add_to_list((TaskList *)&tasks->first, task);
+}
+
+// Two tasks with one time stand in the order of their calls.
+static void add_sleeper(TaskLine *tasks, Task *task) {
+    TaskList *list = &tasks->sleeping;
+    int64_t time = task->record->wake_time;
+    if (!list->last || list->last->record->wake_time <= time) {
+        add_to_list(list, task);
+        return;
+    }
+    Task **place = &list->first;
+    while ((*place)->record->wake_time <= time) place = &(*place)->next;
+    task->next = *place;
+    *place = task;
+}
+
+// Each task whose time came goes to the end of the line.
+static void wake_sleepers(TaskLine *tasks) {
+    if (!tasks->sleeping.first) return;
+    int64_t now = read_steady_time();
+    while (tasks->sleeping.first && tasks->sleeping.first->record->wake_time <= now) add_to_line(tasks, take_first(&tasks->sleeping));
+}
+
+static bool take_stop(char **table);
+
+// Continues the first task of the line, or sleeps until one can run. The task that runs is in a list, or it ended.
+static void continue_line(char **table) {
+    TaskLine *tasks = get_machine(table)->tasks;
+    wake_sleepers(tasks);
+    while (!tasks->first) {
+        if (!tasks->sleeping.first) stop_in_run(table, FAULT_WAIT, 0, 0);
+        sleep_in_run(tasks->sleeping.first->record->wake_time);
+        if (is_stop_asked) take_stop(table);
+        wake_sleepers(tasks);
+    }
+    Task *task = take_first((TaskList *)&tasks->first);
+    TaskRecord *record = task->record ? task->record : add_record(table, task);
+    if (record != tasks->current) get_machine(table)->switch_task(table, record);
+}
+
+// The task that runs. The first task gets its object when something asks for it.
+static Task *find_current_task(char **table) {
+    TaskLine *tasks = get_machine(table)->tasks;
+    if (!tasks->current->task) {
+        Task *task = make_task_object(table, tasks->types);
+        task->record = tasks->current;
+        tasks->current->task = task;
+    }
+    return tasks->current->task;
+}
+
+// A person asked for a stop, as with Ctrl-C. The first task gets the exception: at once when it runs, or as the end of its wait. Then it is the next one that
+// runs. When it stands in the line, its wait ended already with a value that another task gave to nobody else, so it gets the exception at its next check.
+// It also gets it later while it is in a `finally` or in a `disable_sigint`. This gives whether the first task is now the next one.
+static bool take_stop(char **table) {
+    Machine *machine = get_machine(table);
+    TaskLine *tasks = machine->tasks;
+    TaskRecord *record = &tasks->first_record;
+    Task *task = record->task;
+    bool is_current = tasks->current == record;
+    machine->checks_left = 0;           // the next check comes here again when the exception must wait
+    if ((is_current ? machine->stop_delays : record->words.stop_delays) > 0) return false;
+    if (is_current && (!task || task->wait == WAIT_NONE)) {
+        is_stop_asked = false;
+        throw_in_run(table, make_interrupt(table));
+    }
+    bool is_ready = task->wait == WAIT_LINE;
+    take_from_list(tasks, task);
+    if (!is_ready) {
+        is_stop_asked = false;
+        task->given = make_interrupt(table);
+        task->is_exception = true;
+    }
+    task->wait = WAIT_LINE;
+    task->next = tasks->first;
+    tasks->first = task;
+    if (!tasks->last) tasks->last = task;
+    return true;
+}
+
+// Lets the task that runs wait in a list, and gives the value that ends its wait. An exception can end it too.
+static char *wait_in_list(char **table, TaskList *list, char *holder, enum TaskWait wait) {
+    TaskLine *tasks = get_machine(table)->tasks;
+    if (is_stop_asked) take_stop(table);
+    if (!tasks->first && !tasks->sleeping.first && wait != WAIT_TIME) stop_in_run(table, FAULT_WAIT, 0, 0);
+    Task *task = find_current_task(table);
+    if (task->wait != WAIT_NONE) throw_error(table, "the task waits already");
+    task->holder = holder;
+    task->wait = wait;
+    if (wait == WAIT_TIME) add_sleeper(tasks, task);
+    else add_to_list(list, task);
+    continue_line(table);
+    char *value = task->given;
+    bool is_exception = task->is_exception;
+    task->given = NULL;
+    task->is_exception = false;
+    if (is_exception) throw_in_run(table, value);
+    return value;
+}
+
+// A check of the code found the stop. This is the one place where a task gives way without a wait.
+void stop_at_check(char **table) {
+    if (take_stop(table)) wait_in_list(table, (TaskList *)&get_machine(table)->tasks->first, NULL, WAIT_LINE);
+}
+
+// ------------------------------------------------------------------------------------------------------------------- the tasks of an instance
+
+// How many tasks of the last run can still run or wait. A task that the run did not start counts only when it has scoped values, which its record holds.
+int64_t count_open_tasks(void) {
+    int64_t count = 0;
+    for (const TaskRecord *record = main_tasks.records; record; record = record->next) count++;
+    for (const Task *task = main_tasks.first; task; task = task->next) count += !task->record;
+    return count;
+}
+
+static void stop_open_task(char **table, Task *task) {
+    if (task->wait != WAIT_NONE) take_from_list(&main_tasks, task);
+    task->state = get_named_symbol(table, "failed");
+    task->result = task->exception = make_interrupt(table);
+    task->has_failed = task->is_ended = true;
+    task->code = task->given = NULL;
+}
+
+// The run ended, and an instance keeps its values. The first task ended with the run. No other task goes on in the next run, so each one that did not end
+// fails as if a person stopped it.
+void end_tasks(char **table, bool is_complete) {
+    Task *first = main_tasks.first_record.task;
+    if (first && is_complete) {
+        first->state = get_named_symbol(table, "done");
+        first->is_ended = true;
+    } else if (first) stop_open_task(table, first);
+    while (main_tasks.first) stop_open_task(table, take_first((TaskList *)&main_tasks.first));
+    for (TaskRecord *record = main_tasks.records; record; record = record->next) stop_open_task(table, record->task);
+}
+
+// ---------------------------------------------------------------------------------------------------------------- the functions of the language
+
+// `Task(f)`. The task gets the declarations and the scoped values of the task that makes it.
+Task *make_task(char **table, char *function, const int64_t *types) {
+    Machine *machine = get_machine(table);
+    machine->tasks->types = types;
+    Task *task = make_task_object(table, types);
+    task->code = function;
+    task->active_declaration = machine->active_declaration;
+    task->active_writes_declaration = machine->active_writes_declaration;
+    if (machine->scoped_values->change_count > 0) copy_scopes(table, add_record(table, task));
+    return task;
+}
+
+Task *get_current_task(char **table, const int64_t *types) {
+    get_machine(table)->tasks->types = types;
+    return find_current_task(table);
+}
+
+// `schedule(task)`, and `schedule(task, value; error)`, which ends the wait of a task with an exception.
+void schedule_task(char **table, Task *task, char *value, bool is_exception, const int64_t *types) {
+    check_task_use(table, "schedule", false);
+    TaskLine *tasks = get_machine(table)->tasks;
+    tasks->types = types;
+    if (task->is_ended || (task->wait != WAIT_NONE && !is_exception)) throw_error(table, "schedule: Task not runnable");
+    if (task->wait != WAIT_NONE) take_from_list(tasks, task);
+    task->given = value;
+    task->is_exception = is_exception;
+    add_to_line(tasks, task);
+}
+
+void yield_task(char **table) {
+    check_task_use(table, "yield", true);
+    TaskLine *tasks = get_machine(table)->tasks;
+    if (is_stop_asked) take_stop(table);
+    wake_sleepers(tasks);
+    if (tasks->first) wait_in_list(table, (TaskList *)&tasks->first, NULL, WAIT_LINE);
+}
+
+// `wait(task)`: returns when the function of the task gave its value.
+void wait_for_task(char **table, Task *task, const int64_t *types) {
+    check_task_use(table, "wait", true);
+    TaskLine *tasks = get_machine(table)->tasks;
+    tasks->types = types;
+    if (task == tasks->current->task) throw_error(table, "deadlock detected: cannot wait on current task");
+    while (!task->is_ended) wait_in_list(table, &task->waiting, (char *)task, WAIT_TASK);
+    if (task->has_failed) throw_task_failure(table, task);
+}
+
+char *wait_for_notice(char **table, TaskList *condition) {
+    check_task_use(table, "wait", true);
+    return wait_in_list(table, condition, (char *)condition, WAIT_CONDITION);
+}
+
+// `notify(condition, value; all, error)`, which gives the number of the tasks that go on.
+int64_t notify_tasks(char **table, TaskList *condition, char *value, bool wakes_all, bool is_exception) {
+    check_task_use(table, "notify", false);
+    TaskLine *tasks = get_machine(table)->tasks;
+    int64_t count = 0;
+    while (condition->first && (wakes_all || count == 0)) {
+        Task *task = take_first(condition);
+        task->given = value;
+        task->is_exception = is_exception;
+        add_to_line(tasks, task);
+        count++;
+    }
+    return count;
+}
+
+// `Base._wait2(task, waiter)`: the second task goes on at the end of the first one, as if it waited for it.
+void add_waiter(char **table, Task *task, Task *waiter, const int64_t *types) {
+    check_task_use(table, "Base._wait2", false);
+    TaskLine *tasks = get_machine(table)->tasks;
+    tasks->types = types;
+    if (waiter->is_ended || waiter->wait != WAIT_NONE || waiter == tasks->current->task) throw_error(table, "schedule: Task not runnable");
+    if (task->is_ended) {
+        add_to_line(tasks, waiter);
+        return;
+    }
+    waiter->holder = (char *)task;
+    waiter->wait = WAIT_TASK;
+    add_to_list(&task->waiting, waiter);
+}
+
+// `errormonitor(task)`.
+void monitor_task(char **table, Task *task) {
+    check_task_use(table, "errormonitor", false);
+    check_outside_effect(table, "errormonitor");
+    if (task->has_failed && !task->is_monitored) write_task_failure(table, task);
+    task->is_monitored = true;
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------- the clock
+
+// `sleep(seconds)`. A time after the last one of the clock never comes.
+void sleep_task(char **table, double seconds, char *value, const int64_t *types) {
+    check_outside_effect(table, "sleep");
+    check_task_use(table, "sleep", true);
+    TaskLine *tasks = get_machine(table)->tasks;
+    tasks->types = types;
+    if (!(seconds >= 0) || seconds * 1000 >= 0x1p64) throw_sleep_error(table, seconds, value);
+    int64_t now = read_steady_time();
+    double pause = seconds * 1e9;
+    tasks->current->wake_time = pause >= (double)(INT64_MAX - now) ? INT64_MAX : now + (int64_t)pause + 1;       // 1 for the part of a nanosecond
+    wait_in_list(table, &tasks->sleeping, NULL, WAIT_TIME);
+}
+
+// `time()`, with the microseconds that Julia gives.
+double read_time(char **table) {
+    check_outside_effect(table, "time");
+    struct timeval now;
+    gettimeofday(&now, NULL);
+    return (double)now.tv_sec + (double)now.tv_usec * 1e-6;
+}
+
+// `time_ns()`.
+int64_t read_clock(char **table) {
+    check_outside_effect(table, "time_ns");
+    return read_steady_time();
+}
+
+// ------------------------------------------------------------------------------------------------------------------- the start and the end
+
+// The task has its value or its exception. Each task that waits for it goes to the end of the line.
+_Noreturn static void end_task(char **table, Task *task) {
+    TaskLine *tasks = get_machine(table)->tasks;
+    task->is_ended = true;
+    task->code = NULL;
+    while (task->waiting.first) add_to_line(tasks, take_first(&task->waiting));
+    TaskRecord *record = task->record;
+    task->record = NULL;
+    unlink_record(tasks, record);
+    finish_switch(tasks);
+    tasks->ended = record;
+    if (is_stop_asked) take_stop(table);
+    continue_line(table);
+    fail("a task went on after its end");
+}
+
+__attribute__((used, visibility("hidden"))) _Noreturn void start_task(TaskRecord *record) {
+    char **table = record->table;
+    finish_switch(get_machine(table)->tasks);
+    Task *task = record->task;
+    if (task->is_exception) {
+        char *exception = task->given;
+        task->given = NULL;
+        task->is_exception = false;
+        throw_in_run(table, exception);
+    }
+    task->given = NULL;
+    task->result = call_function_value(table, task->code);
+    entry_stack = get_base(record);     // the function left its part of the stack
+    task->state = get_named_symbol(table, "done");
+    end_task(table, task);
+}
+
+// Checks the values that the calls of a failed task touched, as a `catch` does, because another task can still use them. A broken one gives the task another
+// exception, and `fail_task` starts again.
+static void check_task_values(char **table, TaskRecord *record) {
+    if (record->is_checked) return;
+    record->is_checked = true;
+    get_machine(table)->handler = &record->base;
+    int64_t fault;
+    const char *value = find_broken_value(table, &fault);
+    entry_stack = get_base(record);
+    if (value) stop_in_run(table, FAULT_MAINTAINS, fault, (int64_t)value);
+    get_machine(table)->handler = NULL;
+}
+
+// Runs at the base of the stack after an exception that the function of the task did not catch.
+__attribute__((used, visibility("hidden"))) _Noreturn void fail_task(TaskRecord *record) {
+    char **table = record->table;
+    Task *task = record->task;
+    note_task_failure(table, task);
+    entry_stack = get_base(record);
+    check_task_values(table, record);
+    task->state = get_named_symbol(table, "failed");
+    task->has_failed = true;
+    if (task->is_monitored) write_task_failure(table, task);
+    end_task(table, task);
+}

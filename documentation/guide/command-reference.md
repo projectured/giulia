@@ -25,12 +25,12 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia delete-branch <branch>` | removes a branch, when no program runs with it and it is not the only branch, and stops its instances |
 | `giulia test <branch> [--safety <level>] [--all]` | gives the result of each test, and says what compiled and what ran |
 | `giulia test <branch> --again [<test>...] [--safety <level>] [--all]` | runs each test, or only the named ones, also when there is a kept result, and names each outcome that is not the kept one ([below](#a-test-runs-again)); only the server in the language |
-| `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass |
+| `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass, and shows what the test printed |
 | `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads, whether it has no effect outside of the program, whether a run of it ends, whether it gives the same result each time, and which exceptions can leave it, each with its cause; for a struct with a condition, also the steps of the methods that can break the condition; only the server in the language |
 | `giulia profile <branch> <function> [--time <seconds>] [--all] [--safety <level>]` | says which methods need the time of a test, or of another function without arguments, and through which calls ([below](#the-profile-of-a-function)); only the server in the language |
-| `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state and each edit that it takes |
+| `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state, each text that the program prints, and each edit that it takes |
 | `giulia start <branch> <name> [--no-backup] [--safety <level>]` | starts an instance: a process with the program of the branch that keeps variables between requests |
-| `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the code stops after 10 s of processor time, or after the seconds of `--time` |
+| `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the field `value` has the value of the last expression, and `output` what the code printed; the code stops after 10 s of processor time, or after the seconds of `--time` |
 | `giulia copy-instance <name> <new name>` | makes a copy of an instance with all its variables; the copy is an instance, and lives until `giulia stop` |
 | `giulia exchange-instances <name> <copy> [--before <code>] [--then <code>]` | lets an instance and a copy of it change places, so the copy has the name from then on; first the code of `--before` runs in the instance, and then the code of `--then` in the copy; a fault changes no name. A copy can also take the place of an instance that ended |
 | `giulia update <name> [--branch <branch>]` | gives an instance the newest program of its branch, or of another branch, to which it belongs then |
@@ -46,7 +46,7 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia branch-settings <branch> [git=<repository>:<branch>:<folder>]` | shows the settings of a branch, or lets a git branch follow it ([below](#a-git-branch-that-follows)); `git=` takes the setting away |
 | `giulia collect` | deletes what no branch, no file in git and no process needs |
 | `giulia write-seed <branch> <folder>` | writes the seed of a branch into a folder |
-| `giulia build <branch> <function> <file> [--safety <level>]` | writes a file that runs a function with the arguments of its command line |
+| `giulia build <branch> <function> <file> [--small] [--safety <level>]` | writes a file that runs a function with the arguments of its command line; with `--small`, the file is smaller and has no names for a debugger |
 
 ## The safety level
 
@@ -57,7 +57,7 @@ runs at the level of the setting `safety level` in `GIULIA_SETTINGS`.
 
 | Level | The conditions that run | The declarations | Use |
 |---|---|---|---|
-| 2 | each condition, also the `maintains` of each struct | the run ends when a method that declares `no_outside_effect`, or a test, reaches a C function without the pure declaration, when a method that declares `same_result` reaches such a function, `objectid` of a value that can change or a read of the value of a `WeakRef`, when a method changes an argument that its `reads_only` or `writes` keeps, when the measure of an `ends` is not smaller in a call inside of a call, or in the next pass of a `while`, when an exception leaves a method whose `throws_nothing` or `throws` does not have its type, and when a method that declares `makes_nothing` made a value and comes back | the default of each run |
+| 2 | each condition, also the `maintains` of each struct | the run ends when a method that declares `no_outside_effect`, or a test, reaches a C function without the pure declaration, when such a method, but not a test, reaches a `print`, when a method that declares `same_result` reaches such a function, `objectid` of a value that can change or a read of the value of a `WeakRef`, when a method changes an argument that its `reads_only` or `writes` keeps, when the measure of an `ends` is not smaller in a call inside of a call, or in the next pass of a `while`, when an exception leaves a method whose `throws_nothing` or `throws` does not have its type, and when a method that declares `makes_nothing` made a value and comes back | the default of each run |
 | 1 | each condition with the level 1 | no check | a program for a user |
 | 0 | none | no check | a measure of speed |
 
@@ -73,6 +73,21 @@ $ ./share x
 share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`
 share: made from program 2 of main
 ```
+
+## A small executable
+
+An executable has the names of the C functions of its run process. A debugger and a profiler show these names, for example after a crash in a C library.
+`--small` leaves them out, and the file gets smaller. Use it for a file that a person gets, such as a release:
+
+```
+$ giulia build main 'count_words(Vector{String})' count-words
+{"program": 2, "file": "/home/…/count-words", "functions": 12, "compiled": 12, "size": 154593, "libraries": ["libc.so.6"], "safety": 2}
+$ giulia build main 'count_words(Vector{String})' count-words --small
+{"program": 2, "file": "/home/…/count-words", "functions": 12, "compiled": 0, "size": 138209, "libraries": ["libc.so.6"], "safety": 2}
+```
+
+Both files run the same code, and each run ends with the same lines. The option can stand at each place after the command.
+Do not use the command `strip` for this: it removes the program from the file. Only the server in the language builds an executable.
 
 ## A test runs again
 

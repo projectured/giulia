@@ -43,7 +43,7 @@ of `compiler/` too. A file of `compiler/` belongs to the compiler program and to
         │  Question.gl     which questions the edit reaches
         │  Layout.gl       the answers about structs
         │  Checker.gl      the answers about types, methods and errors
-        │  LlvmText.gl, LlvmOperation.gl, LlvmTuple.gl, CFunction.gl, Description.gl
+        │  LlvmText.gl, LlvmOperation.gl, LlvmTuple.gl, CFunction.gl, CMemory.gl, Description.gl
         │  CodeText.gl     the whole text of a function for LLVM, with its copies
         ▼
  the text for LLVM, and its hash, which is the key of the machine code
@@ -84,8 +84,9 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [Tuple.gl](../../../compiler/Tuple.gl) | the rules of a tuple type: its parts, its layout, the subtype, the type that two tuple types join to, and its name |
 | [NamedTuple.gl](../../../compiler/NamedTuple.gl) | the type of a tuple whose parts have names, how the reader reads it, and how the printer prints it and its values |
 | [Checker.gl](../../../compiler/Checker.gl), [ClosureCheck.gl](../../../compiler/ClosureCheck.gl), [TupleCheck.gl](../../../compiler/TupleCheck.gl) | the answer about the types of a function; the check of a closure at its place, of the call of a value, and of `value::Type`; the check of a tuple, of its parts, and of a value that is taken apart |
-| [LlvmHelper.gl](../../../compiler/LlvmHelper.gl), [LlvmText.gl](../../../compiler/LlvmText.gl), [LlvmOperation.gl](../../../compiler/LlvmOperation.gl), [LlvmTuple.gl](../../../compiler/LlvmTuple.gl), [CFunction.gl](../../../compiler/CFunction.gl) | the code that each function can use, such as the check of an index; the code of statements and calls; of operators and functions of the language; of tuples; of C functions |
+| [LlvmHelper.gl](../../../compiler/LlvmHelper.gl), [LlvmText.gl](../../../compiler/LlvmText.gl), [LlvmOperation.gl](../../../compiler/LlvmOperation.gl), [LlvmTuple.gl](../../../compiler/LlvmTuple.gl), [CFunction.gl](../../../compiler/CFunction.gl), [CMemory.gl](../../../compiler/CMemory.gl) | the code that each function can use, such as the check of an index; the code of statements and calls; of operators and functions of the language; of tuples; of C functions; of the reads and the writes of the memory of C, with their check |
 | [ScopedValue.gl](../../../compiler/ScopedValue.gl) | the scoped values: the errors of a definition, the method that gives the first value, and the check and the code of a read and of a `with` |
+| [Task.gl](../../../compiler/Task.gl) | the tasks: the forms of `Task`, `schedule`, `wait`, `fetch` and `notify`, and the check, the facts and the code of each one |
 | [Description.gl](../../../compiler/Description.gl) | the description of a type: its kind, its size, the place of each pointer in it, the abstract types above it, how `===` compares two of its values, and the kind, the name and the fields that the print and `objectid` read |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function, with its copies |
 | [Request.gl](../../../compiler/Request.gl) | a request of an instance as a function: its reader, its check, its blocks in memory, and the slot of the type of its value |

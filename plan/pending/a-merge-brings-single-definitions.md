@@ -656,7 +656,7 @@ reasons, and [git.md](../../documentation/package/server/git.md#where-a-definiti
 | Part | Where |
 |---|---|
 | the lines of a program, and the entries from them | [SavedOrigins.gl](../../server/SavedOrigins.gl), new |
-| an entry whose program the store does not have | the table `waiting_origins`, which somebody made and which only grows |
+| an entry whose program the store does not have | the table `waiting_origins`. An entry goes away when it gets its program |
 | the lines that a program always has | the table `saved_origins`. No table got a column, because [the plan of a new version](a-store-takes-a-new-version-of-giulia.md) lets a new form add only tables |
 | the order of the commits in one load, and the places of the definitions | [LoadAnswer.gl](../../server/LoadAnswer.gl) |
 | the order of the sweep | `order_by_origins` of [OriginGraph.gl](../../server/OriginGraph.gl), from step 1 of the plan of a new version |
@@ -694,6 +694,32 @@ The owner approved both on 2026-12-23.
 | `exchange`, `loads`, `merges`, `collect` | 24, 24, 16 and 12 rounds, no difference |
 | `servers`, `store` | 16 rounds each. The seeds 7007 and 7014 show a difference, and `servers` shows the same two with the code of `main`. |
 | 23 planted faults in the new code | the tests find each one |
+
+**The checks after the merge with these branches,** on 2026-12-23, with the new seed:
+
+| Check | Result |
+|---|---|
+| the seed | 3,447 functions in 3,198,826 bytes, 1.25 % more than the seed of `git-branch-follows`. A clone that starts from it writes an equal seed. |
+| 25 test files that the step reaches, `FaultsTest` and `GitBranchTest` alone | They pass, 26,318 checks. |
+| 34 test files after the merge with the final code of `git-branch-follows` (8dc55efa), `FaultsTest` and `GitBranchTest` alone | They pass, 27,106 checks. The seed stays. |
+| `git-merges`, `small-merges`, `git-moves` | 24, 32 and 32 rounds, no difference |
+| `merges`, `exchange`, `loads`, `collect` | 16, 24, 24 and 12 rounds, no difference |
+| `servers`, `store`, `forms` | 12, 12 and 6 rounds, no difference |
+| 29 planted faults in the new code, also in the part of the git branch that follows | The tests find each one. At first they missed one: no test had a commit of another writer that changes only the file `origins`. `GitBranchTest` has this case now. |
+
+**The exact measures** of the merged code against those of `git-branch-follows` (8dc55efa), on 2026-12-23. These rows grow by more than 1 %:
+
+| Measure | Before | After | |
+|---|---|---|---|
+| `show main wrap` in 10,000 functions, instructions, four runs each | 1,860,505 | 1,906,238 | 2.5 % more |
+| `show main wrap State work_1`, instructions, the mean of four runs | 2,550,333 | 2,622,592 | 2.8 % more |
+| `uses main wrap`, instructions, the mean of four runs | 2,872,998 | 2,924,270 | 1.8 % more |
+| the seed in git | 3,159,372 bytes | 3,198,826 bytes | 1.25 % more |
+| memory that one of 16 programs has alone, 10,000 functions | 288 kB | 292 kB | 1.4 % more |
+
+Each request to the store needs about 46,000 instructions more, about 5 µs. A request opens a connection of its own, and SQLite then reads the definitions of all tables and indexes. This step
+adds two tables and one index. The smallest requests show it, and the others change by less than 1 %. The start of the functions of the server at the slot 4,097 changes none of these rows: a
+branch with the slot 2,049 gives the same numbers. The owner accepted the growth of the small read requests, up to 3 %, on 2026-12-23. The other way was to put the new data into tables that exist.
 
 **Row 12 and the branch `two-kinds-of-tables`.** That branch repairs two cases of a merge that starts from two programs. Its test of the function `far` expects one conflict,
 `far(Int)`, after a merge with `--known`. With row 12 the answer names two, `far` and `far(Int)`. A full merge in place of the one with `--known` gives the same two, with and

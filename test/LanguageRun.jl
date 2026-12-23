@@ -160,7 +160,7 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         waiting = [(slots[read(answer, Int64)], read(answer, Int64)) for _ in 1:min(waiting_count, Giulia.WAITING_CALL_LIMIT)]
         text = describe_fault(program, slots, kind, first, String(read(answer, read(answer, Int64))))
         exception = Compiler.get_exception_name(program.questions.names, kind, kind == Compiler.FAULT_THROWN ? Compiler.get_number!(program.questions.names, slots[first]) : 0)
-        !is_complete || exception in ("", "StackOverflowError") || can_throw(program.questions, "$name(String)", exception) ||
+        !is_complete || exception in ("", "StackOverflowError", "InterruptException") || can_throw(program.questions, "$name(String)", exception) ||
             error("$name($(repr(argument))) throws $exception, and the compiler says that it can throw only $(join(find_thrown_types(program.questions, "$name(String)"), ", "))")
         CallResult(outcome, signal == 0 ? text : "signal $signal", find_exception_name(program, slots, kind, first), used_slots,
                    Giulia.WaitingCalls(waiting_count, waiting))
@@ -216,12 +216,18 @@ function run_in_julia(program_module::Module, name, argument)
         return Giulia.passed, Base.invokelatest(() -> getglobal(program_module, Symbol(name))(argument))::String, ""
     catch exception
         exception isa StackOverflowError && return Giulia.stack_full, "the stack is full", "StackOverflowError"
-        type = replace(repr(typeof(exception); context = :module => program_module), "Main.Program." => "")
-        # A thrown tuple is in the place of an open type, so only its text says which types its parts have.
-        exception isa Union{Tuple,NamedTuple} && (type = exception isa Tuple ? "Tuple" : "NamedTuple")
+        # The reason of a run names the exception inside of a task that failed.
+        while exception isa TaskFailedException
+            exception = exception.task.exception
+        end
+        # A value of an open type knows only that it is a tuple, so the answer does not name the types of the parts.
+        type = exception isa Tuple ? "Tuple" : exception isa NamedTuple ? "NamedTuple" : replace(repr(typeof(exception); context = :module => program_module), "Main.Program." => "")
         return Giulia.stopped, describe_in_julia(exception, program_module), type
     end
 end
+
+"The starts of the messages of `parse`."
+const NUMBER_MESSAGES = ("input string is empty", "premature end of integer", "invalid base ", "extra characters after whitespace", "overflow parsing ", "cannot parse ")
 
 "The start of the reason that the language gives for an exception of stock Julia."
 function describe_in_julia(exception, program_module::Module)
@@ -242,6 +248,9 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ArgumentError && startswith(exception.msg, "step cannot be") && return "the step of the loop is 0"
     exception isa ArgumentError && startswith(exception.msg, "invalid GenericMemory size") && return "the count of a new array "
     exception isa UndefRefError && return "the program reads an element "
+    exception isa ArgumentError && startswith(exception.msg, "cannot convert NULL") && return "`unsafe_string` of the null address"
+    # The message of `parse` is the reason.
+    exception isa Union{ArgumentError,OverflowError} && any(start -> startswith(exception.msg, start), NUMBER_MESSAGES) && return exception.msg
     # The message reads the functions of the program, which are newer than the world of a test set.
     exception isa TypeError && exception.func === :typeassert && return "the value has the type "
     exception isa MethodError && return occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
@@ -260,6 +269,21 @@ function describe_in_julia(exception, program_module::Module)
 end
 
 """
+Give each struct below `Signed`, `AbstractString` or `AbstractChar` the print of a struct, such as `Money(3)`, which the language shows. The print of
+Julia for these three types stops for a struct, because it reads the digits or the characters of the value. The print of a struct asks for `sizeof`,
+which counts the characters of a value below `AbstractString`.
+"""
+function define_struct_prints(program_module::Module)
+    for name in Base.invokelatest(names, program_module; all = true)
+        Base.invokelatest(isdefined, program_module, name) || continue
+        type = Base.invokelatest(getglobal, program_module, name)
+        type isa DataType && isstructtype(type) && type <: Union{Signed,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
+        Core.eval(program_module, :(Base.show(io::IO, value::$type) = Base.show_default(io, value)))
+        type <: AbstractString && Core.eval(program_module, :(Base.sizeof(value::$type) = Core.sizeof(value)))
+    end
+end
+
+"""
 Define a program in a new module of Julia. `known` is a module whose functions the program can call. To interpret saves the time of the compiler.
 `change` can give a definition other checks.
 """
@@ -272,6 +296,7 @@ function define_in_julia(text::String; known = nothing, is_interpreted = false, 
         end
     end
     foreach(expression -> Core.eval(program_module, change(add_condition_checks(expression))), Meta.parseall(text).args)
+    define_struct_prints(program_module)
     return program_module
 end
 

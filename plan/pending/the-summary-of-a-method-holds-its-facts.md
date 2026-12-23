@@ -2,9 +2,10 @@
 
 > **Status (2026-12-20):** written on the owner's direction of 2026-12-19, after step 4 of
 > [a method says what it requires and provides](../done/a-method-says-what-it-requires-and-provides.md). Approved by the owner on 2026-12-20
-> ("approve the facts plan"). Steps 1 to 6 are on `main` since 2026-12-22 (25f4db7b), and step 7 is done on the branch
-> `allocation-facts`. Step 8 is done on the branch `fresh-result`. The plan adds no fact to the list of the owner. The decisions
-> that section 2 marks as proposals are the assistant's, and the owner approved them with the plan.
+> ("approve the facts plan"). Steps 1 to 6 are on `main` since 2026-12-22 (25f4db7b), and steps 7 and 8 since
+> 2026-12-23, with the word of the owner for the land and for each worse record of more than 2 %. Step 9 is in work on the branch
+> `struct-conditions`. The plan adds no fact to the list of the owner. The decisions that section 2 marks as proposals are the
+> assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
 
@@ -251,10 +252,10 @@ plan comes last.
 - [x] **Step 6: fact 3, faults.** *Done 2026-12-22 on the branch `facts`, with the four parts of
   [section 20](#20-step-6-the-design-in-the-work).* The kinds of faults are types of exceptions. Measure 3 does not hold for the smallest method. Value: grows with stage 4. Cost: each fault site.
   *Done when* each kind of fault has a test, and level 2 names the declaration of a method that gave a fault that it declared away.
-- [x] **Step 7: fact 6, allocation and references.** *Done 2026-12-23 on the branch `allocation-facts`, with the four parts of
+- [x] **Step 7: fact 6, allocation and references.** *Done 2026-12-23, on `main`, with the four parts of
   [section 21](#21-step-7-the-design-in-the-work).* Value: fact 11 needs it. Cost: small, from the summary of step 4.
   *Done when* each form that makes a value gives "allocates", and each way to keep an object gives "keeps a reference".
-- [x] **Step 8: fact 11, a fresh result.** *Done 2026-12-23 on the branch `fresh-result`, in [section 22](#22-step-8-the-design-in-the-work).* Value: the memory plans need it. Cost: the objects of made values.
+- [x] **Step 8: fact 11, a fresh result.** *Done 2026-12-23, on `main`, in [section 22](#22-step-8-the-design-in-the-work).* Value: the memory plans need it. Cost: the objects of made values.
   *Done when* the fact is exact for the methods of the compiler that make and give back an array or a struct, as `copy` does, and a count says how
   many methods are `unknown` because their made values are one object.
 - [ ] **Step 9: fact 9, an invariant of a struct.** Value: the first step toward dependent types. Cost: a new part of a struct, and its checks.
@@ -1833,6 +1834,9 @@ shows `fresh_result` with its cause. The statement `declares(fresh_result)` is a
 
 - **The objects of a call are made only when its summary needs them.** Three objects for each call gave 19 methods of the compiler more than 63 objects, which is the limit of a summary. Now 6 methods
   have more, and the median is 8. All values after the limit share one object, and the answer stays careful: with one object for all values of each method, 82 rounds of random programs found no wrong yes.
+- **Which values share the last object depends on the order of the solution.** So in a cycle of calls, the answer for one of these methods can be less exact in one order than in another one, and never wrong. The
+  compiler solves a cycle in the order of the texts of its methods, so a kept answer and a new one are the same. The probe `fact-costs.jl` compares three orders for each method of the compiler: 1 of 2,108
+  methods differs, `compute_description(Program, Int)`, for this reason. The probe checks the reason, and it stops at each other difference.
 - **Each possible result is checked alone.** A call gives one of them, so one possible result does not hold another one: `return inner` on one path and `return outer[1]` on the other path is fresh.
 - **A circle of objects gives an unknown, and not a no,** because the object stands for more than one value there.
 - **A called method whose objects come from its declaration makes each new value that the call reaches unknown.** Without this rule a wrong `declares(reads_only)` in a called method led to a wrong yes.
@@ -1877,6 +1881,10 @@ shows `fresh_result` with its cause. The statement `declares(fresh_result)` is a
   an open type of its nodes makes nothing.
 - **A part of a tuple with names that the run finds by its name always counts,** because the tuple goes to the run process as a value of an open type.
 - **`exact types` and the memory facts still share `place_value!`,** so the checks of `measures` for a value that changes its type of number stand beside it.
+- **The merge with 0f0b83c8 changed one rule:** the code now reads a field with a tuple type such as `Tuple{Any,Int}`, which the run finds by its name, as a value of an open type. So this read always makes
+  a box, and the fact says so. Before the correction, `makes_nothing` was a wrong yes there. `QuestionTest` has a method for it.
+- **A fault of this merge, corrected:** the compiler had a new number for `makes_nothing`, and `runtime/Runtime.h` kept the old one, so `giulia run` gave the wrong reason for a broken `makes_nothing`.
+  `NamesTest` now compares each constant that `Runtime.h` and the compiler share, and `ProgramRunTest` runs such a program.
 
 ## 23. Step 9: the design in the work
 
@@ -2061,3 +2069,15 @@ programs against the model.
 
 - **Found, and not corrected here:** the random merges showed a fault of `main`. When one branch makes an abstract type or a constant of a struct, and the other one adds a constructor, the merge has no conflict, and no
   text can hold its result. It is a task of its own, which does not touch the conditions of a struct.
+
+**The merge with the tasks (a4e879ee, 2026-12-23).** All points are proposals of the assistant.
+
+- **Each task has its own list of touched values.** The end of a method takes its values from the end of the list, and two tasks end their methods in any order. The machine holds the list of the task that runs, and a
+  switch changes it. **Rejected:** one list with the number of the task in each entry, because then each check walks over the entries of all tasks.
+- **The numbers of the entries stay common to the run,** so a mark in a frame needs no change at a switch.
+- **When an exception leaves the function of a task, the run checks the values of the task as a `catch` does.** The calls of the task are gone, and another task can still use the values. A broken value gives the task a
+  `ConditionError` in place of its exception. **Rejected:** no check, as for an exception that leaves the program, because here the program goes on.
+- **A wait with a broken value has no check, and the start of a task neither.** This is a limit of the check, and [decision 175](../../documentation/design/architecture-decisions.md#175-a-run-at-level-2-checks-the-condition-of-a-struct-where-a-method-ends-or-calls)
+  has the reasons. A task that nobody can wake never ends its method, so its values have no check either.
+- **The message can show the value after another task changed it,** because the run makes the text of a fault at its end.
+- **The tests:** 13 steps in `StructCheckTest`, in which two tasks touch lists and stacks and wait between two steps, with and without copies, and with a search for free memory at each value and at each check of the code.

@@ -218,6 +218,57 @@ const TUPLE_PROGRAM = """
     end
     """
 
+# Each form of a task: `@async` with a value and with a block, a task that starts later, a wait, and the condition on which tasks wait.
+const TASK_PROGRAM = """
+    # A gate that opens one time.
+    mutable struct Gate
+        is_open::Bool
+        change::Base.Condition                   # the tasks that wait
+        tasks::Vector{Task}
+    end
+
+    function Base.wait(gate::Gate)
+        while !gate.is_open
+            wait(gate.change)
+        end
+        return
+    end
+
+    # Compute both parts, each one in its task.
+    function compute_parts(gate::Gate, change::Union{Nothing,Base.Condition}, items)::Tuple{Int,Int}
+        first = @async compute_part(items, 1)    # the first part
+        second = @async begin
+            # The gate opens after the first part.
+            wait(gate)
+            return compute_part(items, 2) + fetch(first)::Int
+        end
+        late = Task(() -> notify(gate.change, 5; all = false))
+        push!(gate.tasks, @async yield())
+        push!(gate.tasks, schedule(late))
+        tasks = [(@async wait(late)), Task(get_one), schedule(Task(get_one), Stop(); error = true)]
+        gate.is_open = notify(gate.change) == 0
+        disable_sigint() do
+            notify(gate.change)
+        end
+        try
+            wait(second)
+        catch exception
+            exception isa TaskFailedException && throw(exception.task.exception)
+            schedule(second, InterruptException(); error = true)
+        end
+        each(items) do item
+            @async show(item)
+            push!(tasks, @async begin
+                for part in item
+                    current_task().state === :done && return
+                    yield()
+                end
+            end)
+        end
+        return (fetch(first), fetch(second))
+    end
+    """
+
 # Each form of a tuple with names: its types, its values, and the read of a part.
 const NAMED_TUPLE_PROGRAM = """
     struct Frame
@@ -336,12 +387,25 @@ const PIECES = [
     "'\\u41'", "'\\u00e9'", "'\\U1F600'", "'\\xff'", "'\\x00'", "'\\x4'", "'\\x414'", "'\\x41b'", "'\\ud800'", "'\\xc3\\xa9'", "'\\u'",
     "Tuple{Int,Int}[(1, 2)]", "Tuple{Int,Int}[(1, 2), x]", "(1, 2)[end]", "Vector{Tuple{Int,Int}}(undef, 3)", "for (y, z) in 1:2:3 end",
     "with(x, A => 1)", " with(x, A => 1, B => x + 1)", "with(A => 1) do\n f(A[])\nend", " with(A => x) do f(x) end", "with(f, A => 1) do\nend", "with(A => 1) do y\n f(y)\nend", "with()", "with(x)", "with(x, 1)", "with", " = with",
-    "with(x; A => 1)", "with(x, A => B => 1)", "with(x, A => 1, A => 2)", "with(x, A => y -> y)", "with(x, A => (1))", "with(x, (A => 1))", "with(x, A => 1, 2)", "with(x, A[] => 1)", "with(x, a = 1)", "with(x, A => x < 1 || x)",
+    "with(x; A => 1)", "disable_sigint(x)", "disable_sigint() do\n f(x)\nend", " disable_sigint() do f(x) end", "disable_sigint(() -> x)", "disable_sigint()", "disable_sigint(x, 1)", "disable_sigint(x; a = 1)", "disable_sigint(a = 1)", "disable_sigint", ":disable_sigint", "disable_sigint(x)[1]", "x.disable_sigint",
+    "with(x, A => B => 1)", "with(x, A => 1, A => 2)", "with(x, A => y -> y)", "with(x, A => (1))", "with(x, (A => 1))", "with(x, A => 1, 2)", "with(x, A[] => 1)", "with(x, a = 1)", "with(x, A => x < 1 || x)",
     "with(x, A\n=> 1)", "with(x, A =>\n1)", "with(x, A => 1,)", "with(x, A = > 1)", "with(x, A=>1)", "with(() -> x, A => 1)[1]", "with(x, 1 => A)", "with(x, A => x ? 1 : 2)", "A[]", " A[]", "A[] + 1", "A => 1", " => 1", "[A => 1]", "f(A => 1)",
     "const A = ScopedValue(1)", "const A = ScopedValue(-1)", "const A = ScopedValue(nothing)", "const A = ScopedValue(\"a\")", "const A = ScopedValue(:a)", "const A = ScopedValue{Int}(1)", "const A = ScopedValue{Union{Int, Nothing}}(-1)",
     "const A = ScopedValue{Vector{Int}}(nothing)", "const A = ScopedValue(x)", "const A = ScopedValue()", "const A = ScopedValue(1, 2)", "const A = ScopedValue{Int}", "const A = ScopedValue{}(1)", "const A = ScopedValue{Int, Int}(1)", "const A = ScopedValue",
     "const A = ScopedValue{Int}(1; x = 2)", "const A = ScopedValue([1])", "const A = ScopedValue{Int}(1)(2)", "const A = ScopedValue{Int}(x = 1)", "const A = ScopedValue(1)::Int", "const A = ScopedValue{Int} (1)", "const A = ScopedValue {Int}(1)",
     "ScopedValue(1)", "ScopedValue{Int}(1)", "x = ScopedValue(1)", "const A = ScopedValue(1) + 1", "const A = ScopedValue((1))", "const A = (ScopedValue(1))",
+    "@async", "@async f(x)", " @async f(x)", "@async f(x), 3", "@async(f(x))", "@async (f(x))", "@async(f(x)).state", "@async (f(x)).state", "@async(f(x))[1]", "@async(f(x))::Task", "@async f(x)::Int", "@async begin f(x) end", "@async begin\n y = x\n return y\nend", "@async begin end",
+    "@async begin 1 end.state", "(@async f(x)).state", "(@async f(x),)", "(@async f(x), 3)", "f(@async f(x), 3)", "f(3, @async f(x))", "f(@async(f(x)), 3)", "f((@async f(x)), 3)", "[@async f(x)]", "[@async f(x), 3]", "[@async(f(x)), 3]", "[(@async f(x)), 3]", "[@async(f(x)) 3]", "x[@async f(x)]", "@async\nf(x)", "(@async\nf(x))",
+    "@async x -> x", "@async y -> x, 3", "x -> @async f(x)", "x -> @async f(x), 3", "@async @async f(x)", "@async -x", "@async x -1", "@async x - 1", "@async x - 1, 2", "@async x\n- 1", "@async x -\n1", "@async(x) + 1", "@async (x) + 1", "@async(x, 1)", "@async()", "@async ()", "@async(x; a = 1)", "@async(y = 1)", "@async y = 1", "@async (y = 1)",
+    "@async x ? 1 : 2", "x ? (@async 1) : 2", "x ? @async(1) : 2", "x ? @async 1 : 2", "@async x || return 1", "@async return 1", "@async return", "@async (return 1)", "x || @async f(x)", "x && @async f(x)", " && @async f(x)", " && @async(f(x)) == x", "@async f(x) do y\n f(y)\nend", "@async for y in x f(y) end", "@async while x end", "@async if x 1 end",
+    "@async function (y) f(y) end", "@ async f(x)", "@async\tf(x)", "@async#=c=#f(x)", "@async f(x) # c\n", "@async \$x", "@async f(\$x)", "@sync f(x)", "@lock x f(x)", "@async(f(x)) do y end", "@async f(x); y = 1", "@async f(x) 3", "@async x y", "@async [x -1]", "@async (x, 1)", "@async(x)(1)", "@async (x)(1)", "@async x'", "@async !x",
+    "@async x.y", "@async x[1]", "@async :a", "@async \"a\"", "@async(\nf(x)\n)", "@async(\n# c\nf(x) # d\n)", "@async(begin f(x) end)", "@async(x -> x)", "@async(f(x),)", "@async f(x) + @async f(x)", "@async(1) + @async(2)", "@async(1) == @async 2", "!(@async x)", "!@async x", "-@async x", "@async{x}", "@async[x]", "@async.x", "Threads.@spawn f(x)", "Base.@async f(x)", ".@async x",
+    "Base.Condition()", "Base.Condition", " = Base.Condition()", "::Base.Condition", "::Vector{Base.Condition}", "Base.Condition[]", "::Union{Base.Condition,Nothing}", "Base.Condition(1)", "Base.Condition(a = 1)", "Base.Condition{Int}()", "Base . Condition()", "Base.\nCondition()", "Base.Condition.x", "Base.Condition().x", "x isa Base.Condition", "const A = Base.Condition", "Base.Condition = 1",
+    "Base.Condition -> 1", "(Base.Condition) -> 1", "(Base.Condition, y) -> 1", "Base.Condition::Int", "Base.Condition::Int = 1", ", Base.Condition", "; Base.Condition", "; Base.Condition = 1", "Base.Condition, y = 1, 2", "(Base.Condition, y) = f(x)", "for Base.Condition in x f(x) end", "for (y, Base.Condition) in x f(x) end",
+    "Base.Condition += 1", "Base.Condition{Int}", "with(x, Base.Condition => 1)", "with(x; Base.Condition => 1)", "invoke(Base.Condition, Tuple{})", "hasmethod(Base.Condition, Tuple{})", "hasmethod(f, Tuple{Base.Condition})", "function Base.Condition(y) end", " do Base.Condition\nend", "ccall((:f, Base.Condition), Int, ())", "const Base.Condition = 1", "struct Base.Condition end",
+    "struct B <: Base.Condition end", " where {T<:Base.Condition}", " where {Base.Condition}", "const A = ScopedValue(Base.Condition)", "const A = ScopedValue{Union{Base.Condition,Nothing}}(nothing)", "x ? @async 1 :a", "x ? @async(1) :a", "@async x +1", "@async x + -1", "@async x ? -1 : 2", "@async x :2", "@async x &1", "@async x *1", "@async x <1", "@async x !y", "@async f(x -1)", "@async (x -1)", "(@async x\n -1)",
+    "@async y -> y -1", "@async f(x) || -1", "f(@async while x f(y) end)", "f(@async if x f(y) end)", "f(@async function (y) f(y) end)", "f(@async try f(x) catch end)", "@async try f(x) catch end", "@async while x\n f(x)\nend", "@async f(x) where T", "@async x ::Int",
+    " Base.wait", " Base.fetch", " Base.notify", " Base.schedule", "wait(x)", "fetch(x)::Int", "notify(x, 1; all = false)", "schedule(x, 1, error = true)", "schedule(x; error = true)", "yield()", "yield(x)", "Base.isempty(x)", "Base.isempty()", "Base.isempty(x) = 1", " Base.isempty", "Base.isempty(x; y = 1)", "Base._wait2(x, y)", "Base._wait2(x)", "Base._wait2(f(x), y) do z\n z\n end", "errormonitor(x)", "errormonitor(@async x)", "errormonitor()", "sleep(1)", "sleep(x, 1)", "sleep()", "time()", "time() - x", "time = 1", " = time", "time", "x.time", ":time", "time_ns()", "sleep(x; a = 1)", "time -> time()", "current_task()", "Task(x)", "Task(() -> x)", "Task()", "Task", "::Task", "wait", " = wait", "wait()", "x.wait", ":wait", ":Task", "x -> wait(x)",
     "@noinline", "@noinline ", "@noinline\n", "@ noinline ", "@noinline(", "@noinline @noinline ", "@inline ", "@noinline function g(y) return y end", "@noinline function g end\n", "@noinline g(y) = y",
     "@noinline struct B end", "@noinline f(x)", "@noinline function (y) f(y) end", "@noinline #=c=# ", "@noinline;", "x = @noinline f(x)", "noinline", "noinline ",
     " where {T}", " where T", " where {T, S<:T}", " where {S<:T, T}", " where {T, T}", " where S<:T where T", " where {S<:T} where {T}", " where {}", " where {T,}", "\nwhere {T}", " where\n{T}", " where {T}::Int", "::Int where {T}", " where {T<:Any}",

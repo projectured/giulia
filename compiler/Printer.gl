@@ -351,7 +351,18 @@ function print_assignment!(printer::Printer, node::Node, is_enclosed::Bool)
         print_value!(printer, places, false, 2)
         print_assigned_value!(printer, value)
     elseif value.kind != NODE_TUPLE || !print_open_tuple!(printer, value, " = ", 0)
+        count = length(printer.bytes)
+        line_start = printer.line_start
         print_assigned_value!(printer, value)
+        if !printer.is_flat && is_line_too_long(printer, line_start)
+            # The names stay together, so the place for a new line is behind the `=`.
+            remove_bytes!(printer, count)
+            printer.line_start = line_start
+            print!(printer, " =")
+            end_line!(printer)
+            print_spaces!(printer, printer.indent + 8)
+            print_value!(printer, value, false, 0)
+        end
     end
 end
 
@@ -381,7 +392,7 @@ function print_assigned_value!(printer::Printer, value::Node)
     if column > LAST_ALIGNED_COLUMN
         column = get_next_column(printer)
     end
-    print_next_value!(printer, value, false, 0, " ", column)
+    print_first_value!(printer, value, false, 0, " ", column)
 end
 
 # Print a local function as `name(x) = value`.
@@ -516,7 +527,11 @@ end
 # Print the head of a method, or that of a closure, which can be without a name.
 function print_signature!(printer::Printer, node::Node)
     print!(printer, "function ")
-    if node.kind == NODE_FUNCTION
+    if is_value_method(node)
+        print!(printer, "(")
+        print_list!(printer, [node.children[1].children[1]], 1, 0)
+        print!(printer, ")")
+    elseif node.kind == NODE_FUNCTION
         print!(printer, get_method_name(printer.names, node.name))
     elseif node.name != 0
         print_name!(printer, node.name)
@@ -551,6 +566,9 @@ end
 # because `((a, b)) -> a` has two arguments in Julia.
 function print_arguments!(printer::Printer, node::Node, rest::Int)
     arguments = node.children[1].children
+    if is_value_method(node)
+        arguments = list_call_values(node.children[1])
+    end
     if node.kind == NODE_CLOSURE && node.name == 0 && length(arguments) == 1 && has_part_names(arguments[1])
         print_list!(printer, arguments, 1, rest + 1)
         print!(printer, ",")
@@ -623,7 +641,7 @@ end
 function print_next_value!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int, space::String, column::Int)
     count = length(printer.bytes)
     print!(printer, space)
-    if printer.is_flat || get_width(printer) == column
+    if printer.is_flat
         print_value!(printer, node, is_enclosed, rest)
     elseif has_long_part(printer, node)
         line_start = printer.line_start
@@ -640,6 +658,16 @@ function print_next_value!(printer::Printer, node::Node, is_enclosed::Bool, rest
         end_line!(printer)
         print_spaces!(printer, column)
         print_value!(printer, node, is_enclosed, rest)
+    end
+end
+
+# Print the first value after a bracket or an `=`. When it stands at the column of the next lines, a new line has no use.
+function print_first_value!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int, space::String, column::Int)
+    if get_width(printer) + ncodeunits(space) == column
+        print!(printer, space)
+        print_value!(printer, node, is_enclosed, rest)
+    else
+        print_next_value!(printer, node, is_enclosed, rest, space, column)
     end
 end
 
@@ -729,7 +757,7 @@ function get_next_column(printer::Printer)
     return column
 end
 
-# Print values with a `,` between them.
+# Print values with a `,` between them. An `@async` that a `,` follows is in parentheses, because Julia takes the values after the `,` as a part of it.
 function print_list!(printer::Printer, nodes::Vector{Node}, first::Int, rest::Int)
     column = get_next_column(printer)
     for index in first:length(nodes)
@@ -737,17 +765,33 @@ function print_list!(printer::Printer, nodes::Vector{Node}, first::Int, rest::In
         if index == length(nodes)
             size = rest
         end
+        is_enclosed = index < length(nodes) && ends_with_async(printer, nodes[index])
         # A `;` comes before the first keyword.
         if nodes[index].kind == NODE_KEYWORD && (index == first || nodes[index - 1].kind != NODE_KEYWORD)
             print!(printer, ";")
             print_next_value!(printer, nodes[index], false, size, " ", column)
         elseif index == first
-            print_next_value!(printer, nodes[index], false, size, "", column)
+            print_first_value!(printer, nodes[index], is_enclosed, size, "", column)
         else
             print!(printer, ",")
-            print_next_value!(printer, nodes[index], false, size, " ", column)
+            print_next_value!(printer, nodes[index], is_enclosed, size, " ", column)
         end
     end
+end
+
+# Whether the text of a value ends with an `@async` without parentheses.
+function ends_with_async(printer::Printer, value::Node)
+    node = value
+    while node.kind == NODE_CLOSURE && is_short_closure(printer, node)
+        node = node.children[3].children[1]
+        while is_guard(node)
+            node = get_guarded_statement(node)
+        end
+        if node.kind == NODE_RETURN
+            node = node.children[1]
+        end
+    end
+    return node.kind == NODE_CALL && node.name == NAME_ASYNC
 end
 
 function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int)
@@ -849,7 +893,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_typed_name!(printer, node)
         if length(node.children) == 2
             print!(printer, " = ")
-            print_value!(printer, node.children[2], false, rest)
+            print_value!(printer, node.children[2], ends_with_async(printer, node.children[2]), rest)
         end
     elseif node.kind == NODE_KEYWORD
         print_keyword!(printer, node, rest)
@@ -882,7 +926,7 @@ function print_keyword!(printer::Printer, node::Node, rest::Int)
     print_name!(printer, node.name)
     if !is_short_keyword(node)
         print!(printer, " = ")
-        print_value!(printer, node.children[1], false, rest)
+        print_value!(printer, node.children[1], ends_with_async(printer, node.children[1]), rest)
     end
 end
 
@@ -902,6 +946,8 @@ function print_call!(printer::Printer, node::Node, rest::Int)
     elseif node.name == NAME_NOT
         print!(printer, "!")
         print_value!(printer, node.children[1], takes_rest(node.children[1]), rest)
+    elseif node.name == NAME_ASYNC
+        print_async!(printer, node.children[1], rest)
     elseif is_vector_type(printer.names, node.name)
         print_name!(printer, node.name)
         print!(printer, "(")
@@ -920,6 +966,18 @@ function print_call!(printer::Printer, node::Node, rest::Int)
         print_name!(printer, node.name)
         print_call_values!(printer, node.children, 1, rest)
     end
+end
+
+# Print the closure that a task runs as `@async value`, or as `@async begin … end` with its block in lines of its own.
+function print_async!(printer::Printer, closure::Node, rest::Int)
+    print!(printer, "@async ")
+    if is_short_closure(printer, closure)
+        print_short_body!(printer, closure.children[3].children[1], rest)
+        return
+    end
+    indent = get_line_indent(printer)
+    print!(printer, "begin")
+    print_closure_block!(printer, closure, indent)
 end
 
 # Print what a call gives its function: the values from the one at `first`. When the first one is a closure in many lines, it stands behind the others
@@ -1072,7 +1130,10 @@ end
 # Print the parts of a tuple, or the types of a `ccall`, in parentheses. One part has a `,` after it.
 function print_type_list!(printer::Printer, types::Vector{Node}, rest::Int)
     print!(printer, "(")
-    if length(types) == 1
+    if length(types) == 1 && ends_with_async(printer, types[1])
+        print_value!(printer, types[1], true, rest + 2)
+        print!(printer, ",")
+    elseif length(types) == 1
         print_list!(printer, types, 1, rest + 2)
         print!(printer, ",")
     else
@@ -1257,25 +1318,23 @@ function is_operation(node::Node)
     return node.kind == NODE_CALL && get_rank(node.name) > 0
 end
 
-# Whether a value goes on after its first part, so that it is in parentheses beside an operator: an operation, or `x -> value`.
+# Whether a value goes on after its first part, so that it is in parentheses beside an operator: an operation, `x -> value` or `@async value`.
 function takes_rest(node::Node)
-    return is_operation(node) || node.kind == NODE_CLOSURE
+    return is_operation(node) || node.kind == NODE_CLOSURE || node.kind == NODE_CALL && node.name == NAME_ASYNC
 end
 
 # Whether a field, an index, a call or a type can follow a value without parentheses.
 function can_have_suffix(node::Node)
     return node.kind == NODE_NAME || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
            node.kind == NODE_NAMED_TUPLE ||
-           node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_CALL && !is_operation(node) && node.name != NAME_NOT
+           node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_CALL && !takes_rest(node) && node.name != NAME_NOT
 end
 
 # Whether a value of an operation is in parentheses. The operators of bits always need them beside another operator, because
 # few people know their order.
 function needs_parentheses(node::Node, value::Node, is_left::Bool)
-    if value.kind == NODE_CLOSURE
-        return true
-    elseif !is_operation(value)
-        return false
+    if !is_operation(value)
+        return takes_rest(value)
     elseif is_bit_operator(node.name) || is_bit_operator(value.name)
         return value.name != node.name || !is_left
     end

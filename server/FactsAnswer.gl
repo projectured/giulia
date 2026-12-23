@@ -176,7 +176,7 @@ end
 function get_fact_value_name(value::Int)
     if value == FACT_YES || value == FACT_DECLARED_YES
         return "yes"
-    elseif value == FACT_NO || value == FACT_DECLARED_NO
+    elseif value == FACT_NO || value == FACT_DECLARED_NO || value == FACT_ONLY_PRINTS
         return "no"
     end
     return "unknown"
@@ -190,6 +190,8 @@ function list_keepers(program::Program, slot::Int, summary::Summary)
         keeper = summary.keepers[index]
         if keeper == KEEPER_C
             add_kept_texts!(texts, program, slot, "C", summary.kept_objects[index])
+        elseif keeper == KEEPER_TASK
+            add_kept_texts!(texts, program, slot, "a task", summary.kept_objects[index])
         else
             # What an argument keeps of its own objects is no new reference to an argument.
             own = get_bits_of_argument(get_keeper_argument(keeper))

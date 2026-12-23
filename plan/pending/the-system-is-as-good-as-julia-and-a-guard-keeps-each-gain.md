@@ -1173,6 +1173,12 @@ Each of these runs has 5 searches. With 60 more small functions in the old sourc
 **The owner, 2026-12-23,** approved a limit for three rows of this land, against the records of `main` just before it: the largest memory of the compiler 8 % more, the memory of the work of `CompilerRounds` 8 % more, and the seed in
 git 3 % more. The land asks again when a row is over its limit, or when another row is more than 2 % worse than before.
 
+**The exact run of the land,** on fad9ff86 with all branches before this one: the largest memory of the compiler is 0.7 % more, the memory of `CompilerRounds` 1.6 %, the seed 1.3 % and `giulia` 2.5 %. So all are inside the limits.
+**The owner, 2026-12-23,** accepted two more rows:
+
+- A round of `GrownArray` needs 3.3 % more instructions, 560,016 to 578,246. The earlier first search costs this: with a first search after 256 MB, the row is at 560,855. The program uses 75 % less memory.
+- A rename of a function with 1,000 callers needs 11 % more than its record. This land does not change it: six runs before it have the mean 2,259,751, and six runs with it 2,244,276. The row moves by about 4 % between runs.
+
 ### 22.6 The first profile of the programs
 
 **The owner** asked for a profile of the programs of the measures on 2026-12-23. `giulia profile` ran each of the eleven programs with the code of the tests, about 1,000 samples each.
@@ -1190,10 +1196,50 @@ The 72 % of `Shapes` are the selections of the tests. An executable has direct c
 
 The compiler with no search, 2,104 samples:
 
-- **39 % of the time builds texts byte by byte:** `get_text_part` 12 %, `append_text!` 8 %, `make_text` 8 %, `append_filled!` 5 %, `join_texts` 3 % and `append_number!` 3 %. Each has a loop with a `push!` for one byte. **An idea, not measured:** one copy
-  for all bytes of a text.
+- **39 % of the time builds texts byte by byte:** `get_text_part` 12 %, `append_text!` 8 %, `make_text` 8 %, `append_filled!` 5 %, `join_texts` 3 % and `append_number!` 3 %. Each has a loop with a `push!` for one byte. **An idea:** one copy
+  for all bytes of a text. The probe of 22.8 shows no gain.
 - **13 % looks for names in the table of texts:** `find_place` 7 % and `compute_text_hash` 6 %.
-- **4 % is `find_line_stop`** in [Note.gl](../../compiler/Note.gl). For each construct it goes through all comments up to the end of the text. The comments are in order, so **an idea, not measured:** it can stop at the first one behind its limit.
+- **4 % is `find_line_stop`** in [Note.gl](../../compiler/Note.gl). For each construct it goes through all comments up to the end of the text. The comments are in order, so **an idea:** it can stop at the first one behind its limit. The probe of 22.8 shows a gain.
 
 A profile of one round with its five searches gave 14 % to `append_filled!`, because a search came in it. With 8 rounds it has 4 %, and with no search 5 %. The requests of the server have no profile before step 4 of
 [the plan of the profile](a-profile-names-the-functions-that-cost-time-and-memory.md).
+
+### 22.7 The checks of the joined branch
+
+On f5c68ade, which has the final seed of 3,473 functions, all 61 test files pass, and eight comparisons find no difference: `language`, `memory`, `scopes`, `queues`, `executables`, `questions`, `servers` and `builds`.
+
+**A round of `questions` needs up to 4.6 GB.** The largest memory without files of the process, read four times in each second:
+
+| Run | Limit of the collector of Julia | Largest memory | Time |
+|---|---|---|---|
+| seeds 1001 to 1003 | that of the job, 7 GB | 4,159 MB | 115 s |
+| seeds 1006 and 1007 | 2,250 MB | 4,618 MB | 84 s |
+| seed 1007 | that of the job, 7 GB | 4,618 MB | 48 s |
+
+The limit does not change the memory, so it is not free memory that Julia did not give back yet. **A guess, not measured:** a round changes functions of the compiler and makes machine code for them again, and the process keeps the code of each
+change, because Julia does not free the modules. **Open, for a round after the land:** find what the memory is, and let a round use less of it.
+
+### 22.8 The probe of two ideas of the profile
+
+**The owner** asked for this probe on 2026-12-23. Each compiler is a file that `giulia build` made, with the source of f9dd5614 and the changes of its row. Each one compiles the same source, that of f9dd5614. The processor time is the least
+one of 15 runs in turns, on a machine with other work, so a difference of 2 % says nothing.
+
+| Compiler | Instructions | Processor time | Largest memory |
+|---|---|---|---|
+| f9dd5614 | 8,423 M | 733 ms | 391.6 MB |
+| the search for comments ends early | −8.9 % | −5.2 % | −0.1 % |
+| and the texts get their size first | −8.0 % | −7.0 % | +3.7 % |
+| and `append_text!` and `get_text_part` are functions of the machine | −8.1 % | −6.0 % | +3.3 % |
+
+The first three compilers write the same text for LLVM, byte for byte. The last one gives other code to these two functions, so its text differs.
+
+- **The early end gives all of the gain.** `find_line_stop` in [Note.gl](../../compiler/Note.gl) returns at the first comment that starts at `limit` or behind it. The comments are in the order of the text, so no later one can count. Without this end, the work
+  grows with the square of the number of comments. So a text with one definition gains little; this is not measured.
+- **The size first gives nothing.** It needs 1 % more instructions than the early end alone, and 3.7 % more memory. The copies in the machine change this by 0.2 %. Both changes are out.
+
+**The owner, 2026-12-23:** the early end gets a branch of its own after the land of `measures`. The steps:
+
+- [ ] Make the branch from `main` when `measures` is there, and change `find_line_stop`.
+- [ ] Add a test of a text with comments before the limit, at it and behind it. Run the reader and printer tests and the comparisons `reader` and `printer`.
+- [ ] Measure an edit of one function too, because the probe measured only the source of the compiler.
+- [ ] Make the seed and the exact run, and ask the owner before the land.

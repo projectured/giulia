@@ -36,6 +36,10 @@ end
 The same comparison with `compare_three_systems(MersenneTwister(462), 24)` shows the fault with two methods that have an error:
 the server names `f1(T2, S2, T2)` for `test_9_1()`, and an empty store names `f1(T2, S2, S2)`.
 
+The run has the same fault. Three methods `pick(::Union{A1,Nothing})`, `pick(::Union{A2,Nothing})` and `pick(::Union{A3,Nothing})` fit a call with `nothing` from a
+place of the type `Any`, and the error names two of them. The same program in 8 stores names 5 different pairs. The random comparison `executables` found it with the seed
+5001: the code of the tests names one pair, and the file of `build` another one.
+
 ### The second case: methods that call each other
 
 A method that calls itself needs a written result type. Here three methods call each other, and none has one:

@@ -110,7 +110,9 @@ end
 
 # The answer is a text with the slots whose numbers the code needs, and the text for LLVM. It is "" for a function that is not valid.
 function compute_code(program::Program, slot::Int)
-    if is_c_slot(program.names, slot)
+    if is_memory_slot(slot)
+        return write_code(program, [slot], write_memory_function(program, slot))
+    elseif is_c_slot(program.names, slot)
         return write_code(program, [slot], write_c_function(program, slot))
     elseif is_type_slot(program.names, slot)
         return compute_description(program, slot)
@@ -270,6 +272,9 @@ function add_function!(writer::ModuleWriter, answer::FunctionAnswer, place::Int,
     append_text!(writer.bytes, start)
     append_filled!(writer.bytes, answer.code.signature, numbers, "\$")
     append_text!(writer.bytes, attributes)
+    if uses_memory(answer.called_slots)
+        append_text!(writer.bytes, MEMORY_ATTRIBUTE)
+    end
     append_filled!(writer.bytes, answer.code.body, numbers, "\$")
     for helper in answer.code.helpers
         add_helper!(writer, helper)

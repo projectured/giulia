@@ -199,6 +199,11 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                     @test (words, code, contains(answer, "\"conflicts\"")) == (words, 0, false)
                     @test contains(ask_text(send, "show", "bob$index"), "value - 4")
                 end
+                # An agent gives the input through a pipe. The end of the text comes after the 65,536 bytes that a pipe holds, so the client reads it to the end.
+                send("branch", "carol", "main"), send("set", "carol"; input = make_wrap(3))
+                long_text = replace(make_wrap(5), "    return" => "    # A comment.\n"^6000 * "    return")
+                @test first(run_client(folder, ["merge", "alice", "carol", "-"], IOBuffer(long_text))) == 0
+                @test contains(ask_text(send, "show", "carol"), "value - 5")
                 # In these commands, `-` is a text or a name, and the input of an agent can stay open.
                 number = match(r"^# program (\d+)", ask_text(send, "show", "main"))[1]
                 for words in (["list", "main", "-"], ["show", "main", "-"], ["delete", "main", "--from", number, "-"], ["merge", "-", "main"], ["evaluate", "-", "1"],
@@ -463,8 +468,11 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
     end
 
     # No code of a function has the abstract types above `Box`: the run reads them in the description of the type.
-    @testset "a new supertype runs again only the tests that read the supertypes of the struct: $reader" for (reader, reads, outcome) in
-            (("isa", "return value isa Shape", "failed"), ("declares", "try\n    leave(value)\ncatch\n    return true\nend\nreturn false", "stopped"))
+    @testset "a new supertype runs again only the tests that read the supertypes of the struct: $reader" for (reader, reads, outcome, first_difference) in
+            (("isa", "return value isa Shape", "failed", "\"first_difference\": {\"call\": \"read_shape(Box(2))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\""),
+             ("declares", "try\n    leave(value)\ncatch\n    return true\nend\nreturn false", "stopped", "\"first_difference\": {\"call\": \"leave(Box(2))\""),
+             ("a selection", "return is_known(value)", "failed", "\"first_difference\": {\"call\": \"is_known(Box(2))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\""),
+             ("hasmethod", "return hasmethod(name_shape, Tuple{typeof(value)})", "failed", "\"first_difference\": {\"call\": \"read_shape(Box(2))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\""))
         program = """
             abstract type Shape <: Exception end
             struct Box <: Shape
@@ -479,6 +487,15 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             function leave(value::Exception)
                 declares(throws, Shape)
                 throw_value(value)
+            end
+            function is_known(value::Exception)
+                return false
+            end
+            function is_known(shape::Shape)
+                return true
+            end
+            function name_shape(shape::Shape)
+                return "a shape"
             end
             function read_shape(value::Exception)
                 $reads
@@ -497,6 +514,7 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 code, answer = send("set", "main"; input = make_box("Exception"))
                 @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
                 @test contains(answer, "\"test\": \"test_box()\", \"outcome\": \"$outcome\"") && !contains(answer, r"\"used\": \[[^\]]*\"type ")
+                @test contains(last(send("explain", "main", "test_box()")), first_difference)
                 code, answer = send("set", "main"; input = make_box("Shape"))
                 @test code == 0 && contains(answer, "\"passed\": 2, ") && endswith(answer, "\"ran_count\": 0}}\n")
             end
@@ -865,6 +883,16 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "a test that uses the memory of C runs each time" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = C_MEMORY_PROGRAM)
+                @test code == 0 && contains(answer, "\"tests\": {\"passed\": 5, ")
+                @test send("test", "main") == (0, C_MEMORY_ANSWER)
+            end
+        end
+    end
+
     # The function is not pure, so no check stores the question about its library. Only the code of its C function asks for the version.
     @testset "the store keeps the version of a library until the size or the time of its file changes" begin
         mktempdir() do folder
@@ -1167,6 +1195,13 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 total = get_size(values)
                 ccall((:getppid, LIBC), Int32, ())
                 return total
+            end
+            function read_memory(place::Ptr{Int})
+                return unsafe_load(place) + ncodeunits(unsafe_string(Ptr{UInt8}(place)))
+            end
+            function write_memory(place::Ptr{Int})
+                unsafe_store!(place, read_memory(place))
+                return 1
             end
             function set_first(values::Vector{Int})
                 values[1] = 0
@@ -1501,6 +1536,14 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 # A C function without the pure declaration can wait for the outside, so the method is not known to end.
                 wait_step = ("report(Vector{Int})", 3, "`ccall((:getppid, LIBC))` can wait for the outside")
                 @test explain("report") == write_answer(write_facts("report(Vector{Int})", yes, has_effect(c_step), unknown(wait_step)))
+                # A read of the memory of C changes nothing, but it can give another value each time. A write is an effect outside of the program too.
+                read_step = ("read_memory(Ptr{Int})", 2, "`unsafe_load` can give another result each time")
+                store_step = ("write_memory(Ptr{Int})", 2, "`unsafe_store!` changes the memory of C")
+                @test explain("read_memory") == write_answer(write_facts("read_memory(Ptr{Int})", yes, yes, yes, has_effect(read_step)))
+                # The read comes before the write in the line, so it is the cause that the result can be another one.
+                @test explain("write_memory") ==
+                      write_answer(write_facts("write_memory(Ptr{Int})", changes("the memory of the run", store_step), has_effect(store_step), yes,
+                                               has_effect(("write_memory(Ptr{Int})", 2, "calls read_memory(Ptr{Int})"), read_step)))
                 # Each fact has its own cause.
                 @test explain("set_first") ==
                       write_answer(write_facts("set_first(Vector{Int})", changes(("values", "the memory of the run"), ("set_first(Vector{Int})", 2, "an assignment changes a value")),
@@ -2098,8 +2141,8 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         with_effect = "function read_source(source::Parent)\n    return Int(ccall((:getppid, LIBC), Int32, ())) * 0 + source.scale\nend"
         declared = "function test_sources()\n    declares(outside_effect)\n    sources = make_sources()\n" *
                    "    return read_source(sources[1]) + read_source(sources[2]) == 7\nend"
-        of_test = "the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the C function `getppid`"
-        of_method = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`"
+        of_test = "the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function `getppid`"
+        of_method = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`"
         # The reason of each test that stopped.
         list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
         ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = with_effect), ask("test", "main"),
@@ -2137,6 +2180,17 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                 # A test that declares `outside_effect` has no check.
                 send("set", "main"; input = declared)
                 @test list_reasons(last(send("test", "main"))) == Dict("test_sum()" => replace(of_method, "sum_sources" => "add_sources"))
+            end
+        end
+    end
+
+    @testset "a test that sleeps declares an outside effect, and its sleep counts for its time limit" begin
+        program(first) = "function pause(seconds::Float64)\n    sleep(seconds)\n    return time() > 1.0\nend\nfunction test_pause()\n$first    return pause(0.01)\nend\n"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test contains(last(send("set", "main"; input = program(""))), "pause(Float64) can have an effect outside of the program, and a test has none unless it declares `outside_effect`")
+                @test contains(last(send("set", "main"; input = program("    declares(outside_effect)\n"))), "\"passed\": 1, \"problems\": []")
+                @test contains(last(send("set", "main"; input = program("    declares(outside_effect)\n    sleep(3600)\n"))), "{\"test\": \"test_pause()\", \"outcome\": \"time_over\"")
             end
         end
     end

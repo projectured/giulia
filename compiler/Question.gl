@@ -47,8 +47,8 @@ const ASK_DIRECT_CODE = 40                   # as `ASK_CODE` of a slot `select f
 const ASK_MAKES_NOTHING = 41                 # the fact that a call of the method in a slot makes no value in the memory of the program
 const ASK_KEEPS_NOTHING = 42                 # the fact that nothing keeps an object of an argument after a call, and who keeps what
 const ASK_FRESH_RESULT = 43                  # the fact that the result of a call of the method in a slot is new, and that nothing else holds it
-const ASK_CHANGED_READS = 44                 # for each array of a struct that the function in a slot gives to a method: whether this method can change it
-const KIND_COUNT = 44
+const ASK_CHANGED_READS = 46                 # for each array of a struct that the function in a slot gives to a method: whether this method can change it
+const KIND_COUNT = 46                        # 44 and 45 have no question yet
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -133,7 +133,7 @@ end
 # other: the computation stops, and `find_answer!` continues with the question that it needs.
 function is_in_chain(kind::Int)
     return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_NO_OUTSIDE_EFFECT || kind == ASK_GROUP_CALLS ||
-           kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind == ASK_EXACT_TYPES || kind >= ASK_MAKES_NOTHING && kind <= ASK_CHANGED_READS
+           kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind == ASK_EXACT_TYPES || kind >= ASK_MAKES_NOTHING && kind <= ASK_FRESH_RESULT || kind == ASK_CHANGED_READS
 end
 
 function is_input(kind::Int)
@@ -770,7 +770,9 @@ function describe_missing_thing(program::Program, name::Int, start::String, role
     requires(role != "")
     provides(result -> ncodeunits(result) > 0)
     text = get_text(program.names, name)
-    if !is_thing_number(text)
+    if text == "Condition"
+        return combine_texts([start, text, "; the condition on which tasks wait is `Base.Condition`"])
+    elseif !is_thing_number(text)
         return combine_texts([start, text])
     elseif !has_thing(program, name)
         return combine_texts([text, " was deleted"])
@@ -829,7 +831,7 @@ function get_layer(kind::Int)
     if kind == ASK_CYCLES
         return 2
     elseif kind >= ASK_FUNCTION && kind <= ASK_TRACED_CODE || kind == ASK_REQUEST || kind == ASK_SUMMARY || kind >= ASK_CYCLE && kind <= ASK_NO_OUTSIDE_EFFECT ||
-           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING || kind == ASK_CALL_NODES || kind == ASK_EXACT_TYPES || kind >= ASK_DIRECT_CODE && kind <= ASK_CHANGED_READS
+           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING || kind == ASK_CALL_NODES || kind == ASK_EXACT_TYPES || kind >= ASK_DIRECT_CODE && kind <= ASK_FRESH_RESULT || kind == ASK_CHANGED_READS
         return 3
     end
     return 1
@@ -1030,7 +1032,7 @@ function compute_tree(program::Program, slot::Int)
 end
 
 function read_source(program::Program, source::String)
-    reading = read_definitions(source, program.names)
+    reading = read_definitions(source, program.names, true)
     if length(reading.definitions) != 1 || length(reading.error_lines) > 0
         error("the source of a slot is not one definition")
     end

@@ -182,7 +182,7 @@ function check_kept_call(start::CallStart, result)
         objects, is_new = find_old_objects(start, list_objects(visit_parts, object))
         setdiff!(objects, start.held[address])
         isempty(objects) && !is_new && continue
-        kept = reduce(|, (kept for (keeper, kept) in zip(summary.keepers, summary.kept_objects) if keeper != Compiler.KEEPER_C && address in start.named[keeper]); init = 0)
+        kept = reduce(|, (kept for (keeper, kept) in zip(summary.keepers, summary.kept_objects) if !Compiler.is_outside_keeper(keeper) && address in start.named[keeper]); init = 0)
         KEPT_CHECK.kept += length(objects)
         issubset(objects, find_named(start, kept)) || add_kept_fault!(start, summary, "an object of the type $(typeof(object)) holds", setdiff(objects, find_named(start, kept)))
         is_new && !Compiler.has_object(kept, Compiler.KEPT_NEW_VALUES) && add_kept_fault!(start, summary, "an object of the type $(typeof(object)) holds a new value", ())

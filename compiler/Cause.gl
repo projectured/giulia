@@ -38,7 +38,7 @@ function find_cause_step(program::Program, slot::Int, step::Int)::CauseStep
     kind = facts.kinds[step]
     definition = find_code_definition(program, slot)
     name = 0
-    if is_call_step(kind) || is_open_step(kind)
+    if has_method_step(kind) || is_open_step(kind)
         name = facts.slots[step]
     elseif (kind == STEP_EFFECT || kind == STEP_RUN_READ) && facts.slots[step] != 0
         name = facts.slots[step]
@@ -119,7 +119,7 @@ function make_step_part(program::Program, slot::Int, fact::Int, step::Int, is_pr
     if cause.kind == STEP_WHILE && is_measured
         text = "a `while` ends by its measure"
     end
-    is_about_method = is_call_step(cause.kind) || cause.kind == STEP_THROW || is_make_step(cause.kind) && !is_language_function(cause.name)
+    is_about_method = has_method_step(cause.kind) || cause.kind == STEP_THROW || is_make_step(cause.kind) && !is_language_function(cause.name)
     return CausePart(slot, cause, text, is_about_method)
 end
 
@@ -127,7 +127,7 @@ end
 # method ends, and so is a call whose method can throw only before its body, and a call that itself does what the fact says no about.
 function find_next_method(program::Program, slot::Int, fact::Int, part::CausePart)
     called = part.step.name
-    if !is_call_step(part.step.kind) || is_open_call(program.names, part.step) || fact == FACT_ENDS && is_in_cycle_of(program, slot, called)
+    if !has_method_step(part.step.kind) || is_open_call(program.names, part.step) || fact == FACT_ENDS && is_in_cycle_of(program, slot, called)
         return 0
     elseif fact == FACT_THROWS_NOTHING && (is_condition_step(part.step.kind) || throws_only_at_start(program, called)) || is_cause_itself(program, slot, fact, called)
         return 0
@@ -156,7 +156,7 @@ end
 
 # Whether a step is the call of a value whose code the run finds. No method is behind it, so it is the last step of a way.
 function is_open_call(names::TextTable, cause::CauseStep)
-    return is_call_step(cause.kind) && get_text(names, cause.name) == OPEN_CALL_SLOT
+    return has_method_step(cause.kind) && get_text(names, cause.name) == OPEN_CALL_SLOT
 end
 
 # Whether the exceptions of a method can only leave it before its body.
@@ -213,7 +213,11 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
     if cause.name != 0
         name = get_text(names, cause.name)
     end
-    if is_open_call(names, cause)
+    if kind == STEP_START && is_open_call(names, cause)
+        return "starts a task with a value, whose code the run finds"
+    elseif kind == STEP_START
+        return combine_texts(["starts a task that calls ", name])
+    elseif is_open_call(names, cause)
         return "calls a value, whose code the run finds"
     elseif is_call_step(kind) && !is_promise && fact == FACT_ENDS && is_in_cycle_of(program, slot, cause.name)
         return combine_texts(["calls ", name, ", which is in the same cycle of calls"])
@@ -231,6 +235,12 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return "the body of a `for` can keep the array of the loop only by a promise"
     elseif kind == STEP_FOR
         return "the body of a `for` can change the array of the loop"
+    elseif kind == STEP_EFFECT && fact == FACT_ENDS && is_waiting_name(cause.name)
+        return combine_texts(["`", name, "` waits for other tasks"])
+    elseif kind == STEP_RUN_READ && fact != FACT_SAME_RESULT && is_waiting_name(cause.name)
+        return combine_texts(["other tasks can change each value while `", name, "` waits"])
+    elseif kind == STEP_EFFECT && cause.name == NAME_UNSAFE_STORE
+        return describe_no_step(names, cause.name, FACT_NO_OUTSIDE_EFFECT)
     elseif kind == STEP_EFFECT && fact == FACT_ENDS
         return combine_texts(["`", name, "` can wait for the outside"])
     elseif is_make_step(kind)
@@ -241,6 +251,8 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return describe_no_step(names, cause.name, fact)
     elseif kind == STEP_THROW
         return combine_texts(["can throw `", name, "`"])
+    elseif kind == STEP_KEEP && (is_task_name(cause.name) || is_wait_name(cause.name))
+        return combine_texts(["a task can keep what `", name, "` gives it"])
     elseif kind == STEP_KEEP
         return "C can keep an address"
     elseif fact == FACT_FRESH_RESULT

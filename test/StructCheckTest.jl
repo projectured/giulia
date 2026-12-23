@@ -1006,6 +1006,193 @@ const GIVEN_STEPS = [
     end
 end
 
+# Each task has its own touched values, and the numbers of the values are common to the run.
+const WAITING_TEXT = TEXT_FUNCTIONS * """
+    mutable struct List
+        items::Vector{Int}
+        count::Int
+    end
+    maintains(List, list -> list.count <= length(list.items))
+    struct Stack
+        items::Vector{Int}
+        count::Int
+    end
+    maintains(Stack, stack -> stack.count == length(stack.items))
+
+    function add!(list::List, item::Int)
+        list.count = list.count + 1
+        push!(list.items, item)
+        return list.count
+    end
+    function read_count(list::List)
+        return list.count
+    end
+    # The condition is false while the method waits.
+    function add_slowly!(list::List, item::Int, is_whole::Bool)
+        list.count = list.count + 1
+        yield()
+        if is_whole
+            push!(list.items, item)
+        end
+        return list.count
+    end
+    function add_series!(list::List, count::Int, last::Int)
+        for item in 1:count
+            add_slowly!(list, item, item != last)
+            add!(list, item)
+        end
+        return list.count
+    end
+    # The list of the touched values has the only copy of the struct, and a search can move the array.
+    function drop_stack(count::Int, is_whole::Bool)
+        items = Stack([1, 2], count).items
+        yield()
+        pop!(items)
+        if is_whole
+            push!(items, count)
+        end
+        yield()
+        return length(items)
+    end
+    function fail_slowly!(list::List, is_repaired::Bool)
+        try
+            list.count = 100
+            yield()
+            error("inside")
+        finally
+            if is_repaired
+                list.count = 1
+            end
+        end
+    end
+    function give_slowly!(list::List)
+        list.count = list.count + 1
+        yield()
+        count = read_count(list)
+        push!(list.items, count)
+        return count
+    end
+    # The check of the inner `catch` throws the exception that the outer one takes.
+    function catch_slowly!(list::List)
+        try
+            try
+                fail_slowly!(list, false)
+            catch
+                return 0
+            end
+        catch exception
+            yield()
+            if exception isa ConditionError
+                list.count = 1
+                return 10
+            end
+        end
+        return list.count
+    end
+    # The task gets the list while the condition is false, and it runs when the condition is true again.
+    function start_early!(list::List)
+        list.count = list.count + 1
+        task = @async read_count(list)
+        push!(list.items, 3)
+        return fetch(task)::Int
+    end
+    function wait_forever!(list::List, condition::Base.Condition)
+        list.count = 100
+        wait(condition)
+        return list.count
+    end
+    function touch_many!(lists::Vector{List}, last::Int)
+        for index in 1:length(lists)
+            list = lists[index]
+            list.count = 2
+            if rem(index, 1000) == 0
+                yield()
+            end
+            if index != last
+                push!(list.items, index)
+            end
+        end
+        return length(lists)
+    end
+    function make_lists(count::Int)
+        lists = List[]
+        for index in 1:count
+            push!(lists, List([index], 1))
+        end
+        return lists
+    end
+    function make_list()
+        return List([1, 2], 2)
+    end
+
+    function run_step(name::String)
+        list = make_list()
+        other = make_list()
+        last = 1
+        if name == "two" || name == "many"
+            last = 0
+        end
+        if name == "two" || name == "two_wrong"
+            first = @async add_series!(list, 40, 0)
+            second = @async add_series!(other, 40, last)
+            return make_number_text(fetch(first)::Int + fetch(second)::Int)
+        elseif name == "shared"
+            first = @async add_slowly!(list, 3, true)
+            second = @async add_slowly!(list, 4, true)
+            return make_number_text(fetch(first)::Int + fetch(second)::Int)
+        elseif name == "stack" || name == "stack_wrong"
+            first = @async drop_stack(2, true)
+            second = @async drop_stack(2, name == "stack")
+            return make_number_text(fetch(first)::Int + fetch(second)::Int)
+        elseif name == "failed" || name == "failed_repaired"
+            first = @async add_series!(other, 5, 0)
+            second = @async fail_slowly!(list, name == "failed_repaired")
+            wait(first)
+            return make_number_text(fetch(second)::Int)
+        elseif name == "given"
+            first = @async add_series!(other, 5, 0)
+            second = @async give_slowly!(list)
+            return make_number_text(fetch(first)::Int + fetch(second)::Int)
+        elseif name == "caught"
+            first = @async add_series!(other, 5, 0)
+            second = @async catch_slowly!(list)
+            return make_number_text(fetch(first)::Int + fetch(second)::Int + list.count)
+        elseif name == "early"
+            return make_number_text(start_early!(list))
+        elseif name == "forever"
+            condition = Base.Condition()
+            task = @async wait_forever!(list, condition)
+            yield()
+            return make_number_text(add_series!(other, 5, 0))
+        end
+        first = @async touch_many!(make_lists(25000), 0)
+        second = @async touch_many!(make_lists(25000), 12345 * last)
+        return make_number_text(fetch(first)::Int + fetch(second)::Int)
+    end
+    """
+
+# The run makes the text of a fault at its end, so the list of `shared` has the item of the second task there.
+const WAITING_STEPS = [
+    "two" => "164", "two_wrong" => broken_list("add_slowly!(List, Int, Bool)", "[1, 2], 3"), "shared" => broken_list("add_slowly!(List, Int, Bool)", "[1, 2, 3, 4], 4"),
+    "stack" => "4", "stack_wrong" => broken_stack("drop_stack(Int, Bool)", "[1], 2"),
+    "failed" => broken_list("fail_slowly!(List, Bool)", "[1, 2], 100"), "failed_repaired" => "inside",
+    "given" => broken_list("give_slowly!(List)", "[1, 2], 3"), "caught" => "23", "early" => "3", "forever" => "12",
+    "many" => "50000", "many_wrong" => broken_list("touch_many!(Vector{List}, Int)", "[12345], 2")]
+
+@testset "each task has its own values that wait for the check of a condition" begin
+    for copy_limit in (100, 0)
+        program = compile_program(WAITING_TEXT; copy_limit)
+        for (search, settings) in SEARCHES
+            steps = search == "the tests" ? WAITING_STEPS : filter(((name, _),) -> !startswith(name, "many"), WAITING_STEPS)
+            withenv(settings...) do
+                @test (search, find_wrong(is_number_text, program, "run_step", steps)) == (search, [])
+            end
+        end
+    end
+    calls = ["run_step" => name for (name, _) in WAITING_STEPS]
+    @test find_differences(WAITING_TEXT, calls; is_interpreted = true, safety_level = 1) == []
+end
+
 # A small round. The comparison `structs` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "random programs name the broken value that a model names" begin
     counts = compare_struct_programs(MersenneTwister(8), 10)

@@ -71,6 +71,32 @@ const STEP_PROGRAM = TEXT_FUNCTIONS * """
     function run_deep_steps(text::String)
         return make_number_text(count_down(1100))
     end
+    function add_in_turns(numbers::Vector{Int}, step::Int)::Int
+        for round in 1:3
+            push!(numbers, step * count_down(round))
+            yield()
+        end
+        return length(numbers)
+    end
+    function run_steps_with_tasks(text::String)
+        numbers = Int[]
+        first = @async return add_in_turns(numbers, 1)
+        second = @async return add_in_turns(numbers, 10)
+        sleep(0.001)
+        failed = @async return check_number(3)
+        sum = fetch(first)::Int + fetch(second)::Int
+        try
+            wait(failed)
+        catch
+            sum = sum + 100
+        end
+        last = @async return add_in_turns(numbers, 100)
+        wait(last)
+        for number in numbers
+            sum = sum + number
+        end
+        return make_number_text(sum)
+    end
     """
 
 const REPORT_PROGRAM = """
@@ -148,6 +174,20 @@ const REPORT_PROGRAM = """
     function run_broken()
         return missing_function(1)
     end
+    function add_counts(counts::Vector{Int})
+        for round in 1:5
+            push!(counts, count_words(make_line()))
+            yield()
+        end
+    end
+    function run_tasks()
+        counts = Int[]
+        first = @async add_counts(counts)
+        second = @async add_counts(counts)
+        wait(first)
+        wait(second)
+        return length(counts)
+    end
     """
 
 @testset "the calls of a sample, the profile of a function" begin
@@ -155,7 +195,7 @@ const REPORT_PROGRAM = """
         mktempdir() do folder
             path, report = build_step_process(folder), joinpath(folder, "report")
             program = compile_program(STEP_PROGRAM)
-            for (name, result, unknown) in (("run_steps", "239", 0), ("run_steps_with_throw", "103", 1), ("run_deep_steps", "1100", 0))
+            for (name, result, unknown) in (("run_steps", "239", 0), ("run_steps_with_throw", "103", 1), ("run_deep_steps", "1100", 0), ("run_steps_with_tasks", "778", 1))
                 rm(report; force = true)
                 @test withenv(() -> only(run_calls(program, [(name, "")]; runtime_path = path)).text, "STEP_REPORT" => report) == result
                 counts = read_step_report(report)
@@ -189,7 +229,7 @@ const REPORT_PROGRAM = """
                 @test ncodeunits(answer) < 4096
             end
             @testset "a method that calls itself is in a list one time" begin
-                answer = profile("run_reports()", "--all")
+                answer = profile("run_reports()", "--all", "--time", "1")
                 @test contains(answer, r"{\"method\": \"make_report\(Int\)\", \"own\": \d+, \"with_calls\": (9\d|100)}")
                 @test contains(answer, r"{\"method\": \"count_words\(String\)\", \"expression\": \"find_word\(text, word\)\"}, " *
                                        r"{\"method\": \"make_report\(Int\)\", \"expression\": \"count_words\(make_line\(\)\)\"}, " *
@@ -203,6 +243,16 @@ const REPORT_PROGRAM = """
                 answer = profile("run_long", "--time", "1")
                 @test contains(answer, "\"runs\": 1, \"end\": {\"outcome\": \"time_over\"}, ")
                 @test contains(answer, "{\"method\": \"find_word(String, String)\", ")
+            end
+            @testset "the list of a task ends at the function of the task" begin
+                answer = profile("run_tasks", "--all")
+                @test only(read_numbers(answer, "unknown")) <= 1
+                @test contains(answer, r"{\"method\": \"add_counts\(Vector{Int}\)\", \"own\": \d+, \"with_calls\": (9\d|100)}")
+                for number in 1:2
+                    @test contains(answer, "{\"method\": \"count_words(String)\", \"expression\": \"find_word(text, word)\"}, " *
+                                           "{\"method\": \"add_counts(Vector{Int})\", \"expression\": \"count_words(make_line())\"}, " *
+                                           "{\"method\": \"closure $number of run_tasks()()\", \"expression\": \"add_counts(counts)\"}]}")
+                end
             end
             @testset "a wrong request" begin
                 @test profile("find_word") == "{\"error\": \"the branch main has no function find_word() without arguments\"}\n"

@@ -120,8 +120,13 @@ function find_empty_index_type!(checker::FunctionChecker, node::Node)
     return get_vector_type(names, type)
 end
 
-# The type of `with(f, NAME => value)` is the one of the call of `f`, which becomes a node of its own: the first child of the `with`, with its number.
-# A pair targets the slot `first NAME()`.
+# Whether a function of the language calls its first value: `with(f, NAME => value)` and `disable_sigint(f)`. Such a call gives what `f` gives.
+function calls_first_value(name::Int)
+    return name == NAME_WITH || name == NAME_DISABLE_SIGINT
+end
+
+# The type of `with(f, NAME => value)` or `disable_sigint(f)` is the one of the call of `f`, which becomes a node of its own: the first child of the
+# node, with its number. A pair targets the slot `first NAME()`.
 function find_with_type!(checker::FunctionChecker, node::Node)::Int
     program = checker.program
     names = program.names
@@ -197,7 +202,6 @@ end
 # values of the scoped values, the call, and the values before. An exception that leaves the call takes the values back in the run process. Return the
 # value of the call, or a null address when a function that the run finds gives none.
 function write_with!(writer::LlvmWriter, node::Node)
-    checker = writer.checker
     call = node.children[1]
     called = write_value!(writer, call.children[1])
     values = String[]
@@ -214,20 +218,35 @@ function write_with!(writer::LlvmWriter, node::Node)
         add_line!(writer, ["call void ", use_helper!(writer, HELPER_SET_SCOPED_VALUE), "(ptr %table, i64 ", get_scoped_number(node.children[index + 1]), ", ptr ",
             values[index], ")"])
     end
-    result = ""
-    if call.name != 0
-        result = write_value!(writer, call.children[2])
-    elseif call.target != 0
-        needed = get_called_types(checker, checker.called_slots[call.target])
-        result = write_call_of!(writer, call, [write_argument!(writer, called, call.children[1].type, needed[1])])
-    else
-        result = write_open_call!(writer, call, write_converted!(writer, called, call.children[1].type, NAME_ANY), String[])
-    end
+    result = write_first_call!(writer, call, called)
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_LEAVE_SCOPED_VALUES), "(ptr %table, i64 ", make_number_text(length(values)), ")"])
     return result
 end
 
-# Whether the call in a `with` can give no value, so that a use of its value needs a check.
-function can_miss_value(node::Node)
-    return node.kind == NODE_CALL && node.name == NAME_WITH && node.children[1].name == 0 && node.type == NAME_ANY
+# The call of the first value of a `with` or of a `disable_sigint`, whose code is `called`.
+function write_first_call!(writer::LlvmWriter, call::Node, called::String)
+    checker = writer.checker
+    if call.name != 0
+        return write_passed_value!(writer, call.children[2])
+    elseif call.target != 0
+        needed = get_called_types(checker, checker.called_slots[call.target])
+        return write_call_of!(writer, call, [write_argument!(writer, called, call.children[1].type, needed[1])])
+    end
+    return write_open_call!(writer, call, write_converted!(writer, called, call.children[1].type, NAME_ANY), String[])
+end
+
+# `disable_sigint(f)`: the call of `f`, with one more delay of a stop in the machine. An exception that leaves the call takes the delay back at its `catch`.
+function write_disable_sigint!(writer::LlvmWriter, node::Node)
+    call = node.children[1]
+    called = write_value!(writer, call.children[1])
+    note_node!(writer, node)
+    delays = add_value!(writer, ["load i64, ptr ", get_machine_entry!(writer, STOP_DELAYS_PLACE)])
+    write_stop_delays!(writer, add_value!(writer, ["add i64 ", delays, ", 1"]))
+    result = write_first_call!(writer, call, called)
+    write_stop_delays!(writer, delays)
+    return result
+end
+
+function write_stop_delays!(writer::LlvmWriter, delays::String)
+    add_line!(writer, ["store i64 ", delays, ", ptr ", get_machine_entry!(writer, STOP_DELAYS_PLACE)])
 end
