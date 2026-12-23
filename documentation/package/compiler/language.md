@@ -433,7 +433,7 @@ default constructor of a struct with an error is blocked by the struct.
 | ``unsafe_load needs an address with the type of a value, n gives Ptr{Nothing}; …`` | `unsafe_load` or `unsafe_store!` of a `Ptr{Cvoid}` |
 | ``unsafe_string needs an address of bytes, p gives Ptr{Int32}; …`` | `unsafe_string` of an address that is no `Ptr{UInt8}` and no `Ptr{Int8}` |
 | ``this address needs Int32, x gives Int`` | `unsafe_store!` with a value of another type than that of the address |
-| `` `unsafe_store!` changes the memory of C, and the method declares `reads_only` `` | an `unsafe_store!` in a method that declares what it changes |
+| `` `unsafe_store!` changes the memory of C, and the method declares `reads_only` `` | an `unsafe_store!` in a method that declares what it changes, or that it has no effect outside of the program |
 | `` `===` finds a Ptr{Int32} and a Ptr{Nothing} always different; write `==` …`` | `===` or `!==` of addresses of two types, such as `address === C_NULL` |
 
 The messages are constants at the start of [Parser.gl](../../../compiler/Parser.gl) and in [Reader.gl](../../../compiler/Reader.gl). The

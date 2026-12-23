@@ -761,7 +761,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors(report * "function test_report(a::Int)\n return report() > Int32(a)\nend\nfunction check_report()\n return report() > Int32(0)\nend") == Dict()
         # `unsafe_store!` counts as a C function without the pure declaration, and it changes the memory. A read of the memory of C is no effect.
         @test find_messages("function f(p::Ptr{Int})\n declares(no_outside_effect)\n unsafe_store!(p, 1)\n return 1\nend", "f(Ptr{Int})") ==
-              (; errors = [(3, "`unsafe_store!` has an effect outside of the program, and the method declares `no_outside_effect`")], warnings = [])
+              (; errors = [(3, "`unsafe_store!` changes the memory of C, and the method declares `no_outside_effect`")], warnings = [])
         @test find_messages("function f(p::Ptr{Int})\n declares(reads_only)\n unsafe_store!(p, 1)\n return 1\nend", "f(Ptr{Int})") ==
               (; errors = [(3, "`unsafe_store!` changes the memory of C, and the method declares `reads_only`")], warnings = [])
         @test find_messages("function f(p::Ptr{Int})\n declares(no_outside_effect)\n declares(reads_only)\n return unsafe_load(p) + ncodeunits(unsafe_string(Ptr{UInt8}(p)))\nend",

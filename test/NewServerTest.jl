@@ -1179,7 +1179,10 @@ end
                 read_step = ("read_memory(Ptr{Int})", 2, "`unsafe_load` can give another result each time")
                 store_step = ("write_memory(Ptr{Int})", 2, "`unsafe_store!` changes the memory of C")
                 @test explain("read_memory") == write_answer(write_facts("read_memory(Ptr{Int})", yes, yes, yes, has_effect(read_step)))
-                @test explain("write_memory") == write_answer(write_facts("write_memory(Ptr{Int})", changes("the memory of the run", store_step), has_effect(store_step)))
+                # The read comes before the write in the line, so it is the cause that the result can be another one.
+                @test explain("write_memory") ==
+                      write_answer(write_facts("write_memory(Ptr{Int})", changes("the memory of the run", store_step), has_effect(store_step), yes,
+                                               has_effect(("write_memory(Ptr{Int})", 2, "calls read_memory(Ptr{Int})"), read_step)))
                 # Each fact has its own cause.
                 @test explain("set_first") ==
                       write_answer(write_facts("set_first(Vector{Int})", changes(("values", "the memory of the run"), ("set_first(Vector{Int})", 2, "an assignment changes a value")),
