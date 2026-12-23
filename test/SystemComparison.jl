@@ -576,11 +576,11 @@ remove_work(text) = replace(text, r", \"compiled(_count)?\": .*" => "")
 
 """
 Send the same random commands to two servers, where only the first one deletes what nobody needs. Each answer must be
-the same, so both servers draw the same numbers for new things. Return the number of answers that differ, and how many
-programs the first server deleted.
+the same, so both servers draw the same numbers for new things. Return the number of answers that differ, how many
+programs the first server deleted, and how many commands a branch took back because a test ran out of its time.
 """
 function compare_with_twin(random, command_count)
-    counts = (; different = Ref(0), deleted = Ref(0), conflicts = Ref(0), kept_work = Ref(0))
+    counts = (; different = Ref(0), deleted = Ref(0), conflicts = Ref(0), kept_work = Ref(0), taken_back = Ref(0))
     seed = Ref(UInt64(0))
     draw_seed() = seed[]
     with_server(server -> with_server(; draw_seed) do twin
@@ -594,6 +594,7 @@ function compare_with_twin(random, command_count)
         branches = ["main"]
         for index in 1:command_count
             branch, choice = rand(random, branches), rand(random)
+            old_definitions = get_named_program(server.store, branch).definitions
             if choice < 0.15 && length(branches) < 6
                 ask("branch", "agent-$index", branch)
                 push!(branches, "agent-$index")
@@ -618,7 +619,17 @@ function compare_with_twin(random, command_count)
                 # A function goes with its methods, or only one method goes.
                 choice < 0.55 ? ask("delete", branch, choice < 0.52 ? slot : definitions[slot].name) : ask("set", branch; input = make_edit(random, definitions[slot]))
             end
-            ask("test", branch), ask("show", branch)
+            if contains(ask("test", branch).text, "\"outcome\": \"time_over\"")
+                # The command made a method that calls itself without an end. The store keeps no result of a test that ran out of its time, so such a test
+                # uses its whole time at each later command. The branch takes its old definitions back, and the round ends in its time.
+                definitions = get_named_program(server.store, branch).definitions
+                slots = sort!([slot for (slot, old) in old_definitions if !haskey(definitions, slot) || definitions[slot].text != old.text])
+                if !isempty(slots)
+                    ask("set", branch; input = join((old_definitions[slot].text for slot in slots), "\n"))
+                    counts.taken_back[] += 1
+                end
+            end
+            ask("show", branch)
             rand(random) < 0.3 || continue
             foreach(name -> ask("test", name), branches)
             ask_collect() = ask_server(server, "collect").text

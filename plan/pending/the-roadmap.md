@@ -294,7 +294,8 @@ Until 2026-12-22, stage 3 of this roadmap moved the plain parts into Giulia, so 
 the program does not reach, but each executable holds the complete run process: 221,528 bytes on 2026-12-23. The owner asked: "would it work out of the box without extra code if the
 c part would by bootstrapped? Those functions would be just like any other, no?" So this holds now:
 
-1. **When a step of a plan changes a plain part, this part becomes functions of the library in Giulia,** and its C code goes away. The print is first.
+1. **When a step of a plan changes a plain part, this part becomes functions in Giulia, of the language or of the library,** and its C code leaves the executables. The print is first. The C code can stay in `giulia` itself
+   when a request needs it. The owner approved this on 2026-12-23 with the design of the print, which stays in C for the answers of `evaluate` and `explain`.
 2. **No step moves a part alone,** without another reason to change it. So stage 3 does not come back.
 
 *Two proposals of the assistant for each move:* the design of the step gives the size of an executable, the time of a run and the count of the functions that a program compiles, for the C code and for the code
@@ -302,13 +303,15 @@ in Giulia. When the code in Giulia is slower or gives more bytes, the owner deci
 
 | Part | Bytes in the run process | What its move needs |
 |---|---|---|
-| the print of symbols and of values | about 50,000 | It is first: the own `show` methods, part 4.4 of step 4 of [plan A](the-language-gets-the-values-of-julia.md), change it. |
+| the print of symbols and of values | 37,700, measured | It is first: the own `show` methods, part 4.4 of step 4 of [plan A](the-language-gets-the-values-of-julia.md), change it. |
 | the operations with values of open types | about 35,000 | A design for the methods of one open `a + b`, which can take each kind of number. |
 | the print of a float | about 13,000 | Numbers with 128 bits, which the language does not have. |
 | the search for free memory, the tasks, the exceptions, the signals and the start | most of the rest | It stays in C: nearly each program needs all of it. |
 
-An executable of a small program has 229 kB today. With the first two parts and the floats in Giulia, it has about 130 kB. This is an estimate of the assistant from the sizes of the C functions, and not a
-measure. **Rejected:** a build that copies only the groups of C functions that a program calls. It gives about the same size, but it needs special code in the build, and the code stays in C.
+An executable of a small program has about 226 kB today. A probe of the print in Giulia gives 188 kB for a program that prints only texts, and 221 to 231 kB for one that prints any
+value. With the open operations and the floats in Giulia too, a small program has about 140 kB. This last number is an estimate of the assistant from the sizes of the C functions, and
+not a measure. **Rejected:** a build that copies only the groups of C functions that a program calls. It gives about the same size, but it needs special code in the build, and the code
+stays in C.
 
 ### 5.5 The way back
 
