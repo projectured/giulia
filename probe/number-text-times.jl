@@ -78,7 +78,7 @@ end
 # The towers of Hanoi with 20 disks print 1,048,575 lines.
 mktempdir() do folder
     with_new_server(folder) do send
-        text = read(joinpath(@__DIR__, "..", "test", "HanoiProgram.gl"), String)
+        text = read(joinpath(@__DIR__, "..", "example", "hanoi.gl"), String)
         first(send("set", "main"; input = text)) == 0 || error("the program of the towers was refused")
         path, source = joinpath(folder, "hanoi"), joinpath(folder, "hanoi.jl")
         first(send("build", "main", "solve_hanoi(Vector{String})", path)) == 0 || error("the build of the towers failed")

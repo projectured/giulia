@@ -297,7 +297,7 @@ also need a new seed.
     does it, so its order is one that stock Julia gives. The tests compare the output of tasks only with a file.
 - [x] **Step 4: `parse` and `tryparse`, and the proof.** Section 5.4.
   *Done when* 10,000 random texts for each type, half of them wrong, give the number, the exception with the same `msg`, or the `nothing` of stock Julia; and the program of section 1 comes into
-  the repository as `test/HanoiProgram.gl`. Its executable gives the output of stock Julia for 1 to 10 disks. The report of the step has the measures of section 7.
+  the repository as [`example/hanoi.gl`](../../example/hanoi.gl). Its executable gives the output of stock Julia for 1 to 10 disks. The report of the step has the measures of section 7.
   *Built on 2026-12-23.* The step keeps the seed of the branch `c-memory`: with it, `SeedTest` passes and `CloneTest` needs 11.6 % of the budget.
   [Decision 176](../../documentation/design/architecture-decisions.md#176-the-run-process-reads-a-number-from-a-text-as-julia-does) has the design, and
   [NumberTextTest.jl](../../test/NumberTextTest.jl) the tests. It uses the fixed numbers 139 for the entry of the machine, 91 for the helper, and 36 and 37 for the faults, because other

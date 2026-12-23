@@ -9,7 +9,7 @@ digraph plan_map {
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   S8 [label="Stage 8 · the common\nprogram of a team\n2 of 6 steps\n(in work)"];
   R [label="Restrictions of a function\n1 of 4 steps\n(in work)"];
-  E [label="E · tasks and files\n1 of 7 steps\n(in work)"];
+  E [label="E · tasks and files\n2 of 7 steps\n(in work)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n4 of 6 steps\n(in work)"];
   H [label="A struct as a function,\nfirst item of a list\n1 of 3 steps\n(in work)"];
   Y [label="Tests of a land run on GitHub\n4 of 5 steps\n(in work)"];
@@ -17,7 +17,6 @@ digraph plan_map {
   A [label="A · values, library\n1 of 6 steps\n(in work)"];
   J [label="Operations\n4 of 7 steps\n(in work)"];
   S10 [label="Stage 10 · the test results\ngo with a version\n3 of 5 steps"];
-  PR [label="Print of plain values\n2 of 4 steps\n(in work)"];
   S5 [label="Stage 5 · the copy\nof a live program\n3 of 6 steps"];
   B [label="B · calls and closures\n1 of 6 steps\n(in work)"];
   C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];
@@ -54,8 +53,6 @@ digraph plan_map {
   A -> P;
   B -> J [label="steps 3, 4"];
   J -> P;
-  J -> PR [label="step 2", style=dashed];
-  PR -> A [label="step 4"];
   B -> H [label="step 3"];
   H -> P;
   D -> P;
