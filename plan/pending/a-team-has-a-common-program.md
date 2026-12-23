@@ -1,8 +1,8 @@
 # A team has a common program
 
 > **Status (2026-12-23):** approved by the owner on 2026-12-22, with its proposals 1 to 15 (section 2). Step 1, the probe, is done on 2026-12-22. Section 9 has its results. The owner
-> approved its seven corrections on the same day, and sections 2 to 5 have them. Step 2, the git branch that follows, is done on 2026-12-23 on the
-> branch `git-branch-follows`, and section 10 says how it is built and what it costs. It is the plan of stage 8 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store
+> approved its seven corrections on the same day, and sections 2 to 5 have them. Step 2, the git branch that follows, is done on 2026-12-23, and
+> section 10 says how it is built and what it costs. Step 3, what the tests must show, is done on the same day, and section 11 says the same for it. It is the plan of stage 8 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store
 > with many agents. Step 4 waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md), and step 5 for its step 5.
 
 ## 1. The goal
@@ -285,13 +285,13 @@ and asks the owner.
 
   *Done when* the plan has the numbers, and the owner saw what the probe found. The probe stops the plan when a history of git is wrong after a second try, or when
   a test of part 2 has two outcomes for a reason that is not in the test.
-- [x] **Step 2: the git branch that follows.** Done on 2026-12-23 ([section 10](#10-how-step-2-is-built)), on the branch `git-branch-follows`. Section 3.3, the setting `git`, the lock, the list of commits, `--message`, `giulia branch-settings` and
+- [x] **Step 2: the git branch that follows.** Done on 2026-12-23 ([section 10](#10-how-step-2-is-built)). Section 3.3, the setting `git`, the lock, the list of commits, `--message`, `giulia branch-settings` and
   `giulia branches`. It comes first, because it answers the main concern of the owner.
   *Done when* 16 agents edit one branch at the same time, and git has one commit for each move, in the order of the moves, with its text. `giulia load` of each commit
   gives the version that the store had. Kills at random times lose no commit and make none two times, also a kill of git that leaves a lock file,
   a text for git that ends too early, and a commit of another writer between two tries. A commit of another writer to the files of the program stops the commits, and they go
   on after `load` and `merge`.
-- [ ] **Step 3: what the tests must show.** Section 3.2: the candidates, `no-worse`, `all-pass`, and `collect`.
+- [x] **Step 3: what the tests must show.** Done on 2026-12-23 ([section 11](#11-how-step-3-is-built)). Section 3.2: the candidates, `no-worse`, `all-pass`, and `collect`.
   *Done when* each command that moves a branch has a test with an edit that passes and with one that is refused, for both values. Each row of the table of section 3.2
   has a test, for a test and for an error. A refused edit changes nothing that a command shows. A crash between any two lines of section 3.2 leaves the branch at the
   version before or at the version after.
@@ -645,3 +645,65 @@ transaction, so `end_change_answer` writes the commit into the answer, before th
 **The cost, in the exact measures of 2026-12-23.** The seed in git is 2.9 % larger, because it has 97 more functions. The `set` in the code of the compiler needs 2.8 % more instructions, because an edit asks whether
 a git branch follows its branch. Four small requests need 4 to 7 % more, about 100,000 instructions each, because SQLite reads the text of three more tables at the start of each request. The owner accepted
 these costs on 2026-12-23. One query in place of two can make the `set` cheaper; it is not built. An edit of an older program needs 14 % fewer instructions.
+
+## 11. How step 3 is built
+
+Step 3 started on 2026-12-23, with the word of the owner, on the branch `branch-tests`. All that this section adds to section 3.2 is a choice of the assistant.
+
+### 11.1 The data
+
+- **The setting** is a row of `branch_settings` with the name `tests` and the value `no-worse` or `all-pass`.
+- **A candidate has a row in the table `kept`,** with the reason `candidate <number of the branch>`. Section 3.1 has a new table `candidates` for it. The row in `kept` is needed in each case, because `collect` reads it, and it
+  says all that the table would say. So no new table comes, and no request pays for the text of one more table.
+- **Two small queries read a branch with its settings:** the one that each request has already, and one for the settings. One query with two joins needed about 90,000 instructions more in a rename, 4 %, because SQLite plans it in
+  each request.
+
+### 11.2 A move of a branch with the setting
+
+1. Take the lock of the branch. Delete each candidate that a crash left.
+2. Make the edit or the merge in the newest version. Write the new version and its row in `kept`, in one transaction. The branch does not move.
+3. A copy of the process runs the tests of the candidate, and compares with the version before when `no-worse` needs it.
+4. Move the branch, delete the row in `kept`, and add the commit to the list, in one transaction. When the setting does not hold, only the row goes away.
+5. Make the commits of the list, give the lock free, and answer.
+
+- **A request that began before the setting came** finds it in the transaction that would move the branch. It then cancels, takes the lock, and begins again.
+- **Each command that moves the branch runs the tests,** also `rename` and `move`. A rename can make a function a test, and a new test must pass.
+- **An instance waits for the tests** before it gets the word that the edit of its code holds.
+- **When `delete-branch` takes the branch away during the tests,** the request is refused.
+- **When the process of the tests has a fault,** the move is refused, because nobody knows if the setting holds.
+
+### 11.3 What the setting compares
+
+- **A test** is the same test when its function is the same thing, so also after a rename. **A definition with an error** is the same one when it is the same thing. When it had another error before, it does not count as a new error.
+- **A test that can not run, because it reaches a definition with an error,** does not pass.
+
+### 11.4 The answer
+
+| Field | When | What it has |
+|---|---|---|
+| `refused` | the setting does not hold | the setting, the tests, and the definitions with an error that broke it. `program` is then the version that the branch keeps, and the exit code is 1. |
+| `failed_before` | some tests pass neither before nor after the move | their names; the text of the commit has them too |
+| `errors_before` | some definitions had an error before and have one now | their names |
+| `removed_tests` | the version before has tests that the new one does not have | their names; the text of the commit has them too |
+
+### 11.5 The parts of the step
+
+- [x] **Part 1:** the setting, the candidate, the move after the tests, `no-worse`, `all-pass`, and `collect`.
+- [x] **Part 2:** the tests: each command with both values, each row of the table of section 3.2, a refused edit that changes nothing, and the crashes.
+- [x] **Part 3:** the documents, the exact measures, and the check that the old seed still passes `SeedTest` and `CloneTest`.
+
+### 11.6 What the work found
+
+- **A `collect` during a merge gave git a program without most of its definitions.** Step 2 had this fault, and the merges before it answered `"passed": 0` in the same case. The memory of a request reads a thing
+  when it needs it, by the line of its program, and `collect` changes the lines. Without the setting `tests`, a `collect` had to end in the few milliseconds between the read and the commit. With it, the tests
+  run in this time. In trials that force this order, 2 of 11 merges had a wrong commit before the repair, and none of 11 after it. An edit that
+  brings an old text back could also write a state that names a deleted record, or end with `the store has no such record`. A request that finds a `collect` in its transaction now begins again.
+  This repair is on `main` since 2026-12-23 as a branch of its own (merge 4f36507d), because each store without the setting needs it too.
+- **The random comparison `git-moves`** ran 32 rounds in two runs. It checked 502 moves against the setting of their time, and 82 of them were refused. No answer, commit or program differs from the model, also with
+  39 stopped servers and 65 stopped clients.
+- **14 faults that were put into the new code** are all found by `BranchRuleTest`. Five of them were missed at first. Four got a case, and one was in a condition that could never decide anything, so the condition is gone.
+- **With `no-worse`, no `move` of a definition is refused,** because it changes no result. The tests have a refused `move` only with `all-pass`, where a fault of before counts. Each other command has an edit that passes
+  and one that is refused, for both values.
+- **A branch without the setting pays nothing that the measures show.** In a program of 10,000 functions, a rename needs 2.09 to 2.16 million instructions, and 2.09 to 2.18 million without this step. The `show`, `uses` and `list` requests
+  differ by less than two runs of one commit do. An edit of an older program with 20 edits by others needs 0.5 % more, and a build without an edit 0.4 to 1.0 % more. The `set` before a build needs the same.
+- **The rounds after the last change of the code:** 12 rounds of `git-moves` checked 168 moves against the setting of their time, and 38 of them were refused. No round has a difference.

@@ -117,7 +117,8 @@ changed: compute_price(Int), test_compute_price()
 - **The first commit** has the whole program. When the git branch has a program already, the branch of the store must have all its edits. Otherwise the setting is
   refused.
 - **The text of a commit** starts with the text of `--message`. Without one, the first line says the command and the definitions, such as `set: wrap(Int)`. Below it are the
-  source of a merge and the names of the definitions that the move changed or removed.
+  source of a merge and the names of the definitions that the move changed or removed. With the setting `tests`, the lines `failed before:` and `removed tests:` name the tests that
+  did not pass before too, and the tests that went away ([server.md](server.md#a-branch-whose-tests-must-pass)).
 - **The author** is the person in the settings of git, as `git var GIT_AUTHOR_IDENT` says. The committer is `Giulia`.
 - **Each commit has a row in `commits`.** So `giulia load` of a commit gives the program that the branch had.
 - **A folder with files can not have the branch open.** The commit changes no file there, so git would show each file as changed.
@@ -125,7 +126,8 @@ changed: compute_price(Int), test_compute_price()
 
 ### A move and its commit
 
-One request at a time moves a branch that has the setting. A branch without the setting has no lock and no cost.
+One request at a time moves a branch that has the setting. A branch without a setting has no lock and no cost. When the branch has also the setting `tests`, the tests run between the
+steps 1 and 2, and step 2 occurs only when the setting holds ([server.md](server.md#a-branch-whose-tests-must-pass)).
 
 | Step | What the request does |
 | --- | --- |
