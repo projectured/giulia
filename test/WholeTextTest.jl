@@ -218,6 +218,28 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
                 ask("set", "main", "one.gl"; input = method)
                 @test set_whole("const A = 1", "one.gl") == changes && show() == "# group one.gl\n\nconst A = 1\n\n# group two.gl$rest"
             end
+            # A set of restrictions shows the line too. A whole text without the line takes the set away, and a new method does not.
+            set_whole("# group one.gl\nconst A = 1\n# group two.gl\nkeeps(solve, ends)")
+            ask("set", "main", "one.gl"; input = method)
+            @test show() == "# group one.gl\n\nconst A = 1\n\n$method\n# group two.gl\n\nkeeps(solve, ends)\n"
+            @test set_whole("const A = 1", "one.gl") == ["removed solve(Int)"] && show() == "# group one.gl\n\nconst A = 1\n\n# group two.gl\n\nkeeps(solve, ends)\n"
+            with_set = "# group one.gl\n\nkeeps(solve, ends)\n\n$method"
+            @test "moved solve" in set_whole(with_set) && show() == with_set && set_whole(with_set) == []
+            @test set_whole(replace(with_set, "ends" => "reads_only")) == ["changed solve"]
+            @test set_whole("# group one.gl\n\n$method") == ["changed solve"]
+            @test show() == "# group one.gl\n\n$method"
+            # The line with a set in a text of one group is about its own function, and not about each function with this set.
+            set_whole("# group one.gl\nconst A = 1\n# group two.gl\nkeeps(walk, ends)")
+            @test set_whole("const A = 1\nkeeps(solve, ends)", "one.gl") == ["added solve"]
+            @test show() == "# group one.gl\n\nconst A = 1\n\nkeeps(solve, ends)\n\n# group two.gl\n\nkeeps(walk, ends)\n"
+            # The number in the line says which function it is, as in the line without a set. The old name is then a new function.
+            number = find_number(server, "solve")
+            for line in ("function run$number end", "keeps(run$number, reads_only)")
+                set_whole("# group one.gl\n\n$line\n\nfunction solve end\n")
+                @test find_number(server, "run") == number != find_number(server, "solve")
+                set_whole("# group one.gl\n\nfunction solve$number end\n")
+                @test find_number(server, "solve") == number
+            end
         end
     end
 
@@ -255,8 +277,8 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             @test write_program(make_checked_program(checked.program)) == show()
             # The line of an error counts from the start of the text.
             @test set("const A = 1\n\n# group state.gl\nconst B = 2\n\nx = 1\n# group new.gl\n\ny = 2\n") ==
-                  """{"errors": [{"line": 6, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `function` and `const`"}, """ *
-                  """{"line": 9, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `function` and `const`"}]}"""
+                  """{"errors": [{"line": 6, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `function`, `const` and `keeps`"}, """ *
+                  """{"line": 9, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `function`, `const` and `keeps`"}]}"""
         end
     end
 
@@ -337,6 +359,10 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
 end
 
 @testset "a whole text gives the program of this text" begin
+    # The comparison reads the line of a function with a set as its line without a set.
+    for (with_set, line) in ("keeps(walk, ends)" => "function walk end", "# A note.\nkeeps(walk₅, Algorithm, ends)" => "# A note.\nfunction walk₅ end")
+        @test find_head(with_set) == find_head(line) && match(DEFINED_NAME, with_set).captures == match(DEFINED_NAME, line).captures
+    end
     counts = compare_whole_texts(MersenneTwister(63), 120)
     @test counts[:same] > 150 && counts[:changed] > 50 && counts[:from_empty] > 5 && counts[:groups] > 25 && counts[:refused] > 10
 end
