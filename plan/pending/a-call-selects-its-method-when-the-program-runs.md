@@ -2214,6 +2214,9 @@ the questions keep an answer for each made thing.
 - [x] **Step 2.4: a method of a type in braces,** `function Box{T}(value) where {T}`, from its text to its code.
 - [ ] **Step 2.5: the ends.** The limit of 5 types inside each other, the errors for two slots with one type in Julia, the random comparisons, the documents and the decision.
 
+**The numbers for the last merge,** from the session "Giulia coordinator" on 2026-12-23. They change one time, at this merge, after one more question to that session: node kinds 55 and 56, `FAULT_NOT_YET` 34 as
+the last kind, question kinds 44 and 45 with their place in `list_row_constants()` of `server/ComputedTables.gl`, and decision 174.
+
 **What step 2.1 decided:**
 
 - **The name of a type is above it in its description:** the list of `Box{Int}` is `Box`, `AbstractBox{Int}`, `AbstractBox`. So `value isa Box` and a call of `f(box::Box)` work in the run today. Only a type
