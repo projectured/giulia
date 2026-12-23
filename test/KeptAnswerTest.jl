@@ -10,6 +10,8 @@ load_helpers("QuestionComparison")
     @test counts.cycle_edits >= 10 && counts.in_cycles >= 100
     @test counts.changes >= 10 && counts.effects >= 30 && counts.unknown >= 30 && counts.functions >= counts.unknown + 500
     @test counts.declared_yes >= 8 && counts.declared_no >= 5
+    # Some functions print and have no other effect outside of the program.
+    @test counts.prints >= 10
     # The fact "reads only" has the fields that a function can change, and a yes and a no that come from `reads_only` and from `writes`.
     @test counts.field_changes >= 10 && counts.declared_reads >= 5 && counts.declared_writes >= 5
     # The fact "the same result each time" has a no without an effect outside of the program, and a yes that comes from `same_result`.
