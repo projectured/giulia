@@ -114,7 +114,7 @@ function find_empty_index_type!(checker::FunctionChecker, node::Node)
         return find_method_result_type!(checker, node, get_first_slot(names, name))
     end
     type = find_type!(checker, name, node)
-    if type == 0
+    if type == 0 || !check_inner_union!(checker, type, node)
         return 0
     end
     return get_vector_type(names, type)

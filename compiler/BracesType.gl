@@ -401,6 +401,43 @@ function describe_parts_fault(program::Program, type::Int)::String
     return ""
 end
 
+# Why a type in braces needs another text, or "": Julia makes one type of a union and of the same union without a member that is below another one, and the braces of
+# a type compare the types in them.
+function describe_inner_union(program::Program, type::Int)::String
+    names = program.names
+    if is_tuple_type(names, type)
+        for part in get_part_types(names, type)
+            fault = describe_inner_union(program, part)
+            if fault != ""
+                return fault
+            end
+        end
+        return ""
+    elseif !is_union_type(names, type)
+        return ""
+    end
+    members = get_member_types(names, type)
+    for member in members
+        for other in members
+            if member != other && is_subtype(program, member, other)
+                return combine_texts(["write ", get_text(names, make_union_type(names, remove_member(members, member))), " in place of ", get_text(names, type),
+                    " in braces, because ", get_text(names, member), " is below ", get_text(names, other)])
+            end
+        end
+    end
+    return ""
+end
+
+function remove_member(members::Vector{Int}, member::Int)
+    kept = Int[]
+    for other in members
+        if other != member
+            push!(kept, other)
+        end
+    end
+    return kept
+end
+
 # ------------------------------------------------------------------------------------------------------------ the check of a definition
 
 # Put an unknown type into the tree of a definition at each place of a type parameter, such as `#T {Item}` for the `T` of `struct Box{T<:Item}`. The check of the

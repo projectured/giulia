@@ -870,11 +870,32 @@ end
 function accepts_fewer_types(program::Program, method::Int, other::Int)
     signature = find_compared_signature(program, method)
     other_signature = find_compared_signature(program, other)
-    if length(signature.parameters) + length(other_signature.parameters) == 0
-        return fits_types(program, signature.types, other_signature.types) && !fits_types(program, other_signature.types, signature.types)
+    return is_covered(program, signature, other_signature) && !is_covered(program, other_signature, signature)
+end
+
+# Whether each call that fits a method also fits another one with the same number of arguments.
+function is_covered(program::Program, signature::MethodSignature, other::MethodSignature)
+    if length(signature.parameters) + length(other.parameters) == 0
+        return fits_types(program, signature.types, other.types)
     end
-    return fits_each_call(program, make_general_call(program, signature), other_signature, 1) &&
-           !fits_each_call(program, make_general_call(program, other_signature), signature, 1)
+    return fits_each_call(program, make_general_call(program, signature), other, 1)
+end
+
+# Another method of the same name that accepts the same calls as a method, or 0. The two have different slots, as `f(#1<:Int, #1)` and `f(Int, Int)`, and in Julia
+# they are one method.
+function find_equal_method(program::Program, method::Int)
+    names = program.names
+    signature = ask_signature(program, method)
+    count = length(get_slot_types(names, method))
+    for other in ask_methods(program, find_function_name(program, method))
+        if other != method && length(get_slot_types(names, other)) == count && !has_unchecked_type(program, other)
+            other_signature = ask_signature(program, other)
+            if is_covered(program, signature, other_signature) && is_covered(program, other_signature, signature)
+                return other
+            end
+        end
+    end
+    return 0
 end
 
 # The signature of a method that the comparison of two methods uses. The default constructor of `Box{Int}` is `Box{T}(value) where {T}` in Julia, with the limits of the

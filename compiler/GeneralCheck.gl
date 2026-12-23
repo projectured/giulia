@@ -128,7 +128,24 @@ function check_name_braces!(checker::FunctionChecker, tree::Node)
             "; this method makes the value with `new`"]))
         return false
     end
+    if checker.has_unknown_types
+        check_equal_method!(checker, tree)
+    end
     return true
+end
+
+# Check that no other method accepts the same calls as a method with type parameters.
+function check_equal_method!(checker::FunctionChecker, tree::Node)
+    names = checker.program.names
+    method = get_general_slot(names, get_positional_slot(names, checker.slot))
+    if has_unchecked_type(checker.program, method)
+        return
+    end
+    other = find_equal_method(checker.program, method)
+    if other != 0
+        add_sure_error!(checker, tree, combine_texts([get_text(names, method), " and ", get_text(names, other),
+            " accept the same calls, and Julia has one method for them; take one of them away"]))
+    end
 end
 
 # What to do about a call that fits two methods, where none accepts fewer types. The default constructor of `Box{T}` has the limits of the struct, so a method

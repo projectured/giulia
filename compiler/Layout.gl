@@ -136,12 +136,20 @@ function check_type_parts!(program::Program, layout::Layout, node::Node, type::I
     if !has_braces(names, type)
         return true
     end
+    message = ""
     for part in get_type_arguments(names, type)
-        if !is_type_value(names, part) && !check_named_types!(program, layout, node, get_part_type(names, part))
-            return false
+        if !is_type_value(names, part)
+            part_type = get_part_type(names, part)
+            if !check_named_types!(program, layout, node, part_type)
+                return false
+            elseif message == "" && !is_union_type(names, type) && !is_tuple_type(names, type)
+                message = show_unknown_types(describe_inner_union(program, part_type))
+            end
         end
     end
-    message = describe_parts_fault(program, type)
+    if message == ""
+        message = describe_parts_fault(program, type)
+    end
     if message != ""
         add_layout_error!(layout, node, message)
         return false

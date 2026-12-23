@@ -2217,6 +2217,12 @@ the questions keep an answer for each made thing.
 **The numbers for the last merge,** from the session "Giulia coordinator" on 2026-12-23. They change one time, at this merge, after one more question to that session: node kinds 55 and 56, `FAULT_NOT_YET` 34 as
 the last kind, question kinds 44 and 45 with their place in `list_row_constants()` of `server/ComputedTables.gl`, and decision 174.
 
+**What the last merge must check in the operations with open values,** from the session "Giulia operation functions" on 2026-12-23:
+
+- An operation with an open value goes through `find_select_type!`. When a method with type parameters can take the values, the obstacle `NOT_IN_RUN_YET` must reach the operation too.
+- The new check of `push!` and of `object[index] = value` reads the types of each possible method. It needs `get_method_types` in place of `get_slot_types`.
+- Only a struct without type parameters gets the second default constructor `new Row(Any, Any)`.
+
 **What step 2.1 decided:**
 
 - **The name of a type is above it in its description:** the list of `Box{Int}` is `Box`, `AbstractBox{Int}`, `AbstractBox`. So `value isa Box` and a call of `f(box::Box)` work in the run today. Only a type

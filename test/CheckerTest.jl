@@ -360,6 +360,43 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_messages(methods * "function f(x::T) where {T} return T(3) end\nfunction g() return f(1.5) + 0.5 end\nfunction h() return f(Label(2)).size end\nfunction k() return f(\"a\") end") == Dict()
     end
 
+    @testset "two methods that accept the same calls are one method in Julia" begin
+        definitions = "abstract type Item end\nstruct Label <: Item size::Int end\nstruct Bag{T<:Item} item::T end\n"
+        find_messages(text) = Dict(slot => [message for (_, message) in errors] for (slot, errors) in find_check_errors(definitions * text))
+        # The error is at the method with type parameters.
+        for (parameters, type, other_types, slot, other_slot) in (
+                ("a::T, b::T) where {T<:Int}", "Int", "a::Int, b::Int", "f(#1<:Int, #1)", "f(Int, Int)"),
+                ("a::Bag{<:Item}, b::Vector{T}, c::T) where {T}", "Int", "a::Bag, b::Vector{T}, c::T) where {T}", "", ""),
+                ("a::Union{T,Item}, b::T) where {T<:Item}", "Item", "a::Item, b::Item", "f(Union{#1<:Item,Item}, #1)", "f(Item, Item)"))
+            text = "function f($parameters return 1 end\nfunction f($other_types$(endswith(other_types, "}") ? "" : ")") return 2 end"
+            found = find_messages(text)
+            if slot == ""
+                @test length(found) == 2 && all(messages -> occursin("accept the same calls", only(messages)), values(found))
+            else
+                @test found == Dict(slot => ["$slot and $other_slot accept the same calls, and Julia has one method for them; take one of them away"])
+            end
+        end
+        # One more call for one of the two methods, and they are two methods.
+        for text in ("function f(a::T, b::T) where {T<:Union{Int,String}} return 1 end\nfunction f(a::Int, b::Int) return 2 end",
+                     "function f(a::Vector{T}, b::T) where {T<:Int} return 1 end\nfunction f(a::Vector{Int}, b::Int) return 2 end",
+                     "function f(a::T, b::T) where {T<:Int} return 1 end\nfunction f(a::Int, b::Int, c::Int) return 2 end")
+            @test find_messages(text) == Dict()
+        end
+    end
+
+    @testset "a union in braces has no member below another one" begin
+        definitions = "abstract type Item end\nstruct Label <: Item size::Int end\nstruct Box{T} value::T end\n"
+        advice(text, type = "Union{Item,Label}", member = "Label") = Dict(text => ["write Item in place of $type in braces, because $member is below Item"])
+        find_messages(text) = Dict(slot => [message for (_, message) in errors] for (slot, errors) in find_check_errors(definitions * text))
+        for call in ("Union{Label,Item}[]", "Union{Label,Item}[Label(1)]", "Vector{Union{Label,Item}}(undef, 3)", "Box{Union{Label,Item}}(Label(1))", "Tuple{Int,Union{Label,Item}}[]")
+            @test find_messages("function f() return $call end") == advice("f()")
+        end
+        @test find_messages("function f(x::T) where {T<:Item} return Union{T,Item}[] end") == advice("f(Item)", "Union{T,Item}", "T")
+        @test find_messages("function f(x) return x isa Vector{Union{Label,Item}} end") == advice("f(Any)")
+        # Outside of braces each value of the union is a value of the wider member.
+        @test find_messages("function f(x::Union{Label,Item}) return x isa Label end\nfunction g() return f(Label(1)) end") == Dict()
+    end
+
     @testset "a test whose exact code always stops runs" begin
         head = "struct Label size::Int end\nfunction get_largest(items::Vector{T}) where {T} if items[1] < items[2] return items[2] end; return items[1] end\n"
         @test find_check_errors(head * "function test_order()\n return get_largest([Label(1), Label(2)]).size == 2\nend") == Dict()

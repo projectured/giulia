@@ -40,7 +40,8 @@ const TYPE_DEFINITIONS = """
     const Bin = Slot{Int}
     """
 
-const PLAIN_TYPES = ["Int", "String", "Any", "Nothing", "Item", "Label", "Image", "Tray"]
+const PLAIN_TYPES = ["Int", "Int", "String", "String", "Any", "Any", "Nothing", "Nothing", "Item", "Item", "Label", "Label", "Image", "Image", "Tray", "Tray",
+                     "UInt8", "Bool", "Signed", "Integer", "Real", "Number", "AbstractString"]
 const TYPE_COUNTS = ["Vector" => 1, "Holder" => 1, "NamedHolder" => 2, "Box" => 1, "Slot" => 2, "Shelf" => 1]
 
 "The text of a random type, with at most `depth` types inside each other."
@@ -80,7 +81,7 @@ function compare_random_types(random, count)
     differences = String[]
     for _ in 1:count
         text, other_text = make_random_type(random, 3), make_random_type(random, 3)
-        rand(random, Bool) && (other_text = replace(text, r"Int|Label|String" => "Any", count = 1))
+        rand(random, Bool) && (other_text = replace(text, r"\b(Int|Label|String|UInt8)\b" => rand(random, ["Any", "Real"]), count = 1))
         type, other = read_compiler_type(program, text), read_compiler_type(program, other_text)
         julia_type, julia_other = read_julia_type(program_module, text), read_julia_type(program_module, other_text)
         if julia_type === nothing || julia_other === nothing
@@ -108,9 +109,9 @@ end
 
 # ----------------------------------------------------------------------------------------------------------------------- the rule of the selection
 
-const LIMIT_TYPES = ["", "", "", "<:Item", "<:Item", "<:Union{Int,String}", "<:Vector", "<:Holder"]
+const LIMIT_TYPES = ["", "", "", "<:Item", "<:Item", "<:Union{Int,String}", "<:Vector", "<:Holder", "<:Integer", "<:Real"]
 const PLAIN_ARGUMENT_TYPES = ["Any", "Int", "String", "Item", "Label", "Vector{Int}", "Vector", "Vector{<:Item}", "Box", "Box{Int}", "Holder", "Holder{Int}",
-                              "Union{Nothing,Int}", "Union{Int,String}", "Cell"]
+                              "Union{Nothing,Int}", "Union{Int,String}", "Cell", "UInt8", "Integer", "Real", "Vector{<:Integer}"]
 const OPEN_ARGUMENT_TYPES = ["T", "T", "T", "Vector{T}", "Vector{T}", "Vector{<:T}", "Box{T}", "Box{<:T}", "Holder{T}", "Holder{Vector{T}}", "Slot{T}", "Slot{T,T}",
                              "NamedHolder{T,Int}", "Union{Nothing,T}", "Union{Int,T}", "Vector{Union{Nothing,T}}", "Union{Nothing,Vector{T}}", "Vector{Vector{T}}",
                              "Vector{<:Vector{T}}", "Tuple{T,T}", "Tuple{T,Int}", "Vector{Tuple{T,Int}}", "Vector{Box{T}}"]
@@ -140,7 +141,7 @@ end
 "The text of the type of a random value. What stands in its braces can be open."
 function make_random_value_type(random, depth)
     choice = rand(random, 1:12)
-    (depth <= 1 || choice <= 4) && return rand(random, ["Int", "Int", "String", "Label", "Image", "Nothing", "Tray"])
+    (depth <= 1 || choice <= 4) && return rand(random, ["Int", "Int", "Int", "UInt8", "String", "String", "Label", "Label", "Image", "Image", "Nothing", "Tray"])
     choice <= 6 && return string("Vector{", make_random_part(random, depth - 1), "}")
     choice <= 8 && return string("Box{", make_random_part(random, depth - 1), "}")
     choice == 9 && return string("Slot{", make_random_part(random, depth - 1), ",", make_random_part(random, depth - 1), "}")
@@ -163,8 +164,8 @@ function make_fitting_type(random, text, names)
         return string("Slot{", last(parts), ",", first(parts), "}")
     end
     startswith(text, "Slot{") && length(split_parts(text[6:(end - 1)])) == 1 && return string(text[1:(end - 1)], ",Int}")
-    text in ("Any", "Item", "Vector", "Box", "Holder") && return Dict("Any" => "String", "Item" => "Image", "Vector" => "Vector{Any}", "Box" => "Box{Int}", "Holder" => "Tray")[text]
-    return text
+    fitting_types = Dict("Any" => "String", "Item" => "Image", "Vector" => "Vector{Any}", "Box" => "Box{Int}", "Holder" => "Tray", "Integer" => "UInt8", "Real" => "Int")
+    return get(fitting_types, text, text)
 end
 
 "The parts of a list in braces."
@@ -260,6 +261,44 @@ function compare_random_selections(random, count)
         end
     end
     return differences, counts
+end
+
+const CLOSE_TYPES = ["T", "T", "T", "Int", "Label", "Item", "Any", "Union{T,Int}", "Union{T,Item}", "Union{Label,Item}", "Union{T,Label}", "Box{T}", "Box{Int}", "Box{<:Item}", "Box{<:T}",
+                     "Tuple{T,Int}", "Tuple{Int,T}", "Tuple{T,T}", "Union{Tuple{Int,T},Tuple{T,T}}"]
+const CLOSE_LIMITS = ["<:Int", "<:Int", "<:Label", "<:Item", ""]
+
+"""
+The random pairs of methods that are one method in only one of stock Julia and the compiler. The types are so few that many pairs accept the same calls, such as
+`f(::T, ::T) where {T<:Int}` and `f(::Int, ::Int)`.
+"""
+function compare_equal_methods(random, count)
+    program_module = define_in_julia(TYPE_DEFINITIONS)
+    program = ask_about(TYPE_DEFINITIONS)
+    differences = String[]
+    equal_count = 0
+    for index in 1:count
+        slots, signatures = String[], Any[]
+        for _ in 1:5
+            types = rand(random, CLOSE_TYPES, 2)
+            parameters = any(type -> occursin(r"\bT\b", type), types) ? string(" where {T", rand(random, CLOSE_LIMITS), "}") : ""
+            reading = Compiler.read_definitions("function f$index(a::$(types[1]), b::$(types[2]))$parameters\nend\n", program.names)
+            isempty(reading.error_messages) || error(reading.error_messages[1])
+            number = reading.definitions[1].slot
+            program.names.texts[number] in slots && continue
+            Compiler.set_definition!(program, number, Compiler.get_read_definition_text(reading, 1))
+            push!(slots, program.names.texts[number])
+            push!(signatures, Core.eval(program_module, Meta.parse(string("Tuple{", join(types, ","), "}", parameters))))
+        end
+        Compiler.update_program!(program)
+        for (slot, signature) in zip(slots, signatures)
+            equal = [other for (other, other_signature) in zip(slots, signatures) if other != slot && other_signature == signature]
+            equal_count += !isempty(equal)
+            number = Compiler.find_equal_method(program, Compiler.get_number!(program.names, slot))
+            found = number == 0 ? "" : program.names.texts[number]
+            (isempty(equal) ? found == "" : found in equal) || push!(differences, "$slot: Julia has the equal methods $equal, and the compiler $(repr(found))")
+        end
+    end
+    return differences, equal_count
 end
 
 const STRUCT_HEADS = ["{P}" => ["P"], "{P}" => ["P", "Int"], "{P}" => ["Vector{P}", "P"], "{P<:Item}" => ["P"], "{P<:Item}" => ["P", "String"], "{P,Q}" => ["P", "Q"],
@@ -884,6 +923,9 @@ end
 
 @testset "methods with type parameters" begin
     @test compare_random_selections(Xoshiro(1), 300)[1] == []
+    differences, equal_count = compare_equal_methods(Xoshiro(1), 300)
+    @test differences == []
+    @test equal_count > 10
     @test compare_random_constructors(Xoshiro(1), 150)[1] == []
     names = ["show_largest", "show_channel", "show_lists", "show_pairs", "show_boxes", "show_keywords", "show_closures", "show_places", "show_tests", "show_tree",
              "throw_exact", "throw_place"]

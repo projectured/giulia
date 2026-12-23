@@ -825,7 +825,8 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
     if is_plain_type(type)
         return type
     elseif is_vector_type(names, type)
-        if find_type!(checker, get_element_type(names, type), node) == 0
+        element = get_element_type(names, type)
+        if find_type!(checker, element, node) == 0 || !check_inner_union!(checker, element, node)
             return 0
         end
         return type
@@ -878,7 +879,8 @@ function find_braces_type!(checker::FunctionChecker, type::Int, node::Node)::Int
     program = checker.program
     names = program.names
     for part in get_type_arguments(names, type)
-        if find_type!(checker, get_part_type(names, part), node) == 0
+        part_type = get_part_type(names, part)
+        if find_type!(checker, part_type, node) == 0 || !check_inner_union!(checker, part_type, node)
             return 0
         end
     end
@@ -902,6 +904,15 @@ function find_braces_type!(checker::FunctionChecker, type::Int, node::Node)::Int
         return 0
     end
     return type
+end
+
+# Check that a type in braces has no member of a union that Julia leaves out, and return whether this holds.
+function check_inner_union!(checker::FunctionChecker, type::Int, node::Node)
+    fault = describe_inner_union(checker.program, type)
+    if fault != ""
+        add_sure_error!(checker, node, fault)
+    end
+    return fault == ""
 end
 
 # Whether a value of a type can exist, as `find_type!` finds it: each struct and each abstract type in it exists, and none has an error or an obstacle.
@@ -2297,6 +2308,9 @@ end
 function find_typed_array_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
     type = find_type!(checker, node.name, node)
+    if type != 0 && !check_inner_union!(checker, type, node)
+        type = 0
+    end
     for value in node.children
         found = find_value_type!(checker, value)
         if type != 0 && found != 0 && !(is_address_type(names, found) && is_address_type(names, type))
