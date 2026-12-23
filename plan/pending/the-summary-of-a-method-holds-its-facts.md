@@ -2001,7 +2001,7 @@ make_list() = List(Int[], 0)                      # it makes a value
 - **No second check in stock Julia.** The random programs have a model in stock Julia, which the generator makes together with the text. **Rejected:** a check that `add_condition_checks` writes into each program for
   stock Julia. It needs the search for the steps a second time, and the source of the compiler has no `maintains` that would use it.
 
-**The tests of part 4.** [StructCheckTest.jl](../../test/StructCheckTest.jl) has 41 kinds of steps in one program, with and without copies, and with a search for free memory at each value and at each check of the code. It
+**The tests of part 4.** [StructCheckTest.jl](../../test/StructCheckTest.jl) has 42 steps in one program, with and without copies, and with a search for free memory at each value and at each check of the code. It
 compares the runs below level 2 with stock Julia. `ExplanationTest`, `InstanceCommandTest` and `BuildTest` have the reason in a test run, in a traced run, in a request and in an executable. The comparison `structs` runs random
 programs against the model.
 
