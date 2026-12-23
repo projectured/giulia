@@ -26,7 +26,7 @@ function with_shared_branches(action, count)
             return answer
         end
         load(store, branch) = ask(store, "load", folder, branch, branch)
-        action(; ask, commit, load, read_file, folder)
+        action(ask, commit, load, read_file, folder)
     end
 end
 
@@ -42,7 +42,7 @@ end
 
 @testset "the file `origins`" begin
     @testset "a merge of another store starts from what came with a small merge" begin
-        with_shared_branches(2) do; ask, commit, load, read_file, folder
+        with_shared_branches(2) do ask, commit, load, read_file, folder
             ask(1, "set", "main"; input = START), commit(1, "main")
             @test read_file("main", "origins") == ""
             load(2, "main"), ask(2, "branch", "alice", "main")
@@ -73,7 +73,7 @@ end
     @testset "a line names the nearest program that git has" begin
         # A `collect` changes no file.
         for collects in (false, true)
-            with_shared_branches(1) do; ask, commit, load, read_file, folder
+            with_shared_branches(1) do ask, commit, load, read_file, folder
                 collect() = collects && @test contains(ask(1, "collect"), "\"kept\"")
                 ask(1, "set", "main"; input = START), commit(1, "main")
                 foreach(branch -> ask(1, "branch", branch, "main"), ("alice", "bob", "carol"))
@@ -99,7 +99,7 @@ end
     end
 
     @testset "a load brings the program of a line later" begin
-        with_shared_branches(2) do; ask, commit, load, read_file, folder
+        with_shared_branches(2) do ask, commit, load, read_file, folder
             ask(1, "set", "main"; input = START), commit(1, "main")
             foreach(branch -> ask(1, "branch", branch, "main"), ("alice", "bob"))
             ask(1, "set", "alice"; input = make_text("wrap", 2)), ask(1, "set", "alice", "new.gl"; input = make_text("fresh", 1)), commit(1, "alice")
@@ -111,7 +111,7 @@ end
             load(2, "alice")
             @test is_good(ask(2, "merge", "own", "alice")) && show_wrap(ask, 2, "alice") == "x + 3"
         end
-        with_shared_branches(2) do; ask, commit, load, read_file, folder
+        with_shared_branches(2) do ask, commit, load, read_file, folder
             ask(1, "set", "main"; input = START), commit(1, "main")
             foreach(branch -> ask(1, "branch", branch, "main"), ("alice", "bob"))
             ask(1, "set", "alice", "new.gl"; input = make_text("fresh", 1) * make_text("other", 1)), commit(1, "alice")
@@ -126,7 +126,7 @@ end
     end
 
     @testset "a definition that went away" begin
-        with_shared_branches(2) do; ask, commit, load, read_file, folder
+        with_shared_branches(2) do ask, commit, load, read_file, folder
             ask(1, "set", "main"; input = START), commit(1, "main")
             foreach(branch -> ask(1, "branch", branch, "main"), ("alice", "bob"))
             ask(1, "delete", "alice", "wrap"), commit(1, "alice")
@@ -140,7 +140,7 @@ end
     end
 
     @testset "two programs with the same files" begin
-        with_shared_branches(2) do; ask, commit, load, read_file, folder
+        with_shared_branches(2) do ask, commit, load, read_file, folder
             ask(1, "set", "main"; input = START), commit(1, "main")
             foreach(branch -> ask(1, "branch", branch, "main"), ("alice", "bob"))
             ask(1, "set", "alice"; input = make_text("wrap", 2)), commit(1, "alice")
@@ -156,7 +156,7 @@ end
     end
 
     @testset "a file that no save wrote" begin
-        with_shared_branches(2) do; ask, commit, load, read_file, folder
+        with_shared_branches(2) do ask, commit, load, read_file, folder
             ask(1, "set", "main"; input = START), commit(1, "main"), ask(1, "branch", "alice", "main")
             ask(1, "set", "alice"; input = make_text("wrap", 2)), commit(1, "alice"), ask(1, "merge", "alice", "main", "--only", "wrap"), commit(1, "main")
             path = joinpath(folder, "origins")

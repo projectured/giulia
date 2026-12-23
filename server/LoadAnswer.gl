@@ -172,53 +172,98 @@ function list_commits(store::Store, git::GitFolder, id::String, known::Vector{St
 end
 
 # The same commits, but each one also behind those whose programs its file `origins` names, when the store does not have them. A definition gets its place from
-# such a program.
+# such a program. The parents of a commit always come before it: when two programs have the same files, a line can name a commit that was made from its own one, and
+# this line changes no order.
 function order_commits(store::Store, git::GitFolder, commits::Vector{GitCommit})
-    waiting = Vector{String}[]               # for each commit, the hashes of the programs that the store does not have
+    hashes = make_text_table()
+    places = Vector{Int}[]                   # the commits with the files of each hash
+    is_new = Bool[]                          # whether the store does not have a program with this hash
+    unknown = Vector{Int}[]                  # for each commit, the hashes that its lines name and that the store does not have
     is_waiting = false
+    ids = make_text_table()
     for commit in commits
-        unknown = String[]
+        get_number!(ids, commit.id)
+        numbers = Int[]
         for line in read_origin_lines(read_commit_text(store, git, commit.id, ORIGINS_FILE))
-            if find_first_saved_program(store, line.hash) == 0
-                push!(unknown, line.hash)
+            number = get_number!(hashes, line.hash)
+            if number > length(places)
+                push!(places, Int[])
+                push!(is_new, find_first_saved_program(store, line.hash) == 0)
+            end
+            if is_new[number] && !has_number(numbers, number)
+                push!(numbers, number)
                 is_waiting = true
             end
         end
-        push!(waiting, unknown)
+        push!(unknown, numbers)
     end
     if !is_waiting
         return commits
     end
-    ids = make_text_table()
-    hashes = make_text_table()
-    places = Int[]                           # the first commit with each hash
+    origins = Vector{Int}[]
     for index in 1:length(commits)
-        get_number!(ids, commits[index].id)
-        if get_number!(hashes, remove_line_end(read_commit_text(store, git, commits[index].id, HASH_FILE))) > length(places)
-            push!(places, index)
+        number = find_number(hashes, remove_line_end(read_commit_text(store, git, commits[index].id, HASH_FILE)))
+        if number != 0
+            push!(places[number], index)
+        end
+        parents = Int[]
+        for parent in commits[index].parents
+            place = find_number(ids, parent)
+            if place != 0
+                push!(parents, place)
+            end
+        end
+        push!(origins, parents)
+    end
+    for index in 1:length(commits)
+        parents = copy(origins[index])
+        for number in unknown[index]
+            is_open = true
+            for parent in parents
+                is_open = is_open && !has_number(unknown[parent], number)
+            end
+            for place in places[number]
+                if is_open && !leads_to(origins, place, index)
+                    push!(origins[index], place)
+                    is_open = false
+                end
+            end
         end
     end
     starts = Int[]
-    origins = Int[]
+    entries = Int[]
     for index in 1:length(commits)
-        push!(starts, length(origins) + 1)
-        for parent in commits[index].parents
-            if find_number(ids, parent) != 0
-                push!(origins, find_number(ids, parent))
-            end
-        end
-        for hash in waiting[index]
-            if find_number(hashes, hash) != 0
-                push!(origins, places[find_number(hashes, hash)])
-            end
+        push!(starts, length(entries) + 1)
+        for place in origins[index]
+            push!(entries, place)
         end
     end
-    push!(starts, length(origins) + 1)
+    push!(starts, length(entries) + 1)
     ordered = GitCommit[]
-    for index in compute_origin_order(starts, origins)
+    for index in compute_origin_order(starts, entries)
         push!(ordered, commits[index])
     end
     return ordered
+end
+
+# Whether a way of `origins` leads from one place to another one. `origins` has the places to which each place leads.
+function leads_to(origins::Vector{Vector{Int}}, start::Int, goal::Int)
+    seen = make_zeros(length(origins))
+    seen[start] = 1
+    waiting = [start]
+    while length(waiting) > 0
+        place = pop!(waiting)
+        if place == goal
+            return true
+        end
+        for origin in origins[place]
+            if seen[origin] == 0
+                seen[origin] = 1
+                push!(waiting, origin)
+            end
+        end
+    end
+    return false
 end
 
 # The text of a file of a commit in the folder of the program, or "".

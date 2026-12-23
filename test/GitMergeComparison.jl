@@ -89,8 +89,12 @@ function make_git_steps!(counts, random, step_count, servers, single, repository
             last(split(line, ' ')) in hashes || fail("the file `origins` of $(branch.name) names a program that git does not have: $line")
         end
     end
-    "Bring the commits of the other server into a server in the order in which they came, and compare the files that it gives for the last one of a branch."
+    """
+    Bring the commits of the other server into a server, and compare the files that it gives for the last one of a branch. The commits come in the order in which
+    they were made, but in any order when only the files are compared. Then one load can bring many commits, and a program can come after one that was made from it.
+    """
     function load!(server)
+        has_all_commits || shuffle!(random, waiting_commits[server])
         while !isempty(waiting_commits[server])
             branch, commit = popfirst!(waiting_commits[server])
             counts[:loads] += 1
@@ -195,7 +199,8 @@ function make_git_steps!(counts, random, step_count, servers, single, repository
         ask_both(target, "show", target.name)
         target.is_committed &= !is_changed
         !target.is_committed && (has_all_commits || rand(random) < 0.4 || !isempty(parents)) && commit!(target, "step $step", parents...)
-        has_same_files[] && return counts[:same_files] += 1
+        # The files stay right when two programs have the same ones, but a merge can start from the other one of the two.
+        has_same_files[] && has_all_commits && return counts[:same_files] += 1
         counts[:different] > 0 && return println("in step $step: $(source.name) $(target.name)")
     end
 end
