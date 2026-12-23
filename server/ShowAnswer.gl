@@ -239,7 +239,7 @@ function list_reaching_callers(bound::BoundProgram, made::MadeCallers, slot::Int
         for reader in load_readers!(program, read)
             question = program.questions[reader]
             if question.kind == ASK_BODY && get_question_state(program, reader) == STATE_VALID && !has_number(callers, question.name) &&
-               !is_closure_slot(program.names, question.name) && is_selecting(program, question.answer, slot, value_slot)
+               is_program_function(program.names, question.name) && is_selecting(program, question.answer, slot, value_slot)
                 push!(callers, question.name)
             end
         end
