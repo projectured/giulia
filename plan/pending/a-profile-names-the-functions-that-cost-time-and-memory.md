@@ -1,7 +1,8 @@
 # A profile names the functions that cost time and memory
 
 > **Status (2026-12-23):** written after two answers of the owner, and approved by the owner on the same day, with the start of step 1. Section 2 says which decisions are the
-> owner's. All others are proposals of the assistant, and the owner approved them with the plan.
+> owner's. All others are proposals of the assistant, and the owner approved them with the plan. Step 1, the probe, is done on the branch `profile`: all its measures hold
+> (section 10). It changes P6. Step 2 waits for the word of the owner.
 
 ## 1. The goal
 
@@ -30,7 +31,7 @@ The other decisions are proposals of the assistant.
 | P3 | The memory has one sample for each new page of 64 KB that the program takes. When this gives less than 1,000 samples, the run starts again with a smaller step, down to each value. | A sample for each value of each program: a program that makes 10 million values then needs many times its time. |
 | P4 | The profile runs the function again and again, each time in a new copy of the process, until it has 1,000 samples or its time is over. A request of an instance and an executable run one time, because they can change something. | One run: a function that needs 5 ms gives 5 samples, which say nothing. |
 | P5 | The run process gives only numbers, and the server finds the names, as for the list of a fault. | Names in the run process. |
-| P6 | Before the code calls a C function, it writes its stack pointer to the place where the entries of the machine write theirs. Then a sample in a C library also has its callers. [The plan of the tasks](a-program-has-tasks-files-and-processes.md) needs the same word, so the plan that comes first builds it. | A search through the stack for the first address in the code: section 5.3 shows how it gives a wrong function. |
+| P6 | **Changed by step 1, and not yet approved in this form.** The code asks the machine for the address of a C function before each call of it. So in a run with a profile, the machine gives the address of a small entry, which writes the stack pointer to the place where the entries of the machine write theirs, and goes on with the C function. The code of a program stays the same, and a run without a profile does nothing for it. | The first form of P6: the code itself writes the word before each call of C. Each program then pays for it, also without a profile. A search through the stack for the first address in the code: section 5.3 shows how it gives a wrong function. |
 | P7 | An executable has its tables only with `giulia build … --profile`. Its code has the same bytes as without the option. | Tables in each executable: about 10 % more code for each user. |
 | P8 | The expression of a sample inside of a function comes from a second compile of only the functions at the top of the answer. | A larger table behind each block of the store. |
 | P9 | A profile stores nothing: no program, no result of a test, no row. | A history of profiles. The exact measures already keep the numbers that must stay good. |
@@ -119,6 +120,11 @@ system for nothing. A list holds at most 1,000 calls: of a deeper recursion, the
 
 A copy of a process does not get the timer of the system, so each copy starts its own.
 
+A sample can stop at an instruction that pops a register at the end of a function. The table has no rows for these places, because no call can wait there. The walk counts such
+instructions up to the next row: each one takes one word from the stack. So the table does not grow.
+
+The walk of a fault keeps the frames that it read. A sample can come while it writes such a frame, so the samples keep frames of their own.
+
 ### 5.2 The memory
 
 The same walk starts when the machine takes a page for the program. The page counts for the list with its size, and a value of more than 16 KB counts with the size of its own pages. A
@@ -128,7 +134,14 @@ a clock, so two runs give the same answer.
 ### 5.3 A sample in a C function
 
 The code has a table, and a C function has none. So the walk needs the place where the program left its own code. The entries of the machine already write it (`entry_stack`). A direct
-call of a C function does not, so P6 adds it.
+call of a C function does not. The code gets the address of the function from `find_c_function` before each call, so with a profile the machine gives the address of an entry:
+
+```text
+without a profile:   the code  ──>  strlen
+with a profile:      the code  ──>  entry: entry_stack = the stack pointer; jump to strlen  ──>  strlen
+```
+
+The entry changes no register and no word of the stack, so the C function does not see it. `memcmp`, which the code calls through the machine to compare texts, gets such an entry too.
 
 **Why a search through the stack is wrong:**
 
@@ -172,9 +185,10 @@ Measures 2, 6 and 8 do not depend on the clock, so tests hold them. The others a
 
 ## 7. The steps
 
-- [ ] **Step 1: the probe.** A patch in `probe/`, no change of the product. It gives measures 1, 2, 3 and 5 for a function of a branch, the cost of the word before a call of C (measure 4), and
-  the share of the functions whose second compile gives the same bytes (section 5.5). **When measure 1, 2 or 3 does not hold, the plan stops for a decision of the owner.**
-- [ ] **Step 2: the time.** The sampler, the word before a call of C, and `giulia profile <branch> <function>`. Measures 1 to 5 and 7. Tests: measure 2, and the answer for a program in which one
+- [x] **Step 1: the probe.** A patch in `probe/`, no change of the product. It gives measures 1, 2, 3 and 5 for a function of a branch, the cost of the word before a call of C (measure 4), and
+  the share of the functions whose second compile gives the same bytes (section 5.5). **When measure 1, 2 or 3 does not hold, the plan stops for a decision of the owner.** Done on
+  2026-12-23: all of them hold (section 10).
+- [ ] **Step 2: the time.** The sampler, the entries of the C functions, and `giulia profile <branch> <function>`. Measures 1 to 5 and 7. Tests: measure 2, and the answer for a program in which one
   function does almost all work.
 - [ ] **Step 3: the memory.** `--memory`. Measure 6, and its test.
 - [ ] **Step 4: the programs outside of a test.** An executable, the server, and a request of an instance. Measure 8, and its test. The first profile of the server goes into the plan of the
@@ -195,6 +209,38 @@ Each step is a land of its own, and each land needs the word of the owner. The s
 
 ## 9. Other plans
 
-- **[The tasks](a-program-has-tasks-files-and-processes.md):** each task has a stack of its own, so the walk must know the end of the stack of the task that runs. The plan that lands
-  second does this. A program with many threads needs one timer for each thread.
+- **[The tasks](a-program-has-tasks-files-and-processes.md):** each task has a stack of its own. So the walk needs three facts of the task that runs: the end of its stack, the block that started it,
+  and the stack pointer that its last entry of the machine kept. The plan that lands second does this. A signal can come between two writes, so one pointer to a record of the task is
+  the best form. A program with many threads needs one timer for each thread. With the new form of P6, the profile gives the tasks no mark that a thread is in a C function.
 - **[The measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md):** it keeps the exact numbers and the guard. A profile explains a number, and it is no record.
+
+## 10. The results of step 1
+
+Measured on 2026-12-23 with `probe/profile.patch` and `probe/profile.jl`, on the machine of the development with other work on it. The programs are those of measure 1.
+
+| | Measure | Limit | Result |
+|---|---|---|---|
+| 1 | Complete lists | at least 99 % | 100.0 % in each of the four programs, with 13,000 to 34,000 samples each |
+| 2 | The list after each instruction | no wrong list | 129 million instructions of all functions `run_…` of the language program, also with a search for free memory after each 100 values: 0 wrong lists, and 880 stops without a list. All 880 are at one instruction: the jump of a throw to its handler, after the change of the stack pointer. One function, `run_object_ids` with these searches, reached its time limit of 40 s after 43 million instructions. |
+| 3 | The own shares against `perf` | at most 3 points | at most 2.1 points with these samples, and at most 2.7 points with 2,000 to 6,000 samples |
+| 4 | The instructions without a profile | at most 0.1 % more | at most 0.0002 % more |
+| 5 | The processor time with a profile | at most 5 % more | between 0.8 % less and 0.3 % more, the middle of 21 runs. Other work on the machine moves the runs by about 2 %. With only 7 runs, `Shapes` had 6.5 % more one time and 0.5 % less another time, so step 2 also needs about 20 runs. |
+| P8 | The second compile with a line for each instruction gives the same code | no limit | 1,767 of 1,767 functions |
+
+**What the probe changed in the design:**
+
+- **The first walk had wrong lists,** at the instructions that pop registers at the end of a function: 45 of 37,577 instructions of a small program. Section 5.1 has the correction. Measure 2 found
+  it. `perf` can not find it, because it compares only the innermost function.
+- **A sample can come while the walk of a fault writes a frame** that it keeps. The first walk of a sample used the same frames, and 4 stops had no list for this reason. In another moment, it
+  could give a wrong list, also to a fault. Section 5.1 has the correction, and the numbers above are those after it.
+- **P6 has a cheaper form,** which changes no code (section 5.3).
+
+**What the probe does not show:**
+
+- It writes each sample alone. Step 2 counts equal lists in the handler, so measure 5 must hold again there.
+- A sample inside of the copy of a small function counts for the function that has the copy, when the sample is at no call. The lines of the second compile also have the chain of the
+  copies, so step 5 can name the small function too.
+- An executable and the server have no part in it (step 4).
+
+**A first look at two programs.** `Shapes` spends 80 % of its time outside of its own code: 50 % in the machine, 27 % in C functions and 3 % in the search for free memory. With the direct calls of the branch
+`measures`, the program needs 78 % fewer instructions. The compiler spends 24 % of its time in the search for free memory.
