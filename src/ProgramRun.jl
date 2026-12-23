@@ -77,19 +77,19 @@ make_refusal(store::Store, run::ProgramRun, reason::String) =
     make_message(store, Dict{String,Int}(), Pair{Int,String}[], (; program = run.number, refused = reason))
 
 """
-The names of the types and of the blocks `methods f(T)` that a run reaches, as the program shows them, because the process of a run prints for the
-person itself. The name of a block holds the names of the call and of its methods, for the text of a selection that stops.
+The names of the types, of the fields and of the blocks `methods f(T)` that a run reaches, as the program shows them, because the process of a run
+prints for the person itself. The name of a block holds the names of the call and of its methods, for the text of a selection that stops.
 """
 function show_slot_names(store::Store, checked::CheckedProgram, offsets::Dict{String,Int})
-    names = collect(find_type_names(keys(offsets)))
+    slot_numbers = @lock store.lock Dict{String,Int}(slot => get_slot_number!(store, slot) for slot in keys(offsets))
+    names = find_run_names(checked, slot_numbers)
     blocks = filter(slot -> startswith(slot, Compiler.METHODS_SLOT_START), collect(keys(offsets)))
     isempty(blocks) || @lock COMPILER_LOCK begin
         (; program) = use_questions!(checked)
-        append!(names, [slot => Compiler.make_methods_names(program, Compiler.get_number!(program.names, slot)) for slot in blocks])
+        append!(names, [slot_numbers[slot] => Compiler.make_methods_names(program, Compiler.get_number!(program.names, slot)) for slot in blocks])
     end
     shown = isempty(names) ? String[] : show_names(checked, last.(names))
-    numbers = @lock store.lock [get_slot_number!(store, slot) for slot in first.(names)]
-    return Pair{Int,String}[numbers[index] => shown[index] for index in eachindex(names)]
+    return Pair{Int,String}[number => text for (number, text) in zip(first.(names), shown)]
 end
 
 list_changed(checked::CheckedProgram, offsets::Dict{String,Int}) = sort!(show_names(checked, collect(keys(offsets))))

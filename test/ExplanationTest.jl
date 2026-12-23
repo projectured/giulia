@@ -4,13 +4,13 @@ load_helpers("Example", "NamedProgram", "OpenValueProgram", "ServerUse")
 
 """
 Give a server each of some edits of one branch, run the tests after each one, and ask for the report of a test. An edit is a program, or a command with
-a name, such as `"delete" => "area(Ring)"`.
+one or more names, such as `"delete" => "area(Ring)"`.
 """
 function explain_edits(test, edits...; time_limit = 1.0)
     with_server(; time_limit) do server
         ask(arguments...; input = "") = ask_server(server, arguments...; input).text
         for edit in edits
-            answer = edit isa Pair ? ask(first(edit), "main", last(edit)) : ask("set", "main"; input = edit)
+            answer = edit isa Pair ? ask(first(edit), "main", vcat(last(edit))...) : ask("set", "main"; input = edit)
             contains(answer, "\"errors\": []") || error(answer)
             ask("test", "main")
         end

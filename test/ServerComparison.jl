@@ -2,16 +2,17 @@
 
 using Giulia: get_branch_state!, get_program, run_query!
 
-load_helpers("BinderComparison", "GitUse", "NamedProgram", "NewServerUse", "ServerUse", "SystemComparison")
+load_helpers("BinderComparison", "FormComparison", "GitUse", "NamedProgram", "NewServerUse", "ServerUse", "SystemComparison")
 
 """
 Send random commands to both servers, and compare each answer and each new program in the stores. Each server has a store of its own. Sometimes the server in the
 language starts again, also with other settings of its compiler. Return how many commands of each kind there were.
 
 With `check_store`, two more checks prove the store of the server in the language: after each command, the compiler made no answer that the store had and
-that its search looked at, and at the end, each answer of a new store with the program of a branch is the answer of the kept store.
+that its search looked at, and at the end, each answer of a new store with the program of a branch is the answer of the kept store. With `spoils_tables`, the
+server starts more often, and each time it finds the computed tables of another version and makes them again.
 """
-function compare_servers(random, command_count; check_store = false)
+function compare_servers(random, command_count; check_store = false, spoils_tables = false)
     counts = Dict(name => 0 for name in (:different, :refused, :late, :restarts))
     seed, last_number, program_count = rand(random, 1:1_000_000), Ref{Function}(), Ref{Function}()
     with_server(; draw_seed = () -> UInt64(seed + program_count[]())) do server
@@ -57,7 +58,7 @@ function compare_servers(random, command_count; check_store = false)
                     made_again = count_made_again(folder, judged_records)
                     made_again == 0 || println("after $(join(arguments, ' ')), the compiler made $made_again answers that the store had")
                     counts[:different] += made_again > 0
-                    judged_records[] = only(only(read_parts_query(folder, "SELECT COALESCE(MAX(number), 0) FROM records")))
+                    judged_records[] = only(only(run_store_query(folder, "SELECT COALESCE(MAX(number), 0) FROM records")))
                 end
                 return expected
             end
@@ -116,16 +117,24 @@ function compare_servers(random, command_count; check_store = false)
                         isempty(references) || compare(["show", branch, references...])
                     end
                     counts[:different] > 0 && return
-                    if rand(random) < 0.02
+                    if rand(random) < (spoils_tables ? 0.05 : 0.02)
                         kill(process, Base.SIGKILL)
                         wait(process)
                         settings[] = rand(random, ("", "copy limit=0"))
-                        process = start_new_server(folder; seed, settings = settings[])
-                        has_other_settings[] |= settings[] != ""
+                        start() = start_new_server(folder; seed, settings = settings[])
+                        if spoils_tables
+                            process, differences = start_with_spoiled_tables(start, folder)
+                            foreach(println, differences)
+                            counts[:different] += length(differences)
+                            judged_records[] = 0
+                        else
+                            process = start()
+                        end
+                        has_other_settings[] |= spoils_tables || settings[] != ""
                         counts[:restarts] += 1
                     end
                 end
-                counts[:checks_again] = length(read_parts_query(folder, "SELECT number FROM checks WHERE parent = 0")) - 1
+                counts[:checks_again] = length(run_store_query(folder, "SELECT number FROM checks WHERE parent = 0")) - 1
                 check_store && (counts[:compared_answers] = compare_with_new_stores(counts, folder, branches, seed, settings[]))
             finally
                 kill(process, Base.SIGKILL)
@@ -190,22 +199,10 @@ read_parts(store, number) = Set(run_query!(store.database, """
     SELECT thing, part, CASE part WHEN ? THEN (SELECT text FROM contents WHERE hash = version) ELSE version END FROM changes WHERE program = ?""", Giulia.PART_CONTENT, number))
 
 "The same from the store of the server in the language."
-read_new_parts(folder, number) = Set(read_parts_query(folder, """
+read_new_parts(folder, number) = Set(run_store_query(folder, """
     SELECT (SELECT text FROM texts WHERE number = thing), part,
            CASE WHEN version = 0 THEN NULL WHEN part = ? THEN CAST(version AS TEXT) ELSE (SELECT text FROM texts WHERE number = version) END
     FROM changes WHERE program = ?""", Giulia.PART_SHORT_NUMBER, number))
-
-"The rows of a query in the store of the server in the language."
-function read_parts_query(folder, query, parameters...)
-    database = Giulia.open_database(joinpath(folder, "store.sqlite"))
-    try
-        # The processes of the server can hold a lock of the store.
-        run_query!(database, "PRAGMA busy_timeout = 60000")
-        return run_query!(database, query, parameters...)
-    finally
-        Giulia.close_database!(database)
-    end
-end
 
 "Print where two answers start to differ. Return whether they are equal."
 function compare_answers(arguments, input, answer, expected)
@@ -241,7 +238,7 @@ than 8 records with that start are between the two. Only the records after `judg
 count the records that were between them when the compiler made the new one. The answer of a circle has no record that another check can use, so it is made
 again.
 """
-count_made_again(folder, judged_records) = only(only(read_parts_query(folder, """SELECT COUNT(*) FROM records AS new WHERE new.number > ?
+count_made_again(folder, judged_records) = only(only(run_store_query(folder, """SELECT COUNT(*) FROM records AS new WHERE new.number > ?
     AND new.number NOT IN (SELECT 0 - record FROM states WHERE record < 0) AND EXISTS (SELECT 1 FROM records AS old WHERE old.question = new.question
     AND old.first_read = new.first_read AND old.first_answer = new.first_answer AND old.answer = new.answer AND old.reads IS new.reads AND old.number < new.number
     AND old.number NOT IN (SELECT 0 - record FROM states WHERE record < 0) AND (SELECT COUNT(*) FROM records AS other WHERE other.question = new.question
@@ -253,14 +250,14 @@ The answer of each question in the newest check of a program in a store of the s
 answer is the newest row of the question in the line of the check.
 """
 function read_check_answers(folder, program)
-    check = only(only(read_parts_query(folder, "SELECT MAX(number) FROM checks WHERE program = ?", program)))
+    check = only(only(run_store_query(folder, "SELECT MAX(number) FROM checks WHERE program = ?", program)))
     line = Int[]
     while check != 0
         push!(line, check)
-        check = only(only(read_parts_query(folder, "SELECT parent FROM checks WHERE number = ?", check)))
+        check = only(only(run_store_query(folder, "SELECT parent FROM checks WHERE number = ?", check)))
     end
     newest = Dict{Tuple{String,Int},Tuple{Int,String}}()
-    for (question, check, name, answer) in read_parts_query(folder, """SELECT states.question, states.check_number, names.text, answers.text FROM states
+    for (question, check, name, answer) in run_store_query(folder, """SELECT states.question, states.check_number, names.text, answers.text FROM states
             JOIN texts AS names ON names.number = states.question / $KIND_ROOM LEFT JOIN texts AS answers ON answers.number = states.answer
             WHERE states.check_number IN ($(join(line, ", ")))""")
         key = (name, question % KIND_ROOM)

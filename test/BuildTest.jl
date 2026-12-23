@@ -256,8 +256,28 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
-    @testset "the arguments of an executable know their types as values of an open type" begin
+    @testset "an executable knows the types of its arguments as values of an open type, and finds a field by its name" begin
         program = """
+            struct Label
+                size::Int
+            end
+            struct Row
+                width::Int
+                size::Int
+            end
+            function add_sizes(last::String)::Int
+                values = Any[]
+                push!(values, Label(3))
+                push!(values, Row(100, 20))
+                if last == "text"
+                    push!(values, last)
+                end
+                count = 0
+                for value in values
+                    count = count + value.size
+                end
+                return count
+            end
             function get_kind(value::String)::Int
                 return 1
             end
@@ -268,6 +288,9 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 return 100
             end
             function count_kinds(arguments::Vector{String})::Int
+                if length(arguments) == 2
+                    return add_sizes(arguments[2])
+                end
                 values = Any[]
                 push!(values, arguments)
                 push!(values, arguments[1])
@@ -283,7 +306,14 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test first(send("set", "main"; input = program)) == 0
                 path = joinpath(folder, "count-kinds")
                 @test first(send("build", "main", "count_kinds(Vector{String})", path)) == 0
-                @test run(ignorestatus(`$path one`)).exitcode == 11
+                @test run_file(`$path one`) == (11, "", "")
+                @test run_file(`$path one sizes`) == (23, "", "")
+                code, output, errors = run_file(`$path one text`)
+                @test (code, output) == (1, "") && startswith(errors, "count-kinds: a value of String has no field size\n")
+                # The call has code of its own in an executable, and `collect` keeps it too.
+                @test first(send("collect")) == 0
+                code, answer = send("build", "main", "count_kinds(Vector{String})", path)
+                @test code == 0 && read_number_field(answer, "compiled") == 0
             end
         end
     end
@@ -575,6 +605,25 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     return 9
                 end
             end
+            function read_numbers(source::Fixed)
+                return source.number
+            end
+            function read_numbers(source::Source)
+                return length([source_number(source), 1])
+            end
+            function source_number(source::Source)
+                return 2
+            end
+            function read_only(source::Source)
+                declares(makes_nothing)
+                return read_numbers(source)
+            end
+            function show_made(arguments::Vector{String})::Int
+                sources = Source[]
+                push!(sources, Fixed(3))
+                push!(sources, Parent(5))
+                return read_only(sources[length(arguments) + 1])
+            end
             function show_count(arguments::Vector{String})::Int
                 sources = Source[]
                 push!(sources, Fixed(3))
@@ -610,6 +659,10 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     @test run_file(`$path $arguments`) ==
                           (1, "", "count-2: `count_source(Source)` declares `same_result`, and its run called the function `$name`\ncount-2: made from program 2 of main\n")
                 end
+                path = joinpath(folder, "made-2")
+                @test first(send("build", "main", "show_made(Vector{String})", path)) == 0
+                @test run_file(`$path`) == (3, "", "")
+                @test run_file(`$path x`) == (1, "", "made-2: `read_only(Source)` declares `makes_nothing`, and its run made a value\nmade-2: made from program 2 of main\n")
                 # A `catch` takes the exception that the declaration names, and the other one ends the run.
                 path = joinpath(folder, "division-2")
                 @test first(send("build", "main", "show_division(Vector{String})", path)) == 0
@@ -1046,6 +1099,47 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    # Each run makes 1,700 blocks of 100 kB, which take two pages each, so 223 MB together, and keeps the first ones. With almost nothing alive, a search starts
+    # after each 67 MB. With 1 MB alive, it is the same. With 9 MB alive, the first search gives up, and the next one would start at 268 MB. Each kept block has
+    # a number of its own, so the exit code says that no search changed one of them.
+    @testset "the limit of a search follows the values that live" begin
+        program = """
+            function run_blocks(arguments::Vector{String})::Int
+                kept = 10 * (Int(codeunit(arguments[1], 1)) - 48)
+                block = UInt8[]
+                for index in 1:100000
+                    push!(block, UInt8(1))
+                end
+                blocks = Vector{UInt8}[]
+                for index in 1:1700
+                    made = copy(block)
+                    made[100000] = UInt8(rem(index, 100))
+                    if index <= kept
+                        push!(blocks, made)
+                    end
+                end
+                for index in 1:length(blocks)
+                    if blocks[index][1] != UInt8(1) || blocks[index][100000] != UInt8(rem(index, 100))
+                        return 1
+                    end
+                end
+                return length(blocks)
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path, report = joinpath(folder, "blocks"), joinpath(folder, "searches")
+                @test first(send("build", "main", "run_blocks(Vector{String})", path)) == 0
+                normal_start = (name => nothing for name in ("GIULIA_SEARCH_EACH", "GIULIA_SEARCH_EACH_CHECKS", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY"))
+                for tens in (0, 1, 9)
+                    @test run_file(addenv(`$path $tens`, normal_start..., "GIULIA_SEARCH_REPORT" => report)) == (10 * tens, "", "")
+                end
+                @test [match(r"^searches (\d+) ", line)[1] for line in eachline(report)] == ["3", "3", "0"]
+            end
+        end
+    end
+
     @testset "collect keeps the general code of each function of a branch, and the code that calls a start function" begin
         mktempdir() do folder
             with_new_server(folder) do send
@@ -1073,7 +1167,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
     @testset "a file of a random program gives what the code of the tests gives, and a build with kept code gives the bytes of a new one" begin
         counts = compare_executables(MersenneTwister(31), 2)
         @test counts.different == 0 && counts.calls + counts.memory == 2 * 3 * 2
-        builds = compare_kept_builds(MersenneTwister(32), 6)
+        builds = compare_kept_builds(MersenneTwister(43), 6)
         @test builds.different == 0 && builds.built + builds.refused == 6
     end
 

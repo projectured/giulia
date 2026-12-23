@@ -371,10 +371,12 @@ function count_called_values(names::TextTable, slot::Int)
     return 0
 end
 
+# Whether a slot stands behind a call with values of open types, or behind the use of a field that the run process finds by its name.
 function is_selection_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
     return starts_with(text, SELECT_SLOT_START) || starts_with(text, METHODS_SLOT_START) || starts_with(text, OPEN_SLOT_START) ||
-        starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, CALLED_SLOT_START)
+        starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, CALLED_SLOT_START) ||
+        starts_with(text, FIELD_SLOT_START)
 end
 
 # Whether the entry of a slot is a block with methods, which only the run process reads.
@@ -400,11 +402,16 @@ end
 #   - `selected f(M)` for each row that a call or a `hasmethod` added to the table of selections, with the type at each place of the call `select f(T)` or
 #     `has f(T)` when it ran, and with the keywords of the call. Its key is the answer of `ASK_SELECTION` for `f(M)`, so a new method changes it only where
 #     it wins.
-#   - `type Box` for a type whose description the run read, for the abstract types above it or for its calls. Its key is the code of this slot.
+#   - `found size(Item)` for a field that the run found by its name in a value of a type. Its key is the answer of `ASK_FIELD` for `size(Item)`.
+#   - `type Box` for a type whose description the run read, for the abstract types above it, for its calls, or for a write into a field that it found. Its key is the code of this slot.
 const SELECTED_NAME_START = "selected "
+const FOUND_NAME_START = "found "
 
 function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
     call = get_text(names, get_inner_slot(names, select))
+    if has_slot_start(names, select, FIELD_SLOT_START)
+        return get_number!(names, combine_texts([FOUND_NAME_START, call, "(", get_text(names, get_slot_type(names, types[1])), ")"]))
+    end
     texts = [SELECTED_NAME_START, get_text_part(call, 1, find_slot_byte(call, 40))]
     for index in 1:length(types)
         if index > 1
@@ -422,13 +429,15 @@ function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
 end
 
 function is_selected_name(names::TextTable, name::Int)
-    return has_slot_start(names, name, SELECTED_NAME_START) || is_type_slot(names, name)
+    return has_slot_start(names, name, SELECTED_NAME_START) || has_slot_start(names, name, FOUND_NAME_START) || is_type_slot(names, name)
 end
 
 # The question whose answer is the key of a name in the record of a test, and the name of this question. The key of a slot is its code.
 function get_key_kind(names::TextTable, name::Int)
     if has_slot_start(names, name, SELECTED_NAME_START)
         return ASK_SELECTION
+    elseif has_slot_start(names, name, FOUND_NAME_START)
+        return ASK_FIELD
     end
     return ASK_CODE
 end
