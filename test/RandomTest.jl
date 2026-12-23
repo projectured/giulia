@@ -1,6 +1,6 @@
 # The random numbers, compared with stock Julia for the same seed: the floats, the ranges, the elements, the arrays, and the numbers of each task.
 
-load_helpers("Example", "LanguageRun", "LanguageText")
+load_helpers("Example", "LanguageRun", "LanguageText", "ServerUse")
 
 const RANDOM_TEXT = TEXT_FUNCTIONS * """
     struct Point
@@ -183,4 +183,52 @@ end
         @test (word, body, find_messages("keeps($word)\n $body")) == (word, body, reason === nothing ? [] : ["`f(Int, Vector{Int})` keeps `$word`, and $reason"])
     end
     @test find_messages("requires(rand() > 0.5)\n") == ["a `requires` only reads, `rand` changes the memory of the run"]
+end
+
+@testset "a change of a drawn element changes the array that has it" begin
+    program = ask_about("""
+        function change_drawn!(others::Vector{Vector{Int}}, lists::Vector{Vector{Int}})
+            push!(rand(lists), 1)
+            return nothing
+        end
+        function change_one!(others::Vector{Vector{Int}}, lists::Vector{Vector{Int}})
+            push!(rand(lists, 3)[2], 1)
+            return nothing
+        end
+        function change_new!(others::Vector{Vector{Int}})
+            push!(rand([[1], [2]]), 1)
+            return nothing
+        end
+        """)
+    find_changes(slot) = Compiler.read_fact_changes(get_answer(program, Compiler.ASK_READS_ONLY, slot))
+    # The parts of the second argument have this bit.
+    second_parts = 1 << 32
+    @test find_changes("change_drawn!(Vector{Vector{Int}}, Vector{Vector{Int}})") == second_parts
+    @test find_changes("change_one!(Vector{Vector{Int}}, Vector{Vector{Int}})") == second_parts
+    @test find_changes("change_new!(Vector{Vector{Int}})") == 0
+end
+
+@testset "the report of a test names the call of `rand` that ended the run" begin
+    program = """
+        function draw_from(values::Vector{String}, last::Int)
+            first = length(rand(2))
+            if last == 0
+                return rand(first:last)
+            end
+            return ncodeunits(rand(values)) + length(rand(values, first))
+        end
+        function test_range()
+            return draw_from(["one"], 0) > 0
+        end
+        function test_values()
+            return draw_from(String[], 1) > 0
+        end
+        """
+    answers = with_server() do server
+        ask_server(server, "set", "main"; input = program)
+        [ask_server(server, "explain", "main", test).text for test in ("test_range()", "test_values()")]
+    end
+    for (answer, call, expression) in zip(answers, ("draw_from([\\\"one\\\"], 0)", "draw_from(String[], 1)"), ("rand(first:last)", "rand(values)"))
+        @test contains(answer, "\"exception\": \"ArgumentError\"") && contains(answer, "\"call\": \"$call\", \"expression\": \"$expression\"")
+    end
 end

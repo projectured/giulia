@@ -1201,6 +1201,8 @@ Each part ends with green tests, the documents up to date and one commit. Each p
 - **`Random.seed!` gives no value.** Julia gives the generator, which is no value of the language.
 - **Refused with a message:** a range with a step, a range of another type than `Int`, `rand(Bool)`, and two counts.
 - **The comparison `tasks`** has random numbers, elements, arrays and seeds in the tasks of its programs.
+- **Proof:** 24 rounds of the comparison `tasks` with 1,961 calls, and 5,000 seeds with 20 steps each for the C file alone, gave the results of stock Julia. Random faults in [Random.gl](../../compiler/Random.gl) showed two gaps of the
+  tests, which are closed: the array that a drawn element belongs to, and the call of `rand` that the report of a failed test names. The faults that no test finds change nothing that a program can see.
 
 **Not in step 3:** processes, sockets, watched files, `ENV`, `stdin` and `stderr` (step 4), turns, `@spawn` and `--threads` (step 5).
 

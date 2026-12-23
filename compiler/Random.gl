@@ -112,7 +112,7 @@ function add_random_steps!(facts::LocalFacts, checker::FunctionChecker, node::No
     element = 0
     if !has_range(node) && first.type != NAME_INT
         add_undefined_throws!(facts, checker, first.type, node)
-        if first.type != 0 && can_hold_object(program, get_element_type(program.names, first.type))
+        if can_hold_object(program, get_element_type(program.names, first.type))
             if values == 0
                 element = get_constant_value!(facts, node)
             else
