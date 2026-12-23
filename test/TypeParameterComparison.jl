@@ -463,7 +463,7 @@ end
 
 const STRUCT_HEADS = ["{P}" => ["P"], "{P}" => ["P", "Int"], "{P}" => ["Vector{P}", "P"], "{P<:Item}" => ["P"], "{P<:Item}" => ["P", "String"], "{P,Q}" => ["P", "Q"],
                       "{P,Q<:Item}" => ["Q", "P"], "{P,Q<:Vector{P}}" => ["Q"]]
-const MADE_TYPES = ["T", "T", "T", "T", "Int", "Label", "Vector{T}", "Box{T}", "Vector{<:T}"]
+const BODY_TYPES = ["T", "T", "T", "T", "Int", "Label", "Vector{T}", "Box{T}", "Vector{<:T}"]
 
 "The line of the definition of a struct in stock Julia, so that the line of a method is another one than that of a default constructor."
 const STRUCT_LINE = 50
@@ -476,7 +476,7 @@ function make_random_constructor(random, name, struct_head, count)
     arguments, parameters = occursin(" where ", head) ? split(head, " where ") : (head, "{}")
     names = [part[1:1] for part in split_parts(parameters[2:(end - 1)]) if !isempty(part)]
     parts = map(split_parts(struct_head[2:(end - 1)])) do parameter
-        made = rand(random, MADE_TYPES)
+        made = rand(random, BODY_TYPES)
         # With the limit of the struct, the default constructor accepts more types than the method.
         limit = occursin("<:", parameter) && rand(random, Bool) ? "<:Item" : ""
         used = rand(random, 1:3) == 1 ? "S" : "T"
