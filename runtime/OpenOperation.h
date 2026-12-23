@@ -1018,36 +1018,3 @@ static char *compute_operation(char **table, int64_t operation, char *first_valu
     compute_write(table, &first, &third, second_value, types);
     return first_value;
 }
-
-static const struct {
-    int64_t count;
-    char bytes[8];
-} nothing_text = {7, "nothing"};
-
-// Gives each part with a value of an open type the kind of its value. The language has the texts of numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`.
-static void open_parts(char **table, TextPart *parts, int64_t count, const char *function) {
-    for (TextPart *part = parts; part < parts + count; part++) {
-        if (part->kind != PART_OPEN) continue;
-        Operand operand = read_operand(table, (char *)part->word);
-        if (operand.kind == VALUE_TEXT) {
-            part->kind = PART_TEXT;
-        } else if (operand.kind == VALUE_SYMBOL || operand.kind == VALUE_NOTHING) {
-            part->kind = PART_TEXT;
-            part->word = operand.kind == VALUE_SYMBOL ? *(const int64_t *)operand.value : (int64_t)&nothing_text;
-        } else if (operand.kind == VALUE_CHAR) {
-            part->kind = PART_CHARACTER;
-            part->word = *(const uint32_t *)operand.value;
-        } else if (is_number_kind(operand.kind)) {
-            Number number = read_operand_number(&operand);
-            part->kind = operand.kind == VALUE_FLOAT64 ? PART_FLOAT64 : operand.kind == VALUE_FLOAT32 ? PART_FLOAT32 : operand.kind == VALUE_BOOL ? PART_BOOL
-                         : number_kinds[operand.kind].is_signed ? PART_SIGNED : PART_UNSIGNED;
-            if (is_float_kind(operand.kind)) memcpy(&part->word, &number.real, sizeof number.real);
-            else part->word = number.whole;
-        } else {
-            char name[TYPE_NAME_ROOM];
-            write_type_name(table, name, &operand);
-            snprintf(fault_text, sizeof fault_text, "Giulia has no `%s` of `%s` yet, and Julia has one", function, name);
-            stop(table, FAULT_LANGUAGE_LIMIT, 0, 0);
-        }
-    }
-}

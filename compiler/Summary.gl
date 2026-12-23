@@ -1789,15 +1789,6 @@ function add_part_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     return value
 end
 
-# The run process finds the text of a part of an open type by the type of its value.
-function add_open_text_step!(facts::LocalFacts, checker::FunctionChecker, parts::Vector{Node}, name::Int, node::Node)
-    for part in parts
-        if part.type != 0 && is_open_type(checker.program, part.type)
-            add_open_step!(facts, STEP_OPEN_USE, name, node.number)
-        end
-    end
-end
-
 # `"$a: $b"` and `string(a, b)` make a text, as in `write_joined_text!`. The text of one text is this text.
 function add_joined_text_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     parts = list_joined_parts(checker.program.names, node)
@@ -1810,7 +1801,6 @@ function add_joined_text_steps!(facts::LocalFacts, checker::FunctionChecker, nod
     elseif length(parts) == 1 && parts[1].type == NAME_STRING
         return value
     end
-    add_open_text_step!(facts, checker, parts, NAME_STRING_CALL, node)
     add_make!(facts, checker, NAME_STRING, node)
     return add_new_value!(facts, 0, node)
 end
@@ -2048,7 +2038,6 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
     if is_print_name(name)
         # A print makes no text of its values, and none of a joined text among them, as in `write_print!`.
         values = list_joined_parts(program.names, node)
-        add_open_text_step!(facts, checker, values, name, node)
     end
     for child in values
         value = add_value_steps!(facts, checker, child)

@@ -265,8 +265,7 @@ typedef struct {
 enum PartKind {
     PART_TEXT, PART_SIGNED, PART_UNSIGNED,
     PART_FLOAT64, PART_FLOAT32,         // the bits of a `Float64`, also for a `Float32`
-    PART_CHARACTER, PART_BOOL,
-    PART_OPEN                           // the address of a value of an open type, whose own type says how its text is
+    PART_CHARACTER, PART_BOOL
 };
 typedef struct {
     int64_t kind, word;

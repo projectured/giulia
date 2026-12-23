@@ -1091,11 +1091,8 @@ static char *copy_parts(char *bytes, const TextPart *parts, int64_t count) {
     return bytes;
 }
 
-static void open_parts(char **table, TextPart *parts, int64_t count, const char *function);
-
 // Gives one text with the texts of the parts. The parts lie in the frame of the caller, so the search for free memory sees their texts there.
 static Text *join_parts(char **table, TextPart *parts, int64_t count, int64_t type) {
-    open_parts(table, parts, count, "string");
     char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : reallocate(NULL, count * PART_SIZE);
     int64_t size = write_parts(parts, count, written);
     Text *text = (Text *)make_object(table, type, sizeof *text + size + 1);
@@ -1110,7 +1107,6 @@ static Text *join_parts(char **table, TextPart *parts, int64_t count, int64_t ty
 static void print_parts(char **table, TextPart *parts, int64_t count, int64_t has_line_end) {
     const Machine *run = get_machine(table);
     if (run->active_declaration > 0) stop(table, FAULT_DECLARES, run->active_declaration, (int64_t)(has_line_end ? "println" : "print"));
-    open_parts(table, parts, count, has_line_end ? "println" : "print");
     if (!run->take_output) return;
     char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : reallocate(NULL, count * PART_SIZE);
     int64_t size = write_parts(parts, count, written) + has_line_end;

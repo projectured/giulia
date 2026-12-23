@@ -299,16 +299,6 @@ const GENERAL_ARRAYS = """
     function sum_sizes(values)
         return "no items"
     end
-    function write_all(values::Vector{T}) where {T}
-        text = "["
-        for value in values
-            text = "\$text\$value,"
-        end
-        return "\$text]"
-    end
-    function write_first(values::Vector{T}) where {T}
-        return string(values[1])
-    end
     function grow(values::Vector{T}) where {T}
         passes = 0
         for value in values
@@ -372,13 +362,8 @@ const ARRAY_VALUES = ["[1, 2]", "Int[]", "[\"x\", \"yz\"]", "[2.5f0]", "[1.0, -0
                       "UInt8[1, 255]", "Union{Nothing,Int}[1, nothing]", "[Label(1), Label(2)]", "Item[Label(3)]", "[[1], [2, 3]]", "[(1, \"a\"), (2, \"b\")]", "Any[(1, 2), Any[3, \"x\"]]", "make_cells()",
                       "Vector{String}(undef, 2)", "1", "\"text\""]
 const ARRAY_CALLS = ["$name(hide($value))" for value in ARRAY_VALUES
-                     for name in ("count_all", "name_all", "sum_sizes", "write_all", "write_first", "grow", "skip", "pass_twice", "keep_action", "take_apart", "change")]
+                     for name in ("count_all", "name_all", "sum_sizes", "grow", "skip", "pass_twice", "keep_action", "take_apart", "change")]
 
 @testset "an array and its elements in a general code" begin
-    differences = find_call_differences(GENERAL_ARRAYS, ARRAY_CALLS)
-    # The language has no text of an array, a tuple or a struct.
-    @test all(startswith("write_"), first.(differences))
-    @test all(contains(r"^Giulia has no `string` of `.*` yet, and Julia has one$"), last.(differences))
-    @test Set(chopsuffix(chopprefix(call, r"write_\w+\(hide\("), "))") for (call, _) in differences) ==
-          Set(["[Label(1), Label(2)]", "Item[Label(3)]", "[[1], [2, 3]]", "[(1, \"a\"), (2, \"b\")]", "Any[(1, 2), Any[3, \"x\"]]"])
+    @test find_call_differences(GENERAL_ARRAYS, ARRAY_CALLS) == []
 end
