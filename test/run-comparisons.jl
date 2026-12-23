@@ -18,7 +18,8 @@
 #              of stock Julia gives; each method that makes no value declares it, and a run ends when the method made one; and in these programs and
 #              in 20 programs of objects, the result and the arguments hold after each call only what the summary of the method says
 #   type-parameters 1,500 pairs of random types, 600 functions with random methods with type parameters and 150 structs with constructors: the subtypes, the selected method
-#              with its types, and the methods that accept the same calls are those of stock Julia
+#              with its types, and the methods that accept the same calls are those of stock Julia; and in 30 functions with random methods, the run
+#              process selects the method of stock Julia for values of the type `Any`
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
 #              the limits of each type among them
 #   scopes     20 programs with scoped values, exceptions and closures give the results of stock Julia

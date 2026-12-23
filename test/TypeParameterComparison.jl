@@ -353,6 +353,76 @@ function compare_random_selections(random, count)
     return differences, counts
 end
 
+"The families of random methods for a selection in the run: no method has the type of a tuple as the type of an argument, and stock Julia and the compiler have the same methods."
+function make_run_families(random, count)
+    program_module = define_in_julia(TYPE_DEFINITIONS)
+    program = ask_about(TYPE_DEFINITIONS)
+    families = Dict{String,Vector{String}}()
+    for number in Iterators.countfrom(1)
+        length(families) == count && return families
+        name = "f$number"
+        argument_count = rand(random, 1:3)
+        heads = [make_random_method(random, name, argument_count) for _ in 1:rand(random, 1:4)]
+        # The language has no selection by the types of the parts of a tuple yet.
+        any(head -> any(type -> occursin(r"Tuple\{", replace(type, r"^(Vector|Box|Holder|Slot|NamedHolder)\{.*" => "")), list_argument_types(head)), heads) && continue
+        # Two texts of one method are no test of the selection. Some types of Julia have two slots.
+        slots = String[]
+        for head in heads
+            Core.eval(program_module, Meta.parse("$head = 1"))
+            reading = Compiler.read_definitions(string("function ", name_arguments(head), "\nend\n"), program.names)
+            isempty(reading.error_messages) || error(reading.error_messages[1])
+            push!(slots, program.names.texts[reading.definitions[1].slot])
+        end
+        if allunique(slots) && length(methods(Core.eval(program_module, Symbol(name)))) == length(slots)
+            families[name] = heads
+        end
+    end
+end
+
+"""
+The random calls with values of the type `Any` for which the run process selects another method than stock Julia. A method gives its number. The run finds no method where the
+compiler has an error for the call with exact types, because no method accepts fewer types than the others, and it stops where only the parts of a tuple say which method fits.
+"""
+function compare_run_selections(random, count)
+    families = make_run_families(random, count)
+    text = string(TYPE_DEFINITIONS, "function hide(value::Any)::Any\n return value\nend\n")
+    exact_text, calls = text, String[]
+    for (name, heads) in sort!(collect(families))
+        definitions = join(string("function ", name_arguments(head), "\n return \"", place, "\"\nend\n") for (place, head) in enumerate(heads))
+        text *= definitions
+        exact_text *= definitions
+        for _ in 1:8
+            names = Dict("T" => make_random_value_type(random, 2), "S" => make_random_value_type(random, 2))
+            types = [rand(random, 1:5) == 1 ? make_random_value_type(random, 3) : make_fitting_type(random, type, names) for type in list_argument_types(rand(random, heads))]
+            length(types) > 1 && rand(random, 1:4) == 1 && (types[end] = types[1])
+            values = make_fitting_value.(types)
+            # `ItemBox{Any}` is no type.
+            any(value -> occursin("ItemBox{Any}", value), values) && continue
+            push!(calls, "$name($(join(values, ", ")))")
+            text *= "function run_$(length(calls))(text::String)\n try\n  return $name($(join(("hide($value)" for value in values), ", ")))\n catch exception\n" *
+                    "  if exception isa MethodError\n   return \"no method\"\n  end\n  return \"another\"\n end\nend\n"
+            exact_text *= "function exact_$(length(calls))()\n return $(last(calls))\nend\n"
+        end
+    end
+    errors = find_errors(ask_about(text))
+    isempty(errors) || error(string(first(errors, 5)))
+    refused = Dict(slot => message for (slot, _, message) in find_errors(ask_about(exact_text)))
+    differences = String[]
+    counts = Dict("a call" => length(calls), "no winner" => 0, "a tuple" => 0)
+    for ((name, _), (_, expected, _), result) in find_differences(text, ["run_$index" => "" for index in eachindex(calls)])
+        index = parse(Int, chopprefix(name, "run_"))
+        if result.text == "no method" && contains(get(refused, "exact_$index()", ""), "none of them accepts fewer types")
+            counts["no winner"] += 1
+        elseif contains(result.text, "by the types in a tuple") && contains(calls[index], r"[(]\(|, \(|= ")
+            counts["a tuple"] += 1
+        else
+            heads = families[match(r"^f\d+", calls[index]).match]
+            push!(differences, "$(join(heads, "; ")) for $(calls[index]): Julia gives $expected, and the run $(result.text)")
+        end
+    end
+    return differences, counts
+end
+
 const CLOSE_TYPES = ["T", "T", "T", "Int", "Label", "Item", "Any", "Union{T,Int}", "Union{T,Item}", "Union{Label,Item}", "Union{T,Label}", "Box{T}", "Box{Int}", "Box{<:Item}", "Box{<:T}",
                      "Tuple{T,Int}", "Tuple{Int,T}", "Tuple{T,T}", "Union{Tuple{Int,T},Tuple{T,T}}", "@NamedTuple{a::T}", "@NamedTuple{a::Int}", "@NamedTuple{a::Item}"]
 const CLOSE_LIMITS = ["<:Int", "<:Int", "<:Label", "<:Item", ""]
@@ -516,9 +586,10 @@ function compare_type_parameters(random, count)
     equal_differences, equal_count = compare_equal_methods(random, 2count)
     made_differences, made = compare_random_constructors(random, count)
     test_differences = compare_random_tests(random, count, count)
-    differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences])
+    run_differences, run_selections = compare_run_selections(random, count ÷ 5)
+    differences = unique([type_differences; selection_differences; equal_differences; made_differences; test_differences; run_differences])
     foreach(println, differences)
     return (; different = length(differences), types = 10count, tested = count * count, selected = selections["a method"], refused = selections["no method"] + selections["no winner"],
             no_winner = selections["a winner only in Julia"] + made["a winner only in Julia"], equal = equal_count, made = made["a method"],
-            made_by_default = made["the default constructor"])
+            made_by_default = made["the default constructor"], selected_in_run = run_selections["a call"])
 end

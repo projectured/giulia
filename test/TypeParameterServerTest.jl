@@ -332,3 +332,55 @@ end
         @test contains(ask("explain", "test_take()"), "{\"call\": \"take(Box{Box{Int}}(Box{Int}(1)))\", \"result\": \"1\"}")
     end
 end
+
+@testset "a general code in both servers" begin
+    with_both_servers() do ask
+        answer = ask("set"; input = """
+            function describe(values::Vector{T}) where {T}
+                return "array"
+            end
+            function describe(value)
+                return "other"
+            end
+            function fill(value::T, count::Int) where {T}
+                if count > 2
+                    items = T[]
+                    push!(items, value)
+                end
+                return count
+            end
+            function use(value)
+                return describe(value)
+            end
+            function use_fill(value, count::Int)
+                return fill(value, count)
+            end
+            function test_array()
+                return use([1]) == "array"
+            end
+            function test_other()
+                return use(1) == "other"
+            end
+            function test_small()
+                return use_fill("a", 1) == 1
+            end
+            function test_large()
+                return use_fill("a", 3) == 3
+            end
+            """)
+        stop = "\"reason\": \"the type T in a call that selects its method in the run is not in the language yet"
+        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 3, \"problems\": [{\"test\": \"test_large()\", \"outcome\": \"stopped\", $stop")
+        # The slot of the code is in no text for the person, and the place of the stop is that of the definition.
+        answer = ask("explain", "test_large()")
+        @test contains(answer, "\"call\": \"fill(\\\"a\\\", 3)\", \"expression\": \"T[]\", \"callers\": [{\"call\": \"use_fill(\\\"a\\\", 3)\", \"expression\": \"fill(value, count)\"}")
+        # A run selects among the methods that the program has now.
+        answer = ask("set"; input = "function describe(values::Vector{Int})\n    return \"numbers\"\nend")
+        @test contains(answer, "{\"test\": \"test_array()\", \"outcome\": \"failed\"")
+        answer = ask("delete", "describe(Vector{Int})")
+        @test contains(answer, "\"passed\": 3")
+        answer = ask("set"; input = "function describe(values::Vector{T}) where {T}\n    return \"list\"\nend")
+        @test contains(answer, "{\"test\": \"test_array()\", \"outcome\": \"failed\"")
+        answer = ask("delete", "describe(Vector)")
+        @test contains(answer, "{\"test\": \"test_array()\", \"outcome\": \"failed\"") && contains(answer, "\"used\": [\"describe(Any)\"")
+    end
+end

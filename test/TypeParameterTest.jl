@@ -526,6 +526,7 @@ end
 
 @testset "methods with type parameters" begin
     @test compare_random_selections(Xoshiro(1), 300)[1] == []
+    @test compare_run_selections(Xoshiro(1), 60)[1] == []
     differences, equal_count = compare_equal_methods(Xoshiro(1), 300)
     @test differences == []
     @test equal_count > 10
