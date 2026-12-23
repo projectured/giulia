@@ -169,6 +169,21 @@ function open_program(store::Store, number::Int)::BoundProgram
     return bound
 end
 
+# Whether the memory of a program can still read the store. `collect` changes the lines and the records of the programs that stay, and another request can do this
+# between two transactions of this one. A thing that the memory did not read before then would look as if the program did not have it.
+function is_program_current(bound::BoundProgram)
+    link = bound.program.store
+    return read_collect_count(link.store) == link.collect_count
+end
+
+# The bound program, which has the number `number` in the store, with a memory that can read the store in this transaction.
+function renew_program(bound::BoundProgram, number::Int)
+    if is_program_current(bound)
+        return bound
+    end
+    return open_program(bound.program.store.store, number)
+end
+
 # The newest check of a program, or 0. One from this compiler comes before all others.
 function find_check(store::Store, program::Int)
     statement = prepare_query!(store, QUERY_CHECK_OF_PROGRAM, "SELECT number FROM checks WHERE program = ? ORDER BY compiler = ? DESC, number DESC LIMIT 1")

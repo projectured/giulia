@@ -285,7 +285,7 @@ and asks the owner.
 
   *Done when* the plan has the numbers, and the owner saw what the probe found. The probe stops the plan when a history of git is wrong after a second try, or when
   a test of part 2 has two outcomes for a reason that is not in the test.
-- [x] **Step 2: the git branch that follows.** Done on 2026-12-23 ([section 10](#10-how-step-2-is-built)), on the branch `git-branch-follows`. Section 3.3, the setting `git`, the lock, the list of commits, `--message`, `giulia branch-settings` and
+- [x] **Step 2: the git branch that follows.** Done on 2026-12-23 ([section 10](#10-how-step-2-is-built)). Section 3.3, the setting `git`, the lock, the list of commits, `--message`, `giulia branch-settings` and
   `giulia branches`. It comes first, because it answers the main concern of the owner.
   *Done when* 16 agents edit one branch at the same time, and git has one commit for each move, in the order of the moves, with its text. `giulia load` of each commit
   gives the version that the store had. Kills at random times lose no commit and make none two times, also a kill of git that leaves a lock file,
@@ -687,6 +687,14 @@ Step 3 started on 2026-12-23, with the word of the owner, on the branch `branch-
 
 ### 11.5 The parts of the step
 
-- [ ] **Part 1:** the setting, the candidate, the move after the tests, `no-worse`, `all-pass`, and `collect`.
-- [ ] **Part 2:** the tests: each command with both values, each row of the table of section 3.2, a refused edit that changes nothing, and the crashes.
+- [x] **Part 1:** the setting, the candidate, the move after the tests, `no-worse`, `all-pass`, and `collect`.
+- [x] **Part 2:** the tests: each command with both values, each row of the table of section 3.2, a refused edit that changes nothing, and the crashes.
 - [ ] **Part 3:** the documents, the seed and the exact measures.
+
+### 11.6 What the work found
+
+- **A `collect` during a merge gave git a program without most of its definitions.** Step 2 had this fault, and the merges before it answered `"passed": 0` in the same case. The memory of a request reads a thing
+  when it needs it, by the line of its program, and `collect` changes the lines. Without the setting `tests`, a `collect` had to end in the few milliseconds between the read and the commit. With it, the tests
+  run in this time. A trial that forces this order had a wrong commit in each round before the repair, and in 0 of 10 rounds after it. An edit could end with `the store has no such record`, and it now begins again.
+- **The random comparison `git-moves`** has 212 moves with a setting in 16 rounds, and 60 of them are refused. No answer, commit or program differs from the model, also with 25 stopped servers and 27
+  stopped clients.

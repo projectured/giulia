@@ -15,7 +15,8 @@ is what a file is in other projects. A branch of the store is a version of the p
 3. Send whole definitions with `set`. The answer has the errors, and the results of the tests that the edit reaches. So you need no other command to test.
 4. If a test fails, ask `explain`.
 5. When all tests pass, `store/giulia merge main agent-a` brings the newer work of others into your branch. Look at the tests in the answer.
-6. `store/giulia merge agent-a main --message "why you made this change"` brings your work into `main`.
+6. `store/giulia merge agent-a main --message "why you made this change"` brings your work into `main`. When the answer has `refused`, a test or a definition is
+   broken, and `main` did not change. Do step 5 again, repair it in your branch, and send the merge again.
 
 Leave the branches `server` and `tools` as they are. When a command says that no server has the store open, ask the person to start it.
 

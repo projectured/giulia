@@ -90,7 +90,7 @@ function answer_load(store::Store, folder::String, branch::String, name::String)
     finish_program(git.reader)
     check = store.move.check
     if check.is_refused
-        writer = start_load_answer(bound, branch, known, length(commits))
+        writer = start_load_answer(renew_program(bound, number), branch, known, length(commits))
         end_move_lock!(store)
     else
         if known != number
@@ -960,6 +960,7 @@ end
 # Let a branch have the bound program `number`, and return the number of the program that it has then.
 function give_program!(store::Store, branch::String, bound::BoundProgram, number::Int)
     while true
+        bound = renew_program(bound, number)
         known = find_branch(store, branch)
         if known != 0 && is_ancestor(store, number, known)
             return known
@@ -978,7 +979,7 @@ function give_program!(store::Store, branch::String, bound::BoundProgram, number
             add_branch!(store, branch, number)
             end_writing!(store)
             return number
-        elseif known != 0 && is_move_open(store.move, state, known)
+        elseif known != 0 && is_move_open(bound, state, known)
             place_program!(store, state, number)
             end_writing!(store)
             if try_candidate!(store, branch, known, bound, number, ANSWER_LIMIT)

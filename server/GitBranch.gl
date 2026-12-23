@@ -540,7 +540,7 @@ end
 function print_commit_files(store::Store, program::Int, number::Int, bounds::Vector{BoundProgram})
     files = SavedFile[]
     if program == number && length(bounds) > 0
-        files = print_files!(bounds[1])
+        files = print_files!(renew_program(bounds[1], number))
     else
         files = print_files!(open_program(store, program))
     end

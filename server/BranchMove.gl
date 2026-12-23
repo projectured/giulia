@@ -117,10 +117,12 @@ function lock_branch!(store::Store, branch::String, is_always::Bool)
     end
 end
 
-# Whether this request can move a branch from the program `known` now. The request writes into the store now, so the branch stays as `state` says. If not, another request
-# was faster, or the branch got the setting `tests` after this request started. The request then cancels its transaction, locks the branch, and begins again.
-function is_move_open(move::BranchMove, state::BranchState, known::Int)
-    return state.program == known && (state.number == move.branch || move.branch == 0 && state.tests == "")
+# Whether this request can move a branch from the program `known` to the bound one now. The request writes into the store now, so the branch stays as `state` says. If not,
+# another request was faster, a `collect` ended after this request read the program, or the branch got the setting `tests` after this request started. The request then
+# cancels its transaction, locks the branch, and begins again.
+function is_move_open(bound::BoundProgram, state::BranchState, known::Int)
+    move = bound.program.store.store.move
+    return state.program == known && (state.number == move.branch || move.branch == 0 && state.tests == "") && is_program_current(bound)
 end
 
 function take_move_lock!(store::Store, branch::Int)

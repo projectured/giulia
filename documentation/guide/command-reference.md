@@ -43,6 +43,7 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia load <folder> <branch> [<commit>]` | lets a branch have the program of a commit, which is `HEAD` when the command names none |
 | `giulia branches` | gives the state of each branch: its program, its settings, the kept results of its tests, its newest commit and the commits that wait |
 | `giulia branch-settings <branch> [git=<repository>:<branch>:<folder>]` | shows the settings of a branch, or lets a git branch follow it ([below](#a-git-branch-that-follows)); `git=` takes the setting away |
+| `giulia branch-settings <branch> tests=no-worse\|all-pass` | says what the tests must show before the branch gets a new program ([below](#a-branch-whose-tests-must-pass)); `tests=` takes the setting away |
 | `giulia collect` | deletes what no branch, no file in git and no process needs |
 | `giulia write-seed <branch> <folder>` | writes the seed of a branch into a folder |
 | `giulia build <branch> <function> <file> [--small] [--safety <level>]` | writes a file that runs a function with the arguments of its command line; with `--small`, the file is smaller and has no names for a debugger |
@@ -134,14 +135,30 @@ giulia branches
 
 `branches` runs no test, so `without_result` counts the tests that `giulia test` must run first. `commit` is the newest commit that the store knows in the git branch.
 
+## A branch whose tests must pass
+
+`giulia branch-settings main tests=no-worse` lets the server run the tests before each move of `main`, and refuse the move when the edit breaks something
+([server.md](../package/server/server.md#a-branch-whose-tests-must-pass)).
+
+- **`no-worse`** refuses a test that does not pass now and passed before, a new test that does not pass, and a new error of a definition.
+- **`all-pass`** refuses each test that does not pass, and each error.
+
+```
+giulia merge agent-a main
+{"program": 12, "refused": {"setting": "tests=no-worse", "tests": ["test_wrap()"], "errors_in": []}, "changes": […], …, "tests": {"passed": 30, "problems": [{"test": "test_wrap()", …}], …}}
+```
+
+The branch keeps its program, which is `program` in the answer, and the exit code is 1. To find the fault, merge `main` into your own branch, which has the same fault then, and ask
+`giulia explain`. An edit that is stored names under `failed_before` and `errors_before` what did not pass before too, and under `removed_tests` the tests that went away.
+
 ## The answers
 
 An answer is JSON, but a whole program, a group and the help are text. A wrong command gives the help.
 
 | Exit code | When |
 | --- | --- |
-| 0 | the request is good. For an edit: the edit is stored, also when a test does not pass. For `test`: each test passes. |
-| 1 | something is wrong in the request or in the program |
+| 0 | the request is good. For an edit: the edit is stored, also when a test does not pass and the branch has no setting `tests`. For `test`: each test passes. |
+| 1 | something is wrong in the request or in the program, or the setting `tests` of the branch refused the edit |
 | 100 | there is no answer, for example because no server has the store open |
 
 A thing in a command is a name, such as `wrap`, `'wrap(Int)'` or `State.speed`. When more than one thing has the name, the answer lists them with

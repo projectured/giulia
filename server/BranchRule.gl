@@ -5,16 +5,15 @@
 const RULE_NO_WORSE = "no-worse"
 const RULE_ALL_PASS = "all-pass"
 
-# A program whose tests run before its branch has it.
+# What the tests of a candidate must show.
 struct Candidate
     rule::String                             # the value of the setting, or "" for a program that is no candidate
-    program::Int
     before::Int                              # the program of the branch
     test_slots::Vector{String}               # the slots without arguments that the move changes, and where a test can go away
 end
 
 function make_no_candidate()
-    return Candidate("", 0, 0, String[])
+    return Candidate("", 0, String[])
 end
 
 # What the tests of a candidate showed, as the answer of the request says it. Without a candidate, it says nothing.
@@ -54,7 +53,7 @@ function try_candidate!(store::Store, branch::String, known::Int, bound::BoundPr
     if move.rule == ""
         return true
     end
-    move.check = check_candidate(bound, Candidate(move.rule, number, known, move.test_slots), room)
+    move.check = check_candidate(bound, number, Candidate(move.rule, known, move.test_slots), room)
     start_writing!(store)
     state = find_branch_state(store, branch)
     # Only `delete-branch` does not wait for the lock.
@@ -109,10 +108,10 @@ end
 
 # ----------------------------------------------------------------------------------------------------------------------------------- the check
 
-# Run the tests of a candidate, and say what the setting finds.
-function check_candidate(bound::BoundProgram, candidate::Candidate, room::Int)
+# Run the tests of the program `number`, which is a candidate, and say what the setting finds.
+function check_candidate(bound::BoundProgram, number::Int, candidate::Candidate, room::Int)
     part = get_change_room(room, true)
-    answer = find_test_answer(bound, TestRequest(false, PROCESS_LEVEL, false, Int[], part, candidate))
+    answer = find_test_answer(bound, TestRequest(number, false, PROCESS_LEVEL, false, Int[], part, candidate))
     refusal = make_json_writer()
     open_object!(refusal)
     write_text_field!(refusal, "setting", combine_texts([TESTS_SETTING, "=", candidate.rule]))
@@ -133,15 +132,6 @@ function check_candidate(bound::BoundProgram, candidate::Candidate, room::Int)
         end
     end
     return MoveCheck(length(lists[1]) + length(lists[2]) > 0, refusal, fields, answer.value, lists[3], lists[5])
-end
-
-# The candidate as the store has it now. After a `collect` of another request, the program in the memory does not fit the store.
-function renew_candidate(bound::BoundProgram, candidate::Candidate)
-    link = bound.program.store
-    if read_collect_count(link.store) == link.collect_count
-        return bound
-    end
-    return open_program(link.store, candidate.program)
 end
 
 # Compare a candidate and the results of its tests with the program before. Return five lists of names: the tests and the definitions that break the setting, the tests

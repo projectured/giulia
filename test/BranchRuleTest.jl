@@ -128,8 +128,8 @@ end
 
     # The program has a test that waits for a file. So a request stays between the write of its program and the move of the branch until the test makes this file.
     @testset "a request that runs its tests" begin
-        mktempdir() do folder
-            go = joinpath(folder, "go")
+        with_followed_store() do followed
+            folder, go = followed.folder, joinpath(followed.folder, "go")
             wait_program = """
                 const LIBC = "libc.so.6"
 
@@ -143,6 +143,18 @@ end
                         ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(1000))
                     end
                     return true
+                end
+
+                function get_one()
+                    return 1
+                end
+
+                function use_one()
+                    return get_one() + 1
+                end
+
+                function test_one()
+                    return use_one() == 2
                 end
                 """
             # Send some edits at the same time, and call a function when the first one waits for its tests.
@@ -167,6 +179,23 @@ end
                     @test count_candidates(folder) == 1 && send("show", "main") == state[1]
                 end
                 @test first.(answers) == [0, 0] && contains(last(send("show", "main")), "const A = 1") && contains(last(send("show", "main")), "const B = 1")
+                # An edit read its program, and then waits for one that is refused. A `collect` between the two changes what the store has of this program.
+                late = Task(() -> nothing)
+                answers = edit_and_wait(["function test_bad()\n    return false\nend"]) do
+                    late = @async send("set", "main"; input = "function get_one()\n    return 1.0\nend")
+                    sleep(0.1)
+                    accept(send, "collect")
+                end
+                @test first(only(answers)) == 1 && first(fetch(late)) == 0 && contains(last(fetch(late)), "\"callers\": [\"use_one()\"]") && contains(last(fetch(late)), "\"tests\": {\"passed\": 2,")
+                # The same for a merge, whose program no holder has. Git gets the whole program.
+                accept(send, "branch", "agent", "main"), accept(send, "branch-settings", "main", "git=$(followed.repository):main:program")
+                foreach(index -> accept(send, "set", "agent"; input = "const C$index = $index"), 1:3)
+                rm(go)
+                merge = @async send("merge", "agent", "main")
+                @test timedwait(() -> count_candidates(folder) == 1, 5; pollint = 0.005) == :ok
+                accept(send, "collect"), touch(go)
+                @test first(fetch(merge)) == 0 && contains(last(fetch(merge)), "\"tests\": {\"passed\": 2,") && read_commit_files(followed, "main") == read_saved_files(send, "main")
+                accept(send, "branch-settings", "main", "git="), accept(send, "delete-branch", "agent")
                 # The branch goes away.
                 accept(send, "branch", "agent", "main"), accept(send, "branch-settings", "agent", "tests=all-pass")
                 answers = edit_and_wait(() -> accept(send, "delete-branch", "agent"), ["const C = 1"], "agent")
@@ -187,7 +216,7 @@ end
                 @test code == 1 && contains(answer, "\"outcome\": \"stopped\", \"reason\": \"the edit of the request did not take effect\", \"changed\": []")
                 @test contains(answer, "\"edit\": {\"program\": ") && contains(answer, "\"refused\": {\"setting\": \"tests=all-pass\", \"tests\": [\"test_code()\"]")
                 code, answer = edit_in_code("function test_code()\n    return true\nend")
-                @test code == 0 && contains(answer, "\"edit\": {\"program\": ") && contains(answer, "\"tests\": {\"passed\": 2,")
+                @test code == 0 && contains(answer, "\"edit\": {\"program\": ") && contains(answer, "\"tests\": {\"passed\": 3,")
                 # The server stops while the tests run. The branch has the program before, and the next request that moves it deletes the candidate.
                 rm(go)
                 text = last(send("show", "main"))
