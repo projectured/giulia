@@ -508,6 +508,8 @@ function is_declaration_start(parser::Parser)
     return start.kind == TOKEN_NAME && start.name == NAME_DECLARES && is_sign(next, NAME_LEFT_PARENTHESIS) && start.last + 1 == next.first
 end
 
+const FACT_FORM = "a `declares` starts with the name of a fact, as in `declares(terminates)`"
+
 # A fact that a method declares, as `declares(terminates)`. The values of the fact follow its name: first each value without a name, as in
 # `declares(writes, counter)`, and then each value with a name of its own, as in `declares(terminates, decreases = depth)`.
 function parse_declaration!(parser::Parser)::Node
@@ -520,9 +522,14 @@ function parse_declaration!(parser::Parser)::Node
     parser.parentheses = parser.parentheses + 1
     fact = get_token(parser)
     if fact.kind != TOKEN_NAME
-        return fail!(parser, "a `declares` starts with the name of a fact, as in `declares(terminates)`")
+        return fail!(parser, FACT_FORM)
     end
     take_token!(parser)
+    next = get_token(parser)
+    if next.kind == TOKEN_SIGN && !is_sign(next, NAME_COMMA) && !is_sign(next, NAME_RIGHT_PARENTHESIS)
+        # A call or an operation, such as `declares(is_positive(a))`.
+        return fail!(parser, FACT_FORM)
+    end
     children = Node[]
     has_named_value = false
     while is_sign(get_token(parser), NAME_COMMA)
@@ -1112,6 +1119,9 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
     end
     if called.kind == NODE_INTEGER || called.kind == NODE_FLOAT || called.kind == NODE_BOOL
         return finish_other(parser, start, PRODUCT_FORM)
+    elseif name == NAME_SCOPED_VALUE && length(arguments) == 1 && arguments[1].kind == NODE_TYPED_VALUE
+        # In the tree, a value with a type is the first value of `ScopedValue{Int}(0)`, so `ScopedValue(0::Int)` can not have the same tree.
+        return finish_other(parser, start, SCOPED_VALUE_FORM)
     elseif called.kind == NODE_PARAMETERS && called.name == NAME_SCOPED_VALUE && length(called.children) == 1 && length(arguments) == 1 && length(values) == 2
         # `ScopedValue{Int}(0)` has its written type at its value.
         typed = finish_node(parser, start, NODE_TYPED_VALUE, 0, [arguments[1], called.children[1]])
@@ -1407,7 +1417,7 @@ function parse_keyword_value!(parser::Parser)::Node
         if start.name == NAME_TRUE
             node.name = 1
         end
-        return node
+        return parse_product!(parser, start, node)
     elseif start.name == NAME_RETURN
         return parse_return!(parser)
     elseif start.name == NAME_BREAK
@@ -2029,7 +2039,7 @@ function get_letter_size(text::String, place::Int, last::Int)
     return size
 end
 
-# A value directly after a number, a text or a bracket is a product in Julia, as in `2x` and `2true`.
+# A value directly after a number, a text or a bracket is a product in Julia, as in `2x` and `2true`. A text directly after `true` is an error there.
 function parse_product!(parser::Parser, start::Token, number::Node)::Node
     token = get_token(parser)
     if is_adjacent(parser) && (token.kind == TOKEN_NAME || token.kind == TOKEN_TEXT || is_sign(token, NAME_LEFT_PARENTHESIS) ||
@@ -2374,6 +2384,8 @@ function parse_constant!(parser::Parser)::Node
             return finish_other(parser, start, SCOPED_VALUE_FORM)
         elseif value.kind == NODE_OTHER && value.name == get_number!(parser.names, WHERE_OF_TYPE)
             return finish_other(parser, start, WHERE_OF_TYPE)
+        elseif value.kind == NODE_OTHER && value.name == get_number!(parser.names, SCOPED_VALUE_FORM)
+            return finish_other(parser, start, SCOPED_VALUE_FORM)
         end
     end
     return finish_other(parser, start, CONSTANT_FORM)

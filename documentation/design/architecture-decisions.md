@@ -600,7 +600,8 @@ which the owner approved.** The printer makes each line end and each space. The 
 
 - **A line has at most 100 characters.** A statement that is longer goes on below the place where its list or its operation starts. When
   this place is right of column 51, the next line starts 8 spaces after the statement. A first value without a place for a new line, such as `a.b` or
-  `Int[]`, stays in the line of its bracket, so the value before the bracket is broken when both do not fit.
+  `Int[]`, stays in the line of its bracket, so the value before the bracket is broken when both do not fit. The names in `a, b = value` stay together, so a value whose
+  first line is too long there starts a new line behind the `=`.
 - **Longer lines stay** for a comment, whose lines belong to its writer, and for a name or a text that is too long. A long text with line ends
   in it keeps them as line ends.
 - **A comment behind code starts in column 46.** It does not depend on the lines around it, so a change of one line changes no other one.
@@ -3617,6 +3618,28 @@ end
   types, and each place with each pair of types. On 2026-12-23, each case gave the bits, the type and the exception of stock Julia for 10,000 random pairs. Eight faults that were put into the
   compiler were all found. The random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) mix the types of numbers in operations and places, and the rules that refuse a program are
   in [CheckerTest.jl](../../test/CheckerTest.jl).
+
+## 171. A small build leaves out the names for a debugger
+
+**Built in [Build.gl](../../server/Build.gl)** for [section 21](../../plan/pending/a-program-becomes-an-executable.md#21-a-study-of-the-size-of-an-executable) of the plan
+of the executables. **That an option makes the file smaller and gives up the help for a debugger: the owner, 2026-12-23,** for release versions. **The way: a
+proposal.** `giulia build <branch> <function> <file> --small` writes the same file without the names of the C functions of the run process:
+
+```
+giulia build main 'give_zero()' zero              151,643 bytes, with the names
+giulia build main 'give_zero()' zero --small      135,259 bytes
+```
+
+- **The build cuts its own copy of the run process.** A start of the file loads only the sections of the code and of its data, and the linker puts them before the others. So the
+  copy ends with the last of them, and with their names and headers. **Rejected: a second run process inside `giulia`,** linked with `--strip-all`, because `giulia` then gets 133 kB
+  larger. **Rejected: the command `strip` after the build,** because it removes the program.
+- **The headers of the sections stay.** Without them, the file runs too, but `gdb` stops with an internal error when it opens the file. They need 2 kB, and most files have
+  room for them before the page where the code starts.
+- **The default keeps the names.** A person who looks at a crash in C with a debugger, or at the time of a run with a profiler, reads them. The names of the program of
+  the build, which the lines at the end of a run show, are in both files.
+- **Cost:** `gdb` shows `?? ()` in the place of each C function of the run process, such as `enter_function ()`.
+- **Shown by:** "a build with --small leaves out the names for a debugger, and its file runs as the one without it" in [BuildTest.jl](../../test/BuildTest.jl), and the
+  row "the size of a file that only gives a number, with `--small`" of [record.tsv](../../measure/record.tsv).
 
 ## Open decisions
 
