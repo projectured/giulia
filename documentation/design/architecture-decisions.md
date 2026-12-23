@@ -1867,8 +1867,8 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
   ([decision 131](#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)).
 - **The code of `select`** gives the run process the type at each place of the call: the type in each open value, and the type of the call at each
   other place. The run process gives the entry of the method that wins, and the code calls it with each argument as one pointer.
-- **The run process** keeps a table of selections outside the pages of the values. The key of a row is the address of the block and the types, and
-  its value is the slot of the entry. On a miss, `select_method` reads the block: a method fits when it accepts the type at each place, the type
+- **The run process** keeps a table of selections outside the pages of the values. The key of a row is the address of the block and the addresses of
+  the descriptions of the types, and its value is the slot of the entry. On a miss, `select_method` reads the block: a method fits when it accepts the type at each place, the type
   itself or a type above it. The compiler writes into the block which method accepts fewer types than which other one, so the rule is that of
   `ASK_SELECTION`, and the run process compares no two methods.
 - **No method, or two without a winner,** stop the run with "no method fits the call f(Shape) with the types of its values" or "the call

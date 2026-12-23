@@ -137,12 +137,12 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     append!(parts, (make_open_helper(type) for type in unique(filter(!is_exact, types))))
     append!(parts, (make_named_helpers(type) for type in unique(filter(has_open_part, types))))
     any(is_named_tuple, types) && push!(parts, "function take_part(options::NamedTuple, name::Symbol)\n    return getfield(options, name)\nend\n")
-    for index in 1:choose(generator, 0:2)
-        push!(parts, make_family!(generator, "h$index"))
-    end
     operation_count = isempty(generator.structs) ? 0 : choose(generator, 0:8)
     heads = shuffle(random, [fill(nothing, function_count); [make_operation(generator) for _ in 1:operation_count]])
     append!(generator.planned, (head.name, types) for head in heads if head !== nothing && is_comparison_name(head.name) for types in list_method_types(head))
+    for index in 1:choose(generator, 0:2)
+        push!(parts, make_family!(generator, "h$index"))
+    end
     for (index, head) in enumerate(heads)
         if head === nothing
             push!(parts, make_function(generator, "f$(choose(generator, 1:5))", index))
