@@ -14,7 +14,8 @@ A program goes into git as a few kinds of files. `giulia save` writes them, and 
 | --- | --- |
 | `motion.gl` | the text of the group `motion.gl`, in the order of its things. Each definition and each field has its number. A use has one only when `giulia show` writes it too. |
 | `numbers` | the long number of each thing, so that another store has the same things |
-| `hash` | the hash of all other files. `sha256sum model/*.gl *.gl numbers \| sort -k 2 \| sha256sum` gives it too, with the order of the bytes. |
+| `origins` | from which other program a single definition came. Only a program with a small merge has this file ([below](#where-a-definition-came-from)). |
+| `hash` | the hash of all other files. `sha256sum model/*.gl *.gl numbers \| sort -k 2 \| sha256sum` gives it too, with the order of the bytes. When there is a file `origins`, it stands behind `numbers` in this command. |
 
 ```julia
 # motion.gl
@@ -35,7 +36,7 @@ end
   `function Base.:(==)(a::Color₁₂, b::Color₁₂)`. The function has no number, because it is no thing of the program. These lines stand before all others,
   in the order of their texts.
 
-- **The files say all about a program** but the keys of the places.
+- **The files say all about a program** but the keys of the places, and the programs that it was made from as a whole. The commits say these.
 - **The line `function wrap₄₁₂ end`** is in a file only when the function has a comment or no method, or when it does not stand directly before its first method in the
   order of the files. Otherwise its place is there.
 - **Two groups with one name** have their numbers in the names of their files, as in `motion₅₀.gl`.
@@ -69,6 +70,30 @@ git add -A && git commit
 - **A commit whose files do not fit to `hash`** has no program, because somebody changed them by hand. The answer lists it under `skipped`, and the commits behind it are still good.
   When the command asks for this commit, it is refused.
 
+## Where a definition came from
+
+A small merge brings single definitions of another branch, and the store notes their origin
+([store.md](store.md#the-graph-of-each-definition)). A commit can not say this: when it has the commit of the other branch as a parent, git takes all edits of this
+branch as merged. So the program has a file `origins` ([decision 163](../../design/architecture-decisions.md#163-the-file-origins-in-git-says-where-a-definition-came-from)):
+
+```
+# origins
+412 9c1e40d25a…7b
+412(Int) 9c1e40d25a…7b
+```
+
+- **The first word** is the definition, with its name in the file `numbers`. A definition that the program does not have any more has its long number, such as
+  `~k3f9a2m7qd`.
+- **The second word** is the hash of the files of the program from which the definition came. It is the text of the file `hash` of a commit.
+- **The line names a program that git has:** the program of the small merge, or the nearest programs behind it that a `save` wrote or a `load` read. So commit the
+  branch of the source before the small merge, or before the next save of the target. A later merge in another clone then starts from the same program as in this store.
+- **A definition has no line** when the merge of a whole branch brought the same program later, because the parents of the commit say this.
+- **The file changes only with the program.** The second save of a program gives the same files, in each store, and a `collect` changes none of them.
+
+A load gives the program the same entries. The program of a line can be in a branch that this store did not load yet. The entry then waits, and the load of this branch
+gives it its place. Until then, a merge starts from an older program, and it can ask a question that an agent decided already. So load the branch of the source too,
+when a merge asks about a definition that came from there.
+
 ## The files
 
 | File | What it does |
@@ -76,14 +101,22 @@ git add -A && git commit
 | [SavedText.gl](../../../compiler/SavedText.gl) | the text of each thing and of each group, and the file `numbers` |
 | [Load.gl](../../../compiler/Load.gl) | the way back from the files of one program to its things |
 | [Save.jl](../../../src/Save.jl), [SaveAnswer.gl](../../../server/SaveAnswer.gl) | `save` in each server: the files in the folder, and the refusals |
+| [SavedOrigins.gl](../../../server/SavedOrigins.gl) | the file `origins`: its lines from the entries of a program, and the entries from its lines |
 | [Git.jl](../../../src/Git.jl), [Load.jl](../../../src/Load.jl), [LoadAnswer.gl](../../../server/LoadAnswer.gl) | `load` in each server: the commits and the files through the command `git`, and a program for each commit |
 
-The tests are [SaveTest.jl](../../../test/SaveTest.jl) and [LoadTest.jl](../../../test/LoadTest.jl), and the random comparisons `loads` and
-`exchange` ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
+The tests are [SaveTest.jl](../../../test/SaveTest.jl), [LoadTest.jl](../../../test/LoadTest.jl) and [SavedOriginsTest.jl](../../../test/SavedOriginsTest.jl), and the random
+comparisons `loads`, `exchange` and `git-merges` ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
 
 ## Limits of today
 
 - A merge with conflicts names no program. When another agent changes one of the two branches before the decision comes, the decision is about
   the newer programs.
 - A thing that comes back without its number is another thing. The definitions that used the old one keep their error until `giulia bind`.
+- **Two programs with equal files have one hash.** For example, a branch changes a text and then changes it back, so its last program has the files of an older one. After a load, an
+  entry about one of the two can name the other one. The texts are the same, but the next merge can start from another program.
+- **"Git has a program" means that `save` wrote it.** When nobody commits these files, a line names a program that no other store can get. The entry then waits in the other store,
+  and a merge there starts from an older program.
+- **A definition can look moved** when a store loads its small merge first and the branch of the source in a later command. The two programs then have two keys for its
+  place.
+- The server in Julia does not know the file `origins`, and refuses a commit that has it.
 - The system needs the commands `git` and `sh` for `load`.

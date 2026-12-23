@@ -62,7 +62,7 @@ memory, and not in the store.
 
 ## The store of the server in the language
 
-The form has the number 106, and 22 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
+The form has the number 107, and 23 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
 ([decision 69](../../design/architecture-decisions.md#69-the-store-keeps-all-answers-of-the-compiler)), because each request is a process of its
 own and has no memory of the request before it.
 
@@ -76,7 +76,8 @@ its text. A thing is the number of its long number. The number of a question is 
 | `programs` | a program; `parent` is the program that its changes count from |
 | `origins` | each program that a program was made from: its parent, and for a merge also the other one. `definition` is the one thing for which the entry counts, or 0 for all of them ([The graph of each definition](#the-graph-of-each-definition)). |
 | `branches` | the program of each branch |
-| `saves` | the hash of the files of each program that `save` wrote or that `load` read |
+| `saves` | a program that `save` wrote or that `load` read: the hash of its files, and the text of its file `origins` with the long numbers of the definitions ([git.md](git.md#where-a-definition-came-from)) |
+| `waiting_origins` | an entry of `origins` for one definition whose program the store does not have yet: the hash of the files of this program, the program that was made from it, and the definition |
 | `commits` | the program of each commit of git that `load` read, for one folder of its repository |
 | `changes` | the version of a part of a thing from a program on: the number of a text, or a short number; 0 takes the part away |
 | `contents` | what a content says, with a row for each set of side parts (`requires`, `provides`, `declares`) that it has: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that no thing had, and whether it has a use of a field without a number |
@@ -120,8 +121,11 @@ origins:   program | origin | definition
 - **The programs make a graph for each definition:** it has each entry for all definitions, and the entries for this one.
 - **Each question about all edits of a program reads only the entries for all definitions:** whether a merge has nothing to bring, whether an edit
   names a program of its branch, and where `explain` looks for a test that passed.
-- **One loop finds the start of a merge in each graph.** It goes over the programs behind both sides, from the newest one to the oldest one, and has one bit
+- **One loop finds the start of a merge in each graph.** It goes over the programs behind both sides, each program before its origins, and has one bit
   for each of 64 graphs ([OriginGraph.gl](../../../server/OriginGraph.gl)). A definition that no entry names has the graph with the entries for all.
+- **The number of a program says nothing about its origins.** A load can bring the program of an entry after the program that has this entry. So the loop finds its order
+  from the entries.
+- **An entry goes through git** in the file `origins` ([git.md](git.md#where-a-definition-came-from)).
 - **`collect` changes no start of a merge.** It keeps each program from which the merge of a definition can start. When the program of an entry goes away, the
   entry names the nearest programs behind it that stay, in the graph of its definition.
 
@@ -166,6 +170,7 @@ these edits, the log of SQLite beside the database has 49.9 MB more. The numbers
 | [ProgramStore.gl](../../../server/ProgramStore.gl), [StoredThing.gl](../../../server/StoredThing.gl), [StoredQuestion.gl](../../../server/StoredQuestion.gl) | a program in the store as the compiler uses it; its things; its questions |
 | [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change, with the answers of the slots with keywords and of default values that its functions call |
 | [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |
+| [SavedOrigins.gl](../../../server/SavedOrigins.gl) | the programs that git has, the entries of a program as the lines of its file `origins`, and the entries that wait |
 | [Collect.gl](../../../server/Collect.gl) | `collect` in the server in the language |
 
 ## Limits of today

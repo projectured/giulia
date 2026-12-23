@@ -10,6 +10,7 @@
 # program the store does not have waits in the table `waiting_origins` for the load or the save that brings it.
 
 const ORIGINS_FILE = "origins"
+const FILES_HASH_SIZE = 64                   # the digits of the hash of the files of a program
 
 struct OriginLine
     definition::String                       # its long number, or its name in the file
@@ -77,23 +78,35 @@ function read_origin_lines(text::String)
     return lines
 end
 
+# Whether a text can be the hash of some files.
+function is_files_hash(text::String)
+    is_right = ncodeunits(text) == FILES_HASH_SIZE
+    for index in 1:ncodeunits(text)
+        byte = get_byte(text, index)
+        is_right = is_right && (is_digit(byte) || byte >= 97 && byte <= 102)
+    end
+    return is_right
+end
+
 # The same lines with the other name of each definition: with `is_for_file` the one of the file `numbers` in the place of the long number, and otherwise the long
-# number. A definition without a line in `numbers` keeps its long number. Another name without a line there becomes "".
+# number. A definition without a line in `numbers` keeps its long number. Another text without a line there becomes "".
 function rename_definitions(lines::Vector{OriginLine}, numbers::String, is_for_file::Bool)
     known = make_text_table()
     names = String[]
     first = 1
     while first <= ncodeunits(numbers)
         line = read_number_line(numbers, first)
-        name = get_text_part(numbers, line.first, line.long_first - 2)
-        long_number = combine_texts(["~", get_text_part(numbers, line.long_first, line.long_first + LONG_SIZE - 1)])
-        key = name
-        if is_for_file
-            key = long_number
-            long_number = name
-        end
-        if get_number!(known, key) > length(names)
-            push!(names, long_number)
+        if line.is_right
+            name = get_text_part(numbers, line.first, line.long_first - 2)
+            long_number = combine_texts(["~", get_text_part(numbers, line.long_first, line.long_first + LONG_SIZE - 1)])
+            key = name
+            if is_for_file
+                key = long_number
+                long_number = name
+            end
+            if get_number!(known, key) > length(names)
+                push!(names, long_number)
+            end
         end
         first = line.last + 2
     end
@@ -103,7 +116,7 @@ function rename_definitions(lines::Vector{OriginLine}, numbers::String, is_for_f
         definition = line.definition
         if place != 0
             definition = names[place]
-        elseif !starts_with(definition, "~")
+        elseif !starts_with(definition, "~") || ncodeunits(definition) != THING_NUMBER_SIZE
             definition = ""
         end
         push!(renamed, OriginLine(definition, line.hash))

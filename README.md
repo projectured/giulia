@@ -185,7 +185,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | --- | --- | --- |
 | ⬜ | Two stores copy the versions of a program directly. A version has a name that is equal in each store, and a copy changes nothing that it copies | [a store copies the versions of another store](plan/pending/a-store-copies-the-versions-of-another-store.md) |
 | ⬜ | A team has a common program: a member asks its store for a move, and the store makes the merge, runs the tests and moves the branch. A branch is hidden until it is shared | [the common program](plan/pending/a-team-has-a-common-program.md), steps 4 and 5 |
-| 🔶 | A small merge brings one function or one library from another program, without the rest of that program. The program notes where each definition came from. Built: `giulia merge alice main --only wrap`, an answer that names what is missing, and the way back into a library with `--known`. Open: git, and another store | [the small merge](plan/pending/a-merge-brings-single-definitions.md) |
+| 🔶 | A small merge brings one function or one library from another program, without the rest of that program. The program notes where each definition came from. Built: `giulia merge alice main --only wrap`, an answer that names what is missing, the way back into a library with `--known`, and git, so that a merge in another clone knows the origins too. Open: another store | [the small merge](plan/pending/a-merge-brings-single-definitions.md) |
 | ⬜ | The results of tests go with a version, from a store that the person names, so nobody waits for a test that already ran | [the test results](plan/pending/the-test-results-go-with-a-version.md), steps 4 and 5 |
 
 No plan covers these yet:

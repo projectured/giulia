@@ -3265,6 +3265,34 @@ end
   [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia, and the tests of the same rule in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl). In [LanguageTest.jl](../../test/LanguageTest.jl) and in the comparisons `language` and
   `conditions`, each exception that ends a run must be in the list of the method.
 
+## 163. The file `origins` in git says where a definition came from
+
+**Built** in step 4 of [the plan of the small merge](../../plan/pending/a-merge-brings-single-definitions.md) ([SavedOrigins.gl](../../server/SavedOrigins.gl),
+[git.md](../package/server/git.md#where-a-definition-came-from)). **The owner** approved the file with the plan on 2026-12-22. The form of a line and the rules below are
+choices of the assistant. A program that has entries for single definitions ([decision 134](#134-a-small-merge-notes-an-origin-for-each-definition)) has one more file in
+git. Each line names a definition and the hash of the files of a program that it came from:
+
+```
+412(Int) 9c1e40d2…7b
+```
+
+- **Why a hash of the files:** it is the name that a program has in each store, and `hash` has it already. A number of a program means something only in one store.
+- **Only programs that git has:** a line names the nearest programs that a `save` wrote or a `load` read, in the graph of its definition. Another store can never get
+  a program that git does not have. When the nearest one is older than the program of the entry, a later merge in another clone starts from there.
+- **A program always has the same files.** The store keeps the lines with the row of `saves`, when it writes or reads the program for the first time. **Rejected:** a new
+  computation in each `save`. The file then changes when git gets a nearer program, although nobody edited the program.
+- **An entry can wait.** When a store reads a line about a program that it does not have, the entry waits in the table `waiting_origins`. The load or the save
+  that brings this program gives the entry its place. **Rejected:** a refusal of the load, because the other branch can come later.
+- **The order in the store is not the order of the origins,** because a program that comes later can be the origin of an older one. So each loop over the graph takes its order from
+  the entries, and not from the numbers of the programs.
+- **A place comes with its definition.** The files have no keys of places. So a load takes the key of a definition from the program of its line. Otherwise, the next
+  merge sees a definition that moved.
+- **Two programs with equal files are one program for git,** such as those before and after a change that went back. An entry can then name the other one of the two. It has the
+  same texts, but it can have other origins, so the next merge can start from another program.
+- **Only the server in the language** has the file. The server in Julia refuses such a commit, as the plan says in its proposal 12.
+- **Shown by:** [SavedOriginsTest.jl](../../test/SavedOriginsTest.jl), and the random comparison `git-merges`, where two servers that exchange four branches
+  through git give the same answer to each merge as one server that has all four.
+
 ## Open decisions
 
 | Question | Used now |

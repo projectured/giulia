@@ -4,8 +4,8 @@
 > [the roadmap](the-roadmap.md). Step 1, the probe, is done ([section 9](#9-the-results-of-the-probe)). It found that a merge can start from a wrong
 > version after a `collect`, so the plan stopped by its own rule. The owner approved six corrections on 2026-12-22
 > ([section 9.5](#95-the-corrections)), and sections 2 to 7 have them. Step 2, the small merge, is done ([section 10](#10-what-step-2-built)), and so is
-> step 3, the answer and the options ([section 11](#11-what-step-3-built)). Step 4 is the next one. Steps 4 and 5 only need the step before them. Step 6 also
-> waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
+> step 3, the answer and the options ([section 11](#11-what-step-3-built)), and step 4, the file `origins` in git ([section 12](#12-what-step-4-built)). Step 5
+> is the next one, and it waits for nothing. Step 6 also waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
 
 ## 1. The goal
 
@@ -209,12 +209,11 @@ giulia merge main library --known                  # the fixes of the program go
 **Git.** `giulia save` writes a file `origins` only when a program has an entry with a list that a later entry for all did not replace:
 
 ```
-# origins
-412       9c1e40d2…7b
-412(Int)  9c1e40d2…7b
+412 9c1e40d2…7b
+412(Int) 9c1e40d2…7b
 ```
 
-- **The first word** names the definition as the file `numbers` does. **The second one** is the hash of the files of a program that git has: the program of
+- **The first word** names the definition as the file `numbers` does. A definition that the program does not have any more has its long number. **The second one** is the hash of the files of a program that git has: the program of
   the entry, or the nearest programs behind it in the graph of the definition. So `save` computes no hash of a program that nobody saved, and a `collect`
   does not change the file, because it keeps each program that git has.
 - **The file `hash`** covers `origins` as it covers each other file.
@@ -222,7 +221,8 @@ giulia merge main library --known                  # the fixes of the program go
   load brings the program, a merge uses the entry.
 - **A limit:** when git has no program with the same version of the definition, the merge in the other clone starts from an older one. It can then ask a
   question that is no question. It can also lose a change without a word, when a side brought back an old text (section 9.1).
-- **A second limit:** two saves of one program can write two different files, when git got a nearer program between them.
+- **Two saves of one program write the same files,** also when git got a nearer program between them. The store keeps the lines that the first save wrote
+  ([section 12](#12-what-step-4-built)).
 
 **The store of another computer.** The plan of stage 7 gives each version a name that is equal in each store. The name is computed from the origins,
 so it must have the entries with a list too:
@@ -290,7 +290,7 @@ stops the plan and asks the owner.
   *Done when* the sentence of stage 9 of the roadmap holds inside one store: Bob takes two functions of Alice without the rest of her program, the
   answer names each thing that is missing, a fix of a function of a library goes from a program into the branch of the library without another thing,
   and the next merge of the library into this program has no conflict.
-- [ ] **Step 4: git.** Section 3.6: the file `origins` in `save` and `load`.
+- [x] **Step 4: git.** Done on 2026-12-23 ([section 12](#12-what-step-4-built)). Section 3.6: the file `origins` in `save` and `load`.
   *Done when* two servers that exchange through git give the same answer to each merge as one server with the same commands, where git has each
   version. A program without an entry has the same files as before. A `collect` changes no file of a program, and the file `origins` names no program that
   git does not have.
@@ -301,7 +301,7 @@ stops the plan and asks the owner.
   machine with a load below 2.
 - [ ] **Step 6: another store.** The entries in the name of a version and in a copy, and `alice:main` as the source of a small merge. A copy looks at the
   graph of each definition when it computes from which versions a merge can start. The model of stage 7 gets entries with a list before this step.
-  After a copy, the order of the numbers is not the order of the origins, so the sweep of section 3.2 must take its order from the origins.
+  After a copy, the order of the numbers is not the order of the origins. The sweep of section 3.2 takes its order from the origins since step 4.
   *Done when* the sentence of step 3 holds with two stores in two containers, and each version has the same name in both.
   *Needs* step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
 
@@ -646,3 +646,41 @@ kinds of times come from two runs:
 - **Measure 5 holds.** The worst case is 1.5 times the edit, and the limit is 2 times.
 - **Measure 6 holds only for a function with few callers, and with less than about 800 open definitions.** It has two causes. `still_open` needs 17 to
   25 µs for each open definition. `source_tests` goes from the merged definition to all its callers, until it finds each test that the target does not have.
+
+## 12. What step 4 built
+
+`giulia save` writes the file `origins`, and `giulia load` gives the program its entries back. So a merge in the store of another clone starts where it starts in
+the store of the small merge. [Decision 163](../../documentation/design/architecture-decisions.md#163-the-file-origins-in-git-says-where-a-definition-came-from) has the
+reasons, and [git.md](../../documentation/package/server/git.md#where-a-definition-came-from) the rules.
+
+| Part | Where |
+|---|---|
+| the lines of a program, and the entries from them | [SavedOrigins.gl](../../server/SavedOrigins.gl), new |
+| an entry whose program the store does not have | the table `waiting_origins`, in the form 107 of the store |
+| the lines that a program always has | the column `origins` of the table `saves` |
+| the order of the commits in one load, and the places of the definitions | [LoadAnswer.gl](../../server/LoadAnswer.gl) |
+| the order of the sweep | `compute_origin_order` of [OriginGraph.gl](../../server/OriginGraph.gl) |
+
+**What the work showed.** The plan did not say these things. The rules are choices of the assistant:
+
+| | What | Why |
+|---|---|---|
+| 1 | **A program that git has keeps its lines in the store.** This removes the second limit of section 3.6. | Otherwise the file `origins` changes when git gets a nearer program, although nobody edited the program. |
+| 2 | **The sweep takes its order from the origins, and not from the numbers.** The plan had this for step 6. | A load can bring the program of an entry after the program that has the entry. |
+| 3 | **A deleted definition has its long number in the line.** | The file `numbers` has no line for it, and a later merge must know that the deletion came from the source. |
+| 4 | **A definition gets the key of its place from the program of its line.** | The files have no keys of places. With a random key, the definition looks moved, and a merge in the other clone gives another answer. |
+| 5 | **A load reads the commit of a line before the commit that has the line,** when it reads both. | Row 4 needs the program of the line. The order of `git rev-list` does not know the lines. |
+| 6 | **A line that a parent has too makes no new entry.** | The entry of the parent is behind the program already. |
+| 7 | **"Git has a program" means that a `save` wrote it or a `load` read it.** | The store does not see what a person commits. |
+| 8 | **The file has no title line, and one space between the two words.** | It is a file for programs, as `numbers`. |
+| 9 | **A file `origins` that no save writes is no program,** as for each other file. | A save of the loaded program must give the same files. |
+
+**What stays open, as limits** ([git.md](../../documentation/package/server/git.md#limits-of-today)):
+
+- Two programs with equal files have one hash, so an entry can name the other one after a load. The comparison ends such a round and counts it.
+- A program that was saved and never committed can stand in a line.
+- A definition can look moved when a store loads the target of a small merge first, and its source in a later command.
+- The server in Julia does not know the file, as proposal 12 says.
+
+**The comparison `git-merges`** is new ([GitMergeComparison.jl](../../test/GitMergeComparison.jl)). Two servers have two branches each, and exchange them through git. A
+third server has all four. Each merge must give the same answer and the same program in both ways, with a `collect` before 20 % of the commands.

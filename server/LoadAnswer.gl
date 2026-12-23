@@ -567,7 +567,11 @@ function read_commit_origins(load::GitLoad, files::CommitFiles)
     text = read_object_text(load, files.objects[place])
     numbers = read_object_text(load, files.objects[find_text_place(files.names, NUMBERS_FILE)])
     lines = rename_definitions(read_origin_lines(text), numbers, false)
-    if text == "" || print_origin_lines(rename_definitions(lines, numbers, true)) != text
+    is_right = text != "" && print_origin_lines(rename_definitions(lines, numbers, true)) == text
+    for line in lines
+        is_right = is_right && is_files_hash(line.hash)
+    end
+    if !is_right
         return CommitOrigins("", combine_texts(["the file `", ORIGINS_FILE, "` has lines that no `giulia save` writes"]))
     end
     return CommitOrigins(print_origin_lines(lines), "")
