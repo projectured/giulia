@@ -2001,9 +2001,17 @@ make_list() = List(Int[], 0)                      # it makes a value
 - **No second check in stock Julia.** The random programs have a model in stock Julia, which the generator makes together with the text. **Rejected:** a check that `add_condition_checks` writes into each program for
   stock Julia. It needs the search for the steps a second time, and the source of the compiler has no `maintains` that would use it.
 
-**The tests of part 4.** [StructCheckTest.jl](../../test/StructCheckTest.jl) has 42 steps in one program, with and without copies, and with a search for free memory at each value and at each check of the code. It
+**The tests of part 4.** [StructCheckTest.jl](../../test/StructCheckTest.jl) has 55 steps in one program, with and without copies, and with a search for free memory at each value and at each check of the code. It
 compares the runs below level 2 with stock Julia. `ExplanationTest`, `InstanceCommandTest` and `BuildTest` have the reason in a test run, in a traced run, in a request and in an executable. The comparison `structs` runs random
 programs against the model.
+
+**The merge with `fresh-result` (2026-12-23).** The fields that the run finds came to this branch with it, so a step can now go through a use as `value.count = 5` with `value::Any`. All points are proposals of the assistant.
+
+- **Such a step counts for each struct whose condition reads a field with this name,** and that a value of the type can be. The code asks the value for its type, and only a value of such a struct goes into the list.
+  **Rejected:** no check for these uses. Then a method with `Any` breaks a condition and no run says so.
+- **The answer of `ASK_FIELD` about an open type names these structs,** so a new condition starts the uses of its fields again, and no other method.
+- **A type with one struct, as `Union{Nothing, List}`, is no open use.** The code tests the value for this struct before it touches it.
+- **The tests:** 13 more steps in `StructCheckTest`, 7 in `QuestionTest`, a method with open uses in the random edits, and in the comparison `structs` a list that has the type `Any` in half of the functions.
 
 - **Found, and not corrected here:** the random merges showed a fault of `main`. When one branch makes an abstract type or a constant of a struct, and the other one adds a constructor, the merge has no conflict, and no
   text can hold its result. It is a task of its own, which does not touch the conditions of a struct.

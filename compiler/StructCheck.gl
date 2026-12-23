@@ -26,10 +26,25 @@ function write_newest_number!(writer::LlvmWriter)
     return add_value!(writer, ["load i64, ptr ", add_value!(writer, ["getelementptr i64, ptr ", newest, ", i64 ", make_number_text(TOUCHED_NUMBER_PLACE)])])
 end
 
-# Put a value into the list before the assignment to one of its fields.
-function write_field_touch!(writer::LlvmWriter, place::Node, object::String)
-    if writer.touch_mark != "" && is_condition_field(writer.checker, place)
-        write_touch!(writer, place.children[1].type, object)
+# Put the object of a field into the list when its struct has a condition that reads the field. For a use whose field the run finds, the code asks for each such
+# struct whether the object is one.
+function write_field_touch!(writer::LlvmWriter, node::Node, object::String)
+    if writer.touch_mark == ""
+        return
+    end
+    type = node.children[1].type
+    for struct_type in list_field_conditions(writer.checker, node)
+        if find_field_struct(writer.checker.program, type) == struct_type
+            write_touch!(writer, struct_type, object, struct_type != type)
+        else
+            test = write_type_test!(writer, object, struct_type)
+            number = make_label_number!(writer)
+            add_line!(writer, ["br i1 ", test, ", label %is_struct", number, ", label %is_other", number])
+            add_label!(writer, "is_struct", number)
+            write_touch!(writer, struct_type, object, true)
+            add_line!(writer, ["br label %is_other", number])
+            add_label!(writer, "is_other", number)
+        end
     end
 end
 
@@ -51,11 +66,11 @@ function write_read_touch!(writer::LlvmWriter, node::Node, object::String)
         number = make_label_number!(writer)
         add_line!(writer, ["br i1 ", write_changed_flag!(writer, place), ", label %touched", number, ", label %read", number])
         add_label!(writer, "touched", number)
-        write_touch!(writer, node.children[1].type, object)
+        write_field_touch!(writer, node, object)
         add_line!(writer, ["br label %read", number])
         add_label!(writer, "read", number)
     elseif place != 0 || has_number(list_changed_reads(checker), read)
-        write_touch!(writer, node.children[1].type, object)
+        write_field_touch!(writer, node, object)
     end
 end
 
@@ -65,11 +80,12 @@ function write_changed_flag!(writer::LlvmWriter, place::Int)
     return add_value!(writer, ["icmp ne i8 ", flag, ", 0"])
 end
 
-# Put a value into the list. The machine copies a value of a struct that can not change from the memory of the function.
-function write_touch!(writer::LlvmWriter, type::Int, object::String)
+# Put a value into the list. The machine copies a value of a struct that can not change from the memory of the function, or from its box when `is_open` says
+# that it comes from a place of an open type.
+function write_touch!(writer::LlvmWriter, type::Int, object::String, is_open::Bool)
     checker = writer.checker
     address = object
-    if !get_layout!(checker, type).is_mutable
+    if !is_open && !get_layout!(checker, type).is_mutable
         llvm_type = get_llvm_type!(checker, type)
         address = make_memory!(writer, llvm_type)
         add_line!(writer, ["store ", llvm_type, " ", object, ", ptr ", address])

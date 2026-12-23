@@ -4,13 +4,13 @@ load_helpers("Example", "NamedProgram", "OpenValueProgram", "ServerUse")
 
 """
 Give a server each of some edits of one branch, run the tests after each one, and ask for the report of a test. An edit is a program, or a command with
-a name, such as `"delete" => "area(Ring)"`.
+one or more names, such as `"delete" => "area(Ring)"`.
 """
 function explain_edits(test, edits...; time_limit = 1.0)
     with_server(; time_limit) do server
         ask(arguments...; input = "") = ask_server(server, arguments...; input).text
         for edit in edits
-            answer = edit isa Pair ? ask(first(edit), "main", last(edit)) : ask("set", "main"; input = edit)
+            answer = edit isa Pair ? ask(first(edit), "main", vcat(last(edit))...) : ask("set", "main"; input = edit)
             contains(answer, "\"errors\": []") || error(answer)
             ask("test", "main")
         end
@@ -239,8 +239,8 @@ const LETTER_PROGRAM = """
     end
 
     @testset "a value of an open type, and a call that selects its method" begin
-        answers = [explain_edits(test, programs...) for (test, programs, _) in OPEN_VALUE_CASES]
-        @test [read_difference(answer) for answer in answers] == [expected for (_, _, expected) in OPEN_VALUE_CASES]
+        # `NewServerTest` has all cases, with both servers. Here are the two whose callers this test knows.
+        answers = [explain_edits(test, programs...) for (test, programs, _) in OPEN_VALUE_CASES[[1, end]]]
         # A call that waits for the method that it selects is no caller of its own.
         @test contains(first(answers), "\"callers\": [{\"call\": \"total([Box(2), Ring(1)])\", \"expression\": \"area(shape)\"}, " *
                                        "{\"call\": \"test_total()\", \"expression\": \"total(make_shapes())\"}]")

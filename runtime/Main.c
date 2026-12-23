@@ -1,13 +1,17 @@
 // The command `giulia`: the client of an agent, the server, and the processes that the server starts. An executable has another `main`, in
 // `ExecutableMain.c`.
 
-#include "Runtime.h"
+#include "Samples.h"
 #include <stdio.h>
 #include <string.h>
 
 int main(int argument_count, char **arguments) {
     if (argument_count == 3 && strcmp(arguments[1], "run-tests") == 0) {
         run_tests(arguments[2]);
+        return 0;
+    }
+    if (argument_count == 3 && strcmp(arguments[1], "run-profile") == 0) {
+        run_profile(arguments[2]);
         return 0;
     }
     if (argument_count == 3 && strcmp(arguments[1], "run-functions") == 0) {

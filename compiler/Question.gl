@@ -41,11 +41,14 @@ const ASK_THROWS_NOTHING = 34                # the fact that no exception leaves
 const ASK_CLOSURE = 35                       # the slot of the code of the closure with a type, and its layout, or "" for a closure in code that never runs
 const ASK_CALL_NODES = 36                    # the number of the expression of each call in the text for LLVM of the function in a slot, one in each line
 const ASK_EXACT_TYPES = 37                   # the fact that the method in a slot has no step whose cost depends on a type that only the run knows
-const ASK_MAKES_NOTHING = 38                 # the fact that a call of the method in a slot makes no value in the memory of the program
-const ASK_KEEPS_NOTHING = 39                 # the fact that nothing keeps an object of an argument after a call, and who keeps what
-const ASK_FRESH_RESULT = 40                  # the fact that the result of a call of the method in a slot is new, and that nothing else holds it
-const ASK_CHANGED_READS = 41                 # for each array of a struct that the function in a slot gives to a method: whether this method can change it
-const KIND_COUNT = 41
+const ASK_FIELD = 38                         # what a use of a field by its name finds in a value of a type, such as `size(Item)`
+const ASK_FIELD_STRUCTS = 39                 # an input: the structs that have a field with a name, one in each line, for each name of an open use
+const ASK_DIRECT_CODE = 40                   # as `ASK_CODE` of a slot `select f(T)`, for a run that records no selection: it calls the methods itself
+const ASK_MAKES_NOTHING = 41                 # the fact that a call of the method in a slot makes no value in the memory of the program
+const ASK_KEEPS_NOTHING = 42                 # the fact that nothing keeps an object of an argument after a call, and who keeps what
+const ASK_FRESH_RESULT = 43                  # the fact that the result of a call of the method in a slot is new, and that nothing else holds it
+const ASK_CHANGED_READS = 44                 # for each array of a struct that the function in a slot gives to a method: whether this method can change it
+const KIND_COUNT = 44
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -130,11 +133,11 @@ end
 # other: the computation stops, and `find_answer!` continues with the question that it needs.
 function is_in_chain(kind::Int)
     return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_NO_OUTSIDE_EFFECT || kind == ASK_GROUP_CALLS ||
-           kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind >= ASK_EXACT_TYPES && kind <= ASK_CHANGED_READS
+           kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind == ASK_EXACT_TYPES || kind >= ASK_MAKES_NOTHING && kind <= ASK_CHANGED_READS
 end
 
 function is_input(kind::Int)
-    return kind <= ASK_CONSTANTS || kind == ASK_METHOD_GROUPS || kind == ASK_GROUP_METHODS
+    return kind <= ASK_CONSTANTS || kind == ASK_METHOD_GROUPS || kind == ASK_GROUP_METHODS || kind == ASK_FIELD_STRUCTS
 end
 
 function get_question_state(program::Program, number::Int)
@@ -543,10 +546,16 @@ end
 # Put a definition into a slot, or remove the one that is there with an empty text.
 function set_definition!(program::Program, slot::Int, text::String)
     source = get_question!(program, ASK_SOURCE, slot)
-    had_definition = program.questions[source].answer > 0 && get_answer_text!(program, program.questions[source].answer) != ""
+    old_text = get_input_text!(program, ASK_SOURCE, slot)
+    had_definition = old_text != ""
     set_input!(program, ASK_SOURCE, slot, text)
     push!(program.changed_slots, slot)
     name = find_function_name(program, slot)
+    if name == 0 && !is_thing_number(get_text(program.names, slot))
+        # In a program without things, a field has its name in its struct. In another one, the thing of the field has the name.
+        change_field_struct!(program, slot, old_text, false)
+        change_field_struct!(program, slot, text, true)
+    end
     if name != 0 && had_definition != (text != "")
         push!(program.changed_methods, slot)
         slots = get_methods(program, name)
@@ -567,6 +576,30 @@ function set_definition!(program::Program, slot::Int, text::String)
         end
         sort_texts!(texts)
         set_input!(program, ASK_METHODS, name, join_texts(texts, "\n"))
+    end
+end
+
+# Put a struct into the input `ASK_FIELD_STRUCTS` of the name of each field that its definition has, or take it away.
+function change_field_struct!(program::Program, slot::Int, definition::String, is_added::Bool)
+    if definition == ""
+        return
+    end
+    tree = read_source(program, definition)
+    if !is_struct(tree)
+        return
+    end
+    for field in get_fields(tree)
+        texts = String[]
+        for other in read_lines(program, get_input_text!(program, ASK_FIELD_STRUCTS, field.name))
+            if other != slot
+                push!(texts, get_text(program.names, other))
+            end
+        end
+        if is_added
+            push!(texts, get_text(program.names, slot))
+        end
+        sort_texts!(texts)
+        set_input!(program, ASK_FIELD_STRUCTS, field.name, join_texts(texts, "\n"))
     end
 end
 
@@ -796,7 +829,7 @@ function get_layer(kind::Int)
     if kind == ASK_CYCLES
         return 2
     elseif kind >= ASK_FUNCTION && kind <= ASK_TRACED_CODE || kind == ASK_REQUEST || kind == ASK_SUMMARY || kind >= ASK_CYCLE && kind <= ASK_NO_OUTSIDE_EFFECT ||
-           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING || kind >= ASK_CALL_NODES && kind <= ASK_CHANGED_READS
+           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING || kind == ASK_CALL_NODES || kind == ASK_EXACT_TYPES || kind >= ASK_DIRECT_CODE && kind <= ASK_CHANGED_READS
         return 3
     end
     return 1
@@ -908,6 +941,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_traced_code(program, name)
     elseif kind == ASK_CALL_NODES
         return compute_call_nodes(program, name)
+    elseif kind == ASK_DIRECT_CODE
+        return compute_direct_code(program, name)
     elseif kind == ASK_COMPILER_PARTS
         return compute_compiler_parts(program, name)
     elseif kind == ASK_NAME_ROLE
@@ -924,6 +959,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_closure(program, name)
     elseif kind == ASK_CHANGED_READS
         return compute_changed_reads(program, name)
+    elseif kind == ASK_FIELD
+        return compute_field(program, name)
     end
     for fact in 1:FACT_COUNT
         if kind == get_fact_question(fact)

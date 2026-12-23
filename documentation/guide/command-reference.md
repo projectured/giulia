@@ -4,7 +4,7 @@
 
 An agent works with a program through the command `giulia` of its store. This document lists each command, the form of its answer, and the rules
 of the edits by text. The server in Julia, which serves only the tests and the comparisons, answers in the same way, and it refuses
-`explain --facts`, `write-seed`, `build`, the commands of the instances and the option `--safety`.
+`explain --facts`, `profile`, `write-seed`, `build`, `branches`, `branch-settings`, the commands of the instances and the options `--safety` and `--message`.
 
 ## The list
 
@@ -16,17 +16,18 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia uses <branch> <thing>... [--in <group>...] [--all]` | gives each definition that uses a thing, with the lines of the uses |
 | `giulia list <branch> [<text>] [--in <group>...] [--all]` | gives the groups, the definitions of some groups, or the definitions that contain a text |
 | `giulia compare <branch> <branch> [--all]` | gives what the second branch has in another way than the first one, with the lines that changed |
-| `giulia set <branch> --from <program> [<group>]` | puts the definitions of the input into a branch; new ones go to the end of the group |
-| `giulia set <branch> --from <program> [<group>] --whole` | the same, but the input is the whole program or the whole group, so a definition that is not in it is deleted |
-| `giulia rename <branch> --from <program> <thing> <name>` | gives a thing another name |
-| `giulia move <branch> --from <program> <thing> <group> [<thing>]` | puts a thing at the end of a group, or behind another thing |
-| `giulia delete <branch> --from <program> <thing>` | removes a thing; a function goes with its methods |
-| `giulia bind <branch> --from <program> <thing> <thing>` | lets each use of the first thing mean the second one |
+| `giulia set <branch> --from <program> [<group>] [--all]` | puts the definitions of the input into a branch; new ones go to the end of the group |
+| `giulia set <branch> --from <program> [<group>] --whole [--all]` | the same, but the input is the whole program or the whole group, so a definition that is not in it is deleted |
+| `giulia rename <branch> --from <program> <thing> <name> [--all]` | gives a thing another name |
+| `giulia move <branch> --from <program> <thing> <group> [<thing>] [--all]` | puts a thing at the end of a group, or behind another thing |
+| `giulia delete <branch> --from <program> <thing> [--all]` | removes a thing; a function goes with its methods |
+| `giulia bind <branch> --from <program> <thing> <thing> [--all]` | lets each use of the first thing mean the second one |
 | `giulia delete-branch <branch>` | removes a branch, when no program runs with it and it is not the only branch, and stops its instances |
-| `giulia test <branch> [--safety <level>]` | gives the result of each test, and says what compiled and what ran |
-| `giulia test <branch> --again [<test>...] [--safety <level>]` | runs each test, or only the named ones, also when there is a kept result, and names each outcome that is not the kept one ([below](#a-test-runs-again)); only the server in the language |
+| `giulia test <branch> [--safety <level>] [--all]` | gives the result of each test, and says what compiled and what ran |
+| `giulia test <branch> --again [<test>...] [--safety <level>] [--all]` | runs each test, or only the named ones, also when there is a kept result, and names each outcome that is not the kept one ([below](#a-test-runs-again)); only the server in the language |
 | `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass |
 | `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads, whether it has no effect outside of the program, whether a run of it ends, whether it gives the same result each time, and which exceptions can leave it, each with its cause; for a struct with a condition, also the steps of the methods that can break the condition; only the server in the language |
+| `giulia profile <branch> <function> [--time <seconds>] [--all] [--safety <level>]` | says which methods need the time of a test, or of another function without arguments, and through which calls ([below](#the-profile-of-a-function)); only the server in the language |
 | `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state and each edit that it takes |
 | `giulia start <branch> <name> [--no-backup] [--safety <level>]` | starts an instance: a process with the program of the branch that keeps variables between requests |
 | `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the code stops after 10 s of processor time, or after the seconds of `--time` |
@@ -36,11 +37,13 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia forget <name> <variable>...` | removes variables from an instance |
 | `giulia stop <name>` | ends an instance |
 | `giulia instances` | gives the state of each instance: its branch, program, memory and variables, and for a copy its origin and its own memory |
-| `giulia merge <from> <into> [<thing>...] [-]` | brings the edits of one branch into another one |
-| `giulia merge <from> <into> [<thing>...] --only <definition>... [--with-used] [--replace] [-]` | brings only the edits of the named definitions; with `--with-used` also what they use, and with `--replace` also over an edit of the other branch; only the server in the language |
-| `giulia merge <from> <into> [<thing>...] --known [--with-used] [-]` | brings only the edits of the definitions that both branches have; only the server in the language |
-| `giulia save <branch> <folder>` | writes the program as files into a folder of a git repository |
+| `giulia merge <from> <into> [<thing>...] [-] [--all]` | brings the edits of one branch into another one |
+| `giulia merge <from> <into> [<thing>...] --only <definition>... [--with-used] [--replace] [-] [--all]` | brings only the edits of the named definitions; with `--with-used` also what they use, and with `--replace` also over an edit of the other branch; only the server in the language |
+| `giulia merge <from> <into> [<thing>...] --known [--with-used] [-] [--all]` | brings only the edits of the definitions that both branches have; only the server in the language |
+| `giulia save <branch> <folder>` | writes the program as files into a folder of a git repository, and also from which commit a definition of a small merge came |
 | `giulia load <folder> <branch> [<commit>]` | lets a branch have the program of a commit, which is `HEAD` when the command names none |
+| `giulia branches` | gives the state of each branch: its program, its settings, the kept results of its tests, its newest commit and the commits that wait |
+| `giulia branch-settings <branch> [git=<repository>:<branch>:<folder>]` | shows the settings of a branch, or lets a git branch follow it ([below](#a-git-branch-that-follows)); `git=` takes the setting away |
 | `giulia collect` | deletes what no branch, no file in git and no process needs |
 | `giulia write-seed <branch> <folder>` | writes the seed of a branch into a folder |
 | `giulia build <branch> <function> <file> [--safety <level>]` | writes a file that runs a function with the arguments of its command line |
@@ -87,6 +90,23 @@ $ giulia test main --again test_round_price
 - **The exit code is 0** when each of these tests passed and `changed` is empty.
 - **It compiles only the code that is missing.**
 
+## The profile of a function
+
+`giulia profile` runs a function until it has 1,000 samples, or for 10 s. `--time` gives another number of seconds, from 1 to 9999. The answer comes after about 2 s for a function that needs the processor all the time.
+
+```
+$ giulia profile main test_report
+{"program": 2, "function": "test_report()", "runs": 3170, "samples": 1000, "processor_ms": 1756, "waiting_ms": 7, "where": {"code": 99, …},
+ "methods": [{"method": "find_word(String, String)", "own": 97, "with_calls": 97}, …], "calls": [{"share": 97, "calls": [{"method": "find_word(String, String)"}, …]}, …]}
+```
+
+- **Look at `methods` first.** The method with the largest `own` needs the time itself. A method with a large `with_calls` and a small `own` calls it.
+- **Look at `calls` next.** It says which expression calls the slow method. Often the better change is there: fewer calls, and not a faster method.
+- **The function can end with a fault, or run without end.** The answer has the samples and the field `end`.
+- **It changes nothing in the store** but the code that it compiled. Each run is a new process, so a run sees no value of the run before it. A file that the function writes is written in each run.
+
+[profile.md](../package/runtime/profile.md) has the meaning of each field and the limits.
+
 ## An edit names the program that it was made from
 
 `--from` is the number of the program in which the agent read the names and the text. Each answer has this number. When the branch has
@@ -99,6 +119,23 @@ history of the branch. When another agent changed the same part of a definition,
 
 `from` is what the request wants, and `into` is what program 14 has. Both texts have the names of program 14, so the agent can change one of them and send it with
 `--from 14`. `null` is a definition that is deleted. When an edit gives more than one thing the same name, the answer lists them under `same_names`.
+
+## A git branch that follows
+
+`giulia branch-settings main git=/srv/shop.git:main:program` lets the server make a commit in git for each move of `main`
+([git.md](../package/server/git.md#a-git-branch-that-follows)). A move is an edit, a merge, a `load`, or an edit by code in an instance. Two words come with it:
+
+- **`--message <text>`** gives the text of the commit. The option can stand at each place after the commands `set`, `rename`, `move`, `delete`, `bind`, `merge`, `load` and
+  `evaluate`. When no git branch follows the branch, the text goes nowhere.
+- **The answer of a move** has `commit` with the number of the commit in git. When git does not take the commit, the move stays, and the answer has `waiting_commits` with their count and
+  the reason.
+
+```
+giulia branches
+{"branches": [{"branch": "main", "program": 14, "settings": {"git": "/srv/shop.git:main:program"}, "commit": "c30f…", "tests": {"passed": 31, "not_passed": 0, "without_result": 2}}, …]}
+```
+
+`branches` runs no test, so `without_result` counts the tests that `giulia test` must run first. `commit` is the newest commit that the store knows in the git branch.
 
 ## The answers
 
@@ -117,6 +154,28 @@ their small numbers, such as `wrap₄₁₂`, and the agent sends the command ag
 An own method of a function of the language has a name such as `'length(Stack)'` or `'==(Color, Color)'`, and the name in its definition is right too:
 `'Base.length(Stack)'`. The function itself belongs to the language, so `length` alone means its own methods in the program. `giulia show main length`
 prints the only one, or lists all of them when there are more.
+
+### The limit of an answer
+
+The entries of an answer have at most 10,000 characters together, so that an agent reads the whole answer
+([decision 133](../design/architecture-decisions.md#133-the-lists-of-an-answer-share-its-room)). `--all` gives each entry. `left_out` says how many
+entries are not in the answer:
+
+- **A query** has entries of one kind, so `left_out` is a number: `"left_out": 418`.
+- **An edit, a merge and `test`,** also with `--only` and `--again`, have more than one list, so `left_out` has a number for each list that is not complete: `"left_out": {"problems": 57}`.
+
+In the answer of an edit that runs tests, the changes, the errors, the warnings and the equal names have one half of the room, and the results of the tests
+have the other half. The lists of a merge with `--only` or `--known`, such as `missing`, share the first half too. A list that needs less than an equal part of its
+half is complete, and the others share the rest. A list that is not complete has numbers in place of long lists of names:
+
+| In place of | The answer has | In |
+| --- | --- | --- |
+| `callers` | `caller_count` | a change of a function whose result type changed |
+| `used`, `calls` | `used_count`, `call_count` | a problem of a test |
+| `compiled`, `ran` | `compiled_count`, `ran_count` | the answer of `test` |
+
+The edits of the code of an instance have the limit too. `evaluate` has no `--all`, and `test --all` and `compare --all` give the rest. A text that an agent
+sends back has no limit: the answers of `show`, and the `conflicts` of a merge. The errors of `load` have none either.
 
 ## The queries
 
@@ -145,8 +204,7 @@ giulia compare main agent-a
   `renamed`, `moved` and `renumbered`. `line` is the line in the first branch. The definitions that only use a renamed thing are not in the answer. A removed
   thing has the name of the first branch. The line of a function is in the answer only when its methods do not say the same change, or when its comment changed. A struct
   has a text of its own, so it is in the answer also when its methods changed in the same way.
-- **The limit.** The entries of an answer of `uses`, `list` and `compare` have at most 10,000 characters together. `left_out` is the number of the entries that did not fit, and `--all` gives
-  each entry. `show` has no limit, because an agent changes its text and sends it back.
+- **The limit** is that of [each answer](#the-limit-of-an-answer). `show` has none, because an agent changes its text and sends it back.
 
 The queries are functions of the compiler, in [Query.gl](../../compiler/Query.gl). They read the things of the program and their uses, so no query reads a text to find a name.
 
@@ -162,8 +220,9 @@ giulia set main --from 2 < new-text      # a `wrap` with another limit
 ```
 
 The changes come in the order of their slots. Two changes with one slot, such as a method that went away and a new one, come in the order of the long numbers of their
-things, so each server gives the same answer. `compiled_count` and `ran_count` are numbers, because an agent seldom needs the names. `giulia test` gives them. `rename` and `move` run no test, because they change no
-result. A new name can make a function a test, such as `test_wrap` for `check_wrap`, and `giulia test` then runs it. The exit code is 0 when the edit is stored, also when a test does not pass. When an agent ends the command in a test, the edit stays.
+things, so each server gives the same answer. `compiled_count` and `ran_count` are numbers, because an agent seldom needs the names. `giulia test` gives them. `rename` and `move` run no test, because they change no code.
+A new name of a field can change the result of a test that finds the field by its name
+([language.md](../package/compiler/language.md#a-field-of-a-value-of-an-open-type)). `giulia test` runs these tests again, and no other one. A new name can make a function a test, such as `test_wrap` for `check_wrap`, and `giulia test` then runs it. The exit code is 0 when the edit is stored, also when a test does not pass. When an agent ends the command in a test, the edit stays.
 
 `errors` holds each error of the program, and `blocked_count` is the number of the other functions that can not run because of them. `load` gives both too. When a
 call with values of open types can fit two methods without a winner, the answer has the field `warnings` after `blocked_count`, in the form of `errors`. A warning
@@ -223,11 +282,12 @@ of an agent.
 | `test`, and the outcomes of a test | [runtime.md](../package/runtime/runtime.md#the-run-of-a-test) |
 | `explain` | [fault-report.md](../package/runtime/fault-report.md) |
 | `explain --facts` | [server.md](../package/server/server.md#the-facts-of-a-method) |
+| `profile` | [profile.md](../package/runtime/profile.md) |
 | `run` | [runtime.md](../package/runtime/runtime.md#a-program-that-runs) |
 | `start`, `evaluate`, `update`, `forget`, `stop`, `instances` | [instance.md](../package/runtime/instance.md) |
 | `merge` | [program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) |
 | `merge --only`, `merge --known` | [program.md](../package/compiler/program.md#a-merge-of-single-definitions) |
-| `save`, `load` | [git.md](../package/server/git.md) |
+| `save`, `load`, `branch-settings`, `branches` | [git.md](../package/server/git.md) |
 | `collect` | [store.md](../package/server/store.md#what-collect-deletes) |
 | `write-seed` | [seed.md](../package/server/seed.md) |
 | `build` | [executable.md](../package/runtime/executable.md) |

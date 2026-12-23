@@ -133,20 +133,19 @@ function catch_model_exception!(run::ModelRun, old, depth)
     check_model_entries!(run, old, depth)
 end
 
-"A function of the random program: its name, and what its body does in the model."
+"A function of the random program: its name, the types of its arguments, and what its body does in the model. The second list has the type `Any` in some functions, so the run finds its fields."
 struct ModelFunction
     name::String
+    types::String
     actions::Vector{Function}
 end
-
-const FUNCTION_TYPES = "Vector{String}, List, List, Stack"
 
 struct ModelReturn <: Exception
 end
 
 function run_model_function(model::ModelFunction, run::ModelRun, depth, first, second, stack)
     old = length(run.entries)
-    call = ModelCall(run, "$(model.name)($FUNCTION_TYPES)", depth, Dict{String,ModelValue}("a" => first, "b" => second, "s" => stack), Ref(0))
+    call = ModelCall(run, "$(model.name)($(model.types))", depth, Dict{String,ModelValue}("a" => first, "b" => second, "s" => stack), Ref(0))
     try
         foreach(action -> action(call), model.actions)
     catch exception
@@ -303,8 +302,9 @@ function make_struct_program(random)
     for index in 1:choose(generator, 1:5)
         generator.call_count = 2
         lines, actions = make_struct_statements!(generator, StructNames(["a", "b"], ["s"], []), Dict{String,Vector{Int}}(), 1, true)
-        push!(generator.functions, ModelFunction("f$index", actions))
-        push!(texts, "function f$index(log::Vector{String}, a::List, b::List, s::Stack)::Int\n    total = 0\n$(join(lines))    return total\nend\n")
+        type = choose(generator, ("List", "Any"))
+        push!(generator.functions, ModelFunction("f$index", "Vector{String}, List, $type, Stack", actions))
+        push!(texts, "function f$index(log::Vector{String}, a::List, b::$type, s::Stack)::Int\n    total = 0\n$(join(lines))    return total\nend\n")
     end
     last_function = last(generator.functions)
     push!(texts, """

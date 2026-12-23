@@ -31,6 +31,20 @@ static void make_table(Program *program, int64_t slot_count) {
 static void free_program_names(Program *program) {
     for (int64_t slot = 0; slot <= program->slot_count; slot++) free(program->names[slot]);
     free(program->names);
+    if (!program->field_names) return;
+    for (int64_t slot = 0; slot <= program->slot_count; slot++) free(program->field_names[slot]);
+    free(program->field_names);
+}
+
+static Text **copy_names(Text *const *names, int64_t slot_count) {
+    Text **copy = allocate(slot_count + 1, sizeof *copy);
+    for (int64_t slot = 1; slot <= slot_count; slot++) {
+        const Text *name = names[slot];
+        if (!name) continue;
+        copy[slot] = allocate(1, sizeof *name + name->count + 1);
+        memcpy(copy[slot], name, sizeof *name + name->count);
+    }
+    return copy;
 }
 
 Program open_program(const char *code_path, int64_t slot_count) {
@@ -74,12 +88,9 @@ void replace_code(Program *program, const char *code_path, int64_t slot_count) {
 Program copy_program(const Program *program) {
     Program copy = *program;
     make_table(&copy, program->slot_count);
-    for (int64_t slot = 1; slot <= program->slot_count; slot++) {
-        const Text *name = program->names[slot];
-        if (!name) continue;
-        copy.names[slot] = allocate(1, sizeof *name + name->count + 1);
-        memcpy(copy.names[slot], name, sizeof *name + name->count);
-    }
+    free(copy.names);
+    copy.names = copy_names(program->names, program->slot_count);
+    if (program->field_names) copy.field_names = copy_names(program->field_names, program->slot_count);
     return copy;
 }
 
@@ -92,6 +103,10 @@ void grow_table(Program *program, int64_t slot_count) {
     memcpy(program->names, old.names, (old.slot_count + 1) * sizeof(Text *));
     munmap(old.marks, compute_table_size(&old));
     free(old.names);
+    if (!old.field_names) return;
+    program->field_names = allocate(slot_count + 1, sizeof(Text *));
+    memcpy(program->field_names, old.field_names, (old.slot_count + 1) * sizeof(Text *));
+    free(old.field_names);
 }
 
 // Reads a slot and an offset for each entry, and writes them into the table.
@@ -106,20 +121,28 @@ void read_entries(Program *program, int file, int64_t entry_count) {
     free(entries);
 }
 
-// Gives a slot its name, in place of the one that it had.
-void set_name(Program *program, int64_t slot, Text *name) {
-    free(program->names[slot]);
-    program->names[slot] = name;
+// Whether a program has the place of a name: the name of a slot, or with the negative number of the slot of a type the names of its fields.
+bool has_name_place(int64_t place, int64_t slot_count) { return place != 0 && place >= -slot_count && place <= slot_count; }
+
+// Puts a name into its place, instead of the one that was there. The table of selections holds the places of the fields for the old names, so it
+// starts again.
+void set_name(Program *program, int64_t place, Text *name) {
+    if (place < 0 && !program->field_names) program->field_names = allocate(program->slot_count + 1, sizeof(Text *));
+    if (program->field_names) clear_selections();
+    Text **names = place < 0 ? program->field_names : program->names;
+    int64_t slot = place < 0 ? -place : place;
+    free(names[slot]);
+    names[slot] = name;
 }
 
-// Reads the names of the slots after the entries: their count, and the slot and the text of each one. The text of a name ends with a zero byte.
+// Reads the names after the entries: their count, and the place and the text of each one. The text of a name ends with a zero byte.
 void read_names(Program *program, int file) {
     int64_t count;
     if (!read_bytes(file, &count, sizeof count) || count < 0) fail("the request is not complete");
     for (int64_t index = 0; index < count; index++) {
         int64_t words[2];
         if (!read_bytes(file, words, sizeof words) || words[1] < 0) fail("the request is not complete");
-        if (words[0] < 1 || words[0] > program->slot_count) fail("a name is outside the table");
+        if (!has_name_place(words[0], program->slot_count)) fail("a name is outside the table");
         Text *name = allocate(1, sizeof *name + words[1] + 1);
         name->count = words[1];
         if (!read_bytes(file, name->bytes, words[1])) fail("the request is not complete");

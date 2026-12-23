@@ -6,7 +6,7 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     definitions = read_compiler_definitions()
     @test length(definitions) > 400
     @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
-    @testset "each form of $name" for (name, program) in ("a closure" => CLOSURE_PROGRAM, "a tuple" => TUPLE_PROGRAM, "a type parameter" => TYPE_PARAMETER_PROGRAM,
+    @testset "each form of $name" for (name, program) in ("a closure" => CLOSURE_PROGRAM, "a tuple" => TUPLE_PROGRAM, "a tuple with names" => NAMED_TUPLE_PROGRAM, "a type parameter" => TYPE_PARAMETER_PROGRAM,
                                                           "the condition of a struct" => MAINTAINED_PROGRAM)
         definitions = split_definitions(program)
         @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)

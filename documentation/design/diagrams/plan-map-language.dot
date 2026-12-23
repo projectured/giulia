@@ -7,6 +7,8 @@ digraph plan_map_language {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  PR2 [label="Print 2 · texts\nwith values", group=PR];
+  H1 [label="First item 1 ·\npopfirst!"];
   C4S [label="C4 · scoped values\n(part 2 of step 4)", group=C];
   J3 [label="Operations 3 ·\nkeywords, invoke"];
   C4W [label="C4 · weak references\n(part 1 of step 4)"];
@@ -29,11 +31,11 @@ digraph plan_map_language {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  PR3 [label="Print 3 · println\n(comes next)", group=PR];
+  H2 [label="Struct as a function 2 ·\nthe call of a struct\n(in work)"];
   B4 [label="B4 · type parameters\npart 1 of 6 is done\n(part 2 in work)", group=B];
   A2M [label="A2 · named tuples\n(in work)", group=A];
   J4 [label="Operations 4 · two\nkinds of numbers\n(in work)"];
-  PR2 [label="Print 2 · texts\nwith values\n(in work)", group=PR];
-  H1 [label="First item 1 ·\npopfirst!\n(in work)"];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
   P1 [label="Port 1 · the converter\nparts 1 and 2 of 3 are done,\npart 3 is in work", group=P];
   B2 [label="B2 · abstract types\npart 6.3 of 6 is done,\n6.4 needs a quiet machine\n(in work)", group=B];
@@ -49,7 +51,6 @@ digraph plan_map_language {
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  H2 [label="Struct as a function 2 ·\nthe call of a struct"];
   H3 [label="Struct as a function 3 ·\nshort forms, such as ==(x)"];
   C4D [label="C4 · dictionaries,\niterate", group=C];
   C5 [label="C5 · check before\nan update", group=C];
@@ -61,7 +62,6 @@ digraph plan_map_language {
   D4 [label="D4 · own getproperty", group=D];
   D5 [label="D5 · lists for rename\nand merge", group=D];
   W4 [label="Window 4 · Ref", group=W];
-  PR3 [label="Print 3 · println", group=PR];
   PR4 [label="Print 4 · parse,\ntryparse", group=PR];
   J5 [label="Operations 5 · open types", group=J];
   J6 [label="Operations 6 · questions\nabout types"];

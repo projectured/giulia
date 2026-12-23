@@ -140,13 +140,10 @@ end
                 @test contains(last(send("save", "main", other)), "no `giulia save` wrote the files")
             end
             @test send("show", "main") == shown && list_holders(server) == [holder]
-            # A program without a check is a fault of the store. The holder of main reads it for the comparison.
-            database = Giulia.open_database(joinpath(folder, "store.sqlite"))
-            number = only(only(run_query!(database, "SELECT program FROM branches WHERE name = 'agent-a'")))
-            run_query!(database, "DELETE FROM checks WHERE program = $number")
-            Giulia.close_database!(database)
+            # A branch whose program is not there is a fault of the store. The holder of main reads this program for the comparison.
+            run_store_query(folder, "UPDATE branches SET program = 1000 WHERE name = 'agent-a'")
             code, answer = send("compare", "main", "agent-a")
-            @test code == 1 && contains(answer, "a fault in the server: ") && contains(answer, "the store has no check of the program $number")
+            @test code == 1 && contains(answer, "a fault in the server: ") && contains(answer, "the store has no program or check 1000")
             @test send("show", "main") == shown && first(send("list", "main")) == 0 && list_holders(server) == [holder]
             @test wait_until(() -> sort!(list_open_files(holder)) == files)
             @test first(send("set", "main"; input = "const AFTER = 1")) == 0
@@ -235,7 +232,7 @@ end
 
     @testset "1,000 reads take no more memory of a holder than its next search" begin
         with_holders(; searches_seldom = true) do send, server, folder
-            # The reads take about 290 MB. After 256 MB the machine searches by itself, and it keeps the free pages for the run. The holder must give them back.
+            # The reads take about 290 MB. The machine searches by itself after 64 to 256 MB, and it keeps the free pages for the run. The holder must give them back.
             send("set", "main"; input = EXAMPLE * join("function work_$index(x::Int)\n    return x + $index\nend\n" for index in 1:1300)), send("show", "main")
             @test wait_until(() -> has_one_holder(server))
             holder = only(list_holders(server))

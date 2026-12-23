@@ -19,17 +19,31 @@ function has_struct_condition(checker::FunctionChecker, type::Int)
     return get_layout!(checker, type).has_condition
 end
 
-# Whether the condition of a struct reads the field that a node names. The value of the condition goes to no method, so each read of it names its field.
-function is_condition_field(checker::FunctionChecker, node::Node)
+# The structs whose condition reads the field that a node names: the struct of the object, or for a use whose field the run finds each struct that the object
+# can be.
+function list_field_conditions(checker::FunctionChecker, node::Node)
+    program = checker.program
+    if node.kind != NODE_FIELD || node.type == 0 || node.children[1].type == 0
+        return Int[]
+    end
     type = node.children[1].type
-    if node.kind != NODE_FIELD || node.target == 0 || !has_struct_condition(checker, type)
+    struct_type = find_field_struct(program, type)
+    if struct_type == 0
+        return ask_field_conditions(program, node.name, type)
+    elseif node.target != 0 && has_struct_condition(checker, struct_type) &&
+           is_condition_field(program, struct_type, get_layout!(checker, struct_type).field_names[node.target])
+        return [struct_type]
+    end
+    return Int[]
+end
+
+# Whether the condition of a struct reads a field of it. The value of the condition goes to no method, so each read of it names its field.
+function is_condition_field(program::Program, type::Int, field::Int)
+    if field == 0 || !ask_layout(program, type).has_condition
         return false
     end
-    tree = ask_tree(checker.program, get_condition_slot(checker.program.names, type))
-    if tree.kind != NODE_FUNCTION
-        return false
-    end
-    return reads_field(tree.children[3], tree.children[1].children[1].name, get_layout!(checker, type).field_names[node.target])
+    tree = ask_tree(program, get_condition_slot(program.names, type))
+    return tree.kind == NODE_FUNCTION && reads_field(tree.children[3], tree.children[1].children[1].name, field)
 end
 
 # Whether a tree reads a field of the variable with a name.
@@ -76,7 +90,7 @@ function list_array_reads(checker::FunctionChecker, held::Vector{Vector{Int}}, n
         found = list_array_reads(checker, held, node.children[1])
     elseif node.kind == NODE_FIELD || node.kind == NODE_INDEX && !calls_method(node)
         found = copy(list_array_reads(checker, held, node.children[1]))
-        if node.kind == NODE_FIELD && is_condition_field(checker, node)
+        if length(list_field_conditions(checker, node)) > 0
             add_number!(found, find_struct_read!(checker, node))
         end
     end
@@ -191,8 +205,10 @@ end
 # An assignment gives a value to a place: a field, or an element of an array. The method of a struct for `stack[index] = value` gets the value as its second
 # argument.
 function add_place_step!(checker::FunctionChecker, held::Vector{Vector{Int}}, node::Node, place::Node, value::Node)
-    if place.kind == NODE_FIELD && is_condition_field(checker, place)
-        push!(checker.struct_steps, StructStep(BREAK_FIELD, node.number, place.children[1].type, 0, Int[]))
+    if place.kind == NODE_FIELD
+        for type in list_field_conditions(checker, place)
+            push!(checker.struct_steps, StructStep(BREAK_FIELD, node.number, type, 0, Int[]))
+        end
     elseif place.kind == NODE_INDEX && calls_method(place)
         add_array_steps!(checker, BREAK_GIVE, place, list_array_reads(checker, held, value), 2)
     elseif place.kind == NODE_INDEX
@@ -204,12 +220,12 @@ end
 function add_array_steps!(checker::FunctionChecker, kind::Int, node::Node, reads::Vector{Int}, argument::Int)
     types = Int[]
     for read in reads
-        add_number!(types, checker.struct_reads[read].children[1].type)
+        add_numbers!(types, list_field_conditions(checker, checker.struct_reads[read]))
     end
     for type in types
         own_reads = Int[]
         for read in reads
-            if checker.struct_reads[read].children[1].type == type
+            if has_number(list_field_conditions(checker, checker.struct_reads[read]), type)
                 push!(own_reads, read)
             end
         end

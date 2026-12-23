@@ -97,7 +97,7 @@ A restriction is a fact of a method that must be a yes. Its word is the word tha
 A method that keeps it can still have a value of an open type, test it with `isa` and use it after the test. The compiler sees each of these steps, so
 the fact is `unknown` only for a method with an error, and no `declares` exists for it. Three plans add a step to the list: a call of a function value
 ([plan of the calls](a-call-selects-its-method-when-the-program-runs.md), step 3), general code for a type parameter (its step 4), and a field that is
-found by its name ([fields by name](a-field-is-found-by-its-name.md)).
+found by its name ([fields by name](a-field-is-found-by-its-name.md)). The last one is built (2026-12-23): its step names the field that the run finds.
 
 **The other facts.** Each later step of the plan of the facts brings its fact with a word: the same result, faults, allocation, bounds, shared state.
 A word without a value is then a restriction too, with no more work than its line in the table of words. This plan waits for none of them.

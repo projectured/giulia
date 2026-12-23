@@ -1,0 +1,267 @@
+# The use of a field when the compiler does not know the struct of the object, such as `item.size` with `item::Item`. The use keeps its name, and
+# the run process looks for the field of this name in the struct of the value.
+#
+# A union with exactly one struct, whose other members are types without fields, such as `Union{Nothing, Label}`, still says which struct a use
+# means. So the use holds the number of the field, and a value of another member throws a `FieldError`.
+
+# The slot of such a use in the code: `field size` for a use with only a name, and `field ~k3f9a2m7qd` for one with the number of a field. It has no
+# definition. The run process keeps the name of now of the field beside its table, for this slot.
+const FIELD_SLOT_START = "field "
+
+function make_field_slot(names::TextTable, field::Int)
+    return make_selection_slot(names, FIELD_SLOT_START, field)
+end
+
+# Whether no value of a type has a field with a name in Julia. A part of a tuple with names is one.
+function has_no_fields(names::TextTable, type::Int)
+    return type == NAME_NOTHING_TYPE || type == NAME_CHAR || type == NAME_SYMBOL || type == NAME_BOOL || type == NAME_STRING || is_number_type(type) ||
+           is_address_type(names, type) || is_tuple_type(names, type) && !is_named_tuple_type(names, type)
+end
+
+# The struct whose field a use means, from the type of its object: an exact type itself, and the one struct of a union, or 0 for an open use and for
+# an object with an error, whose type is 0.
+function find_field_struct(program::Program, type::Int)
+    if type == 0 || !is_open_type(program, type)
+        return type
+    elseif !is_union_type(program.names, type)
+        return 0
+    end
+    found = 0
+    for member in get_member_types(program.names, type)
+        if !has_no_fields(program.names, member)
+            if found != 0 || !has_layout(program, member)
+                return 0
+            end
+            found = member
+        end
+    end
+    return found
+end
+
+# The name of the question `ASK_FIELD` about a field and the type of an object, such as `size(Item)`.
+function make_field_question(names::TextTable, field::Int, type::Int)
+    return get_number!(names, combine_texts([get_text(names, field), "(", get_text(names, type), ")"]))
+end
+
+# What a use of a field finds: the type of the value that it gives, or 0 when no value has the field, and for an exact type of the object the field
+# and its place in the struct. A struct with more than one field of the name gives a type and no field.
+struct FoundField
+    type::Int
+    field::Int
+    place::Int
+end
+
+function ask_field(program::Program, field::Int, type::Int)
+    reader = TextReader(ask(program, ASK_FIELD, make_field_question(program.names, field, type)), 1)
+    found_type = read_name_field!(reader, program)
+    field_name = read_name_field!(reader, program)
+    return FoundField(found_type, field_name, read_number_field!(reader))
+end
+
+# The structs whose condition reads the field of a use whose object has an open type. The use has a name and not the number of a field.
+function ask_field_conditions(program::Program, field::Int, type::Int)
+    found = Int[]
+    if type == NAME_NAMED_TUPLE
+        return found
+    end
+    reader = TextReader(ask(program, ASK_FIELD, make_field_question(program.names, field, type)), 1)
+    for index in 1:3
+        read_field!(reader)
+    end
+    for index in 1:read_number_field!(reader)
+        push!(found, read_name_field!(reader, program))
+    end
+    return found
+end
+
+# The answer of `ASK_FIELD`: the parts of a `FoundField`. For an open type, the structs whose condition reads the field follow, so a new condition reaches only
+# the uses of its fields. For a use with the number of a field, the name of now of this field follows, which the `FieldError` of the use holds. For an exact
+# type, the answer is the key of the row that a use adds to the record of a test. So it has the place: when two fields of one type change their places, no code
+# changes, and a use by a name reads another part of the value.
+function compute_field(program::Program, name::Int)
+    names = program.names
+    text = get_text(names, name)
+    place = ncodeunits(text)
+    # The name of a type has no parenthesis, but that of a field can have one.
+    while get_byte(text, place) != 40
+        place = place - 1
+    end
+    field = get_number!(names, get_text_part(text, 1, place - 1))
+    type = get_number!(names, get_text_part(text, place + 1, ncodeunits(text) - 1))
+    bytes = UInt8[]
+    if is_thing_number(get_text(names, field))
+        append_name_field!(bytes, program, 0)
+        append_name_field!(bytes, program, 0)
+        append_number_field!(bytes, 0)
+        append_field!(bytes, ask_shown_name(program, field))
+        return make_text(bytes)
+    end
+    found = FoundField(0, 0, 0)
+    if is_open_type(program, type)
+        found = FoundField(find_open_field_type(program, field, type), 0, 0)
+    elseif !is_plain_or_address(names, type) && !is_vector_type(names, type) && has_layout(program, type)
+        found = find_struct_field(program, get_text(names, field), type)
+    end
+    append_name_field!(bytes, program, found.type)
+    append_name_field!(bytes, program, found.field)
+    append_number_field!(bytes, found.place)
+    if is_open_type(program, type)
+        conditions = list_condition_structs(program, field, type)
+        append_number_field!(bytes, length(conditions))
+        for struct_type in conditions
+            append_name_field!(bytes, program, struct_type)
+        end
+    end
+    return make_text(bytes)
+end
+
+# The structs with a condition that reads the field with this name, among those that a value of a type can be. Their order does not depend on that of the
+# definitions.
+function list_condition_structs(program::Program, field::Int, type::Int)
+    texts = String[]
+    for struct_type in read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
+        if is_subtype(program, struct_type, type) && is_condition_field(program, struct_type, ask_field(program, field, struct_type).field)
+            add_sorted_text!(texts, get_text(program.names, struct_type))
+        end
+    end
+    found = Int[]
+    for text in texts
+        push!(found, get_number!(program.names, text))
+    end
+    return found
+end
+
+# The field of a struct with a name of now. A struct with an error has no value, and a program can not read some fields of an exception. After a new name or a
+# merge, a struct can have more than one field with the name. Then the run of the use ends, so each type of its result is right.
+function find_struct_field(program::Program, name::String, type::Int)
+    found = FoundField(0, 0, 0)
+    layout = ask_layout(program, type)
+    if is_layout_valid(layout) && describe_missing_field(type, name) == ""
+        for index in 1:length(layout.field_names)
+            if ask_shown_name(program, layout.field_names[index]) == name
+                if found.type == 0
+                    found = FoundField(layout.field_types[index], layout.field_names[index], index)
+                elseif found.type == layout.field_types[index]
+                    found = FoundField(found.type, 0, 0)
+                else
+                    found = FoundField(NAME_ANY, 0, 0)
+                end
+            end
+        end
+    end
+    return found
+end
+
+# The type of the result of an open use: the one that the fields with this name have, in the structs that the object can be, or 0 when no such struct
+# has the field. It does not depend on the order of the structs.
+function find_open_field_type(program::Program, field::Int, type::Int)
+    return find_widest_type(program, list_open_field_types(program, field, type))
+end
+
+# The types of the fields with this name, each one time.
+function list_open_field_types(program::Program, field::Int, type::Int)
+    types = Int[]
+    for struct_type in read_lines(program, ask(program, ASK_FIELD_STRUCTS, field))
+        if is_subtype(program, struct_type, type)
+            add_field_type_of!(types, ask_field(program, field, struct_type))
+        end
+    end
+    name = get_text(program.names, field)
+    for struct_type in FIRST_DEFINED_TYPE:LAST_DEFINED_TYPE
+        for defined_field in get_fields(make_defined_type_tree(program.names, struct_type))
+            if defined_field.name == field && describe_missing_field(struct_type, name) == "" && is_subtype(program, struct_type, type)
+                add_field_type_of!(types, FoundField(defined_field.children[1].name, field, 0))
+            end
+        end
+    end
+    return types
+end
+
+function add_field_type_of!(types::Vector{Int}, found::FoundField)
+    if found.type != 0 && !has_number(types, found.type)
+        push!(types, found.type)
+    end
+end
+
+# The type of some types that has the values of all others, or a union with `Nothing`, as a call gives it that selects its method. Else it is `Any`, and 0
+# for no type.
+function find_widest_type(program::Program, types::Vector{Int})
+    widest = 0
+    has_nothing = false
+    for type in types
+        if type == NAME_NOTHING_TYPE
+            has_nothing = true
+        elseif widest == 0 || is_subtype(program, widest, type)
+            widest = type
+        end
+    end
+    for type in types
+        if type != NAME_NOTHING_TYPE && !is_subtype(program, type, widest)
+            return NAME_ANY
+        end
+    end
+    if has_nothing
+        return join_types(program, widest, NAME_NOTHING_TYPE)
+    end
+    return widest
+end
+
+# ------------------------------------------------------------------------------------------------------------ the names for a run process
+
+# The mark of a name in the text of `make_field_names`.
+const READ_FIELD_MARK = "."                  # a field that a program can read
+const JULIA_FIELD_MARK = "-"                 # a field that only Julia has
+
+# The fields of a type for a run process, with their names of now: one in each line, with its mark. The first ones are those of the description of the
+# type, in its order.
+function make_field_names(program::Program, type::Int)
+    names = program.names
+    texts = String[]
+    if !is_plain_or_address(names, type) && !is_vector_type(names, type) && has_layout(program, type)
+        for field in ask_layout(program, type).field_names
+            name = ask_shown_name(program, field)
+            if describe_missing_field(type, name) == ""
+                push!(texts, combine_texts([READ_FIELD_MARK, name]))
+            else
+                push!(texts, combine_texts([JULIA_FIELD_MARK, name]))
+            end
+        end
+    elseif is_closure_type(names, type)
+        # In Julia, each variable from outside that a closure uses is a field of it.
+        for variable in ask_layout(program, type).field_names
+            push!(texts, combine_texts([JULIA_FIELD_MARK, ask_shown_name(program, variable)]))
+        end
+    end
+    for name in list_julia_fields(names, type)
+        push!(texts, combine_texts([JULIA_FIELD_MARK, name]))
+    end
+    return join_texts(texts, "\n")
+end
+
+# The fields that Julia gives to a type of the language, and that no layout has.
+function list_julia_fields(names::TextTable, type::Int)
+    if is_vector_type(names, type)
+        return ["ref", "size"]
+    elseif type == NAME_DATA_TYPE
+        return ["name", "super", "parameters", "types", "instance", "layout", "hash", "flags"]
+    elseif type == NAME_METHOD_ERROR
+        return ["args", "world"]
+    end
+    return String[]
+end
+
+# The name of now of the field of a slot `field X`.
+function find_slot_field_name(program::Program, slot::Int)
+    text = get_text(program.names, slot)
+    return ask_shown_name(program, get_number!(program.names, get_text_part(text, ncodeunits(FIELD_SLOT_START) + 1, ncodeunits(text))))
+end
+
+# Whether the code of some slots looks for a field by its name. Only then a run process gets the names of the fields.
+function has_field_slot(names::TextTable, slots::Vector{Int})
+    for slot in slots
+        if has_slot_start(names, slot, FIELD_SLOT_START)
+            return true
+        end
+    end
+    return false
+end

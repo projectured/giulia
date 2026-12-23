@@ -39,7 +39,8 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                      "for x in [1, 2]\nif b\ncontinue\nend\na = x\nend\nreturn a", "while true\nif b\nreturn 1\nend\nend",
                      "v = Int[]\npush!(v, a)\nv[1] = 3\nv[1].x[2] = pop!(v)\nreturn v", "if b\nerror(\"a \\\"text\\\"\")\nend\nreturn !b && a >= 3 || a != 2",
                      "f(a)\nreturn UInt8(a & 255) >>> 3", "return String(copy(a))", "return ccall((:strlen, LIBC), Int, (Ptr{UInt8},), \"text\")",
-                     "for a in a:3\nf(a)\nend\nreturn a", "return LIMIT + a", "return [a, 1][1] + length([b])")
+                     "for a in a:3\nf(a)\nend\nreturn a", "return LIMIT + a", "return [a, 1][1] + length([b])",
+                     "return \"\$a: \$(a + 1)\$b\"", "return \"\$(f(\"a)\", ')'))\\\$\$a.b\"", "return \"\n\$(a\n+ 1)\n\"", "return string() == string(a, \"b\", 'c')")
             @test isempty(find_read_errors(in_function(body)))
         end
         @test isempty(find_read_errors("struct Empty\nend"))
@@ -180,6 +181,11 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
             @test only(read_definitions("function $name(x::Row, y::Row)\n return true\nend")).name == function_name
         end
         @test is_rejected("function Base.:==(x::Row, y::Row)\n return true\nend", 1, "write a method of a function of the language as")
+        # Nothing stands between the `:` and the name after it, but a space can stand at the other places.
+        for name in ("Base.: (+)", "Base.:#= c =#(+)", "Base.: +", "Base.: length", "Base.:\n(+)")
+            @test is_rejected("function $name(x::Row, y::Row)\n return true\nend", 1, "write a method of a function of the language as")
+        end
+        @test only(read_definitions("function Base. :( + )(x::Row, y::Row)\n return true\nend")).name == "+"
         @test is_rejected("function f", 1, "an `end` is missing")
         @test only(read_definitions("function f\nend")) isa Giulia.FunctionName                 # a function without a method
         @test is_rejected("function f(x::Int, x::Bool)\n return 1\nend", 1, "two arguments")
@@ -205,7 +211,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
             @test is_rejected("function f($name::Int)\n return 1\nend", 1, "`$name` is a type of the language, so it can not be a variable")
             @test is_rejected(in_function("$name = 1\nreturn 1"), 2, "`$name` is a type of the language, so it can not be a variable")
         end
-        for name in ("push!", "length", "error", "div", "codeunit")
+        for name in ("push!", "length", "error", "div", "codeunit", "string")
             @test is_rejected("function $name(x::Int)\n return 1\nend", 1, "$name is a function of the language")
         end
     end
@@ -234,14 +240,17 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                 "1e1_0" => "write `*`", "1.5e" => "write `*`", "1.5F0" => "write `*`", "2.0a" => "write `*`", "1.+a" => "a digit after the point", "1.5.a" => "no point right after",
                 "1e5.a" => "no point right after", "-1.5f0.a" => "no point right after", "1.5." => "no point right after", "round()" => "`round` needs a value",
                 "getindex(a, 1)" => "write `object[index]` for `getindex`", "setindex!(a, 1, 2)" => "`object[index] = value` for `setindex!`", "reinterpret(a)" => "`reinterpret` needs 2 values",
-                "''" => "a character has the form", "'ab'" => "a character has the form", "'\\x41'" => "a character has the form",
-                "'\\0'" => "a character has the form", "'\\u41'" => "a character has the form", "'\x01'" => "a character has the form",
+                "''" => "a character has the form", "'ab'" => "a character has the form", "'\\x414'" => "a character has the form", "'\\x'" => "a character has the form",
+                "'\\0'" => "a character has the form", "'\\ud800'" => "a character has the form", "'\\xc3\\xa9'" => "a character has the form", "'\x01'" => "a character has the form",
                 "'\u202e'" => "a character has the form", "'\xff'" => "a character has the form", "2a" => "",
                 "f(a...)" => "", "f(a; b::Int = 1)" => "write a keyword of a call as", "f(b = 1, a)" => "write the keywords of a call after",
                 "f(a; b = 1, b = 2)" => "the keyword b two times", "typeof(a; b = 1)" => "`typeof` takes no keyword", "f(a; b; c)" => "", "f(a;)" => "", "f(a, ;)" => "", "a .+ a" => "",
                 ":end" => "a symbol has the form", ":+" => "a symbol has the form", ":(a)" => "a symbol has the form",
-                "f{}(a)" => "", "true(1)" => "write `*`", "2true" => "write `*`", "1.5false" => "write `*`", "(5)(a)" => "write `*`", "[a b]" => "", "[x for x in a]" => "", "a[1:2]" => "", "a[1; 2]" => "write the parts of an index with a `,` between them", "a[1, b = 2]" => "",
-                "\"\$a\"" => "", "1:3" => "", "length()" => "`length` needs a value", "Int()" => "`Int` needs a value",
+                "f{}(a)" => "", "true(1)" => "write `*`", "2true" => "write `*`", "1.5false" => "write `*`", "(5)(a)" => "write `*`", "[a b]" => "", "[x for x in a]" => "", "a[1:2]" => "", "a[begin]" => "`1` for `begin`", "a[1; 2]" => "write the parts of an index with a `,` between them", "a[1, b = 2]" => "",
+                "1:3" => "", "length()" => "`length` needs a value", "Int()" => "`Int` needs a value",
+                "undef" => "write `Vector{T}(undef, count)`", "Vector{Int}(undef)" => "write `Vector{T}(undef, count)`", "Vector{Int}(a, undef)" => "write `Vector{T}(undef, count)`",
+                "Vector{Int}(undef, a, a)" => "write `Vector{T}(undef, count)`", "1:2:3" => "", "\"\\x\"" => "a text has the form", "\"\\x00\"" => "a text has the form",
+                "\"\\U110000\"" => "a text has the form", "\"\"\"\$a\"\"\"" => "holds no value",
                 "ccall(:strlen, Int, (Ptr{UInt8},), a)" => "", "ccall((:f, LIBC), Int, (Int,), a, a)" => "number of values",
                 "ccall((:f, LIBC), Row, ())" => "a struct only by its address", "ccall((:f, LIBC), Int, (Row,), a)" => "a struct only by its address",
                 "ccall((:f, LIBC), Int, (String,), a)" => "only numbers, `Bool` and addresses", "Ptr{UInt8}()" => "`Ptr{UInt8}` needs 1 value",
@@ -261,6 +270,24 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
             @test is_rejected(in_function("return $expression"), 2, message)
         end
         @test is_rejected(in_function("GC.gc(true, true)\nreturn 1"), 2, "`GC.gc` needs 0 or 1 values")
+        for (part, code, message) in (
+                ("\$", "\$", "write `\\\$` for the sign"), ("\$1", "\$", "write `\\\$` for the sign"), ("\$end", "\$end", "write `\\\$` for the sign"),
+                ("\$in", "\$in", "write `\\\$` for the sign"), ("\$aé", "\$a", "write `\$(name)` when"), ("\$a→", "\$a", "write `\$(name)` when"),
+                ("\$()", "()", "`\$(…)` holds one value"), ("\$(a, b)", "(a, b)", "`\$(…)` holds one value"), ("\$(a; b)", "(a; b)", "`\$(…)` holds one value"),
+                ("\$(a...)", "(a...)", "`\$(…)` holds one value"), ("\$(x for x in a)", "(x for x in a)", "`\$(…)` holds one value"),
+                ("\$(a #= b =#)", "(a #= b =#)", "write the comment outside of the text"), ("\$(a // 2)", "a // 2", "the operators are"),
+                ("\$(x = 1)", "x = 1", "an assignment is a statement"))
+            # The error is in the line of its part, and the part after it has no error.
+            errors = find_read_errors(in_function("return \"a\n$part \$b\""))
+            @test (part, length(errors), only(errors).line, startswith(only(errors).message, "`$code`: $message")) == (part, 1, 3, true)
+        end
+        @test is_rejected(in_function("return \"a\n\$(1 +)\""), 3, "a value is missing before `)`")
+        @test is_rejected(in_function("return \"a\$(\""), 2, "this text has no end")
+        @test is_rejected(in_function("return \"\"\"\$a\"\"\""), 2, "holds no value")
+        @test is_rejected("const A = 1\nconst B = \"\$A\"", 2, "write a constant as")
+        @test is_rejected(in_function("return string(a; b = 1)"), 2, "`string` takes no keyword")
+        @test is_rejected(in_function("return \"\$(c = c)\""), 2, "gives no value")
+        @test is_rejected(in_function("y = \"a \$x\"\nx = 1\nreturn y"), 2, "before it has a value")
         @test isempty(find_read_errors(in_function("return -a")))
         # An index has any number of parts, and `a[]` of a variable is an index without a part.
         @test isempty(find_read_errors(in_function("a[1, 2] = a[]\na[] = 1\nx = Int[]\nreturn f(a)[] + a[1, b, a]")))
@@ -425,9 +452,8 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("for (x, y) in f(a)\nend\nreturn x"), 4, "before it has a value")
         @test is_rejected(in_function("x, _ = f(a)\nreturn _"), 3, "`_` can not be a name")
         for (statement, message) in ("(x, y), z = f(a)" => "each part of a tuple goes to", "x, 1 = f(a)" => "each part of a tuple goes to", "() = f(a)" => "only a variable, a field or an element",
-                                     "x, rest... = f(a)" => "`...` in a tuple is not in the language yet", "(; x, y) = f(a)" => "a tuple with names is not in the language yet",
+                                     "x, rest... = f(a)" => "`...` in a tuple is not in the language yet", "(; x, y) = f(a)" => "only a variable, a field or an element",
                                      "x = (a, f(a)...)" => "`...` in a tuple is not in the language yet", "x = f(a)..., a" => "`...` in a tuple is not in the language yet",
-                                     "x = (y = 1, z = 2)" => "a tuple with names is not in the language yet", "x = (; y = 1)" => "a tuple with names is not in the language yet",
                                      "Cint, x = f(a)" => "`Cint` is a type of the language, so it can not be a variable", "x, y += f(a)" => "write the whole assignment", "a, b" => "nothing uses this value",
                                      "x = - (a, a)" => "no space stands between an operator and the values of its call")
             @test is_rejected(in_function("$statement\nreturn 1"), 2, message)
@@ -453,6 +479,31 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected("function f(x::Tuple)\n return 1\nend", 1, "a type is")
         @test is_rejected("function f(x::Tuple{Int,1})\n return 1\nend", 1, "a type is")
         @test isempty(find_read_errors("function f(x::NTuple{0,Int}, y::NTuple{100,Tuple{Int,f}})::Tuple{}\n return ()\nend"))
+    end
+
+    @testset "a tuple with names" begin
+        for body in ("return (x = a, y = a)", "return (x = a,)", "return (;)", "return (; a)", "return (; a, x = 1)", "return (; b.c, x = b.d[1])", "return (length = a, requires = 1)", "x = (y = (z = a,), w = (1, (; a)))\nreturn x.y.z",
+                     "x, y = (z = 1, w = 2)\nreturn x", "return f((; a); b = (c = a,))", "return @NamedTuple{x::Int,y}[]", "return f(@NamedTuple{a,b::Int}, NamedTuple)", "return a isa @NamedTuple{x::Tuple{Int,Any}} || a isa NamedTuple", "return NamedTuple[]")
+            @test isempty(find_read_errors(in_function(body)))
+        end
+        for (value, message) in ("(x = 1, a)" => "each part of a tuple with names has a name", "(1, x = 1)" => "each part of a tuple with names has a name", "(a.b = 1,)" => "each part of a tuple with names has a name",
+                                 "(; a[1])" => "each part of a tuple with names has a name", "(x = 1, z = 3; y = 2)" => "each part of a tuple with names has a name", "(; a...)" => "`...` and `=>` in a tuple with names",
+                                 "(; :a => 1)" => "`...` and `=>` in a tuple with names", "(x = 1, x = 2)" => "there are two parts with the name x", "(; a, a = 2)" => "there are two parts with the name a",
+                                 "(_ = 1,)" => "`_` can not be a name", "(x = c,)" => "", "(x = y = 1,)" => "an assignment is a statement", "@NamedTuple{x::Int, x::Int}[]" => "there are two parts with the name x",
+                                 "@NamedTuple{1}[]" => "write the type of a tuple with names as", "NamedTuple{(:x,),Tuple{Int}}[]" => "write the type of a tuple with names as", "@Other{x::Int}[]" => "",
+                                 "@ NamedTuple{x::Int}[]" => "this is not in the language", "@#= c =#NamedTuple{x::Int}[]" => "this is not in the language", "@NamedTuple {x::Int}[]" => "this is not in the language",
+                                 "NamedTuple(b)" => "write a tuple with names as `(width = 3, height = 4)`", "@NamedTuple{x::Int}((1,))" => "write a tuple with names as `(width = 3, height = 4)`")
+            message == "" || @test is_rejected(in_function("return $value"), 2, message)
+        end
+        # A struct in the type of a part is a use, and the name of a part is none.
+        names = Compiler.make_names()
+        reading = Compiler.read_definitions("function f(x::@NamedTuple{Box::Vector{Item},y::Int})\n return (Box = 1, Other = x.y)\nend", names)
+        @test isempty(reading.error_lines)
+        uses = Compiler.collect_uses(names, only(reading.definitions).tree)
+        @test [names.texts[Compiler.get_used_name(names, use)] for use in uses if use.role == Compiler.USE_TYPE] == ["Item"]
+        @test !any(use -> names.texts[Compiler.get_used_name(names, use)] in ("Box", "Other"), uses)
+        Compiler.set_used_name!(names, only(use for use in uses if use.role == Compiler.USE_TYPE), Compiler.get_number!(names, "Thing"))
+        @test names.texts[only(reading.definitions).tree.children[1].children[1].children[1].name] == "NamedTuple{:Box,:y,Tuple{Vector{Thing},Int}}"
     end
 
     @testset "each path returns, and each statement can run" begin

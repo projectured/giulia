@@ -42,7 +42,7 @@ function find_cause_step(program::Program, slot::Int, step::Int)::CauseStep
         name = facts.slots[step]
     elseif (kind == STEP_EFFECT || kind == STEP_RUN_READ) && facts.slots[step] != 0
         name = facts.slots[step]
-    elseif kind == STEP_EFFECT || kind == STEP_RUN_READ
+    elseif kind == STEP_EFFECT || kind == STEP_RUN_READ || kind == STEP_OPEN_READ
         name = facts.sources[step]
     elseif kind == STEP_THROW || is_make_step(kind)
         name = get_number!(program.names, facts.fields[step])
@@ -237,7 +237,7 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return describe_make(names, kind, cause.name)
     elseif kind == STEP_RUN_READ && fact != FACT_SAME_RESULT
         return combine_texts(["`", get_text(names, get_shown_method(names, cause.name)), "` gives an object that the compiler does not know"])
-    elseif kind == STEP_RUN_READ || kind == STEP_EFFECT && (fact == FACT_SAME_RESULT || fact == FACT_NO_OUTSIDE_EFFECT)
+    elseif kind == STEP_RUN_READ || kind == STEP_OPEN_READ || kind == STEP_EFFECT && (fact == FACT_SAME_RESULT || fact == FACT_NO_OUTSIDE_EFFECT)
         return describe_no_step(names, cause.name, fact)
     elseif kind == STEP_THROW
         return combine_texts(["can throw `", name, "`"])
@@ -268,6 +268,8 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return combine_texts(["a value of the type ", name, " gets a box in a place of an open type"])
     elseif kind == STEP_OPEN_USE && is_tuple_type(names, cause.name)
         return combine_texts(["the run finds the parts of a value of the type ", name])
+    elseif kind == STEP_OPEN_USE && has_slot_start(names, cause.name, FIELD_SLOT_START)
+        return combine_texts(["the run finds the field `", find_slot_field_name(program, cause.name), "` by its name"])
     elseif kind == STEP_OPEN_USE
         return combine_texts(["`", name, "` works with a type that only the run knows"])
     end

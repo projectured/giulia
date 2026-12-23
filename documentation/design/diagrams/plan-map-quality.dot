@@ -21,19 +21,21 @@ digraph plan_map_quality {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
+  PF2 [label="Profile 2 · the time\n(done on a branch)", group=PF];
+  R2 [label="Restrictions 2 · a set\non a function\n(done on a branch)", group=R];
+  PF1 [label="Profile 1 · the probe\n(done on a branch)", group=PF];
   F8 [label="Facts 8 · a fresh result\n(done on a branch)", group=F];
   F7 [label="Facts 7 · allocation\n(done on a branch)", group=F];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  F9 [label="Facts 9 · the invariant\nof a struct\n(in work)", group=F];
   Y5 [label="Land on GitHub 5 · three\ndays of use (in work)", group=Y];
   G5 [label="Measures 5 · the guard\nbefore each land\n(in work)", group=G];
-  PF1 [label="Profile 1 · the probe\n(in work)", group=PF];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   R4 [label="Restrictions 4 · the sets of\na condition and a test\n(can start now)", group=R];
-  R2 [label="Restrictions 2 · a set\non a function\n(can start now)", group=R];
   S1 [label="Same answers 1 · the probe\n(can start now)", group=S];
 
   // waits for a decision of the owner
@@ -41,7 +43,6 @@ digraph plan_map_quality {
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  F9 [label="Facts 9 · the invariant\nof a struct", group=F];
   F10 [label="Facts 10 · bounds", group=F];
   F11 [label="Facts 11 · no shared state", group=F];
   F12 [label="Facts 12 · proof", group=F];
@@ -55,7 +56,6 @@ digraph plan_map_quality {
   S3 [label="Same answers 3 · the guard", group=S];
   G6 [label="Measures 6 · the guard\nof each day", group=G];
   G7 [label="Measures 7 · the rounds\nto the target", group=G];
-  PF2 [label="Profile 2 · the time", group=PF];
   PF3 [label="Profile 3 · the memory", group=PF];
   PF4 [label="Profile 4 · an\nexecutable, the server", group=PF];
   PF5 [label="Profile 5 · the\nexpression of a sample", group=PF];

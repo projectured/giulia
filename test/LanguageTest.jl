@@ -1,6 +1,6 @@
 # Compares each part of the language with stock Julia, also where a run ends with an error.
 
-load_helpers("KeptObjects", "LanguageComparison", "LanguageRun", "LanguageText")
+load_helpers("KeptObjects", "LanguageComparison", "LanguageRun", "LanguageText", "NumberComparison")
 
 # The functions of the exceptions, which get each text that `throw_for_text` knows.
 const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "run_finally_return", "run_finally_loop", "run_rethrow",
@@ -10,9 +10,9 @@ const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "
 # The faults that `cause_fault` knows. The print of the exceptions of the second list differs from Julia, because a field of them is not in the
 # language yet.
 const FAULTS = ["text", "chär", "character", "divide", "rem", "smallest", "sqrt", "root", "power", "empty", "queue", "zero", "point", "bytes",
-                "missing", "library", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last"]
+                "field", "open field", "other field", "new field", "union field", "new union field", "missing", "library", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last"]
 const FAULTS_WITH_MISSING_FIELD = ["index", "write", "Int8", "UInt8", "UInt64", "UInt32", "Int32", "wide", "half", "single", "round", "minus", "method", "two"]
-const MADE_EXCEPTIONS = ["string index", "divide", "stack", "domain", "argument", "keyword", "error"]
+const MADE_EXCEPTIONS = ["string index", "divide", "stack", "domain", "argument", "keyword", "field", "error"]
 
 # The functions that get an argument, with the arguments. Each other one gets an empty text.
 const LANGUAGE_ARGUMENTS = Dict(
@@ -22,12 +22,13 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_empty_array" => ["0", "1", "2"],
     "fail_empty_queue" => ["0", "1", "2"],
     "fail_error" => ["", "a reason", "héllo\n"],
+    "run_text_of_values" => ["", "héllo", "\xff \$"],
     "fail_in_order" => string.(1:9),
     "fail_open_call" => ["0", "1", "2"],
     "fail_type_method" => ["0", "1"],
     "fail_inner_method" => ["0", "1"],
     "fail_hasmethod" => ["0", "1"],
-    (name => string.(1:6) for name in ["fail_open_keyword", "fail_selected_keyword", "fail_missing_keyword", "fail_unknown_keyword",
+    (name => string.(1:6) for name in ["fail_open_keyword", "fail_selected_keyword", "fail_missing_keyword", "fail_unknown_keyword", "fail_union_keyword",
                                        "fail_invoke", "fail_selecting_invoke"])...,
     "fail_own_index" => ["1", "2", "3"],
     "run_open_argument" => ["", "héllo"],
@@ -47,12 +48,16 @@ const get_language_program = OncePerProcess(() -> compile_program(LANGUAGE_PROGR
 
 @testset "the language" begin
     calls = make_language_calls()
-    for copy_limit in (Compiler.COPY_LIMIT, 0)
-        @test find_differences(LANGUAGE_PROGRAM, calls; copy_limit) == []
+    for program in (get_language_program(), compile_program(LANGUAGE_PROGRAM; copy_limit = 0), compile_program(LANGUAGE_PROGRAM; is_direct = true))
+        @test find_differences(program, LANGUAGE_PROGRAM, calls) == []
     end
 end
 
 # Three fields of the exceptions of Julia hold a tuple or a function. The print shows what they hold here: the index, the number and the reason.
+@testset "two kinds of numbers give the bits, the type and the exception of stock Julia" begin
+    @test compare_random_numbers(MersenneTwister(1), 40, 300).different == 0
+end
+
 @testset "the print of an exception with a field that is not in the language" begin
     prints = Dict(
         "index" => "BoundsError([5, 2, 3], 6)", "write" => "BoundsError([5, 2, 3], 0)", "Int8" => "InexactError(:trunc, 304)",
@@ -69,6 +74,51 @@ end
     get_ends(results) = [(result.outcome, result.text) for result in results]
     each_value = withenv(() -> run_calls(program, calls), "GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")
     @test get_ends(each_value) == get_ends(run_calls(program, calls))
+end
+
+# For each type whose values have a text, how 64 random bits give a value. The bits of a smaller number come after a shift, so its text has each size. A character is the first one
+# of a text with random bytes, so it can be no UTF-8.
+const VALUES_OF_BITS = Dict(
+    "Int" => "reinterpret(Int, bits >>> shift)", "UInt64" => "bits >>> shift", "Int32" => "reinterpret(Int32, UInt32(bits >>> 32) >>> (shift & 31))", "UInt32" => "UInt32(bits >>> 32) >>> (shift & 31)",
+    "Int16" => "reinterpret(Int16, UInt16(bits >>> 48))", "UInt16" => "UInt16(bits >>> 48)", "Int8" => "reinterpret(Int8, UInt8(bits >>> 56))", "UInt8" => "UInt8(bits >>> 56)",
+    "Float64" => "reinterpret(Float64, bits)", "Float64 with few digits" => "Float64(reinterpret(Int, bits >>> 1) >>> shift) / 10.0 ^ (shift & 7)",
+    "Float32" => "reinterpret(Float32, UInt32(bits >>> 32))", "Float32 with few digits" => "Float32(shift) / 8.0f0", "Bool" => "bits >>> 63 == UInt64(1)",
+    "Char" => "make_bytes(bits, shift, UInt8(0))[1]", "Symbol" => "Symbol(make_bytes(bits, shift, UInt8(1)))", "String" => "make_bytes(bits, shift, UInt8(0))", "Nothing" => "nothing")
+
+@testset "the text of 10,000 random values of each type is that of stock Julia" begin
+    types = sort!(collect(keys(VALUES_OF_BITS)))
+    program = TEXT_FUNCTIONS * """
+        # One to eight bytes, with `added` for a type that takes no byte 0.
+        function make_bytes(bits::UInt64, shift::Int, added::UInt8)
+            bytes = UInt8[]
+            for index in 0:(shift & 7)
+                push!(bytes, UInt8((bits >>> (8 * index)) & UInt64(255)) | added)
+            end
+            return String(copy(bytes))
+        end
+        """ * join("""
+        function run_$index(text::String)
+            bits = UInt64(88172645463325252)
+            bytes = UInt8[]
+            for index in 1:10000
+                bits = xor(bits, bits << 13)
+                bits = xor(bits, bits >>> 7)
+                bits = xor(bits, bits << 17)
+                shift = Int((bits >>> 20) & UInt64(63))
+                value = $(VALUES_OF_BITS[type])
+                append_text!(bytes, "\$value\n")
+            end
+            return make_text(bytes)
+        end
+        """ for (index, type) in enumerate(types))
+    program_module = define_in_julia(program)
+    for (type, result) in zip(types, run_calls(compile_program(program), ["run_$index" => "" for index in eachindex(types)]))
+        _, expected, _ = run_in_julia(program_module, "run_$(findfirst(==(type), types))", "")
+        @test (type, result.outcome, count(==(UInt8('\n')), codeunits(result.text)) >= 10000) == (type, Giulia.passed, true)
+        # Only the first lines with a difference, because each text has up to 250 KB.
+        @test (type, first([pair for pair in zip(split(result.text, '\n'), split(expected, '\n')) if !isequal(pair...)], 3)) == (type, [])
+        @test result.text == expected
+    end
 end
 
 # The comparison above has these results of stock Julia. With a search at each new value or at each check of the code, each reference becomes empty at
@@ -148,10 +198,14 @@ const WAYS_TO_FULL_STACK = Dict(
     "code" => "depth",
     "array" => "length([depth])",
     "text" => "ncodeunits(String(copy(way.bytes)))",
+    "join" => "ncodeunits(\"\$depth \$(way.size) \$(way.name)\")",
     "push" => "push_number(way.numbers, depth)",
     "power" => "way.count^rem(depth, 60)",
     "float" => "round(Int, way.size^rem(depth, 60))",
     "select" => "measure(way.value)",
+    "field" => "ncodeunits(way.value.text)",
+    "open_field" => "count_true(is_same(way.value.text, way.page.text))",
+    "new_field" => "write_page!(way.page, depth)",
     "question" => "count_true(can_measure(way.value))",
     "symbol" => "count_true(Symbol(way.name) === :name)",
     "number" => "count_true(objectid(way.numbers) != UInt64(0))",
@@ -168,6 +222,11 @@ const FULL_STACK_PROGRAM = """
     end
     struct Disk <: Shape
         name::String
+        text::String
+    end
+    mutable struct Page
+        depth::Int
+        text::String
     end
     struct Link
         value::Any
@@ -180,10 +239,16 @@ const FULL_STACK_PROGRAM = """
         name::String
         value::Any
         other::Any
+        page::Any
     end
 
     function make_way()
-        return Way([UInt8(65), UInt8(66)], Int[], 1, 1.0, "name", Disk("a disk"), Disk("a disk"))
+        return Way([UInt8(65), UInt8(66)], Int[], 1, 1.0, "name", Disk("a disk", "a text"), Disk("a disk", "a text"), Page(1, "a text"))
+    end
+
+    function write_page!(page::Any, depth::Int)
+        page.depth = depth
+        return 1
     end
 
     function measure(box::Box)
@@ -532,6 +597,227 @@ end
     @test result.outcome == Giulia.stopped
     @test result.text == "the call measure(Any) fits measure(Union{Ball,Box}) and measure(Union{Ball,Cube}) with the types of its values, " *
                          "and none of them accepts fewer types"
+end
+
+# Each function has another form of the call with a value of an open type: one method for all values, a type without a method, two places, a union, a default
+# method, an abstract type at a place, two methods without a winner, results of more than one type, methods that never come back, no result, a keyword,
+# and an `invoke` with a written type.
+const DIRECT_PROGRAM = """
+    abstract type Shape end
+    abstract type Round <: Shape end
+    struct Circle <: Round
+        radius::Int
+    end
+    struct Oval <: Round
+        width::Int
+        height::Int
+    end
+    struct Square <: Shape
+        side::Float64
+    end
+    struct Dot <: Shape
+    end
+    mutable struct Counter <: Shape
+        count::Int
+    end
+
+    function count_all(shape::Shape)
+        return 1
+    end
+
+    function measure(shape::Circle)
+        return shape.radius
+    end
+    function measure(shape::Oval)
+        return shape.width * shape.height
+    end
+    function measure(shape::Counter)
+        return shape.count
+    end
+
+    function meet(first::Shape, second::Shape)
+        return 1
+    end
+    function meet(first::Circle, second::Circle)
+        return first.radius * second.radius
+    end
+    function meet(first::Square, second::Shape)
+        return 2
+    end
+    function meet(first::Square, second::Dot)
+        return 3
+    end
+
+    function group(shape::Union{Circle,Dot})
+        return 1
+    end
+    function group(shape::Union{Square,Oval})
+        return 2
+    end
+    function group(shape)
+        return 3
+    end
+
+    function bend(shape::Round)
+        return 1
+    end
+    function bend(shape::Circle)
+        return 2
+    end
+    function bend(shape::Shape)
+        return 3
+    end
+
+    function join(first::Circle, second::Shape)
+        return 1
+    end
+    function join(first::Shape, second::Circle)
+        return 2
+    end
+    function join(first::Dot, second::Dot)
+        return 3
+    end
+
+    function change(shape::Circle)
+        return shape.radius
+    end
+    function change(shape::Square)
+        return shape
+    end
+    function change(shape::Dot)
+        return nothing
+    end
+    function change(shape::Oval)
+        return shape.width < shape.height
+    end
+
+    function check(shape::Circle)
+        return shape.radius
+    end
+    function check(shape::Dot)
+        error("a dot")
+    end
+    function check(shape::Shape)
+        error("no circle")
+    end
+
+    function raise!(shape::Counter)
+        shape.count = shape.count + 1
+        return
+    end
+    function raise!(shape::Shape)
+        return
+    end
+
+    function scale(shape::Circle; times::Int = 2)
+        return shape.radius * times
+    end
+    function scale(shape::Shape; times::Int = 4)
+        return times
+    end
+    function scale(shape::Dot)
+        return 0
+    end
+
+    function get_shape(text::String, place::Int)::Shape
+        shapes = Shape[]
+        push!(shapes, Circle(3))
+        push!(shapes, Oval(4, 5))
+        push!(shapes, Square(2.5))
+        push!(shapes, Dot())
+        push!(shapes, Counter(7))
+        return shapes[Int(codeunit(text, place)) - 48]
+    end
+
+    function run_count_all(text::String)
+        return make_number_text(count_all(get_shape(text, 1)))
+    end
+
+    function run_measure(text::String)
+        return make_number_text(measure(get_shape(text, 1)))
+    end
+
+    function run_group(text::String)
+        return make_number_text(group(get_shape(text, 1)))
+    end
+
+    function run_bend(text::String)
+        return make_number_text(bend(get_shape(text, 1)))
+    end
+
+    function run_check(text::String)
+        return make_number_text(check(get_shape(text, 1)))
+    end
+
+    function run_meet(text::String)
+        return make_number_text(meet(get_shape(text, 1), get_shape(text, 2)))
+    end
+
+    function run_join(text::String)
+        return make_number_text(join(get_shape(text, 1), get_shape(text, 2)))
+    end
+
+    function run_change(text::String)
+        value = change(get_shape(text, 1))
+        if value isa Int
+            return make_number_text(value)
+        elseif value isa Bool
+            return "a Bool"
+        elseif value === nothing
+            return "nothing"
+        end
+        return "a square"
+    end
+
+    function run_raise(text::String)
+        shape = get_shape(text, 1)
+        raise!(shape)
+        if shape isa Counter
+            return make_number_text(shape.count)
+        end
+        return "no counter"
+    end
+
+    function run_scale(text::String)
+        shape = get_shape(text, 1)
+        return combine_texts([make_number_text(scale(shape)), " ", make_number_text(scale(shape; times = 5))])
+    end
+
+    function run_written(text::String)
+        first = get_shape(text, 1)
+        return make_number_text(invoke(meet, Tuple{typeof(first), Shape}, first, get_shape(text, 2)))
+    end
+    """
+
+@testset "direct code gives the results of stock Julia for each form of a call with a value of an open type" begin
+    calls = ["run_$name" => "$place" for name in ("count_all", "measure", "group", "bend", "check", "change", "raise", "scale") for place in 1:5]
+    append!(calls, ["run_$name" => "$first$second" for name in ("meet", "join", "written") for first in 1:5 for second in 1:5])
+    for (copy_limit, is_direct) in ((Compiler.COPY_LIMIT, false), (0, true), (Compiler.COPY_LIMIT, true))
+        @test find_differences(TEXT_FUNCTIONS * DIRECT_PROGRAM, calls; copy_limit, is_direct) == []
+    end
+end
+
+# The lists of types that direct code tests, and the method for the values that they leave. With "", the run process selects the method for them.
+@testset "direct code tests a list of types only when one method surely wins for it" begin
+    program = ask_about(TEXT_FUNCTIONS * DIRECT_PROGRAM)
+    function describe_calls(slot)
+        direct = Compiler.find_direct_calls(program, Compiler.get_number!(program.names, slot))
+        get_text(number) = number == 0 ? "" : program.names.texts[number]
+        return Dict(get_text(tested) => get_text(method) for (tested, method) in zip(direct.slots, direct.methods)), get_text(direct.last_method)
+    end
+    take_alone(slots...) = Dict(slot => slot for slot in slots)
+    @test describe_calls("count_all(Shape)") == (Dict(), "count_all(Shape)")
+    @test describe_calls("measure(Shape)") == (take_alone("measure(Circle)", "measure(Oval)", "measure(Counter)"), "")
+    @test describe_calls("meet(Shape, Shape)") == (Dict("meet(Circle, Circle)" => "meet(Circle, Circle)", "meet(Square, Dot)" => "meet(Square, Dot)"), "")
+    @test describe_calls("bend(Shape)") == (take_alone("bend(Circle)"), "")
+    @test describe_calls("join(Shape, Shape)") == (take_alone("join(Dot, Dot)"), "")
+    @test describe_calls("raise!(Shape)") == (take_alone("raise!(Counter)"), "raise!(Shape)")
+    @test describe_calls("scale(Shape; times::Int)") == (take_alone("scale(Circle; times::Int)"), "scale(Shape; times::Int)")
+    @test describe_calls("meet(Shape, ::Shape)") == (Dict("meet(Square, ::Shape)" => "meet(Square, Shape)"), "meet(Shape, Shape)")
+    tested, last_method = describe_calls("group(Shape)")
+    @test sort!(collect(keys(tested))) == ["group(Circle)", "group(Dot)", "group(Oval)", "group(Square)"]
+    @test last_method == "group(Any)"
+    @test all(tested["group($type)"] == tested["group($other)"] for (type, other) in (("Circle", "Dot"), ("Oval", "Square")))
 end
 
 @testset "a broken condition ends the run, as in stock Julia" begin
@@ -1325,7 +1611,7 @@ end
     calls = filter(call -> first(call) != "fail_deep_calls", make_language_calls())
     withenv("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1") do
         @test find_differences(text, ["count_in_loops" => ""]) == []
-        @test find_differences(LANGUAGE_PROGRAM, calls) == []
+        @test find_differences(get_language_program(), LANGUAGE_PROGRAM, calls) == []
     end
 end
 
@@ -1836,11 +2122,12 @@ end
     broken(method) = (Giulia.stopped, "`$method(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`")
     # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
     for copy_limit in (100, 0)
-        results = run_calls(compile_program(text; copy_limit), calls)
+        program = compile_program(text; copy_limit)
+        results = run_calls(program, calls)
         # The declaration of the method that runs is the active one: `sum_twice` reaches the C function before it calls `sum_sources`.
         @test [(result.outcome, result.text) for result in results] ==
               [(Giulia.passed, "6"), broken("sum_sources"), (Giulia.passed, "8"), (Giulia.passed, "12"), broken("sum_twice"), (Giulia.passed, "18")]
-        @test find_differences(text, calls; copy_limit) == []
+        @test find_differences(program, text, calls) == []
     end
     # The levels 1 and 0 have no check, and their code is that of a program without the declaration.
     plain = replace(text, "    declares(no_outside_effect)\n" => "")
@@ -1876,6 +2163,9 @@ end
         mutable struct Watched <: Source
             number::Int
         end
+        mutable struct Found <: Source
+            number::Int
+        end
         function read_source(source::Fixed)
             return read_open(source) + source.number
         end
@@ -1895,6 +2185,17 @@ end
                 return source.number
             end
             return 0
+        end
+        # The run finds the field by its name, and only then it knows that it reads a weak reference.
+        function read_source(source::Found)
+            item = make_reference(source)
+            if item.value === source
+                return source.number
+            end
+            return 0
+        end
+        function make_reference(source::Found)::Any
+            return WeakRef(source)
         end
         # The number of a value of an open type comes from the run process.
         function read_open(source::Source)
@@ -1922,6 +2223,8 @@ end
                 return Opened(4)
             elseif kind == "watched"
                 return Watched(5)
+            elseif kind == "found"
+                return Found(6)
             end
             return Fixed(1)
         end
@@ -1939,23 +2242,24 @@ end
             return make_number_text(read_same(Fixed(1)) + read_source(make_source(kind)))
         end
         """
-    kinds = ["fixed", "parent", "counted", "opened", "watched"]
-    functions = ("getppid", "objectid", "objectid", "getproperty(WeakRef, :value)")
+    kinds = ["fixed", "parent", "counted", "opened", "watched", "found"]
+    functions = ("getppid", "objectid", "objectid", "getproperty(WeakRef, :value)", "getproperty(WeakRef, :value)")
     calls = [name => kind for name in ("run_same", "run_inside", "run_nested", "run_after") for kind in kinds]
     passed(numbers...) = [(Giulia.passed, string(number)) for number in numbers]
     broken(method, functions...) = [(Giulia.stopped, "`$method(Source)` declares `same_result`, and its run called the function `$name`") for name in functions]
     of_effect = (Giulia.stopped, "`read_inside(Source)` declares `no_outside_effect`, and its run called the C function `getppid`")
     # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
     for copy_limit in (100, 0)
-        results = run_calls(compile_program(text; copy_limit), calls)
+        program = compile_program(text; copy_limit)
+        results = run_calls(program, calls)
         @test [(result.outcome, result.text) for result in results] ==
-              [passed(1); broken("read_same", functions...); passed(1); of_effect; passed(3, 4, 5);
-               passed(1); broken("read_nested", functions...); passed(2, 3, 4, 5, 6)]
-        @test find_differences(text, calls; copy_limit) == []
+              [passed(1); broken("read_same", functions...); passed(1); of_effect; passed(3, 4, 5, 6);
+               passed(1); broken("read_nested", functions...); passed(2, 3, 4, 5, 6, 7)]
+        @test find_differences(program, text, calls) == []
     end
     for safety_level in (1, 0)
         results = run_calls(compile_program(text; safety_level), calls)
-        @test [(result.outcome, result.text) for result in results] == [passed(1, 2, 3, 4, 5); passed(1, 2, 3, 4, 5); passed(1, 2, 3, 4, 5); passed(2, 3, 4, 5, 6)]
+        @test [(result.outcome, result.text) for result in results] == [passed(1:6...); passed(1:6...); passed(1:6...); passed(2:7...)]
     end
 end
 
@@ -2291,11 +2595,12 @@ end
     passed(text) = (Giulia.passed, text)
     broken = (Giulia.stopped, "`sum_caught(Source, Source)` declares `no_outside_effect`, and its run called the C function `getppid`")
     for copy_limit in (100, 0), safety_level in (2, 1, 0)
-        results = run_calls(compile_program(text; copy_limit, safety_level), calls)
+        program = compile_program(text; copy_limit, safety_level)
+        results = run_calls(program, calls)
         @test [(result.outcome, result.text) for result in results] ==
               [passed("3"), passed("12"), passed("1"), passed("10"), passed("5"), passed("7"), passed("1"),
                safety_level == 2 ? broken : passed("5"), passed("8"), passed("13")]
-        safety_level == 2 && @test find_differences(text, calls; copy_limit) == []
+        safety_level == 2 && @test find_differences(program, text, calls) == []
     end
     # Only the code of the level 2 keeps the declarations of a `try`.
     get_code(safety_level) = get_answer(ask_about(text; safety_level), Compiler.ASK_CODE, "run_effect(String)")
@@ -2852,9 +3157,10 @@ end
                 changed("count_other!(Action, Vector{Int}, Counter, Counter)", "writes", "other"), passed("8"), passed("1")]
     # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
     for copy_limit in (100, 0)
-        results = run_calls(compile_program(text; copy_limit), calls)
+        program = compile_program(text; copy_limit)
+        results = run_calls(program, calls)
         @test [(result.outcome, result.text) for result in results] == expected
-        @test find_differences(text, calls; copy_limit) == []
+        @test find_differences(program, text, calls) == []
     end
     # The levels 1 and 0 have no check, and their code is that of a program without the declarations.
     plain = replace(text, r"    declares\([a-zA-Z_., ]*\)\n" => "")

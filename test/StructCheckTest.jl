@@ -29,6 +29,15 @@ const STRUCT_TEXT = TEXT_FUNCTIONS * """
         lists::Vector{List}
     end
 
+    abstract type Counted end
+    mutable struct Wallet <: Counted
+        count::Int
+    end
+    maintains(Wallet, wallet -> wallet.count < 5)
+    mutable struct Purse <: Counted
+        count::Int
+    end
+
     function count_up(size::Int)
         list = List([1], 1)
         list.count = list.count + size
@@ -112,6 +121,31 @@ const STRUCT_TEXT = TEXT_FUNCTIONS * """
     function set_element!(holder::Holder)
         holder.lists[2].count = 9
         return
+    end
+    # The run finds the field, and the value can be of more than one struct with a condition.
+    function set_open!(value::Any, count::Int)
+        value.count = count
+        return count
+    end
+    function drop_open!(value::Any)
+        items = value.items
+        pop!(items)
+        return length(items)
+    end
+    function give_drop_open!(value::Any)
+        drop_items!(value.items)
+        return 1
+    end
+    function give_read_open(value::Any)
+        return read_first(value.items)
+    end
+    function set_counted!(value::Counted, count::Int)
+        value.count = count
+        return count
+    end
+    function set_maybe!(value::Union{Nothing, List}, count::Int)
+        value.count = count
+        return count
     end
     function step_all!(list::List, count::Int)
         for index in 1:count
@@ -290,6 +324,32 @@ const STRUCT_TEXT = TEXT_FUNCTIONS * """
             set_inner!(Holder(nothing, List[]))
         elseif name == "element"
             set_element!(Holder(nothing, [list, list]))
+        elseif name == "open"
+            return set_open!(list, 1)
+        elseif name == "open_wrong"
+            return set_open!(list, 3)
+        elseif name == "open_drop"
+            return drop_open!(list)
+        elseif name == "open_drop_stack"
+            return drop_open!(Stack([1, 2], 2))
+        elseif name == "open_drop_queue"
+            return drop_open!(Queue([1, 2], 1))
+        elseif name == "open_give"
+            return give_drop_open!(list)
+        elseif name == "open_give_queue"
+            return give_drop_open!(Queue([1, 2], 1))
+        elseif name == "open_read"
+            return give_read_open(list)
+        elseif name == "counted"
+            return set_counted!(Wallet(1), 4)
+        elseif name == "counted_wrong"
+            return set_counted!(Wallet(1), 5)
+        elseif name == "counted_other"
+            return set_counted!(Purse(1), 5)
+        elseif name == "maybe"
+            return set_maybe!(list, 1)
+        elseif name == "maybe_wrong"
+            return set_maybe!(list, 4)
         elseif name == "loop"
             return step_all!(list, 1000)
         elseif name == "many"
@@ -402,6 +462,11 @@ const STEPS = [
     "pair" => broken_list("drop_pair!(List)", "[1], 2"), "each" => "2", "later" => broken_list("Closure {1, drop_later!(List)}()", "[1], 2"),
     "chosen" => "3", "chosen_wrong" => broken_list("drop_chosen!(List, List, Bool)", "[1], 2"),
     "inner" => broken_list("set_inner!(Holder)", "[1, 2], 8"), "inner_nothing" => "0", "element" => broken_list("set_element!(Holder)", "[1, 2], 9"),
+    "open" => "1", "open_wrong" => broken_list("set_open!(Any, Int)", "[1, 2], 3"), "open_drop" => broken_list("drop_open!(Any)", "[1], 2"),
+    "open_drop_stack" => broken_stack("drop_open!(Any)", "[1], 2"), "open_drop_queue" => "1", "open_give" => broken_list("give_drop_open!(Any)", "[1], 2"),
+    "open_give_queue" => "1", "open_read" => "1",
+    "counted" => "4", "counted_wrong" => broken("set_counted!(Counted, Int)", "wallet.count < 5", "Wallet", "Wallet(5)"), "counted_other" => "5",
+    "maybe" => "1", "maybe_wrong" => broken_list("set_maybe!(Union{Nothing,List}, Int)", "[1, 2], 4"),
     "loop" => "1002", "many" => "100", "many_wrong" => broken_list("step_many!(Vector{List}, Int, Int)", "[1], 2"),
     "new_values" => "1", "new_values_wrong" => broken_list("make_many(Int, Int)", "[1, 2], 3"),
     "many_stacks" => "100", "many_stacks_wrong" => broken_stack("drop_many!(Vector{Stack}, Int, Bool)", "Int64[], 1"),
@@ -502,9 +567,12 @@ end
     @test find_types("fail_inside!(List)") == (["ConditionError", "ErrorException"], broken)
     # The `finally` lets the exception through.
     @test find_types("fail_finally!(List)") == (["ConditionError", "ErrorException"], broken)
+    # A field that the run finds counts for each struct whose condition reads a field with this name.
+    @test "ConditionError" in find_types("set_open!(Any, Int)")[2] && "ConditionError" in find_types("set_counted!(Counted, Int)")[2]
+    @test !("ConditionError" in find_types("give_read_open(Any)")[1])
     # The constant with a flag for each array that only goes to methods.
     get_flags(slot) = get_answer(questions, Compiler.ASK_CHANGED_READS, slot)
-    @test [get_flags(slot) for slot in ("give_read(List)", "give_drop!(List)", "drop!(List)", "read_first(Vector{Int})")] == ["00", "11", "", ""]
+    @test [get_flags(slot) for slot in ("give_read(List)", "give_drop!(List)", "give_drop_open!(Any)", "drop!(List)", "read_first(Vector{Int})")] == ["00", "11", "11", "", ""]
 end
 
 # A small round. The comparison `structs` of `run-comparisons.jl` does the large rounds, with new seeds.
