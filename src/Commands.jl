@@ -96,6 +96,10 @@ const USAGE = """
       giulia branch-settings <branch> [git=<repository>:<branch>:<folder>]
                                                 show the settings of a branch, or let a git branch follow it: each move of
                                                 the branch then gives one commit; `git=` takes the setting away
+      giulia branch-settings <branch> tests=no-worse|all-pass
+                                                run the tests before each move of the branch, and refuse the move when a
+                                                test that passed before does not pass, or with all-pass when any test does
+                                                not; the same holds for errors; `tests=` takes the setting away
       giulia collect                            delete each old definition, code and result that no branch and no
                                                 program that runs needs
       giulia write-seed <branch> <folder>       write the machine code of the server that the program of a branch is,

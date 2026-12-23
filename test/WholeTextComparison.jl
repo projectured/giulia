@@ -33,12 +33,14 @@ write_groups(groups) = join(("# group $(group.name)\n$(group.comment)\n$(join(gr
 drop_numbers(text) = replace(text, r"[₀-₉]+" => "")
 
 const FUNCTION_LINE = r"\Afunction ([A-Za-z_][A-Za-z_0-9]*)([₀-₉]*) end\z"
-const DEFINED_NAME = r"^(?:mutable struct|struct|abstract type|const|function) ([A-Za-z_][A-Za-z_0-9]*)([₀-₉]*)"m
+# The line of a function with a set starts with `keeps(`, and it defines the function as its line without a set.
+const DEFINED_NAME = r"^(?:mutable struct |struct |abstract type |const |function |keeps\()([A-Za-z_][A-Za-z_0-9]*)([₀-₉]*)"m
 
 "The name and the types of the arguments of a definition."
 function find_head(block)
     line = match(r"^(?!#).*"m, block).match
     startswith(line, "maintains") && return String(split(line, ',')[1]) * ")"
+    startswith(line, "keeps(") && return chopprefix(split(line, ',')[1], "keeps(") * " end"
     startswith(line, "function") || return String(split(line, ' ')[startswith(line, "mutable") || startswith(line, "abstract") ? 3 : 2])
     endswith(line, " end") && !contains(line, '(') && return chopprefix(line, "function ")
     # An argument without a type takes each value, and its name can be the name of a struct.
@@ -124,7 +126,8 @@ function check_numbers(before, after, text)
     for ((name, number), (_, found_number)) in zip(names, found)
         number == found_number || isempty(number) || isempty(found_number) || error("$name$number is $name$found_number now")
     end
-    get_definitions(text) = [(String(split(match.match, ' ')[end-1]), String(match[1]), String(match[2])) for match in eachmatch(DEFINED_NAME, text)]
+    get_kind(line) = startswith(line, "keeps(") ? "function" : String(split(line, ' ')[end-1])
+    get_definitions(text) = [(get_kind(match.match), String(match[1]), String(match[2])) for match in eachmatch(DEFINED_NAME, text)]
     definitions, old_definitions, new_definitions = get_definitions(text), get_definitions(write_program(before, true)), Set(get_definitions(write_program(after, true)))
     taken = Set(number for (_, _, number) in definitions)
     struct_names = Set(name for (kind, name, _) in definitions if kind == "struct")
@@ -133,7 +136,7 @@ function check_numbers(before, after, text)
         isempty(number) && kind == "function" && name in struct_names && continue
         old_numbers = unique(old_number for (old_kind, old_name, old_number) in old_definitions if old_kind == kind && old_name == name)
         isempty(number) && length(old_numbers) == 1 && isdisjoint(old_numbers, taken) || continue
-        (kind, name, only(old_numbers)) in new_definitions || error("$kind $name has lost its number $(only(old_numbers))")
+        (kind, name, only(old_numbers)) in new_definitions || error("$kind $name has lost its number $(only(old_numbers)):\n$text\n--- before:\n$(write_program(before, true))\n--- found:\n$(write_program(after, true))")
     end
 end
 

@@ -228,6 +228,9 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             @test share() && !contains(ask(other, "show", "main"), "maintains")
             ask(one, "set", "main"; input = "maintains(Stack, stack -> stack.size > 0)")
             @test share()
+            # A condition that names no struct keeps the field that it reads, so the text has the number of the field.
+            ask(one, "set", "main"; input = "abstract type Held end"), ask(one, "bind", "main", "Stack", "Held")
+            @test share() && contains(ask(other, "show", "main"), r"maintains\(Held, stack -> stack\.size[₀-₉]+ > 0\)")
         end
     end
 

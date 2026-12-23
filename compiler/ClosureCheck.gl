@@ -14,7 +14,7 @@ function find_checked_closure(checker::FunctionChecker, type::Int)::CheckedClosu
             return closure
         end
     end
-    return CheckedClosure(0, 0, 0, make_function_layout(), false, Int[])
+    return CheckedClosure(0, 0, 0, make_function_layout(), false, Int[], StructStep[])
 end
 
 # The text of a closure for the comparison of two passes of the check.
@@ -151,6 +151,7 @@ function find_closure_type!(checker::FunctionChecker, node::Node)
     end
     closure.is_open = false
     closure.called_slots = inner.called_slots
+    closure.struct_steps = inner.struct_steps
     return type
 end
 

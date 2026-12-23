@@ -2339,6 +2339,17 @@ The checks of this merge, on 2026-12-23: 69 of 71 test files pass (42,575 checks
 number, because its counts were too small by chance. For four programs without type parameters, the compiler of this branch needs as much memory as `73cb804b`: 93 and 89 MB for the largest one. The start of a clone
 costs 9.3 % of the budget with the seed of `73cb804b`, and the limit is 13 %. So this branch makes no seed.
 
+**Two faults that the rounds of `language` found after this merge,** both corrected and with a test:
+
+- *`P1{Symbol}(value, 2)` with `value::Any` stopped with "none of them accepts fewer types".* The call had two default constructors, `P1{Symbol}(Symbol, Int)` and `P1{Symbol}(Any, Any)`, and both have the signature of the one
+  that Julia has. Now only the second one takes part when a value has an open type (`find_possible_methods`).
+- *The check of the kept objects counted the arguments of a method of a struct value without the called value.* The compiler was right. `main` has no check of such a method, because the check does not find its slot there.
+
+Eight rounds of `language` then had no difference.
+
+**The merge of `d0061adb`** (the repair of the conditions and the setting `tests` of a branch), on 2026-12-23, brought the callers of the condition of a struct. `show` and `uses` find the steps of each exact code of a method
+(`steps` of `CodeCalls` and `DefinitionCalls`). The 18 test files that the merge reaches pass (11,352 checks).
+
 **The form of `KeptAnswerTest`** is that of `struct-conditions`: eight rounds of 10 edits, numbers 7501 to 7508, and a round starts with a program. A call that selects its method takes `reads_only` from the set of its function there, so the run does not check the condition of a struct after it.
 
 **What step 2.1 decided:**

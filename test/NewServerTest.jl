@@ -1757,6 +1757,12 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
                     @test (method, find_breaks(method)) == (method, write_steps("condition", [("maintains(List)", line, step) for (name, line, step) in steps if name == method]))
                 end
                 @test all(name -> find_breaks(name) === nothing, ("read_list", "rename!", "clear!", "use_range", "maintains(List)"))
+                # These methods call the condition, and the lines of its uses are those of the steps.
+                callers = sort!(unique(first.(steps)))
+                @test contains(last(send("show", "main", "maintains(List)")), "\"callers\": [$(join(("\"$name\"" for name in callers), ", "))], ")
+                uses = last(send("uses", "main", "maintains(List)"))
+                @test sort!([String(found[1]) for found in eachmatch(r"\"slot\": \"([^\"]*)\"", uses)]) == callers
+                @test contains(uses, "\"slot\": \"add_later(List)\", ") && contains(uses, "add = (item::Int) -> push!(list.items, item)") && !contains(uses, "add(1)")
                 # The exception of a broken condition can leave the method, and the way of a caller ends at the step that can break the condition.
                 @test contains(last(explain("use_range")), "\"throws_nothing\": {\"value\": \"unknown\", \"types\": [\"ConditionError\"], \"cause\": [" *
                       "{\"method\": \"use_range()\", \"line\": 2, \"step\": \"calls Range(Int)\"}, " *
