@@ -391,8 +391,9 @@ function find_open_tree(program::Program, call::Int)
         return 0
     end
     types = get_selecting_types(names, call)
-    needs_tree = can_have_methods(program, types)
+    needs_tree = operation != OPERATION_EQUAL && can_have_methods(program, types)
     if operation == OPERATION_EQUAL || operation == OPERATION_NOT_EQUAL
+        # The run process compares each two values with `==` itself, but not two arrays and not two tuples.
         needs_tree = needs_tree || can_be_collection(names, types[1]) && can_be_collection(names, types[2])
     end
     if !needs_tree

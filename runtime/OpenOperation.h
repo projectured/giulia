@@ -287,11 +287,12 @@ static bool are_own_reals(char **table, const Operand *first, const Operand *sec
     return is_below(table, first->type, types[TYPE_REAL]) && is_below(table, second->type, types[TYPE_REAL]);
 }
 
-// Whether Julia takes two values for an operation that the language does not compute for them.
+// Whether Julia takes two values for an operation that the language does not compute for them. Julia adds and subtracts two arrays, and multiplies and divides an array by a
+// number, one element after the other. So an empty array gives an empty one, also when its elements are no numbers.
 static RARE bool takes_two_values(char **table, int64_t operation, const Operand *first, const Operand *second, const int64_t *types) {
     int64_t kind = first->kind, other = second->kind;
     bool are_numbers = is_julia_number(table, first, types) && is_julia_number(table, second, types);
-    bool is_array = is_number_array(table, first), is_other_array = is_number_array(table, second);
+    bool is_array = kind == VALUE_ARRAY, is_other_array = other == VALUE_ARRAY;
     switch (operation) {
     case OPERATION_ADD:
         return are_numbers || (is_array && is_other_array) || (kind == VALUE_POINTER && other == VALUE_BOOL) || (other == VALUE_POINTER && is_whole_kind(kind));
@@ -301,7 +302,8 @@ static RARE bool takes_two_values(char **table, int64_t operation, const Operand
         return are_numbers || (is_julia_text(table, first, types) && is_julia_text(table, second, types)) || (is_array && is_julia_number(table, second, types)) ||
                (is_other_array && is_julia_number(table, first, types));
     case OPERATION_DIVIDE:
-        return are_numbers || (is_array && (is_other_array || is_julia_number(table, second, types))) || (is_other_array && is_julia_number(table, first, types));
+        return are_numbers || (is_array && is_julia_number(table, second, types)) ||
+               (is_number_array(table, second) && (is_number_array(table, first) || is_julia_number(table, first, types)));
     case OPERATION_POWER: case OPERATION_WRITTEN_POWER:
         return are_numbers || (is_julia_text(table, first, types) && is_whole_kind(other));
     case OPERATION_QUOTIENT:
@@ -871,7 +873,7 @@ static char *compute_one_value(char **table, int64_t operation, const Operand *o
             if (is_float_kind(kind)) return box_result(table, make_real(kind, -number.real), types);
             return box_result(table, make_whole(kind == VALUE_BOOL ? VALUE_INT : kind, (int64_t)-(uint64_t)number.whole), types);
         }
-        takes_value = is_number_array(table, operand);
+        takes_value = kind == VALUE_ARRAY;
         break;
     case OPERATION_NOT:
         if (kind == VALUE_BOOL) return box_result(table, make_whole(VALUE_BOOL, !read_operand_number(operand).whole), types);

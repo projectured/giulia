@@ -3063,10 +3063,14 @@ function add_winner_warning!(checker::FunctionChecker, node::Node, call::Int, st
         "write a method for ", text, ", or make one of them narrower"]))
 end
 
-# The method that hides the result type of a call with open values, or the slot of the call while a method waits for an answer.
+# The method or the tree of a comparison that hides the result type of a call with open values, or the slot of the call while a method waits for an answer.
 function find_select_obstacle(program::Program, call::Int, select::Int)
     if program.needed != 0
         return select
+    end
+    tree = find_open_tree(program, call)
+    if tree != 0 && find_tree_result(program, tree) == 0
+        return tree
     end
     for method in find_possible_methods(program, call)
         if ask(program, ASK_RESULT_TYPE, method) == ""

@@ -73,6 +73,24 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "an error in an own comparison blocks each comparison of open values that can reach it" begin
+        comparisons = ["equal" => "a == b", "equal_number" => "a == 1", "equal_list" => "a == [1, 2]", "different" => "a != b", "less" => "a < b", "less_equal" => "a <= b",
+                       "greater" => "a > b", "greater_equal" => "a >= b", "greater_number" => "a > 1", "before" => "isless(a, b)"]
+        program = "struct Color\n    red::Int\nend\n" *
+                  join("function compare_$name(a, b)\n    return $text\nend\nfunction test_$name()\n    return compare_$name(1, 2) isa Bool\nend\n" for (name, text) in comparisons)
+        make_equality(field) = "function Base.:(==)(a::Color, b::Color)\n    return a.$field == b.red\nend\n"
+        make_order(field) = "function Base.isless(a::Color, b::Color)\n    return a.$field < b.red\nend\n"
+        with_both_servers() do ask
+            list_blocked(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"test_(\w+)\(\)\", \"error_in\"", answer))
+            @test isempty(list_blocked(ask("set"; input = program * make_equality("red") * make_order("red"))))
+            # `<=` is `(a < b) | (a == b)`, and the elements of two arrays can be colors.
+            @test list_blocked(ask("set"; input = make_equality("green"))) == Set(["equal", "equal_list", "different", "less_equal", "greater_equal"])
+            @test isempty(list_blocked(ask("set"; input = make_equality("red"))))
+            @test list_blocked(ask("set"; input = make_order("green"))) == Set(["less", "less_equal", "greater", "greater_equal", "greater_number", "before"])
+            @test isempty(list_blocked(ask("set"; input = make_order("red"))))
+        end
+    end
+
     @testset "each command names an own operation" begin
         with_both_servers() do ask
             ask("set"; input = OPERATION_PROGRAM * """

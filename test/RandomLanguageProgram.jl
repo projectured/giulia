@@ -183,9 +183,6 @@ stands after it can call the function around the call, and then no function of t
 """
 is_open_name(generator, name) = isempty(intersect(get(FALLBACK_NAMES, name, [name]), generator.closed_names))
 
-"The text of a call without the test of its result, because a statement can be a call and not a value."
-remove_type_test(text) = replace(text, r"^\((.*)\)::[^()]*$"s => s"\1")
-
 has_open_chance(generator, share = generator.open_share) = share > 0 && rand(generator.open_random) < share
 
 "A value whose type only the run knows, or the value itself."
@@ -207,7 +204,9 @@ function write_open(write, generator, name, type, values...)
         opened == collect(values) && return write(values...)
         text = write(opened...)
     end
-    return type == "Any" ? text : "($text)::$type"
+    type == "Any" && return text
+    # A program can call a struct and read it with an index, and `(a)::S1(b)` has the type `S1(b)`.
+    return find_struct_of(generator, type) === nothing ? "($text)::$type" : "(($text)::$type)"
 end
 
 "The operations that take one value or two values of random types."
@@ -1025,8 +1024,8 @@ function make_call(generator, variables, callee, depth; is_statement = false)
     end
     given = make_given_keywords(generator, variables, callee, depth)
     if isempty(given) && (is_operator_name(callee.name) || any(==(callee.name) ∘ first, OWN_FUNCTIONS)) && callee.result_type != ""
-        text = write_open((values...) -> write_call(callee.name, values), generator, callee.name, callee.result_type, values...)
-        return is_statement ? remove_type_test(text) : text
+        # A statement can be a call and no value, so it has no test of the type of its result.
+        return write_open((values...) -> write_call(callee.name, values), generator, callee.name, is_statement ? "Any" : callee.result_type, values...)
     end
     isempty(given) && return write_call(callee.name, values)
     separator = has_chance(generator, 0.7) ? "; " : isempty(values) ? "" : ", "
