@@ -89,9 +89,18 @@ function compute_sha256(bytes::Vector{UInt8})
     for block in 1:block_count
         add_hash_block!(hash, numbers, words, bytes, 64 * block - 63)
     end
-    # The rest gets a bit, zeros, and the number of bits as 64 bits with the highest byte first.
+    rest = make_last_hash_blocks(bytes)
+    for block in 1:div(length(rest), 64)
+        add_hash_block!(hash, numbers, words, rest, 64 * block - 63)
+    end
+    return write_hash_digits(hash)
+end
+
+# The blocks at the end of some bytes, for SHA-256 and for SHA-1: the bytes behind the last whole block, a bit, zeros, and the number of bits as 64 bits with the
+# highest byte first.
+function make_last_hash_blocks(bytes::Vector{UInt8})
     rest = UInt8[]
-    for index in (64 * block_count + 1):length(bytes)
+    for index in (length(bytes) - rem(length(bytes), 64) + 1):length(bytes)
         push!(rest, bytes[index])
     end
     push!(rest, UInt8(128))
@@ -101,9 +110,11 @@ function compute_sha256(bytes::Vector{UInt8})
     for place in 0:7
         push!(rest, UInt8(((8 * length(bytes)) >>> (56 - 8 * place)) & 255))
     end
-    for block in 1:div(length(rest), 64)
-        add_hash_block!(hash, numbers, words, rest, 64 * block - 63)
-    end
+    return rest
+end
+
+# The digits of some numbers with 32 bits, 8 for each.
+function write_hash_digits(hash::Vector{UInt64})
     digits = UInt8[]
     for number in hash
         for place in 0:7

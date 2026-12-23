@@ -10,9 +10,9 @@ const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "
 # The faults that `cause_fault` knows. The print of the exceptions of the second list differs from Julia, because a field of them is not in the
 # language yet.
 const FAULTS = ["text", "chär", "character", "divide", "rem", "smallest", "sqrt", "root", "power", "empty", "queue", "zero", "point", "bytes",
-                "missing", "library", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last"]
+                "field", "open field", "other field", "new field", "union field", "new union field", "missing", "library", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last"]
 const FAULTS_WITH_MISSING_FIELD = ["index", "write", "Int8", "UInt8", "UInt64", "UInt32", "Int32", "wide", "half", "single", "round", "minus", "method", "two"]
-const MADE_EXCEPTIONS = ["string index", "divide", "stack", "domain", "argument", "keyword", "error"]
+const MADE_EXCEPTIONS = ["string index", "divide", "stack", "domain", "argument", "keyword", "field", "error"]
 
 # The functions that get an argument, with the arguments. Each other one gets an empty text.
 const LANGUAGE_ARGUMENTS = Dict(
@@ -1526,6 +1526,9 @@ end
         mutable struct Watched <: Source
             number::Int
         end
+        mutable struct Found <: Source
+            number::Int
+        end
         function read_source(source::Fixed)
             return read_open(source) + source.number
         end
@@ -1545,6 +1548,17 @@ end
                 return source.number
             end
             return 0
+        end
+        # The run finds the field by its name, and only then it knows that it reads a weak reference.
+        function read_source(source::Found)
+            item = make_reference(source)
+            if item.value === source
+                return source.number
+            end
+            return 0
+        end
+        function make_reference(source::Found)::Any
+            return WeakRef(source)
         end
         # The number of a value of an open type comes from the run process.
         function read_open(source::Source)
@@ -1572,6 +1586,8 @@ end
                 return Opened(4)
             elseif kind == "watched"
                 return Watched(5)
+            elseif kind == "found"
+                return Found(6)
             end
             return Fixed(1)
         end
@@ -1589,8 +1605,8 @@ end
             return make_number_text(read_same(Fixed(1)) + read_source(make_source(kind)))
         end
         """
-    kinds = ["fixed", "parent", "counted", "opened", "watched"]
-    functions = ("getppid", "objectid", "objectid", "getproperty(WeakRef, :value)")
+    kinds = ["fixed", "parent", "counted", "opened", "watched", "found"]
+    functions = ("getppid", "objectid", "objectid", "getproperty(WeakRef, :value)", "getproperty(WeakRef, :value)")
     calls = [name => kind for name in ("run_same", "run_inside", "run_nested", "run_after") for kind in kinds]
     passed(numbers...) = [(Giulia.passed, string(number)) for number in numbers]
     broken(method, functions...) = [(Giulia.stopped, "`$method(Source)` declares `same_result`, and its run called the function `$name`") for name in functions]
@@ -1600,13 +1616,13 @@ end
         program = compile_program(text; copy_limit)
         results = run_calls(program, calls)
         @test [(result.outcome, result.text) for result in results] ==
-              [passed(1); broken("read_same", functions...); passed(1); of_effect; passed(3, 4, 5);
-               passed(1); broken("read_nested", functions...); passed(2, 3, 4, 5, 6)]
+              [passed(1); broken("read_same", functions...); passed(1); of_effect; passed(3, 4, 5, 6);
+               passed(1); broken("read_nested", functions...); passed(2, 3, 4, 5, 6, 7)]
         @test find_differences(program, text, calls) == []
     end
     for safety_level in (1, 0)
         results = run_calls(compile_program(text; safety_level), calls)
-        @test [(result.outcome, result.text) for result in results] == [passed(1, 2, 3, 4, 5); passed(1, 2, 3, 4, 5); passed(1, 2, 3, 4, 5); passed(2, 3, 4, 5, 6)]
+        @test [(result.outcome, result.text) for result in results] == [passed(1:6...); passed(1:6...); passed(1:6...); passed(2:7...)]
     end
 end
 

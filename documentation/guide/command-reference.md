@@ -4,7 +4,7 @@
 
 An agent works with a program through the command `giulia` of its store. This document lists each command, the form of its answer, and the rules
 of the edits by text. The server in Julia, which serves only the tests and the comparisons, answers in the same way, and it refuses
-`explain --facts`, `write-seed`, `build`, the commands of the instances and the option `--safety`.
+`explain --facts`, `write-seed`, `build`, `branches`, `branch-settings`, the commands of the instances and the options `--safety` and `--message`.
 
 ## The list
 
@@ -39,11 +39,13 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia merge <from> <into> [<thing>...] [-] [--all]` | brings the edits of one branch into another one |
 | `giulia merge <from> <into> [<thing>...] --only <definition>... [--with-used] [--replace] [-] [--all]` | brings only the edits of the named definitions; with `--with-used` also what they use, and with `--replace` also over an edit of the other branch; only the server in the language |
 | `giulia merge <from> <into> [<thing>...] --known [--with-used] [-] [--all]` | brings only the edits of the definitions that both branches have; only the server in the language |
-| `giulia save <branch> <folder>` | writes the program as files into a folder of a git repository |
+| `giulia save <branch> <folder>` | writes the program as files into a folder of a git repository, and also from which commit a definition of a small merge came |
 | `giulia load <folder> <branch> [<commit>]` | lets a branch have the program of a commit, which is `HEAD` when the command names none |
+| `giulia branches` | gives the state of each branch: its program, its settings, the kept results of its tests, its newest commit and the commits that wait |
+| `giulia branch-settings <branch> [git=<repository>:<branch>:<folder>]` | shows the settings of a branch, or lets a git branch follow it ([below](#a-git-branch-that-follows)); `git=` takes the setting away |
 | `giulia collect` | deletes what no branch, no file in git and no process needs |
 | `giulia write-seed <branch> <folder>` | writes the seed of a branch into a folder |
-| `giulia build <branch> <function> <file> [--safety <level>]` | writes a file that runs a function with the arguments of its command line |
+| `giulia build <branch> <function> <file> [--small] [--safety <level>]` | writes a file that runs a function with the arguments of its command line; with `--small`, the file is smaller and has no names for a debugger |
 
 ## The safety level
 
@@ -70,6 +72,21 @@ $ ./share x
 share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`
 share: made from program 2 of main
 ```
+
+## A small executable
+
+An executable has the names of the C functions of its run process. A debugger and a profiler show these names, for example after a crash in a C library.
+`--small` leaves them out, and the file gets smaller. Use it for a file that a person gets, such as a release:
+
+```
+$ giulia build main 'count_words(Vector{String})' count-words
+{"program": 2, "file": "/home/…/count-words", "functions": 12, "compiled": 12, "size": 154593, "libraries": ["libc.so.6"], "safety": 2}
+$ giulia build main 'count_words(Vector{String})' count-words --small
+{"program": 2, "file": "/home/…/count-words", "functions": 12, "compiled": 0, "size": 138209, "libraries": ["libc.so.6"], "safety": 2}
+```
+
+Both files run the same code, and each run ends with the same lines. The option can stand at each place after the command.
+Do not use the command `strip` for this: it removes the program from the file. Only the server in the language builds an executable.
 
 ## A test runs again
 
@@ -99,6 +116,23 @@ history of the branch. When another agent changed the same part of a definition,
 
 `from` is what the request wants, and `into` is what program 14 has. Both texts have the names of program 14, so the agent can change one of them and send it with
 `--from 14`. `null` is a definition that is deleted. When an edit gives more than one thing the same name, the answer lists them under `same_names`.
+
+## A git branch that follows
+
+`giulia branch-settings main git=/srv/shop.git:main:program` lets the server make a commit in git for each move of `main`
+([git.md](../package/server/git.md#a-git-branch-that-follows)). A move is an edit, a merge, a `load`, or an edit by code in an instance. Two words come with it:
+
+- **`--message <text>`** gives the text of the commit. The option can stand at each place after the commands `set`, `rename`, `move`, `delete`, `bind`, `merge`, `load` and
+  `evaluate`. When no git branch follows the branch, the text goes nowhere.
+- **The answer of a move** has `commit` with the number of the commit in git. When git does not take the commit, the move stays, and the answer has `waiting_commits` with their count and
+  the reason.
+
+```
+giulia branches
+{"branches": [{"branch": "main", "program": 14, "settings": {"git": "/srv/shop.git:main:program"}, "commit": "c30f…", "tests": {"passed": 31, "not_passed": 0, "without_result": 2}}, …]}
+```
+
+`branches` runs no test, so `without_result` counts the tests that `giulia test` must run first. `commit` is the newest commit that the store knows in the git branch.
 
 ## The answers
 
@@ -183,8 +217,9 @@ giulia set main --from 2 < new-text      # a `wrap` with another limit
 ```
 
 The changes come in the order of their slots. Two changes with one slot, such as a method that went away and a new one, come in the order of the long numbers of their
-things, so each server gives the same answer. `compiled_count` and `ran_count` are numbers, because an agent seldom needs the names. `giulia test` gives them. `rename` and `move` run no test, because they change no
-result. A new name can make a function a test, such as `test_wrap` for `check_wrap`, and `giulia test` then runs it. The exit code is 0 when the edit is stored, also when a test does not pass. When an agent ends the command in a test, the edit stays.
+things, so each server gives the same answer. `compiled_count` and `ran_count` are numbers, because an agent seldom needs the names. `giulia test` gives them. `rename` and `move` run no test, because they change no code.
+A new name of a field can change the result of a test that finds the field by its name
+([language.md](../package/compiler/language.md#a-field-of-a-value-of-an-open-type)). `giulia test` runs these tests again, and no other one. A new name can make a function a test, such as `test_wrap` for `check_wrap`, and `giulia test` then runs it. The exit code is 0 when the edit is stored, also when a test does not pass. When an agent ends the command in a test, the edit stays.
 
 `errors` holds each error of the program, and `blocked_count` is the number of the other functions that can not run because of them. `load` gives both too. When a
 call with values of open types can fit two methods without a winner, the answer has the field `warnings` after `blocked_count`, in the form of `errors`. A warning
@@ -248,7 +283,7 @@ of an agent.
 | `start`, `evaluate`, `update`, `forget`, `stop`, `instances` | [instance.md](../package/runtime/instance.md) |
 | `merge` | [program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) |
 | `merge --only`, `merge --known` | [program.md](../package/compiler/program.md#a-merge-of-single-definitions) |
-| `save`, `load` | [git.md](../package/server/git.md) |
+| `save`, `load`, `branch-settings`, `branches` | [git.md](../package/server/git.md) |
 | `collect` | [store.md](../package/server/store.md#what-collect-deletes) |
 | `write-seed` | [seed.md](../package/server/seed.md) |
 | `build` | [executable.md](../package/runtime/executable.md) |

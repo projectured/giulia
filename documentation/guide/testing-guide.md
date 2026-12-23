@@ -200,6 +200,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `ServerUse.jl` | a server for a test, its commands, and a program that runs |
 | `TestPrograms.jl` | the programs of the tests in Giulia: the files of each one, and the run of its tests in a server |
 | `NewServerUse.jl` | the server in the language for a test: its build, and its start with a seed and with settings of the compiler |
+| `NewStoreUse.jl` | some servers in the language, each with a store of its own, that share a git repository |
 | `SmallMergeUse.jl` | what the answer of a small merge says, as a test expects it |
 | `EditCost.jl` | a program whose calls select their method, edits of it, and the names of the functions that each edit checks and compiles and of the tests that it runs, read from the store of the server in the language |
 | `CommandCount.jl` | the instructions, the processor time and the largest memory of a command, and the cost of a round of a program of the measure |
@@ -207,11 +208,12 @@ A test file starts with the names of the helper files that it uses, for example
 | `CloneUse.jl` | a clone of this commit as a person makes it, with a seed, and the start of its server in rounds |
 | `JuliaComparison.jl`, `JuliaReader.jl`, `StockJulia.jl` | the same program in stock Julia; the same text with the parser of Julia; the functions of the language that stock Julia does not have |
 | `GitUse.jl` | a git repository for a test, and the stores that share their programs through it |
+| `GitBranchUse.jl` | a store with a git branch that follows, a command `git` with faults, another writer, and the history that git has |
 | `LanguageRun.jl`, `MachineCode.jl` | the calls of compiled functions, in the run process and in the test process |
 | `SlotComparison.jl` | random methods with type parameters: two of them have one slot when stock Julia finds their types equal |
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
 | `RandomOperation.jl` | the own methods of operations in a random program, such as `Base.:(==)(a::S1, b::S1)`: their names, their calls, and which values a function can compare without a call that never ends |
-| `LanguageComparison.jl`, `LibraryComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `LoadComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl`, `ServerComparison.jl`, `ExchangeComparison.jl`, `ExecutableComparison.jl`, `ConditionComparison.jl`, `AgainComparison.jl`, `InstanceComparison.jl` | the random comparisons: of the language, of the functions of the library, of the kept answers of the compiler, of the names of things, of the merge, of the files in git, of the queries, of the edits with a whole text, of the whole system, of the two servers, of two servers that share a program through git, of the executables, of the conditions and the declarations at the safety levels, of the kept results with a new run of each test, and of the instances with the REPL of Julia |
+| `LanguageComparison.jl`, `LibraryComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `LoadComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl`, `ServerComparison.jl`, `ExchangeComparison.jl`, `GitBranchComparison.jl`, `ExecutableComparison.jl`, `ConditionComparison.jl`, `AgainComparison.jl`, `InstanceComparison.jl`, `SmallMergeComparison.jl`, `GitMergeComparison.jl`, `FormComparison.jl` | the random comparisons: of the language, of the functions of the library, of the kept answers of the compiler, of the names of things, of the merge, of the files in git, of the queries, of the edits with a whole text, of the whole system, of the two servers, of two servers that share a program through git, of a git branch with the moves of the branch that it follows, of the executables, of the conditions and the declarations at the safety levels, of the kept results with a new run of each test, of the instances with the REPL of Julia, and of the computed tables that a server makes again |
 | `AgentTasks.jl` | the tasks for agents: the start of each one, a solution, and the check of what an agent made |
 | `LargeProgram.jl` | the large program of these tasks: it writes 66 areas of a company around the shop, from a table and the text of their functions |
 | `AgentRuns.jl`, `ScriptedAgent.jl` | a run of an agent: its folder, its sandbox, its start from a prepared store and the count of what it did; the script that takes the place of a model |
@@ -222,6 +224,10 @@ A test file starts with the names of the helper files that it uses, for example
 | `make-printable.jl` | writes `runtime/Printable.h` with the version of Julia that the tests compare with |
 | `make-character-tables.jl` | writes the tables of characters of `library/character.gl` from the functions of Julia ([library.md](../package/library/library.md#the-tables-of-characters)) |
 | `make-symbol-text.jl` | writes `runtime/SymbolText.h`, the tables of the print of a symbol, from the parser of the version of Julia that the tests compare with, and checks the list of operators against it |
+
+**A signal of a test goes only to a process that the test started.** A script can lose its parent before it starts. Then `$PPID` is the service manager of the user, and a
+`kill` of it ends each job and each program of the user. So a script looks for a mark of its test in the environment of the process first, as `stop_parent` in
+[GitBranchUse.jl](../../test/GitBranchUse.jl) does. Julia code uses the process object that `open` or `run` gave: its `kill` sends nothing to a process that ended.
 
 ## The tests in Giulia
 
@@ -349,8 +355,11 @@ what it printed, and each other one names the file with what it printed. The sec
 | `collect` | 300 commands: a server that deletes gives the answers of one that keeps all | `collect`, the store |
 | `servers` | 300 commands: the server in the language gives the answers and the programs of the server in Julia | the server in the language, the interface of the store in the compiler |
 | `store` | 300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one | the store of the server in the language, the records |
-| `small-merges` | 60 steps: edits, merges of single functions with each option and full merges give the program and the report that a plain model says, with a slow search for the start of each merge; small merges and then a full one give the program of one full merge; and a server that collects between the commands gives the same answers | the graph of each definition, `merge --only`, `merge --known`, `collect` |
+| `forms` | 300 commands as `store`, and the server starts about 15 times on computed tables of another version: it makes them again, and they are equal to those before and to a slow reading of all programs | the tables of the store, what a content says about a definition, the start of a server |
+| `small-merges` | 60 steps: edits, merges of single functions with each option and full merges give the program and the report that a plain model says, with a slow search for the start of each merge, also when a program has an origin with a larger number; small merges and then a full one give the program of one full merge; and a server that collects between the commands gives the same answers | the graph of each definition, `merge --only`, `merge --known`, `collect` |
+| `git-merges` | 60 steps: two servers share four branches through git, and a third server has all four. Edits, small merges and full merges give the same answers and the same programs in both ways, each commit gives the same files in both stores, and the file `origins` names only programs of commits. A round ends when two programs have the same files | the file `origins`, `save`, `load`, the graph of each definition |
 | `exchange` | 60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange | `save`, `load`, the merge |
+| `git-moves` | 40 steps with a git branch that follows: edits, merges, 5 agents at the same time, another writer, `collect`, and faults: a kill of git, of a client or of the server, a lock file, a text for git that ends too early, and a commit of another writer between two tries. At the end, git has one commit for each move, in their order, with the text and the files of its program | the moves of a branch, the commits of a git branch, the start of a server |
 | `instances` | 15 requests to an instance, with edits by code, edits by the agent with `update`, crashes and kills: the variables and the branch are both from before or both from after each request, the outcome and the value are those of the REPL of Julia, where a call that stops because only Julia finds a winner counts as a `no_winner`, and an edit by code gives the program and the test results of `set` | the instances, the tools of an agent, the request of the compiler |
 | `kills` | about 90 kills of a process of a holder, each before one of its system calls: the agent gets one answer, the store has the whole edit or nothing of it, one process at most did the request, and the server goes on. 8 rounds reach nearly each call | the messages between the server and a holder, the end of a request |
 | `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
@@ -377,6 +386,10 @@ what it printed, and each other one names the file with what it printed. The sec
 The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--limit`), a process can use 6,000 MB (`--memory`), and a process ends
 after at most 5 rounds. The exit code is 1 when a round found a difference, or did not end. When a
 process ends in a round, this round has a fault, and another process does the rounds after it.
+
+The last line of a comparison has its memory: the most memory of a process, the number of processes at the same time, the least free memory of the machine, and how many processes
+the system ended. The system ends a process when the memory is full, and the command then runs it again, at most two times. So a number over 0 there says that the kind
+needs fewer processes at the same time, also when no round has a fault. A runner of GitHub has 16 GB for up to 4 processes.
 
 ## The faults
 

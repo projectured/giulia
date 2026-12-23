@@ -434,6 +434,49 @@ const MOTION = """
         @test show_thing(checked, "use()") == "function use()\n    return LATER\nend"
     end
 
+    @testset "a field that a use finds by its name" begin
+        shapes = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Circle <: Shape\n size::Int\nend\n"
+        checked = start_program(shapes * "function read_size(item::Shape)\n return item.size\nend\nfunction find(text::String)\n return Box(ncodeunits(text))\nend\n" *
+                                "function use(text::String)\n item = find(text)\n return item.size\nend")
+        @test isempty(get_errors(checked))
+        get_thing(reference) = only(Giulia.find_things(checked, reference))
+        get_content(reference) = checked.program.contents[get_thing(reference)].text
+        get_result(reference) = checked.checks[Giulia.get_thing_slot(checked.program, get_thing(reference))].result_type
+        "Do an edit, and count the methods whose body the compiler checks again."
+        function count_checks!(command, parameters...; input = "")
+            (; program) = Giulia.use_questions!(checked)
+            empty!(program.computed)
+            checked, _ = change(checked, command, parameters...; input)
+            return count(question -> question.kind == Compiler.ASK_BODY, Giulia.use_questions!(checked).program.questions[program.computed])
+        end
+        # A use of one struct holds the number of the field. An open use keeps its name.
+        @test contains(get_content("use(String)"), "item.var\"~") && contains(get_content("read_size(Shape)"), "item.size")
+        # Another struct with the field reaches the use only when the type of the result changes.
+        @test count_checks!("set"; input = "struct Ball <: Shape\n size::Int\nend") == 0
+        @test (count_checks!("set"; input = "struct Point\n size::String\nend"), get_result("read_size(Shape)")) == (0, "Int")
+        @test (count_checks!("set"; input = "struct Ball <: Shape\n size::String\nend"), get_result("read_size(Shape)")) == (1, "Any")
+        # A new name of a field reaches no open use, so the use finds the fields that still have its name. The compiler has the answer for these fields.
+        @test (count_checks!("rename", "Ball.size", "count"), get_result("read_size(Shape)")) == (0, "Int")
+        @test count_checks!("rename", "Box.size", "width") == 0 && contains(show_thing(checked, "use(String)"), "item.width")
+        @test (count_checks!("rename", "Circle.size", "width"), get_errors(checked)) == (1, ["a value of Shape can be no struct with a field size"])
+        @test contains(show_thing(checked, "read_size(Shape)"), "return item.size")
+        @test count_checks!("delete", "Ball") == 0
+        checked = set(checked, "function read_size(item::Shape)\n return item.width\nend")
+        @test isempty(get_errors(checked)) && get_result("read_size(Shape)") == "Int"
+        # The use of a field of one struct in a union with `nothing` holds the number too.
+        checked = set(checked, "function find(text::String)\n text == \"\" && return nothing\n return Box(ncodeunits(text))\nend")
+        @test isempty(get_errors(checked)) && contains(get_content("use(String)"), "item.var\"~")
+        # When the object can be of two structs, a use with a number has an error, until an agent writes it again.
+        checked = set(checked, "function find(text::String)::Shape\n return Box(ncodeunits(text))\nend")
+        @test get_errors(checked) == ["the use holds the field widthₙ of one struct, and item gives Shape; test the value with `isa` first, or write the name without its number"]
+        checked = set(checked, "function use(text::String)\n item = find(text)\n return item.width\nend")
+        @test isempty(get_errors(checked)) && contains(get_content("use(String)"), "item.width")
+        # An open use whose object gets one struct holds the number from then on. This is no edit of the agent.
+        checked, edited = change(checked, "set"; input = "function find(text::String)\n return Circle(ncodeunits(text))\nend")
+        @test isempty(get_errors(checked)) && contains(get_content("use(String)"), "item.var\"~") && length(edited.given) == 1
+        @test get_content("use(String)") != get_content("read_size(Shape)") && contains(get_content("read_size(Shape)"), "item.width")
+    end
+
     @testset "a thing that was deleted" begin
         start = start_program(MOTION)
         number = get_exact_name(start, "slow")[5:end]
@@ -929,7 +972,7 @@ end
 end
 
 @testset "random edits keep the thing of each name" begin
-    counts = check_random_edits(MersenneTwister(513), 400)
+    counts = check_random_edits(MersenneTwister(513), 460)
     @test counts[:made] > 180 && counts[:refused] > 160 && counts[:opened] > 13 && counts[:shown] > 30 && counts[:valid] > 4counts[:made]
     @test counts[:other_name] > 3
 end

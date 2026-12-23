@@ -5,7 +5,7 @@ load_helpers("LanguageComparison", "LanguageText")
 
 @testset "the printed texts of the compiler, of the language, and of random programs" begin
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String) for file in CompilerInJulia.FILES]
-    @test compare_printed([CLOSURE_PROGRAM; TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 4, different = 0)
+    @test compare_printed([CLOSURE_PROGRAM; TUPLE_PROGRAM; NAMED_TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 5, different = 0)
     result = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 1000

@@ -256,8 +256,28 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
-    @testset "the arguments of an executable know their types as values of an open type" begin
+    @testset "an executable knows the types of its arguments as values of an open type, and finds a field by its name" begin
         program = """
+            struct Label
+                size::Int
+            end
+            struct Row
+                width::Int
+                size::Int
+            end
+            function add_sizes(last::String)::Int
+                values = Any[]
+                push!(values, Label(3))
+                push!(values, Row(100, 20))
+                if last == "text"
+                    push!(values, last)
+                end
+                count = 0
+                for value in values
+                    count = count + value.size
+                end
+                return count
+            end
             function get_kind(value::String)::Int
                 return 1
             end
@@ -268,6 +288,9 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 return 100
             end
             function count_kinds(arguments::Vector{String})::Int
+                if length(arguments) == 2
+                    return add_sizes(arguments[2])
+                end
                 values = Any[]
                 push!(values, arguments)
                 push!(values, arguments[1])
@@ -283,7 +306,10 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test first(send("set", "main"; input = program)) == 0
                 path = joinpath(folder, "count-kinds")
                 @test first(send("build", "main", "count_kinds(Vector{String})", path)) == 0
-                @test run(ignorestatus(`$path one`)).exitcode == 11
+                @test run_file(`$path one`) == (11, "", "")
+                @test run_file(`$path one sizes`) == (23, "", "")
+                code, output, errors = run_file(`$path one text`)
+                @test (code, output) == (1, "") && startswith(errors, "count-kinds: a value of String has no field size\n")
             end
         end
     end
@@ -721,6 +747,66 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "a build with --small leaves out the names for a debugger, and its file runs as the one without it" begin
+        # The bytes of the run process in a file, and the machine code of its program.
+        function split_file(path)
+            bytes = read(path)
+            list_place = read_word(bytes, length(bytes) - 16)
+            return bytes[1:list_place], bytes[read_word(bytes, list_place + 5 * 8) + 1:end - 16]
+        end
+        read_word(bytes, place) = only(reinterpret(Int64, bytes[place + 1:place + 8]))
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = COUNT_WORDS)) == 0
+                notes = joinpath(folder, "notes.txt")
+                write(notes, NOTES)
+                # The files have one name in folders of their own, because a file names itself in each line of a fault.
+                function build(name, words...)
+                    path = joinpath(mkpath(joinpath(folder, name)), "count-words")
+                    code, answer = send("build", (word == "FILE" ? path : word for word in words)...)
+                    @test code == 0 && read_number_field(answer, "size") == filesize(path)
+                    return path
+                end
+                start = "count_words(Vector{String})"
+                whole = build("whole", "main", start, "FILE")
+                small = build("small", "main", start, "FILE", "--small")
+                whole_process, whole_code = split_file(whole)
+                small_process, small_code = split_file(small)
+                @test filesize(small) < filesize(whole) && small_code == whole_code
+                # The last header of a section has the place where the loaded bytes end. They are the same in both files, but for the place and the count of
+                # these headers in the first 64 bytes.
+                loaded = read_word(small_process, length(small_process) - 64 + 24)
+                @test findall(whole_process[1:loaded] .!= small_process[1:loaded]) ⊆ [41:48; 61:64]
+                @test loaded + 2200 > length(small_process) > loaded
+                @test occursin("run_executable", String(copy(whole_process))) && !occursin("run_executable", String(copy(small_process)))
+                # The tools for a file of Linux, such as a debugger, open the file, and they find its code.
+                if Sys.which("objdump") === nothing
+                    @test_skip "objdump is not on this machine"
+                else
+                    read_code(path) = [split(line, '\t')[2] for line in eachline(`objdump -d --no-addresses $path`) if count(==('\t'), line) >= 2]
+                    @test length(read_code(small)) > 5000 && read_code(small) == read_code(whole)
+                    @test contains(read(`objdump -t $whole`, String), " run_executable\n") && contains(read(pipeline(`objdump -t $small`; stderr = devnull), String), "no symbols")
+                end
+                for arguments in ([notes], String[], [joinpath(folder, "missing.txt")])
+                    @test run_file(`$small $arguments`) == run_file(`$whole $arguments`)
+                end
+                # The client makes a whole path from the name of the file, at each place of the options.
+                orders = [["--small", "main", start, "FILE"], ["main", "--small", start, "FILE"], ["main", start, "--small", "FILE"],
+                          ["--safety", "1", "main", "--small", start, "FILE"], ["main", start, "FILE", "--small", "--safety", "1"]]
+                paths = [build("order-$index", words...) for (index, words) in enumerate(orders)]
+                @test all(path -> read(path) == read(small), paths[1:3]) && read(paths[4]) == read(paths[5])
+                cd(folder) do
+                    @test first(send("build", "--small", "main", start, "relative")) == 0
+                end
+                @test read(joinpath(folder, "relative")) == read(small)
+                # A second build without the option has all names again, and an unknown word gives the help.
+                @test read(build("again", "main", start, "FILE")) == read(whole)
+                code, answer = send("build", "main", start, joinpath(folder, "unknown"), "--smaller")
+                @test code == 1 && startswith(answer, "usage:") && !ispath(joinpath(folder, "unknown"))
+            end
+        end
+    end
+
     @testset "an executable starts with the small run process that giulia carries, which has no code of the server" begin
         mktempdir() do folder
             with_new_server(folder) do send
@@ -956,7 +1042,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
     @testset "a file of a random program gives what the code of the tests gives, and a build with kept code gives the bytes of a new one" begin
         counts = compare_executables(MersenneTwister(31), 2)
         @test counts.different == 0 && counts.calls + counts.memory == 2 * 3 * 2
-        builds = compare_kept_builds(MersenneTwister(32), 6)
+        builds = compare_kept_builds(MersenneTwister(43), 6)
         @test builds.different == 0 && builds.built + builds.refused == 6
     end
 

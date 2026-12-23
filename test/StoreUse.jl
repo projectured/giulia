@@ -24,7 +24,7 @@ end
 function compile_and_run_tests(runtime_path, store, checked, tests; options...)
     code = use_code!(store, checked, find_reached_slots(checked.checks, tests), [Giulia.TEST_SIGNATURE])
     try
-        return run_tests(runtime_path, store, code, tests; options...)
+        return run_tests(runtime_path, store, checked, code, tests; options...)
     finally
         release_code!(store, code)
     end

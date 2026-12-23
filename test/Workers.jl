@@ -24,7 +24,7 @@ end
 How a job ended. `fault` is empty when the exit code is 0. `places` holds the lines that ran when the job reached its time limit or crashed, with
 the line of the last call first. `memory` is the most memory that the processes of the job had without files, in bytes. A page that they share
 counts one time. `instructions` is the count of the instructions in user mode of the processes of the job that ended before the job, or `nothing`
-when this machine can not count them.
+when this machine can not count them. `tries` is how often the job ran, and all but `memory` is from the last time.
 """
 struct JobResult
     job::Job
@@ -34,6 +34,7 @@ struct JobResult
     time::Float64
     memory::Int
     instructions::Union{Int,Nothing}
+    tries::Int
 end
 
 const ENDED_BY_SYSTEM = "ended by the system, as it does when the memory is full"
@@ -67,14 +68,15 @@ function run_job(job; limits...)
     for _ in 1:2
         result.fault == ENDED_BY_SYSTEM || break
         timedwait(() -> Sys.free_memory() > 2 * result.memory, WAIT_FOR_ROOM)
-        result = try_job(job; limits...)
+        result = try_job(job, result.tries + 1, result.memory; limits...)
     end
     return result
 end
 
-function try_job(job; time_limit, memory_limit, instruction_limit = typemax(Int))
+"Run a job one time. `memory` is the most memory that it had in the tries before."
+function try_job(job, tries = 1, memory = 0; time_limit, memory_limit, instruction_limit = typemax(Int))
     start, fault, output, pipe = time(), "", IOBuffer(), Pipe()
-    start_of_piece, memory = start, 0
+    start_of_piece = start
     # The end of this process closes the input of the job, so the job sees it. Through a pipe, also the last line before a crash comes.
     process = open(pipeline(detach(make_stopped_command(job.command)); stdout = pipe, stderr = pipe), "w")
     group = getpid(process)
@@ -116,7 +118,7 @@ function try_job(job; time_limit, memory_limit, instruction_limit = typemax(Int)
     if isempty(fault) && instructions !== nothing && instructions > instruction_limit
         fault = "over the limit of $(instruction_limit ÷ 10^9) G instructions"
     end
-    return JobResult(job, fault, isempty(fault) ? String[] : find_places(get_output()), get_output(), time() - start, memory, instructions)
+    return JobResult(job, fault, isempty(fault) ? String[] : find_places(get_output()), get_output(), time() - start, memory, instructions, tries)
 end
 
 "The command of a job, behind a shell that stops itself first, so that `prepare_job_process` can prepare the process before the command runs in it."
@@ -226,17 +228,22 @@ end
 
 """
 Do pieces of work in many processes, and call `show_result` with the result of each piece. A process gets at most `piece_count` pieces, and
-`make_command` makes its command from them. When a process ends in a piece, another process does the pieces after it.
+`make_command` makes its command from them. When a process ends in a piece, another process does the pieces after it. Return the results of the
+processes, in the order of their ends.
 """
-run_pieces(show_result, make_command, pieces; piece_count, process_count = find_process_count(), limits...) =
+function run_pieces(show_result, make_command, pieces; piece_count, process_count = find_process_count(), limits...)
+    process_results = JobResult[]
     asyncmap(collect(Iterators.partition(pieces, piece_count)); ntasks = process_count) do some_pieces
         while !isempty(some_pieces)
             result = run_job(Job(join(some_pieces, ' '), make_command(some_pieces)); limits...)
+            push!(process_results, result)
             results = split_pieces(result, some_pieces)
             foreach(show_result, results)
             some_pieces = some_pieces[length(results)+1:end]
         end
     end
+    return process_results
+end
 
 "The results of the pieces that a process did. When it did not end well, the last one has the fault."
 function split_pieces((; fault, places, output), pieces)

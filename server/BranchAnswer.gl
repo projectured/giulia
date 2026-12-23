@@ -27,6 +27,13 @@ function answer_branch_end(store::Store, branch::String)
     if read_first_number(store.database, "SELECT COUNT(*) FROM branches") == 1
         refuse_request(store, combine_texts([branch, " is the only branch"]))
     end
+    number = find_branch_number(store, branch)
+    count = count_waiting_commits(store, number)
+    if count > 0
+        refuse_request(store, combine_texts([make_number_text(count), " commits of the branch ", branch, " are not in git yet; `giulia branches` says why, and ",
+                                             "`giulia branch-settings ", branch, " git=` gives them up"]))
+    end
+    drop_git_branch!(store, number)
     statement = prepare_statement(store.database, "DELETE FROM branches WHERE name = ?")
     bind_text!(statement, 1, branch)
     run_statement!(statement)
