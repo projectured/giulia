@@ -400,10 +400,11 @@ function make_ring_definition(random, name)
 end
 
 const RESTRICTIONS = ["no_outside_effect", "reads_only", "ends", "same_result", "throws_nothing", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result"]
+const LANGUAGE_SETS = ["condition", "test"]
 const SET_COUNT = 3
 
-"One or two restrictions: words, and names of some of the sets."
-choose_restrictions(random, sets) = unique(rand(random) < 0.4 && !isempty(sets) ? "Set$(rand(random, sets))" : rand(random, RESTRICTIONS) for _ in 1:rand(random, 1:2))
+"One or two restrictions: words, the sets of the language, and names of some of the sets."
+choose_restrictions(random, sets) = unique(rand(random) < 0.4 && !isempty(sets) ? "Set$(rand(random, sets))" : rand(random, [RESTRICTIONS; LANGUAGE_SETS]) for _ in 1:rand(random, 1:2))
 
 "A set of restrictions with a random number. It can hold a set with a smaller number, so no set holds itself."
 make_set_definition(random, number = rand(random, 1:SET_COUNT)) = "const Set$number = restrictions($(join(choose_restrictions(random, 1:number - 1), ", ")))"

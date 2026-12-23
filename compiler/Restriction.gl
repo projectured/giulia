@@ -594,6 +594,11 @@ function check_expression_facts!(checker::FunctionChecker, statement::Node, expr
     solution = make_fact_solution(facts)
     solve_local_facts!(solution, facts, summaries)
     summary = make_summary(program, facts, solution, false)
+    if summary.values[FACT_READS_ONLY] == FACT_UNKNOWN && solution.causes[FACT_READS_ONLY] != 0
+        # A step before the call about which nothing is known changes a value for sure, and this step gets the error.
+        summary.values[FACT_READS_ONLY] = FACT_NO
+        summary.causes[FACT_READS_ONLY] = solution.causes[FACT_READS_ONLY]
+    end
     broken = Int[]                           # the steps that have an error
     for is_unknown in [false, true]
         for fact in list_facts(kept)

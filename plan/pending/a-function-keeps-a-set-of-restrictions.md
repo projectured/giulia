@@ -562,3 +562,9 @@ The random comparisons get the two words.
   Only a sure effect breaks the set of a test, as before. A call about which the compiler can not say it has no error, because the run of level 2 stops at the effect. A `keeps` in the test asks for
   more, and it then gives the one error of the step. The rule asks the question about the one fact and not the summary, so a change of another fact of the test does not run the rule again.
 - [ ] **Part 4:** the proof against the old rules, the random comparisons, the documents, and the measures.
+  - [x] The proof. The compiler of part 1, which has the two words and both old rules, and the compiler of now checked the same 6,000 random programs: 41,140 methods with a fault, of which about 31,500 break a
+    rule of a condition, a measure or a test. It found one fault of the new rule: a call about which nothing is known hid a sure change that stands before it. The error of the sure change comes first now.
+    After the repair, 3,000 programs had an error of the same methods, at the same line for the first one, but for two kinds. A called method that keeps `condition` and breaks it has its error
+    alone now, because its caller relies on its word (one method). And a print that stands before a C function in one condition of more than one line gets its error after the other one is right,
+    because a print is the weaker effect (one method).
+  - [x] The random programs of the comparisons `binder`, `conditions`, `questions` and `texts` have the two words.

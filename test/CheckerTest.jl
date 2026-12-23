@@ -1866,6 +1866,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         first_part = "function first_part(lists::Vector{Vector{Int}})\n return lists[1]\nend\n"
         wrap = "function wrap(values::Vector{Int})\n return [values]\nend\n"
         libc = "const LIBC = \"libc.so.6\"\n"
+        read_any = "function read_any(values::Vector{Int})\n run = Any[]\n return run[1](values)::Bool\nend\n"
         # Two methods that call each other: the second one changes the argument that the first one gives it.
         cycle = "function walk!(values::Vector{Int}, count::Int)::Bool\n if count == 0\n  return true\n end\n return step!(values, count - 1)\nend\n" *
                 "function step!(values::Vector{Int}, count::Int)::Bool\n if count == 1\n  push!(values, count)\n end\n return walk!(values, count)\nend\n"
@@ -1909,6 +1910,12 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                  [changes("values and $memory", "pin_new!(Vector{Int})", "`push!` changes a value")]),
                 (libc * "function clean_all()\n GC.gc()\n return ccall((:getppid, LIBC), Int32, ()) > Int32(0)\nend\n", values, "requires(clean_all())",
                  [changes(memory, "clean_all()", "`GC.gc` changes $memory")]),
+                # A write before a call about which nothing is known, and behind it: what is sure comes first when it stands first.
+                (read_any, values, "requires(pop!(values) > 0 && read_any(values))",
+                 [reads("`pop!` changes values"), breaks("no_outside_effect", "the compiler can not say whether this call has an effect outside of the program: " *
+                                                         "read_any(Vector{Int}) calls a value, whose code the run finds; read_any(Vector{Int}) can declare `no_outside_effect`")]),
+                (read_any, values, "requires(read_any(values) && pop!(values) > 0)",
+                 [reads("the compiler can not say what this call changes: read_any(Vector{Int}) calls a value, whose code the run finds; read_any(Vector{Int}) can declare `reads_only`")]),
                 # A write of a part: the variable of a `for`, a part that a result gives, and a new array that holds an argument.
                 ("function zero_all!(lists::Vector{Vector{Int}})\n for list in lists\n  push!(list, 0)\n end\n return true\nend\n", lists,
                  "requires(zero_all!(lists))", [changes("lists", "zero_all!(Vector{Vector{Int}})", "`push!` changes a value")]),
