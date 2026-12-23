@@ -201,7 +201,8 @@ last common programs than the rest ([decision 134](#134-a-small-merge-notes-an-o
 - **Why:** with only one common program, a merge dropped a resolution without a message. A test shows this
   case.
 - **Cost:** a merge can ask for a resolution that is not necessary.
-- **No change of a side:** a use that got its thing by itself, because one thing has the name now. Nobody asked for it, so it gives no conflict.
+- **No change of a side:** a use that got its thing by itself, because one thing has the name now. Nobody asked for it, so it gives no conflict. When the use got one
+  thing on one side and another one on the other side, it is a conflict, because the merge can not know which one it means.
 - **Both versions of a conflict have the names of the merged program.** An agent can change one of them and send it back.
 - **Shown by:** [MergeTest.jl](../../test/MergeTest.jl), and 100,000 random steps in which a second description of the rules gave the same versions and the same
   conflicts.
@@ -1766,7 +1767,8 @@ end
   1. A delete on one side and a new condition on the other side give a conflict of the content, as a delete and a new body do.
   2. A condition where only open names got their things is no edit. The name that counts is the one of the source, also when the target gave the thing another name. Otherwise
      a call that an agent changed from `g` to `u` looks as if the open name `g` got its thing, when the target has the function `u` under the name `g`.
-     When the target changed nothing, it gets such a condition of the source, as it gets such a body.
+     When the target changed nothing, it gets such a condition of the source, as it gets such a body. When both sides gave an open name a thing, and the two things
+     are not the same, the condition conflicts, as a body does.
   3. When the merged parts do not make a definition that the reader accepts, the definitions conflict, and the merged program keeps the definition of
      the target. This occurs when the name of the result of a `provides` of one side is a name in the body of the other side. A conflict shows the
      merged parts with the source version of each part in conflict, or the whole definition of the source for a conflict of the content.

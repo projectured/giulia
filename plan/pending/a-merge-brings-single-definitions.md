@@ -764,8 +764,9 @@ the rules from `merges`.
   has, and a new store gives the same answers.
 - `exchange` stays with the server in Julia, and `git-merges` tests small merges between two stores.
 
-**It found seven faults.** The repair of each one has a test that fails without it. The faults 1, 4 and 6 can lose a change of an agent without a question, and fault 5 stores a
-wrong text. The repairs of the faults 1 to 5 are on `main` since 2026-12-23 (01edaa21), and those of the faults 6 and 7 since the evening of the same day.
+**It found eight faults.** The repair of each one has a test that fails without it. The faults 1, 4 and 6 can lose a change of an agent without a question, fault 5 stores a
+wrong text, and fault 8 can give a condition another function without a question. The repairs of the faults 1 to 5 are on `main` since 2026-12-23 (01edaa21), and those of the
+faults 6 and 7 since the evening of the same day (c334c216).
 
 **1. A small merge could lose a method.** Alice deletes `f(Int)` and writes it again, so her method has a new number. `main` still has the old one.
 
@@ -827,6 +828,19 @@ each such pair (`double_methods` of a `BoundProgram`). When a merge did not look
 condition uses it. `merge alice main --only 'c(Int)'` changed nothing, and said "main has a newer version". For a use in the body, the use came, and the answer had `size_of(Int)` in
 `missing`. The compiler has now one rule for both: when the target changed nothing, it takes the version of the source (`choose_side_part!` in [Merge.gl](../../compiler/Merge.gl)).
 Before, the name could later get another thing than in the source, also after a full merge.
+
+**8. A merge could give a condition the function of the other agent without a question,** also a full merge, in both servers. This fault is older than this plan. `main` has `c(Int)`
+with `requires(x < limit())`, and no function has the name `limit`. Alice writes `limit` with the value 10, and Bob writes his own with the value 99.
+
+| | Before the repair | Now |
+|---|---|---|
+| `merge alice bob` | `c` uses the `limit` of Bob, and there was no question about `c`. | The answer has the conflict of `c(Int)`. |
+| the same call in the body of a function | A conflict. | A conflict. |
+
+The first run of 100,000 steps (seeds 30000 to 30499) found this fault in one round of 500, because only the check of two orders of the merges saw it. The second description of the
+rules allowed each version when no side had an edit. It now asks for a conflict when an open name got two things (`has_two_things` in
+[MergeComparison.jl](../../test/MergeComparison.jl)), and so finds the fault in 7 rounds of 40. The compiler now has the rule of a body for the conditions too: it joins the things of
+both sides, and one name with two things is a conflict (`choose_side_part!` in [Merge.gl](../../compiler/Merge.gl)).
 
 **The comparison was wrong and not the server** in some other cases. It now knows them: a question that is not necessary because a name is open in one version only
 ([Limits of today](../../documentation/package/compiler/program.md#limits-of-today)), a union whose members stand in another order, and a deleted function that stays for a method in
