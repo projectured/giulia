@@ -12,8 +12,9 @@
 #   origins    each program that a program was made from: its parent, and for a merge also the other one; `definition` is the one thing for which an
 #              entry counts, or 0 for all of them, and `OriginGraph.gl` says how a merge uses it
 #   branches   the program of each branch
-#   waiting_origins   the entries whose program the store does not have, by the number of the text of the hash of its files; `SavedOrigins.gl` uses them
-#   saves      the hash of the files of each program that `save` wrote or that `load` read, and the number of the text of its file `origins`, or 0
+#   saves      the hash of the files of each program that `save` wrote or that `load` read
+#   saved_origins     the text of the file `origins` of such a program, with long numbers; a program without the file has no row
+#   waiting_origins   the entries of `origins` whose program the store does not have, by the hash of its files; `SavedOrigins.gl` uses both tables
 #   commits    the program of each commit of git that `load` read, for one folder of its repository
 #   changes    the version of a part of a thing from a program on: the number of a text, or a short number; 0 takes the part away
 #   contents   what a content says: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that
@@ -39,10 +40,10 @@ CREATE TABLE programs (number INTEGER PRIMARY KEY AUTOINCREMENT, parent INTEGER 
 CREATE INDEX programs_by_line ON programs (line, number);
 CREATE TABLE origins (program INTEGER, origin INTEGER, definition INTEGER, PRIMARY KEY (program, origin, definition)) WITHOUT ROWID;
 CREATE TABLE branches (name TEXT PRIMARY KEY, program INTEGER NOT NULL) WITHOUT ROWID;
-CREATE TABLE waiting_origins (hash INTEGER, program INTEGER, definition INTEGER, PRIMARY KEY (hash, program, definition)) WITHOUT ROWID;
-CREATE INDEX waiting_origins_by_program ON waiting_origins (program);
-CREATE TABLE saves (hash TEXT, program INTEGER, origins INTEGER NOT NULL, PRIMARY KEY (hash, program)) WITHOUT ROWID;
+CREATE TABLE saves (hash TEXT, program INTEGER, PRIMARY KEY (hash, program)) WITHOUT ROWID;
 CREATE INDEX saves_by_program ON saves (program);
+CREATE TABLE saved_origins (program INTEGER PRIMARY KEY, origins TEXT NOT NULL);
+CREATE TABLE waiting_origins (hash TEXT, program INTEGER, definition TEXT, PRIMARY KEY (hash, program, definition)) WITHOUT ROWID;
 CREATE TABLE commits (folder TEXT, id TEXT, program INTEGER, PRIMARY KEY (folder, id, program)) WITHOUT ROWID;
 CREATE TABLE changes (thing INTEGER, part INTEGER, program INTEGER, line INTEGER NOT NULL, version INTEGER NOT NULL, PRIMARY KEY (thing, part, program)) WITHOUT ROWID;
 CREATE INDEX changes_by_version ON changes (part, version, thing);
@@ -175,14 +176,17 @@ const QUERY_NEW_TEXTS = 92
 const QUERY_LAST_TEXT = 93
 const QUERY_INSTANCE_MERGE = 94
 const QUERY_PROGRAM_PARENT = 95
-const QUERY_GIT_PROGRAM = 96
-const QUERY_FILE_ORIGINS = 97
-const QUERY_ADD_WAITING = 98
-const QUERY_WAITING_ORIGINS = 99
-const QUERY_DELETE_WAITING = 100
-const QUERY_BEHIND = 101
-const QUERY_HAS_ENTRIES = 102
-const QUERY_FORMER_PLACES = 103
+const QUERY_SAVED_HASH = 96
+const QUERY_SAVED_ORIGINS = 97
+const QUERY_ADD_SAVED_ORIGINS = 98
+const QUERY_FILE_ORIGINS = 99
+const QUERY_HAS_ENTRIES = 100
+const QUERY_WAITING_ORIGINS = 101
+const QUERY_ADD_WAITING_ORIGIN = 102
+const QUERY_WAITING_FOR_HASH = 103
+const QUERY_DELETE_WAITING_ORIGIN = 104
+const QUERY_BEHIND = 105
+const QUERY_FORMER_PLACES = 106
 const QUERY_COUNT = 110
 
 mutable struct Store

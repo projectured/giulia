@@ -6,8 +6,9 @@
 # A definition that the program does not have any more has its long number in the place of the name. A program without such an entry has no file `origins`.
 # `OriginGraph.gl` says how a merge uses an entry.
 #
-# The store keeps the lines of each program that git has, with the long number of each definition. So a program always gets the same files. An entry whose
-# program the store does not have waits in the table `waiting_origins` for the load or the save that brings it.
+# The store keeps the lines of each program that git has in the table `saved_origins`, with the long number of each definition. So a program always gets the
+# same files. An entry whose program the store does not have waits in the table `waiting_origins` for the load or the save that brings it. Both tables hold
+# texts and no number of a text, because a text that only they name can go from the table `texts`.
 
 const ORIGINS_FILE = "origins"
 const FILES_HASH_SIZE = 64                   # the digits of the hash of the files of a program
@@ -17,36 +18,38 @@ struct OriginLine
     hash::String                             # the hash of the files of the program
 end
 
-# What the store knows about a program that git has. A program that git does not have has the hash "".
-struct GitProgram
-    hash::String
-    origins::Int                             # the number of the text of its lines, or 0
+# An entry whose program the store does not have.
+struct WaitingOrigin
+    hash::String                             # the hash of the files of this program
+    place::Int                               # the place in the graph of the program that was made from it
+    graph::Int                               # the graph of the definition
 end
 
-function find_git_program(store::Store, number::Int)
-    statement = prepare_query!(store, QUERY_GIT_PROGRAM, "SELECT hash, origins FROM saves WHERE program = ? ORDER BY hash")
-    bind_number!(statement, 1, number)
-    found = GitProgram("", 0)
-    if next_row!(statement)
-        found = GitProgram(read_text_column(statement, 1), read_number_column(statement, 2))
-        end_rows!(statement)
-    end
-    return found
+# The hash of the files of a program, or "" when git does not have the program.
+function find_saved_hash(store::Store, number::Int)
+    return read_saved_text(prepare_query!(store, QUERY_SAVED_HASH, "SELECT hash FROM saves WHERE program = ? ORDER BY hash"), number)
 end
 
 # The lines of a program that git has, or "".
-function read_git_origins(store::Store, program::GitProgram)
-    if program.origins == 0
-        return ""
+function read_saved_origins(store::Store, number::Int)
+    return read_saved_text(prepare_query!(store, QUERY_SAVED_ORIGINS, "SELECT origins FROM saved_origins WHERE program = ?"), number)
+end
+
+# The text in the first row of a query about a program, or "" when it has no row.
+function read_saved_text(statement::Int, number::Int)
+    bind_number!(statement, 1, number)
+    text = ""
+    if next_row!(statement)
+        text = read_text_column(statement, 1)
+        end_rows!(statement)
     end
-    return read_text(store, program.origins)
+    return text
 end
 
 # The lines of a program, with the long number of each definition: those that it has in git, or the ones of its entries.
 function get_origins_text(store::Store, number::Int)
-    program = find_git_program(store, number)
-    if program.hash != ""
-        return read_git_origins(store, program)
+    if find_saved_hash(store, number) != ""
+        return read_saved_origins(store, number)
     end
     if !has_definition_entries(store)
         return ""
@@ -142,11 +145,14 @@ function find_origin_lines(store::Store, number::Int)
     statement = prepare_query!(store, QUERY_FILE_ORIGINS, "WITH RECURSIVE ancestors(number) AS (
         SELECT ? UNION SELECT origins.origin FROM ancestors JOIN origins ON origins.program = ancestors.number)
         SELECT ancestors.number, IFNULL(origins.origin, 0), IFNULL(origins.definition, 0) FROM ancestors LEFT JOIN origins ON origins.program = ancestors.number
-        UNION ALL SELECT ancestors.number, 0 - waiting_origins.hash, waiting_origins.definition FROM ancestors
-        JOIN waiting_origins ON waiting_origins.program = ancestors.number ORDER BY 1")
+        ORDER BY 1")
     bind_number!(statement, 1, number)
-    # A program that the store does not have has a negative number, which is that of the text of its hash.
     graph = read_origin_graph!(statement)
+    definitions = make_text_table()          # the long numbers of the definitions, by their graphs
+    for definition in graph.definitions
+        get_number!(definitions, read_text(store, definition))
+    end
+    waiting = read_waiting_origins(store, graph, definitions)
     count = length(graph.numbers)
     is_general = make_zeros(count)           # 1 for a program that this one was made from for all definitions, and for this one
     is_general[find_value(graph.places, number)] = 1
@@ -160,15 +166,30 @@ function find_origin_lines(store::Store, number::Int)
     end
     lines = OriginLine[]
     first = 1
-    while first <= length(graph.definitions)
-        add_origin_lines!(lines, store, graph, first, find_value(graph.places, number), is_general)
+    while first <= length(definitions.texts)
+        add_origin_lines!(lines, store, graph, definitions.texts, waiting, first, find_value(graph.places, number), is_general)
         first = first + WORD_SIZE
     end
     return lines
 end
 
+# The entries behind a program that wait. Those of one definition with one hash stand together. A definition that no entry of the graph names gets a graph of
+# its own in `definitions`, which has only the entries for all definitions.
+function read_waiting_origins(store::Store, graph::OriginGraph, definitions::TextTable)
+    statement = prepare_query!(store, QUERY_WAITING_ORIGINS, "SELECT hash, program, definition FROM waiting_origins ORDER BY hash, definition")
+    waiting = WaitingOrigin[]
+    while next_row!(statement)
+        place = find_value(graph.places, read_number_column(statement, 2))
+        if place != 0
+            push!(waiting, WaitingOrigin(read_text_column(statement, 1), place, get_number!(definitions, read_text_column(statement, 3))))
+        end
+    end
+    return waiting
+end
+
 # Add the lines of the definitions from `first` on, which have a bit in one word.
-function add_origin_lines!(lines::Vector{OriginLine}, store::Store, graph::OriginGraph, first::Int, start::Int, is_general::Vector{Int})
+function add_origin_lines!(lines::Vector{OriginLine}, store::Store, graph::OriginGraph, definitions::Vector{String}, waiting::Vector{WaitingOrigin}, first::Int,
+        start::Int, is_general::Vector{Int})
     count = length(graph.numbers)
     makers = make_zeros(count)               # the graphs in which the program was made from another one
     olds = make_zeros(count)                 # the graphs in which a program of the lines was made from it
@@ -177,12 +198,12 @@ function add_origin_lines!(lines::Vector{OriginLine}, store::Store, graph::Origi
         place = graph.order[count + 1 - index]
         nearest = makers[place] & xor(olds[place], ALL_BITS)
         if nearest != 0 && is_general[place] == 0
-            hash = find_origin_hash(store, graph.numbers[place])
+            hash = find_saved_hash(store, graph.numbers[place])
             if hash != ""
                 olds[place] = olds[place] | nearest
                 for bit in 0:(WORD_SIZE - 1)
                     if (nearest >>> bit) & 1 != 0
-                        push!(lines, OriginLine(read_text(store, graph.definitions[first + bit]), hash))
+                        push!(lines, OriginLine(definitions[first + bit], hash))
                     end
                 end
             end
@@ -194,14 +215,21 @@ function add_origin_lines!(lines::Vector{OriginLine}, store::Store, graph::Origi
             olds[origin] = olds[origin] | olds[place] & bits
         end
     end
-end
-
-# The hash of the files of a program in a graph, or "" when git does not have the program.
-function find_origin_hash(store::Store, number::Int)
-    if number < 0
-        return read_text(store, 0 - number)
+    made = 0                                 # the same bits for a program that the store does not have
+    old = 0
+    for index in 1:length(waiting)
+        entry = waiting[index]
+        bits = get_graph_bits(entry.graph, first)
+        made = made | makers[entry.place] & bits
+        old = old | olds[entry.place] & bits
+        if index == length(waiting) || waiting[index + 1].graph != entry.graph || waiting[index + 1].hash != entry.hash
+            if made & xor(old, ALL_BITS) != 0
+                push!(lines, OriginLine(definitions[entry.graph], entry.hash))
+            end
+            made = 0
+            old = 0
+        end
     end
-    return find_git_program(store, number).hash
 end
 
 # ------------------------------------------------------------------------------------------------------------------------- from git
@@ -212,7 +240,7 @@ function list_new_lines(store::Store, origins::Vector{Int}, text::String)
     known = make_text_table()
     if text != ""
         for origin in origins
-            for line in split_lines(read_git_origins(store, find_git_program(store, origin)))
+            for line in split_lines(read_saved_origins(store, origin))
                 get_number!(known, line)
             end
         end
@@ -229,15 +257,14 @@ end
 # Give a loaded program the entries of its new lines.
 function add_saved_origins!(store::Store, number::Int, lines::Vector{OriginLine})
     for line in lines
-        definition = store_text!(store, line.definition)
         origin = find_first_saved_program(store, line.hash)
         if origin != 0
-            add_origin!(store, number, origin, definition)
+            add_origin!(store, number, origin, store_text!(store, line.definition))
         else
-            statement = prepare_query!(store, QUERY_ADD_WAITING, "INSERT INTO waiting_origins VALUES (?, ?, ?)")
-            bind_number!(statement, 1, store_text!(store, line.hash))
+            statement = prepare_query!(store, QUERY_ADD_WAITING_ORIGIN, "INSERT INTO waiting_origins VALUES (?, ?, ?)")
+            bind_text!(statement, 1, line.hash)
             bind_number!(statement, 2, number)
-            bind_number!(statement, 3, definition)
+            bind_text!(statement, 3, line.definition)
             run_statement!(statement)
         end
     end
@@ -253,34 +280,34 @@ end
 # Say that git has a program: the hash of its files, and the text of its lines. A program that `collect` deleted gets no row. The entries that wait for a program
 # with this hash get this one. But no program can be made from itself, so an entry of a program that is behind this one waits for another program with the same files.
 function add_save!(store::Store, hash::String, number::Int, origins::String)
-    origins_number = 0
-    if origins != ""
-        origins_number = store_text!(store, origins)
-    end
-    statement = prepare_query!(store, QUERY_ADD_SAVE, "INSERT OR IGNORE INTO saves SELECT ?, number, ? FROM programs WHERE number = ?")
+    statement = prepare_query!(store, QUERY_ADD_SAVE, "INSERT OR IGNORE INTO saves SELECT ?, number FROM programs WHERE number = ?")
     bind_text!(statement, 1, hash)
-    bind_number!(statement, 2, origins_number)
-    bind_number!(statement, 3, number)
+    bind_number!(statement, 2, number)
     run_statement!(statement)
-    hash_number = find_stored_text(store, hash)
-    if hash_number == 0 || find_git_program(store, number).hash == ""
+    if find_saved_hash(store, number) == ""
         return
     end
-    statement = prepare_query!(store, QUERY_WAITING_ORIGINS, "SELECT program, definition FROM waiting_origins WHERE hash = ?")
-    bind_number!(statement, 1, hash_number)
+    if origins != ""
+        statement = prepare_query!(store, QUERY_ADD_SAVED_ORIGINS, "INSERT OR IGNORE INTO saved_origins VALUES (?, ?)")
+        bind_number!(statement, 1, number)
+        bind_text!(statement, 2, origins)
+        run_statement!(statement)
+    end
+    statement = prepare_query!(store, QUERY_WAITING_FOR_HASH, "SELECT program, definition FROM waiting_origins WHERE hash = ?")
+    bind_text!(statement, 1, hash)
     programs = Int[]
-    definitions = Int[]
+    definitions = String[]
     while next_row!(statement)
         push!(programs, read_number_column(statement, 1))
-        push!(definitions, read_number_column(statement, 2))
+        push!(definitions, read_text_column(statement, 2))
     end
     for index in 1:length(programs)
         if !is_behind(store, programs[index], number)
-            add_origin!(store, programs[index], number, definitions[index])
-            statement = prepare_query!(store, QUERY_DELETE_WAITING, "DELETE FROM waiting_origins WHERE hash = ? AND program = ? AND definition = ?")
-            bind_number!(statement, 1, hash_number)
+            add_origin!(store, programs[index], number, store_text!(store, definitions[index]))
+            statement = prepare_query!(store, QUERY_DELETE_WAITING_ORIGIN, "DELETE FROM waiting_origins WHERE hash = ? AND program = ? AND definition = ?")
+            bind_text!(statement, 1, hash)
             bind_number!(statement, 2, programs[index])
-            bind_number!(statement, 3, definitions[index])
+            bind_text!(statement, 3, definitions[index])
             run_statement!(statement)
         end
     end
