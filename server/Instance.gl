@@ -411,7 +411,7 @@ function end_edited_request!(store::Store, holder::Holder, connection::Int, bran
         return RequestEnd(false, is_there, stored.refusal)
     end
     finish_move!(store, stored.number, stored.programs[1])
-    return RequestEnd(true, is_there, end_change_answer(stored.answer, stored.programs[1], true, room))
+    return RequestEnd(true, is_there, end_change_answer(stored.answer, stored.programs[1], stored.number, true, room))
 end
 
 # The definitions that the branch of an instance has in another version than the program of the instance, as `compare` gives them. An instance keeps its
