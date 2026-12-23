@@ -212,9 +212,8 @@ function run_in_julia(program_module::Module, name, argument)
         return Giulia.passed, Base.invokelatest(() -> getglobal(program_module, Symbol(name))(argument))::String, ""
     catch exception
         exception isa StackOverflowError && return Giulia.stack_full, "the stack is full", "StackOverflowError"
-        type = replace(repr(typeof(exception); context = :module => program_module), "Main.Program." => "")
-        # A thrown tuple is in the place of an open type, so only its text says which types its parts have.
-        exception isa Union{Tuple,NamedTuple} && (type = exception isa Tuple ? "Tuple" : "NamedTuple")
+        # A value of an open type knows only that it is a tuple, so the answer does not name the types of the parts.
+        type = exception isa Tuple ? "Tuple" : exception isa NamedTuple ? "NamedTuple" : replace(repr(typeof(exception); context = :module => program_module), "Main.Program." => "")
         return Giulia.stopped, describe_in_julia(exception, program_module), type
     end
 end
