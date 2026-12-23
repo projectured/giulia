@@ -228,8 +228,9 @@ function have_same_text(checked, other, slot, part)
         versions = filter(!isnothing, [get_part(side.program, thing, part) for thing in things])
         return [sort_union_members(side.program.names, version isa String ? version : version.text) for version in versions]
     end
-    show_version(side, text) = replace(text, r"var\"(~\w+)\"" => found -> get(side.program.names, match(r"~\w+", found).match, found))
-    return any(is_same_but_open(from, into) && show_version(checked, from) == show_version(other, into) for from in sides[1], into in sides[2])
+    show_name(side, name) = (number = match(r"~\w+", name); number === nothing ? lstrip(name, '.') : get(side.program.names, number.match, ""))
+    has_same_names(from, into) = all(((name, other_name),) -> name == other_name || show_name(checked, name) == show_name(other, other_name), zip(find_content_names(from), find_content_names(into)))
+    return any(is_same_but_open(from, into) && has_same_names(from, into) for from in sides[1], into in sides[2])
 end
 
 """
