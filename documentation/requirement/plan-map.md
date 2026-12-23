@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-23, 15:26. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-23, 15:41. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 27 open plans in [plan/pending/](../../plan/pending/) have 156 steps: 59 are done and on `main`, and 97 are open. The port of the editor is a
+The 27 open plans in [plan/pending/](../../plan/pending/) have 156 steps: 61 are done and on `main`, and 95 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 11 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -23,6 +23,7 @@ Nobody works on these steps, and they wait for no other step:
 | --- | --- |
 | the probe that gives one program to stores with other random numbers, and finds each answer that differs | [the compiler names all](../../plan/pending/the-compiler-names-all-and-never-picks-one.md), step 1 |
 | the names of fields as values, such as `getfield(x, :title)`, `fieldnames(Label)` and `hasfield` | [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md), step 3 |
+| a branch says what its tests must show before it moves | [a team has a common program](../../plan/pending/a-team-has-a-common-program.md), step 3 |
 | a server works with the newer data that another server wrote, and keeps what it does not know | [a store takes a new version](../../plan/pending/a-store-takes-a-new-version-of-giulia.md), step 2 |
 | the sets `condition` and `test`, which give the rules of conditions and of tests as sets | [the restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md), step 4 |
 
@@ -152,8 +153,7 @@ those of `main`.
 | `function-restrictions` | Restrictions 2 | Done: a set on a function, so that each method of the function keeps it, and a call that selects its method when the program runs can rely on it. It lands after `c-memory`. |
 | `c-memory` | Window 3 | Done: `unsafe_load`, `unsafe_store!` and `unsafe_string`, and the plain structs. The last tests run before the land. |
 | `print-values-merge` | Print 3 | Step 2 is on `main`: texts with values in them, such as `"$name"`, and the option `--small` of `giulia build` for release versions. Step 3, `print` and `println`, is built on the branch, and its tests run. |
-| `git-branch-follows` | Team 2 | Done: a git branch follows a branch of the store, so a person can read each state of the program as files. It lands next. |
-| `small-merge-git` | Small merge 4 | Done: the file `origins` in git, so that a clone knows from where each definition came. It lands after `git-branch-follows`. |
+| `small-merge-proof` | Small merge 5 | Step 4 is on `main`: the file `origins` in git, so that a clone knows from where each definition came. Step 5, the proof and the measures, is in work. Its measure of the time of a merge needs a quiet machine and runs on 2026-12-24. |
 | `compiler-tests` | No Julia 4 | In work: the tests of the compiler become a program of Giulia in the branch `tests` of the store. Part 1 of 7 is done, the tests of the reader. |
 
 ## How to change the map
