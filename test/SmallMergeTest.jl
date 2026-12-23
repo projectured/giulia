@@ -292,6 +292,22 @@ end
         end
     end
 
+    @testset "a group that holds a definition only in one program" begin
+        with_commands() do ask, show, _
+            ask("set", "main"; input = "struct Box\n    size::Int\nend\n" * make_function("f", "x"))
+            ask("set", "main", "other.gl"; input = "function f(x::Bool)\n    return x\nend"), foreach(name -> ask("branch", name, "main"), ("alice", "bob", "carol", "dan"))
+            # The struct stands in another group of the source, and it has a new field there. The field comes too, with its name.
+            ask("move", "alice", "Box", "other.gl"), ask("set", "alice"; input = "struct Box\n    size::Int\n    depth::Int\nend")
+            for (target, options) in (("main", ()), ("bob", ("--replace",)))
+                @test is_good(ask("merge", "alice", target, "--only", "main.gl", options...)) && show(target) == show("alice")
+            end
+            # The source deleted a function, and one of its methods stands in another group. The function goes away with its last method.
+            ask("delete", "carol", "f")
+            @test is_good(ask("merge", "carol", "dan", "--only", "main.gl")) && contains(show("dan"), "function f(x::Bool)")
+            @test is_good(ask("merge", "carol", "dan")) && show("dan") == show("carol")
+        end
+    end
+
     @testset "a name that means two things" begin
         with_commands() do ask, show, _
             make_call(name) = make_function("f", "$name()")

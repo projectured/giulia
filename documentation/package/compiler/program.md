@@ -135,7 +135,7 @@ the full merge, and so are the answer and the decision of a conflict.
 | `'wrap(Int)'`, a method | this method |
 | `State`, a struct | the struct with its fields and its methods |
 | `LIMIT`, a constant | the constant |
-| `motion.gl`, a group | all that stands in it: its comment, its methods, and its structs with their fields |
+| `motion.gl`, a group | all that stands in it in one of the two programs: its comment, its methods, and its structs with their fields |
 | `State.speed`, a field | nothing: a field comes only with its struct, so the command is refused |
 
 - **A name means what it means in the source.** The members come from both programs, so the merge also deletes a method that the source deleted. When the

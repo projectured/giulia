@@ -749,7 +749,7 @@ third server has all four. Each merge must give the same answer and the same pro
 ## 13. What step 5 built
 
 In work since 2026-12-23. The new random comparison `program-merges` found five faults of the server on its first day. A repair of each one is in this branch, with a test that
-fails without it. The faults 1 and 4 can lose a change of an agent without a question.
+fails without it. The faults 1 and 4 can lose a change of an agent without a question, and fault 5 stores a wrong text.
 
 **1. A small merge could lose a method.** Alice deletes `f(Int)` and writes it again, so her method has a new number. `main` still has the old one.
 
@@ -786,4 +786,13 @@ parent (`add_former_places!` in [Load.jl](../../src/Load.jl)). Step 4 made this 
 
 The merge now gets each thing that has two names in the source and in the target (`has_other_name` in [EditAnswer.gl](../../server/EditAnswer.gl), `merge_things` in
 [Merge.jl](../../src/Merge.jl)). It changes nothing of such a thing, and it knows the old name.
+
+**5. A small merge of a group could store a field without a name.** Alice moves `struct Box` from `main.gl` to `other.gl` and gives it the field `depth`.
+`merge alice main --only main.gl` then stored the struct with the line `::Int` in place of `depth::Int`. The group of `main` holds the struct, and only the group of Alice in
+which she put it knows the new field. Now each struct of a small merge comes with the fields that it has in each program (`add_struct_fields!`). A full merge had no such fault, and
+it gives a field without a name its name back.
+
+A smaller fault of the same search: a function without a method could stay. The source deleted a function, and the merge of one group brought the delete of the methods in this
+group. The function stayed for a method in another group, but it got an entry. The next full merge then deleted this method and not the function. A function that stays for something outside the
+merge gets no entry now.
 

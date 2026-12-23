@@ -2933,6 +2933,8 @@ them that it was made from the program of the source. A later merge of this defi
 - **Two methods with the same types** under two numbers belong together, because a function can not have both. One side deleted the method and wrote it again. A small merge of one of
   them compares both. With an entry for the new method alone, the target keeps the old one, and the next full merge deletes it: the function then has no such method, without a question.
   When an open name gives two methods the same types only in the merge, the method that does not come gets no entry, except when the agent decided about the two methods.
+- **A function, a struct or a group that the source deleted** stays while the target has something in it. When the merge did not look at this other thing, the function gets no
+  entry. So the merge that brings the delete of the last method deletes the function too.
 - **`collect`** keeps each program from which the merge of a definition can start, and moves an entry to the nearest programs that stay. A `collect` changes no
   answer.
 - **Rejected:** a command `take` that always gives the version of the source, because it deletes a change of the target without a word. Also

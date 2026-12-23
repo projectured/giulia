@@ -315,10 +315,11 @@ function add_named_things!(things::DistinctNumbers, bound::BoundProgram, source_
         add_held_things!(things, source_bound, number)
         add_held_things!(things, bound, number)
     end
+    add_struct_fields!(things, bound, source_bound)
 end
 
 # Add the things that both programs have, and of which the source has a version that a program does not have from which the merge starts. Such a thing changed
-# between the two programs, or an entry names it. A struct comes with the fields that it has in each program.
+# between the two programs, or an entry names it.
 function add_known_things!(things::DistinctNumbers, bound::BoundProgram, source_bound::BoundProgram, bases::MergeBases)
     numbers = make_distinct_numbers()
     for program in bases.lists[1]
@@ -332,10 +333,9 @@ function add_known_things!(things::DistinctNumbers, bound::BoundProgram, source_
     for number in numbers.numbers
         if has_stored_thing(source_bound, number) && has_stored_thing(bound, number) && has_new_version(bases, source_bound, number)
             add_number!(things, number)
-            add_fields!(things, source_bound, find_stored_thing!(source_bound, number))
-            add_fields!(things, bound, find_stored_thing!(bound, number))
         end
     end
+    add_struct_fields!(things, bound, source_bound)
 end
 
 # Take the version of the source for each named thing that it has or that it deleted. A thing that only the target made stays.
@@ -482,9 +482,11 @@ function list_noted_things(merge::SmallMerge, bound::BoundProgram)
     return noted.numbers
 end
 
-# The things of `noted` that the merge really compared. An open name can get its thing in the merge, and only then two methods have the same types. The one of the
-# source goes away, and without an entry for it, a later merge compares both. When the text of the request gave the method, the agent decided about both, so both
-# get an entry. A new method of the text has no number in the store, and no other program has it.
+# The things of `noted` whose edits of the source really came or got a decision. The other ones get no entry, so a later merge compares them again:
+#
+# - An open name can get its thing in the merge, and only then two methods have the same types. The one of the source goes away. When the text of the request gave the method,
+#   the agent decided about both, so both get an entry. A new method of the text has no number in the store, and no other program has it.
+# - A function, a struct or a group that the source deleted can stay for something in it that the merge did not look at.
 function list_sure_entries(merge::SmallMerge, bound::BoundProgram, noted::Vector{Int})
     compared = make_distinct_numbers()
     for number in noted
@@ -493,14 +495,28 @@ function list_sure_entries(merge::SmallMerge, bound::BoundProgram, noted::Vector
         if double != 0
             known = get_stored_number!(bound, double)
         end
-        if known == 0 || find_value(merge.things.is_listed, known) != 0
+        is_given = has_number(bound.given_things, double) || has_number(bound.given_things, find_stored_thing!(bound, number))
+        if is_given || !stays_for_others(merge, bound, number) && (known == 0 || find_value(merge.things.is_listed, known) != 0)
             add_number!(compared, number)
-        elseif has_number(bound.given_things, double)
-            add_number!(compared, number)
+        end
+        if is_given && known != 0
             add_number!(compared, known)
         end
     end
     return compared.numbers
+end
+
+# Whether the source does not have a thing, and the merged program has it with something in it that is not in the merge.
+function stays_for_others(merge::SmallMerge, bound::BoundProgram, number::Int)
+    if has_stored_thing(merge.source_bound, number) || !has_stored_thing(bound, number)
+        return false
+    end
+    for member in load_members!(bound, find_stored_thing!(bound, number))
+        if find_value(merge.things.is_listed, get_stored_number!(bound, member)) == 0
+            return true
+        end
+    end
+    return false
 end
 
 # Whether both programs have the same version of a thing. A short number is no part of a version.
@@ -581,15 +597,22 @@ function add_held_things!(things::DistinctNumbers, bound::BoundProgram, number::
     end
 end
 
-# A struct in a group comes with its fields. A function without a text of its own is in a group only when one of its methods is there.
+# A function without a text of its own is in a group only when one of its methods is there.
 function add_group_member!(things::DistinctNumbers, bound::BoundProgram, group::Int, member::Int)
     thing = load_thing!(bound, member)
     if has_shown_text(bound, member)
         add_number!(things, get_stored_number!(bound, member))
-        add_fields!(things, bound, member)
     end
     if thing.kind == NODE_FUNCTION && load_thing!(bound, thing.owner).group == group
         add_number!(things, get_stored_number!(bound, thing.owner))
+    end
+end
+
+# Each struct comes with the fields that it has in each program. A group that holds the struct in only one of them does not know the fields of the other one.
+function add_struct_fields!(things::DistinctNumbers, bound::BoundProgram, source_bound::BoundProgram)
+    for number in copy(things.numbers)
+        add_fields!(things, source_bound, find_stored_thing!(source_bound, number))
+        add_fields!(things, bound, find_stored_thing!(bound, number))
     end
 end
 
