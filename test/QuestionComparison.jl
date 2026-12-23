@@ -194,7 +194,7 @@ function list_open_steps(program, slot)
         given === nothing || is_open_result(program, slots[parse(Int, given[1])+1]) || continue
         type_slot = slots[parse(Int, found[2])+1]
         ends_in_fault(found.offset) && continue
-        type_slot == Compiler.TYPE_SLOT_START * "Tuple" && (push!(steps, "a box of a tuple"); continue)
+        type_slot in Compiler.TYPE_SLOT_START .* ("Tuple", "NamedTuple") && (push!(steps, "a box of a tuple"); continue)
         type = Compiler.get_number!(program.names, chopprefix(type_slot, Compiler.TYPE_SLOT_START))
         Compiler.needs_box(program, type) && push!(steps, "a box of $type_slot")
     end

@@ -100,8 +100,10 @@ function make_narrower_method(random, program)
               for (place, argument) in enumerate(definition.arguments) for narrower in list_narrower_types(argument.type)]
     isempty(places) && return nothing
     definition, place, narrower = rand(random, places)
-    arguments = join(("$(argument.name)::$(index == place ? narrower : argument.type)" for (index, argument) in enumerate(definition.arguments)), ", ")
-    written = definition.result_type === nothing ? "" : "::$(definition.result_type)"
+    # A definition has the type of a tuple with names as the compiler has it.
+    write_type = Compiler.show_function_types
+    arguments = join(("$(argument.name)::$(write_type(index == place ? narrower : argument.type))" for (index, argument) in enumerate(definition.arguments)), ", ")
+    written = definition.result_type === nothing ? "" : "::$(write_type(definition.result_type))"
     body = replace(definition.text, r"^function [^\n]*\n" => ""; count = 1)
     # The conditions stay as they are, because a number there can be the level of the condition.
     conditions = match(r"^(\s*(requires|provides)\([^\n]*\n)*", body).match

@@ -177,6 +177,8 @@ The reason of a fault, as a server writes it: a broken condition gets the text o
 declares. `slots` has the slot of each number.
 """
 function describe_fault(program::CompiledProgram, slots, kind, first, text)
+    # The name of a call holds the text of a type as the compiler has it.
+    kind == Compiler.FAULT_METHOD && return Compiler.show_function_types(text)
     Compiler.has_fault_method(kind) || return text
     slot = slots[mod(first, Compiler.CONDITION_PLACE_UNIT)]
     # The text of a closure is a part of the text of its method.
@@ -206,6 +208,8 @@ function run_in_julia(program_module::Module, name, argument)
     catch exception
         exception isa StackOverflowError && return Giulia.stack_full, "the stack is full", "StackOverflowError"
         type = replace(repr(typeof(exception); context = :module => program_module), "Main.Program." => "")
+        # A thrown tuple is in the place of an open type, so only its text says which types its parts have.
+        exception isa Union{Tuple,NamedTuple} && (type = exception isa Tuple ? "Tuple" : "NamedTuple")
         return Giulia.stopped, describe_in_julia(exception, program_module), type
     end
 end
