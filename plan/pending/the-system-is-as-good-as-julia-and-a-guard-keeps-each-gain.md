@@ -1362,6 +1362,9 @@ loop, we should think about that". The points below are proposals of the assista
 **The owner, 2026-12-23,** after the results: "Yes to both". So `buffer-and-native` lands with new records for native code and with the three rows above 2 % of section 23.4, and the read of a page follows after this
 land.
 
+**Before this land, all 71 test files run** on the merge with `exact-types`, and not only those that the change reaches. On 0a3d70fc, which holds `steady-random` a604cfa3, only 31 of them ran. `SmallMergeTest` was not one
+of them, and the session of `steady-random` found that it fails with a604cfa3. The repair is 1d7743b5, three lines in `server/MergeReport.gl`, and it comes with `exact-types`.
+
 ### 23.1 A buffer for the output of an executable
 
 This changes P5 of [the plan of the print](../done/a-program-prints-values-and-reads-numbers.md) and
