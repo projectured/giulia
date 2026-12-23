@@ -110,7 +110,6 @@ digraph plan_map_progress {
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   F9 [label="9 · invariant\nof a struct\n(done on a branch)", group=FF];
   U3 [label="3 · what the tests\nmust show\n(done on a branch)", group=U];
-  H3 [label="3 · short forms\n(done on a branch)", group=H];
   R2 [label="2 · set on\na function\n(done on a branch)", group=R];
 
   // in work on a branch
@@ -121,7 +120,7 @@ digraph plan_map_progress {
   Y5 [label="5 · three days\nof use\n(in work)", group=Y];
   A5 [label="5 · library\n1 of 3 parts done\n(half of part 2)", group=A];
   P1 [label="1 · converter\n2 of 3 parts done\n(part 3 in work)", group=P];
-  A4 [label="4 · texts, print\n(part 1 of 5 done)", group=A];
+  A4 [label="4 · texts, print\n1 of 5 parts done\n(part 4 in work)", group=A];
   B2 [label="2 · abstract types\n6.4 needs a\nquiet machine", group=B];
   C4 [label="4 · scoped values,\ndictionaries\n2 of 5 parts done", group=C];
   N4 [label="4 · tests of\nthe compiler\n(in work)", group=N];
@@ -145,6 +144,7 @@ digraph plan_map_progress {
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  H3 [label="3 · short forms\n(half is done)", group=H];
   B5 [label="5 · exact codes", group=B];
   B6 [label="6 · proof", group=B];
   C5 [label="5 · check before\nan update", group=C];
