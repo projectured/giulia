@@ -172,7 +172,8 @@ enter_grow_array:
 ```
 
 So a function of the machine never stops in the middle of its work, and a call of it costs three instructions more: one write, one comparison and one jump. The functions of the machine call
-each other without the entry. `compare` needs no entry, because `memcmp` of the C library uses no stack. The process of a traced run sets no limit.
+each other without the entry. `compare` needs no entry, because `memcmp` of the C library uses no stack. Only a process that takes samples gives it one, and one to each C function
+([profile.md](../runtime/profile.md#a-sample-outside-of-the-code)). The process of a traced run sets no limit.
 
 ## The checks
 

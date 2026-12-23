@@ -87,6 +87,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | Code of an agent reads and changes the program, with the same functions as the commands | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), step 6 |
 | 🔶 | The proof and the measures of the tools. The comparison with agents is open | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), step 7 |
 | ✅ | `giulia explain` names the first call that gives another result than in the last program where the test passed | [the compiler](plan/pending/the-compiler-compiles-itself.md), step 5 |
+| 🔶 | `giulia profile` says which methods need the time of a function, and through which calls. Open: the memory, an executable, the server, and the expression inside of a method | [the profile](plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md), step 2 |
 | ✅ | The store keeps the version of each C library that a program uses | [the libraries](plan/done/the-store-keeps-the-version-of-each-library.md) |
 
 ### The language

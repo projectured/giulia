@@ -3402,6 +3402,30 @@ end
 - **Shown by:** [ScopedValueTest.jl](../../test/ScopedValueTest.jl) with stock Julia, [ScopedValueServerTest.jl](../../test/ScopedValueServerTest.jl) with both servers, the comparison `scopes` with random programs
   ([ScopedComparison.jl](../../test/ScopedComparison.jl)), and [scoped-value-measures.jl](../../probe/scoped-value-measures.jl).
 
+## 166. A profile is a walk over the calls that wait, after each millisecond
+
+**Built** in step 2 of [the plan of the profile](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md) ([Samples.c](../../runtime/Samples.c), [ProfileRun.c](../../runtime/ProfileRun.c), [Profile.gl](../../server/Profile.gl)).
+**The owner** chose a command of `giulia` for each program, and approved the entries of the C functions, on 2026-12-23. `giulia profile <branch> <function>` names the methods that need the time, and the calls that lead to them
+([profile.md](../package/runtime/profile.md)).
+
+```text
+own of a method    = the time of the samples in which it is the innermost method of the program
+with_calls         = the time of the samples in which it is in the list
+```
+
+- **The run process makes a sample with the table of the calls,** as it makes the list of a fault. So the code of a program is the same with and without a profile. **Rejected: frame pointers in the code,** because each call then costs more in each
+  run. **Rejected: code that counts its own calls,** because it changes what it measures, most of all in small functions.
+- **A C function gets an entry of the run process,** which keeps the stack pointer. The code gets the address of each C function from the machine, so the machine can give the address of the entry, and only a process with a
+  profile does. **Rejected: a word that the code writes before each call of C,** because each program then pays for it. **Rejected: a search through the stack for an address in the code.** An old address can lie
+  in the frame of the C function, and the list then names a function that ended. Nothing in the list shows it.
+- **The clock is the processor time of the thread.** **Rejected: a clock on the wall,** whose signal also comes while the program waits, and can end a wait of a C function too early.
+- **A sample counts for the time since the last one,** also over the end of a run. **Rejected: 1 for each sample.** A late signal, and the end of each short run, would then lose time, and a function of less than 1 ms would have no sample.
+- **The function runs again in a new copy of the process** until there are 1,000 samples. **Rejected: one run,** because a function of 5 ms then has 5 samples.
+- **The answer folds a recursion.** Without this, each depth of a recursion has a list of its own, and no list is frequent.
+- **The profile stores nothing** but the code that it compiled. **Rejected: a history of profiles.** The exact measures keep the numbers that must stay good ([decision 126](#126-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)).
+- **Shown by:** [ProfileTest.jl](../../test/ProfileTest.jl), whose run process compares the list of a sample with the calls and the returns after each instruction, and [profile.jl](../../probe/profile.jl), which does it for the whole language program,
+  compares the shares with `perf`, and measures the cost. The plan has the numbers.
+
 ## Open decisions
 
 | Question | Used now |

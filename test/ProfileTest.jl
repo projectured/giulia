@@ -1,22 +1,6 @@
 # The command `giulia profile`: the lists of the calls at the samples of a run, and the answer with the names.
 
-load_helpers("LanguageRun", "LanguageText", "NewServerUse")
-
-"The run process that lists the calls after each instruction. `StepSamples.c` describes it."
-function build_step_process(folder)
-    sources = filter(name -> endswith(name, ".c") && !(name in ("Main.c", "ExecutableMain.c", "WaitingCalls.c", "Samples.c")), readdir(joinpath(PROJECT, "runtime")))
-    options = `-std=c11 -D_GNU_SOURCE -O2 -ffp-contract=off -DRUNTIME_VERSION='"test"'`
-    objects = asyncmap([joinpath(@__DIR__, "StepSamples.c"); joinpath.(PROJECT, "runtime", sources)]) do path
-        object = joinpath(folder, "$(basename(path)).o")
-        run(`cc $options -ffunction-sections -fdata-sections -c $path -o $object`)
-        object
-    end
-    path = joinpath(folder, "step")
-    run(`cc -Wl,--gc-sections -o $path $objects`)
-    return path
-end
-
-const PROJECT = dirname(@__DIR__)
+load_helpers("LanguageRun", "LanguageText", "NewServerUse", "StepProcess")
 
 # Calls of small functions, a recursion, a small function that calls itself, values of an open type, texts, calls of C, an exception, a list of more than 1,000
 # calls, and enough values for some searches.
@@ -172,12 +156,12 @@ const REPORT_PROGRAM = """
             for (name, result, unknown) in (("run_steps", "213", 0), ("run_steps_with_throw", "103", 1), ("run_deep_steps", "1100", 0))
                 rm(report; force = true)
                 @test withenv(() -> only(run_calls(program, [(name, "")]; runtime_path = path)).text, "STEP_REPORT" => report) == result
-                stop_count, right, unknown_count, outside, wrong = parse.(Int, split(read(report, String)))
-                @test wrong == 0
+                counts = read_step_report(report)
+                @test counts.wrong == 0
                 # A throw has one stop without a list, between the change of the stack pointer and the jump to the handler.
-                @test unknown_count == unknown
-                @test right > 0.7 * stop_count
-                @test right + unknown_count + outside == stop_count
+                @test counts.unknown == unknown
+                @test counts.right > 0.7 * counts.stop_count
+                @test counts.right + counts.unknown + counts.outside == counts.stop_count
             end
         end
     end

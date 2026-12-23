@@ -226,6 +226,9 @@ compare Giulia with stock Julia for eleven kinds of work, and the run of the tim
 [the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) gives each ratio.
 In the quiet run of 2026-12-21, the compiler needs 0.57 times the processor time of Julia, four of the ten other programs
 need at most 1.01 times, and the slowest one, `Shapes.gl`, needs 3.1 times.
+`giulia profile` says which methods of a program need its time ([decision 166](../design/architecture-decisions.md#166-a-profile-is-a-walk-over-the-calls-that-wait-after-each-millisecond)). The owner chose this
+command on 2026-12-23. The memory, an executable and the server are open, by steps 3 and 4 of
+[a profile names the functions that cost time and memory](../../plan/pending/a-profile-names-the-functions-that-cost-time-and-memory.md).
 
 ### GR-KEPT-GAIN
 
