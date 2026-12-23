@@ -485,8 +485,8 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_n
         return
     end
     is_function = thing.kind == NODE_FUNCTION
-    # A constant has a check only when it is a name for a type.
-    is_checked = thing.kind != NODE_CONSTANT || is_type_name(ask_tree(bound.program, thing.slot))
+    # A constant has a check only when it is a name for a type or a scoped value. Each other one has no layout.
+    is_checked = thing.kind != NODE_CONSTANT || ask(bound.program, ASK_LAYOUT, thing.slot) != ""
     obstacle = 0
     if is_function
         answer = ask_function_answer(bound, thing.slot)

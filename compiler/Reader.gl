@@ -445,6 +445,8 @@ function check_definition_parts!(reading::Reading, node::Node)
         check_struct_fields!(reading, node)
     elseif node.kind == NODE_FUNCTION
         check_function_definition!(reading, node)
+    elseif node.kind == NODE_CONSTANT && node.children[1].kind == NODE_CALL && node.children[1].children[1].kind == NODE_TYPED_VALUE
+        check_type!(reading, node.children[1].children[1].children[2])
     end
 end
 
@@ -1391,8 +1393,7 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
         add_code_error!(reader.reading, node, get_text(reader.reading.names, node.name))
     elseif node.kind == NODE_ASSIGNMENT
         add_code_error!(reader.reading, node, "an assignment is a statement and gives no value")
-    elseif node.kind != NODE_INTEGER && node.kind != NODE_FLOAT && node.kind != NODE_CHARACTER && node.kind != NODE_SYMBOL && node.kind != NODE_BOOL &&
-           node.kind != NODE_TEXT
+    elseif !is_literal(node)
         add_code_error!(reader.reading, node, NOT_IN_LANGUAGE)
     end
 end
@@ -1444,6 +1445,9 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
     node.name = get_c_meaning(node.name)
     if node.name == NAME_HASMETHOD
         check_question!(reader, node, assigned)
+        return
+    elseif node.name == NAME_WITH
+        check_with!(reader, node, assigned)
         return
     elseif node.name == NAME_INVOKE
         check_invoke!(reader, node, assigned)
@@ -1528,6 +1532,40 @@ function check_value_call!(reader::PathReader, node::Node, assigned::Vector{Bool
     end
 end
 
+# `with(f, NAME => value)`: a function, and one pair or more, each with the name of a scoped value and its value for the call of the function. The parser
+# gives the closure of a `do` block as the first child. Only the checker knows which names are scoped values.
+const WITH_FORM = "write `with(NAME => value) do … end` or `with(f, NAME => value)`, where each NAME is a scoped value"
+
+function check_with!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    if length(node.children) < 2 || is_pair(node.children[1])
+        add_code_error!(reader.reading, node, WITH_FORM)
+        return
+    end
+    check_expression!(reader, node.children[1], assigned)
+    names = Int[]
+    for index in 2:length(node.children)
+        pair = node.children[index]
+        if !is_pair(pair) || length(pair.children) != 2 || pair.children[1].kind != NODE_NAME || is_language_name(pair.children[1].name) ||
+           find_variable(reader, pair.children[1].name) != 0
+            add_code_error!(reader.reading, pair, WITH_FORM)
+        else
+            name = pair.children[1].name
+            check_name!(reader.reading, name, pair.line)
+            check_condition_name!(reader.reading, name, pair.line)
+            check_expression!(reader, pair.children[2], assigned)
+            if has_number(names, name)
+                add_code_error!(reader.reading, pair, combine_texts(["the `with` gives ", get_text(reader.reading.names, name), " two values"]))
+            end
+            push!(names, name)
+        end
+    end
+end
+
+# Whether a node is `a => b`.
+function is_pair(node::Node)
+    return node.kind == NODE_CALL && node.name == NAME_PAIR
+end
+
 # `hasmethod(f, Tuple{T...})`: the name of a function or of a struct, and types or `typeof(x)` of a variable. The node keeps its two
 # children, and the second one stays a name with types in braces, whose children are the checked types and the calls of `typeof`.
 const QUESTION_FORM = "write `hasmethod(f, Tuple{T...})` with the name of a function and with types or `typeof(x)` of a variable"
@@ -1605,6 +1643,8 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
     end
     if node.name == NAME_GETINDEX || node.name == NAME_SETINDEX
         add_code_error!(reader.reading, node, "write `object[index]` for `getindex`, and `object[index] = value` for `setindex!`")
+    elseif node.name == NAME_SCOPED_VALUE
+        add_code_error!(reader.reading, node, SCOPED_VALUE_FORM)
     elseif takes_methods(node.name)
         # A method of the program can take other values, so the checker counts them. It knows their types.
         if length(node.children) == 0

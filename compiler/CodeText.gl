@@ -17,10 +17,11 @@ const COPY_ATTRIBUTES = " alwaysinline #0 \"expressions\" "
 # The attributes of the traced code of a function. The word `traced` says that the code needs no table of its calls, because only a normal run makes a list.
 const TRACED_ATTRIBUTES = " #0 \"traced\" "
 
-# The answer about a small function, or "". A method of default values, a slot with keywords and the definition of a method with keywords are
-# never copied, so that a new default value or a new keyword reaches no caller. A method with `@noinline` is never copied either.
+# The answer about a small function, or "". A method of default values, the first value of a scoped value, a slot with keywords and the definition
+# of a method with keywords are never copied, so that a new default value, a new first value or a new keyword reaches no caller. A method with
+# `@noinline` is never copied either.
 function compute_copy(program::Program, slot::Int)
-    if has_slot_start(program.names, slot, DEFAULT_SLOT_START) || has_keyword_part(program.names, slot)
+    if has_slot_start(program.names, slot, DEFAULT_SLOT_START) || has_slot_start(program.names, slot, FIRST_SLOT_START) || has_keyword_part(program.names, slot)
         return ""
     end
     tree = ask_tree(program, slot)

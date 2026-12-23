@@ -10,6 +10,7 @@ const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `fu
 const STRUCT_FORM = "write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, with one field in each line"
 const ABSTRACT_TYPE_FORM = "write an abstract type as `abstract type Name end`, `abstract type Name{T} end` or `abstract type Name <: Supertype end`"
 const CONSTANT_FORM = "write a constant as `const NAME = value`, where the value is a number, `true`, `false`, a character, a symbol, a text or a type"
+const SCOPED_VALUE_FORM = "write a scoped value as `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`, where the value is a number, `true`, `false`, a character, a symbol, a text or `nothing`"
 const CHARACTER_FORM = "a character has the form `'a'`, with one letter, or with one of `\\n`, `\\t`, `\\r`, `\\\\`, `\\'`, `\\\"` and `\\\$`"
 const SYMBOL_FORM = "a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)`"
 const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in values`, as `for (name, other) in values`, or with `while`"
@@ -1079,6 +1080,10 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
     end
     if called.kind == NODE_INTEGER || called.kind == NODE_FLOAT || called.kind == NODE_BOOL
         return finish_other(parser, start, PRODUCT_FORM)
+    elseif called.kind == NODE_PARAMETERS && called.name == NAME_SCOPED_VALUE && length(called.children) == 1 && length(arguments) == 1 && length(values) == 2
+        # `ScopedValue{Int}(0)` has its written type at its value.
+        typed = finish_node(parser, start, NODE_TYPED_VALUE, 0, [arguments[1], called.children[1]])
+        return finish_node(parser, start, NODE_CALL, NAME_SCOPED_VALUE, [typed])
     elseif called.kind == NODE_OTHER
         return finish_other(parser, start, NOT_IN_LANGUAGE)
     end
@@ -2049,6 +2054,18 @@ function parse_abstract_type!(parser::Parser)::Node
     return finish_other(parser, start, ABSTRACT_TYPE_FORM)
 end
 
+# Whether a value of a constant is a `ScopedValue` whose first value is a literal or `nothing`.
+function is_scoped_value_call(node::Node)
+    if node.kind != NODE_CALL || node.name != NAME_SCOPED_VALUE || length(node.children) != 1
+        return false
+    end
+    value = node.children[1]
+    if value.kind == NODE_TYPED_VALUE
+        value = value.children[1]
+    end
+    return is_literal(value) || value.kind == NODE_NAME && value.name == NAME_NOTHING
+end
+
 function parse_constant!(parser::Parser)::Node
     start = take_token!(parser)
     if is_statement_end(get_token(parser))
@@ -2057,10 +2074,10 @@ function parse_constant!(parser::Parser)::Node
     node = parse_expression!(parser, true)
     if node.kind == NODE_ASSIGNMENT
         value = node.children[2]
-        if node.children[1].kind == NODE_NAME && (value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || value.kind == NODE_CHARACTER ||
-                                                  value.kind == NODE_SYMBOL || value.kind == NODE_BOOL || value.kind == NODE_TEXT ||
-                                                  value.kind == NODE_NAME || value.kind == NODE_PARAMETERS)
+        if node.children[1].kind == NODE_NAME && (is_literal(value) || value.kind == NODE_NAME || value.kind == NODE_PARAMETERS || is_scoped_value_call(value))
             return finish_node(parser, start, NODE_CONSTANT, node.children[1].name, [value])
+        elseif node.children[1].kind == NODE_NAME && value.kind == NODE_CALL && value.name == NAME_SCOPED_VALUE
+            return finish_other(parser, start, SCOPED_VALUE_FORM)
         elseif value.kind == NODE_OTHER && value.name == get_number!(parser.names, WHERE_OF_TYPE)
             return finish_other(parser, start, WHERE_OF_TYPE)
         end

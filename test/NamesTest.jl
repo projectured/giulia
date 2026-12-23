@@ -12,7 +12,7 @@ const SIGN_TEXTS = Dict(
     "ERROR_EXCEPTION" => "ErrorException", "BOUNDS_ERROR" => "BoundsError", "STRING_INDEX_ERROR" => "StringIndexError", "DIVIDE_ERROR" => "DivideError", "STACK_OVERFLOW_ERROR" => "StackOverflowError",
     "INEXACT_ERROR" => "InexactError", "DOMAIN_ERROR" => "DomainError", "ARGUMENT_ERROR" => "ArgumentError", "METHOD_ERROR" => "MethodError",
     "UNDEF_KEYWORD_ERROR" => "UndefKeywordError", "CODE_POINT_ERROR" => "Base.CodePointError{UInt32}", "INVALID_CHAR_ERROR" => "Base.InvalidCharError{Char}",
-    "CONDITION_ERROR" => "ConditionError", "WEAK_REFERENCE" => "WeakRef", "FUNCTION_TYPE" => "Function", "TYPE_ERROR" => "TypeError", "BACKTRACE" => "Base.Backtrace",
+    "CONDITION_ERROR" => "ConditionError", "WEAK_REFERENCE" => "WeakRef", "SCOPED_VALUE" => "ScopedValue", "FUNCTION_TYPE" => "Function", "TYPE_ERROR" => "TypeError", "BACKTRACE" => "Base.Backtrace",
     "IDENTICAL" => "===", "NOT_IDENTICAL" => "!==", "DIVIDE" => "/", "NAN" => "NaN", "NAN32" => "NaN32", "C_NULL" => "C_NULL")
 
 "The names that no function can have: the types that `Core` and `Base` give to each module, and the two functions of each module."
