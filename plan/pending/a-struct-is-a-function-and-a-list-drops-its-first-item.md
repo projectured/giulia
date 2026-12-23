@@ -160,6 +160,8 @@ Measured and tested on 2026-12-23, on the branch `struct-functions`.
   same answers in 24 rounds.
 - **A blocked test can name another error after a load of the same program.** A call that selects its method when the program runs asks its methods in the order of the long numbers of the store. When two of them have an error, the answer
   names one of the two. This holds for plain functions too, so it is a fault of `main` and not a part of this step. The comparison `proof` accepts each of the two errors.
+- **The exact measures against `main`** (`98a46cec`, three runs): the compiler as a file compiles its source with 0.8 % more instructions, and its first build needs 0.6 % more, because the compiler has 11 functions more. The `set` of an
+  edit of the compiler needs 0.9 % more, `list main --in main.gl` 2.0 %, and `uses main wrap` 3.8 %, which is 0.1 million instructions. An edit with its tests needs the same as before. No program without this form has another code.
 - **The compiler keeps its seed.** It uses no method of this form itself.
 - **The printer has a fault that `main` has too,** which the new random programs showed: `S1(1, 1, Int32[])[copy(…), S3(1)]` gives a line that is longer than 100 bytes, when the first value in the brackets is long. It is not a part of this step.
 
