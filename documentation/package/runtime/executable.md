@@ -16,7 +16,7 @@ The file is the small run process with a program behind its end:
 
 | Part | What it holds |
 | --- | --- |
-| the run process | the bytes of the small run process that `giulia` carries: only the code of a run |
+| the run process | the bytes of the small run process that `giulia` carries: only the code of a run. A build with `--small` leaves out the names of its functions. |
 | the list | eleven 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code, the size of the source, the size of the conditions, and the numbers of the types `String` and `Vector{String}` for the arguments, or 0. Then a slot and a place for each block. |
 | the names | the count of the names, and for each its slot, its size and its bytes, as the program shows the name: the name of each type, and the names of the call and of its methods of each block `methods f(T)`, which a selection that stops writes ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)) |
 | the source | the lines `branch main`, `program 12` and `function count_words(Vector{String})`, the line `llvm` with the version of LLVM, and the line `safety` with the safety level |
@@ -37,6 +37,11 @@ The errors come before the form, because the result type of a function with an e
 `--safety <level>` gives the safety level of the code ([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).
 A build below level 2 runs the tests at its level first, and its answer has their results under `tests`, in the form of the answer of `test`. It writes
 the file also when a test does not pass, as an edit is stored then. The tests then check the form of code that people run.
+
+`--small` makes the file smaller ([decision 171](../../design/architecture-decisions.md#171-a-small-build-leaves-out-the-names-for-a-debugger)).
+`remove_debugger_names` ends the copy of the run process with its last loaded section, and leaves out the names of the C functions behind it. It keeps the headers of the
+loaded sections, because `gdb` can not open a file without them. The loaded bytes stay the same, also the machine code of the program. On 2026-12-23, the file of a function that only gives a number had 135,259 bytes with the option, and
+151,643 without it. The code starts at a full page, so the size changes in steps of 4,096 bytes.
 
 The file has the code of each x86-64 processor, and the calls go through the program table, as in a test
 ([decision 67](../../design/architecture-decisions.md#67-an-executable-has-the-same-form-of-code-as-the-tests)). The store keeps this code, also after `collect`, so a second build compiles
@@ -102,7 +107,8 @@ loader, and in a container of Ubuntu 22.04 that has no LLVM and no SQLite. The f
 
 ## Limits of today
 
-- `strip` removes the program from an executable, because the program lies behind the end of the file that the linker wrote.
+- `strip` removes the program from an executable, because the program lies behind the end of the file that the linker wrote. `giulia build --small` gives a
+  small file that runs.
 - An executable needs the GNU C library 2.34 or newer and its loader. It does not start on a system with musl, such as Alpine.
 - The start function takes `Vector{String}` or nothing. It reads no input and no file by itself: the program does that through C functions.
 - The region of memory, the stack of 8 MB with its reserve and the search for free memory are those of each run ([memory.md](memory.md)).
