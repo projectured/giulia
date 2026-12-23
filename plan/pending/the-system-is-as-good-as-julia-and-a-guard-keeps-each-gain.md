@@ -1429,6 +1429,8 @@ of a round fall much more: `GrownArray` 29 %, `MatrixProduct` 22 %, `Quicksort` 
 - **A build takes the blocks of the tests.** In the test of the option, the build makes 8 of 14 functions, and the tests gave the other 6. A function with a call of an open type has another code in a test, so
   the build makes it itself.
 - **The text goes out also at a signal.** This is more than 23.1 says: `SIGTERM`, `SIGHUP`, `abort` and a crash write the buffer. Only `SIGKILL` loses it.
+- **The order against a C function that calls `write` itself is another one.** The comparison `executables` found it: its start function wrote with `write` of C, and the text came before older prints. Its programs
+  use `print` now. The output of C itself and of Julia into a file have the same limit.
 - **The start of a file has 5 % more instructions,** 168,707 to 177,323. The run process uses 8 more functions of the C library for the buffer, and the loader looks up each name. This is about 2 µs of the 213 µs
   from the start to the end of a file. The check of the processor asks `cpuid` eleven times, and it costs almost nothing in this count.
 - **The first build of the compiler has 6.8 % more instructions,** and its file is 1.2 % larger, because LLVM works more for the vectors of this processor.
