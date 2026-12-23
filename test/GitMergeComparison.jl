@@ -175,7 +175,7 @@ function make_git_steps!(counts, random, step_count, servers, single, repository
                 # The merge gets the commit of the source as a parent, so this one must have its program.
                 source.is_committed || commit!(source, "before step $step")
             end
-            answer = ask_both(target, "merge", source.name, target.name, words...)
+            answer = ask_both(target, "merge", source.name, target.name, words..., "--all")
             if contains(answer, "\"conflicts\"")
                 slots = [find_name(found["name"], found["index"]) for found in eachmatch(r"\{\"slot\": \"(?:length\(S(?<index>\d+)\)|(?<name>\w+)\((?:Int)?\))\", \"part\"", answer)]
                 counts[:conflicts] += length(slots)
@@ -191,7 +191,7 @@ function make_git_steps!(counts, random, step_count, servers, single, repository
                 counts[:groups] += length(groups)
                 input *= join((texts[name] for name in slots if !(name in groups)), "\n")
                 removed = [word for name in groups for word in (name in slots ? (make_reference(name), "$name.gl") : ("$name.gl",))]
-                answer = ask_both(target, "merge", source.name, target.name, removed..., words..., "-"; input)
+                answer = ask_both(target, "merge", source.name, target.name, removed..., words..., "-", "--all"; input)
             end
             contains(answer, "\"program\"") && !contains(answer, "\"conflicts\"") || fail("the merge of $(source.name) into $(target.name) with $words gives $answer")
             after = read_program(ask, target.owner, target.name)

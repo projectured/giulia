@@ -255,7 +255,7 @@ function run_in_model(model, text, edit_answer)
         exception isa ErrorException && return (outcome = "stopped", text = replace_invalid_bytes(exception.msg), exception = type, state = before, edits = String[], is_no_value = false)
         # The comparison `language` checks the reasons of these stops.
         exception isa Union{BoundsError,StringIndexError,Base.CodePointError,Base.InvalidCharError,DivideError,InexactError,DomainError,ArgumentError,
-                            OverflowError,MethodError} && return (outcome = "stopped", text = "", exception = type, state = before, edits = String[], is_no_value = false)
+                            OverflowError,MethodError,TypeError,UndefKeywordError} && return (outcome = "stopped", text = "", exception = type, state = before, edits = String[], is_no_value = false)
         # Another exception is a fault of the model. A value that is no exception is one that the program throws.
         exception isa Exception && rethrow()
         return (outcome = "stopped", text = "", exception = typeof(exception), state = before, edits = String[], is_no_value = false)

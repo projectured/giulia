@@ -90,8 +90,8 @@ function write_usage()
         "lists them with their numbers, such as ", make_example_name(), ". A definition with a number in the input of set is this thing,\n",
         "also when the name before the number is a new one.\n",
         "In the input of set, a line such as `# group motion.gl` says the group of the definitions below it.\n",
-        "An answer of uses, list and compare has at most 10,000 characters of entries, and says how many entries it left\n",
-        "out. With --all, it has each one.\n"
+        "An answer of a query, of an edit and of test has at most 10,000 characters of entries, and says how many entries\n",
+        "it left out. With --all, it has each one.\n"
     ])
 end
 

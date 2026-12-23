@@ -2,12 +2,12 @@
 
 # The files start in this order: the one that takes the longest with 8 processes comes first, so that no long file starts near the end of a
 # run. A new file takes the place of its time.
-const TEST_FILES = ["CloneTest", "LanguageTest", "NewServerTest", "WorkersTest", "CloneErrorTest", "InstanceCommandTest", "BinderTest",
+const TEST_FILES = ["CloneTest", "LanguageTest", "NewServerTest", "WorkersTest", "InstanceCommandTest", "BinderTest",
                     "SelfCompileTest", "ClosureTest", "TupleTest", "InstanceTest", "QuestionTest", "ProofTest", "KeptAnswerTest", "LanguageServerTest", "FaultsTest", "ProgramRunTest", "CodeTest",
                     "MergeTest", "BuildTest", "ManyAgentsTest", "CollectTest", "ExplanationTest",
                     "MeasureProgramTest", "InstanceComparisonTest", "ReaderComparisonTest", "PrinterTest", "CheckedProgramTest", "LoadTest",
-                    "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "SmallMergeTest", "SavedOriginsTest", "StoreTest", "CheckerTest", "MutationTest", "SeedTest",
-                    "SaveTest", "OperationServerTest", "LibraryTest", "LibraryFunctionTest", "WaitingCallsTest", "WindowTest", "MeasureTableTest", "LandTest", "RequestTest", "DocumentationTest", "ReaderTest", "NamesTest"]
+                    "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "SmallMergeTest", "SavedOriginsTest", "ScopedValueTest", "StoreTest", "CheckerTest", "MutationTest", "SeedTest",
+                    "SaveTest", "CloneErrorTest", "OperationServerTest", "ScopedValueServerTest", "LibraryTest", "LibraryFunctionTest", "WaitingCallsTest", "WindowTest", "QueueTest", "MeasureTableTest", "LandTest", "RequestTest", "DocumentationTest", "ReaderTest", "NamesTest"]
 
 # These tests say which functions an edit compiles. They hold when no function is copied into another.
 const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest", "CodeTest", "CollectTest", "ManyAgentsTest", "MergeTest", "MutationTest",
@@ -60,6 +60,20 @@ function select_part(files, text)
     return files[number:count:end]
 end
 
+"The path of a test file, or of a file that is not a part of the tests."
+get_test_path(name, folder = @__DIR__) = name in TEST_FILES ? joinpath(folder, "$name.jl") : name
+
+"Whether a file loads a helper file, also through other helper files."
+function loads_helper(path, helper, seen = Set{String}())
+    isfile(path) || return false
+    names = (name[1] for call in eachmatch(r"load_helpers\(([^)]*)\)", read(path, String)) for name in eachmatch(r"\"(\w+)\"", call[1]))
+    return any(names) do name
+        name in seen && return false
+        push!(seen, name)
+        return name == helper || loads_helper(joinpath(@__DIR__, "$name.jl"), helper, seen)
+    end
+end
+
 """
 Build the server in a process of its own, and show the time and the cost of the build, which belong to no test file. Return the path of the server, or
 `nothing` when it has no build. Then each file that needs the server builds it and shows the error.
@@ -81,7 +95,6 @@ is the path of the server of this project, or `nothing` when the file builds it.
 """
 function make_test_job(name, arguments...; project = dirname(@__DIR__), server = nothing)
     folder = joinpath(project, "test")
-    path = name in TEST_FILES ? joinpath(folder, "$name.jl") : name
-    command = `$(make_julia_command(project)) $(joinpath(folder, "run-test-file.jl")) $path $arguments`
+    command = `$(make_julia_command(project)) $(joinpath(folder, "run-test-file.jl")) $(get_test_path(name, folder)) $arguments`
     return Job(name, addenv(command, "GIULIA_SETTINGS" => name in FILES_WITHOUT_COPIES ? "copy limit=0" : nothing, "GIULIA_TEST_SERVER" => server))
 end

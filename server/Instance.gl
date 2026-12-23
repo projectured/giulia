@@ -381,11 +381,12 @@ function end_edited_request!(store::Store, holder::Holder, connection::Int, bran
     edit = holder.edit
     edited = edit.programs[1]
     stored = make_refused_edit(Answer(false, edit.fault))
+    room = get_change_room(ANSWER_LIMIT, true)
     word = INSTANCE_DROP
     is_there = false
     try
         if edit.fault == ""
-            stored = store_edit!(store, holder, branch, edited, edit.base, edit.chance, edit.last_number)
+            stored = store_edit!(store, holder, branch, edited, edit.base, edit.chance, edit.last_number, room)
         end
         if stored.refusal.is_good
             word = INSTANCE_KEEP
@@ -398,7 +399,7 @@ function end_edited_request!(store::Store, holder::Holder, connection::Int, bran
     if !stored.refusal.is_good
         return RequestEnd(false, is_there, stored.refusal)
     end
-    return RequestEnd(true, is_there, end_change_answer(stored.answer, stored.programs[1], true))
+    return RequestEnd(true, is_there, end_change_answer(stored.answer, stored.programs[1], true, room))
 end
 
 # The definitions that the branch of an instance has in another version than the program of the instance, as `compare` gives them. An instance keeps its
@@ -698,7 +699,7 @@ function list_closure_texts(program::Program, method::Int)
     return texts
 end
 
-# Whether a program has the function of a type, such as `Typeof{width}` or `Closure{1, f(Int)}`.
+# Whether a program has the function of a type, such as `Typeof {width}` or `Closure {1, f(Int)}`.
 function has_function(program::Program, type::Int)
     if is_closure_type(program.names, type)
         method = get_closure_method(program.names, type)

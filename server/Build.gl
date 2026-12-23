@@ -48,7 +48,7 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     tests = make_json_writer()
     is_tested = get_request_level(level) < 2
     if is_tested
-        tests = find_test_answer(bound, make_test_request(true, level)).value
+        tests = find_test_answer(bound, make_test_request(true, level, ANSWER_LIMIT)).value
     end
     use_safety_level!(bound, level)
     executable = make_executable(bound, branch, number, function_text)
@@ -254,7 +254,7 @@ function find_method_tree(program::Program, slot::Int)
     if is_closure_slot(names, slot) && find_code_definition(program, slot) != 0
         return ask_tree(program, slot)
     end
-    if has_made_code(names, slot) || has_slot_start(names, slot, DEFAULT_SLOT_START)
+    if has_made_code(names, slot) || has_slot_start(names, slot, DEFAULT_SLOT_START) || has_slot_start(names, slot, FIRST_SLOT_START)
         return make_node(NODE_NONE, 0, Node[])
     end
     method = get_positional_slot(names, slot)

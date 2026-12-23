@@ -16,15 +16,15 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia uses <branch> <thing>... [--in <group>...] [--all]` | gives each definition that uses a thing, with the lines of the uses |
 | `giulia list <branch> [<text>] [--in <group>...] [--all]` | gives the groups, the definitions of some groups, or the definitions that contain a text |
 | `giulia compare <branch> <branch> [--all]` | gives what the second branch has in another way than the first one, with the lines that changed |
-| `giulia set <branch> --from <program> [<group>]` | puts the definitions of the input into a branch; new ones go to the end of the group |
-| `giulia set <branch> --from <program> [<group>] --whole` | the same, but the input is the whole program or the whole group, so a definition that is not in it is deleted |
-| `giulia rename <branch> --from <program> <thing> <name>` | gives a thing another name |
-| `giulia move <branch> --from <program> <thing> <group> [<thing>]` | puts a thing at the end of a group, or behind another thing |
-| `giulia delete <branch> --from <program> <thing>` | removes a thing; a function goes with its methods |
-| `giulia bind <branch> --from <program> <thing> <thing>` | lets each use of the first thing mean the second one |
+| `giulia set <branch> --from <program> [<group>] [--all]` | puts the definitions of the input into a branch; new ones go to the end of the group |
+| `giulia set <branch> --from <program> [<group>] --whole [--all]` | the same, but the input is the whole program or the whole group, so a definition that is not in it is deleted |
+| `giulia rename <branch> --from <program> <thing> <name> [--all]` | gives a thing another name |
+| `giulia move <branch> --from <program> <thing> <group> [<thing>] [--all]` | puts a thing at the end of a group, or behind another thing |
+| `giulia delete <branch> --from <program> <thing> [--all]` | removes a thing; a function goes with its methods |
+| `giulia bind <branch> --from <program> <thing> <thing> [--all]` | lets each use of the first thing mean the second one |
 | `giulia delete-branch <branch>` | removes a branch, when no program runs with it and it is not the only branch, and stops its instances |
-| `giulia test <branch> [--safety <level>]` | gives the result of each test, and says what compiled and what ran |
-| `giulia test <branch> --again [<test>...] [--safety <level>]` | runs each test, or only the named ones, also when there is a kept result, and names each outcome that is not the kept one ([below](#a-test-runs-again)); only the server in the language |
+| `giulia test <branch> [--safety <level>] [--all]` | gives the result of each test, and says what compiled and what ran |
+| `giulia test <branch> --again [<test>...] [--safety <level>] [--all]` | runs each test, or only the named ones, also when there is a kept result, and names each outcome that is not the kept one ([below](#a-test-runs-again)); only the server in the language |
 | `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass |
 | `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads, whether it has no effect outside of the program, whether a run of it ends, whether it gives the same result each time, and which exceptions can leave it, each with its cause; only the server in the language |
 | `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state and each edit that it takes |
@@ -36,9 +36,9 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia forget <name> <variable>...` | removes variables from an instance |
 | `giulia stop <name>` | ends an instance |
 | `giulia instances` | gives the state of each instance: its branch, program, memory and variables, and for a copy its origin and its own memory |
-| `giulia merge <from> <into> [<thing>...] [-]` | brings the edits of one branch into another one |
-| `giulia merge <from> <into> [<thing>...] --only <definition>... [--with-used] [--replace] [-]` | brings only the edits of the named definitions; with `--with-used` also what they use, and with `--replace` also over an edit of the other branch; only the server in the language |
-| `giulia merge <from> <into> [<thing>...] --known [--with-used] [-]` | brings only the edits of the definitions that both branches have; only the server in the language |
+| `giulia merge <from> <into> [<thing>...] [-] [--all]` | brings the edits of one branch into another one |
+| `giulia merge <from> <into> [<thing>...] --only <definition>... [--with-used] [--replace] [-] [--all]` | brings only the edits of the named definitions; with `--with-used` also what they use, and with `--replace` also over an edit of the other branch; only the server in the language |
+| `giulia merge <from> <into> [<thing>...] --known [--with-used] [-] [--all]` | brings only the edits of the definitions that both branches have; only the server in the language |
 | `giulia save <branch> <folder>` | writes the program as files into a folder of a git repository, and also from which commit a definition of a small merge came |
 | `giulia load <folder> <branch> [<commit>]` | lets a branch have the program of a commit, which is `HEAD` when the command names none |
 | `giulia collect` | deletes what no branch, no file in git and no process needs |
@@ -118,6 +118,28 @@ An own method of a function of the language has a name such as `'length(Stack)'`
 `'Base.length(Stack)'`. The function itself belongs to the language, so `length` alone means its own methods in the program. `giulia show main length`
 prints the only one, or lists all of them when there are more.
 
+### The limit of an answer
+
+The entries of an answer have at most 10,000 characters together, so that an agent reads the whole answer
+([decision 133](../design/architecture-decisions.md#133-the-lists-of-an-answer-share-its-room)). `--all` gives each entry. `left_out` says how many
+entries are not in the answer:
+
+- **A query** has entries of one kind, so `left_out` is a number: `"left_out": 418`.
+- **An edit, a merge and `test`,** also with `--only` and `--again`, have more than one list, so `left_out` has a number for each list that is not complete: `"left_out": {"problems": 57}`.
+
+In the answer of an edit that runs tests, the changes, the errors, the warnings and the equal names have one half of the room, and the results of the tests
+have the other half. The lists of a merge with `--only` or `--known`, such as `missing`, share the first half too. A list that needs less than an equal part of its
+half is complete, and the others share the rest. A list that is not complete has numbers in place of long lists of names:
+
+| In place of | The answer has | In |
+| --- | --- | --- |
+| `callers` | `caller_count` | a change of a function whose result type changed |
+| `used`, `calls` | `used_count`, `call_count` | a problem of a test |
+| `compiled`, `ran` | `compiled_count`, `ran_count` | the answer of `test` |
+
+The edits of the code of an instance have the limit too. `evaluate` has no `--all`, and `test --all` and `compare --all` give the rest. A text that an agent
+sends back has no limit: the answers of `show`, and the `conflicts` of a merge. The errors of `load` have none either.
+
 ## The queries
 
 `uses`, `list`, `compare` and `show` change nothing. An agent asks them in place of a search in files. The text of a line is the one that `show` prints:
@@ -138,15 +160,14 @@ giulia compare main agent-a
 - **`uses`** gives a call with all its lines. The name of a function means all its methods. `wrap(Int)` means one method, and then only the calls of this method count. A
   call with an error counts for each method, because the checker does not know which one it means. A call in code that never runs calls no method, so the name of the function finds
   it. When the function has only one method, both names mean the same. A method of a struct, such as `Row(String)`, counts only the calls that
-  select it: the name `Row` as a type and a call of the default constructor use the struct. The name of a function in `hasmethod` uses the function, and no method of it. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
+  select it: the name `Row` as a type and a call of the default constructor use the struct. The name of a function in `hasmethod` uses the function, and no method of it. An `invoke` uses the method that its types select, as a call does. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
   the definitions where the same name has no thing yet.
 - **`list`** with a text searches the definitions with their comments, and the comments of the groups. The text is a part of one line.
 - **`compare`** says for each thing one of these: `added` and `removed`, with the whole text; `changed`, with the lines; `bound`, when the text is equal and a name in it means another thing;
   `renamed`, `moved` and `renumbered`. `line` is the line in the first branch. The definitions that only use a renamed thing are not in the answer. A removed
   thing has the name of the first branch. The line of a function is in the answer only when its methods do not say the same change, or when its comment changed. A struct
   has a text of its own, so it is in the answer also when its methods changed in the same way.
-- **The limit.** The entries of an answer of `uses`, `list` and `compare` have at most 10,000 characters together. `left_out` is the number of the entries that did not fit, and `--all` gives
-  each entry. `show` has no limit, because an agent changes its text and sends it back.
+- **The limit** is that of [each answer](#the-limit-of-an-answer). `show` has none, because an agent changes its text and sends it back.
 
 The queries are functions of the compiler, in [Query.gl](../../compiler/Query.gl). They read the things of the program and their uses, so no query reads a text to find a name.
 
@@ -205,7 +226,7 @@ An agent can change this text and send it back. What `set` does with it depends 
 | a name that gets another kind, such as a constant that becomes a function | is refused | the old thing is deleted |
 
 - **With a group,** the text is about this group only, and has no line of a group. `show main motion.gl` prints such a text. With `--whole`, the other groups do not change, and a function
-  stays when it has a method in one of them.
+  stays when it has a method in one of them. A struct that the text leaves out is then the function of these methods, and the answer names it with `changed`.
 - **A whole text is refused** when it is empty, or when it is a whole program without the line of a group. So a lost text deletes no program. The line of a group with nothing below it empties this group.
 - **The numbers.** `show --numbers` prints the form of the files in git. A definition in such a text that has another name is still the same thing, with the same uses.
   Without its number, it is a new thing, and the old one is deleted.

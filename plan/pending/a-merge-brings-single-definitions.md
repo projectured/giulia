@@ -656,7 +656,7 @@ reasons, and [git.md](../../documentation/package/server/git.md#where-a-definiti
 | Part | Where |
 |---|---|
 | the lines of a program, and the entries from them | [SavedOrigins.gl](../../server/SavedOrigins.gl), new |
-| an entry whose program the store does not have | the table `waiting_origins`, in the form 107 of the store |
+| an entry whose program the store does not have | the table `waiting_origins`, in the form 108 of the store |
 | the lines that a program always has | the table `saved_origins`. No table got a column, because [the plan of a new version](a-store-takes-a-new-version-of-giulia.md) lets a new form add only tables |
 | the order of the commits in one load, and the places of the definitions | [LoadAnswer.gl](../../server/LoadAnswer.gl) |
 | the order of the sweep | `compute_origin_order` of [OriginGraph.gl](../../server/OriginGraph.gl) |

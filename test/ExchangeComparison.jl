@@ -88,13 +88,13 @@ end
 function merge_branches!(random, server, source, target, counts)
     resolutions = Resolutions()
     try
-        answer_merge!(server, source, target, resolutions)
+        answer_merge!(server, source, target, resolutions, typemax(Int))
     catch exception
         exception isa MergeException || exception isa EditException && contains(exception.message, "has another method") || rethrow()
         exception isa MergeException || return false
         resolutions, _ = choose_resolutions(random, filter(conflict -> conflict.part == PART_CONTENT, exception.conflicts))
         try
-            answer_merge!(server, source, target, resolutions)
+            answer_merge!(server, source, target, resolutions, typemax(Int))
         catch exception
             exception isa Union{EditException,MergeException,ReadException} || rethrow()
             return false

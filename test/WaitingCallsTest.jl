@@ -67,6 +67,22 @@ const CHAIN_PROGRAM = """
     end
     """
 
+@testset "a value with a large alignment gives no frame pointer" begin
+    # LLVM keeps a wide register in the frame over a call, and its place has the alignment of the register. The memory of 64 bytes stands for it.
+    make_text(attributes) = """
+        define void @f(ptr %table) #0 {
+          %place = alloca <8 x i64>, align 64
+          store volatile <8 x i64> zeroinitializer, ptr %place, align 8
+          %call = load ptr, ptr %table
+          call void %call(ptr %table)
+          ret void
+        }
+        $attributes"""
+    knows_frame(attributes) = all(((place, words),) -> words > 0, read_call_table(make_stored_block(make_text(attributes))).frames)
+    @test knows_frame(Compiler.LLVM_ATTRIBUTES)
+    @test !knows_frame(replace(Compiler.LLVM_ATTRIBUTES, "\"no-realign-stack\" " => ""))
+end
+
 @testset "the table of a block names the expression of each call" begin
     program = ask_about(CHAIN_PROGRAM)
     reading = Compiler.read_definitions(CHAIN_PROGRAM, program.names)
@@ -208,6 +224,10 @@ const WAITING_PROGRAM = """
 
     function call_keyword(text::String)
         return name_number(wide(ncodeunits(text); y = 2) + wide(ncodeunits(text)))
+    end
+
+    function call_invoke(text::String)
+        return name_number(invoke(wide, Tuple{Int}, ncodeunits(text); y = 2))
     end
 
     function call_deep(text::String)
@@ -413,7 +433,7 @@ const WAITING_PROGRAM = """
             found = Compiler.find_node(trees[method], node)
             return "$slot: $(WAITING_PROGRAM[found.first:found.last])"
         end
-        names = ["call_throw", "call_select", "call_divide", "call_default", "call_keyword", "call_deep", "call_forever", "call_values", "call_empty", "call_steps", "call_again",
+        names = ["call_throw", "call_select", "call_divide", "call_default", "call_keyword", "call_invoke", "call_deep", "call_forever", "call_values", "call_empty", "call_steps", "call_again",
                  "call_twice", "call_other", "call_ends", "call_no_end", "call_operator", "call_brackets", "call_closure", "call_name", "call_local", "call_leave",
                  "call_tuple", "call_part"]
         results = Dict(zip(names, run_calls(program, [name => "x" ^ 30 for name in names]; time_limit = 1.0)))
@@ -426,6 +446,7 @@ const WAITING_PROGRAM = """
                                             "call_divide(String): measure_all(shapes, [1, 2, 3])"]
         @test show_calls("call_default") == ["check(Int): throw(Oops(x))", "default outer(Int)", "call_default(String): outer(ncodeunits(text))"]
         @test show_calls("call_keyword") == ["check(Int): throw(Oops(x))", "wide(Int; y::Int): check(x)", "call_keyword(String): wide(ncodeunits(text); y = 2)"]
+        @test show_calls("call_invoke") == ["check(Int): throw(Oops(x))", "wide(Int; y::Int): check(x)", "call_invoke(String): invoke(wide, Tuple{Int}, ncodeunits(text); y = 2)"]
         # A long list has its first 15 calls and its last 5.
         @test results["call_deep"].waiting.count == 32
         @test show_calls("call_deep") == ["count_down(Int): error(\"the end\")"; fill("count_down(Int): count_down(x - 1)", 18); "call_deep(String): count_down(ncodeunits(text))"]
@@ -450,10 +471,10 @@ const WAITING_PROGRAM = """
         @test show_calls("call_operator") == ["check(Int): throw(Oops(x))", "+(Point, Point): check(point.x + other.x)", "call_operator(String): Point(1) + Point(ncodeunits(text))"]
         @test show_calls("call_brackets") == ["check(Int): throw(Oops(x))", "getindex(Point, Int): check(place + point.x)", "call_brackets(String): Point(1)[ncodeunits(text)]"]
         # A closure waits with its own slot. The code between the call of a function as a value and the function has no place in the list.
-        @test show_calls("call_closure") == ["check(Int): throw(Oops(x))", "Closure{1, call_closure(String)}(Int): check(x + limit)", "apply(Function, Int): f(x)",
+        @test show_calls("call_closure") == ["check(Int): throw(Oops(x))", "Closure {1, call_closure(String)}(Int): check(x + limit)", "apply(Function, Int): f(x)",
                                              "call_closure(String): apply((x::Int) -> 1 + check(x + limit), ncodeunits(text))"]
         @test show_calls("call_name") == [thrown; "apply(Function, Int): f(x)"; "call_name(String): apply(add_one, ncodeunits(text))"]
-        @test show_calls("call_local") == [thrown; "Closure{1, call_local(String)}(Int): add_one(x)"; "call_local(String): add(ncodeunits(text))"]
+        @test show_calls("call_local") == [thrown; "Closure {1, call_local(String)}(Int): add_one(x)"; "call_local(String): add(ncodeunits(text))"]
         # A tuple of exact types is no value in memory, and one in the place of an open type is a value of the machine.
         @test show_calls("call_tuple") == [thrown; "call_tuple(String): add_one(ncodeunits(text))"]
         @test show_calls("call_part") == ["pick_part(Tuple{Any,Any}, Int): parts[place]", "call_part(String): pick_part((1, text), ncodeunits(text))"]

@@ -1,8 +1,5 @@
 # The queries of an agent: `uses`, `list` and `compare`. `compiler/Query.gl` finds the answers. This file writes them as JSON.
 
-const ANSWER_LIMIT = 10000                   # the largest number of characters of the entries in an answer; the answer says how many it left out
-const NO_ANSWER_LIMIT = 9223372036854775807  # the limit with `--all`
-
 # What an agent wrote after the branch in a query. Without `groups`, the query is about all. A query is not valid when no group comes after `--in`.
 struct QueryParameters
     references::Vector{String}
@@ -12,10 +9,7 @@ struct QueryParameters
 end
 
 function read_query_parameters(parameters::Vector{String})
-    limit = ANSWER_LIMIT
-    if has_text(parameters, "--all")
-        limit = NO_ANSWER_LIMIT
-    end
+    limit = read_answer_limit(parameters)
     words = remove_text(parameters, "--all")
     references = String[]
     groups = String[]
@@ -54,24 +48,13 @@ end
 
 # Put an entry that another writer made into a list of the answer, when it fits.
 function add_entry!(writer::JsonWriter, entries::AnswerEntries, entry::JsonWriter)
-    entries.size = entries.size + count_characters(entry.bytes) + 2
+    entries.size = entries.size + measure_entry(entry)
     if entries.size > entries.limit
         leave_out!(entries)
         return
     end
     start_value!(writer)
     write_made_value!(writer, entry)
-end
-
-# The characters of a text in UTF-8: each byte that does not continue a character.
-function count_characters(bytes::Vector{UInt8})
-    count = 0
-    for byte in bytes
-        if byte < UInt8(128) || byte >= UInt8(192)
-            count = count + 1
-        end
-    end
-    return count
 end
 
 function write_left_out!(writer::JsonWriter, entries::AnswerEntries)
@@ -449,7 +432,7 @@ end
 # The parts of a thing in the first program, with the places and the names of the second one.
 function make_before_thing(old_bound::BoundProgram, bound::BoundProgram, old_index::Int)
     old = load_thing!(old_bound, old_index)
-    before = StoredThing(0, true, true, true, 0, old.short_number, 0, old.key, old.content, old.requires, old.provides, old.declares, old.kind, 0, 0)
+    before = StoredThing(0, true, true, true, 0, old.short_number, 0, old.key, old.content, old.requires, old.provides, old.declares, old.keeps, old.kind, 0, 0)
     before.name = move_name(old_bound, bound, old.name)
     before.slot = move_name(old_bound, bound, old.slot)
     before.group = move_thing(old_bound, bound, old.group)

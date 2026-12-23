@@ -18,6 +18,8 @@
 struct WaitingCalls;
 typedef void AddWaitingCalls(struct WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end);
 
+enum { SLOT_LIMIT = 1 << 24 };         // the most slots of a program
+
 typedef struct {
     int code_file;
     const char *code;
@@ -38,6 +40,10 @@ typedef struct {
 // the type, which is the number of a slot. The highest bit of the other 4 bytes says that C saw the address of the value, and the other 31 bits hold
 // the number of `objectid`, or 0. The elements of an array lie in a block of their own: the 8 bytes before the block hold the number
 // of the type of the array as a negative number, the block starts with the number of elements that have room, and the elements follow.
+// `popfirst!` leaves the other elements at their places: the array starts at a later element of its block, and the 8 bytes before that element
+// hold the number of the elements that the array dropped, as a negative number. So the 8 bytes before the first element of an array always
+// give the start of its block. The places of the dropped elements hold no pointer. Only elements whose size is a multiple of 8 bytes
+// have this place, so `popfirst!` moves the elements of each other size.
 enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 
 // The entry of the slot of a type is its description. `compiler/Description.gl` writes it. The supertypes of the type follow the places: their
@@ -122,7 +128,7 @@ typedef struct Text {
 
 typedef struct {
     char *elements;
-    int64_t count, room;                // `room` is the number of elements that fit into the memory of the array
+    int64_t count, room;                // `room` is the number of elements that fit into the block from `elements` on
 } Array;
 
 // The expression of a call of `select f(T)` in traced code. It has none of its own, because it is the same call of the program as the call of
@@ -183,6 +189,23 @@ typedef struct ThrowsRecord {
     const ThrowsDeclaration *declaration;
     const struct ThrowsRecord *outer;   // the record of the call before it
 } ThrowsRecord;
+
+// What a `with` did: the new address of the scoped value of a slot, the one before, and a place in the stack below the frame of the `with`. The search
+// for free memory reads the first word.
+typedef struct {
+    char *value, *before;
+    int64_t slot;
+    const void *frame;
+} ScopedChange;
+
+// The scoped values of a run. The code reads the first word: the list with an address for each slot, or NULL before the first `with`. For the slot
+// `first DEPTH()` it is the address of the value that the innermost `with` gives `DEPTH`, in the form of a value of an open type. It is NULL when no
+// `with` gives it one, and for each other slot. The changes are those of each `with` that did not end yet.
+typedef struct {
+    char **values;
+    ScopedChange *changes;
+    int64_t change_count;
+} ScopedValues;
 
 // What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
 typedef struct {
@@ -265,6 +288,13 @@ typedef struct {
     WaitingCalls *thrown_calls;
     void (*rethrow)(char **table, char *exception, const WaitingCalls *calls);     // it does not return
     char *(*make_backtrace)(char **table, const WaitingCalls *calls, int64_t type, int64_t array_type);
+    // `with` and the read of a scoped value use these three. The number of a scoped value is that of the slot of its first value. The end of a `with`
+    // gives back what its changes replaced, and an exception that leaves it does so too.
+    ScopedValues *scoped_values;
+    void (*set_scoped_value)(char **table, int64_t slot, char *value);
+    void (*leave_scoped_values)(char **table, int64_t count);
+    // `popfirst!` of an array whose elements have no place for the number of the dropped ones moves the other elements with it.
+    void *(*move_bytes)(void *target, const void *source, size_t count);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;
@@ -281,7 +311,8 @@ typedef struct {
 //   FAULT_SQRT                                         the bits of the float as a `Float64`, and 1 for a `Float32`
 //   FAULT_EXPONENT, FAULT_FLOAT_EXPONENT               the exponent
 //   FAULT_CODE_POINT, FAULT_CHARACTER                  the code point, or the bits of the character
-//   FAULT_METHOD                                       the address of the text of the reason, or 0 when the machine has it
+//   FAULT_METHOD                                       the address of the text of the reason, or 0 when the machine has it; then the slot of
+//                                                      the block of a call that no method fits, or 0
 //   FAULT_CALL                                         the address of the called value, and the count of its arguments, below 0 when only
 //                                                      their types do not fit; the fault that a run gives is `FAULT_METHOD`
 //   FAULT_TYPE                                         the address of the value, and the number of the type that it needs
@@ -344,6 +375,7 @@ int64_t read_processor_time(void);
 
 Machine make_machine(size_t size, void (*leave)(void));
 void set_c_address_bit(char *value);
+void leave_scopes(ScopedValues *scoped, const Handler *handler);
 void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
 void move_array(char **table, Array *array, int64_t size);
