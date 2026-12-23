@@ -91,12 +91,16 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     parts = make_abstract_types!(generator)
     has_tuples = has_chance(generator, 0.6)
     has_tuples && foreach(_ -> add_tuple_type!(generator), 1:choose(generator, 1:3))
+    # In some programs the first field of each struct has a tuple type or the wider one of it, so a use by its name finds values that lie in memory in two ways.
+    tuples = has_tuples && has_chance(generator, 0.4) ? list_two_layouts(choose(generator, filter(is_tuple, types))) : String[]
+    append!(types, tuples)
     for index in 1:struct_count
         name, is_mutable = "S$index", rand(random) < 0.5
         field_types = [choose(generator, types) for _ in 1:rand(random, 0:4)]
         # Two structs often have a first field of one type, so a use can find it by its name in a value of both.
         first_types = [first(owner.field_types) for owner in generator.structs if !isempty(owner.field_types)]
         isempty(field_types) || isempty(first_types) || rand(random) < 0.5 && (field_types[1] = last(first_types))
+        isempty(field_types) || isempty(tuples) || (field_types[1] = choose(generator, tuples))
         rand(random) < 0.3 && push!(field_types, "Vector{$name}")
         supertypes = isempty(generator.abstracts) || !has_chance(generator, 0.6) ? String[] :
                      generator.abstracts[choose(generator, sort!(collect(keys(generator.abstracts))))]
@@ -162,6 +166,13 @@ function add_tuple_type!(generator, name = nothing)
     has_chance(generator, 0.5) && push!(generator.types, "Vector{$type}")
     has_chance(generator, 0.3) && push!(generator.types, "Union{Nothing,$type}")
 end
+
+"A tuple type, and the one with `Any` as its first part, whose values lie in memory in another way."
+list_two_layouts(type) = type == "Tuple{}" ? [type] : [type, "Tuple{$(join(["Any"; get_parts(type)[2:end]], ","))}"]
+
+"Whether a type has each value of another one, for two tuple types with a part `Any` in one of them, for `Any` and for two equal types."
+has_values_of(type, other) = type == other || type == "Any" || is_tuple(type) && is_tuple(other) && length(get_parts(type)) == length(get_parts(other)) &&
+                                                               all(splat(has_values_of), zip(get_parts(type), get_parts(other)))
 
 write_tuple(values) = length(values) == 1 ? "($(only(values)),)" : "($(join(values, ", ")))"
 
@@ -780,7 +791,8 @@ end
 
 """
 The uses of a field by its name in a variable of an open type, such as `v1.x2`, each with the type of the field. Each value that the variable can hold is a struct
-that has the field with this type, so also a variable that a test narrowed has it. For a write, each of these structs can change.
+that has the field with this type or with a type whose values this type has, so also a variable that a test narrowed has it. For a write, each of these structs can
+change, and their fields have one type.
 """
 function list_open_fields(generator, variables; is_write = false)
     uses = Tuple{String,String}[]
@@ -789,7 +801,9 @@ function list_open_fields(generator, variables; is_write = false)
         owners = [find_struct_of(generator, member) for member in list_types_below(generator, type)]
         (isempty(owners) || any(isnothing, owners) || is_write && !all(owner -> owner.is_mutable, owners)) && continue
         for place in 1:minimum(owner -> length(owner.field_types), owners)
-            allequal(owner -> owner.field_types[place], owners) && push!(uses, ("$name.x$place", first(owners).field_types[place]))
+            field_types = unique(owner.field_types[place] for owner in owners)
+            is_write && length(field_types) > 1 && continue
+            foreach(type -> all(other -> has_values_of(type, other), field_types) && push!(uses, ("$name.x$place", type)), field_types)
         end
     end
     return sort!(uses)
