@@ -1722,6 +1722,63 @@ static void grow_selections(void) {
     free(old);
 }
 
+// Whether a type in braces fits the type at the same place of another type. As in Julia, `Box{Int}` is not below `Box{Any}`, and it is below `Box{<:Any}`.
+static bool fits_part(char **table, bool is_limit, int64_t type, bool is_other_limit, int64_t other) {
+    return is_other_limit ? is_subtype(table, type, other) : !is_limit && type == other;
+}
+
+static bool fits_braces(char **table, const BracesPart *braces, const BracesPart *other) {
+    for (int64_t index = 0; index < other->count; index++) {
+        if (!fits_part(table, braces->parts[index].is_limit, braces->parts[index].type, other->parts[index].is_limit, other->parts[index].type)) return false;
+    }
+    return true;
+}
+
+// Whether each value of the type `type` is also a value of the type `other`, as `is_subtype` of `compiler/Subtype.gl` says. Each type in braces has a
+// description, so the types can be unions and types that leave a part open. A test that reads a description takes note of it.
+static bool is_subtype(char **table, int64_t type, int64_t other) {
+    if (type == other) return true;
+    check_stack();
+    mark_type(table, type);
+    mark_type(table, other);
+    const TypeDescription *description = (const TypeDescription *)table[type], *other_description = (const TypeDescription *)table[other];
+    const int64_t *above = description->places + description->place_count, *other_above = other_description->places + other_description->place_count;
+    if (other_description->kind == DESCRIPTION_UNION && other_above[1] == 0) return true;
+    if (description->kind == DESCRIPTION_UNION) {
+        // The list of a union has its members, and that of `Any` a 0.
+        for (int64_t index = 1; index <= above[0]; index++)
+            if (above[index] == 0 || !is_subtype(table, above[index], other)) return false;
+        return true;
+    }
+    if (other_description->kind == DESCRIPTION_UNION) {
+        for (int64_t index = 1; index <= other_above[0]; index++)
+            if (is_subtype(table, type, other_above[index])) return true;
+        return false;
+    }
+    for (int64_t index = 1; index <= above[0]; index++)
+        if (above[index] == other) return true;
+    const JuliaPart *part = find_julia_part(description), *other_part = find_julia_part(other_description);
+    if (part->kind == VALUE_TUPLE && other_part->kind == VALUE_TUPLE) {
+        if (part->count != other_part->count) return false;
+        for (int64_t index = 0; index < part->count; index++)
+            if (!is_subtype(table, part->fields[2 * index + 1], other_part->fields[2 * index + 1])) return false;
+        return true;
+    }
+    const BracesPart *other_braces = find_braces_part(other_description);
+    if (!other_braces) return false;
+    if (description->kind == DESCRIPTION_ARRAY)
+        return other_braces->family == 0 && fits_part(table, false, part->count, other_braces->parts[0].is_limit, other_braces->parts[0].type);
+    const BracesPart *braces = find_braces_part(description);
+    if (braces && braces->family == other_braces->family) return fits_braces(table, braces, other_braces);
+    for (int64_t index = 1; index <= above[0]; index++) {
+        // The name alone, such as `AbstractBox`, stands behind the type with its braces.
+        mark_type(table, above[index]);
+        braces = find_braces_part((const TypeDescription *)table[above[index]]);
+        if (braces && braces->family == other_braces->family) return fits_braces(table, braces, other_braces);
+    }
+    return false;
+}
+
 // Whether a value of the type `type` is of a type that a method accepts: the type itself or one above it. The supertypes follow the places
 // in the description of the type.
 static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int64_t count) {
@@ -1732,6 +1789,7 @@ static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int
         for (int64_t place = 1; place <= supertypes[0]; place++) {
             if (supertypes[place] == accepted[index]) return true;
         }
+        if (find_braces_part((const TypeDescription *)table[accepted[index]]) && is_subtype(table, type, accepted[index])) return true;
     }
     return false;
 }
@@ -2544,6 +2602,7 @@ _Static_assert(offsetof(Machine, compute_operation) == 132 * sizeof(void *), "th
 _Static_assert(offsetof(Machine, copy_c_text) == 117 * sizeof(void *), "the code of `unsafe_string` reads the wrong place");
 _Static_assert(offsetof(Machine, touched_values) == 136 * sizeof(void *) && offsetof(Machine, is_given) == 139 * sizeof(void *),
                "the code of a condition of a struct reads the wrong place");
+_Static_assert(offsetof(Machine, is_subtype) == 140 * sizeof(void *), "the test of a value for a type in braces reads the wrong place");
 MAKE_ENTRY(take_exception, "\tmovq (%rdi), %rax\n\tmovq 256(%rax), %rax\n\ttestq %rax, %rax\n\tje 1f\n\tret\n1:\n");
 MAKE_ENTRY(stop, "");
 MAKE_ENTRY(grow_array, "");
@@ -2602,6 +2661,7 @@ MAKE_ENTRY(allocate_in_pages, "");
 MAKE_ENTRY(count_memory, "");
 MAKE_ENTRY(touch_value, "");
 MAKE_ENTRY(is_given, "");
+MAKE_ENTRY(is_subtype, "");
 MAKE_OPEN_ENTRY(make_task, "");
 MAKE_OPEN_ENTRY(get_current_task, "");
 MAKE_OPEN_ENTRY(schedule_task, "");
@@ -2643,6 +2703,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_operation = enter_compute_operation, .test_operation = enter_test_operation, .convert_value = enter_convert_value,
                      .print_parts = enter_print_parts,
                      .touched_values = &main_touched_values, .touch_value = enter_touch_value, .is_given = enter_is_given,
+                     .is_subtype = enter_is_subtype,
                      .parse_number = enter_parse_number,
                      .tasks = &main_tasks, .switch_task = switch_task, .region = region, .leave = leave};
 }

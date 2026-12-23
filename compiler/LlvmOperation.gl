@@ -353,6 +353,8 @@ function write_number_test!(writer::LlvmWriter, number::String, test::Int)
     program = writer.checker.program
     if test == NAME_ANY
         return "true"
+    elseif needs_type_form(program, test)
+        return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_IS_SUBTYPE), "(ptr %table, i64 ", number, ", i64 ", get_type_number!(writer, test), ")"])
     elseif is_abstract_type(program, test)
         return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_HAS_SUPERTYPE), "(ptr %table, i64 ", number, ", i64 ", get_type_number!(writer, test), ")"])
     end

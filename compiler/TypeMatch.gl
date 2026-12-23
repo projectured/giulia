@@ -751,7 +751,8 @@ end
 # no wider with a wider part, so each part that changes gets a limit: `Vector{<:Vector}` for `Vector{Vector{#1 {Any}}}`, and `Tuple{Any}` for `Tuple{#1 {Any}}`.
 function open_filled_type(names::TextTable, type::Int)::Int
     if is_filled_part(names, type)
-        return get_unknown_limit(names, type)
+        # The limit can name an earlier type parameter, as in `Pair{S,T<:Vector{S}}`.
+        return open_filled_type(names, get_unknown_limit(names, type))
     elseif !has_braces(names, type)
         return type
     end

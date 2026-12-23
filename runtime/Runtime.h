@@ -65,10 +65,25 @@ enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
 typedef struct {
     int64_t kind;
     int64_t size;                       // of a struct or a box, or of one element of an array
-    int64_t calls_place;                // the place in bytes of the list of the calls of a value of the type, or 0; only the code reads the list
+    int32_t calls_place;                // the place in bytes of the list of the calls of a value of the type, or 0; only the code reads the list
+    int32_t braces_place;               // the place in bytes of a `BracesPart`, or 0
     int64_t place_count;
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
+
+// The types in the braces of a type of the program, such as `Box{Int}`, and of a type that leaves the elements of an array open, such as `Vector{<:Item}`.
+typedef struct {
+    int64_t family;                     // the type number of the name before the braces, or 0 for `Vector`
+    int64_t count;
+    struct {
+        int64_t is_limit;               // 1 for `<:Item` and for a type parameter that the type leaves open, and 0 for the type itself
+        int64_t type;                   // the type number
+    } parts[];
+} BracesPart;
+
+static inline const BracesPart *find_braces_part(const TypeDescription *description) {
+    return description->braces_place ? (const BracesPart *)((const char *)description + description->braces_place) : NULL;
+}
 
 // The part for Julia of a description, which the print and `objectid` read. It follows the parts of `===`, and `compiler/Description.gl` writes it.
 // It holds no name: the print reads the name of a type in the names of the program, by the type number.
@@ -509,6 +524,8 @@ typedef struct {
     bool (*parse_number)(char **table, const Text *text, int64_t kind, int64_t bits, bool can_miss, int64_t *word);
     // A method gives no value with a broken condition to another method. The last one says whether arguments are or hold the value of an entry.
     int64_t (*is_given)(char **table, const TouchedValue *entry, const int64_t *values, int64_t count, int64_t uncounted);
+    // The test of a value of an open type for a type such as `Box{<:Item}` uses this one. It says whether the first type is below the second one.
+    bool (*is_subtype)(char **table, int64_t type, int64_t other);
     // Only the process uses the rest.
     TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
     Text **names;                       // those of the program that runs, which the print reads
