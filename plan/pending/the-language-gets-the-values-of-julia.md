@@ -701,7 +701,7 @@ that runs for days collects them without an end. **Rejected:** a box for each pa
 - [ ] **Part 6.2: tuples of each length.** `Tuple`, `Tuple{Vararg{Item}}`, `NTuple{N,Int} where {N}`, `(steps..., step)`, a tuple type that selects a method, `typeof` of a tuple whose types only the run knows, and the
   fields of `BoundsError`, `InexactError` and `MethodError` that hold a tuple. *Done when* each rule has a test that compares with stock Julia. *Needs* part 6.1, and part 3 of the type parameters, which
   selects a method by the form of a type.
-- [ ] **Part 6.3: named tuples.** Built on 2026-12-23 ([how it is built](#how-part-63-is-built)). The seed and the exact measures are open. *Done when* each rule above has a test that compares with
+- [x] **Part 6.3: named tuples.** Done on 2026-12-23 ([how it is built](#how-part-63-is-built)). *Done when* each rule above has a test that compares with
   stock Julia. *Needs* part 6.1.
 
 #### How part 6.1 is built
@@ -858,7 +858,7 @@ The steps of part 6.3:
   - **A field of two structs can have tuple types of two layouts,** such as `Tuple{@NamedTuple{a::Int},Int}` and `Tuple{NamedTuple,Int}`. A use gives the second type, which is no open type, and the code read each value in its
     layout, so the run ended with signal 11. The repair of `open-fields` (870e9253) reads such a value through the run process, because `is_exact_type` asks each part. Two types of tuples with names never contain one another, so
     a field with two of them gives `Any`, which had no fault.
-- [ ] The random programs, the documents, the seed and the exact measures. The random programs are done on 2026-12-23: 40 % of the programs have types of tuples with names, half of them with a part of an open type, and the
+- [x] The random programs, the documents, the seed and the exact measures. Done on 2026-12-23. 40 % of the programs have types of tuples with names, half of them with a part of an open type, and the
   type `NamedTuple`. The random numbers for them come from a generator of their own, so each other program of a seed stays the same.
   - They found one fault: `invoke(f, Tuple{typeof(options)}, options)` with `options::NamedTuple` was refused, although it works with `options::Any`.
   - The seed of `KeptAnswerTest.jl` no longer reaches each kind of question, and all answers are right. It has the seed 3027, and about one of 40 seeds covers each case. A merge that changes the programs of a seed can need another one.
@@ -866,6 +866,13 @@ The steps of part 6.3:
     refuses, and a name that is not clear can stand in a condition of a method.
   - **The size of the run process goes in pages of 4 KB.** Its code ended 481 bytes above a page boundary, so the named tuples added 8 KB to each executable. The functions that print or find such a tuple run seldom, so they have
     the mark `RARE`, and `make_tuple` makes no copy of the types. Now an executable has 4 KB more than on `open-fields` (2.6 %), and the small run process 3.2 % more. 1.3 KB of the page are free.
+  - **The seed** has 3,308 functions in 3,049,581 bytes.
+  - **The cost against `open-fields` 0e5bd68b.** The compiler has 2.6 % more functions, its file is 2.0 % larger, and it needs 2.9 % more instructions for its own source, which is larger too, and 0.5 % more for the source of 2bb1785.
+    The first build of the compiler needs 2.5 % more, and a build without an edit 2.1 % more. The owner accepted these losses, and those of the executables, before the land. `set --whole`
+    needs 0.8 % more, and the other cycles of an edit are inside their steps.
+  - **A `load` into an empty store needs 1.95 % more, and the code of the server is not the cause.** A profile of both versions gives the server code 0.1 % more. The search of the memory does 0.6 of the 0.7 thousand million more
+    instructions.
+  - **A process of the comparison `questions` needs up to 4.9 GB** after five rounds, so a runner of GitHub has two of them.
 
 ### Part 7: the proof of the step
 
