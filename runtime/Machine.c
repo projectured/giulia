@@ -1283,10 +1283,14 @@ static const int64_t CHECKS_WITHOUT_STOP = (int64_t)1 << 62;
 // `select_method` then gives NULL for such values, and the code of the call computes them.
 static const int64_t LANGUAGE_MARK = (int64_t)1 << 32;
 
+// The number of the types that a row holds itself. Most calls have no more values of open types, and a call then reads only the row.
+enum { ROW_TYPE_COUNT = 4 };
+
 typedef struct {
     const int64_t *methods;             // NULL for an empty row
     int64_t entry;                      // the slot of the entry, or 0 when no method fits; for the use of a field what `find_field_entry` gives
-    int64_t types_place, count;         // the types in `selection_types`
+    int64_t count;                      // the number of the types
+    int64_t types[ROW_TYPE_COUNT];      // the types, or the place of the first one in `selection_types` when there are more
 } Selection;
 
 static Selection *selections;
@@ -1310,11 +1314,21 @@ static uint64_t hash_selection(const int64_t *methods, const int64_t *types, int
     return hash ^ (hash >> 29);
 }
 
+static const int64_t *get_row_types(const Selection *row) { return row->count > ROW_TYPE_COUNT ? selection_types + row->types[0] : row->types; }
+
+static bool has_types(const Selection *row, const int64_t *types, int64_t count) {
+    const int64_t *row_types = get_row_types(row);
+    for (int64_t index = 0; index < count; index++) {
+        if (row_types[index] != types[index]) return false;
+    }
+    return true;
+}
+
 static Selection *find_selection_row(const int64_t *methods, const int64_t *types, int64_t count) {
     uint64_t index = hash_selection(methods, types, count) & (selection_room - 1);
     while (selections[index].methods) {
         Selection *row = &selections[index];
-        if (row->methods == methods && row->count == count && memcmp(selection_types + row->types_place, types, count * sizeof *types) == 0) return row;
+        if (row->methods == methods && row->count == count && has_types(row, types, count)) return row;
         index = (index + 1) & (selection_room - 1);
     }
     return &selections[index];
@@ -1328,7 +1342,7 @@ static void grow_selections(void) {
     memset(selections, 0, selection_room * sizeof *selections);
     for (int64_t index = 0; index < old_room; index++) {
         if (!old[index].methods) continue;
-        *find_selection_row(old[index].methods, selection_types + old[index].types_place, old[index].count) = old[index];
+        *find_selection_row(old[index].methods, get_row_types(&old[index]), old[index].count) = old[index];
     }
     free(old);
 }
@@ -1589,13 +1603,19 @@ void clear_selections(void) {
 // Puts a new row into the table.
 static void add_selection_row(const int64_t *methods, const int64_t *types, int64_t count, int64_t entry) {
     if (2 * (selection_count + 1) > selection_room) grow_selections();
-    if (selection_types_count + count > selection_types_room) {
-        selection_types_room = 2 * (selection_types_count + count) + 16;
-        selection_types = reallocate(selection_types, selection_types_room * sizeof *selection_types);
+    Selection row = {.methods = methods, .entry = entry, .count = count};
+    if (count <= ROW_TYPE_COUNT) {
+        memcpy(row.types, types, count * sizeof *types);
+    } else {
+        if (selection_types_count + count > selection_types_room) {
+            selection_types_room = 2 * (selection_types_count + count) + 16;
+            selection_types = reallocate(selection_types, selection_types_room * sizeof *selection_types);
+        }
+        memcpy(selection_types + selection_types_count, types, count * sizeof *types);
+        row.types[0] = selection_types_count;
+        selection_types_count += count;
     }
-    memcpy(selection_types + selection_types_count, types, count * sizeof *types);
-    *find_selection_row(methods, types, count) = (Selection){.methods = methods, .entry = entry, .types_place = selection_types_count, .count = count};
-    selection_types_count += count;
+    *find_selection_row(methods, types, count) = row;
     selection_count++;
 }
 

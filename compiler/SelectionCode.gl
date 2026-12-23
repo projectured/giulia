@@ -354,7 +354,10 @@ function compute_called_operation_code(program::Program, slot::Int, call::Int, i
     types = get_slot_types(names, call)
     pointers = make_pointer_types(length(types) + 1)
     write_slot_mark!(writer)
-    if result == 0
+    if find_call_operation(program, call) == OPERATION_OTHER_COUNT && length(find_possible_methods(program, call)) == 0
+        write_count_refusal!(writer, find_function_name(program, call), length(types))
+        return write_slot_module(program, slot, checker, writer, "ptr", pointers, String[], is_traced)
+    elseif result == 0
         write_wrong_methods!(writer, find_possible_methods(program, call))
         return write_slot_module(program, slot, checker, writer, "ptr", pointers, String[], is_traced)
     end
@@ -372,6 +375,13 @@ function compute_called_operation_code(program::Program, slot::Int, call::Int, i
     append_text!(arguments, ")")
     caller = write_called_result!(writer, target, result, make_text(arguments), make_pointer_types(length(types)))
     return write_slot_module(program, slot, checker, writer, "ptr", pointers, [caller], is_traced)
+end
+
+# End the run in the code of `called …` for a call that no method takes, with a count of values that only Julia has, such as `+(x)`.
+function write_count_refusal!(writer::LlvmWriter, name::Int, count::Int)
+    add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_COMPUTE_OPERATION), "(ptr %table, i64 ", make_number_text(OPERATION_OTHER_COUNT + OPERATION_WITHOUT_METHOD),
+        ", ptr %a2, ptr ", write_number_address(find_usual_operation(name)), ", ptr ", write_number_address(count), ", ptr ", write_language_types!(writer), ")"])
+    add_line!(writer, ["unreachable"])
 end
 
 # The end of the code of `called …`: the call of the first called slot, and its result as a value of an open type, or a null address without one. Return the

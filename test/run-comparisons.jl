@@ -68,6 +68,7 @@ const COMPARISONS = Dict(
     "printer" => (; helper = "LanguageComparison", short = 40, night = 1400, compare = random -> compare_random_prints(random, 60)),
     "language" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_language_programs(random, 20)),
     "numbers" => (; helper = "NumberComparison", short = 24, night = 1000, compare = random -> compare_random_numbers(random, 60, 10_000)),
+    "operations" => (; helper = "OperationComparison", short = 16, night = 1000, compare = random -> compare_operations(random, 4000)),
     "scopes" => (; helper = "ScopedComparison", short = 24, night = 900, compare = random -> compare_scoped_programs(random, 20)),
     "library" => (; helper = "LibraryComparison", short = 16, night = 1000, compare = random -> compare_library(random, 1250, 10)),
     "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),

@@ -220,6 +220,9 @@ function run_in_julia(program_module::Module, name, argument)
     end
 end
 
+"The reason for an index that is no number. The language prints a function by its type, and a closure has another name in Julia, so their names are not compared."
+describe_wrong_index(message) = occursin(r"typeof\(|var\"", message) ? "invalid index: " : message
+
 "The start of the reason that the language gives for an exception of stock Julia."
 function describe_in_julia(exception, program_module::Module)
     exception isa ErrorException && return exception.msg
@@ -238,7 +241,7 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ArgumentError && startswith(exception.msg, "array must be") && return "`pop!`"
     exception isa ArgumentError && startswith(exception.msg, "step cannot be") && return "the step of the loop is 0"
     exception isa ArgumentError && startswith(exception.msg, "invalid GenericMemory size") && return "the count of a new array "
-    exception isa ArgumentError && startswith(exception.msg, "invalid index: ") && return exception.msg
+    exception isa ArgumentError && startswith(exception.msg, "invalid index: ") && return describe_wrong_index(replace(exception.msg, "$program_module." => ""))
     exception isa UndefRefError && return "the program reads an element "
     # The message reads the functions of the program, which are newer than the world of a test set.
     exception isa TypeError && exception.func === :if && return "non-boolean ("

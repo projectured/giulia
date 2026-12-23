@@ -514,12 +514,22 @@ The number of steps is fixed. Each step ends with its tests green, the documents
        Else the table of selections gives the method, as today. A slot whose types can have no value of the program has no third way, and asks for no method.
     3. **The run process has two functions for it:** `compute_operation` gives a value of an open type, and `test_operation` gives a comparison. A third one, `convert_value`, changes a value for a place
        with a type. They read the kind of a value in the description of its type, so one function does the work for all types of arrays.
-    4. **The fallbacks of Julia are one more row in the block of the methods:** `language !=(Any, Any)` is `!(a == b)`, with the trees of step 2. Each own method accepts fewer types than this row.
-       Two arrays and two tuples take the row of `==` too, because the comparison of their elements can call an own method.
+    4. **The fallbacks of Julia are trees of the language:** `language !=(Any, Any)` is `!(a == b)`, with the trees of step 2. The code of the slot calls the tree when no own method takes the values.
+       Two arrays and two tuples take the tree of `==` too, because the comparison of their elements can call an own method.
     5. **The type of the result** is the join of the types of the own methods and of the type that the language gives for the types of the call: `x + 1` with `x::Union{Nothing,Int}` is an `Int`.
     6. **P2** has the kind of fault that the use of a field already has: the run process has the text, and no `catch` takes it.
     7. **A condition** with an open type tests for a `Bool` in the code, without a call. `x && y` with an open `y` has the type of `y`, because Julia gives `y` without a test.
     8. **A struct with own methods** gets a second default constructor in the block of its methods, `new Row(Any, Any)`, as in Julia. It changes the values into the types of the fields.
+  - *What the work found:*
+    - *A bit in the block of the methods* says that the language has the operation too. The design had a row for the language in the block. But a row has an entry, and the entry can not say "no method of
+      the program": the run process must then compute the operation, or throw the `MethodError` with the types of the values.
+    - *An operation with a written exponent* has a slot of its own, `select ^(Any, ::Int)`. Julia computes `x ^ 2` as `x * x`, and `x ^ n` with a power function, and the bits of a float can differ.
+    - *A constructor with type parameters* has only the first default constructor, `Box{T}(Any)` for a type in braces. The second one is for a struct without type parameters, as in Julia.
+    - *A function of the language as a value* is also an operator, such as `+` in `reduce(+, items)`. The reader takes an operator before a `,` or a `)` as a name. `getindex` and `setindex!` are no values,
+      because `object[index]` is their only call. `push!` gives no value, also as a value, and Julia gives the array.
+    - *The index of an array whose element type only the run knows* came with this step, because `compute_operation` reads the type of the elements in the description of the array. So it needs no last part
+      after the type parameters.
+    - *The proof of all pairs* is the comparison `operations`: 43,953 actions with values of 39 types.
   - *The parts:*
     - [ ] Part 1: the operators and the comparisons, with the fallbacks and the message of P2.
     - [ ] Part 2: `length`, `copy`, `pop!`, `push!`, an index, `sqrt`, `round` and the changes of a type.

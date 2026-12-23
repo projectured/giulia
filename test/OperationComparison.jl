@@ -1,0 +1,404 @@
+# The operations on values whose types only the run knows. Each operation gets each pair of values, one for each kind of type, and the result or the exception
+# is that of stock Julia. For some pairs, Julia has a method and the language has none: the run then ends with a reason that no `catch` takes. The comparison
+# checks that this end comes only where Julia has a method, so it never hides a `MethodError`.
+
+load_helpers("LanguageRun")
+
+"The values, as the text of the language that makes each one. No two of them have the same kind of type."
+const OPEN_VALUES = ["7", "-3", "true", "UInt8(200)", "Int32(5)", "UInt32(9)", "reinterpret(UInt64, -2)", "Int8(-7)", "Int16(4)", "UInt16(6)", "2.5", "-0.0", "1.5f0",
+    "'b'", "\"ab\"", ":ab", "nothing", "Int", "C_NULL", "[1, 2]", "make_items()", "make_colors()", "[1.0, 2.0]", "[\"a\", \"b\"]", "(1, 2)", "(1.0, 2)", "(size = 1, name = \"a\")",
+    "make_color(1)", "make_color(2)", "Money(3)", "Coin(3)", "Tag(3)", "Letter(3)", "Word(3)", "Pen(3)", "add_one", "make_adder(3)", "DivideError()", "WeakRef(nothing)"]
+
+"The conditions, the places with a type, the constructors, and the calls of a function of the language as a value."
+const PLACE_ACTIONS = ["choose(a)", "count_while(a)", "take_and(a, a)", "take_and(true, a)", "take_or(a, a)", "take_or(false, a)",
+    ("give_$name(a)" for name in ("int", "float", "byte", "char", "bool", "text", "symbol", "item", "numbers", "color", "pair"))...,
+    "set_width(a)", "set_item(a)", "set_open_width(a)", "set_open_item(a)", "set_element(a)", "add_element(a)", "make_floats(a)", "make_choices(a)", "give_scale(a)",
+    "make_row(a)", "make_own_row(a)", "make_own_row(a, 1)", "make_own_row(1, a)",
+    ("call_one($name, a)" for name in ("length", "copy", "sqrt", "round", "ncodeunits", "pop!", "-", "!", "+", "*", "xor", "==", "codeunit", "isless"))...,
+    ("call_two($name, a, b)" for name in ("+", "==", "<", "isless", "length"))..., "call_two_only(push!, a, b)", "call_three(+, a, a, a)", "call_three(-, a, a, a)"]
+
+"The operations on `a`, `b` and `c`. After one that changes `a`, the result is `a`."
+const OPEN_ACTIONS = ["a + b", "a - b", "a * b", "a / b", "a ^ b", "a & b", "a | b", "xor(a, b)", "a << b", "a >>> b", "div(a, b)", "rem(a, b)", "a == b", "a != b", "a < b",
+    "a <= b", "a > b", "a >= b", "isless(a, b)", "a[b]", "codeunit(a, b)", "round(a, b)", "push!(a, b)",
+    "-a", "!a", "a ^ 2", "a ^ 3", "sqrt(a)", "round(a)", "length(a)", "copy(a)", "ncodeunits(a)", "pop!(a)", "popfirst!(a)", "Int(a)", "UInt8(a)", "Int32(a)", "UInt32(a)", "UInt64(a)", "Int8(a)",
+    "Int16(a)", "UInt16(a)", "Float64(a)", "Float32(a)", "Char(a)", "Symbol(a)", "a[c] = b", PLACE_ACTIONS...]
+count_action_values(action) = occursin("c]", action) ? 3 : occursin(r"\bb\b", action) ? 2 : 1
+changes_value(action) = occursin(r"push!|c\]", action)
+
+const OPEN_PROGRAM = """
+    # A struct with a method of its own for some operations.
+    struct Color
+        red::Int
+    end
+    function Base.:+(a::Color, b::Color)
+        return Color(a.red + b.red)
+    end
+    function Base.:+(a::Color, b::Int)
+        return Color(a.red + b)
+    end
+    function Base.:*(a::Int, b::Color)
+        return Color(a * b.red)
+    end
+    function Base.:-(a::Color)::Color
+        return Color(-a.red)
+    end
+    function Base.:(==)(a::Color, b::Color)::Bool
+        return a.red == b.red
+    end
+    function Base.isless(a::Color, b::Color)::Bool
+        return a.red < b.red
+    end
+    function Base.length(a::Color)::Int
+        return a.red
+    end
+    function Base.getindex(a::Color, index::Int)
+        return a.red + index
+    end
+    function Base.copy(a::Color)
+        return Color(a.red)
+    end
+    function Base.Int(a::Color)
+        return a.red
+    end
+    function Base.sqrt(a::Color)
+        return 0.5
+    end
+    # A struct below each abstract type of Julia for which Julia has methods of its own, and one below `Any`.
+    struct Money <: Real
+        cents::Int
+    end
+    struct Coin <: Number
+        cents::Int
+    end
+    struct Tag
+        number::Int
+    end
+    struct Letter <: AbstractChar
+        number::Int
+    end
+    struct Word <: AbstractString
+        number::Int
+    end
+    # A struct whose methods take each value at the other place.
+    mutable struct Pen
+        width::Int
+    end
+    function Base.:+(a::Pen, b)::Int
+        return a.width
+    end
+    function Base.:-(a, b::Pen)::Int
+        return b.width
+    end
+    function Base.:<(a::Pen, b::Pen)::Bool
+        return a.width < b.width
+    end
+    function Base.:(==)(a::Pen, b::Int)::Bool
+        return a.width == b
+    end
+    # Its method takes each value too, and it changes the pen.
+    function Base.push!(a::Pen, b)
+        a.width = a.width + 1
+        return
+    end
+    function Base.setindex!(a::Pen, b, c)
+        a.width = a.width + 10
+        return
+    end
+    function Base.pop!(a::Pen)::Pen
+        a.width = a.width - 1
+        return a
+    end
+    function make_color(red::Int)
+        return Color(red)
+    end
+    function add_one(x::Int)
+        return x + 1
+    end
+    function make_adder(count::Int)
+        return x -> x + count
+    end
+    function make_items()
+        items = Any[]
+        push!(items, 1)
+        push!(items, 2.0)
+        return items
+    end
+    function make_colors()
+        items = Any[]
+        push!(items, Color(1))
+        push!(items, Color(2))
+        return items
+    end
+    mutable struct Holder
+        width::Float64
+        item::Union{Nothing,Int}
+    end
+    struct Row
+        width::Int
+        size::Float64
+    end
+    struct OwnRow
+        width::Int
+        size::Float64
+    end
+    function OwnRow(width::Int)
+        return OwnRow(width, 0.25)
+    end
+    const SCALE = ScopedValue(0.5)
+    function choose(a)::Int
+        if a
+            return 1
+        end
+        return 2
+    end
+    function count_while(a)::Int
+        count = 0
+        while a
+            count = count + 1
+            if count == 3
+                return count
+            end
+        end
+        return count
+    end
+    function take_and(a, b)
+        return a && b
+    end
+    function take_or(a, b)
+        return a || b
+    end
+$(join("    function give_$name(a)::$type\n        return a\n    end\n" for (name, type) in ("int" => "Int", "float" => "Float64", "byte" => "UInt8", "char" => "Char",
+        "bool" => "Bool", "text" => "String", "symbol" => "Symbol", "item" => "Union{Nothing,Int}", "numbers" => "Vector{Int}", "color" => "Color",
+        "pair" => "Tuple{Int,Int}")))    function set_width(a)
+        holder = Holder(0.5, 1)
+        holder.width = a
+        return holder.width
+    end
+    function set_item(a)
+        holder = Holder(0.5, 1)
+        holder.item = a
+        return holder.item
+    end
+    function change_open!(holder, is_width::Bool, a)
+        if is_width
+            holder.width = a
+        else
+            holder.item = a
+        end
+    end
+    function set_open_width(a)
+        holder = Holder(0.5, 1)
+        change_open!(holder, true, a)
+        return holder.width
+    end
+    function set_open_item(a)
+        holder = Holder(0.5, 1)
+        change_open!(holder, false, a)
+        return holder.item
+    end
+    function set_element(a)
+        items = [0.5]
+        items[1] = a
+        return items
+    end
+    function add_element(a)
+        items = [0.5]
+        push!(items, a)
+        return items
+    end
+    function make_floats(a)
+        return Float64[a, 1]
+    end
+    function make_choices(a)
+        return Union{Nothing,Int}[a][1]
+    end
+    function give_scale(a)
+        return with(() -> SCALE[], SCALE => a)
+    end
+    function make_row(a)
+        row = Row(a, a)
+        return Float64[row.width, row.size]
+    end
+    function make_own_row(a)
+        row = OwnRow(a)
+        return Float64[row.width, row.size]
+    end
+    function make_own_row(a, b)
+        row = OwnRow(a, b)
+        return Float64[row.width, row.size]
+    end
+    function call_one(action, a)
+        return action(a)
+    end
+    function call_two(action, a, b)
+        return action(a, b)
+    end
+    function call_two_only(action, a, b)
+        action(a, b)
+    end
+    function call_three(action, a, b, c)
+        return action(a, b, c)
+    end
+    function make_value(index::Int)::Any
+$(join("        if index == $index\n            return $value\n        end\n" for (index, value) in enumerate(OPEN_VALUES)))        return nothing
+    end
+    function compute(operation::Int, a, b, c)::Any
+$(join("        if operation == $index\n            $(changes_value(action) ? "$action\n            return a" : "return $action")\n        end\n" for (index, action) in enumerate(OPEN_ACTIONS)))        return nothing
+    end
+    function describe(value)::String
+        if value isa Int
+            return "Int \$value"
+        elseif value isa Bool
+            return "Bool \$value"
+        elseif value isa Float64
+            return "Float64 \$value"
+        elseif value isa Float32
+            return "Float32 \$value"
+        elseif value isa UInt8
+            return "UInt8 \$value"
+        elseif value isa Int32
+            return "Int32 \$value"
+        elseif value isa UInt32
+            return "UInt32 \$value"
+        elseif value isa UInt64
+            return "UInt64 \$value"
+        elseif value isa Int8
+            return "Int8 \$value"
+        elseif value isa Int16
+            return "Int16 \$value"
+        elseif value isa UInt16
+            return "UInt16 \$value"
+        elseif value isa Char
+            return "Char \$value"
+        elseif value isa Color
+            return "Color \$(value.red)"
+        elseif value isa Pen
+            return "Pen \$(value.width)"
+        elseif value isa String
+            return "String \$value"
+        elseif value isa Symbol
+            return "Symbol \$value"
+        elseif value isa Vector{Int}
+            return describe_all("Vector{Int}", value)
+        elseif value isa Vector{Float64}
+            return describe_all("Vector{Float64}", value)
+        elseif value isa Vector{String}
+            return describe_all("Vector{String}", value)
+        elseif value isa Vector{Any}
+            return describe_all("Vector{Any}", value)
+        elseif value isa Ptr{Nothing}
+            return "Ptr \$(UInt64(value))"
+        end
+        return "another value"
+    end
+    function describe_all(start::String, items)::String
+        text = start
+        index = 1
+        while index <= length(items)::Int
+            text = "\$text \$(describe(items[index]))"
+            index = index + 1
+        end
+        return text
+    end
+    function read_numbers(text::String)
+        numbers = [0]
+        for index in 1:ncodeunits(text)
+            byte = Int(codeunit(text, index))
+            if byte == 44
+                push!(numbers, 0)
+            else
+                numbers[length(numbers)] = numbers[length(numbers)] * 10 + byte - 48
+            end
+        end
+        return numbers
+    end
+    function run_action(text::String)
+        numbers = read_numbers(text)
+        return describe(compute(numbers[1], make_value(numbers[2]), make_value(numbers[3]), make_value(numbers[4])))
+    end
+    """
+
+"Whether a run ended because the language does not have what Julia does. The limit of the exponent of a float has a kind of fault of its own."
+is_limit(result::CallResult) = result.exception == "LimitError" || startswith(result.text, "the exponent ")
+
+"""
+What stock Julia gives for an action, in the form of `run_in_julia`. The print of a `MethodError` is slow, because it searches for near methods, so this function
+does not make its text.
+"""
+function run_action_in_julia(program_module, action, values)
+    try
+        return Giulia.passed, program_module.describe(program_module.compute(action, values...)), ""
+    catch exception
+        exception isa MethodError || return Giulia.stopped, describe_in_julia(exception, program_module), string(nameof(typeof(exception)))
+        return Giulia.stopped, "", "MethodError"
+    end
+end
+
+const ACTION_FUNCTIONS = Dict("==" => ==, "!=" => ==, "<" => isless, "<=" => isless, ">" => isless, ">=" => isless, "a[b]" => getindex, "a[c] = b" => setindex!)
+
+# The types of the places that change an array or an address in Julia, and then find no method for an element or for the next place.
+const CHANGED_PLACES = Dict("give_numbers(a)" => Vector{Int}, "make_row(a)" => Int)
+
+"Whether Julia has a method for the values of an action. The comparisons have a method for each two values that calls `isless`, which has none."
+function has_julia_method(action, values)
+    called = match(r"^call_\w+\((\S+), ", action)
+    called === nothing || return hasmethod(getglobal(Base, Symbol(called[1])), typeof(startswith(action, "call_three") ? ntuple(_ -> values[1], 3) : values[1:count_action_values(action)]))
+    haskey(CHANGED_PLACES, action) && return hasmethod(convert, Tuple{Type{CHANGED_PLACES[action]},typeof(values[1])})
+    action in PLACE_ACTIONS && return false
+    name = something(match(r"^a (\S+) b$", action), match(r"^([\w!]+)\(", action), match(r"^(-|!|a \^)", action), [action])[1]
+    called = get(() -> getglobal(Base, Symbol(name == "a ^" ? "^" : name)), ACTION_FUNCTIONS, name)
+    arguments = name == "a ^" ? (values[1], 2) : values[1:count_action_values(action)]
+    return hasmethod(called, typeof(arguments))
+end
+
+"Whether Julia throws a `MethodError` in place of another exception, because it can not print a struct below `AbstractChar` or `AbstractString` for the message."
+is_print_fault(action, values, result) = action == "a[b]" && result.exception == "ArgumentError" && values[2] isa Union{AbstractChar,AbstractString}
+
+"""
+The actions that differ from stock Julia, as texts, and the number of the limits. A limit is right where Julia goes on, where another exception stops it, or where
+it has a method that calls another one which it does not have.
+"""
+function find_wrong_actions(julia, calls, results)
+    wrong, limits = String[], Dict{String,Int}()
+    for ((action, places...), result) in zip(calls, results)
+        text = OPEN_ACTIONS[action]
+        values = map(julia.make_value, Tuple(places))
+        expected = run_action_in_julia(julia, action, values)
+        if is_limit(result)
+            limits[text] = get(limits, text, 0) + 1
+            last(expected) == "MethodError" && !has_julia_method(text, map(julia.make_value, Tuple(places))) || continue
+        elseif last(expected) == "MethodError" ? result.exception == "MethodError" || is_print_fault(text, values, result) : is_same(expected, result)
+            continue
+        end
+        push!(wrong, "$text for $(join((OPEN_VALUES[place] for place in places[1:count_action_values(text)]), ", ")): $(result.outcome) $(result.text) $(result.exception), and Julia $expected")
+    end
+    return wrong, limits
+end
+
+"Each action with each value at each place. For three values, the first one is mostly an array. The calls of a value have a few second values."
+function list_actions()
+    calls = NTuple{4,Int}[]
+    indexes = [1, 3, 4, 7, 11, 14, 18, 20, 25, 35]
+    for (action, text) in enumerate(OPEN_ACTIONS), a in eachindex(OPEN_VALUES)
+        count = count_action_values(text)
+        count == 3 && !occursin(r"\[|make_i|Pen|7|\(1", OPEN_VALUES[a]) && continue
+        others = startswith(text, "call_") ? indexes : eachindex(OPEN_VALUES)
+        for b in (count > 1 ? others : 1:1), c in (count > 2 ? indexes : (1:1))
+            push!(calls, (action, a, b, c))
+        end
+    end
+    return calls
+end
+
+"Compare some actions with stock Julia. Return how many there are, how many stopped because the language does not have what Julia has, and how many differ."
+function compare_actions(calls)
+    program = compile_program(OPEN_PROGRAM)
+    julia = define_in_julia(OPEN_PROGRAM; is_interpreted = true)
+    results = run_calls(program, [("run_action", join(call, ",")) for call in calls]; time_limit = 60.0)
+    wrong, limits = Base.invokelatest(find_wrong_actions, julia, calls, results)
+    foreach(println, wrong)
+    return (; actions = length(calls), limited = sum(values(limits); init = 0), different = length(wrong))
+end
+
+"Compare `count` random actions of all of them."
+compare_operations(random, count) = compare_actions(shuffle(random, list_actions())[1:count])

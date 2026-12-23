@@ -3678,7 +3678,8 @@ corrections. The other points are proposals of the assistant in the work on the 
 - **Rejected:** a slot of code for each list of exact types that a run meets. It is faster for a loop, and it makes a compilation in the middle of a run.
 - **Rejected:** the operations as trees in the language, with a test for each pair of types. The tree of `+` has 100 pairs, and each edit of the language text would compile it again.
 - **Cost:** a wrong type shows only when the test runs, and an operation with open types needs a call. The plan has the measures.
-- **Shown by:** [OpenOperationTest.jl](../../test/OpenOperationTest.jl), which gives each operation each pair of 39 values and compares the result, its type and its exception with stock Julia, and by the
+- **Shown by:** the comparison `operations` with [OperationComparison.jl](../../test/OperationComparison.jl), which gives each operation each pair of 39 values and compares the result, its type and
+  its exception with stock Julia, by [OpenOperationTest.jl](../../test/OpenOperationTest.jl) with a part of these pairs, and by the
   random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl), which use operations with open types.
 
 ## Open decisions

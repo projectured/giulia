@@ -945,9 +945,15 @@ function make_change(generator, variables)
         return "$name.x$place = $(make_placed_value(generator, variables, field_types[place], 2))"
     end
     kind = choose(generator, 1:6)
-    kind <= 3 && return "push!($name, $(make_placed_value(generator, variables, get_element(type), 2)))"
-    kind == 4 && return "if length($name) > 0\n$(choose(generator, ("pop!", "popfirst!")))($name)\nend"
-    return "$name[$(make_index(generator, variables, name, 1))] = $(make_placed_value(generator, variables, get_element(type), 2))"
+    open_array(action) = is_open_name(generator, action) ? open_value(generator, name) : name
+    if kind <= 3
+        return "push!($(open_array("push!")), $(make_placed_value(generator, variables, get_element(type), 2)))"
+    elseif kind == 4
+        action = choose(generator, ("pop!", "popfirst!"))
+        return "if length($name) > 0\n$action($(open_array(action)))\nend"
+    end
+    index = make_index(generator, variables, name, 1)
+    return "$(contains(index, r"\bend\b") ? name : open_array("setindex!"))[$index] = $(make_placed_value(generator, variables, get_element(type), 2))"
 end
 
 """
