@@ -1234,6 +1234,25 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test isempty(find_check_errors(visits * "function f(sizes::Vector{Int}, shape::Shape)\n visit(sizes, shape)\n return visit(sizes, Ring(2))\nend"))
         @test find_check_errors(visits * "function f(sizes::Vector{Int}, shape::Shape)\n return visit(sizes, shape) === nothing\nend") ==
               Dict("f(Vector{Int}, Shape)" => [(2, "visit(Vector{Int}, Shape) gives no value; a method that can fit has no `return` with a value")])
+        # After a call that never comes back, the function has another check, and a condition whose name lost its type there keeps nothing of the first check.
+        text = """
+            struct Shape
+                size::Int
+            end
+            function Base.:(==)(shape::Shape, size::Int)
+                return shape.size == size
+            end
+            function never(value::T) where {T}
+                return -value
+            end
+            function f()
+                requires(missing_name == 0)
+                provides(shape -> shape == 2)
+                value = never(nothing)
+                return Shape(1)
+            end
+            """
+        @test find_check_errors(text)["f()"] == [(2, "there is no variable or constant missing_name")]
         # A method that never comes back to its caller adds nothing to the result type.
         for ending in ("error(\"no area\")", "throw(shape)", "if shape isa Ring\n error(\"a ring\")\n else\n throw(shape)\n end", "while true\n end",
                        "try\n error(\"no area\")\n finally\n push!([1], 1)\n end", "try\n push!([1], 1)\n finally\n error(\"no area\")\n end",

@@ -2239,6 +2239,10 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         check_stop!(checker, node)
         return 0
     end
+    if !is_literal(node)
+        # An earlier check of the same tree gave the node a number that this check does not know.
+        node.target = 0
+    end
     type = 0
     if is_literal(node)
         type = get_literal_type(checker.program.names, node)
