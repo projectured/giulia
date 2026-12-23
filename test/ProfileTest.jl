@@ -53,7 +53,7 @@ const STEP_PROGRAM = TEXT_FUNCTIONS * """
                 sum = sum + length(numbers)
             end
             bytes = [0x01, 0x02, 0x03]
-            sum = sum + Int(popfirst!(bytes)) + ncodeunits("$sum of $(length(bytes))")
+            sum = sum + Int(popfirst!(bytes)) + ncodeunits("\$sum of \$(length(bytes))")
         end
         return make_number_text(sum)
     end
@@ -155,7 +155,7 @@ const REPORT_PROGRAM = """
         mktempdir() do folder
             path, report = build_step_process(folder), joinpath(folder, "report")
             program = compile_program(STEP_PROGRAM)
-            for (name, result, unknown) in (("run_steps", "213", 0), ("run_steps_with_throw", "103", 1), ("run_deep_steps", "1100", 0))
+            for (name, result, unknown) in (("run_steps", "239", 0), ("run_steps_with_throw", "103", 1), ("run_deep_steps", "1100", 0))
                 rm(report; force = true)
                 @test withenv(() -> only(run_calls(program, [(name, "")]; runtime_path = path)).text, "STEP_REPORT" => report) == result
                 counts = read_step_report(report)
