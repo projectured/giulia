@@ -4,7 +4,7 @@
 > [section 18](#18-the-probe-of-step-1) has the numbers. The owner accepted its proposal on 2026-12-20: a check counts down a word of the thread. Part 1 of step 2, the checks,
 > is done and on `main` since 2026-12-20. The owner accepted one change of point 2 of section 6 with it: a function that calls no function has no check at
 > its start ([section 19](#19-the-checks-part-1-of-step-2)). Part 2 of step 2, the tasks on one thread, is done too: the owner approved its design on 2026-12-23
-> ([section 20](#20-the-tasks-on-one-thread-part-2-of-step-2)). Step 3, the deterministic tests, has a design that waits for the word of the owner
+> ([section 20](#20-the-tasks-on-one-thread-part-2-of-step-2)). Step 3, the deterministic tests, is in work: the owner approved its design on 2026-12-23
 > ([section 21](#21-the-deterministic-tests-step-3)). It is the last of five language plans for the port of the projectured editor.
 
 ## 1. The goal
@@ -1038,7 +1038,7 @@ braces, `Channel{T}(size::Int) where {T}`, and a method whose result is the para
 
 ## 21. The deterministic tests: step 3
 
-**Status: a design of the assistant from 2026-12-23. The owner approved the start of step 3 on that day, and not yet this design.** It builds [section 9](#9-a-test-is-deterministic) for tasks on one thread.
+**Status: the owner approved this design on 2026-12-23,** with its three changes of the plan and its six parts. The other points are proposals of the assistant inside of it. It builds [section 9](#9-a-test-is-deterministic) for tasks on one thread.
 
 ```julia
 function test_save()
@@ -1058,7 +1058,7 @@ result until `person.json` has other bytes.
 
 ### Three changes of the approved plan
 
-These three points differ from sections 4 and 9. They need the word of the owner.
+These three points differ from sections 4 and 9. **The owner approved them on 2026-12-23.**
 
 **1. A task of `@async` gives way only when it waits, also in a test.** Section 9 says that a task goes to the end of the line after 10,000 checks. Section 20 then took the order of stock Julia with one thread, where only
 a wait lets another task run. With turns, a test could show what no run of Julia can show:
