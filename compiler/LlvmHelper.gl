@@ -37,8 +37,9 @@
 # `objectid` of a value of an open type uses the next one:
 #   27     compute_open_object_id(table, value)          gives the number that the code for the type of the value gives
 # The code of a method whose declaration `no_outside_effect` or `same_result` the run checks, and that of a C function, use the next one:
-#   28     active_declaration                            the slot of the method whose declaration is active, with the number of the fact, or 0;
-#                                                        the machine reads it in `objectid` of a value that can change
+#   28     active_declaration                            the slot of the method whose declaration is active, with the number of the fact, or 0; for a
+#                                                        test without the statement, this number below 0, because a test can print. The machine reads it
+#                                                        in `objectid` of a value that can change and in `print`
 # The code of a method whose declaration `reads_only` or `writes` the run checks uses the next two:
 #   29     active_writes_declaration                     the same for this declaration; the machine reads it in `GC.gc`, `fix_address!`,
 #                                                        `free_address!` and `objectid` of a value that can change
@@ -84,8 +85,11 @@
 # `Vector{T}(undef, count)` uses the next one:
 #   111    make_undefined_array(table, type, count, size, filler)   gives an array with `count` elements of a size, or throws for a bad count. Each
 #                                                        element is 0, or `filler` when this is not null
-# `rem` of two floats uses the last one:
+# `rem` of two floats uses the next one:
 #   112    compute_float_rest(table, x, y)               the exact rest of a division of two `Float64`
+# `print` and `println` use the last one:
+#   113    print_parts(table, parts, count, has_line_end)   gives the texts of the `count` values at `parts` to the output of the process, with a line
+#                                                        end after them when `has_line_end` is 1. It ends the run when `active_declaration` is above 0
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -227,7 +231,8 @@ const HELPER_JOIN_PARTS = 61
 const HELPER_FIND_LAST_CHARACTER = 62
 const HELPER_MAKE_UNDEFINED_ARRAY = 63
 const HELPER_FLOAT_REST = 64
-const HELPER_COUNT = 64
+const HELPER_PRINT_PARTS = 65
+const HELPER_COUNT = 65
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -239,7 +244,7 @@ function get_helper_name(helper::Int)
              "@compute_open_object_id", "@compute_content", "@throw", "@take_exception", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp",
              "@find_entry", "@make_tuple", "@find_part", "@take_part", "@llvm.memcpy.inline.p0.p0.i64", "@keep_calls", "@rethrow", "@make_backtrace",
              "@read_scoped_value", "@set_scoped_value", "@leave_scoped_values", "@drop_first", "@join_parts", "@find_last_character",
-             "@make_undefined_array", "@compute_float_rest"]
+             "@make_undefined_array", "@compute_float_rest", "@print_parts"]
     return names[helper]
 end
 
@@ -421,6 +426,9 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_FLOAT_REST
         return combine_texts(["define internal double @compute_float_rest(ptr %table, double %x, double %y) alwaysinline #0 {\n", read_machine(112),
             "  %rest = call double %f(ptr %table, double %x, double %y)\n  ret double %rest\n}\n"])
+    elseif helper == HELPER_PRINT_PARTS
+        return combine_texts(["define internal void @print_parts(ptr %table, ptr %parts, i64 %count, i64 %has_line_end) alwaysinline #0 {\n", read_machine(113),
+            "  call void %f(ptr %table, ptr %parts, i64 %count, i64 %has_line_end)\n  ret void\n}\n"])
     end
     return write_trace_helper(helper)
 end

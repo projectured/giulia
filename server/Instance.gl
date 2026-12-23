@@ -21,9 +21,6 @@ const INSTANCE_DROP = 0                      # the words at the end of a request
 const INSTANCE_KEEP = 1
 const INSTANCE_DROP_REASON = "the edit of the request did not take effect"
 const COPY_RESERVE = "GIULIA_COPY_RESERVE"    # the setting with the megabytes of free memory that a new copy of an instance must leave to the machine
-const PRINT_LIMIT = 10000                   # the bytes of a print that an answer shows whole
-const PRINT_START = 5000                    # the most bytes of the start and of the end of a longer print that an answer shows
-const PRINT_END = 4950
 const CODE_FILE_REFUSAL = "collect wrote a new code file after the start of the instance, so the instance can not take new code; start a new instance"
 const INSTANCE_CONNECTION_WAIT = 8           # connections that wait for the one that an instance serves
 const ERROR_NO_PROCESS = 3                   # `ESRCH`
@@ -314,6 +311,9 @@ function evaluate_in_instance(store::Store, holder::Holder, instance::TakenInsta
         printed = take_answer_print!(reader, text)
     end
     calls = take_waiting_calls!(reader, program)
+    output_size = take_instance_number!(reader)
+    output_start = take_instance_text!(reader)
+    output = ProgramOutput(output_size, output_start, take_instance_text!(reader))
     if outcome == INSTANCE_REFUSED
         refuse_request(store, combine_texts(["the request does not fit the instance: ", text]))
     end
@@ -334,6 +334,7 @@ function evaluate_in_instance(store::Store, holder::Holder, instance::TakenInsta
         close_file(connection)
     end
     write_text_field!(writer, "outcome", get_outcome_name(outcome))
+    write_output_field!(writer, output)
     if outcome != OUTCOME_PASSED
         fault = RunFault(kind, 0, 0, text)
         if has_fault_slot(kind)
@@ -1190,27 +1191,6 @@ function show_answer_print(bound::BoundProgram, printed::AnswerPrint)
         whole_size = whole_size + printed.counts[index] * (shown_size - ncodeunits(printed.names[index]))
     end
     return cut_answer_print(show_names(bound, printed.start), show_names(bound, printed.end_text), whole_size)
-end
-
-# The first 5,000 bytes of `start`, ` ⋯ n bytes ⋯ ` and the last 4,950 bytes of `end_text`, for a print of `whole_size` bytes. The start ends before a
-# byte that continues a character, and the end starts at the first byte of a character.
-function cut_answer_print(start::String, end_text::String, whole_size::Int)
-    start_size = PRINT_START
-    while start_size > 0 && is_continuation_byte(get_byte(start, start_size + 1))
-        start_size = start_size - 1
-    end
-    first = ncodeunits(end_text) - PRINT_END + 1
-    while first <= ncodeunits(end_text) && is_continuation_byte(get_byte(end_text, first))
-        first = first + 1
-    end
-    end_size = ncodeunits(end_text) - first + 1
-    return combine_texts([get_text_part(start, 1, start_size), " ⋯ ", make_number_text(whole_size - start_size - end_size), " bytes ⋯ ",
-                          get_text_part(end_text, first, ncodeunits(end_text))])
-end
-
-# Whether a byte of UTF-8 continues a character.
-function is_continuation_byte(byte::Int)
-    return byte >= 128 && byte < 192
 end
 
 # --------------------------------------------------------------------------------------------------------------------------------- the code

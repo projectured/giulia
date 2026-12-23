@@ -1878,7 +1878,7 @@ end
         end
         """
     calls = ["run_sum" => "", "run_sum" => "ab", "run_free" => "ab", "run_twice" => "", "run_twice" => "ab", "run_after" => "ab"]
-    broken(method) = (Giulia.stopped, "`$method(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`")
+    broken(method) = (Giulia.stopped, "`$method(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`")
     # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
     for copy_limit in (100, 0)
         program = compile_program(text; copy_limit)
@@ -1990,7 +1990,7 @@ end
     calls = [name => kind for name in ("run_same", "run_inside", "run_nested", "run_after") for kind in kinds]
     passed(numbers...) = [(Giulia.passed, string(number)) for number in numbers]
     broken(method, functions...) = [(Giulia.stopped, "`$method(Source)` declares `same_result`, and its run called the function `$name`") for name in functions]
-    of_effect = (Giulia.stopped, "`read_inside(Source)` declares `no_outside_effect`, and its run called the C function `getppid`")
+    of_effect = (Giulia.stopped, "`read_inside(Source)` declares `no_outside_effect`, and its run called the function `getppid`")
     # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
     for copy_limit in (100, 0)
         program = compile_program(text; copy_limit)
@@ -2098,7 +2098,7 @@ end
     names = ["run_effect", "run_search", "run_finally", "run_caught", "run_caught_fixed"]
     calls = [name => argument for name in names for argument in ("", "a")]
     passed(text) = (Giulia.passed, text)
-    broken = (Giulia.stopped, "`sum_caught(Source, Source)` declares `no_outside_effect`, and its run called the C function `getppid`")
+    broken = (Giulia.stopped, "`sum_caught(Source, Source)` declares `no_outside_effect`, and its run called the function `getppid`")
     for copy_limit in (100, 0), safety_level in (2, 1, 0)
         program = compile_program(text; copy_limit, safety_level)
         results = run_calls(program, calls)

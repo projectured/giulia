@@ -650,6 +650,8 @@ function make_statements(generator, variables, result_type, depth, must_return, 
             push!(lines, "$indent$(make_selecting_call(generator, variables, method, 2))\n")
         elseif kind == 17 && any(is_tuple, generator.types)
             push!(lines, make_taken_apart!(generator, variables, depth))
+        elseif kind == 18 && has_chance(generator, 0.5)
+            push!(lines, "$indent$(make_print(generator, variables))\n")
         else
             # The name of a variable tells its type, so it has one type on each path.
             type = choose(generator, generator.types)
@@ -853,6 +855,13 @@ function make_joined_text(generator, make_value_part)
         text *= is_name ? "\$" * value * choose(generator, ("", " ", ".x", "[1]", "(", "-")) : "\$($value)" * choose(generator, ("", " ", "b", "1", "!", "é", "\\n"))
     end
     return "\"$text\""
+end
+
+"A call of `print` or `println` with zero to three values."
+function make_print(generator, variables)
+    make_value_part(type) = make_value(generator, variables, type, 2)
+    values = join((make_text_value(generator, make_value_part) for _ in 1:choose(generator, 0:3)), ", ")
+    return "$(choose(generator, ("print", "println")))($values)"
 end
 
 "The smallest values of a type, for the end of the depth."

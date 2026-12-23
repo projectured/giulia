@@ -266,6 +266,8 @@ function describe_called_break(checker::FunctionChecker, summary::Summary, fact:
         return "this call has a step whose cost depends on a type that only the run knows"
     elseif fact == FACT_EXACT_TYPES
         return "the compiler can not say whether this call has a step whose cost depends on a type that only the run knows"
+    elseif value == FACT_ONLY_PRINTS
+        return combine_texts(["this call", describe_no(FACT_NO_OUTSIDE_EFFECT, true)])
     elseif value == FACT_NO
         return combine_texts(["this call", describe_no(fact, true)])
     end

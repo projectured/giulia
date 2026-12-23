@@ -261,7 +261,12 @@ end
 function gives_no_value(node::Node)
     name = node.name
     return node.kind == NODE_CALL && (name == NAME_PUSH || name == NAME_ERROR || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC ||
-                                      name == NAME_THROW || name == NAME_RETHROW)
+                                      name == NAME_THROW || name == NAME_RETHROW || is_print_name(name))
+end
+
+# Whether a name is `print` or `println`.
+function is_print_name(name::Int)
+    return name == NAME_PRINT || name == NAME_PRINTLN
 end
 
 # Whether the checker found that the code of a node calls a method: a call, or a form of the language with a value of the program, such as `stack[1]`
