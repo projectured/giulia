@@ -53,7 +53,7 @@ end
 function load_question!(program::Program, number::Int)
     link = program.store
     question = program.questions[number]
-    push!(link.questions, StoredQuestion(0, 0, 0, false, Int[], false, 0))
+    push!(link.questions, StoredQuestion(0, 0, 0, false, Int[], false, 0, 0))
     if link.check == 0
         return
     end
@@ -175,11 +175,29 @@ function load_records!(program::Program, number::Int)
         try_answer!(program, first_number)
     end
     stored = link.questions[number]
+    if stored.records_turn != link.turn
+        stored.records_turn = link.turn
+        stored.records_answer = 0
+        if length(question.records) > 0
+            question.records = list_new_records(question.records)
+        end
+    end
     if stored.records_answer != first_question.answer
         stored.records_answer = first_question.answer
         add_stored_records!(program, question, stored_number, first_read, first_question.answer)
     end
     return 0
+end
+
+# The records of a list that the memory did not read from the store.
+function list_new_records(records::Vector{Record})
+    found = Record[]
+    for record in records
+        if record.number == 0
+            push!(found, record)
+        end
+    end
+    return found
 end
 
 function add_stored_records!(program::Program, question::Question, number::Int, first_read::Int, first_answer::Int)

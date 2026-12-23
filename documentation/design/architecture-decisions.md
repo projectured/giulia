@@ -1509,7 +1509,8 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   only with the same count.
 - **Why the numbers of new texts:** a new request gives an answer the number of its text in the store, and reads the records that start with this answer.
   A holder kept the number above `NEW_ANSWER` from the time when it computed the answer, so it made an answer again that a record had. A copy reads the
-  texts that the store got since the holder read its program.
+  texts that the store got since the holder read its program. For the same reason a question reads its records again when it read them for an earlier
+  request: another branch can have stored one.
 - **Why a holder keeps no connection to the store:** a copy of a process in a transaction of SQLite has the counts of its locks in memory, but not the
   locks of the system, so a new connection in the copy can read without a lock. And each connection that a copy left open stayed in each next holder.
 - **Why `run` in a copy of the server:** a run lasts long, and a copy of a holder would keep the memory of the program of the holder for that time.
