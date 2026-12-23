@@ -3590,7 +3590,7 @@ of the branch gives one commit, with the files of `giulia save` and the text of 
 
 **Built in [Parser.gl](../../compiler/Parser.gl), [Printer.gl](../../compiler/Printer.gl), [Checker.gl](../../compiler/Checker.gl),
 [LlvmOperation.gl](../../compiler/LlvmOperation.gl) and [Machine.c](../../runtime/Machine.c)** by step 2 of
-[a program prints values and reads numbers](../../plan/pending/a-program-prints-values-and-reads-numbers.md). **The owner,** on 2026-12-22: `"$name"` and `string` are in the
+[a program prints values and reads numbers](../../plan/done/a-program-prints-values-and-reads-numbers.md). **The owner,** on 2026-12-22: `"$name"` and `string` are in the
 language, and the owner approved the rules P1 and P2 of the plan with it. The other points are proposals of the assistant in the work on the step.
 
 ```julia
@@ -4017,7 +4017,7 @@ giulia build main 'give_zero()' zero --small      135,259 bytes
 
 ## 173. A print is an effect of a method, and not of a test
 
-**Built** in step 3 of [a program prints values and reads numbers](../../plan/pending/a-program-prints-values-and-reads-numbers.md) ([Summary.gl](../../compiler/Summary.gl),
+**Built** in step 3 of [a program prints values and reads numbers](../../plan/done/a-program-prints-values-and-reads-numbers.md) ([Summary.gl](../../compiler/Summary.gl),
 [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [Machine.c](../../runtime/Machine.c), [Output.c](../../runtime/Output.c), [ProgramOutput.gl](../../server/ProgramOutput.gl)).
 **The owner** approved the proposals P2 to P6 of the plan on 2026-12-22: the values of a print are those of a text, a test can print without a statement, each call writes at once, and only
 `evaluate` and `explain` show the output. The other points are proposals of the assistant in the work on the step. [language.md](../package/compiler/language.md#a-print) has the rules.
@@ -4034,7 +4034,7 @@ giulia build main 'give_zero()' zero --small      135,259 bytes
 - **An error of the output ends an executable** with a reason, and no `catch` takes it. A full disk is no fault of the program, and `IOError` does not exist before
   [the plan of the files](../../plan/pending/a-program-has-tasks-files-and-processes.md).
 - **A test that declares `outside_effect` and only prints gets a warning,** as each `declares` that the compiler does not need.
-- **Rejected:** a print as an effect also in a test, no effect at all, and a buffer. [The plan](../../plan/pending/a-program-prints-values-and-reads-numbers.md#2-what-is-decided) has the reasons.
+- **Rejected:** a print as an effect also in a test, no effect at all, and a buffer. [The plan](../../plan/done/a-program-prints-values-and-reads-numbers.md#2-what-is-decided) has the reasons.
 - **Cost:** two names of the language, one entry of the machine, and 10 kB of memory for each instance. A program with an own function `print` or `println` gets an error with this version of
   Giulia, and a `rename` of the function repairs it.
 - **Shown by:** [PrintTest.jl](../../test/PrintTest.jl), which has a test for each place of the text and each kind of method, and compares an executable with stock Julia. The random programs of
@@ -4042,7 +4042,7 @@ giulia build main 'give_zero()' zero --small      135,259 bytes
 
 ## 176. The run process reads a number from a text as Julia does
 
-**Built** in step 4 of [a program prints values and reads numbers](../../plan/pending/a-program-prints-values-and-reads-numbers.md) ([NumberText.c](../../runtime/NumberText.c),
+**Built** in step 4 of [a program prints values and reads numbers](../../plan/done/a-program-prints-values-and-reads-numbers.md) ([NumberText.c](../../runtime/NumberText.c),
 [Checker.gl](../../compiler/Checker.gl), [LlvmOperation.gl](../../compiler/LlvmOperation.gl)).
 **The owner** approved the proposal P7 of the plan on 2026-12-22, that `parse` takes a written type of numbers and no `base`, and added `tryparse`. The other points are proposals of the
 assistant in the work on the step. [language.md](../package/compiler/language.md#a-number-from-a-text) has the rules.
@@ -4060,7 +4060,7 @@ assistant in the work on the step. [language.md](../package/compiler/language.md
 - **Rejected:** functions of the library in the language, because an argument that is a type waits for the type parameters. A table of all powers of five with 128 bits, as in Julia: 10 kB for the
   one text in 11 that the short way now gives to the C library.
 - **Cost:** three names of the language, one entry of the machine, two faults, and more bytes in the small run process of each executable
-  ([the plan](../../plan/pending/a-program-prints-values-and-reads-numbers.md#7-the-measures) has the number). The first float that needs a power of five makes the table, in about 2 ms.
+  ([the plan](../../plan/done/a-program-prints-values-and-reads-numbers.md#7-the-measures) has the number). The first float that needs a power of five makes the table, in about 2 ms.
   A program with an own function `parse` or `tryparse` gets an error with this version of Giulia, and a `rename` of the function repairs it.
 - **Shown by:** [NumberTextTest.jl](../../test/NumberTextTest.jl). It also builds [the towers of Hanoi](../../test/HanoiProgram.gl) and compares the output for 1 to 10 disks with that of stock Julia.
   The random programs of the comparisons call `parse` and `tryparse`, and the comparison `conditions` has a method that throws an `OverflowError`.
