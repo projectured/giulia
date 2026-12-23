@@ -2307,6 +2307,63 @@ end
     end
 end
 
+@testset "a run at level 2 counts the text of `unsafe_string` as a new value, and no struct that it reads from the memory of C" begin
+    text = TEXT_FUNCTIONS * """
+        const LIBC = "libc.so.6"
+        struct Row
+            count::Cint
+            next::Ptr{Row}
+        end
+        # A call that selects its method gives an address a box, and a struct that can change goes there as it is.
+        mutable struct Memory
+            rows::Ptr{Row}
+        end
+        abstract type Action end
+        struct Load <: Action
+        end
+        struct Store <: Action
+        end
+        struct ReadText <: Action
+        end
+        function act!(action::Load, memory::Memory)
+            return Int(unsafe_load(memory.rows, 2).count)
+        end
+        function act!(action::Store, memory::Memory)
+            row = unsafe_load(memory.rows)
+            unsafe_store!(memory.rows, Row(row.count + Cint(5), memory.rows), 2)
+            return Int(unsafe_load(unsafe_load(memory.rows, 2).next, 2).count)
+        end
+        function act!(action::ReadText, memory::Memory)
+            unsafe_store!(Ptr{UInt8}(memory.rows), UInt8(65))
+            return ncodeunits(unsafe_string(Ptr{UInt8}(memory.rows)))
+        end
+        # The compiler does not know the method that runs, so the declaration counts.
+        function act_only!(action::Action, memory::Memory)
+            declares(makes_nothing)
+            return act!(action, memory)
+        end
+        function find_action(text::String)::Action
+            if text == "load"
+                return Load()
+            elseif text == "store"
+                return Store()
+            end
+            return ReadText()
+        end
+        function run_action(text::String)
+            memory = Memory(ccall((:calloc, LIBC), Ptr{Row}, (Csize_t, Csize_t), Csize_t(2), Csize_t(16)))
+            return make_number_text(act_only!(find_action(text), memory))
+        end
+        """
+    calls = ["run_action" => action for action in ("load", "store", "text")]
+    ends = [(Giulia.passed, "0"), (Giulia.passed, "5"), (Giulia.stopped, "`act_only!(Action, Memory)` declares `makes_nothing`, and its run made a value")]
+    for copy_limit in (100, 0)
+        @test [(result.outcome, result.text) for result in run_calls(compile_program(text; copy_limit), calls)] == ends
+        # Stock Julia has no check, so only the calls that keep the declaration are the same there.
+        @test find_differences(text, calls[1:2]; copy_limit) == []
+    end
+end
+
 @testset "a run at level 2 ends when a method that declares `no_outside_effect` reaches a C function" begin
     text = TEXT_FUNCTIONS * """
         const LIBC = "libc.so.6"
