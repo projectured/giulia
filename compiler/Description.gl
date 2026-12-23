@@ -425,7 +425,7 @@ function get_call_name(program::Program, slot::Int)
     for index in (1 + count_called_values(names, slot)):length(types)
         push!(texts, combine_texts(["::", get_julia_type_name(program, types[index])]))
     end
-    return combine_texts([get_called_name(program, slot), "(", join_texts(texts, ", "), get_called_keywords(program, slot), ")"])
+    return combine_texts([get_call_head(program, slot), "(", join_texts(texts, ", "), get_called_keywords(program, slot), ")"])
 end
 
 # The keywords in the name of a call, as `; width::Int64`, or "".
@@ -445,7 +445,7 @@ function get_called_keywords(program::Program, slot::Int)
 end
 
 # The name of the function that the call of a slot calls, in the form of `get_call_name`.
-function get_called_name(program::Program, slot::Int)
+function get_call_head(program::Program, slot::Int)
     names = program.names
     slot = get_named_slot(names, slot)
     text = get_text(names, slot)
@@ -473,7 +473,7 @@ end
 function make_call_text(program::Program, slot::Int)
     names = program.names
     if has_slot_start(names, slot, METHODS_SLOT_START)
-        return show_thing_names(program, combine_texts([get_called_name(program, slot), "\n", get_call_name(program, slot), "\n",
+        return show_thing_names(program, combine_texts([get_call_head(program, slot), "\n", get_call_name(program, slot), "\n",
             get_called_keywords(program, slot)]))
     elseif is_c_slot(names, slot) || is_type_slot(names, slot) || is_selection_slot(names, slot) || has_slot_start(names, slot, FIRST_SLOT_START) ||
            find_slot_byte(get_text(names, slot), 40) == 0
