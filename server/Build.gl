@@ -174,7 +174,7 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
     bytes = UInt8[]
     for index in 1:length(slots)
         slot = slots[index]
-        method = get_positional_slot(names, slot)
+        method = get_shown_method(names, get_positional_slot(names, slot))
         tree = find_method_tree(program, slot)
         fact = 0
         if tree.kind == NODE_FUNCTION
@@ -289,7 +289,7 @@ function append_struct_conditions!(bytes::Vector{UInt8}, bound::BoundProgram, sl
 end
 
 # The tree of the method whose text has the code of a slot, or a `NODE_NONE` for a slot whose code the compiler makes. The slot that names each
-# keyword of a method has the code of its body. A closure has the tree of its own code, which is a part of the text of its method.
+# keyword of a method has the code of its body, and an exact code has the tree with its types. A closure has the tree of its own code, which is a part of the text of its method.
 function find_method_tree(program::Program, slot::Int)
     names = program.names
     if is_closure_slot(names, slot) && find_code_definition(program, slot) != 0
@@ -299,7 +299,7 @@ function find_method_tree(program::Program, slot::Int)
         return make_node(NODE_NONE, 0, Node[])
     end
     method = get_positional_slot(names, slot)
-    if ask(program, ASK_SOURCE, method) == ""
+    if ask(program, ASK_SOURCE, get_general_slot(names, method)) == ""
         return make_node(NODE_NONE, 0, Node[])
     end
     tree = ask_tree(program, method)
@@ -330,12 +330,14 @@ function list_reached_faults(bound::BoundProgram, start::Int)
     return reached
 end
 
-# Whether a run of a function can reach another one, directly or through other functions, or is this function. The search goes from the called function to its
-# callers, and to the functions that can select it when they run.
+# Whether a run of a function can reach another one, directly or through other functions, or is this function. The search goes from the slots of the called
+# function to its callers, and to the functions that can select it when they run.
 function can_reach(bound::BoundProgram, made::MadeCallers, slot::Int, called::Int)
     seen = make_number_map()
-    set_value!(seen, called, 1)
-    waiting = [called]
+    waiting = list_code_slots(bound.program, called)
+    for next in waiting
+        set_value!(seen, next, 1)
+    end
     while length(waiting) > 0
         next = pop!(waiting)
         if next == slot

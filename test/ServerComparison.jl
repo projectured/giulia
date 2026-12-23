@@ -414,6 +414,7 @@ function choose_random_test(random)
                          "return $(rand(random, RANDOM_NAMES["function"]))($(value())) == $(value())",
                          "return $(rand(random, RANDOM_NAMES["constant"])) == $(value())",
                          "return $(make_struct()) $(rand(random, ("==", "!=", "<"))) $(make_struct())",
+                         "return $(make_struct("$(rand(random, RANDOM_NAMES["struct"])){Int}")).a == $(value())",
                          "return length($(make_struct())) == $(value())",
                          "if $(value()) == 2\n        error(\"stop $(value())\")\n    end\n    return true"])
     return "function test_$(rand(random, ("a", "b", "c")))()\n    $body\nend\n"

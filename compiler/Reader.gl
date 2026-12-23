@@ -329,8 +329,8 @@ function find_slots!(reading::Reading)
     end
 end
 
-# The number of the place of a definition in a program: `State` for a struct, `LIMIT` for a constant, `wrap(Int)` for a method, and `keeps wrap` for the
-# set of a function.
+# The number of the place of a definition in a program: `State` for a struct, `LIMIT` for a constant, `wrap(Int)` for a method, `Box{#1}(Any)` for
+# `function Box{T}(value) where {T}`, and `keeps wrap` for the set of a function.
 function find_slot(names::TextTable, tree::Node)
     if has_function_set(tree)
         return get_function_set_slot(names, tree.name)
@@ -343,7 +343,10 @@ function find_slot(names::TextTable, tree::Node)
             push!(types, argument.children[1].name)
         end
     end
-    if has_type_parameters(tree)
+    made = find_made_type(names, tree)
+    if made != 0
+        return find_made_type_slot(names, made, types, get_type_parameters(tree))
+    elseif has_type_parameters(tree)
         types = compute_slot_types(names, types, get_type_parameters(tree))
     end
     return get_slot!(names, tree.name, types)
@@ -511,10 +514,14 @@ end
 
 const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `popfirst!`, `copy`, `getindex`, `setindex!`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol` and `String`"
 
+const NO_TYPED_CONDITION = "a `maintains` of a struct with type parameters is not in the language yet"
+
 # A condition names a struct of the program. Only the checker knows whether the name is one.
 function check_maintained_type!(reading::Reading, node::Node)
     type = node.children[1].children[1].children[1]
-    if type.kind != NODE_NAME || !is_own_type(reading.names, type.name)
+    if type.kind == NODE_PARAMETERS && is_own_type(reading.names, type.name)
+        add_error!(reading, node.line, NO_TYPED_CONDITION)
+    elseif type.kind != NODE_NAME || !is_own_type(reading.names, type.name)
         add_error!(reading, node.line, "a `maintains` names a struct of the program")
     end
 end
@@ -940,7 +947,8 @@ end
 
 function check_function_name!(reading::Reading, node::Node)
     name = get_text(reading.names, node.name)
-    if is_julia_name(name) && !(node.kind == NODE_FUNCTION && takes_methods(node.name))
+    # Only a type of the program can have braces behind its name, so the checker says when the program has no such type.
+    if is_julia_name(name) && !has_name_braces(node) && !(node.kind == NODE_FUNCTION && takes_methods(node.name))
         add_error!(reading, node.line, combine_texts(["a function can not have the name ", name, ", because Julia uses it"]))
     end
 end
@@ -955,6 +963,9 @@ function check_function_set!(reading::Reading, node::Node)
 end
 
 function check_function_definition!(reading::Reading, node::Node)
+    if has_name_braces(node)
+        check_method_braces!(reading, node, node.children[4])
+    end
     arguments = node.children[1].children
     check_typed_names!(reading, arguments, "argument")
     reader = make_path_reader(reading, has_result(node.children[3]))
@@ -984,6 +995,22 @@ function check_function_definition!(reading::Reading, node::Node)
     end
     if check_statements_from!(reader, block, first, assigned) && reader.gives_value
         add_error!(reading, node.line, combine_texts(["a path through ", get_text(reading.names, node.name), " ends without `return`"]))
+    end
+end
+
+# Check the types in the braces behind the name of a method, and make one name of each.
+function check_method_braces!(reading::Reading, method::Node, braces::Node)
+    if has_number(reading.type_parameters, method.name)
+        add_code_error!(reading, method, combine_texts([get_text(reading.names, method.name), " is a type parameter, so nothing stands in braces behind it"]))
+    end
+    check_whole_type!(reading, braces)
+    for part in braces.children
+        type = read_type_part!(reading, part, false)
+        if type != 0
+            part.name = type
+            part.kind = NODE_NAME
+            part.children = Node[]
+        end
     end
 end
 
@@ -1611,6 +1638,9 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
         return
     elseif node.name == NAME_INVOKE
         check_invoke!(reader, node, assigned)
+        return
+    elseif is_random_name(node.name)
+        check_random_call!(reader, node, assigned)
         return
     elseif node.name == NAME_RETHROW || node.name == NAME_CATCH_BACKTRACE
         name = get_text(reader.reading.names, node.name)

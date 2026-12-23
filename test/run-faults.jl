@@ -104,7 +104,7 @@ end
 const COMPILER_PARTS = [
     "the reader" => (["Text", "TextTable", "FixedNames", "Token", "Node", "FloatBits", "Note", "Parser", "JuliaNames", "Reader"],
                      ["ReaderTest", "NamesTest", "PrinterTest", "ReaderComparisonTest"]),
-    "the type parameters" => (["TypeParameter"], ["ReaderTest", "BinderTest", "CheckerTest"]),
+    "the type parameters" => (["TypeParameter", "BracesType", "TypeMatch", "GeneralCheck", "Stop", "ExactMessage"], ["ReaderTest", "BinderTest", "CheckerTest", "StopTest"]),
     "the printer" => (["Printer", "ShownText", "SavedText"], ["SaveTest", "PrinterTest", "QueryTest"]),
     "the things and the edits" => (["Thing", "Binder", "Edit", "Use", "Place", "WholeText", "Field"], ["StoreTest", "WholeTextTest", "BinderTest"]),
     "the merge and the load" => (["Merge", "Load"], ["LoadTest", "MergeTest"]),
@@ -113,6 +113,7 @@ const COMPILER_PARTS = [
     "the closures" => (["Closure", "ClosureCheck"], ["ClosureTest", "CheckerTest"]),
     "the scoped values" => (["ScopedValue"], ["ScopedValueTest", "CheckerTest"]),
     "the tasks" => (["Task"], ["TaskTest", "ReaderTest"]),
+    "the random numbers" => (["Random"], ["RandomTest", "TestRunTest", "CheckerTest"]),
     "the tuples" => (["Tuple", "NamedTuple", "TupleCheck", "LlvmTuple"], ["TupleTest", "NamedTupleTest", "ReaderTest", "CheckerTest"]),
     "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "StructCondition", "StructStep", "Cycle", "Description", "EmptyStore", "NoStore"], ["CheckedProgramTest", "KeptAnswerTest", "QuestionTest", "MergeTest"]),
     "the machine code" => (["Layout", "SelectionCode", "OpenOperation", "LlvmText", "StructCheck", "LlvmHelper", "LlvmOperation", "CodeText"], ["CodeTest", "StructCheckTest", "TestRunTest", "LanguageTest"])]

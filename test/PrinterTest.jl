@@ -383,11 +383,14 @@ end
           "function (limit::AtLeast)(value::Int, more::Int = 2; k::Int)::Bool\n    return value >= limit.bound\nend\n\n@noinline function (::Box{Int})()\n    return 1\nend\n"
     @test print_text("mutable struct Pair{K,V <: Item}<:Base{K , V}; first::K ; end; abstract type Base{K,V<:Any}end;const Cell=Box{ Any }") ==
           "mutable struct Pair{K, V<:Item} <: Base{K,V}\n    first::K\nend\n\nabstract type Base{K, V} end\n\nconst Cell = Box{Any}\n"
+    made = "@noinline function Box{Vector{T},S}(x::T; y::Int = 1)::Box{T,S} where {T<:Item, S} # why\n    return new(x)\nend\n"
+    @test print_text(made) == made && print_text("function Box{ T , Int }( x ) where T\n return x;end") == "function Box{T,Int}(x) where {T}\n    return x\nend\n"
     # A long signature with type parameters has a place for a new line, and no line is too long.
     for count in 1:12, size in 1:12
         arguments = join(["argument_$index::Vector{Type$index}" for index in 1:count], ", ")
         parameters = join(["Type$index<:Item" for index in 1:size], ", ")
         @test find_printer_fault("function f($arguments)::Vector{Type1} where {$parameters}\n return 1\nend") === nothing
+        @test find_printer_fault("function Box{Type1,$(join(("Vector{Type$index}" for index in 1:size), ","))}($arguments) where {$parameters}\n return 1\nend") === nothing
     end
 
     # The first line of a value beside two names is too long, so the value starts a new line.

@@ -89,7 +89,7 @@ function answer_profile(store::Store, holder::Holder, branch::String, reference:
     if run.outcome != OUTCOME_PASSED
         write_key!(writer, "end")
         open_object!(writer)
-        write_outcome!(writer, bound, TestResult(slot, run.outcome, run.signal, false, Int[], Int[], run.fault, run.calls))
+        write_outcome!(writer, bound, TestResult(slot, run.outcome, run.signal, false, Int[], Int[], run.fault, run.calls, make_waiting_tasks(0)))
         close_object!(writer)
     end
     write_number_field!(writer, "samples", run.sample_count)
@@ -141,7 +141,8 @@ function run_profile(program::Program, slot::Int, result_type::String, time_limi
         end
     end
     bytes = UInt8[]
-    for word in [largest, length(reached), find_slot_number(use, reached, slot), use.callers[1], time_limit, PROFILE_SAMPLE_COUNT]
+    has_test_clock = is_test_slot(program, slot) && !declares_outside_effect(program, slot)
+    for word in [largest, length(reached), find_slot_number(use, reached, slot), use.callers[1], time_limit, PROFILE_SAMPLE_COUNT, Int(has_test_clock)]
         append_word!(bytes, word)
     end
     for index in 1:length(reached)

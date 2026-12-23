@@ -67,6 +67,7 @@ function make_random_text(random, checked)
         choice == 4 && return "Val{:$(choose_name(random, "function"))}"
         return "$(make_name("struct")){Vector{$(isempty(parameter) ? "Int" : parameter)}}"
     end
+    make_braces_part() = !isempty(parameter) && rand(random) < 0.7 ? parameter : rand(random) < 0.5 ? "Int" : make_name("struct")
     # A type of a field or of an argument. The open types are an abstract type, `Any` and a union. A name of the type `Any` has no `::`, as the server
     # prints it.
     typed(name) = (written = type(); written == "Any" ? name : "$name::$written")
@@ -82,7 +83,7 @@ function make_random_text(random, checked)
     end
     function make_value(depth)
         rand(random) < 0.05 && return "nothing"
-        choice = rand(random, 1:(depth == 0 ? 3 : 7))
+        choice = rand(random, 1:(depth == 0 ? 3 : 8))
         choice == 1 && return string(rand(random, 0:9))
         choice == 2 && return make_name("constant")
         choice == 3 && return "x.$(choose_name(random, "field"))"
@@ -91,6 +92,7 @@ function make_random_text(random, checked)
             name, count = rand(random, OWN_METHODS)
             return write_call(name, ["x"; [make_value(depth - 1) for _ in 2:count]])
         end
+        choice == 6 && return "$(make_name("struct")){$(make_braces_part())}($(join((make_value(depth - 1) for _ in 1:rand(random, 0:2)), ", ")))"
         return "$(make_name("function"))($(join((make_value(depth - 1) for _ in 1:rand(random, 0:2)), ", ")))"
     end
     # What each value of a struct keeps reads the value.
@@ -151,6 +153,10 @@ function make_random_text(random, checked)
         (name, count), first_type = rand(random, OWN_METHODS), make_name("struct")
         other = count == 1 ? "" : ", $(rand(random) < 0.7 ? "y::$first_type" : typed("y"))"
         head = "$(write_method_name(name, first.(OWN_METHODS)))($argument::$first_type$other)$parameters"
+    end
+    if rand(random) < 0.1
+        # A method of a type in braces, whose name is that of the type.
+        head = "$(make_name("struct", 0.1)){$(make_braces_part())}($(typed(argument)))$parameters"
     end
     test = rand(random) < 0.2 ? " if $argument isa $(rand(random) < 0.1 ? make_braces_type() : make_name("struct"))\n  return $(make_value(1))\n end\n" : ""
     return "function $head\n" * make_condition("requires") * make_condition("provides") * make_declaration() * make_kept() *

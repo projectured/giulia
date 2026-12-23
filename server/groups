@@ -15,6 +15,10 @@ compiler/Field.gl
 compiler/Question.gl
 compiler/Layout.gl
 compiler/Subtype.gl
+compiler/BracesType.gl
+compiler/TypeMatch.gl
+compiler/GeneralCheck.gl
+compiler/Stop.gl
 compiler/Tuple.gl
 compiler/NamedTuple.gl
 compiler/Selection.gl
@@ -44,6 +48,7 @@ compiler/Use.gl
 compiler/Condition.gl
 compiler/Summary.gl
 compiler/Task.gl
+compiler/Random.gl
 compiler/Cause.gl
 compiler/Restriction.gl
 compiler/StructCondition.gl
@@ -54,6 +59,7 @@ compiler/Edit.gl
 compiler/ShownText.gl
 compiler/SavedText.gl
 compiler/Query.gl
+compiler/ExactMessage.gl
 compiler/Load.gl
 compiler/WholeText.gl
 compiler/Merge.gl

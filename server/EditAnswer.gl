@@ -699,10 +699,10 @@ function write_change!(writer::JsonWriter, bound::BoundProgram, changed::Changed
     close_object!(writer)
     if old_result != result
         callers = Int[]
-        for caller in list_calling_definitions(old_bound, old_slot, true)
+        for caller in list_old_calling_definitions(old_bound, old_slot)
             push!(callers, move_name(old_bound, bound, caller))
         end
-        for caller in list_calling_definitions(bound, slot, false)
+        for caller in find_method_callers(bound, slot).definitions
             add_number!(callers, caller)
         end
         shown = Int[]

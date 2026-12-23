@@ -275,7 +275,8 @@ end
 
 # The codes of a method for its default values: first those of its keywords, and then those of its other arguments. Each code computes the default value of
 # its own argument, and the other values that it computes belong to the codes before it.
-function list_default_codes(names::TextTable, slot::Int, tree::Node)
+function list_default_codes(program::Program, slot::Int, tree::Node)
+    names = program.names
     codes = DefaultCode[]
     method = get_positional_slot(names, slot)
     given = list_keywords(tree)
@@ -292,14 +293,19 @@ function list_default_codes(names::TextTable, slot::Int, tree::Node)
         end
     end
     types = get_slot_types(names, method)
+    exact_types = get_method_types(program, method)
     count = length(types)
     while count > 0
         argument = tree.children[1].children[count]
         if length(argument.children) != 2
             return codes
         end
-        call = get_slot!(names, tree.name, copy_first_types(types, count - 1))
-        push!(codes, DefaultCode(make_selection_slot(names, DEFAULT_SLOT_START, call), get_argument_name(names, argument, count), argument.children[2]))
+        code = make_selection_slot(names, DEFAULT_SLOT_START, get_slot!(names, find_function_name(program, method), copy_first_types(types, count - 1)))
+        if is_exact_slot(names, method)
+            # The arguments that the call gives can leave a type parameter without a type.
+            code = find_called_slot(program, code, tree.name, copy_first_types(exact_types, count - 1))
+        end
+        push!(codes, DefaultCode(code, get_argument_name(names, argument, count), argument.children[2]))
         count = count - 1
     end
     return codes
@@ -309,7 +315,7 @@ end
 function check_default_values!(checker::FunctionChecker, facts::Vector{Int}, broken::Vector{Int})
     program = checker.program
     names = program.names
-    for code in list_default_codes(names, checker.slot, checker.tree)
+    for code in list_default_codes(program, checker.slot, checker.tree)
         asked = Int[]
         for fact in facts
             if !has_number(broken, fact)

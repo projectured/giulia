@@ -152,6 +152,7 @@ function write_function_code!(writer::LlvmWriter)
     write_memory_marks!(writer)
     write_start_check!(writer, checker.tree.children[3])
     write_declaration_start!(writer)
+    write_clock_line!(writer)
     write_memory_start!(writer)
     write_writes_start!(writer)
     write_measure_start!(writer)
@@ -499,6 +500,18 @@ function write_declaration_start!(writer::LlvmWriter)
         own = add_value!(writer, ["select i1 ", is_stronger, ", i64 ", writer.outer_declaration, ", i64 ", own])
     end
     add_line!(writer, ["store i64 ", own, ", ptr ", writer.declaration_address])
+end
+
+# The line of a code text of a test that declares `outside_effect`, so its run has the clocks and the random numbers of the system. The store finds a kept result
+# by the code of the test. So the line gives this code another key than that of the same test without the declaration, whose run has its own clock and numbers.
+const SYSTEM_CLOCK_LINE = "; a test with the clocks of the system"
+
+function write_clock_line!(writer::LlvmWriter)
+    checker = writer.checker
+    declared = find_declared_value(checker.program.names, checker.tree.children[3], FACT_NO_OUTSIDE_EFFECT)
+    if declared == FACT_NO && is_test_method(checker.program, checker.slot, checker.tree)
+        add_line!(writer, [SYSTEM_CLOCK_LINE])
+    end
 end
 
 # Whether the run checks the measure of the method of a tree: at the safety level 2, for a method that declares `ends`. The answer comes from
@@ -1306,6 +1319,9 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
     elseif node.name == NAME_ERROR && node.kind == NODE_CALL
         write_error!(writer, node)
         return false
+    elseif node.kind == NODE_STOP
+        write_stop!(writer, node)
+        return false
     elseif node.name == NAME_THROW && node.kind == NODE_CALL && is_missing_method(writer.checker, node.children[1])
         note_node!(writer, node)
         add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_METHOD), ", i64 0, i64 \$",
@@ -1355,6 +1371,9 @@ function write_return!(writer::LlvmWriter, node::Node)
     if length(node.children) == 0
         leave_handlers!(writer, 0)
         write_end!(writer, NAME_NOTHING, "")
+        return
+    elseif node.children[1].kind == NODE_STOP
+        write_stop!(writer, node.children[1])
         return
     end
     value = ""
@@ -2024,7 +2043,7 @@ function write_array_loop!(writer::LlvmWriter, node::Node)
     elements = add_value!(writer, ["load ptr, ptr ", values])
     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", index])
     element = add_value!(writer, ["load ", type, ", ptr ", address])
-    if can_be_undefined(writer.checker.program, element_type)
+    if can_be_undefined(writer.checker, element_type)
         note_node!(writer, node.children[1])
         write_defined_check!(writer, element, element_type)
     end
@@ -2068,7 +2087,9 @@ function write_passed_value!(writer::LlvmWriter, node::Node)::String
 end
 
 function write_node_value!(writer::LlvmWriter, node::Node)::String
-    if node.kind == NODE_INTEGER
+    if node.kind == NODE_STOP
+        return write_stopped_value!(writer, node)
+    elseif node.kind == NODE_INTEGER
         return make_number_text(node.name)
     elseif node.kind == NODE_FLOAT
         return write_float!(writer, node)
@@ -2131,7 +2152,7 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_invoke!(writer, node)
     elseif node.name >= FIRST_SIGN && node.name <= LAST_SIGN
         return write_operator!(writer, node)
-    elseif node.name == NAME_NEW
+    elseif is_name_of_new(writer.checker.program.names, node.name)
         return write_call!(writer, node)
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         return write_language_call!(writer, node)
@@ -2357,7 +2378,7 @@ end
 
 # Write the check that an element of an array has a value (`can_be_undefined`).
 function write_defined_check!(writer::LlvmWriter, value::String, type::Int)
-    if can_be_undefined(writer.checker.program, type)
+    if can_be_undefined(writer.checker, type)
         write_address_check!(writer, value, type)
     end
 end
@@ -2371,7 +2392,7 @@ function write_address_check!(writer::LlvmWriter, value::String, type::Int)
     elseif type == NAME_SYMBOL
         write_check!(writer, ["icmp ne i64 ", value, ", 0"], FAULT_UNDEFINED, "0", "0")
     else
-        place = find_undefined_field(checker.program, type)
+        place = find_undefined_field(checker, type)
         field = add_value!(writer, ["extractvalue ", llvm_type, " ", value, ", ", make_number_text(place - 1)])
         layout = get_layout!(checker, type)
         write_address_check!(writer, field, layout.field_types[place])
@@ -2421,7 +2442,7 @@ function write_undefined_array!(writer::LlvmWriter, node::Node)
     count = write_value!(writer, node.children[1])
     element_type = get_element_type(checker.program.names, node.type)
     filler = "null"
-    if holds_nothing_first(checker.program, element_type)
+    if holds_nothing_first(checker, element_type)
         filler = write_empty_value!(writer, NAME_NOTHING_TYPE)
     end
     note_node!(writer, node)
@@ -2681,7 +2702,7 @@ end
 # The types of the arguments of a called slot. The slot `select f(T)` gets each argument as one pointer, and the code of a closure gets the closure first.
 function get_called_types(checker::FunctionChecker, slot::Int)
     names = checker.program.names
-    types = get_slot_types(names, slot)
+    types = get_method_types(checker.program, slot)
     if has_slot_start(names, slot, SELECT_SLOT_START)
         for index in 1:length(types)
             types[index] = NAME_ANY

@@ -312,6 +312,11 @@ function is_test_method(program::Program, slot::Int, tree::Node)
            ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST && !has_keywords(ask_tree(program, slot))
 end
 
+# Whether the method in a slot declares `outside_effect`. A test that does has the clocks of the system, and it runs each time.
+function declares_outside_effect(program::Program, slot::Int)
+    return find_declared_value(program.names, ask_tree(program, slot).children[3], FACT_NO_OUTSIDE_EFFECT) == FACT_NO
+end
+
 # Whether a value of a fact comes from a declaration of the method.
 function is_declared_value(value::Int)
     return value == FACT_DECLARED_YES || value == FACT_DECLARED_NO
@@ -1127,7 +1132,7 @@ end
 # such element.
 function add_undefined_throws!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
     names = checker.program.names
-    if type != 0 && is_vector_type(names, type) && can_be_undefined(checker.program, get_element_type(names, type))
+    if type != 0 && is_vector_type(names, type) && can_be_undefined(checker, get_element_type(names, type))
         add_throw!(facts, checker, NAME_UNDEF_REF_ERROR, node)
     end
 end
@@ -1395,8 +1400,10 @@ function add_read_box!(facts::LocalFacts, checker::FunctionChecker, node::Node)
         add_make!(facts, checker, NAME_GETFIELD, node)
     elseif type != 0 && node.type != 0 && find_field_struct(program, type) == 0 && !is_exact_type(program, node.type)
         for field_type in list_open_field_types(program, node.name, type)
-            if find_boxed_type(checker, field_type, NAME_ANY) != 0
-                add_make_step!(facts, checker, STEP_MAKE_BOX, field_type, node)
+            # A field with the type of an open type parameter, as `value::T` of `box::Box`, can have each type that needs a box.
+            opened = open_filled_type(program.names, field_type)
+            if is_unknown_type(program.names, field_type) || find_boxed_type(checker, opened, NAME_ANY) != 0
+                add_make_step!(facts, checker, STEP_MAKE_BOX, opened, node)
             end
         end
     end
@@ -1606,6 +1613,19 @@ end
 function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     program = checker.program
     kind = node.kind
+    if kind == NODE_STOP
+        for part in node.children
+            add_value_steps!(facts, checker, part)
+        end
+        if node.target == STOP_METHOD
+            add_throw!(facts, checker, NAME_METHOD_ERROR, node)
+        elseif node.target == STOP_TYPE
+            add_throw!(facts, checker, NAME_TYPE_ERROR, node)
+        elseif node.target == STOP_FIELD
+            add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+        end
+        return 0
+    end
     if kind == NODE_NAME
         if node.target != 0 && node.type != 0 && !is_shared_type(program.names, node.type)
             # Behind a test with `isa`, the read of a variable gives a value of the tested type.
@@ -1842,6 +1862,8 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     name = node.name
     if is_task_name(name) || is_wait_name(name)
         return add_task_steps!(facts, checker, node)
+    elseif is_random_name(name)
+        return add_random_steps!(facts, checker, node)
     elseif is_language_function(name) && name != NAME_NEW
         return add_language_call_steps!(facts, checker, node)
     elseif name == NAME_AND || name == NAME_OR
@@ -1875,7 +1897,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
         add_make!(facts, checker, name, node)
         return add_new_value!(facts, 0, node)
-    elseif node.target == 0 && node.type != 0 && (name == NAME_NEW || has_layout(program, name))
+    elseif node.target == 0 && node.type != 0 && (is_name_of_new(program.names, name) || has_layout(program, name))
         # The call makes a value from its fields. A call of a struct with a target calls a method of the struct. A struct that can not change is a part of
         # its place, and needs no memory.
         layout = ask_layout(program, node.type)
@@ -3212,16 +3234,16 @@ function apply_effect!(solution::FactSolution, step::Int, name::Int)::Bool
     is_changed = is_changed || !solution.changes_run
     solution.changes_run = true
     keep_change_cause!(solution, step)
-    if name == NAME_OBJECTID || is_task_name(name) || is_wait_name(name)
+    if name == NAME_OBJECTID || is_task_name(name) || is_wait_name(name) || is_random_name(name)
         is_changed = keep_no_cause!(solution, FACT_SAME_RESULT, step) || is_changed
     end
     return is_changed
 end
 
-# Whether a function of the language with an effect changes the memory of the run. A C function, the clock and a print do not. `sleep` and `errormonitor` change
-# the tasks, and have an effect outside of the program too.
+# Whether a function of the language with an effect changes the memory of the run. A C function and a print do not. A read of the clock and a random number do, because
+# the next one is another one. `errormonitor` changes the tasks, and has an effect outside of the program too.
 function changes_run_memory(name::Int)
-    return name != NAME_CCALL && name != NAME_TIME && name != NAME_TIME_NS && !is_print_name(name)
+    return name != NAME_CCALL && !is_print_name(name)
 end
 
 # A read of a value that can differ between two equal calls. When the value can be an object, it is one that no argument reaches, and the solution knows no
