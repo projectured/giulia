@@ -65,7 +65,8 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   A content does not name such a method, because `a + b` has only the operator. So `uses` finds its callers in the answers of the checker.
 - **A merge keeps a struct** that one side deleted while the other side gives it a method, as it keeps such a function.
 - **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another
-  one, so a thing that moves changes no other thing.
+  one, so a thing that moves changes no other thing. The keys of new things have two digits by chance. When a thing of the group has such a key
+  already, the new things go behind it, so an edit gives no two things one key. Only a merge can do this.
 
 ## The files that change a program
 

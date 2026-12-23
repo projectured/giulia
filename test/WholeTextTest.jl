@@ -221,6 +221,19 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
         end
     end
 
+    @testset "a new thing has another place than a line that stays" begin
+        # The line of `g` stays in its group, because its method is in another group, and the text does not name it.
+        start = make_checked_program(set_whole_text(make_checked_program(Giulia.EMPTY_PROGRAM.program), "# group a.gl\n\nconst A = 1\n\nfunction g end\n\nconst B = 2\n\n# group b.gl\n\nfunction g()\n    return 1\nend\n").program)
+        find(checked, name) = only(Giulia.find_things(checked, name))
+        add_constant(checked) = first(try_edit(set_whole("const A = 1\nconst NEW = 3\nconst B = 2", "a.gl"), checked, UInt64(1)))
+        # A new compiler draws the same digits by chance, so the new thing gets the place that the line has now.
+        place = (after = add_constant(start); after.program.places[find(after, "NEW")])
+        same_place = make_checked_program(Giulia.apply_changes(identity, start.program, [Giulia.PartChange(find(start, "g"), Giulia.PART_PLACE, place)]))
+        after = add_constant(same_place)
+        @test after.program.places[find(after, "g")] == place && allunique(values(after.program.places))
+        @test drop_numbers(Giulia.show_text(after, find(after, "a.gl"), true)) == "const A = 1\n\nfunction g end\n\nconst NEW = 3\nconst B = 2\n"
+    end
+
     @testset "spaces and empty lines" begin
         with_two_groups() do server, ask, show
             set_whole(text) = find_changes(ask("set", "main", "--whole"; input = text))
