@@ -1,7 +1,8 @@
 # A program prints values and reads numbers
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P7. The owner added `tryparse` on the same day. Step 1 is
-> done, and steps 2 and 3 on 2026-12-23. On 2026-12-23, the owner let step 4 start before step 3 is on `main`.
+> done, and steps 2 and 3 on 2026-12-23. On 2026-12-23, the owner let step 4 start before step 3 is on `main`,
+> and then decided that both steps go to `main` in one land.
 > Each step goes to `main` and to GitHub when all its tests pass (the owner, 2026-12-22 and 2026-12-23).
 
 ## 1. The goal
