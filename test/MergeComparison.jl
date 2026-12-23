@@ -29,8 +29,12 @@ function is_version(program, version, old)
     end
 end
 
-"The types of the arguments of a method in a text, also a union with its members. A struct and a constant have none."
-get_head(text) = (line = match(r"^function .*"m, text); line === nothing ? [] : [match[1] for match in eachmatch(r"::((?:[^,(){}]|\{[^{}]*\})*)", line.match)])
+"The types of the arguments of a method in a text, also a union with its members, and its type parameters with their limits. A struct and a constant have none."
+function get_head(text)
+    line = match(r"^function .*"m, text)
+    line === nothing && return []
+    return push!([match[1] for match in eachmatch(r"::((?:[^,(){}]|\{[^{}]*\})*)", line.match)], match(r"(?: where .*)?$", line.match).match)
+end
 
 "Whether something in a program needs a function or a group."
 has_members(program, thing) = any(content -> is_method(content) && content.definition.name == thing, values(program.contents)) ||
