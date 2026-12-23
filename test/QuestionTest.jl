@@ -1117,6 +1117,102 @@ end
     end
 end
 
+@testset "the forms with a text, a new array, an open field and a tuple with names say which memory they take" begin
+    program = ask_about("""
+        abstract type Item end
+        struct Small <: Item
+            size::Int
+            name::String
+            next::Union{Item, Nothing}
+            tags::Vector{Int}
+            value::Int
+        end
+        mutable struct Large <: Item
+            size::Int
+            name::String
+            next::Union{Item, Nothing}
+            tags::Vector{Int}
+            value::Any
+        end
+        function join_two(name::String, count::Int)
+            return "\$name: \$count"
+        end
+        function call_string(name::String, count::Int)
+            return string(count)
+        end
+        function join_one(name::String, count::Int)
+            return "\$name"
+        end
+        function join_none(name::String, count::Int)
+            return string()
+        end
+        function make_undefined(name::String, count::Int)
+            return Vector{String}(undef, count)
+        end
+        function make_typed(name::String, count::Int)
+            return Float64[count, 2]
+        end
+        function name_parts(name::String, count::Int)
+            return (name = name, count = count)
+        end
+        function get_last(name::String, items::Vector{Int})
+            return items[end]
+        end
+        function read_size(item::Item, other::Item)
+            return item.size
+        end
+        function read_name(item::Item, other::Item)
+            return item.name
+        end
+        function read_next(item::Item, other::Item)
+            return item.next
+        end
+        function read_value(item::Item, other::Item)
+            return item.value
+        end
+        function write_tags!(item::Item, tags::Vector{Int})
+            item.tags = tags
+            return nothing
+        end
+        function write_size!(item::Item, size::Int)
+            item.size = size
+            return nothing
+        end
+        function read_known(options::@NamedTuple{name::String, count::Int}, name::Symbol)
+            return getfield(options, :name)
+        end
+        function read_part(options::NamedTuple, name::Symbol)
+            return options.name
+        end
+        function find_part(options::NamedTuple, name::Symbol)
+            return getfield(options, name)
+        end
+        """)
+    @test find_errors(program) == []
+    yes, no, make, box = Compiler.FACT_YES, Compiler.FACT_NO, Compiler.STEP_MAKE, Compiler.STEP_MAKE_BOX
+    "Whether a method makes nothing, with the step that is the cause of a no, and whether its result is fresh."
+    function read_memory(name)
+        slot = only(slot for slot in get_slots(program) if startswith(slot, "$name("))
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        fresh = summary.values[Compiler.FACT_FRESH_RESULT]
+        summary.values[Compiler.FACT_MAKES_NOTHING] == yes && return yes, fresh
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_MAKES_NOTHING])
+        return summary.values[Compiler.FACT_MAKES_NOTHING], cause.kind, Compiler.get_text(program.names, cause.name), fresh
+    end
+    for (name, memory...) in (("join_two", no, make, "String", yes), ("call_string", no, make, "String", yes), ("make_undefined", no, make, "Vector{String}", yes),
+                              ("make_typed", no, make, "Vector{Float64}", yes),
+                              # The text of one text is this text, and the text of no value is a part of the program.
+                              ("join_one", yes, no), ("join_none", yes, no), ("name_parts", yes, no), ("get_last", yes, yes),
+                              # The run gives a field in a box only when the place of the result needs one.
+                              ("read_size", yes, yes), ("read_name", yes, no), ("read_value", no, box, "Int", no),
+                              # A `Small` in the place of an open type lies in a box already.
+                              ("read_next", yes, no),
+                              ("write_tags!", yes, yes), ("write_size!", no, box, "Int", yes),
+                              ("read_known", yes, no), ("read_part", no, make, "getfield", no), ("find_part", no, make, "getfield", no))
+        @test (name, read_memory(name)) == (name, memory)
+    end
+end
+
 @testset "a method keeps nothing when nothing new holds an object of an argument after a call" begin
     source = """
         const LIBC = "libc.so.6"

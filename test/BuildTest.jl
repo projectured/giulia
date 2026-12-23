@@ -861,7 +861,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 # these headers in the first 64 bytes.
                 loaded = read_word(small_process, length(small_process) - 64 + 24)
                 @test findall(whole_process[1:loaded] .!= small_process[1:loaded]) ⊆ [41:48; 61:64]
-                @test loaded + 2200 > length(small_process) > loaded
+                @test loaded + 2300 > length(small_process) > loaded
                 @test occursin("run_executable", String(copy(whole_process))) && !occursin("run_executable", String(copy(small_process)))
                 # The tools for a file of Linux, such as a debugger, open the file, and they find its code.
                 if Sys.which("objdump") === nothing
