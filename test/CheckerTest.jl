@@ -1175,12 +1175,14 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                  "function promise(shape::Shape)\n declares(no_outside_effect)\n declares(reads_only)\n declares(makes_nothing)\n return describe(shape)\nend\n"
         # The compiler can not say what a call does that selects its method when the program runs, so the declaration counts, and it is a promise.
         kept(body, words) = "function f(box::Box, shape::Shape)\n keeps($words)\n return $body\nend\n"
+        # The function can keep the four words that go on to such a call.
+        help(word) = "; the function `describe` can keep `$word`"
         keeps(word) = "`f(Box, Shape)` keeps `$word`, and "
         @test find_check_errors(shapes * kept("describe(shape)", "no_outside_effect, reads_only, ends, throws_nothing, same_result, makes_nothing, keeps_nothing, fresh_result"))["f(Box, Shape)"] ==
-              [(3, keeps("reads_only") * "the compiler can not say what this call changes: it selects its method when the program runs"),
-               (3, keeps("no_outside_effect") * "the compiler can not say whether this call has an effect outside of the program: it selects its method when the program runs"),
-               (3, keeps("ends") * "the compiler can not say that this call ends: it selects its method when the program runs"),
-               (3, keeps("same_result") * "the compiler can not say whether this call gives the same result each time: it selects its method when the program runs"),
+              [(3, keeps("reads_only") * "the compiler can not say what this call changes: it selects its method when the program runs$(help("reads_only"))"),
+               (3, keeps("no_outside_effect") * "the compiler can not say whether this call has an effect outside of the program: it selects its method when the program runs$(help("no_outside_effect"))"),
+               (3, keeps("ends") * "the compiler can not say that this call ends: it selects its method when the program runs$(help("ends"))"),
+               (3, keeps("same_result") * "the compiler can not say whether this call gives the same result each time: it selects its method when the program runs$(help("same_result"))"),
                (3, keeps("throws_nothing") * "this call can throw an exception: it selects its method when the program runs"),
                (3, keeps("makes_nothing") * "the compiler can not say whether this call makes a value: it selects its method when the program runs"),
                (3, keeps("keeps_nothing") * "the compiler can not say who holds an object of an argument after this call: it selects its method when the program runs"),
@@ -1296,7 +1298,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
               Dict("f(Shape)" => [(3, keeps("fresh_result") * "the compiler can not say whether the result is fresh after this call: $selects")])
         # A word that the set does not have is still unknown.
         @test find_check_errors("keeps(describe, no_outside_effect)\n" * shapes * method("no_outside_effect, reads_only")) ==
-              Dict("f(Shape)" => [(3, keeps("reads_only") * "the compiler can not say what this call changes: $selects")])
+              Dict("f(Shape)" => [(3, keeps("reads_only") * "the compiler can not say what this call changes: $selects; the function `describe` can keep `reads_only`")])
         # A call with keywords, and one that leaves them out.
         scale = "function scale(shape::Box; times::Int = 1)\n return shape.size * times\nend\nfunction f(shape::Shape)\n keeps($four)\n return scale(shape; times = 3) + scale(shape)\nend\n"
         @test find_check_errors("keeps(scale, $four)\n" * shapes * scale) == Dict()
@@ -1307,10 +1309,10 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         condition(words) = "keeps(describe, $words)\n" * shapes * "function f(shape::Shape)\n requires(describe(shape) > 0)\n return 1\nend\n"
         @test find_check_errors(condition(four)) == Dict()
         @test find_check_errors(condition("reads_only")) ==
-              Dict("f(Shape)" => [(2, "a `requires` only reads, and the compiler can not say whether the call describe(Shape) has an effect outside of the program; " *
-                                      "the function `describe` can keep `no_outside_effect` too")])
+              Dict("f(Shape)" => [(2, "a `requires` keeps `no_outside_effect` of `condition`, and the compiler can not say whether this call has an effect outside of the program: " *
+                                      "$selects; the function `describe` can keep `no_outside_effect`")])
         @test find_check_errors(condition("reads_only, no_outside_effect")) ==
-              Dict("f(Shape)" => [(2, "a `requires` ends, and the compiler can not say that the call describe(Shape) ends; the function `describe` can keep `ends` too")])
+              Dict("f(Shape)" => [(2, "a `requires` keeps `ends` of `condition`, and the compiler can not say that this call ends: $selects; the function `describe` can keep `ends`")])
         # The call reaches each method that the run can select. So a method that calls its own function through it is in a cycle, and does not keep `ends`.
         group = "function describe(shape::Group)::Int\n return describe(shape.items[1])\nend\n"
         in_cycle = "the compiler can not say that this call ends: $selects, and one that it can select is in the same cycle of calls"
@@ -1403,7 +1405,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         promised = method(" declares(no_outside_effect)\n", " run = Any[]\n return run[1](value)::Bool")
         @test find_check_errors(start * promised * use("AtLeast", "no_outside_effect")) ==
               Dict("f(AtLeast, Int)" => [(3, "`f(AtLeast, Int)` keeps `no_outside_effect`, and this call keeps it only by a promise: ::(AtLeast, Int) declares `no_outside_effect`")])
-        for (type, found) in ("Test" => "it selects its method when the program runs", "Any" => "it is the call of a value, whose code the run finds")
+        for (type, found) in ("Test" => "it selects its method when the program runs; test each value of an open type with `isa` first", "Any" => "it is the call of a value, whose code the run finds")
             @test find_check_errors(start * method("", plain) * use(type, "reads_only")) ==
                   Dict("f($type, Int)" => [(3, "`f($type, Int)` keeps `reads_only`, and the compiler can not say what this call changes: $found")])
         end
@@ -1710,22 +1712,26 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_messages(["reads_only"], ["x = counter.total"]) == (; errors = [], warnings = [(2, needed)])
         @test find_messages(["writes, counter"], ["counter.total = 1"]) == (; errors = [], warnings = [(2, needed)])
         @test find_messages(["writes, Counter.total"], ["set_total!(counter)"]; methods) == (; errors = [], warnings = [(2, needed)])
-        # A condition only reads, so it calls no method about which the compiler can not say this.
+        # A condition keeps `reads_only`, so it calls no method about which the compiler can not say this.
         get_total(declarations) = "function get_total(shapes::Vector{Shape}, counter::Counter)\n" * join((" declares($declaration)\n" for declaration in declarations)) *
                                   " return count_shape!(shapes[1], counter)\nend\n"
         condition = ["requires(get_total(shapes, counter) > 0)"]
-        only_reads = "a `requires` only reads, "
+        keeps(word) = "a `requires` keeps `$word` of `condition`, and "
         slot = "get_total(Vector{Shape}, Counter)"
-        can_not_say = only_reads * "and the compiler can not say what $slot changes; the method can declare `reads_only`"
+        way = ": $slot has the call count_shape!(Shape, Counter), which selects its method when the program runs"
+        help(word) = "; the function `count_shape!` can keep `$word`"
+        can_not_say = keeps("reads_only") * "the compiler can not say what this call changes$way$(help("reads_only")), or $slot can declare `reads_only`"
         # The two declarations say that the method only reads. The method is still not known to end, because its call selects its method when
         # the program runs, so a condition can not call it.
         @test find_messages(String[], condition; methods = get_total(["reads_only", "no_outside_effect"])) ==
-              errors((2, "a `requires` ends, and the compiler can not say that $slot ends"))
+              errors((2, keeps("ends") * "the compiler can not say that this call ends$way$(help("ends"))"))
         @test find_messages(String[], condition; methods = get_total(String[])) == errors((2, can_not_say))
         @test find_messages(String[], condition; methods = get_total(["no_outside_effect"])) == errors((2, can_not_say))
         @test find_messages(String[], condition; methods = get_total(["reads_only"])) ==
-              errors((2, only_reads * "and the compiler can not say whether $slot has an effect outside of the program; the method can declare `no_outside_effect`"))
-        @test find_messages(String[], condition; methods = get_total(["writes, counter", "no_outside_effect"])) == errors((2, only_reads * "and $slot declares `writes`"))
+              errors((2, keeps("no_outside_effect") * "the compiler can not say whether this call has an effect outside of the program$way$(help("no_outside_effect")), " *
+                         "or $slot can declare `no_outside_effect`"))
+        @test find_messages(String[], condition; methods = get_total(["writes, counter", "no_outside_effect"])) ==
+              errors((2, keeps("reads_only") * "this call can change counter: $slot declares `writes`"))
         # A `requires` can call a method that writes into a new page beside a text of an argument. No write changes the text.
         pages = """
             mutable struct Page
@@ -1747,10 +1753,14 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             """
         find_page_messages(call) = find_check_messages("$(pages)function f(page::Page, title::String)\n requires($call == 2)\n return 1\nend", "f(Page, String)")
         @test find_page_messages("clear!(Page(title), title)") == NO_MESSAGES
-        @test find_page_messages("clear!(page, title)") == errors((2, only_reads * "clear!(Page, String) can change page"))
-        # A call with a value of an open type selects its method when the program runs, so no declaration of a method says what the call changes.
+        @test find_page_messages("clear!(page, title)") == errors((2, keeps("reads_only") * "this call can change page: clear!(Page, String) calls clear_first!(Vector{Any}), " *
+                                                                                          "where an assignment changes a value"))
+        # A call with a value of an open type selects its method when the program runs, so only the set of the function says what the call changes.
         @test find_messages(String[], ["requires(describe(shapes[1]) > 0)"]) ==
-              errors((2, only_reads * "and the call describe(Shape) selects its method when the program runs; test each value of an open type with `isa` first"))
+              errors((2, keeps("reads_only") * "the compiler can not say what this call changes: it selects its method when the program runs; the function `describe` can keep `reads_only`"))
+        ordered = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nfunction Base.isless(a::Box, b::Box)\n return a.size < b.size\nend\n"
+        @test find_check_messages(ordered * "function f(a::Shape, b::Shape)\n requires(isless(a, b))\n return 1\nend", "f(Shape, Shape)") ==
+              errors((2, keeps("reads_only") * "the compiler can not say what this call changes: it selects its method when the program runs; test each value of an open type with `isa` first"))
         @test find_check_messages(SHAPES * "function f(shape::Shape)\n requires(shape isa Box && describe(shape) > 0)\n return 1\nend", "f(Shape)") == NO_MESSAGES
     end
 
@@ -1769,13 +1779,13 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_messages(count_nodes("ends, measure = depth > 0"), "count_nodes(Int)") == errors((2, "the measure needs Int, the value gives Bool"))
         @test find_messages(count_nodes("ends, measure = depth)\n declares(ends, measure = depth + 1"), "count_nodes(Int)") ==
               errors((3, "the method declares the fact of `ends` in a `declares` before this one"))
-        # The measure follows the rule of a condition: it only reads, and each method that it calls ends.
+        # The measure keeps the set `condition`: it only reads, and each method that it calls ends.
         count_down = "function count_down(count::Int)\n while count > 0\n  count = count - 1\n end\n return count\nend\n"
         @test find_messages(count_down * count_nodes("ends, measure = count_down(depth)"), "count_nodes(Int)") ==
-              errors((2, "a measure ends, and the compiler can not say that count_down(Int) ends"))
+              errors((2, "a measure keeps `ends` of `condition`, and the compiler can not say that this call ends: in count_down(Int), a `while` has no known last pass"))
         walk(declaration) = "function walk(values::Vector{Int})::Int\n declares($declaration)\n if length(values) == 0\n  return 0\n end\n pop!(values)\n return walk(values)\nend\n"
         @test find_messages(walk("ends, measure = length(values)"), "walk(Vector{Int})") == none
-        @test find_messages(walk("ends, measure = pop!(values)"), "walk(Vector{Int})") == errors((2, "a measure only reads, `pop!` changes values"))
+        @test find_messages(walk("ends, measure = pop!(values)"), "walk(Vector{Int})") == errors((2, "a measure keeps `reads_only` of `condition`, and `pop!` changes values"))
         # The run computes the measure before it compares it, so the measure calls no method of the cycle of calls of its method.
         @test find_messages(count_nodes("ends, measure = count_nodes(depth)"), "count_nodes(Int)") ==
               errors((2, "a measure can not call count_nodes(Int), which is in the cycle of calls of the method"))
@@ -1793,12 +1803,12 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_messages(ring(measure, ""), "first(Int)") == none
         @test find_messages(ring("", measure), "second(Int)") ==
               warnings((2, "the measure does not show that the method ends: first(Int) is in a cycle of calls without a measure"))
-        @test find_messages(ring("", measure), "use(Int)") == errors((2, "a `requires` ends, and the compiler can not say that third(Int) ends"))
+        @test find_messages(ring("", measure), "use(Int)") == errors((2, "a `requires` keeps `ends` of `condition`, and the compiler can not say that this call ends: third(Int) calls first(Int), which is in the same cycle of calls"))
         @test find_messages(ring(measure, measure), "second(Int)") == none
         # A call in a condition is a call of the method. So `check` and `is_valid` call each other, and a measure of one of them cuts the cycle.
         through(check, valid) = "function check(a::Int)::Bool\n requires(is_valid(a))\n$check return true\nend\n" *
                                 "function is_valid(a::Int)::Bool\n$valid if a == 0\n  return true\n end\n return check(a - 1)\nend\n"
-        @test find_messages(through("", ""), "check(Int)") == errors((2, "a `requires` ends, and the compiler can not say that is_valid(Int) ends"))
+        @test find_messages(through("", ""), "check(Int)") == errors((2, "a `requires` keeps `ends` of `condition`, and the compiler can not say that this call ends: is_valid(Int) is in the same cycle of calls"))
         @test find_check_errors(through(measure, "")) == find_check_errors(through("", measure)) == Dict()
     end
 
@@ -1813,12 +1823,13 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             @test find_messages(declaration) == errors((5, takes))
         end
         @test find_messages("ends, measure = low < high") == errors((5, "the measure needs Int, the value gives Bool"))
-        # The measure follows the rule of a condition, and an error names the variables.
-        @test find_messages("ends, measure = pop!(values)") == errors((5, "a measure only reads, `pop!` changes values"))
+        # The measure keeps the set `condition`, and an error names the variables.
+        @test find_messages("ends, measure = pop!(values)") == errors((5, "a measure keeps `reads_only` of `condition`, and `pop!` changes values"))
+        pauses = "a measure keeps `ends` of `condition`, and the compiler can not say that this call ends: in pause(Int), a `while` has no known last pass"
         @test find_messages("ends, measure = pause(high)", "function pause(count::Int)\n while count > 0\n  count = count - 1\n end\n return count\nend\n") ==
-              errors((5, "a measure ends, and the compiler can not say that pause(Int) ends"))
+              errors((5, pauses))
         @test find_check_messages("function take(count::Int)\n items = [count]\n while length(items) > 0\n  declares(ends, measure = pop!(items))\n end\n return 0\nend", "take(Int)") ==
-              errors((4, "a measure only reads, `pop!` changes items"))
+              errors((4, "a measure keeps `reads_only` of `condition`, and `pop!` changes items"))
         # A condition can call a method with such a loop. A `declares` of the method stays apart from that of its loop.
         @test find_check_errors(search("ends, measure = high - low") * "function use(values::Vector{Int})\n requires(search(values, 1) > 0)\n return 1\nend") == Dict()
         both = "function walk(count::Int)::Int\n declares(ends, measure = count)\n while count > 5\n  declares(ends, measure = count)\n  count = count - 1\n end\n" *
@@ -1833,9 +1844,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             @test find_check_messages(take(measure), "take(Vector{Int})") == NO_MESSAGES
         end
         @test find_check_messages(take("pop!(items)"), "take(Vector{Int})") ==
-              errors((5, "a measure only reads, `pop!` changes items"), (10, "a measure only reads, `pop!` changes values"))
-        @test find_check_messages(take("pause(count)"), "take(Vector{Int})") == errors((5, "a measure ends, and the compiler can not say that pause(Int) ends"),
-                                                                                       (10, "a measure ends, and the compiler can not say that pause(Int) ends"))
+              errors((5, "a measure keeps `reads_only` of `condition`, and `pop!` changes items"), (10, "a measure keeps `reads_only` of `condition`, and `pop!` changes values"))
+        @test find_check_messages(take("pause(count)"), "take(Vector{Int})") == errors((5, pauses), (10, pauses))
         @test find_check_messages(take("count > 0"), "take(Vector{Int})") == errors((5, "the measure needs Int, the value gives Bool"),
                                                                                      (10, "the measure needs Int, the value gives Bool"))
     end
@@ -1850,6 +1860,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         cycle = "function walk!(values::Vector{Int}, count::Int)::Bool\n if count == 0\n  return true\n end\n return step!(values, count - 1)\nend\n" *
                 "function step!(values::Vector{Int}, count::Int)::Bool\n if count == 1\n  push!(values, count)\n end\n return walk!(values, count)\nend\n"
         many = join(("a$index::Vector{Int}" for index in 1:33), ", ")
+        memory = "the memory of the run"
         touch_last = "function touch_last!($many)\n push!(a33, 0)\n return true\nend\n"
         touch_last_slot = "touch_last!(" * join(fill("Vector{Int}", 33), ", ") * ")"
         "The messages of the errors of `f`, which has some arguments and one condition, and can call some methods that have no error."
@@ -1858,41 +1869,43 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             @test all(startswith("f("), keys(errors))
             return [message for (_, found) in errors for (_, message) in found]
         end
-        reads(message) = "a `requires` only reads, " * message
+        breaks(word, message) = "a `requires` keeps `$word` of `condition`, and $message"
+        reads(message) = breaks("reads_only", message)
+        changes(what, slot, step) = reads("this call can change $what: in $slot, $step")
         # Each form of a write or of an effect in the language, in the condition itself or in a method that it calls.
         @testset "$condition" for (methods, arguments, condition, messages) in [
                 ("", values, "requires(pop!(values) > 0)", [reads("`pop!` changes values")]),
-                (libc, values, "requires(ccall((:abs, LIBC), Int32, (Int32,), Int32(1)) > Int32(0))", [reads("`ccall` has an effect outside of the program")]),
+                (libc, values, "requires(ccall((:abs, LIBC), Int32, (Int32,), Int32(1)) > Int32(0))", [breaks("no_outside_effect", "`ccall((:abs, LIBC))` has an effect outside of the program")]),
                 ("", values, "requires(objectid(values) != UInt64(0))", [reads("`objectid` changes the memory of the run")]),
-                (add_zero, values, "requires(add_zero!(values))", [reads("add_zero!(Vector{Int}) can change values")]),
+                (add_zero, values, "requires(add_zero!(values))", [changes("values", "add_zero!(Vector{Int})", "`push!` changes a value")]),
                 ("function set_first!(values::Vector{Int})\n values[1] = 0\n return true\nend\n", values, "requires(set_first!(values))",
-                 [reads("set_first!(Vector{Int}) can change values")]),
+                 [changes("values", "set_first!(Vector{Int})", "an assignment changes a value")]),
                 ("mutable struct Counter\n count::Int\nend\nfunction touch!(counter::Counter)\n counter.count = 1\n return true\nend\n", "counter::Counter",
-                 "requires(touch!(counter))", [reads("touch!(Counter) can change counter")]),
-                ("function clean()\n GC.gc()\n return true\nend\n", values, "requires(clean())", [reads("clean() can change the memory of the run")]),
+                 "requires(touch!(counter))", [changes("counter", "touch!(Counter)", "an assignment changes a value")]),
+                ("function clean()\n GC.gc()\n return true\nend\n", values, "requires(clean())", [changes(memory, "clean()", "`GC.gc` changes $memory")]),
                 ("function pin(values::Vector{Int})\n fix_address!(values)\n return true\nend\n", values, "requires(pin(values))",
-                 [reads("pin(Vector{Int}) can change the memory of the run")]),
+                 [changes(memory, "pin(Vector{Int})", "`fix_address!` changes $memory")]),
                 ("function unpin(values::Vector{Int})\n free_address!(values)\n return true\nend\n", values, "requires(unpin(values))",
-                 [reads("unpin(Vector{Int}) can change the memory of the run")]),
+                 [changes(memory, "unpin(Vector{Int})", "`free_address!` changes $memory")]),
                 (libc * "function has_text(text::String)\n return ccall((:strlen, LIBC), Int, (Ptr{UInt8},), text) > 0\nend\n", "text::String",
-                 "requires(has_text(text))", [reads("has_text(String) can have an effect outside of the program")]),
+                 "requires(has_text(text))", [breaks("no_outside_effect", "this call can have an effect outside of the program: in has_text(String), `ccall((:strlen, LIBC))` has an effect outside of the program")]),
                 # A C function that the program declares pure changes nothing.
                 (libc * "const LIBC_strlen_is_pure = true\nfunction has_text(text::String)\n return ccall((:strlen, LIBC), Int, (Ptr{UInt8},), text) > 0\nend\n",
                  "text::String", "requires(has_text(text))", []),
                 ("function stamp(values::Vector{Int})\n return objectid(values) != UInt64(0)\nend\n", values, "requires(stamp(values))",
-                 [reads("stamp(Vector{Int}) can change the memory of the run")]),
+                 [changes(memory, "stamp(Vector{Int})", "`objectid` changes $memory")]),
                 # A method that changes an argument and the memory of the run, and one that also has an effect outside: the writes come first.
                 ("function pin_new!(values::Vector{Int})\n push!(values, 0)\n fix_address!(values)\n return true\nend\n", values, "requires(pin_new!(values))",
-                 [reads("pin_new!(Vector{Int}) can change values and the memory of the run")]),
+                 [changes("values and $memory", "pin_new!(Vector{Int})", "`push!` changes a value")]),
                 (libc * "function clean_all()\n GC.gc()\n return ccall((:getppid, LIBC), Int32, ()) > Int32(0)\nend\n", values, "requires(clean_all())",
-                 [reads("clean_all() can change the memory of the run")]),
+                 [changes(memory, "clean_all()", "`GC.gc` changes $memory")]),
                 # A write of a part: the variable of a `for`, a part that a result gives, and a new array that holds an argument.
                 ("function zero_all!(lists::Vector{Vector{Int}})\n for list in lists\n  push!(list, 0)\n end\n return true\nend\n", lists,
-                 "requires(zero_all!(lists))", [reads("zero_all!(Vector{Vector{Int}}) can change lists")]),
-                (add_zero * first_part, lists, "requires(add_zero!(first_part(lists)))", [reads("add_zero!(Vector{Int}) can change lists")]),
-                (add_zero * wrap, values, "requires(add_zero!(wrap(values)[1]))", [reads("add_zero!(Vector{Int}) can change values")]),
-                (cycle, values, "requires(walk!(values, 3))", [reads("walk!(Vector{Int}, Int) can change values")]),
-                (touch_last, values, "requires(touch_last!($(join([fill("Int[]", 32); "values"], ", "))))", [reads("$touch_last_slot can change values")]),
+                 "requires(zero_all!(lists))", [changes("lists", "zero_all!(Vector{Vector{Int}})", "`push!` changes a value")]),
+                (add_zero * first_part, lists, "requires(add_zero!(first_part(lists)))", [changes("lists", "add_zero!(Vector{Int})", "`push!` changes a value")]),
+                (add_zero * wrap, values, "requires(add_zero!(wrap(values)[1]))", [changes("values", "add_zero!(Vector{Int})", "`push!` changes a value")]),
+                (cycle, values, "requires(walk!(values, 3))", [reads("this call can change values: walk!(Vector{Int}, Int) calls step!(Vector{Int}, Int), where `push!` changes a value")]),
+                (touch_last, values, "requires(touch_last!($(join([fill("Int[]", 32); "values"], ", "))))", [changes("values", touch_last_slot, "`push!` changes a value")]),
                 # A write of a value that the condition or a method that it calls made.
                 (add_zero, values, "requires(add_zero!(copy(values)))", []),
                 (add_zero, values, "requires(add_zero!(Int[]))", []),
@@ -1902,14 +1915,14 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                  "requires(length(make_list(count)) == count)", []),
                 # Two methods that call each other and only read are not known to end. A measure of one of them makes both end.
                 (replace(cycle, " push!(values, count)\n" => " count = count + 0\n"), values, "requires(walk!(values, 3))",
-                 ["a `requires` ends, and the compiler can not say that walk!(Vector{Int}, Int) ends"]),
+                 [breaks("ends", "the compiler can not say that this call ends: walk!(Vector{Int}, Int) calls step!(Vector{Int}, Int), which is in the same cycle of calls")]),
                 (replace(cycle, " push!(values, count)\n" => " count = count + 0\n", "::Bool\n if count == 0" => "::Bool\n declares(ends, measure = count)\n if count == 0"),
                  values, "requires(walk!(values, 3))", []),
                 (touch_last, values, "requires(touch_last!($(join(["values"; fill("Int[]", 32)], ", "))))", [])]
             @test find_condition_errors(methods, arguments, condition) == messages
         end
         @test find_check_errors(add_zero * "function f(values::Vector{Int})\n provides(result -> add_zero!(result))\n return copy(values)\nend") ==
-              Dict("f(Vector{Int})" => [(2, "a `provides` only reads, add_zero!(Vector{Int}) can change result")])
+              Dict("f(Vector{Int})" => [(2, "a `provides` keeps `reads_only` of `condition`, and this call can change result: in add_zero!(Vector{Int}), `push!` changes a value")])
         # A condition with an error of its own gets no error of this rule, and a method with an error blocks the method whose condition calls it.
         @test find_check_errors("function f(values::Vector{Int})\n requires(pop!(values))\n return 1\nend") ==
               Dict("f(Vector{Int})" => [(2, "`requires` needs Bool, pop! gives Int")])
@@ -1931,9 +1944,9 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         # A condition can reach its own method. The rule reads the facts after the check of the bodies, so the method needs no written result type for it.
         through_condition = "function a(values::Vector{Int})::Bool\n push!(values, 0)\n return b(values) > 0\nend\n" *
                             "function b(values::Vector{Int})\n requires(a(values))\n return 1\nend\n"
-        @test find_check_errors(through_condition) == Dict("b(Vector{Int})" => [(2, "a `requires` only reads, a(Vector{Int}) can change values")])
+        @test find_check_errors(through_condition) == Dict("b(Vector{Int})" => [(2, changes("values", "a(Vector{Int})", "`push!` changes a value"))])
         @test find_check_errors(replace(through_condition, "function b(values::Vector{Int})\n" => "function b(values::Vector{Int})::Int\n")) ==
-              Dict("b(Vector{Int})" => [(2, "a `requires` only reads, a(Vector{Int}) can change values")])
+              Dict("b(Vector{Int})" => [(2, changes("values", "a(Vector{Int})", "`push!` changes a value"))])
         # The types of the two bodies wait for each other only when no one of the two methods has a written result type.
         @test find_check_errors(replace(through_condition, "::Bool" => "")) ==
               Dict("a(Vector{Int})" => [(3, "a(Vector{Int}) calls itself through b(Vector{Int}), and none of them has a written result type")],
@@ -1967,7 +1980,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         # A condition that makes a value of its struct would run again for this value, and never end.
         circle = "struct Range\n low::Int\n high::Int\nend\nfunction is_ordered(low::Int, high::Int)\n return Range(low, high).low <= high\nend\n"
         @test find_check_errors(circle * "maintains(Range, range -> is_ordered(range.low, range.high))") ==
-              Dict("maintains(Range)" => [(1, "a `maintains` ends, and the compiler can not say that is_ordered(Int, Int) ends")])
+              Dict("maintains(Range)" => [(1, "a `maintains` keeps `ends` of `condition`, and the compiler can not say that this call ends: is_ordered(Int, Int) is in the same cycle of calls")])
         # A method that the condition calls can give an array of a value to a method that only reads.
         tree = "struct Tree\n trees::Vector{Tree}\n items::Vector{Int}\nend\nfunction has_items(items::Vector{Int})\n return length(items) > 0\nend\n" *
                "function are_good(trees::Vector{Tree})\n for tree in trees\n  has_items(tree.items) || return false\n end\n return true\nend\n"
@@ -2070,6 +2083,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                           "list.owner === list.owners[1]", "list.any isa Int && length(list.owners) > 0", "typeof(list.any) === Int")
             @test find_check_errors(program * "maintains(List, list -> $condition)") == Dict()
         end
+        keeps(word, message) = "a `maintains` keeps `$word` of `condition`, and $message"
         other(user) = "a `maintains` reads only the fields and the arrays of list, and $user a value of the type Owner, which can change without list"
         itself(user) = "a `maintains` reads only the fields and the arrays of list, and list itself can not go to $user"
         for (condition, message) in (
@@ -2078,12 +2092,13 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "are_open(list.owners)" => other("are_open(Vector{Owner}) can read"), "is_marked(list.marked)" => other("is_marked(Marked) can read"),
                 "Marked(Marked[], list.owner) isa Marked" => other("a new value can hold"), "[list.owner][1].is_open" => other("a new value can hold"),
                 "is_good(list)" => itself("is_good(List)"), "invoke(is_good, Tuple{List}, list)" => itself("is_good(List)"), "(list, 1)[2] > 0" => itself("a new value"),
-                "clear!(list.items)" => "a `maintains` only reads, clear!(Vector{Int}) can change list", "pop!(list.items) > 0" => "a `maintains` only reads, `pop!` changes list",
-                "objectid(list) > UInt64(0)" => "a `maintains` only reads, `objectid` changes the memory of the run",
-                "find_last(list.items) > 0" => "a `maintains` ends, and the compiler can not say that find_last(Vector{Int}) ends",
-                "find_size(list.count) > 0" => "a `maintains` only reads, and the compiler can not say what find_size(Int) changes; the method can declare `reads_only`",
-                "DEPTH[] > 0" => "a `maintains` gives the same result each time, and `DEPTH[]` can give another result each time",
-                "read_depth() > 0" => "a `maintains` gives the same result each time, and read_depth() can give another result each time")
+                "clear!(list.items)" => keeps("reads_only", "this call can change list: in clear!(Vector{Int}), `pop!` changes a value"),
+                "pop!(list.items) > 0" => keeps("reads_only", "`pop!` changes list"), "objectid(list) > UInt64(0)" => keeps("reads_only", "`objectid` changes the memory of the run"),
+                "find_last(list.items) > 0" => keeps("ends", "the compiler can not say that this call ends: in find_last(Vector{Int}), a `while` has no known last pass"),
+                "find_size(list.count) > 0" => keeps("reads_only", "the compiler can not say what this call changes: find_size(Int) has the call compute_size(Shape), " *
+                                                             "which selects its method when the program runs; the function `compute_size` can keep `reads_only`, or find_size(Int) can declare `reads_only`"),
+                "DEPTH[] > 0" => "a `maintains` keeps `same_result`, and `DEPTH[]` can give another result each time",
+                "read_depth() > 0" => "a `maintains` keeps `same_result`, and this call can give another result each time: in read_depth(), `DEPTH[]` can give another result each time")
             @test find_check_errors(program * "maintains(List, list -> $condition)") == Dict("maintains(List)" => [(1, message)])
         end
     end

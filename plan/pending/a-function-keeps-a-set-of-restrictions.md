@@ -555,6 +555,8 @@ what its struct holds, which is no fact of a method.
 The random comparisons get the two words.
 
 - [x] **Part 1:** the two words, in a `keeps`, in the line of a function and in a set.
-- [ ] **Part 2:** the rule for an expression: conditions, measures and the condition of a struct.
+- [x] **Part 2:** the rule for an expression: conditions, measures and the condition of a struct.
+  A call can change an argument and the memory of the run, and the error of a condition named both. The one rule names both too now, also for a method with a `keeps`. When the way to the cause ends at
+  a call that selects its method, the message names two ways out for a condition: the set of the function, or a `declares` of the called method.
 - [ ] **Part 3:** the rule for a test.
 - [ ] **Part 4:** the proof against the old rules, the random comparisons, the documents, and the measures.

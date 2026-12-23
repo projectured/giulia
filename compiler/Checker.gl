@@ -234,7 +234,7 @@ function compute_function(program::Program, slot::Int)
         check_maintained_reads!(checker)
     elseif program.needed == 0 && describe_unchecked_definition(tree) == ""
         # The conditions of a method that the compiler does not check have no types.
-        check_conditions_only_read!(checker)
+        check_conditions!(checker)
     end
     if program.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
         check_declared_facts!(checker, is_test)

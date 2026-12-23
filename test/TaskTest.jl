@@ -2142,7 +2142,7 @@ end
     @test find_messages("declares(reads_only)\n sleep(1)") == ["`sleep` changes the memory of the run, and the method declares `reads_only`"]
     @test find_messages("declares(reads_only)\n errormonitor(current_task())") == ["`errormonitor` changes the memory of the run, and the method declares `reads_only`"]
     @test find_messages("declares(reads_only)\n y = time()\n print(y)") == []
-    @test find_messages("requires(time() > 1.0)\n g()") == ["a `requires` only reads, `time` has an effect outside of the program"]
+    @test find_messages("requires(time() > 1.0)\n g()") == ["a `requires` keeps `no_outside_effect` of `condition`, and `time` has an effect outside of the program"]
     @test find_messages("declares(same_result)\n @async g()") == ["`@async` can give another result each time, and the method declares `same_result`"]
 end
 

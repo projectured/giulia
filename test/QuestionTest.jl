@@ -105,8 +105,8 @@ end
     writer = replace(reader, " return length" => " push!(values, 0)\n return length")
     # The body of a method with a condition keeps its answer, and only the rule of its condition runs again.
     @test check_edit(writer) == (; bodies = vector_slots("get_count"), analysed = vector_slots("get_count", "f", "k"),
-                                 errors = Dict("f(Vector{Int})" => [(2, "a `requires` only reads, get_count(Vector{Int}) can change values")],
-                                               "k(Vector{Int})" => [(2, "a `requires` only reads, is_full(Vector{Int}) can change values")]))
+                                 errors = Dict("f(Vector{Int})" => [(2, "a `requires` keeps `reads_only` of `condition`, and this call can change values: in get_count(Vector{Int}), `push!` changes a value")],
+                                               "k(Vector{Int})" => [(2, "a `requires` keeps `reads_only` of `condition`, and this call can change values: is_full(Vector{Int}) calls get_count(Vector{Int}), where `push!` changes a value")]))
     # The answers about the first program are known again.
     @test check_edit(reader) == (; bodies = Set{String}(), analysed = Set{String}(), errors = Dict())
     # A new body that writes no more than the one before reaches no condition.
