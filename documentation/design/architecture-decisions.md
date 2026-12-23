@@ -600,7 +600,8 @@ which the owner approved.** The printer makes each line end and each space. The 
 
 - **A line has at most 100 characters.** A statement that is longer goes on below the place where its list or its operation starts. When
   this place is right of column 51, the next line starts 8 spaces after the statement. A first value without a place for a new line, such as `a.b` or
-  `Int[]`, stays in the line of its bracket, so the value before the bracket is broken when both do not fit.
+  `Int[]`, stays in the line of its bracket, so the value before the bracket is broken when both do not fit. The names in `a, b = value` stay together, so a value whose
+  first line is too long there starts a new line behind the `=`.
 - **Longer lines stay** for a comment, whose lines belong to its writer, and for a name or a text that is too long. A long text with line ends
   in it keeps them as line ends.
 - **A comment behind code starts in column 46.** It does not depend on the lines around it, so a change of one line changes no other one.
