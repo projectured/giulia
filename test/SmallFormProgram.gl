@@ -1,0 +1,897 @@
+# the types above
+
+struct Money <: Number
+    cents::Int
+end
+
+struct Ratio <: Real
+    top::Int
+    bottom::Int
+end
+
+struct Big <: Signed
+    high::Int
+end
+
+mutable struct Piece <: AbstractString
+    text::String
+    first::Int
+end
+
+struct Letter <: AbstractChar
+    code::UInt32
+end
+
+abstract type Measure <: AbstractFloat end
+struct Meter <: Measure
+    size::Float64
+end
+
+function Base.:(==)(letter::Letter, other::Letter)
+    return letter.code == other.code
+end
+
+function Base.isless(money::Money, other::Money)
+    return money.cents < other.cents
+end
+
+function Base.:<(ratio::Ratio, other::Ratio)
+    return ratio.top * other.bottom < other.top * ratio.bottom
+end
+
+function Base.:<=(ratio::Ratio, other::Ratio)
+    return ratio < other || ratio == other
+end
+
+function Base.:+(measure::Measure, other::Measure)
+    return "a sum of two measures"
+end
+
+function Base.:+(money::Money, count::Int)
+    return Money(money.cents + count)
+end
+
+function name_kind(value::Any)
+    if value isa Signed
+        return "signed"
+    elseif value isa Unsigned
+        return "unsigned"
+    elseif value isa Integer
+        return "integer"
+    elseif value isa AbstractFloat
+        return "float"
+    elseif value isa Real
+        return "real"
+    elseif value isa Number
+        return "number"
+    elseif value isa AbstractString
+        return "text"
+    elseif value isa AbstractChar
+        return "character"
+    end
+    return "other"
+end
+
+function describe(value::Number)
+    return "number"
+end
+
+function describe(value::Real)
+    return "real"
+end
+
+function describe(value::Integer)
+    return "integer"
+end
+
+function describe(value::Int)
+    return "Int"
+end
+
+function describe(value::Unsigned)
+    return "unsigned"
+end
+
+function describe(value::AbstractFloat)
+    return "float"
+end
+
+function describe(value::AbstractString)
+    return "text"
+end
+
+function describe(value::AbstractChar)
+    return "character"
+end
+
+function describe(value::Any)
+    return "any"
+end
+
+function make_values()
+    return Any[]
+end
+
+function fill_values(values::Vector{Any})
+    push!(values, 1)
+    push!(values, UInt8(1))
+    push!(values, Int32(1))
+    push!(values, UInt32(1))
+    push!(values, UInt64(1))
+    push!(values, Int8(1))
+    push!(values, Int16(1))
+    push!(values, UInt16(1))
+    push!(values, 1.5)
+    push!(values, 1.5f0)
+    push!(values, 'a')
+    push!(values, :a)
+    push!(values, true)
+    push!(values, "text")
+    push!(values, nothing)
+    push!(values, Int)
+    push!(values, [1])
+    push!(values, Money(5))
+    push!(values, Ratio(1, 2))
+    push!(values, Big(1))
+    push!(values, Piece("text", 1))
+    push!(values, Letter(UInt32(65)))
+    push!(values, Meter(1.0))
+    return values
+end
+
+function join_names(first::String, second::String)
+    bytes = UInt8[]
+    for index in 1:ncodeunits(first)
+        push!(bytes, codeunit(first, index))
+    end
+    push!(bytes, UInt8(32))
+    for index in 1:ncodeunits(second)
+        push!(bytes, codeunit(second, index))
+    end
+    return String(copy(bytes))
+end
+
+function run_kinds(text::String)
+    result = "x"
+    for value in fill_values(make_values())
+        result = join_names(result, name_kind(value))
+    end
+    return result
+end
+
+function run_methods(text::String)
+    result = "x"
+    for value in fill_values(make_values())
+        result = join_names(result, describe(value))
+    end
+    return result
+end
+
+function add_all(values::Vector{Integer})
+    sum = 0
+    for value in values
+        if value isa Int
+            sum = sum + value
+        elseif value isa Bool
+            sum = sum + 100
+        end
+    end
+    return sum
+end
+
+function run_list(text::String)
+    values = Integer[]
+    push!(values, 5)
+    push!(values, true)
+    push!(values, UInt8(3))
+    if add_all(values) == 105
+        return "right"
+    end
+    return "wrong"
+end
+
+struct Holder
+    value::Real
+    text::AbstractString
+end
+
+function read_text(text::AbstractString)
+    if text isa String
+        return text
+    elseif text isa Piece
+        return text.text
+    end
+    error("other")
+end
+
+function run_fields(text::String)
+    holder = Holder(2.5, Piece(text, 3))
+    other = Holder(3, text)
+    value = holder.value
+    if value isa Float64 && value == 2.5 && other.value isa Int
+        return join_names(read_text(holder.text), read_text(other.text))
+    end
+    return "wrong"
+end
+
+function choose(is_text::Bool)::Union{AbstractString,Real}
+    if is_text
+        return "a"
+    end
+    return 1
+end
+
+function run_union(text::String)
+    return join_names(describe(choose(true)), describe(choose(false)))
+end
+
+function run_exact(text::String)
+    return join_names(describe(UInt8(1)), join_names(describe(2.0f0), describe(Meter(1.0))))
+end
+
+# loops with a step, `end`, arrays with a type, and new arrays
+
+struct Pair
+    left::String
+    right::Int
+end
+
+struct Mark
+    name::Symbol
+    place::Int
+end
+
+mutable struct Counter
+    count::Int
+    values::Vector{Int}
+end
+
+function add_text(texts::Vector{UInt8}, text::String)
+    for index in 1:ncodeunits(text)
+        push!(texts, codeunit(text, index))
+    end
+    push!(texts, UInt8(32))
+    return nothing
+end
+
+function add_number(texts::Vector{UInt8}, value::Int)
+    rest = value
+    if rest == 0
+        push!(texts, UInt8(48))
+    end
+    digits = UInt8[]
+    while rest != 0
+        digit = rem(rest, 10)
+        if digit < 0
+            digit = 0 - digit
+        end
+        push!(digits, UInt8(48 + digit))
+        rest = div(rest, 10)
+    end
+    if value < 0
+        push!(texts, UInt8(45))
+    end
+    while length(digits) > 0
+        push!(texts, pop!(digits))
+    end
+    push!(texts, UInt8(32))
+    return nothing
+end
+
+function list_steps(texts::Vector{UInt8}, first::Int, step::Int, last::Int)
+    passes = 0
+    for index in first:step:last
+        passes = passes + 1
+        if passes <= 5
+            add_number(texts, index)
+        end
+    end
+    add_number(texts, passes)
+    return nothing
+end
+
+function run_steps(text::String)
+    texts = UInt8[]
+    list_steps(texts, 1, 2, 10)
+    list_steps(texts, 10, -3, 1)
+    list_steps(texts, 5, 1, 4)
+    list_steps(texts, 5, -1, 6)
+    list_steps(texts, 5, -1, 5)
+    list_steps(texts, 1, 1, 3000)
+    list_steps(texts, 3000, -1, 1)
+    list_steps(texts, 1, 2, 2048)
+    list_steps(texts, 1, 2, 2049)
+    list_steps(texts, -9223372036854775807 - 1, 9223372036854775807, 9223372036854775807)
+    list_steps(texts, 9223372036854775807, -9223372036854775807 - 1, -9223372036854775807 - 1)
+    list_steps(texts, 5, 9223372036854775807, 9223372036854775807)
+    list_steps(texts, 9223372036854775800, 5, 9223372036854775807)
+    for index in 10:-1:7
+        if index == 8
+            continue
+        end
+        add_number(texts, index)
+    end
+    for index in 1:3:100
+        if index > 10
+            break
+        end
+        add_number(texts, index)
+    end
+    return String(copy(texts))
+end
+
+function run_zero_step(text::String)
+    texts = UInt8[]
+    list_steps(texts, 1, ncodeunits(text), 3)
+    return String(copy(texts))
+end
+
+function run_caught_step(text::String)
+    try
+        list_steps(UInt8[], 1, 0, 3)
+    catch exception
+        if exception isa ArgumentError
+            return exception.msg
+        end
+    end
+    return "wrong"
+end
+
+function run_literal_zero(text::String)
+    for index in 1:0:3
+        return "pass"
+    end
+    return "end"
+end
+
+function make_numbers(texts::Vector{UInt8})
+    add_text(texts, "made")
+    return [10, 20, 30, 40]
+end
+
+function note(texts::Vector{UInt8}, value::Int)
+    add_number(texts, value)
+    return value
+end
+
+function run_ends(text::String)
+    texts = UInt8[]
+    values = [1, 2, 3, 4]
+    add_number(texts, values[end])
+    add_number(texts, values[end - 1])
+    add_number(texts, values[div(end, 2)])
+    add_number(texts, make_numbers(texts)[end])
+    add_number(texts, make_numbers(texts)[end - 1] + values[values[end - 1]])
+    nested = [[1, 2], [3, 4, 5]]
+    add_number(texts, nested[end][end])
+    add_number(texts, nested[end][end - 1])
+    add_number(texts, values[nested[1][end]])
+    add_number(texts, values[nested[1][end] + end - 2])
+    counter = Counter(0, values)
+    add_number(texts, counter.values[end])
+    values[end] = 9
+    values[end - 1] = values[end] + 1
+    counter.values[end - 3] = note(texts, 7)
+    make_numbers(texts)[note(texts, 0) + end] = note(texts, 5)
+    make_numbers(texts)[note(texts, 1)] = note(texts, 6)
+    values[note(texts, 0) + end] = note(texts, 8)
+    for value in values
+        add_number(texts, value)
+    end
+    return String(copy(texts))
+end
+
+function run_empty_end(text::String)
+    values = Int[]
+    return note_text(values[end])
+end
+
+function note_text(value::Int)
+    texts = UInt8[]
+    add_number(texts, value)
+    return String(copy(texts))
+end
+
+function run_text_end(text::String)
+    texts = UInt8[]
+    last = text[end]
+    if last == 'o'
+        add_text(texts, "o")
+    elseif last == 'é'
+        add_text(texts, "é")
+    end
+    if text[end] == text[ncodeunits(text)]
+        add_text(texts, "same")
+    end
+    return String(copy(texts))
+end
+
+function run_typed(text::String)
+    texts = UInt8[]
+    bytes = UInt8[1, 2, 255]
+    for byte in bytes
+        add_number(texts, Int(byte))
+    end
+    wholes = Int[UInt8(5), true, 'a', 2.0]
+    for whole in wholes
+        add_number(texts, whole)
+    end
+    for flag in Bool[1, 0, true, 1.0]
+        if flag
+            add_text(texts, "yes")
+        else
+            add_text(texts, "no")
+        end
+    end
+    for character in Char[65, 'b', UInt8(67)]
+        push!(texts, UInt8(character))
+    end
+    floats = Float64[1, 2.5, 3.0f0]
+    if floats[1] + floats[2] + floats[3] == 6.5
+        add_text(texts, "floats")
+    end
+    values = Any[1, "a", nothing, 2.5]
+    count = 0
+    for value in values
+        if value isa Int
+            count = count + 1
+        elseif value isa String
+            count = count + 10
+        elseif value === nothing
+            count = count + 100
+        end
+    end
+    add_number(texts, count)
+    choices = Union{Nothing,Int}[nothing, 3]
+    choice = choices[end]
+    if choice isa Int
+        add_number(texts, choice)
+    end
+    for pair in Pair[Pair("x", 1), Pair("y", 2)]
+        add_text(texts, pair.left)
+    end
+    lists = Vector{Int}[[1], [2, 3]]
+    add_number(texts, lists[end][end])
+    add_number(texts, length(Int[]))
+    order = Int[note(texts, 1), note(texts, 2)]
+    return String(copy(texts))
+end
+
+function run_bad_bool(text::String)
+    values = Bool[1, ncodeunits(text)]
+    return "good"
+end
+
+function run_bad_bool_float(text::String)
+    values = Bool[0.5]
+    return "good"
+end
+
+function name_function(value::Int)
+    try
+        values = Bool[value]
+    catch exception
+        if exception isa InexactError && exception.func === :Bool
+            return "Bool"
+        end
+    end
+    return "none"
+end
+
+function run_bad_name(text::String)
+    try
+        values = Bool[1.5]
+    catch exception
+        if exception isa InexactError && exception.func === :Bool
+            return name_function(2)
+        end
+    end
+    return "wrong"
+end
+
+function run_bad_small(text::String)
+    values = UInt8[1, 300]
+    return "good"
+end
+
+function throw_text(text::String)::Int
+    error(text)
+end
+
+function run_bad_order(text::String)
+    values = UInt8[300, throw_text("first")]
+    return "good"
+end
+
+function count_new(count::Int)
+    values = Vector{Int}(undef, count)
+    for index in 1:count
+        values[index] = 2 * index
+    end
+    return values
+end
+
+function run_new(text::String)
+    texts = UInt8[]
+    values = count_new(5)
+    push!(values, 100)
+    for value in values
+        add_number(texts, value)
+    end
+    add_number(texts, length(Vector{String}(undef, 7)))
+    add_number(texts, length(Vector{Int}(undef, 0)))
+    names = Vector{String}(undef, 3)
+    names[2] = "b"
+    add_text(texts, names[2])
+    push!(names, "d")
+    add_text(texts, names[end])
+    other = copy(names)
+    add_text(texts, other[2])
+    choices = Vector{Union{Nothing,Int}}(undef, 2)
+    if choices[1] === nothing && choices[2] === nothing
+        add_text(texts, "nothing")
+    end
+    for choice in choices
+        if choice === nothing
+            add_text(texts, "again")
+        end
+    end
+    nones = Vector{Nothing}(undef, 3)
+    add_number(texts, length(nones))
+    pairs = Vector{Pair}(undef, 2)
+    pairs[1] = Pair("left", 1)
+    add_text(texts, pairs[1].left)
+    return String(copy(texts))
+end
+
+function read_name(names::Vector{String}, index::Int)
+    return names[index]
+end
+
+function run_undefined_text(text::String)
+    return read_name(Vector{String}(undef, 2), ncodeunits(text))
+end
+
+function run_undefined_loop(text::String)
+    names = Vector{String}(undef, 2)
+    names[1] = "a"
+    texts = UInt8[]
+    for name in names
+        add_text(texts, name)
+    end
+    return String(copy(texts))
+end
+
+function run_undefined_pair(text::String)
+    return Vector{Pair}(undef, 2)[2].left
+end
+
+function run_undefined_mark(text::String)
+    if Vector{Mark}(undef, 2)[2].name === :a
+        return "a"
+    end
+    return "b"
+end
+
+function run_undefined_symbol(text::String)
+    if Vector{Symbol}(undef, 2)[2] === :a
+        return "a"
+    end
+    return "b"
+end
+
+function run_undefined_any(text::String)
+    if Vector{Any}(undef, 2)[2] isa Int
+        return "a"
+    end
+    return "b"
+end
+
+function run_undefined_union(text::String)
+    if Vector{Union{Nothing,String}}(undef, 2)[2] === nothing
+        return "a"
+    end
+    return "b"
+end
+
+function run_undefined_counter(text::String)
+    return note_text(Vector{Counter}(undef, 2)[2].count)
+end
+
+function run_undefined_type(text::String)
+    if Vector{DataType}(undef, 2)[2] === Int
+        return "a"
+    end
+    return "b"
+end
+
+function run_pop(text::String)
+    names = Vector{String}(undef, 2)
+    try
+        return pop!(names)
+    catch exception
+        if exception isa UndefRefError
+            return note_text(length(names))
+        end
+    end
+    return "wrong"
+end
+
+function run_caught(text::String)
+    names = Vector{String}(undef, 2)
+    try
+        return names[1]
+    catch exception
+        if exception isa UndefRefError
+            return "caught"
+        end
+        rethrow()
+    end
+end
+
+function run_thrown(text::String)
+    try
+        return Vector{String}(undef, 2)[1]
+    catch exception
+        throw(exception)
+    end
+end
+
+function run_made(text::String)
+    throw(UndefRefError())
+end
+
+function run_negative(text::String)
+    return note_text(length(Vector{Int}(undef, 0 - ncodeunits(text))))
+end
+
+function run_caught_negative(text::String)
+    try
+        return note_text(length(Vector{Int}(undef, -1)))
+    catch exception
+        if exception isa ArgumentError
+            return exception.msg
+        end
+    end
+    return "wrong"
+end
+
+# the forms together with the operations of a struct and with closures
+
+struct SmallGrid
+    items::Vector{Int}
+end
+
+function Base.getindex(grid::SmallGrid, row::Int, column::Int)
+    return grid.items[2 * (row - 1) + column]
+end
+
+function Base.setindex!(grid::SmallGrid, value::Int, row::Int, column::Int)
+    grid.items[2 * (row - 1) + column] = value
+    return
+end
+
+function run_index_of_struct(text::String)
+    texts = UInt8[]
+    values = [2, 1]
+    grid = SmallGrid([10, 20, 30, 40])
+    add_number(texts, grid[values[end], values[end - 1]])
+    grid[values[end] + 1, 2] = values[end] + 5
+    add_number(texts, grid[2, values[1]])
+    add_number(texts, grid.items[end])
+    return String(copy(texts))
+end
+
+function add_test(texts::Vector{UInt8}, value::Bool)
+    if value
+        push!(texts, UInt8(43))
+    else
+        push!(texts, UInt8(45))
+    end
+end
+
+function run_comparisons(text::String)
+    texts = UInt8[]
+    money = Money(ncodeunits(text))
+    add_test(texts, money == Money(5))
+    add_test(texts, money != Money(5))
+    add_test(texts, [money] == [Money(5)])
+    add_test(texts, money == "five")
+    add_test(texts, money < Money(5))
+    add_test(texts, money >= Money(5))
+    add_number(texts, (money + 1).cents)
+    ratio = Ratio(ncodeunits(text), 4)
+    add_test(texts, ratio < Ratio(1, 2))
+    add_test(texts, ratio > Ratio(1, 2))
+    add_test(texts, ratio <= Ratio(1, 4))
+    add_test(texts, ratio >= Ratio(1, 4))
+    letter = Letter(UInt32(ncodeunits(text)))
+    add_test(texts, letter == Letter(UInt32(5)))
+    add_test(texts, [letter] != [Letter(UInt32(5))])
+    add_test(texts, Piece(text, 1) === Piece(text, 1))
+    for byte in codeunits_of(Meter(1.0) + Meter(2.0))
+        push!(texts, byte)
+    end
+    return String(copy(texts))
+end
+
+function codeunits_of(text::String)
+    bytes = UInt8[]
+    for index in 1:ncodeunits(text)
+        push!(bytes, codeunit(text, index))
+    end
+    return bytes
+end
+
+function make_numbers()
+    return [1, 2, 3]
+end
+
+function run_tuples(text::String)
+    texts = UInt8[]
+    pair = (ncodeunits(text), "last")
+    for byte in codeunits_of(pair[end])
+        push!(texts, byte)
+    end
+    add_number(texts, pair[end - 1])
+    pairs = Tuple{Int,String}[(7, "a"), pair]
+    add_number(texts, pairs[end][1])
+    add_number(texts, pairs[end - 1][end - 1])
+    mixed = Tuple{Int,Any}[(1, "a"), (2, 3)]
+    add_test(texts, mixed[end][end] === 3)
+    for (number, name) in pairs
+        add_number(texts, number + ncodeunits(name))
+    end
+    first, second = Vector{Int}[[1], [2, 3]]
+    add_number(texts, first[end] + second[end])
+    items = Vector{Tuple{String,Int}}(undef, 2)
+    items[end] = (text, 4)
+    add_number(texts, items[2][end])
+    items[end - 1], number = ("x", 6), 5
+    add_number(texts, items[1][end] + number)
+    make_numbers()[end], number = 8, 9
+    add_number(texts, number)
+    for index in 6:-2:1
+        add_number(texts, (index, 1)[1])
+    end
+    return String(copy(texts))
+end
+
+function run_undefined_tuple(text::String)
+    return Vector{Tuple{String,Int}}(undef, 2)[1][1]
+end
+
+function run_undefined_union_part(text::String)
+    pair = Vector{Tuple{Union{Nothing,Int},Int}}(undef, 1)[1]
+    if pair[1] === nothing
+        return "nothing"
+    end
+    return "a number"
+end
+
+function run_undefined_parts(text::String)
+    first, second = Vector{String}(undef, 2)
+    return first
+end
+
+function run_undefined_loop_part(text::String)
+    for (name, number) in Vector{Tuple{String,Int}}(undef, 1)
+        return name
+    end
+    return "no pass"
+end
+
+function run_undefined_reference(text::String)
+    if Vector{WeakRef}(undef, 1)[1].value === nothing
+        return "empty"
+    end
+    return "a value"
+end
+
+function run_closures(text::String)
+    texts = UInt8[]
+    values = [2, 1, ncodeunits(text)]
+    take_last = (items::Vector{Int}) -> items[end]
+    add_number(texts, take_last(values))
+    readers = Function[]
+    for index in 5:-2:1
+        push!(readers, () -> index + values[end])
+    end
+    for reader in readers
+        add_number(texts, reader()::Int)
+    end
+    changes = Function[(x::Int) -> x + 1, (x::Int) -> x * 3]
+    add_number(texts, changes[end](4)::Int)
+    places = Vector{Function}(undef, 2)
+    places[1] = take_last
+    add_number(texts, places[1](values)::Int)
+    try
+        add_number(texts, places[2](values)::Int)
+    catch exception
+        if exception isa UndefRefError
+            add_text(texts, "undefined")
+        end
+    end
+    return String(copy(texts))
+end
+
+# written texts and characters
+
+function run_long_text(text::String)
+    return """
+        The first line
+          has a "word" and a tab\t.
+
+        \x41 \u00e9 \U1F600 é costs \$5 \\ \"\"\".
+      The last line"""
+end
+
+function run_text_in_line(text::String)
+    texts = UInt8[]
+    add_text(texts, """a "b" c""")
+    add_text(texts, """
+        one
+        two
+        """)
+    add_text(texts, "\x1b[0m\xff\xc3\xa9\u20ac\ud7ff\U10ffff\x7f")
+    add_text(texts, """""")
+    return String(copy(texts))
+end
+
+function run_characters(text::String)
+    texts = UInt8[]
+    for character in ['\x41', '\u00e9', '\U1F600', '\x7f', '\u41', '\x0', '\u20ac']
+        add_number(texts, Int(character))
+    end
+    if '\x41' == 'A' && '\u00e9' == 'é'
+        add_text(texts, "same")
+    end
+    return String(copy(texts))
+end
+
+# with the values in a text and the first element of an array
+
+function run_letters_in_text(text::String)
+    name = "x"
+    return "\x41$name\u00e9$(name)\U1F600 $(ncodeunits(text))\xff$("""a "b" \x43""")"
+end
+
+function run_last_in_text(text::String)
+    values = [3, 1, 2]
+    names = ["a", "b"]
+    return "$(values[end]) $(names[end]) $(Int[1, 2][end]) $(values[ncodeunits("$(end)") + 1])"
+end
+
+function run_undefined_first(text::String)
+    names = Vector{String}(undef, 3)
+    names[2] = "two"
+    count = 0
+    try
+        popfirst!(names)
+    catch exception
+        if exception isa UndefRefError
+            count = length(names)
+        end
+    end
+    names[1] = "one"
+    first = popfirst!(names)
+    second = popfirst!(names)
+    return "$count $first $second $(length(names))"
+end
+
+function run_undefined_queue(text::String)
+    values = Vector{Int}(undef, 4)
+    pairs = Vector{Pair}(undef, 4)
+    for index in 1:4
+        values[index] = index * ncodeunits(text)
+        pairs[index] = Pair("$index", index)
+    end
+    line = ""
+    for index in 1:20
+        push!(values, index + popfirst!(values))
+        pair = popfirst!(pairs)
+        push!(pairs, Pair("$(pair.left)$index", pair.right + index))
+        line = "$line$(values[end])$(pairs[end].left)$(pairs[end].right) "
+    end
+    return line
+end

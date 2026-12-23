@@ -90,9 +90,10 @@ error that names the plan, and nothing that uses it can run. The other definitio
 | the name of a struct | a struct of the program |
 | `Nothing` | the type of the value `nothing` |
 | `DataType` | the type of a type, such as the value of `typeof(value)` |
+| `Number`, `Real`, `Integer`, `Signed`, `Unsigned`, `AbstractFloat`, `AbstractString`, `AbstractChar` | the abstract types of Julia above the numbers, the texts and the characters: `Int <: Signed <: Integer <: Real <: Number`, `UInt8 <: Unsigned <: Integer`, `Bool <: Integer`, `Float64 <: AbstractFloat <: Real`, `String <: AbstractString` and `Char <: AbstractChar`. A program can put its own struct or abstract type below them, such as `struct Money <: Number`. |
 | `Exception` | an abstract type, above each exception. A program can define its own, such as `struct NotFound <: Exception`. |
 | `ErrorException` | the exception of `error(text)`, with the field `msg::String`, and of a C function that the system does not have |
-| `BoundsError`, `StringIndexError`, `DivideError`, `InexactError`, `DomainError`, `ArgumentError`, `MethodError`, `TypeError`, `UndefKeywordError` | the exceptions of Julia, with their fields ([below](#the-exceptions-of-the-faults)) |
+| `BoundsError`, `StringIndexError`, `DivideError`, `InexactError`, `DomainError`, `ArgumentError`, `MethodError`, `TypeError`, `UndefKeywordError`, `UndefRefError` | the exceptions of Julia, with their fields ([below](#the-exceptions-of-the-faults)) |
 | `WeakRef` | a reference that does not keep its value, with the field `value::Any`, which can change. After a search for free memory, the field is `nothing` when nothing else holds the value ([memory.md](../runtime/memory.md#weak-references)). |
 | the name of an abstract type | each value of a struct below it |
 | `Any` | each value |
@@ -127,7 +128,7 @@ place of an open type is an address also, and a number there gets a box
 | --- | --- |
 | an assignment | `name = value`, `value.field = other`, `values[index] = other` |
 | a condition | `if` … `elseif` … `else` … `end`. An `if` is a statement and gives no value. |
-| a loop | `for name in first:last`, `for name in values`, `for character in text`, `while condition` |
+| a loop | `for name in first:last`, `for name in first:step:last`, `for name in values`, `for character in text`, `while condition` |
 | the measure of a `while` | `declares(ends, measure = high - low)` as the first statement of its body: an expression of the variables that have a value there, which gives an `Int` and follows the rule of a condition. The method then ends by this measure, as far as this loop goes. A `while` in a closure takes a measure too. At the safety level 2, the run ends when the measure at the start of a pass is not smaller than at the start of the pass before, with the reason ``… declares `ends` for a `while`, and its measure `high - low` is not smaller than at the pass before``, and when it is below 0, with ``… is less than 0``. The statement is a part of the content of the method. A request has no facts, so its run does not check the measure of a loop in its own text ([decision 139](../../design/architecture-decisions.md#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). |
 | the end of a pass or of a loop | `continue`, `break` |
 | the end of a function | `return value`, or a plain `return` in a function that gives no value |
@@ -141,8 +142,9 @@ place of an open type is an address also, and a number there gets a box
 
 | Expression | Form |
 | --- | --- |
-| a number, a `Bool`, a text | `12`, `1_000`, `1.5`, `-1.5e3`, `1.5f0`, `true`, `"text"`. A number has decimal digits. A text has `\n`, `\t`, `\r`, `\\`, `\"` and `\$` as the only signs that start with `\`. |
-| a character | `'a'`, `'é'`, `'\n'`. A character has one letter, or one of the signs of a text that start with `\`, or `\'`. `'''` is the quote too, as in Julia. |
+| a number, a `Bool`, a text | `12`, `1_000`, `1.5`, `-1.5e3`, `1.5f0`, `true`, `"text"`. A number has decimal digits. A text has `\n`, `\t`, `\r`, `\\`, `\"` and `\$`, a byte by its number, as `\x41`, and a character by its number, as `\u00e9` and `\U1F600`. |
+| a text with more than one line | `"""…"""`, as in Julia: a new line right after the first quotes is no part of the text, and the lines after the first one lose the spaces and the tabs that all of them start with. A `"` needs no `\` there. It holds no value yet, so a `$` needs its `\`. |
+| a character | `'a'`, `'é'`, `'\n'`. A character has one letter, or one of the signs of a text that start with `\`, such as `'\x41'` and `'\u00e9'`, or `\'`. `'''` is the quote too, as in Julia. |
 | a symbol | `:name`, where the name is no keyword, and `Symbol(text)`. `==`, `!=`, `===` and `!==` compare two symbols, and `objectid` of a symbol comes from its text. |
 | an operator | `+`, `-`, `-x`, `*`, `/`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `\|\|`, `!`, `&`, `\|`, `<<`, `>>>` |
 | the order of two values | `isless(a, b)` of two numbers of one type, two characters or two `Bool`. It puts `-0.0` before `0.0`, and `NaN` after each other float, as in Julia. |
@@ -153,7 +155,9 @@ place of an open type is an address also, and a number there gets a box
 | the question for a method | `hasmethod(f, Tuple{T...})` with the name of a function or of a struct with an inner method, and with written types or `typeof(x)` of a variable ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)) |
 | a call of the method of some types | `invoke(f, Tuple{T...}, values...)` with the function and the types of a `hasmethod`, and with keywords after a `;` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)) |
 | a field | `value.field` |
-| an array | `T[]`, `[a, b]`, `values[index]`, `length`, `push!`, `pop!`, `popfirst!`, `copy`. `==` and `!=` of two arrays of one type compare the lengths, and then each pair of elements with `==`. `===` asks if they are the same array. |
+| an array | `T[]`, `[a, b]`, `values[index]`, `length`, `push!`, `pop!`, `popfirst!`, `copy`. `==` and `!=` of two arrays of one type compare the lengths, and then each pair of elements with `==`. `===` asks if they are the same array. `T[a, b]` is an array with the type `T` of its elements, also when `T` is an open type such as `Any`. A number, a `Bool` or a character becomes a value of the type `T` there. The parts of a tuple do not: `Tuple{UInt8,Int}[(1, 2)]` is an error of the edit, where Julia makes a `UInt8` of the 1. |
+| the last index | `end` in an index, as in `values[end]` and `values[end - 1]`: the count of the elements of an array, the first byte of the last character of a text, and the count of the parts of a tuple |
+| a new array | `Vector{T}(undef, count)`, with `count` elements without a value ([below](#the-cases-where-the-result-of-julia-needs-care)) |
 | a text | `codeunit`, `ncodeunits`, `==`, `String(copy(bytes))`, `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
 | a text from values | `"$name of $(count + 1)"` and `string(a, b, …)` ([below](#a-text-from-values)) |
 | an error | `error(text)` throws an `ErrorException` with the text |
@@ -193,7 +197,7 @@ they only keep the value alive ([decision 93](../../design/architecture-decision
   `"$(ncodeunits("$name") + 1)"`. So `"$a.b"` is the value of `a` and then the text `.b`.
 - **A `!` belongs to the name,** as in Julia: `"$name!"` reads the variable `name!`. `"$(name)!"` is the value of `name` and then a `!`.
 - **One text has one printed form.** It has `$name` when the next byte can not belong to the name, and `$(name)` else. The code in `$(…)` stays in its line, so a line with a long
-  text can have more than 120 bytes.
+  text can have more than 120 bytes. A part with a letter by its number, such as `\x41`, stays as it is written.
 - **The names in a text are uses,** as each other name. So `rename`, `uses`, `move` and a merge know them.
 - A struct, an array, a tuple, a type and an address have no text yet, because it can hold names of the program
   ([decision 157](../../design/architecture-decisions.md#157-the-run-process-joins-the-values-of-a-text-and-only-plain-values-have-a-text)).
@@ -228,6 +232,11 @@ end
 - **An operation without an own method** has the method of Julia. `a == b` is `a === b`, `a != b` is `!(a == b)`, `a < b` is `isless(a, b)`,
   `a > b` is `b < a`, `a <= b` is `(a < b) | (a == b)`, and `a >= b` is `b <= a`. So a struct with a method of `==` also has `!=`, and one with a method of
   `isless` has the four orders. Two arrays compare their elements with the `==` of these.
+- **A struct below `Number`, `Real`, `AbstractString` or `AbstractChar`** gets fewer of these methods, because Julia has methods of its own for these types, and they stop for a
+  struct. Without an own method, `==` compares two values of one type below `Number`, but not a `Money` with an `Int` or with another struct below `Number`. `==` of two values below
+  `AbstractString` or below `AbstractChar`, and `<` and `<=` of two values below `Real`, always need an own method.
+- **An own method that takes such a struct** has an exact type or an abstract type of the program for each argument. For `Base.:(+)(a::Money, b)` and `Money(1) + 1`, Julia finds no
+  winner between this method and its own `+(::Number, ::Number)`.
 - **The other rules are those of each method:** default values, keywords, conditions, `declares`, the selection of the method with the fewest types, and an error for two methods
   without a winner.
 - `===`, `!==`, `isa`, `&&` and `||` are no functions, as in Julia. The functions of the language that are not in the table take no method of a program.
@@ -393,6 +402,12 @@ The reasons are in [decision 159](../../design/architecture-decisions.md#159-a-s
   that scope, also when a loop assigns it first. Any other name that a loop assigns is a new variable in each pass, and the variable of a
   `for` is always a new one. The compiler rejects a read of a variable of a loop after the loop.
 - `String(bytes)` empties the array in Julia. So the language accepts only `String(copy(bytes))`.
+- An element of `Vector{T}(undef, count)` has no value before the first write. A number, a `Bool`, a character and an address are 0 then, where Julia gives any bits. Each other
+  element throws an `UndefRefError` at a read, as in Julia, and so does a `for` over the array. It prints as `#undef`. In an array of a union with `Nothing` whose other
+  members hold only numbers, each element is `nothing`, as in Julia. A struct that holds only numbers has 0 in each field. A tuple follows the same rules with its parts.
+- `values[index] = value` computes the value first, then the array and the index, as Julia does. When the index has an `end` and the array is no variable, the array comes first,
+  as in Julia.
+- A loop `for name in first:step:last` with the step 0 throws an `ArgumentError`, also when it has no pass, as in Julia.
 - A name has only ASCII letters, digits, `_` and `!`
   ([decision 30](../../design/architecture-decisions.md#30-names-have-only-ascii-letters-and-the-reader-is-our-own)).
 
@@ -406,9 +421,10 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 | an index outside of an array or of a text | `BoundsError` | `a` is the array or the text |
 | an index in the middle of a character | `StringIndexError` | `string`, `index` |
 | a division by zero, and the smallest number divided by -1 | `DivideError` | |
-| a number that does not fit into a type | `InexactError` | `func`: `:convert` when both types have the same number of bits, else `:trunc`, and for a float the name of the type, such as `:Int8` |
+| a number that does not fit into a type | `InexactError` | `func`: `:convert` when both types have the same number of bits, else `:trunc`, and for a float or for the type `Bool` the name of the type, such as `:Int8` |
 | `sqrt` of a negative number, a negative exponent of a whole number | `DomainError` | `val`, `msg` |
-| `pop!` and `popfirst!` of an empty array, `Symbol` of a text with a byte 0 | `ArgumentError` | `msg` |
+| `pop!` and `popfirst!` of an empty array, `Symbol` of a text with a byte 0, a loop with the step 0, a new array with a negative count | `ArgumentError` | `msg` |
+| a read of an element without a value, in an array that `Vector{T}(undef, count)` made | `UndefRefError` | |
 | `Char(n)` of a number that is no code point | `Base.CodePointError{UInt32}` | a program can not name this type |
 | `Int(c)` of a character whose bytes are not UTF-8 | `Base.InvalidCharError{Char}` | a program can not name this type |
 | a call that selects its method and finds none, or two without a winner; a keyword that the selected method does not have | `MethodError` | |
@@ -492,12 +508,19 @@ default constructor of a struct with an error is blocked by the struct.
 | ``write a number with decimal digits, such as `16` or `1.5` `` | a number such as `0x10`, `0b1` or `0x1p3` |
 | ``write a digit after the point of a number, such as `1.0`, and no point right after a number`` | a point that Julia does not read as a part of the number, as in `1.+x` and `1.5.x` |
 | ``the number does not fit into a `Float64` `` | a float that is too large for its type, such as `1e309`, and the same for `Float32` |
-| ``a character has the form `'a'`, with one letter, or with one of …`` | another form of character, such as `''`, `'ab'`, `'\x41'` or `'\u41'` |
+| ``a text has the form `"…"` or `"""…"""`, with …`` | a text with another sign after `\`, such as `"\e"` and `"\0"`, or with the character 0, such as `"\x00"` |
+| ``a text in `"""…"""` holds no value: …`` | a `$` in `"""…"""` without a `\` before it |
 | ``write `\$` for the sign, or `$name` or `$(value)` for a value`` | a `$` in a text before another sign, such as `"5 $"`, `"$1"` or `"$end"` |
 | ``write `$(name)` when another letter, a digit, …`` | a name in a text with a sign after it that Julia can read as a part of the name, such as `"$nameé"` |
 | ``` `$(…)` holds one value``` | `"$()"`, `"$(a, b)"`, `"$(a; b)"` |
 | ``write the comment outside of the text`` | a comment in the code of a text |
 | ``a text takes numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, shape gives Shape`` | a struct, an array, a type or an address in a text. For `string(shape)`, the message starts with `string`. |
+| ``a character has the form `'a'`, with one letter, with one of …`` | another form of character, such as `''`, `'ab'`, `'\0'`, `'\e'` or `'\ud800'` |
+| ``write an index as `values[index]`, …`` | another form of index, such as `values[1:2]` and `values[begin]` |
+| ``write `Vector{T}(undef, count)` for an array with `count` elements, …`` | another form of a new array, and `undef` in another place |
+| `` `end` is the last index of the array or of the text right before the `[`, and …`` | an `end` in a closure in an index, or in `T[…]` |
+| ``this array needs Int, "a" gives String`` | a value in `T[…]` that Julia does not convert to `T` |
+| ``Int is a type, so this is an array with its elements, and no place for a value`` | `T[index] = value` with a type `T` |
 | ``a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)` `` | another form of symbol, such as `:end`, `:+`, `:(a)` or `:1` |
 | ``Inf is a value of the language`` | a definition with the name of a value of the language, such as `const NaN = 1.0`, and a variable with such a name |
 | ``` `round` needs 1 or 2 values, …``` | `round` with no value or with more than 2 values |
@@ -543,6 +566,8 @@ default constructor of a struct with an error is blocked by the struct.
 | ``write `object[index]` for `getindex`, …`` | a call of `getindex` or `setindex!` by its name |
 | ``there is no getindex(Stack, Color); the methods for these values are getindex(Stack, Int)`` | an operation whose own methods for this struct do not fit the values |
 | ``there is no method isless(Stack, Stack) for the order of two values; write `Base.isless` `` | an order of two structs without an own `isless` or `<` |
+| ``there is no method ==(Money, Int), and Julia needs one for two values below Number; write `Base.:(==)` `` | a comparison of a struct below a type such as `Number`, where the method of Julia stops |
+| ``Julia has methods of `Base.:(+)` for the types below Number, and Money is one, so the argument b needs …`` | an own method for such a struct, with an argument of the type `Any`, a union, or a type such as `Number` |
 | ``an array and a text have one index`` | `values[1, 2]` and `values[]` |
 | ``Julia calls `inv` for a written exponent below 0, and `inv` is not in the language`` | an own `^` with a written exponent such as `color ^ -1` |
 | ``` `length` takes a keyword only with a method of the program``` | a keyword in a call of a function of the language without an own method for the struct |
@@ -634,6 +659,8 @@ Each of them has a plan:
   two arrays with elements of an open type is refused too.
 - `1 == 1.0`, `1 + 1.5` and `[1] == [1.0]` need two values of one type. Step 4 of the same plan converts the numbers.
 - `isless` has no method for two texts, two symbols, two arrays or two types of numbers. Julia has them.
+- `a <= b` of two values of one type below `Real` needs an own method, also when `<` and `==` have one. Julia then takes `(a == b) | (a < b)`.
+- An own method for a struct below a type such as `Number` takes no union. In Julia, such a method can win over the one of Julia.
 - `NAME[]` with a constant `NAME` that is no scoped value is an empty array with elements of a type `NAME`, and not an index of the constant.
 - A function of the language is no value: `hasmethod(length, Tuple{Stack})` and `invoke(length, Tuple{Stack}, stack)` are refused.
 - A method with keywords has no conditions, and it is no test, also when it has no argument before the `;`.
@@ -642,14 +669,18 @@ Each of them has a plan:
   then calls the other method.
 - `sqrt` and `round` take only a float. Julia also takes a whole number. `round` has no rounding mode and no digits.
 - A float is written with decimal digits. Julia also reads `0x1p3`.
-- A character is written with a letter or with the signs of a text that start with `\`. Julia also reads `'\x41'`, `'\u41'`, `'\0'`, `'\e'`
-  and the other forms of `\`.
+- A text and a character have no `\0`, `\e`, `\a`, `\b`, `\f`, `\v`, no number with the base 8, such as `\101`, and no `\` before the end of a line. A text can not hold the character 0. A character has at most one byte by its
+  number, so `'\xc3\xa9'` is refused. Julia reads all of them.
+- `T[a, b]` with a union `T` converts no value: `Union{Nothing,Int}[1.0]` is refused, and Julia makes the `Int` 1 from it.
+- The count of `Vector{T}(undef, count)` can be so large that the array has no room. The run then ends at its memory limit, where Julia throws an `OutOfMemoryError`.
+- `end` in an index needs an array or a text. For a struct with a method of `Base.getindex`, Julia calls `lastindex`, which is not in the language.
+- `end` in an index in a closure in the same index is not in the language. `first:last` is only in a `for`, so `values[2:end]` is not in the language.
 - A text has no `length`, and a character is no value of a call of C and of `reinterpret`.
 - A symbol is written as `:name` with a name of the language, or as `Symbol(text)`. Julia also reads a keyword, an operator, a number and a
   value in brackets after `:`, such as `:end`, `:+`, `:1` and `:(a)`.
 - Two symbols have no `<`, and a symbol has no `hash`. Julia orders two symbols by their texts.
-- A text takes only plain values with an exact type ([A text from values](#a-text-from-values)). `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, `"$where"` and a comment in `$(…)` are
-  refused, and Julia reads them. A program writes `"$(a)é"`.
+- A text takes only plain values with an exact type ([A text from values](#a-text-from-values)). `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, `"$where"`, a comment in `$(…)` and a
+  value in `"""…"""` are refused, and Julia reads them. A program writes `"$(a)é"`.
 - `string` takes no keyword, such as `base`, and a program can write no method of it.
 - An inner method in another group than its struct stands alone in the text of its group. The language reads this text, and Julia does not.
   Only a `move` or a merge puts an inner method there, because a new method of a struct goes into the group of the struct.

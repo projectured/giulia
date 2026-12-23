@@ -35,6 +35,33 @@ function get_c_meaning(name::Int)
     return types[name - FIRST_C_TYPE + 1]
 end
 
+# The abstract type right above a type of the language or above an abstract type that the compiler defines, as in Julia, or `Any`.
+function get_language_supertype(type::Int)
+    if type == NAME_INT || type == NAME_INT32 || type == NAME_INT16 || type == NAME_INT8
+        return NAME_SIGNED
+    elseif type == NAME_UINT8 || type == NAME_UINT16 || type == NAME_UINT32 || type == NAME_UINT64
+        return NAME_UNSIGNED
+    elseif type == NAME_SIGNED || type == NAME_UNSIGNED || type == NAME_BOOL
+        return NAME_INTEGER
+    elseif type == NAME_FLOAT64 || type == NAME_FLOAT32
+        return NAME_ABSTRACT_FLOAT
+    elseif type == NAME_INTEGER || type == NAME_ABSTRACT_FLOAT
+        return NAME_REAL
+    elseif type == NAME_REAL
+        return NAME_NUMBER
+    elseif type == NAME_STRING
+        return NAME_ABSTRACT_STRING
+    elseif type == NAME_CHAR
+        return NAME_ABSTRACT_CHAR
+    end
+    return NAME_ANY
+end
+
+# Whether a type is one of the abstract types above the types of the language, such as `Integer`.
+function is_language_supertype(type::Int)
+    return type >= NAME_NUMBER && type <= NAME_ABSTRACT_CHAR
+end
+
 # The type of a function as a value, which is below `Function`. A closure has the type `Closure {1, f(Int)}`: its number in the text of its method,
 # and the slot of the method. The function `width` has the type `Typeof {width}`. The values of both are structs that can not change: the fields of a
 # closure are the variables that it uses, and a function has none. The braces hide the slot from the functions that read the types in a slot.
@@ -187,8 +214,9 @@ function find_comma(text::String, first::Int)
     return place
 end
 
-# The tree of a type that the compiler defines, as `Core` of Julia does: `abstract type Function end`, `abstract type Exception end`, and a struct for
-# each exception type with the fields of Julia, such as `struct ErrorException <: Exception msg::String end`, which `error(text)` throws. A broken condition throws a
+# The tree of a type that the compiler defines, as `Core` of Julia does: `abstract type Function end`, `abstract type Exception end`, an abstract type above
+# the types of the language, such as `abstract type Real <: Number end`, and a struct for each exception type with the fields of Julia, such as
+# `struct ErrorException <: Exception msg::String end`, which `error(text)` throws. A broken condition throws a
 # `ConditionError`: `kind` is `:requires` when the caller is wrong and `:provides` when the method is wrong, and `value` is what the method gave, or
 # `nothing` when the condition does not name it. `take_exception` of `runtime/Machine.c` makes the exception of a fault, so it has the same fields.
 # `mutable struct WeakRef value::Any end` is no exception. The search for free memory puts `nothing` into its field when nothing else holds the value.
@@ -206,6 +234,12 @@ function make_defined_type_tree(names::TextTable, name::Int)
     children = [make_node(NODE_SUPERTYPE, NAME_EXCEPTION, Node[])]
     if name == NAME_EXCEPTION || name == NAME_FUNCTION_TYPE
         return make_node(NODE_ABSTRACT_TYPE, name, Node[])
+    elseif is_language_supertype(name)
+        supertype = get_language_supertype(name)
+        if supertype == NAME_ANY
+            return make_node(NODE_ABSTRACT_TYPE, name, Node[])
+        end
+        return make_node(NODE_ABSTRACT_TYPE, name, [make_node(NODE_SUPERTYPE, supertype, Node[])])
     elseif name == NAME_BOUNDS_ERROR
         add_field!(children, names, "a", NAME_ANY)
         add_field!(children, names, "i", NAME_INT)
@@ -314,9 +348,11 @@ function is_signed(type::Int)
     return type == NAME_INT || type == NAME_INT32 || type == NAME_INT16 || type == NAME_INT8
 end
 
-# The bits of a number type or of a `Char`.
+# The bits of a number type, of a `Bool` or of a `Char`.
 function count_number_bits(type::Int)
-    if type == NAME_UINT8 || type == NAME_INT8
+    if type == NAME_BOOL
+        return 1
+    elseif type == NAME_UINT8 || type == NAME_INT8
         return 8
     elseif type == NAME_INT16 || type == NAME_UINT16
         return 16

@@ -224,13 +224,24 @@ function describe_in_julia(exception, program_module::Module)
     exception isa DomainError && startswith(exception.msg, "Cannot raise") && return "the negative exponent "
     exception isa ArgumentError && startswith(exception.msg, "Symbol name") && return "the text of a symbol "
     exception isa ArgumentError && startswith(exception.msg, "array must be") && return "`pop!`"
+    exception isa ArgumentError && startswith(exception.msg, "step cannot be") && return "the step of the loop is 0"
+    exception isa ArgumentError && startswith(exception.msg, "invalid GenericMemory size") && return "the count of a new array "
+    exception isa UndefRefError && return "the program reads an element "
     # The message reads the functions of the program, which are newer than the world of a test set.
     exception isa TypeError && exception.func === :typeassert && return "the value has the type "
     exception isa MethodError && return occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
     # The `expected` and the `got` of Julia are tuples of all values here. In the language they are the first wrong value and its type.
     exception isa TypeError && exception.func === Symbol("invoke: argument type error") && return "TypeError($(repr(exception.func)), \"\", "
     # Another exception is a value of the program, and the reason is its print.
-    return repr(exception; context = :module => program_module)
+    try
+        return repr(exception; context = :module => program_module)
+    catch
+        # Julia prints a value below `AbstractChar` or `AbstractString` by its letters, and a struct of the program has none. So the value of the
+        # exception of a keyword can have no print in Julia, and the reason is the print up to this value.
+        exception isa TypeError || rethrow()
+        without_value = TypeError(exception.func, exception.context, exception.expected, nothing)
+        return chopsuffix(repr(without_value; context = :module => program_module), "nothing)")
+    end
 end
 
 "Define a program in a new module of Julia. `known` is a module whose functions the program can call. To interpret saves the time of the compiler."

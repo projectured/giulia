@@ -240,14 +240,17 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                 "1e1_0" => "write `*`", "1.5e" => "write `*`", "1.5F0" => "write `*`", "2.0a" => "write `*`", "1.+a" => "a digit after the point", "1.5.a" => "no point right after",
                 "1e5.a" => "no point right after", "-1.5f0.a" => "no point right after", "1.5." => "no point right after", "round()" => "`round` needs a value",
                 "getindex(a, 1)" => "write `object[index]` for `getindex`", "setindex!(a, 1, 2)" => "`object[index] = value` for `setindex!`", "reinterpret(a)" => "`reinterpret` needs 2 values",
-                "''" => "a character has the form", "'ab'" => "a character has the form", "'\\x41'" => "a character has the form",
-                "'\\0'" => "a character has the form", "'\\u41'" => "a character has the form", "'\x01'" => "a character has the form",
+                "''" => "a character has the form", "'ab'" => "a character has the form", "'\\x414'" => "a character has the form", "'\\x'" => "a character has the form",
+                "'\\0'" => "a character has the form", "'\\ud800'" => "a character has the form", "'\\xc3\\xa9'" => "a character has the form", "'\x01'" => "a character has the form",
                 "'\u202e'" => "a character has the form", "'\xff'" => "a character has the form", "2a" => "",
                 "f(a...)" => "", "f(a; b::Int = 1)" => "write a keyword of a call as", "f(b = 1, a)" => "write the keywords of a call after",
                 "f(a; b = 1, b = 2)" => "the keyword b two times", "typeof(a; b = 1)" => "`typeof` takes no keyword", "f(a; b; c)" => "", "f(a;)" => "", "f(a, ;)" => "", "a .+ a" => "",
                 ":end" => "a symbol has the form", ":+" => "a symbol has the form", ":(a)" => "a symbol has the form",
-                "f{}(a)" => "", "true(1)" => "write `*`", "2true" => "write `*`", "1.5false" => "write `*`", "(5)(a)" => "write `*`", "[a b]" => "", "[x for x in a]" => "", "a[1:2]" => "", "a[1; 2]" => "write the parts of an index with a `,` between them", "a[1, b = 2]" => "",
+                "f{}(a)" => "", "true(1)" => "write `*`", "2true" => "write `*`", "1.5false" => "write `*`", "(5)(a)" => "write `*`", "[a b]" => "", "[x for x in a]" => "", "a[1:2]" => "", "a[begin]" => "`1` for `begin`", "a[1; 2]" => "write the parts of an index with a `,` between them", "a[1, b = 2]" => "",
                 "1:3" => "", "length()" => "`length` needs a value", "Int()" => "`Int` needs a value",
+                "undef" => "write `Vector{T}(undef, count)`", "Vector{Int}(undef)" => "write `Vector{T}(undef, count)`", "Vector{Int}(a, undef)" => "write `Vector{T}(undef, count)`",
+                "Vector{Int}(undef, a, a)" => "write `Vector{T}(undef, count)`", "1:2:3" => "", "\"\\x\"" => "a text has the form", "\"\\x00\"" => "a text has the form",
+                "\"\\U110000\"" => "a text has the form", "\"\"\"\$a\"\"\"" => "holds no value",
                 "ccall(:strlen, Int, (Ptr{UInt8},), a)" => "", "ccall((:f, LIBC), Int, (Int,), a, a)" => "number of values",
                 "ccall((:f, LIBC), Row, ())" => "a struct only by its address", "ccall((:f, LIBC), Int, (Row,), a)" => "a struct only by its address",
                 "ccall((:f, LIBC), Int, (String,), a)" => "only numbers, `Bool` and addresses", "Ptr{UInt8}()" => "`Ptr{UInt8}` needs 1 value",
@@ -280,7 +283,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         end
         @test is_rejected(in_function("return \"a\n\$(1 +)\""), 3, "a value is missing before `)`")
         @test is_rejected(in_function("return \"a\$(\""), 2, "this text has no end")
-        @test is_rejected(in_function("return \"\"\"\$a\"\"\""), 2, "a text has the form")
+        @test is_rejected(in_function("return \"\"\"\$a\"\"\""), 2, "holds no value")
         @test is_rejected("const A = 1\nconst B = \"\$A\"", 2, "write a constant as")
         @test is_rejected(in_function("return string(a; b = 1)"), 2, "`string` takes no keyword")
         @test is_rejected(in_function("return \"\$(c = c)\""), 2, "gives no value")

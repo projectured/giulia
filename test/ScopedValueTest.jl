@@ -39,6 +39,7 @@ const SCOPED_TEXT = TEXT_FUNCTIONS * """
     const SHAPE = ScopedValue{Union{Shape, Nothing}}(nothing)
     const PAIR = ScopedValue{Union{Tuple{Int, String}, Nothing}}(nothing)
     const HELD = ScopedValue{Union{WeakRef, Nothing}}(nothing)
+    const WHOLE = ScopedValue{Integer}(1)
 
     function show_number(number::Int)
         return make_number_text(number)
@@ -87,6 +88,31 @@ const SCOPED_TEXT = TEXT_FUNCTIONS * """
             return describe_all()
         end
         return join_texts([before, inside, describe_all()], "; ")
+    end
+    # A scoped value in an index, in a step and in the count of a new array, and one with a type above the numbers.
+    function run_small_forms(text::String)
+        numbers = with(DEPTH => 2, WHOLE => UInt8(3)) do
+            values = Vector{Int}(undef, DEPTH[] * 2)
+            for index in length(values):-1:1
+                values[index] = index * DEPTH[]
+            end
+            whole = WHOLE[]
+            if whole isa UInt8
+                values[end - DEPTH[]] = Int(whole)
+            end
+            for index in 1:DEPTH[]:4
+                values[index] = values[index] + ncodeunits(text)
+            end
+            return Int[values[DEPTH[]], values[end], values[1], values[end - DEPTH[] + 1]]
+        end
+        texts = String[]
+        for number in numbers
+            push!(texts, show_number(number))
+        end
+        if WHOLE[] isa Int
+            push!(texts, "Int")
+        end
+        return join_texts(texts, " \\x2d ")
     end
     function run_open(text::String)
         numbers = [1, 2, 3]
