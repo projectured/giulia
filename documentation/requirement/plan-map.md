@@ -3,10 +3,10 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-23, 17:14. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-23, 18:10. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 27 open plans in [plan/pending/](../../plan/pending/) have 156 steps: 67 are done and on `main`, and 89 are open. The port of the editor is a
-plan of another repository, with 6 more steps. The 11 plans in [plan/done/](../../plan/done/) are not in the pictures.
+The 26 open plans in [plan/pending/](../../plan/pending/) have 152 steps: 65 are done and on `main`, and 87 are open. The port of the editor is a
+plan of another repository, with 6 more steps. The 12 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
 
@@ -65,7 +65,6 @@ The stages are those of [the roadmap](../../plan/pending/the-roadmap.md#6-the-st
 | Operations | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md) |
 | Port | [the editor moves to Giulia](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md). Its step 2 is the language plans themselves, so it has no box. |
 | Window | [a program opens a window](../../plan/pending/a-program-opens-a-window.md) |
-| Print | [a program prints values and reads numbers](../../plan/done/a-program-prints-values-and-reads-numbers.md) |
 | First item, Struct as a function | [a struct is a function, and a list drops its first item](../../plan/pending/a-struct-is-a-function-and-a-list-drops-its-first-item.md) |
 
 ## After the JSON editor
@@ -148,7 +147,6 @@ those of `main`.
 | on `main` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`, and the two gains of speed that this work found. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
 | `struct-conditions` | Facts 9 | Steps 7 and 8 are on `main`: a summary says whether a call makes a value, whether something keeps an argument, and whether the result is new. Step 9 is in work: a struct can have a condition that each of its values keeps, such as `list.count <= length(list.items)`. |
 | `function-restrictions` | Restrictions 2 | Done: a set on a function, so that each method of the function keeps it, and a call that selects its method when the program runs can rely on it. It lands after `c-memory`. |
-| `print-values-merge` | Print 3 | Step 2 is on `main`: texts with values in them, such as `"$name"`, and the option `--small` of `giulia build` for release versions. Step 3, `print` and `println`, is built on the branch, and its tests run. |
 | `small-merge-proof` | Small merge 5 | Step 4 is on `main`: the file `origins` in git, so that a clone knows from where each definition came. Step 5, the proof and the measures, is in work. Its measure of the time of a merge needs a quiet machine and runs on 2026-12-24. |
 | `branch-tests` | Team 3 | In work: a branch says with a setting which tests must pass before it moves, and the store keeps to it. |
 | `compiler-tests` | No Julia 4 | In work: the tests of the compiler become a program of Giulia in the branch `tests` of the store. Part 1 of 7 is done, the tests of the reader. |
