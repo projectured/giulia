@@ -128,8 +128,8 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool, is_di
     end
     call = get_inner_slot(names, slot)
     is_operation = find_call_operation(program, call) != 0
-    # The tree of a comparison has an error, which each call shows. So no program that runs has such a call.
-    if is_operation && is_call_error(ask(program, ASK_RESULT_TYPE, slot))
+    # The tree of a comparison has an error, which each call shows. So no program that runs has such a call. A method that misses a keyword has code, which throws.
+    if is_operation && find_tree_error(program, call, slot) != ""
         return ""
     end
     types = get_slot_types(names, call)

@@ -549,24 +549,25 @@ The number of steps is fixed. Each step ends with its tests green, the documents
       value. With them, `a + b` of two `Int` seemed to need 40 ns, because each result is a new box. The names are `GIULIA_CHECK_MEMORY`, `GIULIA_SEARCH_EACH`, `GIULIA_SEARCH_EACH_CHECKS` and
       `GIULIA_MOVE_ALL`, and [run-measures.jl](../../test/run-measures.jl) deletes them at its start.
     - *The instructions* (2026-12-23), for one round of a loop that reads two values from a `Vector{Any}`, does the operation, and puts the result into a `Vector{Any}`. Other work on the machine does not
-      change them. Each row needs fewer than stock Julia:
+      change them. The last two columns are without the loop, which needs 21 in Giulia and 55 in Julia:
 
-      | Operation | Giulia | Julia 1.14 |
-      |---|---|---|
-      | only the loop | 21 | 55 |
-      | `a + b`, two `Int` | 52 | 247 |
-      | `a + b`, two `Float64` | 165 | 297 |
-      | `a < b`, two `Int` | 58 | 235 |
-      | `a < b`, two `Float64` | 163 | 238 |
-      | `a == b`, two texts | 203 | 238 |
-      | `length(a)`, an array | 156 | 227 |
-      | `a[2]`, a `Vector{Int}` | 199 | 245 |
-      | `a[2]`, a `Vector{Any}` | 186 | 230 |
-      | `a + 1`, with an own `+` of a struct | 255 | 292 |
-      | `Float64(a)`, an `Int` | 234 | 1,807 |
+      | Operation | Giulia | Julia 1.14 | Giulia, only the operation | Julia, only the operation |
+      |---|---|---|---|---|
+      | `a + b`, two `Int` | 54 | 247 | 33 | 192 |
+      | `a + b`, two `Float64` | 166 | 297 | 145 | 242 |
+      | `a < b`, two `Int` | 58 | 240 | 37 | 185 |
+      | `a < b`, two `Float64` | 163 | 233 | 142 | 178 |
+      | `a == b`, two `Int` | 58 | 235 | 37 | 180 |
+      | `a == b`, two texts | 201 | 231 | 180 | 176 |
+      | `length(a)`, an array | 156 | 227 | 135 | 172 |
+      | `a[2]`, a `Vector{Int}` | 196 | 245 | 175 | 190 |
+      | `a[2]`, a `Vector{Any}` | 180 | 230 | 159 | 175 |
+      | `a + 1`, with an own `+` of a struct | 291 | 293 | 270 | 238 |
+      | `Float64(a)`, an `Int` | 234 | 1,710 | 213 | 1,655 |
 
+      Each operation of measure 2 needs fewer instructions than Julia, also without the loop. Two others need more there: `==` of two texts 2 %, and an own `+` 14 %, whose call goes through the table of selections.
       The first form needed 333 and 280 for the two indexes, more than Julia. So the run process has a short way for an element that is an address, an `Int` or a `Float64`, and one for two `Float64`. The times of
-      measure 2 come from a quiet machine.
+      measure 2 come from a quiet machine, on 2026-12-24.
   - *The parts:*
     - [x] Part 1: the operators and the comparisons, with the fallbacks and the message of P2 (2026-12-23).
     - [x] Part 2: `length`, `copy`, `pop!`, `push!`, an index, `sqrt`, `round` and the changes of a type (2026-12-23).
@@ -598,6 +599,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
       comparison of all pairs had this supertype. With one, it showed the same fault in `&`, `|`, `xor`, the shifts, `'b' + count`, `"ab" ^ count` and `items[count]`.
     - *`push!(a, b)::T` as a value* is an error when `a` can be an array, because `push!` of an array gives no value. The random programs do not write this form.
     - *`tryparse(Int, text) + 1` is no error now.* The program stops with a `MethodError` when the text has no number, as in Julia.
+    - *An own method that misses a keyword* has code, also when its function is a value. With `Base.xor(mark::Mark; level::Int)`, the call `action(mark)` with `action = xor` throws the `UndefKeywordError` of
+      Julia. The compiler gave the slot no code, because it took each error of the result type for an error in the tree of a comparison. Round 21086 of `language` found it.
   - *The proof against stock Julia* (2026-12-23):
     - The complete comparison of all pairs has 58,995 operations with 45 values. None is wrong, and 3,411 stop with the message of P2.
     - PROOF_OF_THE_PROGRAMS
