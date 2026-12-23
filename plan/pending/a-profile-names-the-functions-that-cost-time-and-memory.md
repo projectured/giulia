@@ -1,7 +1,7 @@
 # A profile names the functions that cost time and memory
 
-> **Status (2026-12-23):** written after two answers of the owner. Not approved, and no step started. Section 2 says which decisions are the owner's. All others are proposals
-> of the assistant.
+> **Status (2026-12-23):** written after two answers of the owner, and approved by the owner on the same day, with the start of step 1. Section 2 says which decisions are the
+> owner's. All others are proposals of the assistant, and the owner approved them with the plan.
 
 ## 1. The goal
 
