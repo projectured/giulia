@@ -276,9 +276,10 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------ the call of a value
 
-# The type of the call of a value: of a closure whose code the compiler knows, of a function with a name, whose call selects as a call by its name, or
-# of a value of an open type, whose code the run finds. The result of the last one has the type `Any`. The node has the name of a function with a name, and then
-# its second child is the call by this name. The next pass of the check takes this back, because the type of the value can grow.
+# The type of the call of a value: of a closure whose code the compiler knows, of a function with a name, whose call selects as a call by its name, of the type of a
+# type parameter, as `T(value)`, or of a value of an open type, whose code the run finds. The result of the last one has the type `Any`. For a function with a name and
+# for a type, the node has this name, and then its second child is the call by the name. The next pass of the check takes this back, because the type of the value can
+# grow.
 function find_value_call_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
@@ -288,15 +289,21 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
     end
     node.target = 0
     type = get_checked_type(checker, node.children[1], find_value_type!(checker, node.children[1]))
+    function_name = 0
     if type != 0 && is_function_type(names, type) && !is_closure_type(names, type)
-        call = make_node(NODE_CALL, get_named_function(names, type), list_call_values(node))
+        function_name = get_named_function(names, type)
+    elseif is_named_type(node.children[1]) && !names_unknown_type(names, node.children[1].name)
+        function_name = node.children[1].name
+    end
+    if function_name != 0
+        call = make_node(NODE_CALL, function_name, list_call_values(node))
         call.number = node.number
         node.name = call.name
         node.children = [node.children[1], call]
         return keep_call_type!(call, find_call_type!(checker, call))
     end
     types = Int[]
-    has_error = type == 0
+    has_error = type == 0 || is_named_type(node.children[1])
     for value in list_call_values(node)
         push!(types, find_value_type!(checker, value))
         has_error = has_error || types[length(types)] == 0

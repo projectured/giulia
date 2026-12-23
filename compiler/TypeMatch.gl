@@ -144,7 +144,9 @@ end
 
 # ------------------------------------------------------------------------------------------------------------- what selects a method
 
-# The types of the arguments of a method, which can name its type parameters. A method without type parameters has no names of them.
+# The types of the arguments of a method, which can name its type parameters. A method without type parameters has no names of them. A method of a type in braces, such
+# as `Box{#1}(Any)`, has one type more at the end: `Vector{Box{T}}`. A call of `Box{Int}` has `Vector{Box{Int}}` there, so it fits only when it names exactly the type
+# of the method.
 mutable struct MethodSignature
     types::Vector{Int}
     parameters::Vector{Node}
@@ -156,12 +158,17 @@ function compute_signature(program::Program, method::Int)
     bytes = UInt8[]
     if ends_with_method_parameters(ask(program, ASK_TREE, method))
         tree = ask_tree(program, method)
-        append_tree!(bytes, program.names, make_signature_node(list_argument_nodes(tree), get_type_parameters(tree)))
+        types = list_argument_nodes(tree)
+        made = find_made_type(program.names, tree)
+        if made != 0
+            push!(types, make_node(NODE_NAME, made, Node[]))
+        end
+        append_tree!(bytes, program.names, make_signature_node(types, get_type_parameters(tree)))
     end
     return make_text(bytes)
 end
 
-# Whether the text of the tree of a method has type parameters. They come after its arguments, its result type and its block.
+# Whether the text of the tree of a method has type parameters. They come after its arguments, its result type, its block and its braces.
 function ends_with_method_parameters(text::String)
     if text == "" || get_byte(text, 1) != NODE_FUNCTION
         return false
@@ -169,6 +176,9 @@ function ends_with_method_parameters(text::String)
     reader = TextReader(text, 1)
     skip_node_head!(reader)
     for index in 1:3
+        skip_node!(reader)
+    end
+    if get_byte(text, reader.place) == NODE_BRACES
         skip_node!(reader)
     end
     return get_byte(text, reader.place) == NODE_TYPE_PARAMETERS
@@ -203,15 +213,37 @@ function ask_signature(program::Program, method::Int)::MethodSignature
     if definition != 0
         text = ask(program, ASK_SIGNATURE, definition)
     end
+    name = find_function_name(program, method)
     if text == ""
-        return MethodSignature(get_method_types(program, method), Node[])
+        return MethodSignature(add_called_type(names, get_method_types(program, method), name), Node[])
     end
     node = read_tree!(TextReader(text, 1), names)
+    nodes = node.children[1].children
     types = Int[]
     for index in 1:length(get_slot_types(names, method))
-        push!(types, node.children[1].children[index].name)
+        push!(types, nodes[index].name)
+    end
+    if has_braces(names, name)
+        types = add_called_type(names, types, nodes[length(nodes)].name)
     end
     return MethodSignature(types, node.children[2].children)
+end
+
+# The number of the arguments that a signature has, without the type in braces at its end.
+function count_arguments(program::Program, method::Int, signature::MethodSignature)
+    if has_braces(program.names, find_function_name(program, method))
+        return length(signature.types) - 1
+    end
+    return length(signature.types)
+end
+
+# The types of a signature or of a call, with the type in braces that the name of its function is. Each other name adds nothing, and 0 is no name.
+function add_called_type(names::TextTable, types::Vector{Int}, name::Int)
+    all_types = copy(types)
+    if name != 0 && has_braces(names, name)
+        push!(all_types, get_vector_type(names, name))
+    end
+    return all_types
 end
 
 # The signature of the default constructor in a slot `new Row(String, Int)`, or `new Box(Any)` for a struct with type parameters.
@@ -219,7 +251,7 @@ function find_constructor_signature(program::Program, slot::Int)::MethodSignatur
     names = program.names
     name = find_function_name(program, get_inner_slot(names, slot))
     if has_braces(names, name) || !takes_type_parts(program, name)
-        return MethodSignature(get_method_types(program, slot), Node[])
+        return MethodSignature(add_called_type(names, get_method_types(program, slot), name), Node[])
     end
     tree = ask_tree(program, name)
     return MethodSignature(list_field_types(tree), get_type_parameters(tree))
@@ -240,7 +272,8 @@ end
 function find_open_constructor(program::Program, name::Int)
     names = program.names
     kind = ask_tree_kind(program, name)
-    if kind != NODE_STRUCT && kind != NODE_MUTABLE_STRUCT || has_braces(names, name) || !takes_type_parts(program, name) || has_inner_method(program, name)
+    if kind != NODE_STRUCT && kind != NODE_MUTABLE_STRUCT || has_braces(names, name) || !takes_type_parts(program, name) || has_inner_method(program, name) ||
+       has_inner_method(program, get_braces_list_name(names, name))
         return 0
     end
     tree = ask_tree(program, name)
@@ -258,15 +291,15 @@ function find_open_constructor(program::Program, name::Int)
     return make_selection_slot(names, NEW_SLOT_START, get_slot!(names, name, compute_slot_types(names, types, parameters)))
 end
 
-# The slot that a call with some types calls when its method is `method`: the method itself, or its exact code for these types. The default constructor of `Box`
-# is that of `Box{Int}`.
-function find_called_slot(program::Program, method::Int, types::Vector{Int})
+# The slot that a call of `name` with some types calls when its method is `method`: the method itself, or its exact code for these types. The default constructor of
+# `Box` is that of `Box{Int}`.
+function find_called_slot(program::Program, method::Int, name::Int, types::Vector{Int})
     names = program.names
     signature = ask_signature(program, method)
     if length(signature.parameters) == 0
         return method
     end
-    found = find_parameter_types(program, types, signature, Int[])
+    found = find_parameter_types(program, add_called_type(names, types, name), signature, Int[])
     if !has_slot_start(names, method, NEW_SLOT_START) || has_number(found, 0)
         return make_exact_slot(names, method, found)
     end
@@ -281,13 +314,27 @@ function fits_signature(program::Program, types::Vector{Int}, signature::MethodS
     return length(find_parameter_types(program, types, signature, single_types)) > 0
 end
 
-# Whether a call with some types fits a method. Only a method whose slot takes the types gives its signature.
-function fits_method(program::Program, types::Vector{Int}, method::Int)
+# Whether a call of `name` with some types fits a method. Only a method whose slot takes the types gives its signature. The default constructor of `Box{Int}` fits each
+# call with as many values as the struct has fields, because in Julia it converts them. The check of the call then says which value the field can not hold.
+function fits_method(program::Program, name::Int, types::Vector{Int}, method::Int)
     method_types = get_method_types(program, method)
-    if length(types) != length(method_types) || !has_slot_mark(program.names, method_types) && !fits_types(program, types, method_types)
+    if is_exact_constructor(program, method)
+        return length(types) == length(method_types)
+    elseif length(types) != length(method_types) || !has_slot_mark(program.names, method_types) && !fits_types(program, types, method_types)
         return false
     end
-    return fits_signature(program, types, ask_signature(program, method), Int[])
+    return fits_signature(program, add_called_type(program.names, types, name), ask_signature(program, method), Int[])
+end
+
+# Whether a call of `name` can go to a method, by the type in braces that both name. An unknown type can be each type.
+function fits_called_type(program::Program, name::Int, method::Int)
+    names = program.names
+    if !has_braces(names, name) || names_unknown_type(names, name)
+        return true
+    end
+    signature = ask_signature(program, method)
+    made = signature.types[length(signature.types)]
+    return fits_signature(program, [get_vector_type(names, name)], MethodSignature([made], signature.parameters), Int[])
 end
 
 # Whether the types in the slot of a method have a number for a type parameter, as `f(#1<:Item, #1)`.
@@ -798,11 +845,33 @@ end
 # Whether the method `method` accepts fewer types than `other`, which has the same number of arguments: each call of it fits the other one, and not the other
 # way around.
 function accepts_fewer_types(program::Program, method::Int, other::Int)
-    signature = ask_signature(program, get_positional_slot(program.names, get_general_slot(program.names, method)))
-    other_signature = ask_signature(program, get_positional_slot(program.names, get_general_slot(program.names, other)))
+    signature = find_compared_signature(program, method)
+    other_signature = find_compared_signature(program, other)
     if length(signature.parameters) + length(other_signature.parameters) == 0
         return fits_types(program, signature.types, other_signature.types) && !fits_types(program, other_signature.types, signature.types)
     end
     return fits_each_call(program, make_general_call(program, signature), other_signature, 1) &&
            !fits_each_call(program, make_general_call(program, other_signature), signature, 1)
+end
+
+# The signature of a method that the comparison of two methods uses. The default constructor of `Box{Int}` is `Box{T}(value) where {T}` in Julia, with the limits of the
+# struct.
+function find_compared_signature(program::Program, method::Int)
+    names = program.names
+    if !is_exact_constructor(program, method)
+        return ask_signature(program, get_positional_slot(names, get_general_slot(names, method)))
+    end
+    types = Int[]
+    for type in get_method_types(program, method)
+        push!(types, NAME_ANY)
+    end
+    name = get_type_family(names, find_function_name(program, get_inner_slot(names, method)))
+    parameters = get_type_parameters(ask_tree(program, name))
+    return MethodSignature(add_called_type(names, types, make_braces_type(names, name, list_node_names(parameters))), parameters)
+end
+
+# Whether a method is the default constructor of a type in braces, such as `new Box{Int}(Int)`.
+function is_exact_constructor(program::Program, method::Int)
+    names = program.names
+    return has_slot_start(names, method, NEW_SLOT_START) && has_braces(names, find_function_name(program, get_inner_slot(names, method)))
 end

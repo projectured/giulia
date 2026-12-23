@@ -545,7 +545,7 @@ function set_definition!(program::Program, slot::Int, text::String)
     had_definition = program.questions[source].answer > 0 && get_answer_text!(program, program.questions[source].answer) != ""
     set_input!(program, ASK_SOURCE, slot, text)
     push!(program.changed_slots, slot)
-    name = find_function_name(program, slot)
+    name = get_list_name(program.names, find_function_name(program, slot))
     if name != 0 && had_definition != (text != "")
         push!(program.changed_methods, slot)
         slots = get_methods(program, name)
@@ -719,6 +719,23 @@ function find_function_name(program::Program, slot::Int)
         return 0
     end
     return get_number!(program.names, get_text_part(text, 1, place - 1))
+end
+
+# The name of the list that has the methods of a function. The methods of `Box{#1}` and of `Box{Int}` are in the list `Box{}`, because the type that a call names selects
+# one of them. A call of `Box` reaches none of them.
+function get_list_name(names::TextTable, name::Int)
+    if name == 0 || !has_braces(names, name)
+        return name
+    end
+    return get_braces_list_name(names, get_type_family(names, name))
+end
+
+function get_braces_list_name(names::TextTable, struct_name::Int)
+    return get_number!(names, combine_texts([get_text(names, struct_name), "{}"]))
+end
+
+function ask_methods(program::Program, name::Int)
+    return read_lines(program, ask(program, ASK_METHODS, get_list_name(program.names, name)))
 end
 
 # The slots of the functions with a name. A question uses `ask_methods`.

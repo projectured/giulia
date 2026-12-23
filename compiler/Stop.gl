@@ -279,7 +279,7 @@ function has_no_method(checker::FunctionChecker, node::Node)
         return node.name != NAME_SYMBOL && node.name != NAME_STRING && node.name != NAME_BOOL && lacks_methods(names, types[1])
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         return false
-    elseif has_layout(program, node.name) && ask(program, ASK_METHODS, node.name) == ""
+    elseif has_layout(program, node.name) && length(ask_methods(program, node.name)) == 0
         fields = get_layout!(checker, node.name).field_types
         if length(fields) != length(types)
             return true

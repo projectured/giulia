@@ -546,7 +546,9 @@ function check_function_once!(checker::FunctionChecker)
     tree = checker.tree
     name = get_text(program.names, tree.name)
     # The default constructor has the types of the fields, and an inner method takes its place.
-    if has_layout(program, tree.name) && !calls_new(program.names, tree) &&
+    if !check_name_braces!(checker, tree)
+        # The braces behind the name have the error.
+    elseif has_layout(program, tree.name) && !calls_new(program.names, tree) &&
        has_same_numbers(get_method_types(program, get_positional_slot(program.names, slot)), ask_layout(program, tree.name).field_types)
         add_check_error!(checker, tree, combine_texts([get_method_text(checker), " has the types of the fields of ", name,
             "; this method makes the value with `new`"]))
@@ -1561,12 +1563,17 @@ end
 
 # The type that a value is, when the check knows it: a written type, or `typeof(x)` of a value with an exact type. In an exact code, `T === Int` has two of them.
 function get_named_type(checker::FunctionChecker, node::Node)
-    if node.kind == NODE_NAME && node.target == 0 && node.type == NAME_DATA_TYPE
+    if is_named_type(node)
         return node.name
     elseif node.kind == NODE_CALL && node.name == NAME_TYPEOF && node.children[1].type != 0 && is_exact_type(checker.program, node.children[1].type)
         return node.children[1].type
     end
     return 0
+end
+
+# Whether a value is the name of a type, and no variable. The check already found the type of the node.
+function is_named_type(node::Node)
+    return node.kind == NODE_NAME && node.target == 0 && node.type == NAME_DATA_TYPE
 end
 
 # Whether a value can have the type that a test asks for, or for `is_true` false, another one.
@@ -2643,6 +2650,7 @@ function find_call_type!(checker::FunctionChecker, node::Node)
         has_error = has_error || type == 0
         has_keyword = has_keyword || argument.kind == NODE_KEYWORD
     end
+    has_error = has_error || names_unknown_type(program.names, node.name) && !uses_default_constructor(program, node.name, types)
     message = describe_unchecked_type(program.names, node.name)
     missing = get_missing_field(node.name)
     if message != ""
@@ -2654,10 +2662,12 @@ function find_call_type!(checker::FunctionChecker, node::Node)
         return 0
     end
     is_open = !has_error && has_open_type(program, types)
-    if !has_keyword && !is_open && has_layout(program, node.name) && ask(program, ASK_METHODS, node.name) == ""
+    if !has_keyword && !is_open && has_layout(program, node.name) && uses_default_constructor(program, node.name, types)
         return find_struct_type!(checker, node, node.name, types)
     elseif has_error
         check_unknown_call!(checker, node)
+        return 0
+    elseif has_braces(program.names, node.name) && find_type!(checker, node.name, node) == 0
         return 0
     elseif has_keyword
         return find_keyword_call_type!(checker, node, types)
@@ -3075,7 +3085,7 @@ function find_called_type!(checker::FunctionChecker, node::Node, slot::Int)
     program = checker.program
     if checker.obstacle != 0
         method = slot
-        if !has_number(read_lines(program, ask(program, ASK_METHODS, node.name)), slot) || ask(program, ASK_SIGNATURE, slot) != ""
+        if !has_number(ask_methods(program, node.name), slot) || ask(program, ASK_SIGNATURE, slot) != ""
             method = select_method!(checker, node, slot)
         end
         if method != 0 && !is_made_in_place(program.names, method)
@@ -3301,7 +3311,7 @@ function find_invoked_slot(program::Program, slot::Int, types::Vector{Int})
         return selected[1]
     end
     method = get_general_slot(names, selected[1])
-    return make_exact_slot(names, method, get_exact_types(names, find_called_slot(program, get_positional_slot(names, method), types)))
+    return make_exact_slot(names, method, get_exact_types(names, find_called_slot(program, get_positional_slot(names, method), find_function_name(program, slot), types)))
 end
 
 # The types in the `Tuple{T...}` of a `hasmethod` or an `invoke`: a written type, or the type of the value of `typeof(x)`, which the checker gave its node.
@@ -3348,7 +3358,7 @@ function select_method!(checker::FunctionChecker, node::Node, slot::Int)
         end
         call = get_text(program.names, get_positional_slot(program.names, slot))
         add_check_error!(checker, node, combine_texts(["the call ", call, " fits ", join_texts(texts, " and "), ", and none of them accepts fewer types; ",
-            "write a method for ", call, ", or make one of them narrower"]))
+            describe_winner_advice(program, methods, call)]))
     end
     return 0
 end
@@ -3371,6 +3381,12 @@ end
 function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
     name = get_text(checker.program.names, node.name)
     methods = list_methods(checker.program, node.name)
+    if length(methods) == 0 && has_braces(checker.program.names, node.name)
+        name = get_text(checker.program.names, get_type_family(checker.program.names, node.name))
+        methods = list_methods(checker.program, get_type_family(checker.program.names, node.name))
+    elseif length(methods) == 0 && ask_tree_kind(checker.program, node.name) != NODE_NONE
+        methods = ask_methods(checker.program, get_braces_list_name(checker.program.names, node.name))
+    end
     if length(methods) == 0 && is_type_name(ask_tree(checker.program, node.name))
         set_obstacle!(checker, node.name, node)
     elseif length(methods) == 0 && is_thing_number(name) && has_thing(checker.program, node.name) && !is_constant(checker.program, node.name)
@@ -3390,6 +3406,23 @@ end
 function is_constant(program::Program, name::Int)
     tree = ask_tree(program, name)
     return tree.kind == NODE_CONSTANT
+end
+
+# Whether a call of a struct uses the checks of its fields: when it has no method, and for a type in braces also when no method fits. `Box{Float64}(3)` then changes
+# the number.
+function uses_default_constructor(program::Program, name::Int, types::Vector{Int})
+    names = program.names
+    has_method = length(ask_methods(program, name)) > 0
+    if !has_braces(names, name)
+        return !has_method
+    end
+    constructor = find_default_constructor(program, name)
+    if constructor == 0 || !has_method
+        return constructor != 0
+    elseif names_unknown_type(names, name) || has_number(types, 0) || has_open_type(program, types)
+        return false
+    end
+    return ask(program, ASK_SELECTION, get_slot!(names, name, types)) == get_text(names, constructor)
 end
 
 # The checks of the default constructor and of `new`: a value for each field, of a subtype of the type of the field. `types` are those of the
@@ -3432,6 +3465,9 @@ function find_new_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
     type = checker.tree.name
+    if node.name == NAME_NEW && checker.tree.kind == NODE_FUNCTION
+        type = find_call_name(names, checker.tree)
+    end
     if checker.is_request || type == 0 || !is_struct(ask_tree(program, type))
         add_check_error!(checker, node, "`new` makes a value only in a method of a struct")
         return 0

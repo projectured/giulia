@@ -17,7 +17,7 @@ function write_general_method(program::Program, slot::Int)
     parameters = get_type_parameters(tree)
     lost_node = Node[]
     lost_messages = String[]
-    signature = MethodSignature(list_node_names(list_argument_nodes(tree)), parameters)
+    signature = MethodSignature(add_called_type(names, list_node_names(list_argument_nodes(tree)), find_made_type(names, tree)), parameters)
     for index in 1:length(parameters)
         if !is_always_found(names, signature, index)
             use = find_parameter_use(names, tree, parameters[index].name)
@@ -103,6 +103,79 @@ function remove_unknown_names(names::TextTable, numbers::Vector{Int})
         end
     end
     return kept
+end
+
+# ------------------------------------------------------------------------------------------------------------- the methods of a type with type parameters
+
+# Whether a method can have the types in braces behind its name, as `function Box{T}(value) where {T}`. A method of a struct with type parameters, with braces or
+# without them, can not take the place of the default constructor.
+function check_name_braces!(checker::FunctionChecker, tree::Node)
+    program = checker.program
+    names = program.names
+    made = find_made_type(names, tree)
+    if made != 0
+        name = get_text(names, tree.name)
+        definition = ask_tree(program, tree.name)
+        if !is_type_definition(definition) && definition.kind != NODE_NONE || definition.kind == NODE_NONE && length(ask_methods(program, tree.name)) > 0
+            add_sure_error!(checker, tree, combine_texts([name, " is no type, so nothing stands in braces behind the name of its method"]))
+            return false
+        elseif find_type!(checker, made, tree) == 0
+            return false
+        elseif leaves_part_open(program, made)
+            add_sure_error!(checker, tree, combine_texts(["a method of ", get_text(names, tree.name), " with fewer types in the braces than the type has", NOT_CHECKED_YET]))
+            return false
+        end
+    end
+    if replaces_default_constructor(program, get_general_slot(names, get_positional_slot(names, checker.slot)), tree)
+        add_sure_error!(checker, tree, combine_texts([get_method_text(checker), " takes the same values as the default constructor of ", get_text(names, tree.name),
+            "; this method makes the value with `new`"]))
+        return false
+    end
+    return true
+end
+
+# What to do about a call that fits two methods, where none accepts fewer types. The default constructor of `Box{T}` has the limits of the struct, so a method
+# without them does not accept fewer types.
+function describe_winner_advice(program::Program, methods::Vector{Int}, call::String)
+    names = program.names
+    for method in methods
+        if is_exact_constructor(program, method)
+            limits = String[]
+            name = get_type_family(names, find_function_name(program, get_inner_slot(names, method)))
+            for parameter in list_type_parameters(program, name)
+                if parameter.children[1].name != NAME_ANY
+                    push!(limits, combine_texts([get_text(names, parameter.name), "<:", get_text(names, parameter.children[1].name)]))
+                end
+            end
+            if length(limits) > 0
+                return combine_texts([get_text(names, get_shown_method(names, method)), " is the default constructor, so write the limits of ", get_text(names, name),
+                    " in the other method too: `where {", join_texts(limits, ", "), "}`"])
+            end
+        end
+    end
+    return combine_texts(["write a method for ", call, ", or make one of them narrower"])
+end
+
+# Whether a method has the types of a default constructor of a struct with type parameters. In Julia these are `Box(value::T) where {T}` and
+# `Box{T}(value) where {T}`, and no program can have a second method with these types. The first inner method takes both away.
+function replaces_default_constructor(program::Program, method::Int, tree::Node)
+    names = program.names
+    if !takes_type_parts(program, tree.name) || calls_new(names, tree)
+        return false
+    end
+    definition = ask_tree(program, tree.name)
+    if !is_struct(definition) || has_inner_method(program, tree.name) || has_inner_method(program, get_braces_list_name(names, tree.name))
+        return false
+    end
+    parameters = get_type_parameters(definition)
+    types = list_field_types(definition)
+    if find_made_type(names, tree) == 0
+        return find_open_constructor(program, tree.name) != 0 && method == get_slot!(names, tree.name, compute_slot_types(names, types, parameters))
+    end
+    for index in 1:length(types)
+        types[index] = NAME_ANY
+    end
+    return method == find_made_type_slot(names, make_braces_type(names, tree.name, list_node_names(parameters)), types, parameters)
 end
 
 # ------------------------------------------------------------------------------------------------------------- a type parameter without a type

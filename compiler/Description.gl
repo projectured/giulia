@@ -208,7 +208,7 @@ end
 # The counts of the values that a call of a function without keywords can give.
 function list_call_counts(program::Program, name::Int)
     counts = Int[]
-    for method in read_lines(program, ask(program, ASK_METHODS, name))
+    for method in ask_methods(program, name)
         for count in count_required_arguments(ask_tree(program, method)):length(get_slot_types(program.names, method))
             if !has_number(counts, count)
                 push!(counts, count)

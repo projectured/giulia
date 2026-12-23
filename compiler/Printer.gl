@@ -490,7 +490,9 @@ end
 # Print the head of a method, or that of a closure, which can be without a name.
 function print_signature!(printer::Printer, node::Node)
     print!(printer, "function ")
-    if node.kind == NODE_FUNCTION
+    if node.kind == NODE_FUNCTION && find_made_type(printer.names, node) != 0
+        print_name!(printer, find_made_type(printer.names, node))
+    elseif node.kind == NODE_FUNCTION
         print!(printer, get_method_name(printer.names, node.name))
     elseif node.name != 0
         print_name!(printer, node.name)

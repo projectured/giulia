@@ -15,7 +15,7 @@ function compute_selection(program::Program, slot::Int)
     types = get_slot_types(names, slot)
     is_in_place = find_language_method(names, find_function_name(program, slot), types) == LANGUAGE_IN_PLACE
     for method in list_best_methods(program, slot)
-        push!(texts, get_text(names, find_called_slot(program, method, types)))
+        push!(texts, get_text(names, find_called_slot(program, method, find_function_name(program, slot), types)))
         is_in_place = is_in_place && meets_language_method(program, method, types)
     end
     if is_in_place
@@ -60,8 +60,9 @@ end
 function list_fitting_methods(program::Program, call::Int)
     types = get_slot_types(program.names, call)
     fitting = Int[]
-    for method in list_call_methods(program, find_function_name(program, call), length(types))
-        if fits_method(program, types, method)
+    name = find_function_name(program, call)
+    for method in list_call_methods(program, name, length(types))
+        if fits_method(program, name, types, method)
             push!(fitting, method)
         end
     end
@@ -121,7 +122,7 @@ end
 
 # The methods of a name: those of `ASK_METHODS`, and the default constructor of a struct.
 function list_methods(program::Program, name::Int)
-    methods = read_lines(program, ask(program, ASK_METHODS, name))
+    methods = ask_methods(program, name)
     constructor = find_default_constructor(program, name)
     if constructor != 0
         push!(methods, constructor)
@@ -131,7 +132,7 @@ end
 
 # Whether a method of a struct calls `new`.
 function has_inner_method(program::Program, name::Int)
-    for method in read_lines(program, ask(program, ASK_METHODS, name))
+    for method in ask_methods(program, name)
         if calls_new(program.names, ask_tree(program, method))
             return true
         end
@@ -212,12 +213,12 @@ const DEFAULT_SLOT_START = "default "
 function list_call_methods(program::Program, name::Int, count::Int)
     names = program.names
     methods = Int[]
-    for method in read_lines(program, ask(program, ASK_METHODS, name))
+    for method in ask_methods(program, name)
         types = get_slot_types(names, method)
         if length(types) == count
             push!(methods, method)
         elseif length(types) > count && count_required_arguments(ask_tree(program, method)) <= count
-            push!(methods, make_selection_slot(names, DEFAULT_SLOT_START, get_slot!(names, name, copy_first_types(types, count))))
+            push!(methods, make_selection_slot(names, DEFAULT_SLOT_START, get_slot!(names, find_function_name(program, method), copy_first_types(types, count))))
         end
     end
     constructor = find_default_constructor(program, name)
@@ -255,9 +256,9 @@ function find_default_method(program::Program, slot::Int)
     call = get_inner_slot(names, slot)
     types = get_slot_types(names, call)
     name = find_function_name(program, call)
-    for method in read_lines(program, ask(program, ASK_METHODS, name))
+    for method in ask_methods(program, name)
         method_types = get_slot_types(names, method)
-        if length(method_types) > length(types) && has_same_numbers(copy_first_types(method_types, length(types)), types) &&
+        if length(method_types) > length(types) && find_function_name(program, method) == name && has_same_numbers(copy_first_types(method_types, length(types)), types) &&
            count_required_arguments(ask_tree(program, method)) <= length(types)
             return method
         end
@@ -300,7 +301,7 @@ function make_default_tree(program::Program, slot::Int)
         push!(arguments, make_node(NODE_TYPED_NAME, name, [make_node(NODE_NAME, types[index], Node[])]))
         push!(values, make_node(NODE_KEYWORD, given[index], [make_node(NODE_NAME, name, Node[])]))
     end
-    return make_made_function(tree, arguments, statements, make_node(NODE_CALL, tree.name, values))
+    return make_made_function(tree, arguments, statements, make_node(NODE_CALL, find_call_name(names, tree), values))
 end
 
 # ------------------------------------------------------------------------------------------------------------- a call with open values
@@ -426,9 +427,10 @@ function find_possible_methods(program::Program, call::Int)::Vector{Int}
     types = get_slot_types(names, call)
     written = list_written_places(names, call)
     possible = Int[]
-    for method in list_call_methods(program, find_function_name(program, call), length(types))
+    name = find_function_name(program, call)
+    for method in list_call_methods(program, name, length(types))
         method_types = find_widest_types(program, method)
-        can_fit = length(method_types) == length(types)
+        can_fit = length(method_types) == length(types) && fits_called_type(program, name, method)
         for index in 1:length(types)
             if can_fit && has_number(written, index)
                 can_fit = is_subtype(program, types[index], method_types[index])

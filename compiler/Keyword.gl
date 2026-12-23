@@ -294,7 +294,7 @@ function compute_keyword_selection(program::Program, slot::Int)
     names = program.names
     methods = list_best_methods(program, slot)
     if length(methods) == 1
-        return get_text(names, make_fitting_slot(program, find_called_slot(program, methods[1], get_selecting_types(names, slot)), slot))
+        return get_text(names, make_fitting_slot(program, find_called_slot(program, methods[1], find_function_name(program, slot), get_selecting_types(names, slot)), slot))
     end
     texts = String[]
     for method in methods

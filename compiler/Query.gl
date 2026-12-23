@@ -71,7 +71,7 @@ end
 # before the call. A caller with an obstacle that calls a method of a function of the language read only the selection for the types of its call.
 function list_call_questions!(program::Program, slot::Int)
     name = find_function_name(program, slot)
-    methods = get_question!(program, ASK_METHODS, name)
+    methods = get_question!(program, ASK_METHODS, get_list_name(program.names, name))
     questions = [get_question!(program, ASK_RESULT_TYPE, slot), methods]
     if takes_methods(name)
         for reader in load_readers!(program, methods)

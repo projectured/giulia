@@ -254,6 +254,21 @@ function compute_slot_types(names::TextTable, types::Vector{Int}, parameters::Ve
     return slot_types
 end
 
+# The slot of a method of a type in braces: `Box{#1}(Any)` for `function Box{T}(value) where {T}`. A call must name exactly this type, as an argument with the
+# type `Vector{Box{T}}` does, so the rules for such an argument number the type parameters.
+function find_made_type_slot(names::TextTable, made::Int, types::Vector{Int}, parameters::Vector{Node})
+    all_types = [get_vector_type(names, made)]
+    for type in types
+        push!(all_types, type)
+    end
+    all_types = compute_slot_types(names, all_types, parameters)
+    slot_types = Int[]
+    for index in 2:length(all_types)
+        push!(slot_types, all_types[index])
+    end
+    return get_slot!(names, get_element_type(names, all_types[1]), slot_types)
+end
+
 # Where a type names a type parameter: at each place, only where it bounds other types from above, or only where it is the type itself or a member of
 # the union or a part of the tuple.
 const USE_AT_EACH_PLACE = 1
