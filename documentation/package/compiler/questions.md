@@ -59,6 +59,8 @@ layer. `ASK_FUNCTION` adds the errors of the rules that need facts, and each rea
 | `ASK_NAME` | the name of a thing. It is an input. Three answers read it: the use of a field that has no number yet, the code of a function of C, because a declaration about it is a name, and `ASK_NAME_ROLE`. |
 | `ASK_CONSTANTS` | the constants with a name. It is an input, and only the code of a function of C reads it. |
 | `ASK_NAME_ROLE` | what a name says to each other answer: if the program has the thing, and if it is the name of a test. Most new names change nothing here. |
+| `ASK_TYPE_NAMES` | the constants that are names for types, such as `Cell` of `const Cell = Box{Any}`. It is an input. The tree of each definition has the type in the place of the name, so no other answer reads the name. |
+| `ASK_SIGNATURE` | the types of the arguments of a method and its type parameters with their limits, or an empty text for a method without type parameters. A selection reads it for each method that can take the call, so an edit of the body of a method checks no caller again. |
 | `ASK_SETTING`, `ASK_LIBRARY` | a setting of the compiler; the version of a library of C. Both are inputs. |
 | `ASK_TREE` | the definition in a slot, without comments and places. The compiler makes the tree of a default constructor `new Row(String, Int)` from the fields of its struct, and the tree of a method of default values `default f(Int)` and of a slot with keywords `draw(String; size::Int)` from the definition of its method. The tree of a method of the language, such as `language !=(Color, Color)`, comes from its text in [LanguageMethod.gl](../../../compiler/LanguageMethod.gl). The tree of the body of a method with keywords is the definition. |
 | `ASK_LAYOUT` | the fields of a struct and its type in LLVM, or its errors |
@@ -89,7 +91,9 @@ layer. `ASK_FUNCTION` adds the errors of the rules that need facts, and each rea
 | `ASK_REQUEST` | the answer about the code of a request of an instance: the variables that it gets and gives back, its value with the slot of its type, whose description the print reads, the offsets in its blocks, and its text for LLVM, or its errors |
 | `ASK_COMPILER_PART`, `ASK_COMPILER_PARTS` | the version of one function of the compiler, which is an input; the versions of a set of them |
 
-The slot of a method has the name of its function and the types of its arguments, such as `wrap(Int)`. A C function has a slot such as
+The slot of a method has the name of its function and the types of its arguments, such as `wrap(Int)`. A method with type parameters has one
+slot for its definition, such as `wrap(#1, #1)`, and one for each of its exact codes, such as `wrap(#1, #1) where {Int}`. The compiler makes the tree of an exact code from the definition. `ASK_BODY` of
+the definition is a check of its own, with an unknown type in the place of each type parameter, and gives no code. The methods of a type in braces, such as `Box{#1}(Any)`, are in the list of the name `Box{}`. A C function has a slot such as
 `ccall((:strlen, LIBC))`, a type has a slot such as `type Vector{Int}`, and the code of a closure has a slot such as `Closure {1, wrap(Int)}(Any)`
 ([The machine code](machine-code.md)).
 

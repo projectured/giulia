@@ -121,14 +121,14 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     for index in 1:choose(generator, 0:2)
         push!(parts, make_family!(generator, "h$index"))
     end
+    operation_count = isempty(generator.structs) ? 0 : choose(generator, 0:8)
+    heads = shuffle(random, [fill(nothing, function_count); [make_operation(generator) for _ in 1:operation_count]])
+    append!(generator.planned, (head.name, types) for head in heads if head !== nothing && is_comparison_name(head.name) for types in list_method_types(head))
     if has_parameters
         append!(parts, [make_parameter_function!(generator, "v$index") for index in 1:choose(generator, 0:2)])
         append!(parts, [make_braces_method!(generator, owner) for owner in generator.parameter_structs if has_chance(generator, 0.6)])
         append!(parts, [make_selected_methods!(generator, "u$index") for index in 1:choose(generator, 0:2)])
     end
-    operation_count = isempty(generator.structs) ? 0 : choose(generator, 0:8)
-    heads = shuffle(random, [fill(nothing, function_count); [make_operation(generator) for _ in 1:operation_count]])
-    append!(generator.planned, (head.name, types) for head in heads if head !== nothing && is_comparison_name(head.name) for types in list_method_types(head))
     for (index, head) in enumerate(heads)
         if head === nothing
             push!(parts, make_function(generator, "f$(choose(generator, 1:5))", index))

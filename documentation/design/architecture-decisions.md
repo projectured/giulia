@@ -3338,8 +3338,8 @@ of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [
 - **Rejected:** a number for each type parameter in the store. The number would say nothing that the place does not say, and each merge would compare one table more. A slot with the names of the
   type parameters: two agents who write the same method with `T` and with `S` would then get two methods. A slot from the rules of Julia for the equality of two types: the compiler does not have
   them, and it would need them for each edit. An error for a struct with the name `Shared`, `Closure` or `Typeof`: three names that a program of Julia can have would then be wrong here.
-- **Cost:** some pairs of texts are one method in Julia and get two slots, for example `f(a::A, b::A) where {S, A<:Vector{S}}` and `f(a::A, b::A) where {A<:Vector}`. Part 2 of the step, which knows the
-  subtypes, must give an error for such a pair.
+- **Cost:** some pairs of texts are one method in Julia and get two slots, for example `f(a::A, b::A) where {S, A<:Vector{S}}` and `f(a::A, b::A) where {A<:Vector}`. The check of the definition gives an error
+  for such a pair ([decision 174](#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)).
 - **Shown by:** `compare_slots` of [SlotComparison.jl](../../test/SlotComparison.jl), which compares the slots of random methods with the types of stock Julia, and the
   comparison of the readers, whose random texts have each new form.
 
@@ -3585,6 +3585,36 @@ end
   types, and each place with each pair of types. On 2026-12-23, each case gave the bits, the type and the exception of stock Julia for 10,000 random pairs. Eight faults that were put into the
   compiler were all found. The random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) mix the types of numbers in operations and places, and the rules that refuse a program are
   in [CheckerTest.jl](../../test/CheckerTest.jl).
+
+## 174. A call gives a method with type parameters exact types, and the compiler makes the code for them
+
+**Built** in part 2 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#the-steps-of-part-2)
+([BracesType.gl](../../compiler/BracesType.gl), [TypeMatch.gl](../../compiler/TypeMatch.gl), [GeneralCheck.gl](../../compiler/GeneralCheck.gl), [Stop.gl](../../compiler/Stop.gl),
+[ExactMessage.gl](../../compiler/ExactMessage.gl)). The owner approved the design of the step on 2026-12-22, and decided on 2026-12-23 that the methods of a type in braces are in this part. **Decisions of the
+assistant** in the work: the points below. [language.md](../package/compiler/language.md#type-parameters) has the rules.
+
+- **A type with braces and an exact code are made things,** as a closure is. The tree of `Box{Int}` is the tree of `Box` with `Int` in the place of `T`, and the tree of `f(Vector) where {Int}` is that of the
+  method. So the layout, the checker and the code for LLVM see only trees without type parameters.
+- **A type parameter of a call gets its type as in Julia,** and a method is compared with another one by the calls that it accepts: one accepts fewer calls when each call with unknown types that fits it also fits
+  the other one.
+- **The definition has a check of its own, with unknown types.** So an agent reads an error at the edit of the method, also when nothing calls it. The check says only what holds for each type.
+- **A place where the types of an exact code do not fit is a stop, and no error.** Julia compiles such a code too, and throws at the place. An error would refuse a program that Julia runs. Each
+  definition that leads to the stop gets a warning, which says each step of the way.
+- **A stop "not in the language yet" can not be caught.** Else a program could take another way than in Julia, and nobody would see it.
+- **The called type of `Box{Int}(3)` is one more value of the call.** So the match and the comparison of two methods need no other rule for a method of a type in braces, and the default constructor is one of the
+  methods.
+- **Two methods that accept the same calls are an error,** also when their slots are different. Julia keeps only the later one. This pays the cost that
+  [decision 150](#150-a-type-parameter-is-a-part-of-its-definition-and-a-type-with-braces-is-one-name) names.
+- **A union in braces with a member below another one is an error,** and the message has the type to write. Julia makes one type of `Vector{Union{Item,Label}}` and `Vector{Item}`, and the compiler compares two
+  types in braces by their texts.
+- **Rejected:** a tree with type parameters in each later step, with the types beside it. The layout, the description, the checker and the writer of the code would each need a second form of the rules.
+- **Rejected:** a check of the exact codes only. A method that nothing calls would then have no check, and one fault would give one error for each type.
+- **Rejected:** a new type for each such union, as another type than in Julia. A value of the one would then not fit a place of the other, and the message would not say why.
+- **Cost:** a method has one code for each list of types that a call gives, so more code to make and to keep. A call above 5 types inside each other stops the run. A call with a value of an open type waits for
+  part 3, with the general code.
+- **Shown by:** [TypeParameterTest.jl](../../test/TypeParameterTest.jl), which compares random types, selections, constructors and equal methods with stock Julia, [StopTest.jl](../../test/StopTest.jl) for the
+  stops and the warnings, [TypeParameterServerTest.jl](../../test/TypeParameterServerTest.jl) for the answers of both servers, and the random programs of
+  [RandomTypeParameter.jl](../../test/RandomTypeParameter.jl).
 
 ## Open decisions
 

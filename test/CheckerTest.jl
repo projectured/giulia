@@ -356,8 +356,23 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "Two{Int}(3, 4)" => "there is no Two{Int}(Int, Int); Two exists as Two(Any, Any)", "Box{Int}(3, 4; count = 1)" => "Box{#1}(#1, #1) has no keyword count")
             @test find_messages(methods * "function f() return $call end") == (message == "" ? Dict() : Dict("f()" => [message]))
         end
+        # The default constructor changes a number to the type of the field also beside a method of the type in braces, and also when another value has an open type.
+        for call in ("Mix{Item,Int}(3.0, Label(1))", "Mix{Item,Int}(3.0, x)", "Mix{Item,Int}(0x03, x)")
+            text = "struct Mix{A,B} count::B; item::A end\nfunction Mix{A,B}(count::B) where {A,B} return Mix{A,B}(count, Label(2)) end\nfunction f(x::Item) return $call.count + 1 end"
+            @test find_messages(text) == Dict()
+        end
         # A call of a type parameter is a call of its type in each exact code. Where the type can not take the value, the exact code stops, and this is no error.
         @test find_messages(methods * "function f(x::T) where {T} return T(3) end\nfunction g() return f(1.5) + 0.5 end\nfunction h() return f(Label(2)).size end\nfunction k() return f(\"a\") end") == Dict()
+    end
+
+    @testset "a value of an unknown type fits each type that its limit shares" begin
+        definitions = "abstract type Item end\nstruct Label <: Item size::Int end\nfunction h(pair::Tuple{Int,Item}) return 1 end\nfunction k(pair::Tuple{Int,Any}) return 2 end\nfunction m(x::Int) return 3 end\n"
+        for call in ("k((1, x))", "h((1, x))", "h(x)", "m(x)", "k((x, x))")
+            @test find_check_errors(definitions * "function f(x::T) where {T} return $call end") == Dict()
+        end
+        # A tuple type is below no other type than `Any`, so no value of a type below `Item` is a tuple.
+        @test find_check_errors(definitions * "function f(x::T) where {T<:Item} return h(x) end") ==
+            Dict("f(Item)" => [(1, "there is no h(Item); h exists as h(Tuple{Int,Item})")])
     end
 
     @testset "two methods that accept the same calls are one method in Julia" begin

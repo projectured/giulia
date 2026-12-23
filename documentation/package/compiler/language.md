@@ -20,7 +20,7 @@ A program holds structs, abstract types, functions and constants. The top level 
 | a method of a type | `function Name(argument::Type)` … `end`, where `Name` is a struct. A method that calls `new(...)` is an inner method, and it stands inside its struct, after the fields. |
 | a method of a function of the language | `function Base.length(stack::Stack)` … `end`, and for an operator `function Base.:(==)(a::Color, b::Color)` … `end` ([below](#the-own-methods-of-an-operation)) |
 | a function without a method | `function name end` |
-| a constant | `const NAME = value`, where the value is an integer, `true`, `false` or a text. The value can also be a type, but then [the checker refuses it](#type-parameters-the-text-only). |
+| a constant | `const NAME = value`, where the value is an integer, `true`, `false` or a text. The value can also be a type, and the constant is then a name for this type, as `const Cell = Box{Any}`. |
 | a set of restrictions | `const Name = restrictions(no_outside_effect, exact_types)`, with words of the language and names of other sets. It has no value: only a `keeps` and another set can name it ([decision 154](../../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)). |
 | a scoped value | `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`, with the first value ([below](#scoped-values)) |
 
@@ -53,28 +53,37 @@ inner methods after the fields, as Julia reads them, and a method inside a struc
 
 A function whose name starts with `test_` and that has no argument is a test. A test must give a `Bool`.
 
-### Type parameters: the text only
+### Type parameters
 
-The reader, the printer, the store, the merge and the queries know the forms of this table. The checker does not know them yet, so each definition with one has an
-error that names the plan, and nothing that uses it can run. The other definitions of the program run as before
-([decision 150](../../design/architecture-decisions.md#150-a-type-parameter-is-a-part-of-its-definition-and-a-type-with-braces-is-one-name)).
+A struct, an abstract type and a method can have type parameters. A call gives them their types, and the compiler makes the code of the method for exactly these types
+([decision 150](../../design/architecture-decisions.md#150-a-type-parameter-is-a-part-of-its-definition-and-a-type-with-braces-is-one-name),
+[decision 174](../../design/architecture-decisions.md#174-a-call-gives-a-method-with-type-parameters-exact-types-and-the-compiler-makes-the-code-for-them)).
 
 | Form | What it is |
 | --- | --- |
 | `struct Box{T}`, `mutable struct Box{K, V<:Item}`, `abstract type Base{T} end` | a type with type parameters. A limit such as `<:Item` says that each value of the parameter is a subtype of `Item`. It can name the parameters before it. |
 | `struct Box{T} <: Base{T}` | a supertype with braces, whose types are all exact |
 | `function f(a::T, b::Vector{T})::T where {T<:Item}` … `end` | a method with type parameters. `where T` without braces, and more than one `where`, give the same list. |
-| `Box{Int}`, `Box{<:Item}`, `Vector{<:Item}`, `Type{Item}`, `Type{T}` | types with types or limits in braces. `Box`, `Vector`, `Type` and `Val` also stand alone. |
-| `Val{:dark}`, `Val{3}`, `Val{true}`, `Val{K}` | the only type with a value in braces. `Val{:dark}()` makes its value, and so does `Val(name)`. |
+| `Box{Int}`, `Vector{Box{Int}}` | an exact type with braces. It has a layout of its own. |
+| `Box`, `Box{<:Item}`, `Vector`, `Vector{<:Item}` | an open type: each value of a type below it |
 | `Box{Int}(3)`, `T(value)`, `T[]`, `x isa Box{T}` | a type with braces, and a type parameter, in the body of a method |
+| `Box(3)` | a call without braces. The values give the types of the type parameters, so it makes a `Box{Int}`. |
 | `new{T}(value)` | the call that makes the object in an inner method of a struct with type parameters |
+| `function Box{T}(size::Int) where {T}` … `end` | a method of a type in braces. `Box{Int}(3)` can call it, and `Box(3)` can not. `new(value)` means `new{T}(value)` there. |
 | `const Cell = Box{Any}` | a name for a type |
+| `Type{Item}`, `Type{T}`, `Val{:dark}`, `Val{3}`, `Val{true}`, `Val{K}` | types that only the reader, the printer, the store, the merge and the queries know. The checker refuses them until part 4 of step 4 of the plan. |
 
 - **One type has one text.** `Vector{<:Any}` is `Vector`, `Pair{Int,<:Any}` is `Pair{Int}`, `T<:Any` is `T`, and `where {S<:T} where {T}` is `where {T, S<:T}`.
+- **A type with other types in its braces is another type,** as in Julia: `Box{Int}` is below `Box` and `Box{<:Real}`, and it is not below `Box{Real}` or `Box{Any}`.
 - **A method has one slot, also when it has type parameters.** `f(a::Item)` and `f(a::A) where {A<:Item}` accept the same calls, so they are one method with the slot `f(Item)`. A parameter
   that a type of the text can not replace gets a number: `f(a::A, b::A) where {A<:Item}` has the slot `f(#1<:Item, #1)`, and a command can name the method by it.
+- **A call finds the types as Julia does.** `f(a::T, b::T)` needs two values of one type, and a limit can use another type parameter. A type parameter that no value gives a type is an error at its use in the
+  method. The value of a keyword gives no type yet.
+- **The compiler checks a method two times.** The check of the definition says what is wrong for each type, such as a field that `Box{T}` does not have. The check of the code for exact types finds the
+  places where these types do not fit. Such a place is no error: the run stops there with the exception of Julia, and each definition that leads to it gets a warning.
 - **An own method of an operation** can have type parameters. The argument that makes it a method of the program is then a type such as `Box{T}`, or a type parameter with a limit such as
   `T<:Item`. `function Base.length(x::T) where {T}` is an error, because it takes each value.
+- **The default constructor of `Box{Int}`** changes a number to the type of its field, as in `Box{Float64}(3)`. `Box(3)` changes nothing, because the value gives the type.
 
 ## The types
 
@@ -99,11 +108,13 @@ error that names the plan, and nothing that uses it can run. The other definitio
 | `Any` | each value |
 | `Union{A,B}` | each value of one of the types |
 | `Vector{T}` | an array, where `T` is a type of the rows above or an array. An array of one type is no array of another one, as in Julia. |
-| `Type{T}`, `Val{:name}`, `Box{T}`, `Box{<:Item}` | types with braces, which the checker refuses until its next step ([above](#type-parameters-the-text-only)) |
+| `Box{Int}` | a struct or an abstract type of the program with types for its [type parameters](#type-parameters) |
+| `Box`, `Box{<:Item}`, `Vector`, `Vector{<:Item}` | each value of a type with this name whose types in braces are below the limits |
+| `Type{T}`, `Val{:name}` | types with braces that the checker refuses until part 4 of its step ([above](#type-parameters)) |
 | `Cvoid` | the result type of a `ccall` without a result, and the target of an address without a type. `Ptr{Cvoid}` is `Ptr{Nothing}`, as in Julia, and the program shows it so. |
 | `Cint`, `Cuint`, `Cshort`, `Cushort`, `Clong`, `Culong`, `Clonglong`, `Culonglong`, `Cchar`, `Cuchar`, `Csize_t`, `Cssize_t`, `Cfloat`, `Cdouble` | other names of the types of numbers, as Julia gives them on Linux with an x86-64 processor. The program holds the type itself, so it shows `Int32` for `Cint`. |
 
-`Any`, an abstract type and a union are *open* types: their values can have more than one type. Each other type is *exact*. An operation, a
+`Any`, an abstract type, a union, and a type such as `Box` or `Vector{<:Item}` are *open* types: their values can have more than one type. Each other type is *exact*. An operation, a
 field need a value of an exact type. So a program tests a value of an open type before it uses it. A call with a value of an open type selects
 its method when the program runs
 ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). When
@@ -570,7 +581,22 @@ default constructor of a struct with an error is blocked by the struct.
 | ``the top level holds only `struct`, `abstract type`, `function` and `const` `` | another construct at the top level |
 | ``write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, …`` | another form of struct |
 | ``write an abstract type as `abstract type Name end`, …`` | another form of abstract type |
-| ``the type Box{Int} is not in the language yet: step 4 of …``, and the same for a name for a type, and for a struct, an abstract type or a method with type parameters | each use of [type parameters](#type-parameters-the-text-only). The definition is right, and the checker does not know it yet. |
+| ``the type Type{Int} is not in the language yet: step 4 of …`` | each use of `Type` and `Val`, and of a type with braces as a value. The definition is right, and the checker does not know it yet. |
+| ``the selection of f(Vector{#1}) for a value of the type Any is not in the language yet: part 3 of …``, and the same for an `invoke` and for a test of a value | a value of an open type in a call that can reach a method with type parameters, and `x isa Box{<:Item}` for such a value |
+| ``write a method of a type in braces as `function Box{T}(value) where {T}` `` | other braces behind the name of a method, such as `function Box{}(value)` |
+| ``Box takes 1 type in its braces, and not 2`` | `Box{Int,Int}` for `struct Box{T}` |
+| ``Label has no type parameters, so nothing stands in braces behind it`` | `Label{Int}` |
+| ``T of Bag takes only a type below Item, and not Int`` | `Bag{Int}` for `struct Bag{T<:Item}` |
+| ``write Item in place of Union{Item,Label} in braces, because Label is below Item`` | a union in braces with a member below another one. Julia makes one type of `Vector{Union{Item,Label}}` and `Vector{Item}`. |
+| ``f(#1<:Int, #1) and f(Int, Int) accept the same calls, and Julia has one method for them; take one of them away`` | two methods with two slots that are one method in Julia |
+| ``Box{#1}(Any) takes the same values as the default constructor of Box; this method makes the value with `new` `` | a method of a struct with type parameters that would be a second default constructor |
+| ``Bag{Label}(Label) is the default constructor, so write the limits of Bag in the other method too: `where {T<:Item}` `` | a call that fits the default constructor and a method without its limits |
+| ``area is no type, so nothing stands in braces behind the name of its method`` | `function area{T}(x) where {T}` |
+| ``` `new` needs a type for each type parameter of Box, as in `new{T}(value)` ``` | `new(value)` in a method `Box(…)` of `struct Box{T}` |
+| ``a call can leave T without a type, and this place uses it`` | `T` in the body, when no argument gives it a type |
+| ``the value of a keyword gives T no type in the language yet, so name T in the type of an argument before the `;` `` | a type parameter that only a keyword names |
+| ``with T = Label: …`` | an error of the method that only the code for this type has, such as a wrong `declares` |
+| ``get_largest(Vector{T}) with T = Label, line 5: …, so the run stops there`` | a warning: this call leads to a place where the type does not fit |
 | ``write a type parameter as `T`, or as `T<:Item` with the type above it`` | another form in the braces of a `where` or of a struct, such as `T>:Item`, `Int<:T<:Real` or `{}` |
 | ``there are two type parameters with the name T`` | `where {T, T}` |
 | ``the limit of S can name only the type parameters before it, and not T`` | `where {S<:T, T}` and `where {T<:Vector{T}}` |
@@ -583,7 +609,6 @@ default constructor of a struct with an error is blocked by the struct.
 | ``write each type in the braces here, and not a limit such as `<:Item` `` | `<:Item` in the braces of a supertype or of a call |
 | ``only a method that starts with `function` has a `where`; …`` | a `where` of a closure or of a local function |
 | ``a type has no `where` of its own: …`` | `Vector{Point{T}} where {T}` in the place of a type |
-| ``a method of a type in braces, as `function Box{T}(value) where {T}`, is not in the language; …`` | such a method |
 | `` `new{T}` takes no keyword`` | `new{T}(value; size = 1)` |
 | ``an `if` is a statement and gives no value`` | an `if` in the place of a value |
 | ``a `try` is a statement and gives no value`` | a `try` in the place of a value |
@@ -678,12 +703,12 @@ messages about types come from [Checker.gl](../../../compiler/Checker.gl).
 
 ## What the language does not have
 
-The language has no macros, no global state but the scoped values, no type parameters that the checker knows, no tasks and no `Dict`.
+The language has no macros, no global state but the scoped values, no tasks and no `Dict`.
 Each of them has a plan:
 
 | Not in the language | Plan |
 | --- | --- |
-| type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
+| a call that selects a method with type parameters when the program runs, `Type{T}`, `Val{:name}` | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
 | a field by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
 | tuples with names or of each length, dictionaries, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
@@ -695,6 +720,13 @@ Each of them has a plan:
 
 ## Limits of today
 
+- A call with a value of an open type can not reach a method with type parameters yet. Part 3 of step 4 of [the plan of the calls](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md)
+  gives it.
+- The value of a keyword gives a type parameter no type. In Julia it does.
+- The types of an exact code have at most 5 types inside each other. A call above this limit stops the run. Without the limit, a method that calls itself with `Box(x)` needs codes without end.
+- For some pairs of methods where neither accepts fewer types, Julia finds a winner. Giulia then gives the error for two methods without a winner.
+- A name for a type is no value, and a type with braces is no value either: `name = Box{Int}` is refused.
+- `hasmethod` and `invoke` take no type in braces as the function.
 - An operation without a keyword needs values of exact types, also when the struct has an own method for it. Step 5 of
   [the plan of the operations](../../../plan/pending/an-operation-is-a-call-of-a-function.md) selects such a method when the program runs. So `==` of
   two arrays with elements of an open type is refused too.

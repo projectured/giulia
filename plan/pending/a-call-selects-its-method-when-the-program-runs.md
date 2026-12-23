@@ -2293,6 +2293,19 @@ the last kind, question kinds 44 and 45 with their place in `list_row_constants(
 **The checks of step 2.4:** 36,000 calls of random constructors and 28,000 calls of random methods selected the method that stock Julia selects. Eight programs with methods of types in braces gave the results of stock
 Julia, and the three programs below are among them. Both servers give the same answers about such methods, and a merge keeps the edits of both branches in one method.
 
+**What step 2.5 decided so far:**
+
+- **Two methods that accept the same calls are an error** at the method with type parameters, such as `f(#1<:Int, #1)` and `f(Int, Int)`. Julia keeps only the later one of them.
+- **A union in braces with a member below another one is an error,** and the message has the type to write. In an exact code, where only the types of the call make such a union, the code stops with "not in the
+  language yet".
+- **The default constructor of a type in braces changes a number also beside own methods,** and also when another value has an open type that no own method takes. The random programs found this fault.
+- **An unknown type meets a tuple type when its limit does.** Without this rule, `h((1, x))` with `x::T` had a wrong error. The random programs found this fault too.
+- **The random programs have type parameters:** structs with one or two of them, methods whose first value selects among up to four, functions that give a `T`, and methods of a type in braces. Their calls give
+  such a method only values of exact types, because the others wait for part 3. The edits for the binder, the merges, the queries and the servers have methods of types in braces and calls of such types.
+
+**The checks of step 2.5 so far, on 2026-12-23:** 40,000 random methods with a small set of types, of which 711 have an equal method, and 13 rounds of random subtypes and selections with the types above the
+numbers have no difference to stock Julia. The random programs did not run against Julia yet.
+
 **What a call without exact types does until part 3:** a call that can reach a method with type parameters by a value of an open type has this method as its obstacle, with a message that names part 3.
 
 **Three programs that this part must run,** because the channels of [plan E](a-program-has-tasks-files-and-processes.md) need them: a struct `Channel{T}` with a field `values::Vector{T}`, a method

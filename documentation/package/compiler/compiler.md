@@ -114,6 +114,6 @@ The table follows the order of [server/groups](../../../server/groups). The last
 ## Limits of today
 
 - A text that names no group goes into the group `main.gl`. The compiler has no other rule for the group of a new thing.
-- The compiler uses no macros and no type parameters, because the language has no macros, and the checker does not know type parameters yet
-  ([language.md](language.md#what-the-language-does-not-have)). So its files repeat some code for each type of element.
+- The compiler uses no macros, because the language has none ([language.md](language.md#what-the-language-does-not-have)), and no type parameters. So its files repeat some code for each type of
+  element.
 - The limits of the language, of the merge and of the questions stand in the documents of these parts.
