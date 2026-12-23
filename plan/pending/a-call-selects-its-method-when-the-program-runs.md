@@ -2223,6 +2223,18 @@ the last kind, question kinds 44 and 45 with their place in `list_row_constants(
 - The new check of `push!` and of `object[index] = value` reads the types of each possible method. It needs `get_method_types` in place of `get_slot_types`.
 - Only a struct without type parameters gets the second default constructor `new Row(Any, Any)`.
 
+**What the merge with the branch `open-fields` must do for a struct with type parameters,** from a look at its `compiler/OpenField.gl` on 2026-12-23. No code of this exists yet:
+
+- `list_open_field_types` asks for the field of each struct that is below the type of the object. `Box` itself is an open type here, so this question asks itself again without end. The struct must first get the
+  types that it shares with the type of the object, by `narrow_type`, and then an unknown type for each open part, by `fill_open_parts`. The layout of this type has the field, and `open_filled_type` gives the type
+  of the use: `Any` for `value::T`, `Vector` for `values::Vector{T}`.
+- It must ask `can_meet`, and not `is_subtype`. `Box` is not below `Holder{Int}`, but a `Box{Int}` is a value of it. Else the use misses a field that the value has.
+- A field `both::Tuple{T,Int}` of an object `x::Pair` gives the use the type `Tuple{Any,Int}`, and the value lies in memory as `Tuple{Int,Int}`. So the code must ask `is_exact_type` before it reads the value
+  itself. The commit 870e9253 of `open-fields` does this. The merge must have it.
+- In the own check of a method with type parameters, a field of a value of the type `T` has the type that the limit of `T` gives. An error about this type can be wrong for a call, so no sure error comes from it.
+- A test compares with stock Julia: a read and a write of a field through `Box`, `Box{<:Item}`, `Holder{Int}` and `Union{Box{Int},Box{String}}`, with the fields `T`, `Vector{T}`, `Tuple{T,Int}` and `Int`.
+- Another test has a struct that holds itself through its type parameter, with a field `next::Union{Nothing,Node{T}}`, so that the search for the type of a field has an end.
+
 **What step 2.1 decided:**
 
 - **The name of a type is above it in its description:** the list of `Box{Int}` is `Box`, `AbstractBox{Int}`, `AbstractBox`. So `value isa Box` and a call of `f(box::Box)` work in the run today. Only a type
@@ -2305,10 +2317,17 @@ Julia, and the three programs below are among them. Both servers give the same a
 - **The random rules have a kind of their own,** `type-parameters` of `run-comparisons.jl`, as each other random comparison has. So the comparison of the night also covers them. The number of its rounds is a
   first guess until a run gives the time of one round.
 
+**The faults that the random comparisons found in step 2.5,** each one corrected and with a test:
+
+- A call that does not fit a method with a type of a later step, such as `Type{B}`, still has this method as its obstacle. The slot of the exact code then had no place for each type parameter, and the check of
+  this code stopped the compiler. Each type parameter now has the mark of one without a type.
+- A type with more types in its braces than its definition takes, such as `Plain{Vector{P}}`, stopped the compiler at the comparison with `Plain`. It now fits no value. The error stands where the type stands.
+- The limit of a type parameter of a method had no check. `where {T<:Missing}` now gives the error `there is no type Missing`.
+- `uses` did not find a call that only the own check of a method knows, such as one in a condition of a method whose exact code has an error. It now reads the own check too.
+
 **The checks of step 2.5 so far, on 2026-12-23:** 40,000 random methods with a small set of types, of which 711 have an equal method, and 13 rounds of random subtypes and selections with the types above the
-numbers have no difference to stock Julia. 120 random programs with 720 calls and 888 selections
-gave the results of stock Julia. The test files that the change reaches pass:
-14 of them, with the programs, the merges, the instances and both servers. The other random comparisons did not run on this state yet.
+numbers have no difference to stock Julia. 120 random programs with 720 calls and 888 selections gave the results of stock Julia. The test files that the change reaches pass: 14 of them, with the programs, the
+merges, the instances and both servers.
 
 **What a call without exact types does until part 3:** a call that can reach a method with type parameters by a value of an open type has this method as its obstacle, with a message that names part 3.
 

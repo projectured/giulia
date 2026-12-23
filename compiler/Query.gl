@@ -222,29 +222,38 @@ function find_code_calls(program::Program, slot::Int)
     tree = ask_tree(program, slot)
     # The check takes the code that never runs out of the tree, and the other nodes keep their numbers.
     calls = make_zeros(count_nodes(tree))
-    checker = check_function(program, slot, tree)
+    checker = check_definition(program, slot, tree)
     note_called_slots!(calls, checker, checker.called_slots, tree)
     return CodeCalls(calls, length(checker.error_nodes) > 0)
 end
 
-# The slots that the calls in the text of a definition call. A method with type parameters can call another method in each of its exact codes, and its own check
-# knows no method for a value of an unknown type.
+function check_definition(program::Program, slot::Int, tree::Node)
+    if has_type_parameters(tree)
+        return check_general_method(program, slot, tree)
+    end
+    return check_function(program, slot, tree)
+end
+
+# The slots that the calls in the text of a definition call. A method with type parameters can call another method in each of its exact codes. Its own check knows the
+# method of each call without a value of an unknown type, also of a call that no exact code runs.
 struct DefinitionCalls
-    lists::Vector{Vector{Int}}               # for each code of the definition, the slot at the number of each call, or 0
+    lists::Vector{Vector{Int}}               # for each code of the definition, and for its own check, the slot at the number of each call, or 0
     has_unknown::Bool                        # whether a 0 can stand for a method that the checker does not know
 end
 
 function find_definition_calls(bound::BoundProgram, slot::Int)
     program = bound.program
     lists = Vector{Int}[]
+    has_unknown = false
     for code in list_reached_codes(bound, slot)
-        push!(lists, find_code_calls(program, code).slots)
-    end
-    if length(lists) > 0
-        return DefinitionCalls(lists, false)
+        calls = find_code_calls(program, code)
+        push!(lists, calls.slots)
+        has_unknown = has_unknown || calls.has_error
     end
     calls = find_code_calls(program, slot)
-    return DefinitionCalls([calls.slots], calls.has_error || has_type_parameters(ask_tree(program, slot)))
+    has_unknown = has_unknown || length(lists) == 0 && (calls.has_error || has_type_parameters(ask_tree(program, slot)))
+    push!(lists, calls.slots)
+    return DefinitionCalls(lists, has_unknown)
 end
 
 # Put the slot of each call in a node into `calls`, at the number of the call. The calls in a closure have their targets in the list of the closure. A closure without a

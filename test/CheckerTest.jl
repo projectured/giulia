@@ -218,7 +218,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test definition_errors(box * "function f(x)\n function g(y)::Val{1}\n  return y\n end\n return g(x)\nend")["f(Any)"] == [(2, "the type Val{1}")]
         # The error stands at the method, and each caller waits for the method.
         @test definition_errors(box * "function f(::Type{T}, x) where {T}\n return T(x)\nend\nfunction g()\n return f(Box, 3)\nend") ==
-              Dict("f(Type, Any)" => [(1, "the type Type{T}")], "f(Type, Any) where {}" => "f(Type, Any)", "g()" => "f(Type, Any)")
+              Dict("f(Type, Any)" => [(1, "the type Type{T}")], "f(Type, Any) where {_}" => "f(Type, Any)", "g()" => "f(Type, Any)")
         for (value, type) in ("Val(:a)" => "Val", "Val{:a}()" => "Val{:a}", "typeof(x) === Val{1}" => "Val{1}", "f(Val(:a))" => "Val")
             @test definition_errors(box * "function f(x)\n return $value\nend") == Dict("f(Any)" => [(2, "the type $type")])
         end
@@ -303,6 +303,10 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test limited("function f(items::Vector{Union{Nothing,T}}) where {T} return T[] end", "f(Vector{Union{Nothing,#1}})") == lost
         @test limited("function f(items::Vector{Union{Nothing,Vector{T}}}) where {T} return T[] end", "f(Vector{Union{Nothing,Vector{#1}}})") == []
         @test limited("function f(item::Union{Nothing,T}) where {T} return item end", "f(Any)") == []
+        # The limit is a type, also when nothing else uses it.
+        @test limited("function f(items::Vector{T}) where {T<:Missing} return 1 end", "f(Vector{<:Missing})") == [(1, "there is no type Missing")]
+        @test limited("function g() return 1 end\nfunction f(item::T) where {T<:Union{Int,g}} return 1 end", "f(Union{Int,g})") == [(1, "there is no type g")]
+        @test limited("function f(item::T, other::S) where {T<:Item, S<:Vector{T}} return 1 end", "f(#1<:Item, Vector{<:#1})") == []
     end
 
     @testset "a method of a type in braces" begin
@@ -373,6 +377,30 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         # A tuple type is below no other type than `Any`, so no value of a type below `Item` is a tuple.
         @test find_check_errors(definitions * "function f(x::T) where {T<:Item} return h(x) end") ==
             Dict("f(Item)" => [(1, "there is no h(T); h exists as h(Tuple{Int,Item})")])
+    end
+
+    @testset "a method with a type that is not in the language is the obstacle, also when its type parameter has no type" begin
+        definitions = "struct Bag{T} value::Int end\nstruct Kind{T} kind::Type{Int}; value::T end\n"
+        for (methods, call, obstacle) in (("function h(x::Type{Int}) where {P} while P > 0 end; return x end", "h(5)", "h(Type{Int})"),
+                                          ("function h(x::Type{Int}; size::Int = 1) where {P} return P end", "h(5; size = 2)", "h(Type{Int})"),
+                                          ("function Bag{T}(x::Type{Int}) where {T} return Bag{T}(3) end", "Bag{Int}(\"a\")", "Bag{#1}(Type{Int})"),
+                                          ("", "Kind(5, 6)", "Kind"), ("", "Kind{String}(5, 6)", "Kind"))
+            @test check_program(make_program(definitions * methods * "\nfunction f(x::Int) return $call end"))["f(Int)"].blocked_by == obstacle
+        end
+    end
+
+    @testset "a type with more types in its braces than its definition takes is an error where it stands, and fits no value" begin
+        definitions = "struct Plain end\nabstract type Holder{T} end\nstruct Box{T} <: Holder{T} item::T end\nstruct Twice{T} <: Holder{Box{T}} item::T end\n"
+        plain, box = [(1, "Plain has no type parameters, so nothing stands in braces behind it")], [(1, "Box takes 1 type in its braces, and not 2")]
+        for (head, slot, error, value) in (("h(x::Plain{Vector{P}}) where {P}", "h(Plain{Vector{#1}})", plain, "Plain"), ("h(x::Box{Int,Int})", "h(Box{Int,Int})", box, "Box"),
+                                           ("h(x::Box{P,Int}) where {P}", "h(Box{<:Any,Int})", box, "Box"), ("h(x::Holder{<:Box{Int,Int}})", "h(Holder{<:Box{Int,Int}})", box, "Twice"),
+                                           ("h(x::Holder{<:Box{P,Int}}) where {P}", "h(Holder{<:Box{#1,Int}})", box, "Twice"),
+                                           ("h(x::Holder{Box{P,Int}}) where {P}", "h(Holder{Box{#1,Int}})", box, "Twice"))
+            # Another method takes the values, or a call looks for a method.
+            for other in ("function h(x::$value) return 2 end", "function f(x::$value) return h(x) end")
+                @test find_check_errors("$(definitions)function $head return 1 end\n$other")[slot] == error
+            end
+        end
     end
 
     @testset "two methods that accept the same calls are one method in Julia" begin

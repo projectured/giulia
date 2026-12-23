@@ -300,6 +300,10 @@ function find_called_slot(program::Program, method::Int, name::Int, types::Vecto
         return method
     end
     found = find_parameter_types(program, add_called_type(names, types, name), signature, Int[])
+    if length(found) == 0
+        # A method with a type that the checker refuses is the obstacle of a call that does not fit it. No type parameter has a type then.
+        found = make_zeros(length(signature.parameters))
+    end
     if !has_slot_start(names, method, NEW_SLOT_START) || has_number(found, 0)
         return make_exact_slot(names, method, found)
     end
@@ -547,6 +551,10 @@ function fit_type!(match::TypeMatch, type::Int, other::Int, is_value::Bool)::Boo
     end
     parts = get_type_parts(names, above)
     other_parts = get_type_arguments(names, other)
+    if length(parts) < length(other_parts)
+        # The type of the method has more types in its braces than its definition takes, which is an error of the method.
+        return false
+    end
     for place in 1:length(other_parts)
         if !is_limit(names, other_parts[place])
             if !equal_type!(match, parts[place], other_parts[place])

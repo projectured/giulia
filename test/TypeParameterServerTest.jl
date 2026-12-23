@@ -222,6 +222,10 @@ const QUEUE_PROGRAM = """
         find_users(thing) = [found[1] for found in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"lines\"", ask("uses", thing))]
         @test find_users("Queue{#1}(Int)") == ["Queue{#1}(#1, Int)", "Queue{Label}(String)", "use()"]
         @test find_users("Queue{#1}(#1, Int)") == ["use_label()"] && find_users("Queue{Label}(String)") == ["test_empty()"] && find_users("Queue{#1}(Vector{#1}, #1)") == ["test_order()"]
+        # The call in a condition is a use, also when the exact code gives no value after an error, so that it does not know the types of the condition.
+        ask("set"; input = "function is_small(size::Int)\n    return size < 9\nend\nfunction is_small(name::String)\n    return true\nend\n" *
+                           "function get_size(size::Int, item::T) where {T}\n    provides(result -> is_small(size))\n    return get_other(size)\nend\nfunction use_size()\n    return get_size(3, \"a\")\nend")
+        @test find_users("is_small(Int)") == ["get_size(Int, Any)"] && find_users("is_small(String)") == []
         # The explanations have the names of the program.
         @test holds(ask("explain", "test_empty()"), "the caller broke `length(queue.values) > 0` of `take!(Queue)`", "\"expression\": \"take!(Queue{Label}(\\\"abc\\\"))\"")
         @test holds(ask("explain", "test_order()"), "\"exception\": \"MethodError\", \"reason\": \"$NO_ORDER\"", "\"call\": \"Queue{Label}([Label(1), Label(2)], Label(2))\"")

@@ -561,6 +561,9 @@ function check_function_once!(checker::FunctionChecker)
             add_check_error!(checker, tree, combine_texts([name, " is also the name of a constant"]))
         end
     end
+    if checker.has_unknown_types
+        check_parameter_limits!(checker)
+    end
     # A default value sees the arguments before it, and fits the type of its argument. The keywords are variables after the other arguments, in
     # the order of the definition, as in the slot of the body.
     for argument in tree.children[1].children

@@ -260,6 +260,10 @@ function find_lower_share(program::Program, type::Int, other::Int)
     end
     above_parts = get_type_parts(names, above)
     other_parts = get_type_parts(names, other)
+    if length(above_parts) < length(other_parts)
+        # More types in braces than the definition takes are an error where the type stands, and no value has such a type.
+        return 0
+    end
     for index in 1:length(other_parts)
         if !share_part!(open_parts, above_parts[index], other_parts[index])
             return 0
@@ -342,6 +346,9 @@ function share_limit!(open_parts::OpenParts, part::Int, limit::Int)::Bool
     end
     parts = get_type_parts(names, above)
     limit_parts = get_type_parts(names, limit)
+    if length(parts) < length(limit_parts)
+        return false
+    end
     for index in 1:length(limit_parts)
         if !share_part!(open_parts, parts[index], limit_parts[index])
             return false

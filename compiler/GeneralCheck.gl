@@ -10,31 +10,45 @@ function get_hidden_type(names::TextTable)
     return make_unknown_type(names, "", NAME_ANY)
 end
 
-# The answer about a method with type parameters: the errors of its own check. It has no code of its own, because a call runs an exact code of it.
-function write_general_method(program::Program, slot::Int)
+# The own check of a method with type parameters. The tree of the method gets the unknown types.
+function check_general_method(program::Program, slot::Int, tree::Node)
     names = program.names
-    tree = ask_tree(program, slot)
     parameters = get_type_parameters(tree)
-    lost_node = Node[]
+    lost_nodes = Node[]
     lost_messages = String[]
     signature = MethodSignature(add_called_type(names, list_node_names(list_argument_nodes(tree)), find_made_type(names, tree)), parameters)
     for index in 1:length(parameters)
         if !is_always_found(names, signature, index)
             use = find_parameter_use(names, tree, parameters[index].name)
             if use.kind != NODE_NONE
-                push!(lost_node, use)
+                push!(lost_nodes, use)
                 push!(lost_messages, describe_lost_parameter(names, tree, parameters[index].name))
             end
         end
     end
     put_unknown_types!(names, tree)
-    pop!(tree.children)
     checker = check_tree(program, slot, tree, false, true)
+    for index in 1:length(lost_nodes)
+        add_check_error!(checker, lost_nodes[index], lost_messages[index])
+    end
+    return checker
+end
+
+# The limit of each type parameter is a type. It can name another type parameter, which has its unknown type in the tree already.
+function check_parameter_limits!(checker::FunctionChecker)
+    for parameter in get_type_parameters(checker.tree)
+        if parameter.children[1].name != NAME_ANY
+            find_type!(checker, parameter.children[1].name, parameter)
+        end
+    end
+end
+
+# The answer about a method with type parameters: the errors of its own check. It has no code of its own, because a call runs an exact code of it.
+function write_general_method(program::Program, slot::Int)
+    names = program.names
+    checker = check_general_method(program, slot, ask_tree(program, slot))
     if program.needed != 0 && length(program.circle) == 0
         return ""
-    end
-    for index in 1:length(lost_node)
-        add_check_error!(checker, lost_node[index], lost_messages[index])
     end
     type = NAME_ANY
     if length(checker.error_nodes) > 0 || checker.obstacle != 0

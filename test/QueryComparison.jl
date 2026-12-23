@@ -54,6 +54,8 @@ function find_written_uses(text)
             add_parameters(call.args[2:end])
             call = call.args[1]
         end
+        # The braces of a method such as `Box{Item}(x)` name types. The name before them is that of the method.
+        Meta.isexpr(call.args[1], :curly) && foreach(add_type, call.args[1].args[2:end])
         variables = union!(Set{Symbol}(get_argument_name(argument) for argument in call.args[2:end]), parameters)
         find_variables(_) = nothing
         find_variables(code::Expr) = (code.head === :(=) && code.args[1] isa Symbol && push!(variables, code.args[1]); foreach(find_variables, code.args))
@@ -147,7 +149,9 @@ function compare_uses(checked)
         is_only_method = !any(other -> other != method && program.contents[other].definition.name == program.contents[method].definition.name &&
                                        program.contents[other].definition isa FunctionDefinition, definitions)
         can_have_dead_code(user) = contains(get_definition_text(program, user), r" isa |[!=]== nothing")
-        all(user -> !is_valid(checked.checks[get_thing_slot(program, user)]) || is_only_method && can_have_dead_code(user), others) ||
+        # The own check of a method with type parameters does not know the method for a value of the type `T`, so each use that can call the method is one.
+        has_type_parameters(user) = contains(get_definition_text(program, user), ") where {")
+        all(user -> !is_valid(checked.checks[get_thing_slot(program, user)]) || has_type_parameters(user) || is_only_method && can_have_dead_code(user), others) ||
             error("$(exact(method)) has too many uses: $found")
     end
     for (kind, names) in RANDOM_NAMES, name in names
