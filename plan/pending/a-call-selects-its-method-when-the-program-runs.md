@@ -2121,6 +2121,8 @@ fixed tests did not have: the slot above, a text that could not be read again af
 - **The checker made a list of the types in braces two times** for each `Vector{T}`. The compile of the fixed old source cost 0.52 % more for this reason, and 0.24 % more after the correction.
 - **Three faults of `main`** are not corrected here, because they have no type parameter. A line `function g end` that a text does not name can get the same place as a new thing, in 1 of 1,296 cases. A struct that a
   text of one group removes leaves its methods in other groups without an owner, and `show` writes `function ₀(x)`. And the printer does not break one form of a line of 100 letters and more.
+- **The frame of a function keeps its alignment on a processor with AVX-512.** LLVM keeps a register of 64 bytes over a call there, and the function then has a frame pointer, so the list of the calls that waited has no
+  count of its frame. The attribute `no-realign-stack` corrects it. It has nothing to do with type parameters: it comes from the plan of the small forms, and the owner said on 2026-12-23 that it lands with this part.
 
 **The measures of part 1,** against `main` b650c912 on 2026-12-22:
 
@@ -2143,9 +2145,9 @@ fixed tests did not have: the slot above, a text that could not be read again af
 | the compiler as a program: 9 rows about its size, its build and the compile of its own source | +2.3 % to +3.7 % | +2.6 % to +5.7 %, by the row |
 | the first `load` of 10,000 functions | +0.23 % | +1.4 % |
 | `load` of 10 commits | +0.15 % to +0.17 % | +0.1 % |
-| the seed in git | +1.77 % | none |
+| the seed in git | +1.77 % | none, below 2 % |
 
-- **The two last rows wait for a word of the owner.** The reader makes fewer calls for each definition than before, and a `load` differs by 0.1 % from run to run, so no single function gives the 0.17 %. The seed has 57 functions
+- **The two last rows need only a reason,** because each is less than 2 % worse. The reader makes fewer calls for each definition than before, and a `load` differs by 0.1 % from run to run, so no single function gives the 0.17 %. The seed has 57 functions
   more.
 
 ### Not in step 4
