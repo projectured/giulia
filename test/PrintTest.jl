@@ -159,6 +159,40 @@ const PRINT_PROGRAM = """
         end
     end
 
+    @testset "at level 2, a test can print, and a C function and a write of the memory of C still end it" begin
+        # Each call of `read_source` selects its method when the program runs, so the compiler can not say what it reaches, and only the run can stop the test.
+        program = PRINT_PROGRAM * """
+            struct Writer <: Source
+                address::Ptr{Int}
+            end
+            function read_source(source::Writer)
+                unsafe_store!(source.address, 1)
+                return 4
+            end
+            function test_shown()
+                return read_source(make_source(2)) == 2
+            end
+            function test_parent()
+                return read_source(make_source(3)) == 3
+            end
+            function test_writer()
+                sources = Source[]
+                push!(sources, Writer(Ptr{Int}(C_NULL)))
+                return read_source(sources[1]) == 4
+            end
+            """
+        reason(name, function_name) = "the test `$name()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function `$function_name`"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test contains(last(send("set", "main"; input = program)), "\"errors\": []")
+                answer = last(send("test", "main"))
+                stopped = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
+                @test stopped == Dict("test_parent()" => reason("test_parent", "getppid"), "test_writer()" => reason("test_writer", "unsafe_store!"))
+                @test contains(answer, "\"passed\": 2")
+            end
+        end
+    end
+
     @testset "the server shows what a request printed, and runs a test that prints" begin
         mktempdir() do folder
             with_new_server(folder) do send
