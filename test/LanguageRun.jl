@@ -83,19 +83,24 @@ make_stored_block(llvm_text) = get!(() -> with_target_machine(machine -> compile
 "The block of a text for LLVM alone."
 make_block(llvm_text) = (block = make_stored_block(llvm_text); block[9:8+only(reinterpret(Int, block[1:8]))])
 
-"Write the block of a text for LLVM at the end of a code file, and return its offset."
-function append_block!(file, llvm_text)
+"Write the block of a text for LLVM at the end of a code file, and return its offset. `get_block` gives the block of the text."
+function append_block!(file, llvm_text, get_block = make_stored_block)
     write(file, zeros(UInt8, mod(-8 - position(file), 64)))
     offset = position(file) + 8
-    write(file, make_stored_block(llvm_text))
+    write(file, get_block(llvm_text))
     return offset
 end
 
-function compile_program(text::String; settings...)
+compile_program(text::String; settings...) = compile_program(make_stored_block, text, Dict{String,Int}(); settings...)
+
+"""
+Compile a program with the function that gives the block of a text for LLVM. The slots in `slot_numbers` keep their numbers there, and the other slots of the
+program get the next ones.
+"""
+function compile_program(get_block::Function, text::String, slot_numbers::Dict{String,Int}; settings...)
     program = ask_about(text; settings...)
     errors = find_errors(program)
     isempty(errors) || error(join(("$slot, line $line: $message" for (slot, line, message) in errors), '\n'))
-    slot_numbers = Dict{String,Int}()
     number_slot!(slot) = get!(() -> length(slot_numbers) + 1, slot_numbers, slot)
     offsets = Dict{String,Int}()
     code_path = tempname()
@@ -106,10 +111,10 @@ function compile_program(text::String; settings...)
         for slot in slots
             code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
             numbers = [number_slot!(program.names.texts[name]) for name in code.slots]
-            offsets[slot] = append_block!(file, Compiler.fill_slot_numbers(code.text, numbers))
-            append!(slots, filter(name -> Giulia.is_made_slot(name) && !(name in slots), keys(slot_numbers)))         # the loop also comes to them
+            offsets[slot] = append_block!(file, Compiler.fill_slot_numbers(code.text, numbers), get_block)
+            append!(slots, filter(name -> Giulia.is_made_slot(name) && !(name in slots), unique(program.names.texts[code.slots])))         # the loop also comes to them
         end
-        caller_offset = append_block!(file, get_answer(program, Compiler.ASK_CALLER, "String\nString"))
+        caller_offset = append_block!(file, get_answer(program, Compiler.ASK_CALLER, "String\nString"), get_block)
     end
     return CompiledProgram(program, code_path, slot_numbers, offsets, caller_offset)
 end
@@ -294,7 +299,12 @@ Compile a program and compare each call with stock Julia. Return the calls that 
 which belongs to the program. A call that reaches a limit of its run is not compared, because Julia has no such limits.
 """
 function find_differences(text::String, calls; known_text = "", known = nothing, is_interpreted = false, time_limit = 10.0, settings...)
-    results = run_calls(compile_program(known_text * text; settings...), calls; time_limit)
+    return find_differences(compile_program(known_text * text; settings...), text, calls; known, is_interpreted, time_limit)
+end
+
+"The same for a program that is compiled already. `text` is its text for stock Julia."
+function find_differences(program::CompiledProgram, text::String, calls; known = nothing, is_interpreted = false, time_limit = 10.0)
+    results = run_calls(program, calls; time_limit)
     is_kept = known === nothing && !is_interpreted
     program_module = is_kept ? get!(() -> define_in_julia(text), JULIA_PROGRAMS, text) : define_in_julia(text; known, is_interpreted)
     return [(call, expected, result) for (call, result) in zip(calls, results) if !has_reached_limit(result)

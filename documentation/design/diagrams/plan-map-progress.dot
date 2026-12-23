@@ -11,7 +11,7 @@ digraph plan_map_progress {
   C [label="C · memory, exceptions\n2 of 6 done", group=C];
   A [label="A · values, library\n1 of 6 done", group=A];
   D [label="D · fields by name\n1 of 6 done", group=D];
-  J [label="Operations\n3 of 7 done", group=J];
+  J [label="Operations\n4 of 7 done", group=J];
   E [label="E · tasks and files\n1 of 7 done", group=E];
   W [label="Window, C libraries\n2 of 4 done", group=W];
   PR [label="Print of plain values\n2 of 4 done", group=PR];
@@ -39,6 +39,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  J4 [label="4 · two kinds\nof numbers", group=J];
   PR2 [label="2 · texts\nwith values", group=PR];
   H1 [label="1 · popfirst!", group=H];
   R1 [label="1 · set on\na method", group=R];
@@ -98,6 +99,7 @@ digraph plan_map_progress {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  H2 [label="2 · a struct\nas a function\n(done on a branch)", group=H];
   Q4 [label="4 · git\n(done on a branch)", group=Q];
   PF2 [label="2 · time\n(done on a branch)", group=PF];
   R2 [label="2 · set on\na function\n(done on a branch)", group=R];
@@ -111,16 +113,15 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  J5 [label="5 · operations with\nopen types\n(comes next)", group=J];
   F9 [label="9 · invariant\nof a struct\n(in work)", group=FF];
   PR3 [label="3 · println\n(comes next)", group=PR];
-  H2 [label="2 · a struct\nas a function\n(in work)", group=H];
   B4 [label="4 · type parameters\n1 of 6 parts done\n(part 2 in work)", group=B];
   E2 [label="2 · tasks on\none thread\n(part 2 in work)", group=E];
-  J4 [label="4 · two kinds\nof numbers\n(in work)", group=J];
   Y5 [label="5 · three days\nof use\n(in work)", group=Y];
   A5 [label="5 · library\n1 of 3 parts done\n(half of part 2)", group=A];
   P1 [label="1 · converter\n2 of 3 parts done\n(part 3 in work)", group=P];
-  A4 [label="4 · texts, print\n(part 1 of 5\non a branch)", group=A];
+  A4 [label="4 · texts, print\n(part 1 of 5 done)", group=A];
   B2 [label="2 · abstract types\n6.4 needs a\nquiet machine", group=B];
   C4 [label="4 · scoped values,\ndictionaries\n2 of 5 parts done", group=C];
   N4 [label="4 · tests of\nthe compiler\n(in work)", group=N];
@@ -151,7 +152,6 @@ digraph plan_map_progress {
   D4 [label="4 · own\ngetproperty", group=D];
   D5 [label="5 · lists for\nrename and merge", group=D];
   D6 [label="6 · proof", group=D];
-  J5 [label="5 · operations with\nopen types", group=J];
   J6 [label="6 · questions\nabout types", group=J];
   J7 [label="7 · proof", group=J];
   E3 [label="3 · tests that\nrepeat exactly", group=E];
