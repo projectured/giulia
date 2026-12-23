@@ -1802,7 +1802,7 @@ const FORM_TEXT = """
         task = @async return (count = ncodeunits(text), text = text, half = ncodeunits(text) / 2)
         named = fetch(task)
         exact = fetch(@async return (; text))::@NamedTuple{text::String}
-        return string(named.count::Int, " ", named.text::String, " ", (named::NamedTuple).half::Float64, " ", exact.text)
+        return string((named::NamedTuple).count::Int, " ", (named::NamedTuple).text::String, " ", (named::NamedTuple).half::Float64, " ", exact.text)
     end
     """
 
@@ -1811,7 +1811,9 @@ const TASK_FIELD_TEXT = """
         return value.result
     end
     function run_field(text::String)
-        task = @async yield()
+        task = @async begin
+            yield()
+        end
         wait(task)
         object = Any[task][1]
         if text == "write"

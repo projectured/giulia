@@ -241,8 +241,9 @@ end
 
 # The words of the part of a description for the print and for `objectid`, each a constant of LLVM without its type: the kind of a value, the
 # type number of the type itself, the number with which `objectid` starts for the type, and then for an array the type number of its
-# elements, or for a struct and a tuple the count of its shown fields and, for each one, its offset and the type number of its type. A tuple with
-# names then has the type number of `Symbol`, whether only the run knows the type of a part, and a text with the names, such as `width,height`. It holds no other
+# elements, or for a struct and a tuple the count of its shown fields and, for each one, its offset and the type number of its type. A task then has the
+# same two words for each other field that a program can read. A tuple with names then has the type number of `Symbol`, whether only the run knows the
+# type of a part, and a text with the names, such as `width,height`. It holds no other
 # name: the print reads the names of the types in the names of the program. The type numbers are slots that it adds to `slots`, so a code that reaches a type reaches each type that the print of its values can meet. `slots` starts with the slot of the type itself.
 function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_type::String)
     names = program.names
@@ -257,6 +258,9 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_t
         layout = ask_layout(program, type)
         count = count_shown_fields(type, length(layout.field_types))
         push!(part, make_number_text(count))
+        if type == NAME_TASK
+            count = TASK_FIELD_COUNT
+        end
         for index in 1:count
             push!(part, combine_texts(["ptrtoint (ptr getelementptr (", llvm_type, ", ptr null, i32 0, i32 ", make_number_text(index - 1), ") to i64)"]))
             push!(part, add_type_slot!(names, slots, layout.field_types[index]))

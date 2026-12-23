@@ -195,7 +195,7 @@ const REPORT_PROGRAM = """
         mktempdir() do folder
             path, report = build_step_process(folder), joinpath(folder, "report")
             program = compile_program(STEP_PROGRAM)
-            for (name, result, unknown) in (("run_steps", "239", 0), ("run_steps_with_throw", "103", 1), ("run_deep_steps", "1100", 0), ("run_steps_with_tasks", "777", 2))
+            for (name, result, unknown) in (("run_steps", "239", 0), ("run_steps_with_throw", "103", 1), ("run_deep_steps", "1100", 0), ("run_steps_with_tasks", "778", 1))
                 rm(report; force = true)
                 @test withenv(() -> only(run_calls(program, [(name, "")]; runtime_path = path)).text, "STEP_REPORT" => report) == result
                 counts = read_step_report(report)
@@ -246,8 +246,13 @@ const REPORT_PROGRAM = """
             end
             @testset "the list of a task ends at the function of the task" begin
                 answer = profile("run_tasks", "--all")
-                println(answer)
                 @test only(read_numbers(answer, "unknown")) <= 1
+                @test contains(answer, r"{\"method\": \"add_counts\(Vector{Int}\)\", \"own\": \d+, \"with_calls\": (9\d|100)}")
+                for number in 1:2
+                    @test contains(answer, "{\"method\": \"count_words(String)\", \"expression\": \"find_word(text, word)\"}, " *
+                                           "{\"method\": \"add_counts(Vector{Int})\", \"expression\": \"count_words(make_line())\"}, " *
+                                           "{\"method\": \"closure $number of run_tasks()()\", \"expression\": \"add_counts(counts)\"}]}")
+                end
             end
             @testset "a wrong request" begin
                 @test profile("find_word") == "{\"error\": \"the branch main has no function find_word() without arguments\"}\n"

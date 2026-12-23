@@ -307,6 +307,8 @@ function add_field!(children::Vector{Node}, names::TextTable, field::String, typ
     push!(children, make_node(NODE_TYPED_NAME, get_number!(names, field), [make_node(NODE_NAME, type, Node[])]))
 end
 
+const TASK_FIELD_COUNT = 3                    # the first fields of a `Task`, which a program can read: `state`, `result` and `exception`
+
 # The number of the fields of a type that the print and `objectid` show. The last field of a `ConditionError` is the first number of its fault,
 # which names the condition by the slot of its method. The field of the value of `catch_backtrace()` names each call by the slot of its method. Two stores
 # give a method different slots, so no program sees these numbers. Of a `Task`, the first field is shown, which is its state, and of a `Base.Condition` none.

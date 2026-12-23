@@ -947,6 +947,7 @@ Facts of the merge with `giulia profile`, 2026-12-23:
   the task, where no walk finds code. Without this, a sample could read the calls of a function that ended.
 - The list of a sample in a task ends at the function of the task, because the machine calls this function. The time of the start and of the end of a task has no list, so it counts as `unknown`.
 - `sleep_in_run` sets the timer of the limit again, but not the limit of the run. The other function starts the samples, so a sleep would start them a second time.
+- The description of a task has the places of `state`, `result` and `exception`, and says that a print shows the first one. A use such as `value.result`, where only the run knows that `value` is a task, reads them there.
 - `test/ProfileTest.jl` has a program with switches, a sleep and a task that fails, and checks the list of the calls after each of its instructions. `StepSamples.c` keeps the calls of each task apart.
 
 **Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the fixed order with turns and the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,

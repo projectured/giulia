@@ -91,7 +91,8 @@ static void check_sample(int number, siginfo_t *information, void *context) {
         add_chain(waiting->calls[index].place);
         code_count++;
     }
-    if (code_count == 0 && !is_known) report.outside++;
+    // After the end of the first task, the run is at its end, and the few instructions until the last sample still find the last call of the machine.
+    if (code_count == 0 && (!is_known || waiting == tasks)) report.outside++;
     else if (!is_known) report.unknown++;
     else if (calls.count == expected.count && (calls.count > SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS || !memcmp(calls.calls, expected.calls, calls.count * sizeof *calls.calls))) report.right++;
     else if (report.wrong++ < SHOWN_LIMIT) {
