@@ -791,6 +791,15 @@ const INSTANCE_TASKS = """
         end
     end
 
+    @testset "a seed stays between the requests, and a request that fails gives its random numbers back" begin
+        instance = start_instance(compiled; has_backup = true)
+        evaluate!(instance, "Random.seed!(0)")
+        @test evaluate!(instance, "rand()").text == "0.4056994708920292"
+        @test evaluate!(instance, "rand()\nerror(\"no\")").outcome == Giulia.stopped
+        @test evaluate!(instance, "rand()").text == string(reinterpret(Float64, 4589603667849803528))
+        stop_instance(instance)
+    end
+
     @testset "a request ends with its tasks" begin
         for has_backup in (true, false)
             instance = start_instance(compile_program(INSTANCE_TASKS); has_backup)

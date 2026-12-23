@@ -752,14 +752,28 @@ function test_printer_writes_the_type_parameters_in_one_form()
            "mutable struct Pair{K, V<:Item} <: Base{K,V}\n    first::K\nend\n\nabstract type Base{K, V} end\n\nconst Cell = Box{Any}\n"
 end
 
+function test_printer_keeps_a_method_of_a_type_in_braces()
+    made = "@noinline function Box{Vector{T},S}(x::T; y::Int = 1)::Box{T,S} where {T<:Item, S} # why\n    return new(x)\nend\n"
+    return print_text(made) == made &&
+           print_text("function Box{ T , Int }( x ) where T\n return x;end") == "function Box{T,Int}(x) where {T}\n    return x\nend\n"
+end
+
 # A long signature with type parameters has a place for a new line, and no line is too long. Each test takes a part of the counts of
 # arguments, because the time of a test is 1 s.
 function test_printer_breaks_a_long_signature_with_type_parameters()
-    return find_long_signature_fault(1, 6) == ""
+    return find_long_signature_fault(1, 6, false) == ""
 end
 
 function test_printer_breaks_a_longer_signature_with_type_parameters()
-    return find_long_signature_fault(7, 12) == ""
+    return find_long_signature_fault(7, 12, false) == ""
+end
+
+function test_printer_breaks_a_long_signature_of_a_method_of_a_type_in_braces()
+    return find_long_signature_fault(1, 6, true) == ""
+end
+
+function test_printer_breaks_a_longer_signature_of_a_method_of_a_type_in_braces()
+    return find_long_signature_fault(7, 12, true) == ""
 end
 
 function make_long_tuple_type()::String

@@ -216,6 +216,7 @@ function test_names_have_their_texts()
         NamedText(NAME_CATCH_BACKTRACE, "catch_backtrace"),
         NamedText(NAME_WITH, "with"),
         NamedText(NAME_SCOPED_VALUE, "ScopedValue"),
+        NamedText(NAME_SEED, "Random.seed!"),
         NamedText(NAME_MUTABLE, "mutable"),
         NamedText(NAME_ABSTRACT, "abstract"),
         NamedText(NAME_PRIMITIVE, "primitive"),

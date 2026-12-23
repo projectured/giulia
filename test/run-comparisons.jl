@@ -17,6 +17,8 @@
 #   language   20 programs that use the whole language give the results of stock Julia, and the compiler selects the method that `which`
 #              of stock Julia gives; each method that makes no value declares it, and a run ends when the method made one; and in these programs and
 #              in 20 programs of objects, the result and the arguments hold after each call only what the summary of the method says
+#   type-parameters 1,500 pairs of random types, 600 functions with random methods with type parameters and 150 structs with constructors: the subtypes, the selected method
+#              with its types, and the methods that accept the same calls are those of stock Julia
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
 #              the limits of each type among them
 #   scopes     20 programs with scoped values, exceptions and closures give the results of stock Julia
@@ -54,7 +56,8 @@
 #              nothing of it, one process at most did the request, and the server goes on
 #   exchange   60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange
 #   git-moves  40 steps in the server in the language: moves of a branch that a git branch follows, commits of other writers, and kills of git, of the clients and of
-#              the server: git has one commit for each move, in their order, with the files of the program and its text
+#              the server: git has one commit for each move, in their order, with the files of the program and its text, and the setting `tests` lets each of these moves
+#              pass
 #   reports    3 faults in the compiler: the report names the changed function, or one that calls it
 #   harmless   a change without an effect in a quarter of the functions of the compiler: the report of a broken test names none of them
 #   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
@@ -80,6 +83,7 @@ const COMPARISONS = Dict(
     "reader" => (; helper = "LanguageComparison", short = 32, night = 1000, compare = random -> compare_random_texts(random, 1000)),
     "printer" => (; helper = "LanguageComparison", short = 40, night = 1400, compare = random -> compare_random_prints(random, 60)),
     "language" => (; helper = "LanguageComparison", short = 16, night = 500, compare = random -> compare_language_programs(random, 20)),
+    "type-parameters" => (; helper = "TypeParameterComparison", short = 16, night = 600, compare = random -> compare_type_parameters(random, 150)),
     "numbers" => (; helper = "NumberComparison", short = 24, night = 1000, compare = random -> compare_random_numbers(random, 60, 10_000)),
     "operations" => (; helper = "OperationComparison", short = 16, night = 1000, compare = random -> compare_operations(random, 4000)),
     "scopes" => (; helper = "ScopedComparison", short = 24, night = 900, compare = random -> compare_scoped_programs(random, 20)),

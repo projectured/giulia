@@ -2,9 +2,8 @@
 
 > **Status (2026-12-20):** written on the owner's direction of 2026-12-19, after step 4 of
 > [a method says what it requires and provides](../done/a-method-says-what-it-requires-and-provides.md). Approved by the owner on 2026-12-20
-> ("approve the facts plan"). Steps 1 to 6 are on `main` since 2026-12-22 (25f4db7b), and steps 7 and 8 since
-> 2026-12-23, with the word of the owner for the land and for each worse record of more than 2 %. Step 9 is in work on the branch
-> `struct-conditions`. The plan adds no fact to the list of the owner. The decisions that section 2 marks as proposals are the
+> ("approve the facts plan"). Steps 1 to 6 are on `main` since 2026-12-22 (25f4db7b), and steps 7 to 9 since
+> 2026-12-23, with the word of the owner for the land and for each worse record of more than 2 %. The plan adds no fact to the list of the owner. The decisions that section 2 marks as proposals are the
 > assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
@@ -258,7 +257,7 @@ plan comes last.
 - [x] **Step 8: fact 11, a fresh result.** *Done 2026-12-23, on `main`, in [section 22](#22-step-8-the-design-in-the-work).* Value: the memory plans need it. Cost: the objects of made values.
   *Done when* the fact is exact for the methods of the compiler that make and give back an array or a struct, as `copy` does, and a count says how
   many methods are `unknown` because their made values are one object.
-- [ ] **Step 9: fact 9, an invariant of a struct.** Value: the first step toward dependent types. Cost: a new part of a struct, and its checks.
+- [x] **Step 9: fact 9, an invariant of a struct.** *Done 2026-12-23, on `main`, in [section 23](#23-step-9-the-design-in-the-work).* Value: the first step toward dependent types. Cost: a new part of a struct, and its checks.
   *Done when* level 2 ends the first method that breaks an invariant, and the compiler names each method that can break it.
 - [ ] **Step 10: fact 7, bounds.** Value: limits for a request and for an executable. Cost: bounds of loops are mostly unknown.
   *Done when* the depth of the calls is exact for each method without a cycle, and level 2 ends a call that passes a declared bound.
@@ -1935,7 +1934,7 @@ names each of them.
 - [x] **Part 1: the text.** The word, the reader, the printer, the binder, the shown and the saved text, and the check that it gives a `Bool`.
 - [x] **Part 2: the rule of the condition.** It only reads, it ends, and it reads only what the struct holds.
 - [x] **Part 3: the methods that can break it,** in the summary and in `explain`.
-- [ ] **Part 4: the check at level 2,** in a normal run, a traced run, an instance and an executable. Then the check in stock Julia, the random programs, the measures 1, 3 and 4, the documents and the decision.
+- [x] **Part 4: the check at level 2,** in a normal run, a traced run, an instance and an executable. Then the check in stock Julia, the random programs, the measures 1, 3 and 4, the documents and the decision.
 
 **What part 1 found.** The store, the merge, the queries and the files of git needed one change: the load of a file must know that a line `maintains(` starts a method. The random edits, merges, queries and
 whole texts write such definitions now, and they found no fault in them. They found one fault of step 7, which stopped the compiler (the last point of section 22).
@@ -2112,5 +2111,9 @@ programs against the model.
   and the size (+4.6 %) of the compiler as a file, and the functions of the first build (1,967 to 2,044).
 - **The largest row is the compiler as a file, which compiles its own source: +10.3 %.** Both compilers on both sources show its three parts: the larger source needs 3.9 % more instructions, and the changed compiler 0.7 %
   more on the same source. The rest is one more search for free memory, because the run crosses the limit at which the next search starts. The largest memory is 3.0 % smaller for the same reason.
+- **The first entry on GitHub was red in `servers`, `store`, `loads` and `queries`.** The random programs of these kinds showed three gaps. A function with a step that can break a condition did not ask for the result type of the
+  condition, so the server in the language did not find this caller. `uses` gave no line for such a step. And the check of a condition that names an abstract type did not note the uses of fields with a number, so the saved text lost the
+  number. Each one has a test now. These kinds did not run here on the merged code before the entry, and the list of the entry found it.
+- **The seed in git is 4.4 % larger,** with 3,851 functions in place of 3,728. This has the share of the other changes since the last seed too, and nobody measured the shares apart.
 - **Trials with wrong code:** 17 faults, one after another, each make `StructCheckTest` fail. Two of them are new: a check before an operation of the language, and a call that selects its method and does not take `reads_only`
   from the set of its function.

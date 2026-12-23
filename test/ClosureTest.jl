@@ -816,6 +816,18 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         value = find_function(text)::Shape
         return show(width(value))
     end
+    # The method reads its own closures from arrays.
+    function run_arrays(text::String)
+        limit = ncodeunits(text)
+        tests = [value::Int -> value < limit]
+        push!(tests, tests[1])
+        pairs = [(() -> text, limit)]
+        shown = show(tests[2](2))
+        for (give, count) in pairs
+            shown = join_texts([shown, give(), show(count)], " ")
+        end
+        return shown
+    end
     function run_catch(text::String)
         try
             f = find_function(text)

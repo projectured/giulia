@@ -474,22 +474,29 @@ function has_line_longer_than(text::String, limit::Int)
     return false
 end
 
-# A method with `count` arguments, each one with its own type, and `size` type parameters.
-function make_long_signature_text(count::Int, size::Int)::String
+# A method with `count` arguments, each one with its own type, and `size` type parameters. With `is_in_braces` it is a method of a type with these type
+# parameters in its braces.
+function make_long_signature_text(count::Int, size::Int, is_in_braces::Bool)::String
     arguments = String[]
     for index in 1:count
         number = make_number_text(index)
         push!(arguments, combine_texts(["argument_", number, "::Vector{Type", number, "}"]))
     end
     parameters = make_numbered_texts("Type", "<:Item", size)
-    return combine_texts(["function f(", join_texts(arguments, ", "), ")::Vector{Type1} where {", parameters, "}\n return 1\nend"])
+    head = "f("
+    result = ")::Vector{Type1} where {"
+    if is_in_braces
+        head = combine_texts(["Box{Type1,", make_numbered_texts("Vector{Type", "}", size), "}("])
+        result = ") where {"
+    end
+    return combine_texts(["function ", head, join_texts(arguments, ", "), result, parameters, "}\n return 1\nend"])
 end
 
 # What is wrong with a long signature of `first` to `last` arguments and of 1 to 12 type parameters, or "".
-function find_long_signature_fault(first::Int, last::Int)::String
+function find_long_signature_fault(first::Int, last::Int, is_in_braces::Bool)::String
     for count in first:last
         for size in 1:12
-            text = make_long_signature_text(count, size)
+            text = make_long_signature_text(count, size, is_in_braces)
             fault = find_printer_fault(text)
             if fault != ""
                 return combine_texts([fault, ": ", text])

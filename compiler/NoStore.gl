@@ -102,7 +102,7 @@ function add_member!(bound::BoundProgram, owner::Int, index::Int)
 end
 
 function remove_member!(bound::BoundProgram, owner::Int, index::Int)
-    remove_number!(bound.things[owner].members, index)
+    remove_in_order!(bound.things[owner].members, index)
 end
 
 function add_user!(bound::BoundProgram, used::Int, index::Int)

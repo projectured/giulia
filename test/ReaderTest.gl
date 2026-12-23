@@ -828,7 +828,9 @@ function test_reader_takes_type_parameters_and_types_in_braces()
         "function f(::Type{T}, ::Val{K}) where {T, K}\n return Box{T}(K)\nend", "function f(x::T, y)\n return T\nend",
         "function f(x::T) where {T}\n return map(x, y::T -> T[y])\nend",
         "function f()\n return Val{:dark}() === Val(:dark) || Val{-1}() === Val{true}()\nend",
-        "function f(x::Box)\n return x isa Box{<:Item} && x isa Vector || x isa Type{Int}\nend"])
+        "function f(x::Box)\n return x isa Box{<:Item} && x isa Vector || x isa Type{Int}\nend",
+        "function Box{T}(x::T; k::T = 1)::Box{T} where {T}\n return new(x)\nend",
+        "function Box{Vector{T},Val{:a},Int}() where {T<:Item}\n return 1\nend", "function Channel{Int}(x)\n return x\nend"])
 end
 
 # A type has one form.
@@ -861,8 +863,21 @@ function test_reader_refuses_a_bad_form_of_type_parameters()
                     "the limit of T can name only the type parameters before it, and not T"),
         RefusedText("function f(x::Vector{T} where {T})\n return x\nend", 1, "a type has no `where` of its own"),
         RefusedText("const Boxes = Vector{Box{T}} where {T}", 1, "a type has no `where` of its own"),
-        RefusedText("function Box{T}(x) where {T}\n return x\nend", 1, "a method of a type in braces"),
         RefusedText("f(x::T) where {T} = x", 1, "write the function with `function`")])
+end
+
+function test_reader_refuses_a_bad_method_of_a_type_in_braces()
+    form = "a method of a type in braces"
+    return are_refused([
+        RefusedText("function Box{T} end", 1, "write a method of a type in braces as `function Box{T}(value) where {T}`"),
+        RefusedText("function Box{T}{S}(x) where {T, S}\n return x\nend", 1, form), RefusedText("function Box{}(x)\n return x\nend", 1, form),
+        RefusedText("function Box{Int; T}(x)\n return x\nend", 1, form), RefusedText("function Box{Int T}(x)\n return x\nend", 1, form),
+        RefusedText("function Box{<:Item}(x)\n return x\nend", 1, "write each type in the braces here"),
+        RefusedText("function Box{:a}(x)\n return x\nend", 1, "`Val` takes a symbol"),
+        RefusedText("function T{Int}(x) where {T}\n return x\nend", 1, "T is a type parameter, so nothing stands in braces behind it"),
+        RefusedText("function Int{T}(x) where {T}\n return x\nend", 1, "Int is a type of the language"),
+        RefusedText("function Vector{T}(x) where {T}\n return x\nend", 1, "Vector is a type of the language"),
+        RefusedText("function length{T}(x) where {T}\n return x\nend", 1, "length is a function of the language")])
 end
 
 function test_reader_refuses_a_type_parameter_with_a_bad_name_or_use()
@@ -940,6 +955,20 @@ function test_reader_gives_the_slot_of_a_method_with_a_tuple_of_type_parameters(
         SlotCase("f(x::Tuple{T,Int}) where {T}", "f(Tuple{Any,Int})"), SlotCase("f(x::Tuple{T,T}) where {T}", "f(Tuple{#1,#1})"),
         SlotCase("f(x::Tuple{Vector{T},Tuple{}}) where {T<:Item}", "f(Tuple{Vector{<:Item},Tuple{}})"),
         SlotCase("f(x::Vector{Tuple{T,Int}}) where {T<:Item}", "f(Vector{Tuple{#1<:Item,Int}})")]) == ""
+end
+
+function test_reader_gives_the_slot_of_a_method_of_a_type_in_braces()
+    for case in [
+            SlotCase("Box{T}(x) where {T}", "Box{#1}(Any)"), SlotCase("Box{T}(x::T) where {T<:Item}", "Box{#1<:Item}(#1)"),
+            SlotCase("Box{T,S}(x::S) where {S, T}", "Box{#1,#2}(#2)"), SlotCase("Box{Int}(x)", "Box{Int}(Any)"),
+            SlotCase("Box{Vector{T}}() where {T}", "Box{Vector{#1}}()"), SlotCase("Box{T}(x::S) where {T, S<:T}", "Box{#1}(#1)"),
+            SlotCase("Box{T}(x::S, y::S) where {T, S<:T}", "Box{#1}(#2<:#1, #2)"), SlotCase("Box{T}(x; k::T = 1) where {T}", "Box{#1}(Any)"),
+            SlotCase("Box{T,Int}(x::Vector{T}) where {T}", "Box{#1,Int}(Vector{#1})")]
+        if read_slot_lines(make_signature_text(case.signature)) != case.slot
+            return false
+        end
+    end
+    return true
 end
 
 # Two texts with one slot define one method.
@@ -1458,10 +1487,14 @@ end
 
 function test_reader_refuses_a_maintains_of_a_type_of_the_language()
     texts = String[]
-    for type in ["Int", "Vector{Int}", "Box{Int}", "Any", "String"]
+    for type in ["Int", "Vector{Int}", "Any", "String"]
         push!(texts, combine_texts(["maintains(", type, ", value -> true)"]))
     end
     return are_rejected(texts, 1, "a `maintains` names a struct of the program")
+end
+
+function test_reader_refuses_a_maintains_of_a_type_in_braces()
+    return is_rejected("maintains(Box{Int}, value -> true)", 1, "a `maintains` of a struct with type parameters is not in the language yet")
 end
 
 function test_reader_refuses_two_conditions_of_a_struct()

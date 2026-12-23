@@ -9,9 +9,9 @@
 # its code uses. `depends_on_memory` says both.
 const KEPT_OUTCOMES = (passed, failed)
 
-"Whether the result of a test holds again. A C function can read what the store does not see, such as a file or a clock."
+"Whether the result of a test holds again. A test that declares an effect outside of the program runs each time. A C function can read what the store does not see, such as a file."
 is_kept(checked::CheckedProgram, result::TestResult) =
-    result.outcome in KEPT_OUTCOMES && !result.depends_on_memory && all(slot -> depends_only_on_arguments(checked, slot), result.used_slots)
+    result.outcome in KEPT_OUTCOMES && !result.depends_on_memory && !declares_outside_effect(checked, result.test) && all(slot -> depends_only_on_arguments(checked, slot), result.used_slots)
 
 function compute_result_key(runtime_version::String, keys::Vector{String})
     text = IOBuffer()
@@ -54,7 +54,7 @@ function find_result(store::Store, checked::CheckedProgram, runtime_version::Str
         keys === nothing && continue
         rows = run_query!(store.database, "SELECT outcome FROM results WHERE run = ? AND keys = ?", run, compute_result_key(runtime_version, keys))
         isempty(rows) || return TestResult(test, TestOutcome(only(only(rows))), 0, false, Set{String}(filter(!is_selected_name, names)),
-                                           Set{String}(filter(is_selected_name, names)), NO_FAULT, NO_CALLS)
+                                           Set{String}(filter(is_selected_name, names)), NO_FAULT, NO_CALLS, NO_TASKS)
     end
     return nothing
 end

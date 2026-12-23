@@ -16,6 +16,8 @@ compiler/EmptyStore.gl
 compiler/Question.gl
 compiler/Layout.gl
 compiler/Subtype.gl
+compiler/BracesType.gl
+compiler/TypeMatch.gl
 compiler/Tuple.gl
 compiler/NamedTuple.gl
 compiler/Selection.gl
@@ -26,6 +28,7 @@ compiler/LanguageMethod.gl
 compiler/Checker.gl
 compiler/StructStep.gl
 compiler/ClosureCheck.gl
+compiler/GeneralCheck.gl
 compiler/TupleCheck.gl
 compiler/LlvmHelper.gl
 compiler/LlvmText.gl
@@ -33,6 +36,7 @@ compiler/StructCheck.gl
 compiler/LlvmOperation.gl
 compiler/LlvmTuple.gl
 compiler/OpenOperation.gl
+compiler/Stop.gl
 compiler/CFunction.gl
 compiler/CMemory.gl
 compiler/ScopedValue.gl
@@ -45,6 +49,7 @@ compiler/Use.gl
 compiler/Condition.gl
 compiler/Summary.gl
 compiler/Task.gl
+compiler/Random.gl
 compiler/Cause.gl
 compiler/Restriction.gl
 compiler/StructCondition.gl
@@ -56,6 +61,7 @@ compiler/Edit.gl
 compiler/ShownText.gl
 compiler/SavedText.gl
 compiler/Query.gl
+compiler/ExactMessage.gl
 compiler/Load.gl
 compiler/WholeText.gl
 compiler/Merge.gl

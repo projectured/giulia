@@ -152,9 +152,12 @@ function list_called_methods(bound::BoundProgram, slot::Int)
     return methods.numbers
 end
 
-# The slots that the function in a slot calls, those that its closures call, and the slot of each function that it has as a value.
+# The slots that the function in a slot calls, those that its closures call, and the slot of each function that it has as a value. The slot of such a value
+# leads to no method, because the value needs its function with each method, and not only those that the code can call now.
 function list_reached_slots(bound::BoundProgram, slot::Int)
-    if has_made_code(bound.program.names, slot)
+    if is_type_slot(bound.program.names, slot)
+        return Int[]
+    elseif has_made_code(bound.program.names, slot)
         return list_called_slots(bound, slot)
     end
     answer = ask_function_answer(bound, slot)
@@ -419,7 +422,9 @@ function list_possible_callers(bound::BoundProgram, slot::Int)
     program = bound.program
     callers = make_distinct_numbers()
     slots = make_distinct_numbers()
-    add_number!(slots, slot)
+    for code_slot in list_code_slots(program, slot)
+        add_number!(slots, code_slot)
+    end
     place = 1
     while place <= length(slots.numbers)
         for read in list_call_questions!(program, slots.numbers[place])

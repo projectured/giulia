@@ -55,7 +55,7 @@ the function ends        ──>  a new copy runs it again
 - **The memory.** The handler of the signal asks the system for nothing: the lists lie in memory that the process shares with its copies. There is room for 131,072 different lists. A list has at most 1,000 calls:
   of a deeper recursion, the first 900 and the last 100.
 - **A task.** The list of a sample in a [task](tasks.md) ends at the function of the task, and does not name the function that made the task. No sample comes during a switch to another task, and the next one counts for
-  this time. The start and the end of a task belong to no function, so their share is in `unknown`. A sleep counts for `waiting_ms`.
+  this time. The start and the end of a task belong to no function, so their share is in `unknown`. A sleep counts for `waiting_ms`. A test has [the clock of a test](tasks.md#the-line), so its sleeps take no time.
 - **A place inside of a function.** The walk of a fault starts only at a call. A sample can come at each instruction, so two rules are new ([WaitingCalls.c](../../../runtime/WaitingCalls.c)). The instructions that pop registers at the
   end of a function have no rows in the table, and the walk counts them. The code of a copy that lies behind the function gets its name from the calls in it.
 

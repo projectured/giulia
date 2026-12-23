@@ -168,6 +168,32 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
         end
     end
 
+    @testset "methods of a type in braces with the same arguments" begin
+        with_stores(2) do folder, ask, (one, other)
+            share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
+            method(name, body) = "function $name\n return $body\nend\n"
+            ask(one, "set", "main"; input = "struct Point\n x::Int\nend\nstruct Box{T}\n value::T\nend\n" * method("Box(value::Int)", 1) * method("Box{Int}(value::Int)", 2) *
+                                            method("Box{Point}(value::Int)", 3) * method("Box{T}(value::Int) where {T}", 4))
+            @test share()
+            # The line of each method has the types in the braces, so no two lines of the file are the same up to the long number.
+            numbers = read(joinpath(folder, "numbers"), String)
+            box, point = (match(Regex("struct $name\\{?T?\\}?([₀-₉]+)|struct $name([₀-₉]+)"), read(joinpath(folder, "main.gl"), String)) for name in ("Box", "Point"))
+            get_digits(found) = join(Int(character) - Int('₀') for character in something(found.captures...))
+            heads = [match(r"^\d+(\S.*) \w+$", line)[1] for line in split(numbers, '\n') if startswith(line, Regex(get_digits(box) * "[({]"))]
+            @test sort(heads) == ["(Int)", "{#1}(Int)", "{$(get_digits(point))}(Int)", "{Int}(Int)"]
+            # An edit of one of them, and another name of a type in the braces.
+            ask(one, "set", "main"; input = method("Box{Point}(value::Int)", 5)), ask(one, "rename", "main", "Point", "Place")
+            @test share() && contains(ask(other, "show", "main"), "function Box{Place}(value::Int)\n    return 5\nend")
+            ask(one, "delete", "main", "Box{Int}(Int)")
+            @test share() && !contains(ask(other, "show", "main"), "return 2") && contains(ask(other, "show", "main"), "return 1")
+            # The load finds the struct of a field in such a method by the type of its object.
+            ask(one, "set", "main"; input = "struct Spot\n x::Int\nend\n" * method("Box{Int}(place::Place)", "place.x") * method("Box{T}(spot::Spot) where {T}", "spot.x"))
+            @test share()
+            ask(other, "rename", "main", "Place.x", "column")
+            @test contains(ask(other, "show", "main"), "function Box{Int}(place::Place)\n    return place.column\nend")
+        end
+    end
+
     @testset "own methods of the functions of the language" begin
         with_stores(2) do folder, ask, (one, other)
             share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
@@ -207,6 +233,9 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             @test share() && !contains(ask(other, "show", "main"), "maintains")
             ask(one, "set", "main"; input = "maintains(Stack, stack -> stack.size > 0)")
             @test share()
+            # A condition that names no struct keeps the field that it reads, so the text has the number of the field.
+            ask(one, "set", "main"; input = "abstract type Held end"), ask(one, "bind", "main", "Stack", "Held")
+            @test share() && contains(ask(other, "show", "main"), r"maintains\(Held, stack -> stack\.size[₀-₉]+ > 0\)")
         end
     end
 

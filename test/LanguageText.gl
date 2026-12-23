@@ -513,7 +513,12 @@ function make_pieces()::Vector{String}
         "Base.isempty()", "Base.isempty(x) = 1", " Base.isempty", "Base.isempty(x; y = 1)", "Base._wait2(x, y)", "Base._wait2(x)",
         "Base._wait2(f(x), y) do z\n z\n end", "errormonitor(x)", "errormonitor(@async x)", "errormonitor()", "sleep(1)", "sleep(x, 1)", "sleep()",
         "time()", "time() - x", "time = 1", " = time", "time", "x.time", ":time", "time_ns()", "sleep(x; a = 1)", "time -> time()", "current_task()",
-        "Task(x)", "Task(() -> x)", "Task()", "Task", "::Task", "wait", " = wait", "wait()", "x.wait", ":wait", ":Task", "x -> wait(x)"]
+        "Task(x)", "Task(() -> x)", "Task()", "Task", "::Task", "wait", " = wait", "wait()", "x.wait", ":wait", ":Task", "x -> wait(x)",
+        "@async[x] == 2", "@async[x][1]", "@async[x].state", "@async[x](1)", "@async[x] 2", "@async[x]'", "@async[x]::Task", "@async[x, 1]",
+        "@async[\n1\n]", "@async[x] -1", "@async[x] ? 1 : 2", "x ? @async[1] :a", "[@async[x], 1]", "[@async[x] 1]", "[@async[x] -1]",
+        "@async[y for y in x] == 2", "@async[] == 2", "@async[x] do y end", "@async [x] == 2", "@async#=c=#[x] == 2", "@async{x} == 2", "@async'a'",
+        "@async'a' == 'b'", "@async 'a' == 'b'", "@async\"a\" == 2", "@async:a == x", "@async-1", "@async!x", "@async1", "@async.x y", "@async...",
+        "@async@async x", "rand()", "rand(1:6)", "rand(1:6, 3)", "rand(x, 3)", "rand(1:2:9)", "Random.seed!(1)", " Random.seed!", "Random.rand(1)"]
 end
 
 # The texts with a place `|` for a piece.
