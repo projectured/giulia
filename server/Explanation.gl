@@ -330,12 +330,12 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
     # function that finds a field by its name changes with the field. Then it needs its traced code in both tables.
     normal = String[]
     changed = String[]
-    asks_data = has_asked_data(programs)
+    changed_data = list_changed_data(programs)
     for slot in programs[1].slots
         if is_used_in_each(programs, slot)
-            if has_same_code(programs, ASK_CODE, slot) && reads_same_data(programs, ASK_CODE, slot, asks_data)
+            if has_same_work(programs, ASK_CODE, slot, changed_data)
                 push!(normal, slot)
-            elseif !has_same_code(programs, ASK_TRACED_CODE, slot) || !reads_same_data(programs, ASK_TRACED_CODE, slot, asks_data)
+            elseif !has_same_work(programs, ASK_TRACED_CODE, slot, changed_data)
                 push!(changed, slot)
             end
         end
@@ -434,48 +434,69 @@ function has_one_value(values::Vector{Int})
     return true
 end
 
-# Whether the runs can ask `hasmethod`, or find a field by its name.
-function has_asked_data(programs::Vector{TracedProgram})
+# The slots `methods f(T)` and `has f(T)` whose block is another one in one of the programs, and the slots `field X` whose use finds another field there in
+# one of the types that all runs can have. Only a request that writes can call this.
+function list_changed_data(programs::Vector{TracedProgram})
+    changed = String[]
+    fields = String[]
     for program in programs
         for slot in program.data
-            if starts_with(slot, HAS_SLOT_START) || starts_with(slot, FIELD_SLOT_START)
-                return true
+            if starts_with(slot, FIELD_SLOT_START)
+                if !has_text(fields, slot)
+                    push!(fields, slot)
+                end
+            elseif !starts_with(slot, TYPE_SLOT_START) && !has_same_code(programs, ASK_CODE, slot) && !has_text(changed, slot)
+                push!(changed, slot)
             end
         end
     end
-    return false
+    if length(fields) == 0
+        return changed
+    end
+    types = String[]
+    has_same_types = true
+    for slot in programs[1].data
+        if starts_with(slot, TYPE_SLOT_START) && has_data(programs, slot)
+            push!(types, slot)
+            # A write into a field also reads the description of a type.
+            has_same_types = has_same_types && has_same_code(programs, ASK_CODE, slot)
+        end
+    end
+    for field in fields
+        if !has_same_types || !finds_same_field(programs, field, types)
+            push!(changed, field)
+        end
+    end
+    return changed
 end
 
-# Whether the code of a kind of a slot reads the same data in each program: the block of methods of a slot `select f(T)`, each block `has f(T)` of a
-# function that asks `hasmethod` in the run, and the field that a use finds by its name. The normal code of a function also has the uses of the functions
-# whose copies it holds. `asks_data` is the answer of `has_asked_data`: without such data, no code must be read. Only a request that writes can call this.
-function reads_same_data(programs::Vector{TracedProgram}, kind::Int, slot::String, asks_data::Bool)
-    if starts_with(slot, SELECT_SLOT_START)
-        return has_same_code(programs, ASK_CODE, combine_texts([METHODS_SLOT_START, get_text_part(slot, ncodeunits(SELECT_SLOT_START) + 1, ncodeunits(slot))]))
-    elseif !asks_data
+# Whether a slot does the same work in each program: its code of a kind is the same, and it reads nothing of `changed_data`, the list of `list_changed_data`.
+# A slot `select f(T)` reads its block `methods f(T)`. The normal code of a function also names the data of the functions whose copies it holds. Without
+# changed data no code is read, and else only that of one program, because the others have the same. Only a request that writes can call this.
+function has_same_work(programs::Vector{TracedProgram}, kind::Int, slot::String, changed_data::Vector{String})
+    if !has_same_code(programs, kind, slot)
+        return false
+    elseif length(changed_data) == 0
         return true
+    elseif starts_with(slot, SELECT_SLOT_START)
+        return !has_text(changed_data, combine_texts([METHODS_SLOT_START, get_text_part(slot, ncodeunits(SELECT_SLOT_START) + 1, ncodeunits(slot))]))
     end
-    for program in programs
-        names = program.bound.program.names
-        for called in read_code(program.bound.program, find_question_text!(program.bound.program, kind, get_slot_name(program, slot))).slots
-            if has_slot_start(names, called, HAS_SLOT_START) && !has_same_code(programs, ASK_CODE, get_text(names, called)) ||
-                    has_slot_start(names, called, FIELD_SLOT_START) && !finds_same_field(programs, names, called)
-                return false
-            end
+    program = programs[1].bound.program
+    for called in read_code(program, find_question_text!(program, kind, get_slot_name(programs[1], slot))).slots
+        if has_text(changed_data, get_text(program.names, called))
+            return false
         end
     end
     return true
 end
 
-# Whether the use of a field by its name finds the same in each type that the runs of all programs can have. A write also reads the description of a type.
-function finds_same_field(programs::Vector{TracedProgram}, names::TextTable, slot::Int)
-    for type_slot in programs[1].data
-        if starts_with(type_slot, TYPE_SLOT_START) && has_data(programs, type_slot)
-            type = get_slot_type(names, get_number!(names, type_slot))
-            if !has_same_code(programs, ASK_FIELD, get_text(names, make_field_question(names, get_inner_slot(names, slot), type))) ||
-                    !has_same_code(programs, ASK_CODE, type_slot)
-                return false
-            end
+# Whether the use of a field by its name finds the same in each of some types in all programs.
+function finds_same_field(programs::Vector{TracedProgram}, field::String, types::Vector{String})
+    names = programs[1].bound.program.names
+    slot = get_inner_slot(names, get_number!(names, field))
+    for type in types
+        if !has_same_code(programs, ASK_FIELD, get_text(names, make_field_question(names, slot, get_slot_type(names, get_number!(names, type)))))
+            return false
         end
     end
     return true

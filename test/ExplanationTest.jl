@@ -350,6 +350,38 @@ const LETTER_PROGRAM = """
         @test explain_edit("test_place()", TABLE_PROGRAM, both)[[1, 2, 4]] == ("find_place(Table([\\\"a\\\", \\\"b\\\", \\\"c\\\"], [2, 1, 1], \\\"c\\\"), \\\"b\\\")", "result", "1")
     end
 
+    # The server in Julia holds one program at a time in the memory of the compiler, and a report compares two. In the second case a field has another place, so
+    # the report must read the code of the functions that did not change.
+    @testset "the changes between the two programs do not depend on the number of the functions" for has_other_place in (false, true)
+        count_changes(count) = with_server() do server
+            ask(arguments...; input = "") = (answer = ask_server(server, arguments...; input).text; contains(answer, "\"errors\": []") ? answer : error(answer))
+            calls = join(" + add_$index(x)" for index in 1:count)
+            ask("set", "main"; input = """
+                struct Item
+                    size::Int
+                    note::Int
+                end
+                function get_size(value::Any)
+                    return value.size
+                end
+                function compute_sum(x::Int)
+                    return x$calls
+                end
+                function test_sum()
+                    return compute_sum(get_size(Item(1, 2))::Int) == $(1 + count + count * (count + 1) ÷ 2)
+                end
+                """ * join("function add_$index(x::Int)\n    return x + $index\nend\n" for index in 1:count))
+            ask("set", "main"; input = "function add_1(x::Int)\n    return x + 2\nend")
+            has_other_place && ask("set", "main"; input = "struct Item\n    note::Int\n    size::Int\nend")
+            questions = server.branches["main"].checked.questions
+            before = questions.change_count
+            report = ask_server(server, "explain", "main", "test_sum()").text
+            @test contains(report, has_other_place ? "get_size(" : "add_1(")
+            return questions.change_count - before
+        end
+        @test count_changes(20) == count_changes(5)
+    end
+
     @testset "a test that never passed, and a test that changed" begin
         wrong = "function test_new()\n return advance(make_state()).position == 3\nend\n"
         answer = explain_edits("test_new()", EXAMPLE, wrong)
