@@ -1505,8 +1505,19 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
       the block of the methods of `width`, which compares each pair of them. Each look at the supertypes of a type also reads its whole tree.
     - *Measure 6.* The table grows when it is half full, and a row has 40 bytes. So 10,000 rows need 32,768 places, which are 1,280 kB, and not the 16,384 places of 32 bytes of section 3.
       The types of the rows need 160 kB more.
-  - **A trial, not in the branch:** `is_abstract_type`, `find_supertypes` and `has_layout` read only the start of the text. Measure 5 then needs 2.218 * 10^9 instructions, 1.27 times, and
-    measure 1 about 400 ms.
+  - [x] **The repair of the causes in the compiler**, which the owner approved on 2026-12-23. `ask_tree_kind` and `ask_supertype` of [Question.gl](../../compiler/Question.gl) read only the
+    start of the text of a tree, and `has_layout` reads a layout only up to its fields. `is_abstract_type` and `find_supertypes` use them, and so do two more places that need only the kind
+    of a tree: `add_field_type!` in `Layout.gl` and `compute_keyword_result_type` in `Keyword.gl`. The test "the kind and the supertype of a definition are the ones of its whole tree" of
+    `QuestionTest.jl` compares both ways. The numbers with the repair:
+
+    | | Measure | Limit | Before | With the repair |
+    |---|---|---|---|---|
+    | 1 | from an edit of one of 400 methods to its result, on a machine with other jobs | 100 ms | 710 ms | 525 ms |
+    | 5 | the compiler of today compiles the source of 877a0ba | 1.05 times 1.753 * 10^9 instructions | 3.175 * 10^9, 1.81 times | 2.248 * 10^9, 1.28 times |
+    | | the compiler compiles its own source of today (`CompilerRounds`) | | 9.69 * 10^9 instructions | 6.12 * 10^9 |
+
+    So measures 1 and 5 do not hold yet. The rest of measure 5 comes from the facts about a method and from the conditions, which the compiler of 877a0ba did not have, and from the machine
+    code of today, which needs 11 % more instructions for the old compiler. The rest of measure 1 is the work that the copy of the process does again at each edit.
 
 ## 18. The design of step 3
 
