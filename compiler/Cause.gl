@@ -129,7 +129,7 @@ function find_next_method(program::Program, slot::Int, fact::Int, part::CausePar
     called = part.step.name
     if !is_call_step(part.step.kind) || is_open_call(program.names, part.step) || fact == FACT_ENDS && is_in_cycle_of(program, slot, called)
         return 0
-    elseif fact == FACT_THROWS_NOTHING && throws_only_at_start(program, called) || is_cause_itself(program, slot, fact, called)
+    elseif fact == FACT_THROWS_NOTHING && (part.step.kind == STEP_CONDITION || throws_only_at_start(program, called)) || is_cause_itself(program, slot, fact, called)
         return 0
     end
     return called
@@ -217,6 +217,8 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return "calls a value, whose code the run finds"
     elseif is_call_step(kind) && !is_promise && fact == FACT_ENDS && is_in_cycle_of(program, slot, cause.name)
         return combine_texts(["calls ", name, ", which is in the same cycle of calls"])
+    elseif kind == STEP_CONDITION && fact == FACT_THROWS_NOTHING
+        return combine_texts(["can break ", name])
     elseif is_call_step(kind) && !is_promise && fact == FACT_THROWS_NOTHING && throws_only_at_start(program, cause.name)
         return combine_texts(["calls ", name, ", which can throw before its body, as for a broken `requires`"])
     elseif is_call_step(kind) && fact == FACT_FRESH_RESULT && is_cause_itself(program, slot, fact, cause.name)
@@ -287,4 +289,57 @@ function describe_result_step(program::Program, slot::Int, kind::Int)
         return "the result can be a value that existed before the call"
     end
     return "another value can hold the result after the call"
+end
+
+# ------------------------------------------------------------------------------------------------------------- what can break the condition of a struct
+
+# The steps of the function in a slot that can break the condition of a struct. The method of each part is the condition, as `maintains(List)`.
+function list_break_parts(program::Program, slot::Int)
+    parts = CausePart[]
+    facts = make_body_facts(program, slot)
+    if program.needed != 0 || !facts.is_known || !has_number(facts.kinds, STEP_CONDITION)
+        return parts
+    end
+    summaries = read_called_summaries!(facts, program)
+    if program.needed != 0
+        return parts
+    end
+    solution = make_fact_solution(facts)
+    solve_local_facts!(solution, facts, summaries)
+    for step in 1:length(facts.kinds)
+        if facts.kinds[step] == STEP_CONDITION && runs_step(solution, facts, summaries, step)
+            part = CausePart(facts.slots[step], find_cause_step(program, slot, step), describe_break(program, slot, facts, step), false)
+            if !has_break_part(parts, part)
+                push!(parts, part)
+            end
+        end
+    end
+    return parts
+end
+
+# Whether a list has a part. A call that gets two arrays of one struct breaks its condition as one step.
+function has_break_part(parts::Vector{CausePart}, part::CausePart)
+    for other in parts
+        if other.method == part.method && other.step.node == part.step.node && other.text == part.text
+            return true
+        end
+    end
+    return false
+end
+
+# What a step does to a value of a struct with a condition, for a person.
+function describe_break(program::Program, slot::Int, facts::LocalFacts, step::Int)
+    names = program.names
+    type = get_text(names, get_slot_types(names, facts.slots[step])[1])
+    node = find_node(get_code_tree(program, slot, ask_tree(program, slot)), facts.nodes[step])
+    if facts.sources[step] != 0
+        return combine_texts(["gives an array of ", type, " to ", get_text(names, get_shown_method(names, facts.slots[facts.sources[step]]))])
+    elseif node.kind == NODE_ASSIGNMENT
+        return combine_texts(["an assignment changes a value of the type ", type])
+    elseif node.kind == NODE_C_CALL
+        return combine_texts(["a C function can change an array of ", type])
+    elseif node.kind == NODE_CALL && is_language_function(node.name) && node.name != NAME_NEW
+        return combine_texts(["`", get_text(names, node.name), "` changes an array of ", type])
+    end
+    return combine_texts(["makes a value of the type ", type])
 end

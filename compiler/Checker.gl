@@ -6,6 +6,19 @@
 const NO_BOX = -1
 const GIVEN_BOX = -2
 
+const BREAK_MAKE = 1                         # the call makes a value of the struct
+const BREAK_FIELD = 2                        # the assignment gives a field another value
+const BREAK_ARRAY = 3                        # the step changes an array of the value
+const BREAK_GIVE = 4                         # the call gives an array of the value to a method, which can change it
+
+# A step of a function that can break the condition of a struct, as `StructStep.gl` finds it.
+struct StructStep
+    kind::Int
+    node::Int                                # the number of the node of the step
+    type::Int                                # the struct
+    argument::Int                            # for a `BREAK_GIVE`, the place of the array in the arguments of the call, else 0
+end
+
 mutable struct FunctionChecker
     program::Program
     slot::Int
@@ -48,6 +61,8 @@ mutable struct FunctionChecker
     base_scope::Int                          # the number of the scope of the function: 0, or that of the closure whose block is checked in its method
     closures::Vector{CheckedClosure}         # what the check found about them, now or in the last pass
     value_slots::Vector{Int}                 # what the values of the function reach: the slots that its closures call, and the type of each function that is a value
+    uses_condition::Bool                     # the function uses a struct with a condition
+    struct_steps::Vector{StructStep}         # the steps that can break the condition of a struct, after the whole check
 end
 
 # The text for LLVM of a function, in the parts that `compute_code` puts together.
@@ -107,10 +122,13 @@ function compute_result_type(program::Program, slot::Int)
     return compute_method_result_type(program, slot, tree)
 end
 
-# The type that the function in a slot gives, from the tree of its definition.
+# The type that the function in a slot gives, from the tree of its definition. The condition of a struct always gives a `Bool`, so a method that makes a value
+# of the struct has its type before the check of the condition, which can call this method.
 function compute_method_result_type(program::Program, slot::Int, tree::Node)
     written = tree.children[2]
-    if written.kind == NODE_NONE && !has_result(tree.children[3])
+    if is_maintained_condition(tree)
+        return get_text(program.names, NAME_BOOL)
+    elseif written.kind == NODE_NONE && !has_result(tree.children[3])
         return get_text(program.names, NAME_NOTHING)
     elseif written.kind == NODE_NONE
         answer = ask(program, ASK_BODY, slot)
@@ -443,7 +461,7 @@ function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool,
     end
     return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Layout[], Int[], Int[],
                            String[], 0, 0, 0, Int[], Int[], is_request, 0, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], 0,
-                           CheckedClosure[], Int[])
+                           CheckedClosure[], Int[], false, StructStep[])
 end
 
 # A function is checked again while the whole type of a variable grew after a read of it, so that a read in a loop sees the values of all its
@@ -473,6 +491,7 @@ function check_tree(program::Program, slot::Int, tree::Node, is_request::Bool)
     if checker.has_dead_code
         cut_block!(checker, tree.children[3])
     end
+    find_struct_steps!(checker)
     return checker
 end
 
@@ -872,6 +891,7 @@ function get_layout!(checker::FunctionChecker, name::Int)
         end
     else
         layout = ask_layout(checker.program, name)
+        checker.uses_condition = checker.uses_condition || layout.has_condition
     end
     push!(checker.layout_names, name)
     push!(checker.layouts, layout)

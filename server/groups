@@ -21,6 +21,7 @@ compiler/Keyword.gl
 compiler/Closure.gl
 compiler/LanguageMethod.gl
 compiler/Checker.gl
+compiler/StructStep.gl
 compiler/ClosureCheck.gl
 compiler/TupleCheck.gl
 compiler/LlvmHelper.gl

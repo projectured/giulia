@@ -1916,7 +1916,7 @@ names each of them.
 
 - [x] **Part 1: the text.** The word, the reader, the printer, the binder, the shown and the saved text, and the check that it gives a `Bool`.
 - [x] **Part 2: the rule of the condition.** It only reads, it ends, and it reads only what the struct holds.
-- [ ] **Part 3: the methods that can break it,** in the summary and in `explain`.
+- [x] **Part 3: the methods that can break it,** in the summary and in `explain`.
 - [ ] **Part 4: the check at level 2,** in a normal run, a traced run, an instance and an executable. Then the check in stock Julia, the random programs, the measures 1, 3 and 4, the documents and the decision.
 
 **What part 1 found.** The store, the merge, the queries and the files of git needed one change: the load of a file must know that a line `maintains(` starts a method. The random edits, merges, queries and
@@ -1935,5 +1935,51 @@ whole texts write such definitions now, and they found no fault in them. They fo
   its items, but no method gets it. **Rejected:** only the arrays in the fields. Then a table can not say that its rows have one length.
 - **The condition gives the same result each time,** so it reads no scoped value, and each method that it calls gives the same result each time, by the fact or by a `declares(same_result)`. Else a condition that
   was true can be false later, without a step that changes the value.
+
+**The steps that can break the condition (parts 3 and 4).** All points are proposals of the assistant. A method breaks the condition of a struct only with a step of its own. The three kinds of steps are:
+
+```julia
+function add!(list::List, item::Int)
+    push!(list.items, item)                       # it changes an array that the condition reads, and that the method read out of the list
+    list.count = list.count + 1                   # it assigns a field that the condition reads
+end
+
+make_list() = List(Int[], 0)                      # it makes a value
+```
+
+- **An array belongs to the value that the method read it from,** directly as `list.items`, or through a variable as `items = list.items`. The third kind of step changes such an array itself, or gives it to a method
+  that can change it. The method that gets only the array has no such step, because it does not know the list. So the fault names the method that has the list.
+- **What the compiler does not follow:** an array that two values share, one that a method gives as its result, and one that a tuple, a closure or another struct holds. A check at level 2 is a test and no proof, so
+  this is a limit of the check. A proof of stage 4 needs more, and must say "unknown" for a struct with such an array.
+- **The layout of a struct says that the struct has a condition.** Each reader of the struct already reads the layout, so a program without a `maintains` asks nothing more. A new condition starts the readers of the
+  struct again, and an edit of the condition does not. **Rejected:** a question of its own for each struct that a method uses.
+- **The facts of a method count the check.** A step that can break the condition calls the condition, and it can throw a `ConditionError`, as a `provides` does. So a condition that calls a method that makes a value of
+  the struct is in a circle, and the compiler says that it can not say that the condition ends.
+
+**What part 3 found.** `explain main List --facts` gives the condition with each step that can break it, and `explain main add! --facts` gives the steps of one method
+([server.md](../../documentation/package/server/server.md#the-steps-that-can-break-the-condition-of-a-struct)). All points are proposals of the assistant.
+
+- **A call that gets an array of the struct is a step only when the called method can change the array.** The local facts name the call and the array, and the summary decides it (`runs_step`), because only the summary
+  knows the called methods. So a call of a method that only reads costs no check.
+- **The condition always gives a `Bool`, so the question about its result type does not check its body.** Else a condition that calls a method that makes a value of the struct waits for itself, and the message is about
+  result types and not about the condition. **The result for the user:** a condition with an error blocks no other method. The methods that can break it have their own check, as the callers of a method with a written
+  result type.
+- **The condition itself has no step for an array of its value,** because it only reads.
+- **The check of a function asks no question about the type of its own closure.** The answer waits for this check. So the search finds the struct of an array first, and looks at the type of the expression after that.
+- **The list of the callers of a condition is larger than the list of the steps.** `delete main maintains(List)` also names a method that gives an array of the list to a method that only reads, because the called slots
+  come from the check of the body, before the facts.
+
+**The check at level 2 (part 4).** All points are proposals of the assistant, and the check before a call waits for the word of the owner, as the meaning of the condition does.
+
+- **The end of a method checks each value that the method touched,** before the `provides`. Before a call of a method whose arguments can hold a value of the struct, the run checks them too. A call that gets only a part, as
+  `list.items`, does not. A constructor checks its value at once.
+- **The run writes each touched value into a list of the machine,** with the condition and the place in the handlers of the exceptions. Each method with a breaking step remembers the length of the list at its start, so it
+  knows its own values. **Rejected:** one hidden variable for each step in the text. A loop can touch many lists, one after another, and all of them must be whole only at the end.
+- **A value that is touched many times is in the list a few times.** When the list is full, the run first takes out the values that are there two times, and only then makes the list longer.
+- **A `catch` checks what the methods that the exception left touched,** because the lists of these methods still exist. An exception that leaves the program needs no check.
+- **The fault names the method that broke the value,** with the condition and the values that it read, as the fault of a `provides` does.
+- **At level 1 and 0 there is no check,** and the code of a program without a `maintains` stays the same at each level.
+- **An array through a variable** needs the value that the array came from. The method keeps this value beside the variable, in a hidden variable for each pair of a variable and a struct.
+
 - **Found, and not corrected here:** the random merges showed a fault of `main`. When one branch makes an abstract type or a constant of a struct, and the other one adds a constructor, the merge has no conflict, and no
   text can hold its result. It is a task of its own, which does not touch the conditions of a struct.

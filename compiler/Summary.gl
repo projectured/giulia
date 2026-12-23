@@ -34,6 +34,10 @@ const STEP_MAKE = 20                         # the method makes a value in the m
 const STEP_MAKE_BOX = 21                     # as `STEP_MAKE`, for a value that gets a box because its place has an open type; the field is its type
 const STEP_KEEP = 22                         # C can keep the address of the objects of the source after the call
 const STEP_CONSTANT = 23                     # the target is a value that the method did not make, such as a written text, which is a part of the program
+const STEP_CONDITION = 24                    # the run checks the condition of a struct after a step that can break it; the slot is that of the condition, and the
+                                             # field is the exception of the check. When the method gives an array of the struct to a call, the source is the
+                                             # step of this call and the target is the array, and there is a check only when the call can change the array;
+                                             # else both are 0
 
 const CALL_LEAVES = 1                        # the call runs only before an exception that leaves the method
 const CALL_GIVES_PART = 2                    # the result is a part of its place, such as a tuple
@@ -225,7 +229,12 @@ end
 
 # Whether a step is a call of a method: in the body, or in a condition or a measure.
 function is_call_step(kind::Int)
-    return kind == STEP_CALL || kind == STEP_SIDE_CALL
+    return kind == STEP_CALL || is_side_step(kind)
+end
+
+# Whether a step calls a condition or what a condition or a measure calls: such a call only reads.
+function is_side_step(kind::Int)
+    return kind == STEP_SIDE_CALL || kind == STEP_CONDITION
 end
 
 # Whether a step makes a value in the memory of the program.
@@ -527,6 +536,36 @@ function add_side_steps!(facts::LocalFacts, checker::FunctionChecker, tree::Node
     for loop in list_measured_loops(tree)
         add_side_steps_of!(facts, checker, get_loop_measure(loop), false)
     end
+    add_condition_steps!(facts, checker)
+end
+
+# A step for each check of the condition of a struct. The run makes the check at the next call of a method or at the end, which can be outside of a `try`.
+# So the steps stand after those of the body.
+function add_condition_steps!(facts::LocalFacts, checker::FunctionChecker)
+    names = checker.program.names
+    count = length(facts.kinds)
+    for found in checker.struct_steps
+        array = 0
+        call = 0
+        if found.kind == BREAK_GIVE
+            call = find_call_step(facts, found.node, count)
+        end
+        if call != 0
+            array = facts.call_values[facts.call_starts[call] + found.argument - 1]
+        end
+        start_step!(facts, STEP_CONDITION, array, call, get_condition_slot(names, found.type), found.node)
+        facts.fields[length(facts.fields)] = get_text(names, NAME_CONDITION_ERROR)
+    end
+end
+
+# The step of the call at a node among the first `count` steps, or 0.
+function find_call_step(facts::LocalFacts, node::Int, count::Int)
+    for step in 1:count
+        if facts.kinds[step] == STEP_CALL && facts.nodes[step] == node
+            return step
+        end
+    end
+    return 0
 end
 
 # Only the calls, the exceptions, the uses of open types and the made values of the steps count here, so the facts of the expression have no arguments of
@@ -2345,11 +2384,11 @@ end
 function add_promises!(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary})
     find_thrown_types!(solution, facts, summaries)
     for step in 1:length(facts.kinds)
-        if is_call_step(facts.kinds[step])
+        if is_call_step(facts.kinds[step]) && runs_step(solution, facts, summaries, step)
             summary = summaries[facts.places[step]]
             for fact in 1:FACT_COUNT
                 is_promise = has_promise(summary, fact)
-                if facts.kinds[step] == STEP_SIDE_CALL && (fact == FACT_READS_ONLY || fact == FACT_NO_OUTSIDE_EFFECT || fact == FACT_SAME_RESULT)
+                if is_side_step(facts.kinds[step]) && (fact == FACT_READS_ONLY || fact == FACT_NO_OUTSIDE_EFFECT || fact == FACT_SAME_RESULT)
                     is_promise = is_promise || summary.values[fact] == FACT_UNKNOWN
                 end
                 if fact == FACT_MAKES_NOTHING && (facts.sources[step] & CALL_LEAVES) != 0 && facts.kinds[step] == STEP_CALL
@@ -2612,7 +2651,7 @@ function find_thrown_types!(solution::FactSolution, facts::LocalFacts, summaries
             push!(tries, step)
             push!(caught, String[])
             push!(caught_promises, 0)
-        elseif kind == STEP_THROW || kind == STEP_RETHROW || is_call_step(kind)
+        elseif kind == STEP_THROW || kind == STEP_RETHROW || is_call_step(kind) && runs_step(solution, facts, summaries, step)
             types = String[]
             is_promise = false
             if kind == STEP_THROW
@@ -2621,7 +2660,10 @@ function find_thrown_types!(solution::FactSolution, facts::LocalFacts, summaries
                 types = caught[find_number_place(tries, facts.sources[step])]
                 is_promise = caught_promises[find_number_place(tries, facts.sources[step])] != 0
             else
-                types = summaries[facts.places[step]].thrown
+                types = copy(summaries[facts.places[step]].thrown)
+                if kind == STEP_CONDITION
+                    add_sorted_text!(types, facts.fields[step])
+                end
                 is_promise = has_promise(summaries[facts.places[step]], FACT_THROWS_NOTHING)
             end
             target = solution.thrown
@@ -2680,12 +2722,21 @@ function is_end_unknown(solution::FactSolution, facts::LocalFacts, summaries::Ve
         return facts.sources[step] == NAME_CCALL
     elseif is_call_step(kind)
         value = summaries[facts.places[step]].values[FACT_ENDS]
-        return value != FACT_YES && value != FACT_DECLARED_YES
+        return runs_step(solution, facts, summaries, step) && value != FACT_YES && value != FACT_DECLARED_YES
     elseif kind == STEP_FOR
         writes = compute_array_writes(solution, facts, summaries, step + 1, facts.targets[step])
         return !solution.is_known || can_change_array(solution, writes, solution.values[facts.sources[step]])
     end
     return false
+end
+
+# Whether the run does a step of a call. The check of the condition of a struct after a call has a use only when the call can change the array that it gets.
+function runs_step(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary}, step::Int)
+    if facts.kinds[step] != STEP_CONDITION || facts.sources[step] == 0 || !solution.is_known
+        return true
+    end
+    writes = compute_array_writes(solution, facts, summaries, facts.sources[step], facts.sources[step])
+    return facts.targets[step] != 0 && (writes & solution.values[facts.targets[step]]) != 0
 end
 
 # Whether a write of an array that can be some objects can change an array that can be other objects. Two objects from outside of the method can be
@@ -2714,7 +2765,9 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
     source = facts.sources[step]
     if kind == STEP_CALL
         return apply_call!(solution, facts, step, summaries[facts.places[step]])
-    elseif kind == STEP_SIDE_CALL
+    elseif is_side_step(kind) && !runs_step(solution, facts, summaries, step)
+        return false
+    elseif is_side_step(kind)
         # The run of the method also runs its conditions and measures, so the cost of such a call is a cost of the method.
         summary = summaries[facts.places[step]]
         is_changed = apply_called_value!(solution, FACT_EXACT_TYPES, step, summary.values[FACT_EXACT_TYPES])

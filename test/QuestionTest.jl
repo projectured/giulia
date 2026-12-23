@@ -2476,6 +2476,94 @@ end
     @test read_end("is_even(Int)") == read_end("is_odd(Int)") == read_end("use_cycle(Int)") == unknown
 end
 
+@testset "the steps of a method that can break the condition of a struct" begin
+    # Each function has the text of each step of it that can break the condition, in the order of its steps.
+    make, assign, array = "makes a value of the type List", "an assignment changes a value of the type List", "`push!` changes an array of List"
+    give(method) = "gives an array of List to $method"
+    cases = [("make_list()", "List(Int[], 0, \"\", [[1]], Frame(Int[], 0))", [make]),
+             ("make_frame()", "Frame(Int[], 0)", String[]),
+             # Only an assignment to a field that the condition reads counts.
+             ("set_count!(list::List)", "list.count = 1", [assign]),
+             ("set_name!(list::List)", "list.name = \"a\"", String[]),
+             ("set_both!(list::List)", "(list.name, list.count) = (\"a\", 1)", [assign]),
+             # An array belongs to the value that the method read it from, directly or through variables.
+             ("add!(list::List)", "push!(list.items, 1)", [array]),
+             ("take!(list::List)", "return pop!(list.items) + popfirst!(list.items)", ["`pop!` changes an array of List", "`popfirst!` changes an array of List"]),
+             ("set_item!(list::List)", "list.items[1] = 2", [assign]),
+             ("set_row!(list::List)", "list.rows[1][2] = 3", [assign]),
+             ("add_later!(list::List)", "items = list.items\n others = items\n push!(others, 1)", [array]),
+             ("add_part!(list::List)", "(items, count) = (list.items, 1)\n push!(items, count)", [array]),
+             ("add_rows!(list::List)", "for row in list.rows\n  push!(row, 1)\n end", [array]),
+             ("add_mark!(list::List)", "frame = list.frame\n push!(frame.marks, 1)", [array]),
+             ("add_other_mark!(frame::Frame)", "push!(frame.marks, 1)", String[]),
+             ("add_in_loop!(list::List)", "items = Int[]\n for index in 1:2\n  push!(items, index)\n  items = list.items\n end", [array]),
+             ("add_copy!(list::List)", "items = copy(list.items)\n push!(items, 1)", String[]),
+             ("read(list::List)", "items = list.items\n return items[1] + length(list.rows[1]) + list.count", String[]),
+             # A call counts only when the method can change the array that it gets.
+             ("give_item!(list::List)", "clear!(1, list.items)", [give("clear!(Int, Vector{Int})")]),
+             ("give_row!(list::List)", "clear!(1, list.rows[1])", [give("clear!(Int, Vector{Int})")]),
+             ("give_other!(list::List)", "clear!(list.items[1], [1])", String[]),
+             ("give_to_reader(list::List)", "get_first(list.items)", String[]),
+             ("give_twice!(list::List)", "clear_first!(list.items, list.rows[1])", [give("clear_first!(Vector{Int}, Vector{Int})")]),
+             ("give_to_method!(list::List, bag::Bag)", "bag[2] = list.items", [give("setindex!(Bag, Vector{Int}, Int)")]),
+             ("give_to_c!(list::List)", "ccall((:memset, LIBC), Ptr{Cvoid}, (Ptr{Int}, Cint, Csize_t), list.items, Int32(0), UInt64(8))", ["a C function can change an array of List"]),
+             # The compiler does not follow an array that another method gives as its result. The method that has only the array has no step.
+             ("get_items(list::List)", "return list.items", String[]),
+             ("add_result!(list::List)", "push!(get_items(list), 1)", String[]),
+             ("clear!(count::Int, items::Vector{Int})", "pop!(items)", String[]),
+             ("clear_first!(items::Vector{Int}, others::Vector{Int})", "return pop!(items) + length(others)", String[]),
+             ("get_first(items::Vector{Int})", "return items[1]", String[])]
+    condition = "maintains(List, list -> list.count <= length(list.items) && length(list.rows) > 0 && length(list.frame.marks) > 0)\n"
+    source = """
+        const LIBC = "libc.so.6"
+        struct Frame
+            marks::Vector{Int}
+            size::Int
+        end
+        mutable struct List
+            items::Vector{Int}
+            count::Int
+            name::String
+            rows::Vector{Vector{Int}}
+            frame::Frame
+        end
+        struct Bag
+            size::Int
+        end
+        function Base.setindex!(bag::Bag, items::Vector{Int}, index::Int)
+            items[1] = index
+        end
+        $condition""" * join("function $signature\n $body\nend\n" for (signature, body, _) in cases)
+    program = ask_about(source)
+    slots = Dict(first(split(slot, '(')) * string(count(==(','), slot)) => slot for slot in list_all_methods(program))
+    find_slot(signature) = slots[first(split(signature, '(')) * string(count(==(','), signature))]
+    "The text of each step that can break a condition, and the types of the exceptions that can leave the method."
+    function find_steps(slot)
+        get_answer(program, Compiler.ASK_SUMMARY, slot)
+        parts = Compiler.list_break_parts(program, Compiler.get_number!(program.names, slot))
+        @test all(part -> program.names.texts[part.method] == "maintains(List)" && part.step.node != 0, parts)
+        return [part.text for part in parts], Compiler.read_fact_types(get_answer(program, Compiler.ASK_THROWS_NOTHING, slot))
+    end
+    for (signature, _, steps) in cases
+        slot = find_slot(signature)
+        @test Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, slot)).error_messages == []
+        found, thrown = find_steps(slot)
+        @test (slot, found) == (slot, steps)
+        @test (slot, "ConditionError" in thrown) == (slot, !isempty(steps))
+    end
+    # An edit of the condition reaches the methods that assign a field, and one that takes it away leaves no step.
+    function edit(slot, text)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        Compiler.update_program!(program)
+    end
+    edit("maintains(List)", "maintains(List, list -> list.name != \"\")")
+    @test first.(find_steps.(find_slot.(["set_count!(list::List)", "set_name!(list::List)", "add!(list::List)", "make_list()"]))) == [[], [assign], [], [make]]
+    edit("maintains(List)", "")
+    @test all(signature -> find_steps(find_slot(signature)) == ([], []), ["set_count!(list::List)", "set_name!(list::List)", "make_list()"])
+    edit("maintains(List)", chomp(condition))
+    @test first(find_steps(find_slot("set_count!(list::List)"))) == [assign]
+end
+
 @testset "the measures of a cycle of calls make its methods end, and a call of a condition is a call of the method" begin
     is_even(declaration) = "function is_even(number::Int)::Bool\n$declaration if number == 0\n  return true\n end\n return is_odd(number - 1)\nend"
     measure = " declares(ends, measure = number)\n"

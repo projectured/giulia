@@ -1605,6 +1605,17 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         # Two structs, where one holds the other one: each value has its own condition.
         shelf = list * "struct Shelf\n list::List\n limit::Int\nend\nmaintains(List, list -> 0 <= list.count)\nmaintains(Shelf, shelf -> 0 < shelf.limit)"
         @test find_check_errors(shelf) == Dict()
+        # A condition always gives a `Bool`. So a method with a step that can break the condition has its own check, also when the condition has an error.
+        users = "function add!(list::List)\n push!(list.items, 1)\nend\nfunction make_list()\n return List(Int[], 0)\nend\n"
+        @test collect(keys(find_check_errors(list * users * "maintains(List, list -> list.count + length(list.items))"))) == ["maintains(List)"]
+        # A condition that makes a value of its struct would run again for this value, and never end.
+        circle = "struct Range\n low::Int\n high::Int\nend\nfunction is_ordered(low::Int, high::Int)\n return Range(low, high).low <= high\nend\n"
+        @test find_check_errors(circle * "maintains(Range, range -> is_ordered(range.low, range.high))") ==
+              Dict("maintains(Range)" => [(1, "a `maintains` ends, and the compiler can not say that is_ordered(Int, Int) ends")])
+        # A method that the condition calls can give an array of a value to a method that only reads.
+        tree = "struct Tree\n trees::Vector{Tree}\n items::Vector{Int}\nend\nfunction has_items(items::Vector{Int})\n return length(items) > 0\nend\n" *
+               "function are_good(trees::Vector{Tree})\n for tree in trees\n  has_items(tree.items) || return false\n end\n return true\nend\n"
+        @test find_check_errors(tree * "maintains(Tree, tree -> has_items(tree.items) && are_good(tree.trees))") == Dict()
     end
 
     @testset "the condition of a struct reads only the value" begin

@@ -222,6 +222,25 @@ function check_exact_types(program, slot)
     return :open, !isempty(list_open_steps(program, slot))
 end
 
+"""
+Whether a function has a step that can break the condition of the tally, and whether the steps agree with the texts: a function that assigns a field which the
+condition reads has such a step, and so has one that changes the array of the tally when the condition reads it. Without a condition, no function has one.
+"""
+function check_break_steps(questions, slot)
+    (; program, known) = questions
+    parts = Compiler.list_break_parts(program, Compiler.get_number!(program.names, slot))
+    condition = haskey(known.definitions, "maintains(Tally)") ? known.definitions["maintains(Tally)"].text : ""
+    condition == "" && return false, isempty(parts)
+    text = known.definitions[slot].text
+    # A function with an error, and one that uses a definition with an error, have no steps.
+    answer = Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_BODY, slot))
+    has_check = isempty(answer.error_messages) && answer.obstacle == 0 && startswith(slot, r"r\d")
+    reads(field) = occursin("tally.$field", condition)
+    assigned = any(field -> reads(field) && occursin("tally.$field = ", text), ("total", "calls", "last"))
+    changed = reads("last") && any(change -> occursin(change, text), ("push!(tally.last", "last[1] = "))
+    return !isempty(parts), !has_check || !isempty(parts) || !(assigned || changed)
+end
+
 const COPY_LIMITS = ("", "0", "8", "60")
 const RING_SIZE = 5
 const PLAIN_SIZE = 3
@@ -265,7 +284,25 @@ const OPEN_PROGRAM = """
     function read_step(counter::Downward)::Int
         return 0 - counter.step
     end
+    function is_small(values::Vector{Int}, limit::Int)
+        return length(values) <= limit
+    end
+    function start_tally(total::Int)
+        return Tally(total, 0, Int[], Upward(1))
+    end
     """
+
+"""
+A condition of the tally. It reads some fields, so an edit of it changes which functions of the ring can break it. It can have an error, and it can call a method
+that makes a tally, which is a circle.
+"""
+function make_tally_condition(random)
+    parts = shuffle(random, ["tally.total >= 0", "tally.calls < 100", "length(tally.last) >= tally.calls", "is_small(tally.last, 9)"])[1:rand(random, 1:2)]
+    chance = rand(random)
+    chance < 0.1 && push!(parts, "tally.missing > 0")
+    chance > 0.9 && push!(parts, "start_tally(tally.total).calls == 0")
+    return "maintains(Tally, tally -> $(join(parts, " && ")))"
+end
 
 """
 A function of the ring `r1` to `r5` with a random body: it calls up to two functions of the ring, and it can change its arguments, an array and
@@ -279,6 +316,7 @@ a measure, so the measures cut a cycle of calls or not, and the declaration coun
 can have a `requires` that calls a plain function. The function can throw exceptions of the language or one of the program, it can take, throw again or let through
 those of its calls with a `try`, and it can declare that it throws nothing or which types it throws. It can keep words and sets of restrictions, so
 it breaks some of them by its own steps, by a call or by a promise. It can make values, let the tally keep the array, and declare that it makes no value.
+It can change the array of the tally, so it can break the condition of the tally in three ways.
 """
 function make_ring_definition(random, name)
     # A quiet function calls no other one and makes no value itself, so most often only its declaration says that it makes none.
@@ -288,6 +326,9 @@ function make_ring_definition(random, name)
     field = rand(random, ("total", "calls", "last"))
     field_write = rand(random) < 0.3 ? " tally.$field = $(field == "last" ? "values" : "count")\n" : ""
     chance = rand(random)
+    # A change of an array of the tally, which can break the condition of the tally: its own step, one through a variable, or a call of a function of the ring.
+    part_write = rand(random) >= 0.25 ? "" :
+                 rand(random, (" push!(tally.last, count)\n", " last = tally.last\n last[1] = count\n", is_quiet ? "" : " r$(rand(random, 1:RING_SIZE))(tally.last, tally, 0)\n"))
     effect = chance < 0.2 ? " get_parent()\n" : chance < 0.35 ? " objectid(values)\n" : ""
     chance = rand(random)
     declaration = chance < 0.17 ? " declares(same_result)\n" : chance < 0.25 ? " declares(no_outside_effect)\n" : chance < 0.4 ? " declares(outside_effect)\n" : ""
@@ -297,6 +338,7 @@ function make_ring_definition(random, name)
     if rand(random) < 0.7
         isempty(write) || push!(places, "values")
         isempty(field_write) || push!(places, "Tally.$field")
+        isempty(part_write) || push!(places, "tally")
         unique!(places)
     end
     writes = chance < 0.15 ? " declares(reads_only)\n" : chance < 0.4 ? " declares(writes, $(join(places, ", ")))\n" : ""
@@ -323,7 +365,7 @@ function make_ring_definition(random, name)
              chance < 0.4 ? " try\n  return $value\n finally\n  count = div(count, 2)\n end" : " return $value"
     keeps = rand(random) < 0.3 ? " keeps($(join(choose_restrictions(random, 1:SET_COUNT), ", ")))\n" : ""
     return "function $name(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$declaration$writes$measure$throws$makes$keeps if count <= 0\n" *
-           "  return 0\n end\n$loop$write$field_write$effect$selection$fault$ending\nend"
+           "  return 0\n end\n$loop$write$field_write$part_write$effect$selection$fault$ending\nend"
 end
 
 const RESTRICTIONS = ["no_outside_effect", "reads_only", "ends", "same_result", "throws_nothing", "exact_types", "makes_nothing", "keeps_nothing", "fresh_result"]
@@ -401,6 +443,7 @@ function make_programs(random)
         append!(definitions, (only(read_definitions(make_plain_definition(random))) for _ in 1:4))
         append!(definitions, (only(read_definitions(make_ring_definition(random, "r$number"))) for number in 1:RING_SIZE))
         append!(definitions, (only(read_definitions(make_set_definition(random, number))) for number in 1:SET_COUNT))
+        rand(random) < 0.7 && push!(definitions, only(read_definitions(make_tally_condition(random))))
         return Dict(get_slot(definition) => definition for definition in definitions)
     end
     return [make_definitions() for _ in 1:8]
@@ -419,7 +462,8 @@ outside of the program", which is 0. For the fact "throws nothing", return the f
 For the fact "makes nothing", return the functions that make no value, those that can make one, and those with a yes that comes from
 their declaration. For the fact "keeps nothing", return the functions after which nothing keeps an object of an argument, and the others.
 For the sets, return the functions that keep their set and those that break it. For the fact "exact types", return the functions with it, and those with a
-step of their own against it. A rule that does not agree with the facts, and a code that does not agree with the exact types, count as a difference.
+step of their own against it. For the condition of the tally, return the functions with a step that can break it. A rule that does not agree with the facts, a code that
+does not agree with the exact types, and steps that do not agree with the text of a function count as a difference.
 """
 function compare_questions(random, edit_count)
     questions, answers, different, limit = Giulia.Questions(), 0, 0, ""
@@ -428,6 +472,7 @@ function compare_questions(random, edit_count)
     other_results, declared_same, unordered, throw_nothing, declared_nothing, declared_throws = 0, 0, 0, 0, 0, 0
     make_nothing, make_values, declared_makes, keep_nothing, keep_objects, fresh_results, other_values, unknown_results = 0, 0, 0, 0, 0, 0, 0, 0
     set_counts = Dict(:kept => 0, :broken => 0, :exact => 0, :open => 0)
+    can_break = 0
     programs = make_programs(random)
     set_copy_limit!(questions, limit)        # new questions take the settings of the environment, and a test file can have one
     try
@@ -447,7 +492,7 @@ function compare_questions(random, edit_count)
             elseif choice < 0.8
                 definitions = copy(questions.known.definitions)
                 chance = rand(random)
-                text = chance < 0.15 ? make_set_definition(random) : chance < 0.35 ? make_plain_definition(random) :
+                text = chance < 0.15 ? make_set_definition(random) : chance < 0.35 ? make_plain_definition(random) : chance < 0.45 ? make_tally_condition(random) :
                        make_ring_definition(random, "r$(rand(random, 1:RING_SIZE))")
                 definition = only(read_definitions(text))
                 definitions[get_slot(definition)] = definition
@@ -458,7 +503,8 @@ function compare_questions(random, edit_count)
                     if rand(random) < 0.15 && !isempty(definitions)
                         delete!(definitions, rand(random, sort!(collect(keys(definitions)))))
                     else
-                        known = filter(((_, definition),) -> !(definition isa Union{Giulia.ConstantDefinition,Giulia.AbstractTypeDefinition}), definitions)
+                        # No function calls the condition of a struct.
+                        known = filter(((slot, definition),) -> !(definition isa Union{Giulia.ConstantDefinition,Giulia.AbstractTypeDefinition} || startswith(slot, "maintains(")), definitions)
                         definition = only(read_definitions(make_random_definition(random, Giulia.Program(known); operation_chance = 0.2)))
                         definitions[get_slot(definition)] = definition
                     end
@@ -509,6 +555,10 @@ function compare_questions(random, edit_count)
                 kind === nothing || (set_counts[kind] += 1)
                 is_right || println("The code of $slot does not agree with its exact types: $kind, $(list_open_steps(questions.program, slot))\n$(questions.known.definitions[slot].text)")
                 different += !is_right
+                has_break, is_right = check_break_steps(questions, slot)
+                can_break += has_break
+                is_right || println("The steps of $slot that can break the condition of the tally do not agree with its text:\n$(questions.known.definitions[slot].text)")
+                different += !is_right
             end
         end
     finally
@@ -518,7 +568,7 @@ function compare_questions(random, edit_count)
     return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, unknown, declared_yes, declared_no, field_changes,
             declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends, other_results, declared_same, unordered,
             throw_nothing, declared_nothing, declared_throws, make_nothing, make_values, declared_makes, keep_nothing, keep_objects,
-            fresh_results, other_values, unknown_results, kept = set_counts[:kept], broken = set_counts[:broken], exact = set_counts[:exact], open_steps = set_counts[:open])
+            fresh_results, other_values, unknown_results, kept = set_counts[:kept], broken = set_counts[:broken], exact = set_counts[:exact], open_steps = set_counts[:open], can_break)
 end
 
 set_copy_limit!((; program), limit) =
