@@ -3201,6 +3201,13 @@ function check_condition_reads!(checker::FunctionChecker, statement::Node, expre
         elseif kind == STEP_EFFECT
             insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, `", get_text(program.names, facts.sources[step]),
                 "` changes the memory of the run"]))
+        elseif kind == STEP_RUN_READ && is_maintained_condition(checker.tree)
+            name = facts.slots[step]
+            if name == 0
+                name = facts.sources[step]
+            end
+            insert_check_error!(checker, node, combine_texts(["a ", user, " gives the same result each time, and ",
+                describe_no_step(program.names, name, FACT_SAME_RESULT)]))
         end
     end
 end
@@ -3247,6 +3254,8 @@ function check_called_summary!(checker::FunctionChecker, statement::Node, user::
             " has an effect outside of the program; the method can declare `", NO_OUTSIDE_EFFECT_WORD, "`"]))
     elseif summary.values[FACT_ENDS] != FACT_YES && summary.values[FACT_ENDS] != FACT_DECLARED_YES && checker.obstacle == 0
         insert_check_error!(checker, node, combine_texts(["a ", user, " ends, and the compiler can not say that ", method, " ends"]))
+    elseif is_maintained_condition(checker.tree) && summary.values[FACT_SAME_RESULT] != FACT_YES && summary.values[FACT_SAME_RESULT] != FACT_DECLARED_YES && checker.obstacle == 0
+        insert_check_error!(checker, node, combine_texts(["a ", user, " gives the same result each time, and ", method, describe_no(FACT_SAME_RESULT, true)]))
     end
 end
 

@@ -185,6 +185,9 @@ function is_maintained_condition(node::Node)
     return node.kind == NODE_FUNCTION && node.name == NAME_MAINTAINS
 end
 
+# The start of the slot of such a method, as `maintains(List)`.
+const MAINTAINS_SLOT_START = "maintains("
+
 # Whether a definition makes a type.
 function is_type_definition(node::Node)
     return is_struct(node) || node.kind == NODE_ABSTRACT_TYPE

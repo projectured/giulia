@@ -1906,8 +1906,8 @@ name before the `->`, and its result is the condition.
 - **Rejected: a part of the thing of the struct,** as section 8 had it. The store needs a new form for it, and each reader of a struct reads again after an edit of the condition.
 - A struct has one condition, and `&&` joins more of them. A second `maintains` for one struct is an error of the text, as a second method with the same types is.
 
-**The rule of the condition.** It gives a `Bool`, it only reads, it has no effect outside, and it ends, as each condition. It also reads only what the struct holds itself: its fields, and the items of
-the arrays in them. A condition about another object, as `list.owner.is_open`, is an error, because a method can change this object without the list.
+**The rule of the condition.** It gives a `Bool`, it only reads, it has no effect outside, and it ends, as each condition. It also reads only what the struct holds itself: its fields, and the
+arrays in them. A condition about another object, as `list.owner.is_open`, is an error, because a method can change this object without the list.
 
 **Which methods can break it.** A method that calls the constructor, that assigns a field that the condition reads, or that changes an array that a value of the struct can hold. `explain` of the struct
 names each of them.
@@ -1915,7 +1915,7 @@ names each of them.
 **The work has four parts.**
 
 - [x] **Part 1: the text.** The word, the reader, the printer, the binder, the shown and the saved text, and the check that it gives a `Bool`.
-- [ ] **Part 2: the rule of the condition.** It only reads, it ends, and it reads only what the struct holds.
+- [x] **Part 2: the rule of the condition.** It only reads, it ends, and it reads only what the struct holds.
 - [ ] **Part 3: the methods that can break it,** in the summary and in `explain`.
 - [ ] **Part 4: the check at level 2,** in a normal run, a traced run, an instance and an executable. Then the check in stock Julia, the random programs, the measures 1, 3 and 4, the documents and the decision.
 
@@ -1930,7 +1930,10 @@ whole texts write such definitions now, and they found no fault in them. They fo
 
 - **The condition does not give the value itself to a method.** `is_good(list)` is an error, and `is_good(list.items, list.count)` is right. The method would get a value whose condition is not checked yet, and at
   level 2 its own check of this value would call the condition again, without an end.
-- **The condition reads no other object:** no field of another struct that can change, and no item of an array that is no array of the struct itself. It can compare such an object with `===` and test it with `isa`,
-  because this does not read it. An array of the struct whose items are such objects can give its length and its items, but no method gets it.
+- **The value holds its fields and its arrays, with the arrays and the structs that can not change in them, at each depth.** So the rows of a table, as `table.rows[1][2]`, belong to it. **A struct that can change is
+  another object,** and a value of an open type can be one. The condition can compare such an object with `===` and test it with `isa`, because this does not read it. An array of such objects can give its length and
+  its items, but no method gets it. **Rejected:** only the arrays in the fields. Then a table can not say that its rows have one length.
 - **The condition gives the same result each time,** so it reads no scoped value, and each method that it calls gives the same result each time, by the fact or by a `declares(same_result)`. Else a condition that
   was true can be false later, without a step that changes the value.
+- **Found, and not corrected here:** the random merges showed a fault of `main`. When one branch makes an abstract type or a constant of a struct, and the other one adds a constructor, the merge has no conflict, and no
+  text can hold its result. It is a task of its own, which does not touch the conditions of a struct.

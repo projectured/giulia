@@ -215,6 +215,7 @@ reader: the stored answers read the value that the process has
 | [Cycle.gl](../../../compiler/Cycle.gl) | `ASK_CALLS`, `ASK_GROUP_CALLS`, `ASK_CYCLES`, `ASK_CYCLE` and `ASK_CYCLE_FACTS`: the cycles of calls as data |
 | [Cause.gl](../../../compiler/Cause.gl) | the way from a method to the step that is the cause of a fact, and the text of each step of the way. An error of a set and `explain --facts` show it. |
 | [Restriction.gl](../../../compiler/Restriction.gl) | the words and the sets of a `keeps`, and the rule of a method that has one |
+| [StructCondition.gl](../../../compiler/StructCondition.gl) | the rule of a `maintains`: its type, and what it reads |
 | [CodeText.gl](../../../compiler/CodeText.gl) | `ASK_COPY`, `ASK_CODE` and `ASK_TRACED_CODE` |
 | [Request.gl](../../../compiler/Request.gl) | `ASK_REQUEST` |
 

@@ -168,7 +168,7 @@ function compute_body(program::Program, slot::Int)
 end
 
 # The answer about the function in a slot: the answer of its body, or an answer with the errors of the rules that need facts and without code. A
-# method with a condition has such a rule: a condition only reads. A method with a `declares`, also in a loop, and a test have the rule of a
+# method with a condition has such a rule: a condition only reads. The condition of a struct has it too. A method with a `declares`, also in a loop, and a test have the rule of a
 # declaration, which can also add a warning to the answer of the body. A method with a `keeps` has the rule of its set. The definition of a method with keywords has the errors of its body, which
 # is checked in the slot of the body.
 function compute_function(program::Program, slot::Int)
@@ -192,20 +192,23 @@ function compute_function(program::Program, slot::Int)
     end
     has_side_part = has_child_of_kind(tree_text, 3, NODE_REQUIRES, NODE_PROVIDES) || has_child_of_kind(tree_text, 3, NODE_KEEPS, NODE_KEEPS) ||
                     has_node_of_kind(tree_text, NODE_DECLARES)
-    if !has_side_part && !has_empty_signature(program.names, slot)
+    is_struct_condition = has_slot_start(program.names, slot, MAINTAINS_SLOT_START)
+    if !has_side_part && !is_struct_condition && !has_empty_signature(program.names, slot)
         return body
     end
     tree = ask_tree(program, slot)
     is_test = is_test_method(program, slot, tree)
     if program.needed != 0 && length(program.circle) == 0
         return ""
-    elseif !has_side_part && !is_test
+    elseif !has_side_part && !is_struct_condition && !is_test
         return body
     end
     checker = check_function(program, slot, tree)
     error_count = length(checker.error_nodes)
     warning_count = length(checker.warning_nodes)
-    if program.needed == 0
+    if program.needed == 0 && is_struct_condition
+        check_maintained_reads!(checker)
+    elseif program.needed == 0
         check_conditions_only_read!(checker)
     end
     if program.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
@@ -559,19 +562,6 @@ function check_function_once!(checker::FunctionChecker)
             add_check_error!(checker, tree, combine_texts(["a test gives a Bool, ", get_text(program.names, slot), " gives ", result_name]))
         end
     end
-end
-
-# The condition of a struct names a struct of the program, and it gives a `Bool`.
-function check_maintained_condition!(checker::FunctionChecker)
-    program = checker.program
-    tree = checker.tree
-    type = tree.children[1].children[1].children[1]
-    if checker.argument_types[1] != 0 && !has_layout(program, type.name)
-        add_check_error!(checker, type, combine_texts(["a `maintains` names a struct, ", get_text(program.names, type.name), " is an abstract type"]))
-        return
-    end
-    checker.result_type = NAME_BOOL
-    check_type_of!(checker, tree.children[3].children[1].children[1], NAME_BOOL, "`maintains`")
 end
 
 # Each default value gives a method of default values, such as `default f(Int)`. No other method of the function can have its types: Julia keeps

@@ -39,6 +39,7 @@ compiler/Condition.gl
 compiler/Summary.gl
 compiler/Cause.gl
 compiler/Restriction.gl
+compiler/StructCondition.gl
 compiler/Cycle.gl
 compiler/Thing.gl
 compiler/Binder.gl
