@@ -89,7 +89,7 @@ beside the tree as notes.
 ### GAR-NAME-STORED-ONCE
 
 **A name is stored one time, and a use holds the number of its thing.** A content is a text with numbers in the place of names. So a new name
-changes no content, compiles nothing and runs no test.
+changes no content and compiles nothing. Only a test that finds a field by its name can need a new run after it.
 
 - **Stands on:** [GR-FIXED-MEANING](../requirement/accepted-requirements.md#gr-fixed-meaning),
   [decision 43](../design/architecture-decisions.md#43-a-content-is-a-text-with-numbers-in-the-place-of-names),

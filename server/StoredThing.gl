@@ -308,6 +308,8 @@ function load_named_things!(bound::BoundProgram, name::Int)
         thing = load_thing!(bound, index)
         if thing.name == name && has_global_name(thing)
             push!(entry.things, index)
+        elseif thing.name == name
+            push!(entry.others, index)
         end
     end
     for index in load_old_users!(bound, number)

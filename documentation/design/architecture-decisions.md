@@ -829,14 +829,18 @@ the key. `==` ignores the order.
 
 ## 53. An open use of a field keeps its name
 
-**Planned** in [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md). **The owner.** `item.size` is an open use when the compiler does not know the
+**Built in [OpenField.gl](../../compiler/OpenField.gl) and [Machine.c](../../runtime/Machine.c)** by step 2 of
+[a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md); the answer to a new name is step 5. **The owner.** `item.size` is an open use when the compiler does not know the
 struct of `item`. It finds its field when it runs, and puts the result into the table of selections of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). The answer to a new name of a field lists each open use that can
 mean it.
 
 - **Why:** one number can not mean the fields of two structs. In projectured, 44 % of the uses are open.
-- **What keeps a test right:** the table is a part of its record. After the new name, the tests that used this field by its name run again.
+- **What keeps a test right:** the table is a part of its record. The record has the name `found size(Item)`, and its key is what the compiler finds for `size` in `Item`: the type, the
+  number and the place of the field. So a test runs again after a new name of the field, and also after a new order of two fields of one type, which changes no code. A new struct with a
+  field `size` repeats no test.
 - **Rejected:** each use must know its struct, which needs a change in about 15,000 places. **Rejected:** all fields with one name are one thing. A new name then changes structs that
   nobody meant.
+- **How the run gets the names:** [decision 158](#158-a-run-gets-the-names-of-the-fields-beside-its-table).
 - **Shown by:** [count-open-fields.jl](../../probe/count-open-fields.jl), and [field-read-costs.c](../../probe/field-read-costs.c) for the speed: such a read needs 2 to 10 ns, less than in Julia.
 
 ## 54. A field as a value is its name
@@ -1146,7 +1150,8 @@ makes the program equal to such a text, so a definition that is not in it is del
 reaches, and put their results into the answer.
 
 - **Why:** an agent wants the results after each edit. One request in place of two saves the agent a step of thought, which needs more time than the tests.
-- **Why these four:** they can change the result of a test. `rename` and `move` can not, so they stay as fast as they are.
+- **Why these four:** they can change the code of a test. `rename` and `move` can not, so they stay as fast as they are. A new name of a field can change what an open use finds
+  ([decision 53](#53-an-open-use-of-a-field-keeps-its-name)), and `giulia test` then runs the tests with this use again.
 - **Why the program is stored first:** nothing is lost when a test has no end or the agent ends the command. The exit code is 0 as soon as the edit is stored, because the edit is what the request wanted.
 - **Rejected:** a program that is stored only when its tests pass. An agent then can not store half of a change, and another agent can not see it.
 - **Cost:** an agent that makes many edits before it wants a result waits for the tests of each one. One text with all of them has no such cost.
@@ -3463,8 +3468,8 @@ end
 - **`exact_types` is a fact for restrictions only.** No step of the method, and none of what it calls, has a cost that depends on a type that only the run knows: a call that
   selects its method ([decision 106](#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)), a call of a value whose code the run finds
   ([decision 142](#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)), a value that gets a box
-  ([decision 100](#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)), a `===` of two values of open types, an `objectid` of a value whose type is open, and a
-  `hasmethod` that asks the run. The compiler sees each such step, so no `declares` has this word. An exception is in a box each time, so a throw is no such step. The same is true for
+  ([decision 100](#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)), a `===` of two values of open types, an `objectid` of a value whose type is open, a
+  `hasmethod` that asks the run, and a field that the run finds by its name ([decision 158](#158-a-run-gets-the-names-of-the-fields-beside-its-table)). The compiler sees each such step, so no `declares` has this word. An exception is in a box each time, so a throw is no such step. The same is true for
   a value that a `with` gives a scoped value of an exact type ([decision 159](#159-a-scoped-value-has-its-first-value-in-a-method-and-the-run-takes-back-what-a-with-set)). A value without
   data, such as one of a struct without fields, needs no box.
 - **A tuple is its parts, so it breaks `exact_types` only where the run must find a part** ([decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)):
@@ -3524,6 +3529,33 @@ end
 - **Shown by:** "the text of 10,000 random values of each type is that of stock Julia" and the functions `run_text_of_values` to `run_same_texts` in
   [LanguageTest.jl](../../test/LanguageTest.jl), the forms in [ReaderTest.jl](../../test/ReaderTest.jl) and [PrinterTest.jl](../../test/PrinterTest.jl), "the names in a text" in
   [BinderTest.jl](../../test/BinderTest.jl), and the random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl).
+
+## 158. A run gets the names of the fields beside its table
+
+**Built in [OpenField.gl](../../compiler/OpenField.gl), [Code.gl](../../server/Code.gl) and [Machine.c](../../runtime/Machine.c)** by step 2 of
+[a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md). **The owner agreed to it on 2026-12-22.** An open use of a field
+([decision 53](#53-an-open-use-of-a-field-keeps-its-name)) compares names when the program runs. The names come with the request of the run, as the names of the types do. No
+block of code and no description of a type holds the name of a field.
+
+- **Why:** a new name of a field then compiles nothing, as for each other new name.
+- **Only a run whose code has an open use gets the names.** Each other run costs nothing more.
+- **Rejected: the names in the description of the type.** A new name then changes the block of the type, and each block of code that has the description.
+- **A request of an instance with an open use gets the names and the descriptions of each struct that a run of the store had,** because a variable can hold a value whose struct the
+  code of the request does not name. **Rejected: the names of each struct with each update.** Most requests have no open use, and would send them for nothing.
+- **A use with the number of a field whose object gets an open type has an error,** and the compiler does not put the name back. **Rejected: the name comes back.** The use can
+  then mean the field of another struct, which nobody wrote. The other way is safe: an open use gets its number when the compiler knows the struct.
+- **`x.size` with `x::Union{Nothing,Label}` holds the number,** when the union has one struct and no other member has fields. A new name of the field then reaches this use too.
+  **Rejected: the use stays open.** The most common test in a program is `=== nothing`, and a use without it means only this one struct.
+- **A struct with two fields of one name ends the run too,** because the name does not say which field the use means. A new name or a merge can make such a struct.
+  **Rejected: the first field.** The result would then depend on the order of the fields, and nobody would see that the name is not clear. The random comparison `proof` found this case.
+- **What the language does not have ends the run without a `catch`:** a field that only Julia has, and a value that Julia converts when only the run knows the type
+  of the field. **Rejected: a `FieldError`.** The program would then go
+  on in another way than in Julia. The variable that a closure uses is such a field, and so is each name in a tuple, because the type of its `FieldError` has no value in the language.
+- **A use such as `item.value` can read a `WeakRef`,** so the fact "the same result each time" of its method is unknown. The method can declare `same_result`, and the run looks at the value.
+- **Shown by:** "a field that a use finds by its name" in [BinderTest.jl](../../test/BinderTest.jl), and in [LanguageTest.jl](../../test/LanguageTest.jl) the functions
+  `run_open_fields`, `run_union_fields`, `run_open_field_writes` and `run_many_open_fields`, each with the result of stock Julia.
+  [OpenFieldTest.jl](../../test/OpenFieldTest.jl) has the fields that hold a tuple, a function or a weak reference, and each use that ends the run. "a test runs again only
+  when a field that it found by its name changes" in [ServerTest.jl](../../test/ServerTest.jl) and in [NewServerTest.jl](../../test/NewServerTest.jl) shows the record.
 
 ## 159. A scoped value has its first value in a method, and the run takes back what a `with` set
 

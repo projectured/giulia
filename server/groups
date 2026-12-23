@@ -17,6 +17,7 @@ compiler/Layout.gl
 compiler/Subtype.gl
 compiler/Tuple.gl
 compiler/Selection.gl
+compiler/OpenField.gl
 compiler/Keyword.gl
 compiler/Closure.gl
 compiler/LanguageMethod.gl

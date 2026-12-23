@@ -1,8 +1,9 @@
 # The description of a type, which the search for free memory, `isa`, a call with values of open types and `===` read. The entry of the slot
 # `type X` is the description of `X`. It is a list of numbers of 8 bytes: the kind of the type, the size of a value or of one element, the
 # place in bytes of the list of calls or 0, the number of the pointers, the place of each pointer in a value or in one element, the number of the abstract types above the type, and the
-# type number of each one, from the next one up to the one below `Any`. Then how `===` compares two values of the type, the number of the parts
-# of a value that are no pointers, and the place and the size of each part. A struct that lies inside another value adds its pointers and its
+# type number of each one, from the next one up to the one below `Any`. A union has its members in this place, and `Any` has the member 0, which
+# stands for each type: a write into a field that a run finds by its name reads them. Then how `===` compares two values of the type, the number of
+# the parts of a value that are no pointers, and the place and the size of each part. A struct that lies inside another value adds its pointers and its
 # parts to those of the value. Then the part for Julia, which the print and `objectid` read: see `make_julia_part`. The type of a function has the
 # list of calls at its end: their number, and for each count of arguments that a call can give, this count and the slot of the entry `called …`.
 # `runtime/Runtime.h` has the same numbers, and the search for free memory reads only the parts before the supertypes.
@@ -18,9 +19,10 @@
 const DESCRIPTION_STRUCT = 1                 # a value in memory of its own: a struct that can change, or a box
 const DESCRIPTION_ARRAY = 2                  # the size is that of one element, and the places are those in one element
 const DESCRIPTION_TEXT = 3
-const DESCRIPTION_ABSTRACT = 4               # an abstract type, `Any` or a union: no value has it
+const DESCRIPTION_ABSTRACT = 4               # an abstract type: no value has it
 const DESCRIPTION_TUPLE = 5                  # the form of each tuple in the place of an open type; the size is that of the count of its parts
 const DESCRIPTION_WEAK = 6                   # `WeakRef`: the search for free memory does not follow its pointer
+const DESCRIPTION_UNION = 7                  # a union or `Any`: no value has it
 
 const IDENTITY_ADDRESS = 0                   # `===` compares two values by their addresses: a struct that can change, an array, or no value
 const IDENTITY_CONTENTS = 1                  # by their parts and by the values at their pointers: a number, `Nothing` and a struct that can not change
@@ -127,7 +129,10 @@ function compute_description(program::Program, slot::Int)
                 add_places!(program, places, element_type, llvm_type, "i32 0")
             end
         end
-    elseif type == NAME_ANY || is_union_type(names, type) || is_abstract_type(program, type) || is_wrong_type(program, type)
+    elseif type == NAME_ANY || is_union_type(names, type)
+        kind = DESCRIPTION_UNION
+        llvm_type = "{}"
+    elseif is_abstract_type(program, type) || is_wrong_type(program, type)
         kind = DESCRIPTION_ABSTRACT
         llvm_type = "{}"
     elseif is_plain_or_address(names, type)
@@ -154,6 +159,13 @@ function compute_description(program::Program, slot::Int)
     for supertype in find_supertypes(program, type)
         push!(slots, get_type_slot(names, supertype))
         push!(supertypes, combine_texts(["i64 \$", make_number_text(length(slots) - 1)]))
+    end
+    if type == NAME_ANY
+        push!(supertypes, "i64 0")
+    elseif is_union_type(names, type)
+        for member in get_member_types(names, type)
+            push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, member)]))
+        end
     end
     julia = make_julia_part(program, type, slots, llvm_type)
     calls_place = 0

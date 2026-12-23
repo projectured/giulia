@@ -134,13 +134,12 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         write_number(offset)
     end
     # The output goes to the person, so each type has the name of the source.
+    get_type(slot) = Compiler.get_number!(program.questions.names, chopprefix(slot, Compiler.TYPE_SLOT_START))
     type_slots = filter(Giulia.is_type_slot, collect(keys(program.offsets)))
-    write_number(length(type_slots))
-    for slot in type_slots
-        write_number(program.slot_numbers[slot])
-        type = Compiler.get_number!(program.questions.names, chopprefix(slot, Compiler.TYPE_SLOT_START))
-        write_text(Compiler.get_julia_type_name(program.questions, type))
-    end
+    names = [program.slot_numbers[slot] => Compiler.get_julia_type_name(program.questions, get_type(slot)) for slot in type_slots]
+    append!(names, Giulia.find_field_names(program.questions, Dict{String,Int}(slot => program.slot_numbers[slot] for slot in keys(program.offsets))))
+    write_number(length(names))
+    foreach(((place, name),) -> (write_number(place); write_text(name)), names)
     for (name, argument) in calls
         write_number(program.slot_numbers["$name(String)"])
         write_text(argument)
@@ -210,7 +209,8 @@ function run_in_julia(program_module::Module, name, argument)
         return Giulia.passed, Base.invokelatest(() -> getglobal(program_module, Symbol(name))(argument))::String, ""
     catch exception
         exception isa StackOverflowError && return Giulia.stack_full, "the stack is full", "StackOverflowError"
-        type = replace(repr(typeof(exception); context = :module => program_module), "Main.Program." => "")
+        # A value of an open type knows only that it is a tuple, so the answer does not name the types of the parts.
+        type = exception isa Tuple ? "Tuple" : replace(repr(typeof(exception); context = :module => program_module), "Main.Program." => "")
         return Giulia.stopped, describe_in_julia(exception, program_module), type
     end
 end
@@ -224,6 +224,7 @@ function describe_in_julia(exception, program_module::Module)
     exception isa Base.CodePointError && return "the code point "
     exception isa Base.InvalidCharError && return "the character "
     exception isa DivideError && return "a division by zero"
+    exception isa FieldError && return "a value of $(repr(exception.type; context = :module => program_module)) has no field $(exception.field)"
     exception isa InexactError && return "the number "
     exception isa DomainError && startswith(exception.msg, "sqrt was called") && return "`sqrt` of the negative number "
     exception isa DomainError && startswith(exception.msg, "Cannot raise") && return "the negative exponent "
