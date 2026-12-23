@@ -190,7 +190,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `Reading.gl` | the helpers of the tests of the reader in Giulia: each one reads a text with the reader of the compiler ([below](#the-tests-in-giulia)) |
 | `Printing.gl`, `LanguageText.gl` | the helpers of the tests of the printer in Giulia: the print of a text, the check that a printed text reads as the same definitions, the lines that are too long; and copies of the texts of `LanguageText.jl` |
 | `LanguageCase.gl` | the helpers of the tests of the language in Giulia: each one compares what a function gives, or the name of its exception, with what stock Julia gave |
-| `LanguagePrograms.gl`, `NumberProgram.gl`, `FullStackProgram.gl` | copies of the programs of `LanguageTest.jl`, for the tests in Giulia |
+| `LanguagePrograms.gl`, `NumberProgram.gl`, `FullStackProgram.gl` | the programs of the tests of the language in Giulia. Some programs of the first two files are copies of programs of `LanguageTest.jl`, which compares them with stock Julia. |
 | `Checking.gl` | the helpers of the tests of the checker in Giulia: the check of each definition of a program and of each slot without a definition that it needs, as `check_program` of `src/Questions.jl` makes it, and the comparison with expected errors, types, messages and called slots |
 | `WindowProgram.gl` | a program that draws into a window of SDL2. Its function `show_window` opens the window on the screen. |
 | `AddressState.jl`, `OpenValueProgram.jl` | programs for the tests of both servers: a state with a symbol and addresses of C, and edits of values of open types and of addresses for a report |
@@ -295,7 +295,7 @@ Some kinds of tests are special:
 - **The memory:** each run process searches for free memory after each 100 values, moves each page that can move, puts a pattern into each free page,
   and checks its values after each call. Two functions of [LanguageTest.jl](../../test/LanguageTest.jl) make 20 MB of short-lived values in a run of 1 MB.
   The first one ends only when the search gives their memory back. The second one keeps each 100th value, so it ends only when the moves empty the pages.
-- **The checks:** a test of the text shows the check at the start of a function that calls a function, of its copy and of the code for a traced
+- **The checks:** a test of the text ([CodeTextTest.gl](../../test/CodeTextTest.gl)) shows the check at the start of a function that calls a function, of its copy and of the code for a traced
   run, no check in a function that calls none, and the checks after the blocks of each kind of loop. The language program gives the results of stock Julia with a search at each check ([LanguageTest.jl](../../test/LanguageTest.jl)).
 - **The seed:** the seed in git starts a clone of this commit, and the compiler of the clone compiles itself to the same bytes. `write-seed`
   writes the code of the store of this clone, and no test starts a clone from the written seed. A build keeps a file whose bytes stay the same. A source with an error stops the start with the error ([SeedTest.jl](../../test/SeedTest.jl), [CloneTest.jl](../../test/CloneTest.jl),

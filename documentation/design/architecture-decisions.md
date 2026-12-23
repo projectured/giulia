@@ -408,7 +408,7 @@ computation again.
 - **Why:** a chain of 10,000 calls needs no deep stack. The loop also sees a circle: the missing question waits already.
 - **Rejected:** a question that calls the next one. A long chain then needs as many calls in the compiler.
 - **Cost:** a function starts again for each callee that has no answer yet. After an edit, most answers are there.
-- **Shown by:** [CheckerTest.jl](../../test/CheckerTest.jl), with a chain of 10,000 functions and with circles.
+- **Shown by:** [CheckerTest.jl](../../test/CheckerTest.jl) with a chain of 10,000 functions, and [CheckerTest.gl](../../test/CheckerTest.gl) with circles.
 
 ## 28. A record holds the compiler functions that made the answer, and no others
 

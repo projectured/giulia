@@ -1,5 +1,5 @@
-# Copies of the programs `FULL_STACK_PROGRAM` and `MEASURES_IN_FULL_STACK` of `test/LanguageTest.jl`. A change of one of these programs there needs the
-# same change here.
+# The functions that fill the stack, each one in another way. `FullStackTest.gl` runs the ones that end well. `LanguageTest.jl` runs `fail_code`,
+# `fail_code_again` and `fail_library`, which end their run.
 
 const LIBC = "libc.so.6"
 abstract type Shape end
