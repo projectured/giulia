@@ -615,6 +615,61 @@ end
     @test all(result -> result.outcome == Giulia.stopped, results)
 end
 
+# A tuple with a part whose type only the run knows. In Julia, a type parameter then has the type of the value there.
+const OPEN_TUPLE_FORMS = """
+    function hide(value)::Any
+        return value
+    end
+    function count_alone(value::T) where {T}
+        return make_number_text(value[2])
+    end
+    function count_other(value::T, count::Int = 3) where {T}
+        items = Any[]
+        push!(items, value)
+        return make_number_text(length(items) + count)
+    end
+    function count_named(value::T; count::Int = 3) where {T}
+        return make_number_text(count)
+    end
+    function make_items(value::T) where {T}
+        items = T[]
+        push!(items, value)
+        return items
+    end
+    function is_pair(value::T, other::T) where {T}
+        return true
+    end
+    function is_pair(value, other)
+        return false
+    end
+    function get_whole(value::T)::T where {T}
+        return value
+    end
+    function get_part(value::Tuple{T,Int}) where {T}
+        return value[2]
+    end
+    function make_inside(value::T) where {T}
+        return length(make_items(value))
+    end
+    """
+const OPEN_TUPLE_CALLS = ["count_alone((hide(1), 2))", "count_other((hide(1), 2))", "count_other((hide(1), 2), 4)", "count_named((hide(1), 2); count = 5)", "count_named((a = hide(1),))"]
+
+@testset "a tuple with a part whose type only the run knows gives a type parameter no wrong type" begin
+    text, runs = make_form_program(OPEN_TUPLE_FORMS, OPEN_TUPLE_CALLS)
+    @test find_differences(text, runs) == []
+    wait_for(method, type) = "the selection of $method for a value of the type $type$NOT_IN_RUN"
+    for (call, message) in ("make_items((hide(1), 2))" => wait_for("make_items(Any)", "Tuple{Any,Int}"), "is_pair((hide(1), 2), (1, 2))" => wait_for("is_pair(#1, #1)", "Tuple{Any,Int}"),
+                            "get_whole((hide(1), 2))" => wait_for("get_whole(Any)", "Tuple{Any,Int}"), "get_part((hide(1), 2))" => wait_for("get_part(Tuple{Any,Int})", "Tuple{Any,Int}"),
+                            "Box((hide(1), 2))" => wait_for("Box(Any)", "Tuple{Any,Int}"), "make_items((a = hide(1),))" => wait_for("make_items(Any)", "NamedTuple{:a,<:Tuple{Any}}"))
+        errors = find_errors(ask_about(FORM_PROGRAM * OPEN_TUPLE_FORMS * "function use()\n return $call\nend"))
+        @test [message for (_, _, message) in errors] == [message]
+    end
+    # An exact code stops at such a call.
+    text, runs = make_form_program(OPEN_TUPLE_FORMS, ["make_number_text(make_inside((hide(1), 2)))"])
+    result = only(run_calls(compile_program(text), runs))
+    @test (result.outcome, result.text) == (Giulia.stopped, wait_for("make_items(Any)", "Tuple{Any,Int}"))
+end
+
 @testset "what the run can not do yet is an error of the check" begin
     find_messages(definitions) = [message for (_, _, message) in find_errors(ask_about(FORM_PROGRAM * definitions))]
     select_part = "function use_part(tuple::@NamedTuple{a::T}) where {T}\n return name_of(tuple.a)\nend\n"
