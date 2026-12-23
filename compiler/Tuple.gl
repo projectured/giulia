@@ -52,7 +52,7 @@ function add_part_type!(program::Program, layout::Layout, type::Int)::String
     elseif is_plain_or_address(names, type) || is_vector_type(names, type) || is_open_type(program, type)
         layout.has_data = layout.has_data || type != NAME_NOTHING_TYPE
         return ask_llvm_type(program, type)
-    elseif !is_function_type(names, type) && ask_tree(program, type).kind == NODE_MUTABLE_STRUCT
+    elseif !is_function_type(names, type) && ask_tree_kind(program, type) == NODE_MUTABLE_STRUCT
         layout.has_data = true
         return "ptr"
     else

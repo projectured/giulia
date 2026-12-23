@@ -384,6 +384,16 @@ mutable struct TextReader
 end
 
 function read_tree!(reader::TextReader, names::TextTable)::Node
+    node = read_node_start!(reader, names)
+    while get_byte(reader.text, reader.place) != NODE_END
+        push!(node.children, read_tree!(reader, names))
+    end
+    reader.place = reader.place + 1
+    return node
+end
+
+# Read the kind and the name of a node. The place of the reader is then the first child, or the end of the node.
+function read_node_start!(reader::TextReader, names::TextTable)
     kind = get_byte(reader.text, reader.place)
     first = reader.place + 1
     last = first
@@ -396,13 +406,8 @@ function read_tree!(reader::TextReader, names::TextTable)::Node
     elseif last > first || kind == NODE_TEXT
         name = get_number!(names, get_text_part(reader.text, first, last - 1))
     end
-    node = make_node(kind, name, Node[])
     reader.place = last + 1
-    while get_byte(reader.text, reader.place) != NODE_END
-        push!(node.children, read_tree!(reader, names))
-    end
-    reader.place = reader.place + 1
-    return node
+    return make_node(kind, name, Node[])
 end
 
 const SMALLEST_INTEGER = -9223372036854775808

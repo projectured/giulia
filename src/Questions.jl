@@ -228,11 +228,15 @@ function make_made_check(questions::Questions, slot::String)
     return FunctionCheck(nothing, called_slots, [], find_made_obstacle(questions, slot), [], [])
 end
 
-"The definition that blocks a slot without a definition, or `nothing`. The answer about the code of the slot read the answer about its function."
+"""
+The definition that blocks a slot without a definition, or `nothing`. The answer about the code of the slot read the answer about its function. That
+answer is empty for a slot that no method has, such as `h(Int; q::Int)` for a method without a keyword `q`. A function with an obstacle before this call
+names the slot, because it does not ask for the error of the call yet, and nothing else blocks the slot.
+"""
 function find_made_obstacle(questions::Questions, slot::String)
     (; program) = questions
     definition = Compiler.find_blocking_method(program, Compiler.get_number!(program.names, slot))
-    (definition == 0 || Compiler.is_function_valid(read_answer(questions, slot))) && return nothing
+    (definition == 0 || isempty(get_answer_text(questions, slot)) || Compiler.is_function_valid(read_answer(questions, slot))) && return nothing
     return program.names.texts[definition]
 end
 
