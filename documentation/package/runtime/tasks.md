@@ -56,6 +56,28 @@ state is `:failed`. When a `TaskFailedException` ends the run, `write_reason` go
 
 At the end of a task, each task that waits for it goes to the end of the line. When the function of the first task returns, the run ends, and `start_tasks` of the next run drops the other tasks.
 
+## The stop by a person
+
+Ctrl-C sends `SIGINT` to the process. The handler in [Call.c](../../../runtime/Call.c) sets `is_stop_asked` and writes 0 into the word of the checks, so the next check calls `arrive_at_check`, and `take_stop` runs:
+
+| The first task | What happens |
+| --- | --- |
+| runs | It gets the `InterruptException` at the check. |
+| waits for a condition or for a task | It leaves the list. Its wait ends with the exception, and it is the next task that runs. |
+| stands in the line | It is the next task that runs, with the value of its wait. It gets the exception at its next check, so no value of a `notify` is lost. |
+| is in a `finally` or in a `disable_sigint` | Nothing. The word of the checks stays 0, so each check looks again until `stop_delays` of the first task is 0. |
+
+In the second and the third row, the task that computes goes to the end of the line. This is the one place where a task gives way without a wait.
+
+**The signal comes again.** A check reads the word, counts it down and writes it, in three instructions. A signal between the read and the write is lost. So the handler starts a timer that sends the signal again each
+millisecond until the stop arrived. The kernel marks a signal of the timer (`SI_TIMER`), so the handler can tell it from a second Ctrl-C. A second one before the stop arrived, and one while no function of the program
+runs, end the process as `SIGINT` does without a handler.
+
+**The exception needs no memory.** It is one value for the process, outside of the memory of the run, as the exception of a full stack.
+
+`run_executable`, `run_program` and the copies of `giulia run-functions` take the signal (`take_interrupts`). A process that ignores `SIGINT`, such as one in the background of a shell, still ignores it. The other run
+processes end at a `SIGINT`.
+
 ## The search for free memory
 
 A word of a stack can keep a value alive ([memory.md](memory.md#the-search)). The stack of a task counts only when the task itself is alive:
@@ -68,7 +90,8 @@ program can see that it is gone. Its `finally` does not run, as in Julia. The pa
 
 ## Limits of today
 
-- Nothing can stop a task that computes, and there is no `sleep`. These are parts 2.3 and 2.4 of the plan.
+- There is no `sleep`. This is part 2.4 of the plan.
+- Only the first task gets a stop by a person, and only a wait of another task takes an exception from outside (`schedule`).
 - A run has one thread. Threads are step 5 of the plan.
 - A traced run and the compiler in the process of Julia have no search, so each task keeps its stack until the end of the run there.
 - An instance can hold a task of a request that ended. The task never runs again, and its state stays `:runnable`.

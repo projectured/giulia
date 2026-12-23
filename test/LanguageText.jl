@@ -208,6 +208,9 @@ const TASK_PROGRAM = """
         push!(gate.tasks, schedule(late))
         tasks = [(@async wait(late)), Task(get_one), schedule(Task(get_one), Stop(); error = true)]
         gate.is_open = notify(gate.change) == 0
+        disable_sigint() do
+            notify(gate.change)
+        end
         try
             wait(second)
         catch exception
@@ -301,7 +304,8 @@ const PIECES = [
     " Base.length", " Base.:(==)", " Base.:+", " Base.:length", " Base.:(length)", " Base.:!", " Base.sin", " Base.Int", " Base.error", " Main.length", " Base.length.x", " Base . length", " Base.:(===)", " Base.:(", " Base.:",
     "x::Vector{Int}[1]", "x::f(x)", "f(x)::Int = 1", "x.y::Int = 1", "x::(Int) -> x", "x::Int < 2", "x::Int:3",
     "with(x, A => 1)", " with(x, A => 1, B => x + 1)", "with(A => 1) do\n f(A[])\nend", " with(A => x) do f(x) end", "with(f, A => 1) do\nend", "with(A => 1) do y\n f(y)\nend", "with()", "with(x)", "with(x, 1)", "with", " = with",
-    "with(x; A => 1)", "with(x, A => B => 1)", "with(x, A => 1, A => 2)", "with(x, A => y -> y)", "with(x, A => (1))", "with(x, (A => 1))", "with(x, A => 1, 2)", "with(x, A[] => 1)", "with(x, a = 1)", "with(x, A => x < 1 || x)",
+    "with(x; A => 1)", "disable_sigint(x)", "disable_sigint() do\n f(x)\nend", " disable_sigint() do f(x) end", "disable_sigint(() -> x)", "disable_sigint()", "disable_sigint(x, 1)", "disable_sigint(x; a = 1)", "disable_sigint(a = 1)", "disable_sigint", ":disable_sigint", "disable_sigint(x)[1]", "x.disable_sigint",
+    "with(x, A => B => 1)", "with(x, A => 1, A => 2)", "with(x, A => y -> y)", "with(x, A => (1))", "with(x, (A => 1))", "with(x, A => 1, 2)", "with(x, A[] => 1)", "with(x, a = 1)", "with(x, A => x < 1 || x)",
     "with(x, A\n=> 1)", "with(x, A =>\n1)", "with(x, A => 1,)", "with(x, A = > 1)", "with(x, A=>1)", "with(() -> x, A => 1)[1]", "with(x, 1 => A)", "with(x, A => x ? 1 : 2)", "A[]", " A[]", "A[] + 1", "A => 1", " => 1", "[A => 1]", "f(A => 1)",
     "const A = ScopedValue(1)", "const A = ScopedValue(-1)", "const A = ScopedValue(nothing)", "const A = ScopedValue(\"a\")", "const A = ScopedValue(:a)", "const A = ScopedValue{Int}(1)", "const A = ScopedValue{Union{Int, Nothing}}(-1)",
     "const A = ScopedValue{Vector{Int}}(nothing)", "const A = ScopedValue(x)", "const A = ScopedValue()", "const A = ScopedValue(1, 2)", "const A = ScopedValue{Int}", "const A = ScopedValue{}(1)", "const A = ScopedValue{Int, Int}(1)", "const A = ScopedValue",

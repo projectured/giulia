@@ -478,6 +478,35 @@ const TASK_TEXT = TEXT_FUNCTIONS * """
         return DEPTH[]
     end
     # The task gets the scoped values where it is made, and not where it starts.
+    function run_protected_calls(text::String)
+        log = String[]
+        count = ncodeunits(text)
+        task = @async disable_sigint() do
+            yield()
+            push!(log, "task")
+            return count + 1
+        end
+        value = disable_sigint() do
+            push!(log, "first")
+            yield()
+            return disable_sigint(() -> fetch(task))
+        end
+        push!(log, describe(value))
+        try
+            disable_sigint(() -> divide(count))
+            push!(log, "good")
+        catch exception
+            exception isa DivideError && push!(log, "divide")
+        end
+        for number in 1:3
+            half = disable_sigint() do
+                number == 2 && return nothing
+                return Point(number, 0.5)
+            end
+            push!(log, describe(half))
+        end
+        return combine_texts(log)
+    end
     function run_scoped_start(text::String)
         made = with(() -> Task(() -> DEPTH[]), DEPTH => 5)
         with(DEPTH => 6) do
@@ -1029,6 +1058,384 @@ const DECLARED_TEXT = TEXT_FUNCTIONS * """
     end
     """
 
+# A stop by a person. `press` sends the signal of Ctrl-C to the own process, so the place of the stop is the same in each run.
+const STOP_TEXT = TASK_TEXT * """
+    const LIBC = "libc.so.6"
+    struct Box
+        call::Function
+    end
+    function press()
+        ccall((:raise, LIBC), Int32, (Int32,), Int32(2))
+        return nothing
+    end
+    function join_steps(steps::Vector{String})
+        text = steps[1]
+        for place in 2:length(steps)
+            text = combine_texts([text, " ", steps[place]])
+        end
+        return text
+    end
+    # The loop comes to a check, because it has more than 1,024 passes.
+    @noinline function count_to(limit::Int)
+        number = 0
+        while number < limit
+            number = number + 1
+        end
+        return number
+    end
+    function name_exception(exception)
+        exception isa InterruptException && return "stop"
+        return describe(exception)
+    end
+    function run_loop(text::String)
+        number = 0
+        try
+            press()
+            while number >= 0
+                number = xor(number, 1)
+            end
+        catch exception
+            return name_exception(exception)
+        end
+        return "no stop"
+    end
+    function run_late(text::String)
+        press()
+        return "end"
+    end
+    function run_finally(text::String)
+        steps = String[]
+        try
+            try
+                push!(steps, "body")
+            finally
+                press()
+                count_to(5000)
+                push!(steps, "finally")
+            end
+            count_to(5000)
+            push!(steps, "after")
+        catch exception
+            push!(steps, name_exception(exception))
+        end
+        return join_steps(steps)
+    end
+    function run_thrown_finally(text::String)
+        steps = String[]
+        try
+            try
+                try
+                    throw(NotFound(3))
+                finally
+                    press()
+                    count_to(5000)
+                    push!(steps, "finally")
+                end
+            catch exception
+                push!(steps, name_exception(exception))
+                count_to(5000)
+                push!(steps, "after")
+            end
+        catch exception
+            push!(steps, name_exception(exception))
+        end
+        return join_steps(steps)
+    end
+    function leave_finally!(steps::Vector{String})
+        for place in 1:3
+            try
+                try
+                    place == 2 && return place
+                    continue
+                finally
+                    place == 2 && press()
+                    count_to(5000)
+                    push!(steps, "inner")
+                end
+            finally
+                count_to(5000)
+                push!(steps, "outer")
+            end
+        end
+        return 0
+    end
+    function run_left_finally(text::String)
+        steps = String[]
+        try
+            leave_finally!(steps) == 2 && push!(steps, "2")
+            count_to(5000)
+            push!(steps, "after")
+        catch exception
+            push!(steps, name_exception(exception))
+        end
+        return join_steps(steps)
+    end
+    function run_catch_in_finally(text::String)
+        steps = String[]
+        try
+            try
+                push!(steps, "body")
+            finally
+                try
+                    press()
+                    throw(NotFound(4))
+                catch exception
+                    count_to(5000)
+                    push!(steps, name_exception(exception))
+                end
+                count_to(5000)
+                push!(steps, "finally")
+            end
+            count_to(5000)
+        catch exception
+            push!(steps, name_exception(exception))
+        end
+        return join_steps(steps)
+    end
+    function run_protected(text::String)
+        steps = String[]
+        try
+            number = disable_sigint() do
+                press()
+                disable_sigint() do
+                    push!(steps, "inner")
+                    return nothing
+                end
+                return count_to(5000)
+            end
+            number == 5000 && push!(steps, "5000")
+            count_to(5000)
+            push!(steps, "after")
+        catch exception
+            push!(steps, name_exception(exception))
+        end
+        return join_steps(steps)
+    end
+    function run_protected_value(text::String)
+        box = Box(() -> count_to(7))
+        value = disable_sigint(box.call)
+        return join_steps([describe(value), describe(disable_sigint(() -> "text"))])
+    end
+    function fail_protected(place::Int)
+        disable_sigint() do
+            throw(NotFound(place))
+        end
+        return nothing
+    end
+    function run_failed_protection(text::String)
+        steps = String[]
+        try
+            try
+                fail_protected(5)
+            catch exception
+                push!(steps, name_exception(exception))
+            end
+            press()
+            count_to(5000)
+            push!(steps, "after")
+        catch exception
+            push!(steps, name_exception(exception))
+        end
+        return join_steps(steps)
+    end
+    function run_scopes(text::String)
+        steps = String[]
+        try
+            with(DEPTH => 3) do
+                push!(steps, show_number(DEPTH[]))
+                press()
+                count_to(5000)
+                push!(steps, "after")
+                return nothing
+            end
+        catch exception
+            push!(steps, name_exception(exception))
+        end
+        push!(steps, show_number(DEPTH[]))
+        return join_steps(steps)
+    end
+    function press_and_count(limit::Int)
+        press()
+        return count_to(limit)
+    end
+    function run_waiting(text::String)
+        steps = String[]
+        condition = Base.Condition()
+        task = @async begin
+            press()
+            count_to(5000)
+            push!(steps, "task")
+        end
+        try
+            wait(condition)
+        catch exception
+            push!(steps, name_exception(exception))
+        end
+        push!(steps, show_number(notify(condition)))
+        wait(task)
+        return join_steps(steps)
+    end
+    function run_waiting_task(text::String)
+        steps = String[]
+        task = @async press_and_count(5000)
+        try
+            wait(task)
+        catch exception
+            push!(steps, name_exception(exception))
+        end
+        push!(steps, describe(fetch(task)))
+        return join_steps(steps)
+    end
+    function run_ready(text::String)
+        steps = String[]
+        condition = Base.Condition()
+        task = @async begin
+            notify(condition, 8)
+            press()
+            count_to(5000)
+            push!(steps, "task")
+        end
+        try
+            wait(condition) isa Int && push!(steps, "8")
+            count_to(5000)
+            push!(steps, "after")
+        catch exception
+            push!(steps, name_exception(exception))
+        end
+        wait(task)
+        return join_steps(steps)
+    end
+    function run_line(text::String)
+        steps = String[]
+        task = @async begin
+            press()
+            yield()
+            push!(steps, "task")
+        end
+        try
+            yield()
+            push!(steps, "first")
+            count_to(5000)
+            push!(steps, "after")
+        catch exception
+            push!(steps, name_exception(exception))
+        end
+        wait(task)
+        return join_steps(steps)
+    end
+    function run_ended_task(text::String)
+        steps = String[]
+        condition = Base.Condition()
+        @async begin
+            push!(steps, "task")
+            press()
+        end
+        try
+            wait(condition)
+        catch exception
+            push!(steps, name_exception(exception))
+        end
+        return join_steps(steps)
+    end
+    function run_protected_wait(text::String)
+        steps = String[]
+        condition = Base.Condition()
+        @async begin
+            press()
+            count_to(5000)
+            push!(steps, "task")
+            notify(condition, 9)
+        end
+        try
+            disable_sigint() do
+                push!(steps, describe(wait(condition)))
+                count_to(5000)
+                push!(steps, "inside")
+            end
+            count_to(5000)
+            push!(steps, "after")
+        catch exception
+            push!(steps, name_exception(exception))
+        end
+        return join_steps(steps)
+    end
+    function run_protected_task(text::String)
+        steps = String[]
+        condition = Base.Condition()
+        task = @async disable_sigint() do
+            press()
+            count_to(5000)
+            push!(steps, "task")
+        end
+        try
+            wait(condition)
+        catch exception
+            push!(steps, name_exception(exception))
+        end
+        wait(task)
+        return join_steps(steps)
+    end
+    function count_quietly(limit::Int)
+        declares(throws_nothing)
+        number = 0
+        while number < limit
+            number = number + 1
+        end
+        return number
+    end
+    function count_same(limit::Int)
+        declares(same_result)
+        number = 0
+        while number < limit
+            number = number + 1
+        end
+        return number
+    end
+    function run_declared(text::String)
+        steps = String[]
+        try
+            press()
+            count_quietly(5000)
+        catch exception
+            push!(steps, name_exception(exception))
+        end
+        try
+            press()
+            count_same(5000)
+        catch exception
+            push!(steps, name_exception(exception))
+        end
+        push!(steps, describe_state(current_task().state))
+        return join_steps(steps)
+    end
+    function run_after(text::String)
+        return show_number(count_to(5000))
+    end
+    function fail_alone(text::String)
+        press()
+        return show_number(count_to(5000))
+    end
+    function fail_other(text::String)
+        condition = Base.Condition()
+        @async press_and_count(5000)
+        wait(condition)
+        return "no stop"
+    end
+    function fail_twice(text::String)
+        disable_sigint() do
+            press()
+            press()
+        end
+        return "no stop"
+    end
+    """
+
+const STOP_RESULTS = ["run_loop" => "stop", "run_late" => "end", "run_after" => "5000", "run_finally" => "body finally stop", "run_thrown_finally" => "finally stop",
+                      "run_left_finally" => "inner outer inner outer 2 stop", "run_catch_in_finally" => "body place4 finally stop", "run_protected" => "inner 5000 stop",
+                      "run_protected_value" => "7 text", "run_failed_protection" => "place5 stop", "run_scopes" => "3 stop 0", "run_waiting" => "stop 0 task",
+                      "run_waiting_task" => "stop 5000", "run_ready" => "8 stop task", "run_line" => "first stop task", "run_ended_task" => "task stop",
+                      "run_protected_wait" => "task 9 inside stop", "run_protected_task" => "stop task", "run_declared" => "stop stop runnable"]
+
 "The messages about the method `f(Int)` with a body, or those of the reader."
 function find_messages(body)
     text = "struct Own\n x::Int\nend\nconst DEPTH = ScopedValue(0)\nconst LIBC = \"libc.so.6\"\nfunction g()\n return 1\nend\nfunction h(y::Int)\n return y\nend\n" *
@@ -1097,10 +1504,27 @@ end
         @test startswith(results["run_measure_broken"], "`call_larger(Int)` declares `ends`, and its measure is not smaller")
         @test [results[name] for name in ("run_same_make", "run_inside_other", "run_throws_body", "run_measure_tasks", "run_measure_start")] == ["1", "2", "caught", "3 5", "4"]
     end
+
+    @testset "a stop by a person is an exception of the first task" begin
+        for safety_level in (0, 1, 2)
+            program = compile_program(STOP_TEXT; safety_level)
+            for settings in ((), EACH_CHECK)
+                results = withenv(() -> run_calls(program, first.(STOP_RESULTS) .=> ""), settings...)
+                @test (safety_level, first.(STOP_RESULTS) .=> [result.text for result in results]) == (safety_level, STOP_RESULTS)
+            end
+            for (name, slots) in ("fail_alone" => ["count_to(Int)", "fail_alone(String)"], "fail_other" => ["fail_other(String)"])
+                result = only(run_calls(program, [name => ""]))
+                @test (result.outcome, result.text, result.exception, first.(result.waiting.calls)) == (Giulia.stopped, "InterruptException()", "InterruptException", slots)
+            end
+            result = only(run_calls(program, ["fail_twice" => ""]))
+            @test (result.outcome, result.text) == (Giulia.crashed, "signal 2")
+        end
+    end
 end
 
 @testset "the errors of a task" begin
     async_form, task_form, schedule_form, notify_form = Compiler.ASYNC_FORM, Compiler.TASK_FORM, Compiler.SCHEDULE_FORM, Compiler.NOTIFY_FORM
+    disable_form = "write `disable_sigint() do … end` or `disable_sigint(f)`"
     for (body, message) in (
         "y = @async" => "`@async`: $async_form", "y = @async()" => "`@async()`: $async_form", "y = @async(g(), 1)" => "`@async(g(), 1)`: $async_form",
         "y = @async x -1" => "`@async x -1`: $async_form", "y = Base.@async g()" => "`Base.@async g()`: $async_form", "y = @spawn g()" => "`@spawn g()`: $(Compiler.SPAWN_FORM)",
@@ -1112,6 +1536,8 @@ end
         "y = schedule(Task(g), 1; error = 5)" => "the keyword error needs Bool, the value gives Int", "yield(1)" => "`yield(1)`: `yield()` takes no value",
         "y = current_task(1)" => "`current_task(1)`: `current_task()` takes no value", "y = Base.Condition(1)" => "`Base.Condition(1)`: `Base.Condition()` takes no value",
         "y = Condition()" => "there is no function or struct Condition; the condition on which tasks wait is `Base.Condition`",
+        "y = disable_sigint()" => "`disable_sigint()`: $disable_form", "y = disable_sigint(g, 1)" => "`disable_sigint(g, 1)`: $disable_form",
+        "y = disable_sigint(5)" => "a call needs a function, the value gives Int",
         "y = notify()" => "`notify()`: `notify` needs a value", "y = notify(Base.Condition(), 1, 2)" => notify_form, "y = notify(Base.Condition(); any = true)" => notify_form,
         "wait(x)" => "wait needs a Task or a Base.Condition, x gives Int", "wait(Own(1))" => "wait needs a Task or a Base.Condition, Own gives Own",
         "y = fetch(x)" => "fetch needs Task, x gives Int", "y = fetch(Base.Condition())" => "fetch needs Task, Base.Condition gives Base.Condition",
@@ -1119,7 +1545,7 @@ end
         @test (body, find_messages(body)) == (body, [message])
     end
     for body in ("y = @async g()", "@async begin\n g()\n end", "y = Task(g)", "y = Task(() -> h(x))", "y = schedule(Task(g), nothing; error = false)", "wait(@async g())", "y = fetch(@async g())::Int",
-                 "y = wait(Base.Condition())", "y = notify(Base.Condition(), x; all = false, error = true)", "y = current_task().state", "y = @async 1\n y.result isa Int || return 2")
+                 "y = wait(Base.Condition())", "y = notify(Base.Condition(), x; all = false, error = true)", "y = disable_sigint(() -> x)::Int", "disable_sigint() do\n g()\n end", "y = current_task().state", "y = @async 1\n y.result isa Int || return 2")
         @test (body, find_messages(body)) == (body, String[])
     end
 end

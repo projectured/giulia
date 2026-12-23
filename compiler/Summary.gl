@@ -1393,8 +1393,8 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
             add_step!(facts, STEP_HOLD, 0, element, node)
         end
         return value
-    elseif name == NAME_WITH
-        # The call runs after the values of the pairs. Each method that reads such a value says so in its own facts.
+    elseif calls_first_value(name)
+        # The call runs after the values of the pairs of a `with`. Each method that reads such a value says so in its own facts.
         for index in 2:length(node.children)
             pair = node.children[index]
             add_value_steps!(facts, checker, pair.children[2])

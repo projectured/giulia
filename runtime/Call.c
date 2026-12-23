@@ -3,6 +3,7 @@
 // and the process continues after the call. A full stack is an exception too: the run goes on at the last `try` that waits.
 
 #include "Runtime.h"
+#include <errno.h>
 #include <signal.h>
 #include <sys/mman.h>
 #include <sys/time.h>
@@ -80,6 +81,55 @@ static void handle_full_stack(int number, siginfo_t *information, void *context)
     end_run(STACK_FULL);
 }
 
+// The stop by a person.
+//
+// Ctrl-C in a terminal sends `SIGINT`. The first one asks the run for a stop, and the timer sends the signal again each millisecond until the stop arrived
+// (`ask_for_stop` of `Machine.c`). A second one from the person ends the process, because a C function can hold the thread for ever. So does the first one
+// while no function runs.
+static volatile bool is_running;
+static timer_t stop_timer;
+
+static void set_stop_timer(long pause) {
+    struct itimerspec times = {.it_interval = {0, pause}, .it_value = {0, pause}};
+    timer_settime(stop_timer, 0, &times, NULL);
+}
+
+static void handle_interrupt(int number, siginfo_t *information, void *context) {
+    (void)number;
+    (void)context;
+    int error = errno;
+    bool is_repeated = information->si_code == SI_TIMER;
+    if (is_repeated && !is_stop_asked) {
+        set_stop_timer(0);
+    } else if (is_repeated) {
+        ask_for_stop();
+    } else if (is_running && !is_stop_asked) {
+        ask_for_stop();
+        set_stop_timer(1000000);
+    } else {
+        end_at_interrupt();
+    }
+    errno = error;
+}
+
+// Ends the process as a `SIGINT` without a handler does, so that a shell knows why.
+void end_at_interrupt(void) {
+    signal(SIGINT, SIG_DFL);
+    raise(SIGINT);
+}
+
+// From now on, `SIGINT` stops the function that runs. A process that ignores the signal, as one in the background of a shell, still ignores it.
+void take_interrupts(void) {
+    struct sigaction before, interrupt = {.sa_sigaction = handle_interrupt, .sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART};
+    if (sigaction(SIGINT, NULL, &before) == 0 && before.sa_handler == SIG_IGN) return;
+    struct sigevent event = {.sigev_notify = SIGEV_SIGNAL, .sigev_signo = SIGINT};
+    if (timer_create(CLOCK_MONOTONIC, &event, &stop_timer) < 0 || sigaction(SIGINT, &interrupt, NULL) < 0) fail("cannot handle the signals");
+    sigset_t signals;
+    sigemptyset(&signals);
+    sigaddset(&signals, SIGINT);
+    sigprocmask(SIG_UNBLOCK, &signals, NULL);
+}
+
 // Copies of the process keep what this function does.
 void prepare_calls(size_t memory_size) {
     prepare_pages(memory_size, leave_function);
@@ -126,7 +176,9 @@ enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot
     function.uc_stack = (stack_t){.ss_sp = stack_start, .ss_size = RESERVE_SIZE + STACK_SIZE};
     function.uc_link = &call.caller;
     makecontext(&function, enter_function, 0);
+    is_running = true;
     if (swapcontext(&call.caller, &function) < 0) fail("cannot call a function");
+    is_running = false;
     if (call.outcome != COMPLETE || is_stack_full) madvise(stack_start, RESERVE_SIZE + STACK_SIZE, MADV_DONTNEED);     // more than 8 MB
     if (call.outcome == COMPLETE) check_memory(program->table);
     return call.outcome;

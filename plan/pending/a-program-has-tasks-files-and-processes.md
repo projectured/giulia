@@ -835,7 +835,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   ends the run.
 - [x] **Part 2.2: the tasks.** **Done on 2026-12-23** ([below](#facts-of-part-22)). The types, `@async`, the line, the switch, the stacks, the search, `schedule`, `wait`, `notify`, `fetch`, `yield`, and the exceptions of a task. *Done when* the order of random
   programs is that of stock Julia, also with a search at each check, and a task that nobody reaches gives its stack back.
-- [ ] **Part 2.3: the stop.** *Done when* a loop without calls stops at Ctrl-C with an `InterruptException` that a `catch` takes, and each rule of "The stop" has a test.
+- [x] **Part 2.3: the stop.** **Done on 2026-12-23** ([below](#facts-of-part-23)). *Done when* a loop without calls stops at Ctrl-C with an `InterruptException` that a `catch` takes, and each rule of "The stop" has a test.
 - [ ] **Part 2.4: the time.** `sleep`, `time`, `time_ns`, and the limit of a run that sleeps. *Done when* each one has a test against stock Julia that does not depend on the load of the machine.
 - [ ] **Part 2.5: the library.** The locks, the conditions, the events, the timers and the channels. *Done when* each function gives the result, the exception and the order of stock Julia.
 - [ ] **Part 2.6: the reports, the comparison and the measures.** The report of a failed test with tasks, the rule for an instance, the comparison `tasks`, and measures 1 and 2 of section 14. *Done when* 1,000
@@ -855,6 +855,18 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   - Stock Julia does not survive a full stack in a task, so this test runs without Julia.
   - `Base.@async value` is refused with the message of `@async`. The parser of Julia takes it.
 - **Open for part 2.6:** a task that an instance holds after its request keeps the state `:runnable`. The report of a failed test with tasks, and the measures.
+
+#### Facts of part 2.3
+
+- **The form:** the machine has the word `stop_delays`, and a handler has a ninth word for it. The function of the language is `disable_sigint(f)`, as in Julia. [tasks.md](../../documentation/package/runtime/tasks.md#the-stop-by-a-person)
+  describes the stop.
+- **A signal can be lost.** The check is three instructions, and a signal between the read and the write of the word has no effect. So a timer sends the signal again each millisecond until the stop arrived. The other
+  way is a check of one instruction with a lock, which costs time at each check.
+- **The first task in the line** keeps the value of its wait, and gets the exception at its next check. So a `notify` or a lock that woke it is not lost.
+- **A task that computes gives way** only when the first task can take the stop. While the first task is in a `disable_sigint`, the other tasks compute as before.
+- **The tests:** 19 programs with a stop at a fixed place, which the program makes with `raise`, at each safety level and with a search at each check. 40 real signals to an executable in a loop and in a recursion. The
+  ends of an executable and of `giulia run`. Stock Julia is no reference here, because it takes the signal at another place in each run.
+- **`giulia run`** ends with the signal `SIGINT`, so a shell knows why.
 
 **Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the fixed order with turns and the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,
 whose five uses in the editor become scoped values.

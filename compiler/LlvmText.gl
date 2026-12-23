@@ -1383,10 +1383,11 @@ end
 
 # A handler has the words that `llvm.eh.sjlj.setjmp` needs: one for the frame pointer, the place where the code continues, the stack pointer and
 # two more. LLVM keeps nothing in a register across this place, so a function needs no frame pointer, and nobody fills the first word. The handler
-# before it in the list of the machine follows, and the two words of the machine for the declarations that are active at the start of the `try`.
-const HANDLER_TYPE = "[8 x ptr]"
+# before it in the list of the machine follows, and three words of the machine as they are at the start of the `try`: the delays of a stop, and the two
+# for the active declarations.
+const HANDLER_TYPE = "[9 x ptr]"
 const HANDLER_BEFORE = 5
-const HANDLER_DECLARATIONS = 6
+const HANDLER_STOP_DELAYS = 6
 const MACHINE_HANDLER = 31                   # the entry of the machine for the last handler
 
 # The list of the calls that waited at a throw: `WaitingCalls` of `runtime/Runtime.h`.
@@ -1499,7 +1500,7 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
     catch_continues = false
     if has_catch
         add_label!(writer, "catch", number)
-        restore_declarations!(writer, catch_handler)
+        copy_machine_words!(writer, catch_handler, false)
         writer.node = 0                      # the calls that take the exception belong to no expression
         exception = write_machine_exception!(writer)
         add_line!(writer, ["store ptr ", exception, ", ptr %caught", memory])
@@ -1524,19 +1525,19 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
         if continues
             add_label!(writer, "finally", number)
             leave_handler!(writer, finally_handler)
-            continues = write_scope!(writer, finally_block)
+            continues = write_finally!(writer, finally_block, finally_handler)
             if continues
                 add_line!(writer, ["br label %after_try", number])
             end
         end
         add_label!(writer, "finally_throw", number)
-        restore_declarations!(writer, finally_handler)
+        copy_machine_words!(writer, finally_handler, false)
         writer.node = 0
         pending = combine_texts(["%pending", memory])
         calls = combine_texts(["%finally_calls", memory])
         add_line!(writer, ["store ptr ", write_machine_exception!(writer), ", ptr ", pending])
         add_line!(writer, ["call void ", use_helper!(writer, HELPER_KEEP_CALLS), "(ptr %table, ptr ", calls, ")"])
-        if write_scope!(writer, finally_block)
+        if write_finally!(writer, finally_block, finally_handler)
             writer.node = 0
             write_rethrow!(writer, pending, calls)
         end
@@ -1553,6 +1554,17 @@ function write_scope!(writer::LlvmWriter, block::Node)::Bool
     return write_statements!(writer, block)
 end
 
+# Write a copy of a `finally` block. A stop by a person waits until its end, so the block has one more delay than the `try`.
+function write_finally!(writer::LlvmWriter, block::Node, handler::String)::Bool
+    before = add_value!(writer, ["load i64, ptr ", get_handler_word!(writer, handler, HANDLER_STOP_DELAYS)])
+    write_stop_delays!(writer, add_value!(writer, ["add i64 ", before, ", 1"]))
+    continues = write_scope!(writer, block)
+    if continues
+        write_stop_delays!(writer, add_value!(writer, ["load i64, ptr ", get_handler_word!(writer, handler, HANDLER_STOP_DELAYS)]))
+    end
+    return continues
+end
+
 # Fill a handler and put it into the list of the machine. The code continues at the label `caught` when a throw takes the handler. The attribute
 # `returns_twice` keeps LLVM from joining the places of two values in the frame. Without it, the code after the first return can change a place that the
 # code after the second return reads.
@@ -1562,7 +1574,7 @@ function enter_handler!(writer::LlvmWriter, handler::String, caught::String, fin
     place = get_machine_entry!(writer, MACHINE_HANDLER)
     before = add_value!(writer, ["load ptr, ptr ", place])
     add_line!(writer, ["store ptr ", before, ", ptr ", get_handler_word!(writer, handler, HANDLER_BEFORE)])
-    copy_declarations!(writer, handler, true)
+    copy_machine_words!(writer, handler, true)
     jump = add_value!(writer, ["call i32 ", use_helper!(writer, HELPER_SET_JUMP), "(ptr ", handler, ") returns_twice"])
     is_thrown = add_value!(writer, ["icmp ne i32 ", jump, ", 0"])
     number = make_label_number!(writer)
@@ -1575,21 +1587,17 @@ function enter_handler!(writer::LlvmWriter, handler::String, caught::String, fin
     push!(writer.handler_catches, length(writer.catches))
 end
 
-# Give the machine the declarations that were active at the start of the `try` of a handler. A throw jumps over the ends of the methods that it
-# leaves, where they write the old value of their word back.
-function restore_declarations!(writer::LlvmWriter, handler::String)
-    copy_declarations!(writer, handler, false)
-end
-
-# Copy the two words of the active declarations from the machine to a handler, or back. Only the code of the safety level 2 writes these words.
-function copy_declarations!(writer::LlvmWriter, handler::String, is_kept::Bool)
-    if get_safety_level(writer.checker.program) != 2
-        return
+# Copy the delays of a stop and the active declarations from the machine to a handler, or back. A throw jumps over the ends of the blocks and of the methods
+# that it leaves, where they write the old value of their word back. Only the code of the safety level 2 writes the words of the declarations.
+function copy_machine_words!(writer::LlvmWriter, handler::String, is_kept::Bool)
+    places = [STOP_DELAYS_PLACE]
+    if get_safety_level(writer.checker.program) == 2
+        push!(places, ACTIVE_DECLARATION_PLACE)
+        push!(places, ACTIVE_WRITES_DECLARATION_PLACE)
     end
-    places = [ACTIVE_DECLARATION_PLACE, ACTIVE_WRITES_DECLARATION_PLACE]
     for index in 1:length(places)
         entry = get_machine_entry!(writer, places[index])
-        word = get_handler_word!(writer, handler, HANDLER_DECLARATIONS + index - 1)
+        word = get_handler_word!(writer, handler, HANDLER_STOP_DELAYS + index - 1)
         source = word
         target = entry
         if is_kept
@@ -1626,7 +1634,7 @@ function leave_handlers!(writer::LlvmWriter, loop::Int)
             for index in 1:writer.handler_catches[place]
                 push!(writer.catches, catches[index])
             end
-            write_scope!(writer, finally_block)
+            write_finally!(writer, finally_block, writer.handlers[place])
             writer.catches = catches
         end
         place = place - 1
@@ -2247,7 +2255,8 @@ function can_miss_value(node::Node)
     elseif node.kind == NODE_FIELD
         return node.children[1].type == NAME_TASK
     end
-    return calls_method(node) || node.kind == NODE_CALL && node.name == NAME_FETCH || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_CALL && node.name == NAME_WITH
+    return calls_method(node) || node.kind == NODE_CALL && node.name == NAME_FETCH || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE ||
+           node.kind == NODE_CALL && calls_first_value(node.name)
 end
 
 # Stop the run when a use needs the value of a call that gives none.

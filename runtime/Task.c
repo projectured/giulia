@@ -17,7 +17,7 @@ static const size_t CHANGES_SIZE = 4 << 20, CLOSED_SIZE = 4096, RESERVE_SIZE = 1
 
 TaskLine main_tasks;
 const CallStack *call_stack;
-volatile bool is_switching;
+volatile bool is_switching, is_stop_asked;
 
 static Machine *get_machine(char **table) { return (Machine *)table[0]; }
 
@@ -71,6 +71,7 @@ static void save_words(const Machine *machine, TaskRecord *record) {
     record->active_throws = machine->active_throws;
     memcpy(record->active_measures, machine->active_measures, sizeof record->active_measures);
     record->entry_stack = get_entry_stack();
+    record->stop_delays = machine->stop_delays;
 }
 
 static void load_words(Machine *machine, const TaskRecord *record) {
@@ -79,6 +80,7 @@ static void load_words(Machine *machine, const TaskRecord *record) {
     machine->active_declaration = record->active_declaration;
     machine->active_writes_declaration = record->active_writes_declaration;
     machine->active_throws = record->active_throws;
+    machine->stop_delays = record->stop_delays;
     memcpy(machine->active_measures, record->active_measures, sizeof record->active_measures);
     set_stack(&record->stack, record->entry_stack);
 }
@@ -305,9 +307,39 @@ static Task *find_current_task(char **table) {
     return tasks->current->task;
 }
 
+// A person asked for a stop, as with Ctrl-C. The first task gets the exception: at once when it runs, or as the end of its wait. Then it is the next one that
+// runs. When it stands in the line, its wait ended already with a value that another task gave to nobody else, so it gets the exception at its next check.
+// It also gets it later while it is in a `finally` or in a `disable_sigint`. This gives whether the first task is now the next one.
+static bool take_stop(char **table) {
+    Machine *machine = get_machine(table);
+    TaskLine *tasks = machine->tasks;
+    TaskRecord *record = &tasks->first_record;
+    Task *task = record->task;
+    bool is_current = tasks->current == record;
+    machine->checks_left = 0;           // the next check comes here again when the exception must wait
+    if ((is_current ? machine->stop_delays : record->stop_delays) > 0) return false;
+    if (is_current && (!task || task->wait == WAIT_NONE)) {
+        is_stop_asked = false;
+        throw_in_run(table, make_interrupt(table));
+    }
+    bool is_ready = task->wait == WAIT_LINE;
+    take_from_list(tasks, task);
+    if (!is_ready) {
+        is_stop_asked = false;
+        task->given = make_interrupt(table);
+        task->is_exception = true;
+    }
+    task->wait = WAIT_LINE;
+    task->next = tasks->first;
+    tasks->first = task;
+    if (!tasks->last) tasks->last = task;
+    return true;
+}
+
 // Lets the task that runs wait in a list, and gives the value that ends its wait. An exception can end it too.
 static char *wait_in_list(char **table, TaskList *list, char *holder, enum TaskWait wait) {
     TaskLine *tasks = get_machine(table)->tasks;
+    if (is_stop_asked) take_stop(table);
     if (!tasks->first) stop_in_run(table, FAULT_WAIT, 0, 0);
     Task *task = find_current_task(table);
     if (task->wait != WAIT_NONE) throw_error(table, "the task waits already");
@@ -321,6 +353,11 @@ static char *wait_in_list(char **table, TaskList *list, char *holder, enum TaskW
     task->is_exception = false;
     if (is_exception) throw_in_run(table, value);
     return value;
+}
+
+// A check of the code found the stop. This is the one place where a task gives way without a wait.
+void stop_at_check(char **table) {
+    if (take_stop(table)) wait_in_list(table, (TaskList *)&get_machine(table)->tasks->first, NULL, WAIT_LINE);
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the functions of the language
@@ -357,6 +394,7 @@ void schedule_task(char **table, Task *task, char *value, bool is_exception, con
 void yield_task(char **table) {
     check_task_use(table, "yield", true);
     TaskLine *tasks = get_machine(table)->tasks;
+    if (is_stop_asked) take_stop(table);
     if (tasks->first) wait_in_list(table, (TaskList *)&tasks->first, NULL, WAIT_LINE);
 }
 
@@ -403,6 +441,7 @@ _Noreturn static void end_task(char **table, Task *task) {
     unlink_record(tasks, record);
     finish_switch(tasks);
     tasks->ended = record;
+    if (is_stop_asked) take_stop(table);
     continue_line(table);
     fail("a task went on after its end");
 }

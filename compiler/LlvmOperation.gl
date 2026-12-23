@@ -514,6 +514,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_backtrace!(writer, node)
     elseif node.name == NAME_WITH
         return write_with!(writer, node)
+    elseif node.name == NAME_DISABLE_SIGINT
+        return write_disable_sigint!(writer, node)
     elseif is_task_name(node.name) || is_wait_name(node.name)
         return write_task_call!(writer, node)
     elseif node.name == NAME_SQRT

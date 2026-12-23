@@ -145,8 +145,8 @@ typedef struct Call {
 } Call;
 
 // The handler of a `try` in the frame of its function. The code fills the second and the third word as `llvm.eh.sjlj.setjmp` needs them: the
-// place where the code continues, and the stack pointer. The handler before it in the list of the machine follows. Two words that only the code
-// reads and writes come after it.
+// place where the code continues, and the stack pointer. The handler before it in the list of the machine follows. Three words that only the
+// code reads and writes come after it.
 typedef struct Handler {
     void *registers[5];
     struct Handler *before;
@@ -258,6 +258,7 @@ typedef struct TaskRecord {
     ScopedChange *changes;
     int64_t change_count, change_room;
     const char *const *entry_stack;
+    int64_t stop_delays;
     struct TaskRecord *before, *next;
     int64_t first_held, held_count;     // in a search: the values that the words of the stack point into, in the list of the held values
 } TaskRecord;
@@ -368,9 +369,14 @@ typedef struct {
     void (*wait_for_task)(char **table, Task *task, const int64_t *types);
     char *(*wait_for_notice)(char **table, TaskList *condition);
     int64_t (*notify_tasks)(char **table, TaskList *condition, char *value, bool wakes_all, bool is_exception);
-    // Only the process uses the rest.
+    // Only the process uses this one.
     TaskLine *tasks;
+    // How many `finally` blocks and calls of `disable_sigint` the task that runs is in. A stop by a person waits while it is not 0. The code of a `try`
+    // keeps the number at its start and writes it back when it takes an exception.
+    int64_t stop_delays;
+    // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
+    int64_t name_count;
     char *region;
     void (*leave)(void);
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
@@ -443,6 +449,8 @@ bool has_code(Program *program, int64_t offset);
 const char *get_code(Program *program, int64_t offset);
 
 void prepare_calls(size_t memory_size);
+void take_interrupts(void);
+void end_at_interrupt(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 bool was_stack_full(void);
 int64_t read_processor_time(void);
@@ -463,7 +471,8 @@ bool was_reference_emptied(void);
 // The tasks (`Task.c`). `is_switching` is true while the words of the machine belong to no task, so a signal must not read the stack then.
 extern TaskLine main_tasks;
 __attribute__((visibility("hidden"))) extern const CallStack *call_stack;     // that of the task that runs; the entries of the machine read it
-extern volatile bool is_switching;
+// `is_stop_asked` is true from Ctrl-C on until the first task gets the exception.
+extern volatile bool is_switching, is_stop_asked;
 void start_tasks(Machine *machine, const CallStack *stack);
 void find_task_values(char **table);
 void list_task_values(char **table);
@@ -486,6 +495,10 @@ _Noreturn void throw_task_failure(char **table, Task *task);
 void check_task_use(char **table, const char *function_name, bool is_wait);
 Task *make_task_object(char **table, const int64_t *types);
 void note_task_failure(char **table, Task *task);
+void stop_at_check(char **table);
+char *make_interrupt(char **table);
+void ask_for_stop(void);
+bool has_stop_ended_run(void);
 char *call_function_value(char **table, char *function);
 int64_t get_named_symbol(char **table, const char *name);
 void hold_task_words(char **table, const char *const *words, int64_t count, const ScopedChange *changes, int64_t change_count);

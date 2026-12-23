@@ -2795,7 +2795,7 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
     end
     if node.name == NAME_HASMETHOD
         return find_question_type!(checker, node)
-    elseif node.name == NAME_WITH
+    elseif calls_first_value(node.name)
         return find_with_type!(checker, node)
     elseif node.name == NAME_RETHROW
         return NAME_NOTHING

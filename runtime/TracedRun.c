@@ -257,6 +257,7 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.end_call = end_call;
     machine.note_write = note;
     machine.names = table->names;
+    machine.name_count = table->slot_count;
     machine.scoped_values = &side->scoped_values;
     machine.tasks = &side->tasks;
     *side_machine = (SideMachine){machine, side};

@@ -259,6 +259,11 @@ static RARE void continue_calls(WaitingCalls *list, const WaitingCalls *kept, co
     add_calls(list, *entry_stack - 1, false, entry_stack + 1, end);
 }
 
+// The exceptions that need no memory of the run: a full stack, and the stop by a person. Each one is one value for the process, outside of the region.
+static const char FULL_STACK_TYPE[] = "StackOverflowError", INTERRUPT_TYPE[] = "InterruptException";
+typedef struct { _Alignas(8) char header[HEADER_SIZE]; char data[8]; } EmptyException;
+static EmptyException full_stack_exception, interrupt_exception;
+
 // Writes the fault of a run, which keeps the numbers that its reason needs: none for `error`, whose text is the reason, and the slot of the method with the
 // place of the condition for a broken condition, whose text is the value of the method or "". A broken declaration keeps the slot of the method with
 // the number of the fact, and its text is the name of the function that the run called or of the type of the exception that left the method, or ""
@@ -347,6 +352,11 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         fault.second = 0;
         break;
     case FAULT_THROWN: {
+        if ((const char *)first == interrupt_exception.data) {      // a program without its type has no description for the print
+            set_fault(sprintf(fault_text, "%s()", INTERRUPT_TYPE));
+            fault.first = *(const int32_t *)interrupt_exception.header;
+            break;
+        }
         size_t size;
         print_open_value(table, (const char *)&first, &printed_value, &size);
         fault.text = printed_value;
@@ -401,8 +411,20 @@ bool has_type_name(char **table, const char *value, const char *type_name) {
 //
 // The exception is one value for the process, outside of the region, because the run can have no stack for a function that makes it. It has no
 // fields, so the program can not tell it from another one. The handler of the signal writes the number of its type, which it finds by the name.
-static const char FULL_STACK_TYPE[] = "StackOverflowError";
-static struct { _Alignas(8) char header[HEADER_SIZE]; char data[8]; } full_stack_exception;
+//
+// `make_empty_exception` writes the number of the type of such an exception, or 0 when the program has no type with this name.
+static char *make_empty_exception(EmptyException *exception, Text *const *names, int64_t slot_count, const char *type_name) {
+    int64_t slot = slot_count;
+    while (slot > 0 && !(names[slot] && has_text(names[slot], type_name))) slot--;
+    memcpy(exception->header, &slot, sizeof slot);
+    return exception->data;
+}
+
+// The exception of a stop by a person. It is one value for the process too, because the run can have no memory for it.
+char *make_interrupt(char **table) {
+    const Machine *run = get_machine(table);
+    return make_empty_exception(&interrupt_exception, run->names, run->name_count, INTERRUPT_TYPE);
+}
 
 // Whether the instruction is the one of `read_limit_page` that reads the page.
 __attribute__((visibility("hidden"))) extern const char full_stack_access[];
@@ -425,11 +447,8 @@ RARE const Handler *throw_full_stack(const Program *program, const char *instruc
         write_fault(program->table, FAULT_STACK, 0, 0);
         return NULL;
     }
-    int64_t slot = program->slot_count;
-    while (slot > 0 && !(program->names[slot] && has_text(program->names[slot], FULL_STACK_TYPE))) slot--;
-    if (slot == 0) fail("the program has no type for the exception of a full stack");
-    memcpy(full_stack_exception.header, &slot, sizeof slot);
-    machine.exception = full_stack_exception.data;
+    machine.exception = make_empty_exception(&full_stack_exception, program->names, program->slot_count, FULL_STACK_TYPE);
+    if (*(const int64_t *)full_stack_exception.header == 0) fail("the program has no type for the exception of a full stack");
     machine.handler = handler->before;
     leave_measures(&machine, handler);
     leave_scopes(machine.scoped_values, handler);
@@ -551,7 +570,7 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
 // Continues the run at the handler of the last `try` that waits, or ends the run without one.
 _Noreturn static void continue_throw(char **table, char *exception) {
     Machine *machine = get_machine(table);
-    if (exception == full_stack_exception.data)
+    if (exception == full_stack_exception.data || exception == interrupt_exception.data)
         leave_throws(table, FAULT_STACK, NULL);
     else
         leave_throws(table, FAULT_THROWN, exception);
@@ -2382,6 +2401,20 @@ static void arrive_at_check(char **table) {
     } else {
         run->checks_left = CHECKS_WITHOUT_STOP;
     }
+    if (is_stop_asked) stop_at_check(table);
+}
+
+// The handler of a signal calls this. The code of a check reads the word, counts it down and writes it, so a signal between the read and the write is lost.
+// So the signal comes again until the stop arrived.
+void ask_for_stop(void) {
+    is_stop_asked = true;
+    machine.checks_left = 0;
+}
+
+// Whether the last run ended with the exception of a stop, or ended before the stop arrived.
+bool has_stop_ended_run(void) {
+    static const char print[] = "InterruptException()";
+    return is_stop_asked || (fault.kind == FAULT_THROWN && fault.size == sizeof print - 1 && memcmp(fault.text, print, sizeof print - 1) == 0);
 }
 
 // The first of `count` free pages in a row, or -1.
@@ -2550,6 +2583,9 @@ void keep_region(void) { is_region_kept = true; }
 void start_run(Program *program, const CallStack *stack) {
     program->table[0] = (char *)&machine;
     machine.names = program->names;
+    machine.name_count = program->slot_count;
+    machine.stop_delays = 0;
+    is_stop_asked = false;
     read_waiting_calls = program->add_waiting_calls;
     machine.active_declaration = 0;     // a run that a fault ended did not write the old value back
     machine.active_writes_declaration = 0;

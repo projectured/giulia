@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 116 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 117 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -84,8 +84,10 @@
 #   113    wait_for_task(table, task, types)             returns at the end of a task, or throws a `TaskFailedException`
 #   114    wait_for_notice(table, condition)             gives the value of the `notify` that ends the wait
 #   115    notify_tasks(table, condition, value, wakes_all, is_exception)   gives the number of the tasks that go on
-# Only the run process uses the last one:
+# Only the run process uses the next one:
 #   116    tasks                                         the address of the line of the tasks
+# `try`, `finally` and `disable_sigint` use the last one:
+#   117    stop_delays                                   in how many `finally` blocks and calls of `disable_sigint` the task is, so that a stop waits
 # `runtime/Machine.c` and `runtime/Task.c` have these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -153,6 +155,8 @@ const THROWS_RECORD_TYPE = "{ ptr, ptr }"
 const SCOPED_VALUES_PLACE = 106
 # The place of the first function of the tasks.
 const MAKE_TASK_PLACE = 109
+# The place of the word `stop_delays`.
+const STOP_DELAYS_PLACE = 117
 
 # How a run broke the declaration `ends` of a method or of a loop.
 const MEASURE_NEGATIVE = 1                   # the measure is less than 0

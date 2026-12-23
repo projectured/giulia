@@ -287,6 +287,74 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "Ctrl-C stops an executable with an exception that a `catch` can take, and a second one ends the process" begin
+        program = """
+            const LIBC = "libc.so.6"
+            function say(text::String)
+                ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
+                return nothing
+            end
+            function compute(number::Int)       # a loop without calls
+                while number >= 0
+                    number = xor(number, 1)
+                end
+                return number
+            end
+            function count_calls(depth::Int)::Int
+                depth == 0 && return 1
+                return count_calls(depth - 1) + count_calls(depth - 1)
+            end
+            function run_mode(arguments::Vector{String})::Int
+                say("ready\\n")
+                if arguments[1] == "loop"
+                    return compute(1)
+                elseif arguments[1] == "calls"
+                    return count_calls(60)
+                elseif arguments[1] == "finally"
+                    try
+                        return 3
+                    finally
+                        compute(1)
+                    end
+                end
+                try
+                    arguments[1] == "caught calls" && return count_calls(60)
+                    return compute(1)
+                catch exception
+                    exception isa InterruptException && return 7
+                end
+                return 0
+            end
+            """
+        # Start the program, press Ctrl-C when it says that it is ready, and press it again as long as the program runs when `is_repeated`.
+        function press(path, mode; is_repeated = false)
+            errors = IOBuffer()
+            process = open(pipeline(ignorestatus(`$path $mode`); stderr = errors))
+            readline(process)
+            kill(process, Base.SIGINT)
+            limit = time() + 60
+            while is_repeated && process_running(process) && time() < limit
+                sleep(0.02)
+                kill(process, Base.SIGINT)
+            end
+            wait(process)
+            return (process.termsignal != 0 ? -process.termsignal : process.exitcode, first(split(String(take!(errors)), '\n')))
+        end
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path = joinpath(folder, "run-mode")
+                @test first(send("build", "main", "run_mode(Vector{String})", path)) == 0
+                # A signal can come between the read and the write of the word of a check, so each mode runs many times.
+                for mode in ("caught loop", "caught calls"), _ in 1:20
+                    @test (mode, press(path, mode)) == (mode, (7, ""))
+                end
+                @test press(path, "loop") == press(path, "calls") == (1, "run-mode: InterruptException()")
+                @test press(path, "finally"; is_repeated = true) == (-Base.SIGINT, "")
+            end
+        end
+    end
+
     @testset "an executable calls closures and functions as values, and names them in the reason of its end" begin
         program = """
             struct Cell

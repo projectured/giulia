@@ -122,12 +122,13 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 116 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 117 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
 ([The exceptions that leave a method](#the-exceptions-that-leave-a-method)), the 103rd is the list of the calls that waited at the last throw,
-the 106th is the list of the scoped values ([Scoped values](#scoped-values)), and the 116th is the line of the tasks. The others are functions of
+the 106th is the list of the scoped values ([Scoped values](#scoped-values)), the 116th is the line of the tasks,
+and the 117th is the number of the blocks that delay a stop ([Exceptions](#exceptions)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) and [Task.c](../../../runtime/Task.c) that the code calls through the machine:
 
 | Entry | What it does |
@@ -374,12 +375,16 @@ the exception of a `catch`, and then its type is wider. So the start of the func
 
 ## Exceptions
 
-A `try` keeps a handler of 8 words in the frame of its function. The code fills it as `llvm.eh.sjlj.setjmp` needs it: the second word is the
+A `try` keeps a handler of 9 words in the frame of its function. The code fills it as `llvm.eh.sjlj.setjmp` needs it: the second word is the
 place where the code continues, and the third one is the stack pointer. The first word is for a frame pointer, and nobody fills it. The sixth word holds the handler that waited before, and the entry `handler` of the
 machine then points to the new one. Each way out of the `try` puts the handler before it back into the machine. The entry `throw` takes the
 last handler from the machine and continues at its place with its stack pointer, as `llvm.eh.sjlj.longjmp` does.
 
-A throw jumps over the ends of the methods that it leaves, and each of them would write the old value of its active declaration back. So at
+A stop by a person waits while `stop_delays` of the machine is not 0. Each copy of a `finally` block writes the number of its `try` plus 1 at its start, and the number of its `try` at its end. A
+`disable_sigint` adds 1 before its call and takes it away after it. A throw jumps over these ends, so the seventh word of a handler keeps the number at the start of the `try`, and the code of the `catch`
+writes it back.
+
+A throw also jumps over the ends of the methods that it leaves, and each of them would write the old value of its active declaration back. So at
 the safety level 2, the last two words of a handler keep `active_declaration` and `active_writes_declaration` at the start of the `try`, and the
 code of the `catch` and of the `finally` writes them back before each other thing. The code of the levels 1 and 0 does not use these two words.
 The words of the measures and of the declared exceptions need no place in the handler: the machine takes the records of the calls that an exception leaves away

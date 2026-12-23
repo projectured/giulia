@@ -48,6 +48,7 @@ static void write_answer(enum Outcome outcome, int64_t signal, const Fault *faul
 _Noreturn static void run_copy(int64_t slot, const Text *argument) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);   // the copy ends with the run process
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
+    take_interrupts();                  // the functions of the tests send the signal
     const Text *result = NULL;
     enum Outcome outcome = call_function(&program, header.caller_offset, slot, &result, &argument, header.time_limit);
     const Fault *fault = get_fault();
