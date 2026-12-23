@@ -205,16 +205,29 @@ end
                 ask("set", "kim"; input = make_wrap(1)), ask("merge", "kim", "lea", "--known")
                 @test contains(show("lea"), "x + 1")
 
-                # Otto gets an edit of a method of Nora, and Pia gets the method from Otto. She has all that Nora has, also the function of the method, so a
-                # merge has nothing to say.
+                # Otto gets an edit of a method of Nora, and Pia gets the method from Otto. She has all that Nora has, also the function of the method. So a merge has
+                # nothing to say, and another name of the function is no question.
                 ask("branch", "nora", "main"), ask("branch", "pia", "main"), ask("set", "nora"; input = make_function("slim", "x")), ask("branch", "otto", "nora")
-                ask("set", "pia"; input = make_function("other", "x")), ask("merge", "pia", "nora"), ask("set", "nora"; input = make_function("slim", "x + 1"))
+                ask("set", "pia"; input = make_function("other", "x")), ask("merge", "pia", "nora")
+                ask("set", "nora"; input = make_function("slim", "x + 1"))
                 @test is_good(ask("merge", "nora", "otto", "--known")) && is_good(ask("merge", "otto", "pia", "--only", "slim"))
                 number = find_program("pia")
                 ask("branch", "pia-2", "pia")
                 @test contains(ask("merge", "nora", "pia", "--known"), "\"changes\": []") && find_program("pia") == number
                 ask("rename", "nora", "slim", "lean")
                 @test is_good(ask("merge", "nora", "pia-2", "--known")) && contains(show("pia-2"), "function lean(")
+                # The same when a method went away.
+                foreach(name -> ask("branch", name, "main"), ("nora-2", "pia-3"))
+                ask("set", "nora-2"; input = make_function("thin", "x") * "\nfunction thin(x::Bool)\n    return x\nend"), ask("branch", "otto-2", "nora-2")
+                ask("set", "pia-3"; input = make_function("other", "x")), ask("merge", "pia-3", "nora-2"), ask("delete", "nora-2", "thin(Bool)")
+                @test is_good(ask("merge", "nora-2", "otto-2", "--only", "thin(Bool)")) && is_good(ask("merge", "otto-2", "pia-3", "--only", "thin"))
+                ask("rename", "nora-2", "thin", "narrow")
+                @test is_good(ask("merge", "nora-2", "pia-3", "--known")) && contains(show("pia-3"), "function narrow(")
+
+                # Quin gives a function another name and edits its method. Rose takes only the method, so the name comes with the next merge.
+                ask("branch", "quin", "main"), ask("branch", "rose", "main"), ask("rename", "quin", "wrap", "fold"), ask("set", "quin"; input = make_function("fold", "x + 9"))
+                @test is_good(ask("merge", "quin", "rose", "--only", "fold(Int)")) && contains(show("rose"), "function wrap(x::Int)\n    return x + 9")
+                @test is_good(ask("merge", "quin", "rose")) && contains(show("rose"), "function fold(x::Int)\n    return x + 9")
 
                 # Each of more than 64 definitions has a start of its own.
                 make_sizes(value) = join(("const SIZE_$index = $(value + index)" for index in 1:70), "\n")

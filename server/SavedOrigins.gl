@@ -140,7 +140,8 @@ end
 
 # The lines of the entries of a program. For each definition that an entry behind the program names, they have the nearest programs that git has, in the graph of
 # this definition. Two kinds of programs get no line: one that the program was made from for all definitions, because the commits say this, and one that
-# is behind another program of the lines. A program that the store does not have counts as one that git has.
+# is behind another program of the lines. A program that the store does not have counts as one that git has. When two programs have an entry about it, it gets a
+# line for each one that no program of the lines was made from.
 function find_origin_lines(store::Store, number::Int)
     statement = prepare_query!(store, QUERY_FILE_ORIGINS, "WITH RECURSIVE ancestors(number) AS (
         SELECT ? UNION SELECT origins.origin FROM ancestors JOIN origins ON origins.program = ancestors.number)
@@ -173,10 +174,10 @@ function find_origin_lines(store::Store, number::Int)
     return lines
 end
 
-# The entries behind a program that wait. Those of one definition with one hash stand together. A definition that no entry of the graph names gets a graph of
-# its own in `definitions`, which has only the entries for all definitions.
+# The entries behind a program that wait. A definition that no entry of the graph names gets a graph of its own in `definitions`, which has only the entries for
+# all definitions.
 function read_waiting_origins(store::Store, graph::OriginGraph, definitions::TextTable)
-    statement = prepare_query!(store, QUERY_WAITING_ORIGINS, "SELECT hash, program, definition FROM waiting_origins ORDER BY hash, definition")
+    statement = prepare_query!(store, QUERY_WAITING_ORIGINS, "SELECT hash, program, definition FROM waiting_origins")
     waiting = WaitingOrigin[]
     while next_row!(statement)
         place = find_value(graph.places, read_number_column(statement, 2))
@@ -215,19 +216,9 @@ function add_origin_lines!(lines::Vector{OriginLine}, store::Store, graph::Origi
             olds[origin] = olds[origin] | olds[place] & bits
         end
     end
-    made = 0                                 # the same bits for a program that the store does not have
-    old = 0
-    for index in 1:length(waiting)
-        entry = waiting[index]
-        bits = get_graph_bits(entry.graph, first)
-        made = made | makers[entry.place] & bits
-        old = old | olds[entry.place] & bits
-        if index == length(waiting) || waiting[index + 1].graph != entry.graph || waiting[index + 1].hash != entry.hash
-            if made & xor(old, ALL_BITS) != 0
-                push!(lines, OriginLine(definitions[entry.graph], entry.hash))
-            end
-            made = 0
-            old = 0
+    for entry in waiting
+        if makers[entry.place] & xor(olds[entry.place], ALL_BITS) & get_graph_bits(entry.graph, first) != 0
+            push!(lines, OriginLine(definitions[entry.graph], entry.hash))
         end
     end
 end

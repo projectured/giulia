@@ -8,10 +8,10 @@ const START = make_text("wrap", 1) * make_text("size", 1) * "struct State\n    v
 """
 Call a function with the commands of an agent for some stores that share a git repository. Each branch is also a branch of git. `ask` sends a command to a store, `commit`
 saves a branch of a store and commits it, also with the commits of other branches as parents, and `load` brings a branch of git into a store. `read_file` gives a file
-of the last commit of a branch, or "".
+of the last commit of a branch, or "". `stores` gets the folders of the stores.
 """
-function with_shared_branches(action, count)
-    with_new_stores(count) do folder, servers
+function with_shared_branches(action, count; stores = String[])
+    with_new_stores(count; stores) do folder, servers
         ask(store, arguments...; input = "") = String(chomp(last(servers[store](arguments...; input))))
         exists(branch) = git(folder, "branch", "--list", branch) != ""
         read_file(branch, name) = git(folder, "ls-tree", "--name-only", branch, name) == "" ? "" : git(folder, "show", "$branch:$name") * "\n"
@@ -153,6 +153,41 @@ end
         end
     end
 
+    @testset "the lines of an entry that waits" begin
+        stores = String[]
+        with_shared_branches(2; stores) do ask, commit, load, read_file, folder
+            ask(1, "set", "main"; input = START), commit(1, "main")
+            foreach(branch -> ask(1, "branch", branch, "main"), ("alice", "bob", "carol"))
+            ask(1, "set", "alice"; input = make_text("wrap", 2)), commit(1, "alice")
+            foreach(branch -> ask(1, "merge", "alice", branch, "--only", "wrap"), ("bob", "carol"))
+            ask(1, "set", "bob"; input = make_text("size", 3)), commit(1, "bob"), ask(1, "set", "carol"; input = make_text("fresh", 1)), commit(1, "carol")
+            # Two programs wait for the program of Alice. A program made from both has each line one time.
+            load(2, "bob"), load(2, "carol"), load(2, "main"), ask(2, "merge", "carol", "bob"), commit(2, "bob", "carol")
+            @test read_file("bob", "origins") == read_file("carol", "origins") != ""
+            # The program of Bob is nearer than that of Alice, and his entry says where he got the definition.
+            ask(2, "merge", "bob", "main", "--only", "wrap"), commit(2, "main")
+            @test unique(last.(name_lines(read_file, "main"))) == [read_hash(read_file, "bob")]
+            # A commit with the lines of its parent makes no new entry.
+            count_waiting() = (database = Giulia.open_database(joinpath(stores[2], "store.sqlite"));
+                               only(only(Giulia.run_query!(database, "SELECT COUNT(*) FROM waiting_origins"))))
+            ask(1, "set", "carol"; input = make_text("size", 4)), commit(1, "carol")
+            count = count_waiting()
+            @test load(2, "carol") |> contains("\"commits\": 1") && read_file("carol", "origins") != "" && count_waiting() == count > 0
+        end
+    end
+
+    @testset "a load into a branch whose edit was taken back" begin
+        with_shared_branches(2) do ask, commit, load, read_file, folder
+            ask(1, "set", "main"; input = START), commit(1, "main")
+            foreach(branch -> ask(1, "branch", branch, "main"), ("alice", "bob"))
+            ask(1, "set", "alice"; input = make_text("wrap", 2)), commit(1, "alice"), ask(1, "merge", "alice", "bob", "--only", "wrap"), commit(1, "bob")
+            load(2, "bob"), ask(2, "set", "bob"; input = make_text("size", 5)), commit(2, "bob")
+            # Bob goes back to the files of the parent of this commit, which have lines.
+            foreach(value -> ask(1, "set", "bob"; input = make_text("size", value)), (6, 1))
+            @test contains(load(1, "bob"), "\"errors\": []") && contains(ask(1, "show", "bob"), "x + 5")
+        end
+    end
+
     @testset "two programs with the same files" begin
         with_shared_branches(2) do ask, commit, load, read_file, folder
             ask(1, "set", "main"; input = START), commit(1, "main")
@@ -162,8 +197,10 @@ end
             # Now Bob has all edits of Alice, and so her files. The commit does not say where they came from.
             ask(1, "set", "bob"; input = make_text("size", 2)), ask(1, "merge", "alice", "bob"), ask(1, "set", "bob"; input = make_text("size", 1)), commit(1, "bob")
             @test read_hash(read_file, "bob") == read_hash(read_file, "alice") && read_file("bob~1", "origins") != ""
-            # The program that waits for these files can not be made from a program that was made from it.
-            load(2, "bob"), load(2, "alice")
+            # The program that waits for these files can not be made from a program that was made from it. So its entry waits, and the next program has the line.
+            load(2, "bob"), ask(2, "branch", "own", "bob"), ask(2, "set", "own"; input = make_text("size", 3)), commit(2, "own"; start = "bob")
+            @test unique(last.(name_lines(read_file, "own"))) == [read_hash(read_file, "alice")]
+            load(2, "alice")
             ask(2, "set", "alice"; input = make_text("wrap", 4))
             @test is_good(ask(2, "merge", "alice", "bob")) && show_wrap(ask, 2, "bob") == "x + 4"
         end
