@@ -2,7 +2,8 @@
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P8. The owner decided its main points on the same day, one after the other
 > (section 2). Step 1, the probe, is done (2026-12-22): [what it showed](#what-the-probe-of-step-1-showed). The owner approved its seven
-> corrections C1 to C7 on the same day, and the rules below have them. Steps 2 and 3 are done (2026-12-22): [what step 2 gave](#what-step-2-gave). Step 4 is done (2026-12-23). Step 5 can start. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
+> corrections C1 to C7 on the same day, and the rules below have them. Steps 2 and 3 are done (2026-12-22): [what step 2 gave](#what-step-2-gave). Step 4 is done (2026-12-23). Of step 5, the parts 1 to 4
+> are built on the branch `open-operations`, and part 5, the proof, is in work (2026-12-23). They are not on `main` yet. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
 
 ## 1. The goal
 
@@ -505,15 +506,122 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     [language.md](../../documentation/package/compiler/language.md#limits-of-today) has the list.
   *Done when* each pair of types and each operation gives the bits and the type of stock Julia for 10,000 random pairs of values, with the limits of each type among them. *Needs* no other step.
 - [ ] **Step 5: operations with open types.** Section 6 with the two rules for the speed, and a value of an open type that goes into a place with a type.
-  *Done when* the random programs of the language use operations with open types, and 3,000 of them give the result of stock Julia or stop with the message of P2. *Needs* steps 2 and 4. An index of an array of unknown elements
-  needs the general code of step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md), and a function of the language as a value needs its step 3.
+  *Done when* the random programs of the language use operations with open types, and 3,000 of them give the result of stock Julia or stop with the message of P2. *Needs* steps 2 and 4. A function of the
+  language as a value needs step 3 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
+  - *The design* (2026-12-23), a proposal of the assistant inside the rules of section 6:
+    1. **An operation with an open value calls the slot `select +(Any, Int)`,** as each other call with such a value. The node of the operation holds the call, so each part of the system that knows a
+       call that selects its method knows this one.
+    2. **The code of the slot has three ways.** Two values with the type `Int` have their instructions in the slot. Then the run process computes the operation, when no value has a type of the program.
+       Else the table of selections gives the method, as today. A slot whose types can have no value of the program has no third way, and asks for no method.
+    3. **The run process has two functions for it:** `compute_operation` gives a value of an open type, and `test_operation` gives a comparison. A third one, `convert_value`, changes a value for a place
+       with a type. They read the kind of a value in the description of its type, so one function does the work for all types of arrays.
+    4. **The fallbacks of Julia are trees of the language:** `language !=(Any, Any)` is `!(a == b)`, with the trees of step 2. The code of the slot calls the tree when no own method takes the values.
+       Two arrays and two tuples take the tree of `==` too, because the comparison of their elements can call an own method.
+    5. **The type of the result** is the join of the types of the own methods and of the type that the language gives for the types of the call: `x + 1` with `x::Union{Nothing,Int}` is an `Int`.
+    6. **P2** has the kind of fault that the use of a field already has: the run process has the text, and no `catch` takes it.
+    7. **A condition** with an open type tests for a `Bool` in the code, without a call. `x && y` with an open `y` has the type of `y`, because Julia gives `y` without a test.
+    8. **A struct with own methods** gets a second default constructor in the block of its methods, `new Row(Any, Any)`, as in Julia. It changes the values into the types of the fields.
+  - *What the work found:*
+    - *A bit in the block of the methods* says that the language has the operation too. The design had a row for the language in the block. But a row has an entry, and the entry can not say "no method of
+      the program": the run process must then compute the operation, or throw the `MethodError` with the types of the values.
+    - *An operation with a written exponent* has a slot of its own, `select ^(Any, ::Int)`. Julia computes `x ^ 2` as `x * x`, and `x ^ n` with a power function, and the bits of a float can differ.
+    - *A constructor with type parameters* has only the first default constructor, `Box{T}(Any)` for a type in braces. The second one is for a struct without type parameters, as in Julia.
+    - *A function of the language as a value* is also an operator, such as `+` in `reduce(+, items)`. The reader takes an operator before a `,` or a `)` as a name. `getindex` and `setindex!` are no values,
+      because `object[index]` is their only call. `push!` gives no value, also as a value, and Julia gives the array.
+    - *The index of an array whose element type only the run knows* came with this step, because `compute_operation` reads the type of the elements in the description of the array. So it needs no last part
+      after the type parameters. The action `a[b]` of [OperationComparison.jl](../../test/OperationComparison.jl) shows it: it reads a `Vector{Any}`, a `Vector{Int}` and a `Vector{Tuple{Any,Int}}` through a
+      variable of the type `Any`, and [OpenOperationTest.jl](../../test/OpenOperationTest.jl) runs a part of these reads.
+    - *The proof of all pairs* is the comparison `operations`: 58,995 actions with 45 values. In 16 of its forms, the compiler knows the type of one value, as in `a < Color(2)`.
+    - *The box of a number of the text is a constant of the code.* `items[1] = 2` and `a + 1` take no memory for the `2` and the `1`. So the facts `makes_nothing` and `exact_types` do not count such a box.
+      A number that changes its type in its place, as in `Union{Float64,Nothing}[1]`, counts, because it is a new value.
+    - *A comparison such as `a < b` with a struct of the program at one place* uses the tree `isless(a, b)` also when the language itself computes nothing for the types. The call is an error only when no
+      method of the program can fit a call of the tree.
+    - *An own `getindex`, `setindex!` or `push!` that takes an array* wins in Julia when it names a type of an array, as `Union{Color,Vector{Int}}` does, and it is ambiguous with `Any` there. The compiler has
+      the same rule for exact and for open types, and a test asks stock Julia about each form.
+    - *A written exponent below 0 with a value of an open type, such as `x ^ -1`,* is an error. Julia calls `inv` there, and the type of the result depends on the sign of the exponent.
+    - *After the error "calls itself and has no written result type", an operation asks no result type.* The question whether a method or the language takes a call has its own function,
+      `has_possible_method`. With the result type of `select …`, a second error depended on the order of the questions. The plan of the functions of a struct found this fault for `push!`.
+    - *`wait`, `fetch` and `notify` stay calls with exact types.* A wait with an open value would need a wait inside of `compute_operation`. The program writes `x::Task`, and the compiler says so. The value
+      of a `notify` can have an open type, as before. A task and a `Base.Condition` are two of the values of the comparison `operations`.
+    - *The tree `language ==(Any, Any)` reads its two arrays with a written type,* `select length(::Any)` and `select getindex(::Any, Int)`. Without it, an own `length` that gives no value took the code of
+      each open `==` away. Random programs found it.
+    - *A measure of the time takes the memory settings of the tests away first.* [Setup.jl](../../test/Setup.jl) sets a search for free memory after each 100 values, a move of all values, and a check of each
+      value. With them, `a + b` of two `Int` seemed to need 40 ns, because each result is a new box. The names are `GIULIA_CHECK_MEMORY`, `GIULIA_SEARCH_EACH`, `GIULIA_SEARCH_EACH_CHECKS` and
+      `GIULIA_MOVE_ALL`, and [run-measures.jl](../../test/run-measures.jl) deletes them at its start.
+    - *The instructions* (2026-12-23), for one round of a loop that reads two values from a `Vector{Any}`, does the operation, and puts the result into a `Vector{Any}`. Other work on the machine does not
+      change them. The last two columns are without the loop, which needs 21 in Giulia and 55 in Julia:
+
+      | Operation | Giulia | Julia 1.14 | Giulia, only the operation | Julia, only the operation |
+      |---|---|---|---|---|
+      | `a + b`, two `Int` | 54 | 247 | 33 | 192 |
+      | `a + b`, two `Float64` | 166 | 297 | 145 | 242 |
+      | `a < b`, two `Int` | 58 | 240 | 37 | 185 |
+      | `a < b`, two `Float64` | 163 | 233 | 142 | 178 |
+      | `a == b`, two `Int` | 58 | 235 | 37 | 180 |
+      | `a == b`, two texts | 201 | 231 | 180 | 176 |
+      | `length(a)`, an array | 156 | 227 | 135 | 172 |
+      | `a[2]`, a `Vector{Int}` | 196 | 245 | 175 | 190 |
+      | `a[2]`, a `Vector{Any}` | 180 | 230 | 159 | 175 |
+      | `a + 1`, with an own `+` of a struct | 291 | 293 | 270 | 238 |
+      | `Float64(a)`, an `Int` | 234 | 1,710 | 213 | 1,655 |
+
+      Each operation of measure 2 needs fewer instructions than Julia, also without the loop. Two others need more there: `==` of two texts 2 %, and an own `+` 14 %, whose call goes through the table of selections.
+      The first form needed 333 and 280 for the two indexes, more than Julia. So the run process has a short way for an element that is an address, an `Int` or a `Float64`, and one for two `Float64`. The times of
+      measure 2 come from a quiet machine, on 2026-12-24.
+  - *The parts:*
+    - [x] Part 1: the operators and the comparisons, with the fallbacks and the message of P2 (2026-12-23).
+    - [x] Part 2: `length`, `copy`, `pop!`, `push!`, an index, `sqrt`, `round` and the changes of a type (2026-12-23).
+    - [x] Part 3: the conditions, the places with a type, and the constructors (2026-12-23).
+    - [x] Part 4: a function of the language as a value (2026-12-23): each one that takes methods of a program, such as `==`, `<`, `!`, `+`, `isless`, `length` and `push!`, as in `reduce(+, items)`.
+      These stay out, and a program writes a closure for them: `getindex` and `setindex!`; each function that takes no own method, such as `string`; `===` and `isa`; a type as a function, as in
+      `map(Label, texts)`; and keywords in a call of a value.
+    - [ ] Part 5: the comparison of each pair of types with stock Julia, the random programs, both servers, the documents and the measures. The comparison, the random programs, both servers and the
+      documents are built. Open are the corrections of the first run of all tests, 3,000 random programs, the measures, and the times of measure 2.
+  - *The first run of all tests* (2026-12-23) found these points:
+    - *One fault of the run process.* `2 * String[]` threw a `MethodError`, and Julia gives an empty array. Julia has a method for a number and each array, and only an element can have none.
+    - *One gap of the random programs.* They asked `===` about a tuple that can hold a struct with a field of an open type, and the compiler refuses this question.
+    - *Four tests had the results from before this step.* A width that is an `Int` or `nothing` goes into `+` and `<` without an error now, so its callers compile and run. A struct without a method of its
+      own changes a value in the code of the caller, so its first method changes this code, and a field type with an error does not block the caller. The run says that no method changes a `Box` into a
+      `Shape`. For `wrap == 0`, Julia finds a wider type than the compiler, because it counts `missing`.
+    - *Two faults about an own `==` or `isless` with an error.* `a <= b` and `a != b` reach it through a tree of the language, and both servers said "a fault in the server". `find_select_obstacle` names
+      now the tree without a result, and the own method behind it. And the new server ran a test that reaches an own `==(Color, Color)` through the comparison of two arrays, though its compiler refused
+      this method. `can_select` in [ShowAnswer.gl](../../server/ShowAnswer.gl) counts these methods too. A test in [OperationServerTest.jl](../../test/OperationServerTest.jl) has ten such comparisons.
+    - *A comparison with a value that is no array and no tuple needs no tree.* `a == 1` compiles also when the tree of the arrays has an error, because `test_operation` gives a comparison to the tree only
+      for two arrays or two tuples.
+    - *Two more gaps of the random programs.* `(x)::S2(1)` is a test of the type `S2` in Julia and not a call, so the text has one more pair of brackets. And a call whose value nobody uses has no test of
+      a type.
+    - *One gap of the comparison `questions`.* It asks the machine code of each function about the steps of the fact `exact_types`, and it did not know `convert_value`. The fact was right.
+    - *A tree of the language can have an error.* With an own `==` that takes a tuple type, or that gives no value, the tree of `a != b` has an error, and so has the tree of two arrays. The compiler took
+      this result for `nothing` and stopped, and both servers said "a fault in the server". Now `select !=(Any, Any)` has the error of its tree as its result type, as a call with exact types has it, so
+      each call shows the reason. `==` and `!=` as values have the same check. The comparison `questions` found this with round 1005.
+    - *`String[] / [1, 2]`* threw a `MethodError` too, and Julia has a method for two arrays. The complete comparison of all pairs found it.
+    - *A struct below `Integer` is a whole number of Julia.* `round(count)` of a `struct Count <: Signed` threw a `MethodError`, and Julia has a method. The session of the numbers in texts found it. No value of the
+      comparison of all pairs had this supertype. With one, it showed the same fault in `&`, `|`, `xor`, the shifts, `'b' + count`, `"ab" ^ count` and `items[count]`.
+    - *`push!(a, b)::T` as a value* is an error when `a` can be an array, because `push!` of an array gives no value. The random programs do not write this form.
+    - *`tryparse(Int, text) + 1` is no error now.* The program stops with a `MethodError` when the text has no number, as in Julia.
+    - *An own method that misses a keyword* has code, also when its function is a value. With `Base.xor(mark::Mark; level::Int)`, the call `action(mark)` with `action = xor` throws the `UndefKeywordError` of
+      Julia. The compiler gave the slot no code, because it took each error of the result type for an error in the tree of a comparison. Round 21086 of `language` found it.
+  - *The proof against stock Julia* (2026-12-23):
+    - The complete comparison of all pairs has 58,995 operations with 45 values. None is wrong, and 3,411 stop with the message of P2.
+    - PROOF_OF_THE_PROGRAMS
+    - The rounds of `operations`, `servers`, `instances`, `memory`, `questions`, `reader` and `executables` with new seeds show no difference on the code before the seed or on the seed.
+  - *What stays refused with a value of an open type:* a loop over it, a range with it, `end` in its index, a text with it, `x ^ -1`, a wait, and `getindex` and `setindex!` as values.
+    [language.md](../../documentation/package/compiler/language.md#limits-of-today) has the list. The pairs that stop with the message of P2 are operations of arrays, of tuples and of texts that Julia has, such as
+    `2 * [1, 2]`, and the numbers that a program defines below `Integer` or `Real`.
+  - *The cost in bytes:* the run process holds the code of the operations with open types, 35 KB. Each executable has a copy of it, also when its program has no
+    such operation, so a small program needs 229,000 bytes in place of 192,000. The build knows which definitions a program reaches, so a later step can leave this code out. A compile of it for size and not for
+    speed would save 8 KB. It is not done, because the operations would become slower.
+  - *The records that got worse:* the owner accepted them on 2026-12-23, with these limits: 20 % for the size of an executable, 19 % for the small run process, 14 % for `giulia`, 10 % for one row of the command
+    `show`, 7 % for the seed, and 6 % for the rows of the compiler and the builds. For its older source of 2bb1785, the compiler needs 0.4 % more instructions, inside measure 6.
+  - *The cost in memory of the tests:* a process of the comparison `questions` needs more memory: 6,119 MB for the round 1022, and up to 5,947 MB for the other
+    rounds. The branches before this one needed 4,997 to 5,244 MB. The cause is not measured. The compiler, which this comparison holds as a program, has 73 functions more. The runner gives such a process 6.5 GB now.
 - [ ] **Step 6: questions about types.** Section 9.
   *Done when* each function of section 9 has a test that compares with stock Julia, and the last two rows of section 10 come from the real server. *Needs* functions as values, step 3 of the plan of the calls, for
   `list_argument_types` and `nameof(f)`. `Type{T}` and `Val{key}` need its step 4.
 - [ ] **Step 7: the proof and the measures.** Section 12, with a report in this plan. It comes after the JSON editor, as the last step of each language plan.
 
-**The order after step 4, a proposal of the assistant** (2026-12-23), which the session of the type parameters needs too: step 5 comes next, without the index `items[1]` of an array whose element type only the
-run knows. Then comes part 3 of the type parameters, in [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md). This index comes after it, as a small last part of step 5.
+**The order after step 4, a proposal of the assistant** (2026-12-23), which the session of the type parameters needs too: step 5 comes next, and part 3 of the type parameters comes after it, in
+[the plan of the calls](a-call-selects-its-method-when-the-program-runs.md). Step 5 has the index `items[1]` of an array whose element type only the run knows, so nothing of it stays for a later part.
 
 **The order.** Steps 2 and 3 come first, because the tests of the cells need them. Steps 2, 3 and 4 do not need each other. The JSON editor needs steps 5 and 6 too: the kernel finds the wrappers and
 the backends of an editor in the methods of a function.
