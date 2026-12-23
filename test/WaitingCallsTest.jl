@@ -391,6 +391,14 @@ const WAITING_PROGRAM = """
         return parts[place]
     end
 
+    function read_size(item)
+        return item.size
+    end
+
+    function call_field(text::String)
+        return name_number(read_size(Oops(ncodeunits(text))))
+    end
+
     function call_part(text::String)
         return name_number(pick_part((1, text), ncodeunits(text))::Int)
     end
@@ -415,7 +423,7 @@ const WAITING_PROGRAM = """
         end
         names = ["call_throw", "call_select", "call_divide", "call_default", "call_keyword", "call_deep", "call_forever", "call_values", "call_empty", "call_steps", "call_again",
                  "call_twice", "call_other", "call_ends", "call_no_end", "call_operator", "call_brackets", "call_closure", "call_name", "call_local", "call_leave",
-                 "call_tuple", "call_part"]
+                 "call_tuple", "call_part", "call_field"]
         results = Dict(zip(names, run_calls(program, [name => "x" ^ 30 for name in names]; time_limit = 1.0)))
         show_calls(name) = show_call.(results[name].waiting.calls)
         @test results["call_throw"].exception == "Oops"
@@ -457,6 +465,8 @@ const WAITING_PROGRAM = """
         # A tuple of exact types is no value in memory, and one in the place of an open type is a value of the machine.
         @test show_calls("call_tuple") == [thrown; "call_tuple(String): add_one(ncodeunits(text))"]
         @test show_calls("call_part") == ["pick_part(Tuple{Any,Any}, Int): parts[place]", "call_part(String): pick_part((1, text), ncodeunits(text))"]
+        # The run process looks for a field by its name.
+        @test show_calls("call_field") == ["read_size(Any): item.size", "call_field(String): read_size(Oops(ncodeunits(text)))"]
         # A `return` runs the `finally` block, whose shared variables get their boxes there.
         @test show_calls("call_leave") == [thrown; "leave_shared(Int): add_one(last)"; "call_leave(String): leave_shared(ncodeunits(text))"]
     end
