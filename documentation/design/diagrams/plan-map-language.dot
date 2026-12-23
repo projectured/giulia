@@ -7,6 +7,7 @@ digraph plan_map_language {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  H2 [label="Struct as a function 2 ·\nthe call of a struct"];
   W3 [label="Window 3 · the\nmemory of C", group=W];
   D2 [label="D2 · open uses", group=D];
   J4 [label="Operations 4 · two\nkinds of numbers"];
@@ -29,10 +30,10 @@ digraph plan_map_language {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
-  H2 [label="Struct as a function 2 ·\nthe call of a struct\n(done on a branch)"];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  H3 [label="Struct as a function 3 ·\nshort forms, such as ==(x)\n(in work)"];
   J5 [label="Operations 5 · open types\n(in work)", group=J];
   PR3 [label="Print 3 · println\n(in work)", group=PR];
   B4 [label="B4 · type parameters\npart 1 of 6 is done\n(part 2 on a branch)", group=B];
@@ -53,7 +54,6 @@ digraph plan_map_language {
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  H3 [label="Struct as a function 3 ·\nshort forms, such as ==(x)"];
   C4D [label="C4 · dictionaries,\niterate", group=C];
   C5 [label="C5 · check before\nan update", group=C];
   A2N [label="A2 · tuples of\neach length\n(the design is approved)", group=A];
