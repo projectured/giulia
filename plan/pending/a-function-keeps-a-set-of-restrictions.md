@@ -474,6 +474,8 @@ so each caller keeps its answer. Without `ends` in the set, the call is unknown 
     The store grows by about 120 bytes for each function, one time and not with each edit: it keeps the name of the slot `keeps area` and who reads it, also for a function without a set.
     So a set that comes later runs the check of the methods of this function again. A store with 2,000 functions without a set has 2,000 of these names.
   - [ ] *The seed and the records,* after the last merge of `main`. The branch lands after the 13 branches that wait before it.
+    The owner approved the land and the push on 2026-12-23, with a limit for three rows: 8 % for the largest memory of the compiler, 3 % for the store, and 4 % for the `set` of an edit in
+    the program of the compiler. When a row goes over its limit, or another row gets more than 2 % worse, the owner decides again.
 
 **Done when, with its tests.** "a new method that breaks the set of its function gets the error and no caller is checked again, and a cycle through such a call does not keep `ends`": both are in
 QuestionTest.
