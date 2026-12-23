@@ -46,7 +46,7 @@ LanguageGenerator(random, structs, constants, functions, types, call_count, coun
 
 # The functions of the language that get own methods, with the numbers of their arguments. The object of the program is the first one.
 const OWN_FUNCTIONS = ["length" => 1:2, "getindex" => 1:3, "getindex" => 1:3, "setindex!" => 2:4, "setindex!" => 2:4, "isless" => 2:2, "isless" => 2:2, "isless" => 2:2,
-                       "div" => 2:2, "rem" => 2:2, "xor" => 2:2, "copy" => 1:2, "push!" => 2:3, "pop!" => 1:1, "sqrt" => 1:1, "round" => 1:1, "codeunit" => 2:2, "ncodeunits" => 1:1,
+                       "div" => 2:2, "rem" => 2:2, "xor" => 2:2, "copy" => 1:2, "push!" => 2:3, "pop!" => 1:1, "popfirst!" => 1:1, "sqrt" => 1:1, "round" => 1:1, "codeunit" => 2:2, "ncodeunits" => 1:1,
                        "Int" => 1:1, "UInt8" => 1:1, "Float64" => 1:1, "Bool" => 1:1, "Char" => 1:1, "String" => 1:1, "Symbol" => 1:1]
 
 write_own_name(name) = write_method_name(name, first.(OWN_FUNCTIONS))
@@ -479,9 +479,10 @@ function make_function_text(generator, callee)
     variables = Dict{String,String}()
     text = make_arguments_text(generator, callee, variables)
     body, _ = make_statements(generator, variables, result_type, 1, true, false)
-    # A function that always ends with an error has no result, except a written one. A test of a tuple can tell the compiler that a branch with the
-    # only `return` never runs. A function of an open type has its result written, because its values can have more than one exact type.
-    written = result_type != "" && (!is_exact(result_type) || has_chance(generator, 0.3) || !occursin("return ", body) || occursin(" isa Tuple{", body)) ? "::$result_type" : ""
+    # A function that always ends with an error has no result, except a written one. A `return` in a branch can be one that never runs, so only a
+    # `return` outside of each branch tells that the function has a result. A function of an open type has it written, because its values can have more
+    # than one exact type.
+    written = result_type != "" && (!is_exact(result_type) || has_chance(generator, 0.3) || !occursin(r"^    return "m, body)) ? "::$result_type" : ""
     push!(generator.functions, callee)
     return "function $(write_own_name(name))($text)$written\n$(body)end\n"
 end
@@ -766,7 +767,7 @@ function make_change(generator, variables)
     end
     kind = choose(generator, 1:6)
     kind <= 3 && return "push!($name, $(make_value(generator, variables, get_element(type), 2)))"
-    kind == 4 && return "if length($name) > 0\npop!($name)\nend"
+    kind == 4 && return "if length($name) > 0\n$(choose(generator, ("pop!", "popfirst!")))($name)\nend"
     return "$name[$(make_index(generator, variables, name, 1))] = $(make_value(generator, variables, get_element(type), 2))"
 end
 
@@ -815,6 +816,23 @@ all its values.
 """
 make_variable_value(generator, variables, type, depth) =
     is_exact(type) ? make_value(generator, variables, type, depth) : "as_$(make_tag(type))($(make_value(generator, variables, type, depth)))"
+
+"A value of a type whose values have a text in the language."
+function make_text_value(generator, make_value_part)
+    type = choose(generator, [NUMBER_TYPES; "Int"; "String"; "String"; "Bool"; "Char"; "Symbol"; FLOAT_TYPES; "Nothing"])
+    return type == "Nothing" ? "nothing" : make_value_part(type)
+end
+
+"A text with one to three values in it. A name of a variable stands with and without parentheses, also before a letter."
+function make_joined_text(generator, make_value_part)
+    text = choose(generator, ("", "a", "é ", "\\\$"))
+    for _ in 1:choose(generator, 1:3)
+        value = make_text_value(generator, make_value_part)
+        is_name = occursin(r"^[a-zA-Z_]\w*$", value) && has_chance(generator, 0.5)
+        text *= is_name ? "\$" * value * choose(generator, ("", " ", ".x", "[1]", "(", "-")) : "\$($value)" * choose(generator, ("", " ", "b", "1", "!", "é", "\\n"))
+    end
+    return "\"$text\""
+end
 
 "The smallest values of a type, for the end of the depth."
 function make_smallest_value(generator, variables, type)
@@ -895,7 +913,8 @@ function make_value(generator, variables, type, depth)
         append!(choices, list_tuple_questions(generator, part))
     elseif type == "String"
         push!(choices, () -> make_literal(generator, type), () -> "make_number_text($(part("Int")))", () -> "combine_texts([$(part("String")), $(part("String"))])",
-              () -> "String(copy($(part("Vector{UInt8}"))))")
+              () -> "String(copy($(part("Vector{UInt8}"))))", () -> "string($(join((make_text_value(generator, part) for _ in 1:choose(generator, 0:3)), ", ")))",
+              () -> make_joined_text(generator, part), () -> make_joined_text(generator, part))
     elseif is_array(type)
         element = get_element(type)
         push!(choices, () -> "$element[$(join((part(element) for _ in 1:choose(generator, 1:3)), ", "))]")

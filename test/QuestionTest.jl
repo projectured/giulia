@@ -655,6 +655,9 @@ end
         function take_item!(items::Vector{Int})
             return pop!(items)
         end
+        function take_first!(items::Vector{Int})
+            return popfirst!(items)
+        end
         function reset!(holder::Holder)
             holder.counter.total = 0
             return nothing
@@ -698,7 +701,7 @@ end
     # An assignment to a field changes the object of the argument, and names the field.
     @test read_writes("set_total!(Counter, Int)") == (no, first, 0, ["Counter.total"])
     # An assignment to an element, `pop!`, and a C function without the pure declaration are writes of an array, and name no field.
-    @test read_writes("set_item!(Vector{Int}, Int)") == read_writes("take_item!(Vector{Int})") == (no, first, first, [])
+    @test read_writes("set_item!(Vector{Int}, Int)") == read_writes("take_item!(Vector{Int})") == read_writes("take_first!(Vector{Int})") == (no, first, first, [])
     @test read_writes("read_bytes!(Int32, Vector{UInt8})") == (no, second, second, [])
     # `push!` to the array of a field changes the parts of the argument. A field of a part is a field of the parts.
     @test read_writes("add_item!(Counter, Int)") == (no, first_parts, first_parts, [])
@@ -884,6 +887,8 @@ end
              ("read_text(text::String, i::Int)", "Int(text[i])", ["Base.InvalidCharError{Char}", "BoundsError", "StringIndexError"], step_throw),
              ("read_byte(text::String, i::Int)", "Int(codeunit(text, i))", ["BoundsError"], step_throw),
              ("take!(values::Vector{Int})", "pop!(values)", ["ArgumentError"], step_throw),
+             ("take_first!(values::Vector{Int})", "popfirst!(values)", ["ArgumentError"], step_throw),
+             ("take_name!(names::Vector{String})", "popfirst!(names)", ["ArgumentError", "UndefRefError"], step_throw),
              ("divide(a::Int, b::Int)", "div(a, b) + rem(a, b)", ["DivideError"], step_throw),
              # A written divisor throws only for 0, and for -1 with the smallest number.
              ("halve(a::Int)", "div(a, 2) + rem(a, -1)", String[], 0),

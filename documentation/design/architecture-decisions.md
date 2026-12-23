@@ -3391,6 +3391,51 @@ have no value.
 - **Rejected:** the check at the end of the function that made the array. The array can leave the function before, and Julia permits it.
 - **Shown by:** [SmallFormTest.jl](../../test/SmallFormTest.jl), also with a search for free memory at each new value, [InstanceTest.jl](../../test/InstanceTest.jl) for the print, and the comparison `language`.
 
+## 155. `popfirst!` leaves the other elements at their places
+
+**Built. The owner approved it.** `popfirst!` is a function of the language, beside `pop!`. The library can not write it well: the language could only take the last element
+out of an array, so each other element had to move, and a queue with 10,000 elements needed 2.9 us for each one.
+
+- **The array starts at a later element of its block,** and the 8 bytes before this element hold the number of the dropped ones as a negative number. A block holds its room at
+  this place, which is never negative ([memory.md](../package/runtime/memory.md#an-array-that-drops-its-first-elements)). So an array has no new word, and a program without `popfirst!` has the same code.
+- **Rejected: a fourth number in each array.** It costs 8 bytes and one more write for each array of each program.
+- **Elements whose size is no multiple of 8 bytes move.** A dropped `UInt8` has one byte, and the number needs 8. A move of 8,000 bytes needs 33 ns.
+- **A full array that dropped as many elements as it has uses their places again.** Else it gets a block with twice the room. So each element of a queue moves about once.
+- **A report that compares two runs** counts each element as changed, because each one has another index then. A traced run does not use the places of the dropped elements
+  again: the two runs can drop at different calls, and they must ask for the same memory.
+- **Shown by:** [QueueTest.jl](../../test/QueueTest.jl) and the comparison `queues`, with 21 types of elements of 0 to 40 bytes, against stock Julia, also with a search at each value and at each check that moves each page
+  it can; and "an array that dropped its first elements" in [ExplanationTest.jl](../../test/ExplanationTest.jl). [drop-first-items-times.jl](../../probe/drop-first-items-times.jl) measures the time.
+
+## 157. The run process joins the values of a text, and only plain values have a text
+
+**Built in [Parser.gl](../../compiler/Parser.gl), [Printer.gl](../../compiler/Printer.gl), [Checker.gl](../../compiler/Checker.gl),
+[LlvmOperation.gl](../../compiler/LlvmOperation.gl) and [Machine.c](../../runtime/Machine.c)** by step 2 of
+[a program prints values and reads numbers](../../plan/pending/a-program-prints-values-and-reads-numbers.md). **The owner,** on 2026-12-22: `"$name"` and `string` are in the
+language, and the owner approved the rules P1 and P2 of the plan with it. The other points are proposals of the assistant in the work on the step.
+
+```julia
+function describe_step(count::Int, from::Symbol, to::Symbol)
+    return "Move disk $count from $from to $to"        # the text of `string("Move disk ", count, " from ", from, " to ", to)`
+end
+```
+
+- **`string` is a function of the language, with its code in C.** A function in Giulia needs `f(items...)` and type parameters, which do not exist yet.
+- **A value is a number, a `Bool`, a `Char`, a `String`, a `Symbol` or `nothing`, with an exact type.** The text of a struct, an array or a type holds names of the program. So a
+  rename would change the result of a test, and the store keeps this result for the same content of the code. Another value is an error of the edit.
+- **The tree keeps `"$a: $b"` as an own node, and not as a call of `string`.** So the printer gives back the form that the agent wrote. The children of the node are
+  a text, a value, a text, and so on, with an empty text where two values meet. The checker and the writer of the code have one function for the node and the call.
+- **A name in a text is a use as each other one.** So `rename`, `uses`, a merge and the code of a request need no rule for it. The text of a request gets `$(var"…")` in the
+  place of `$name`, because a number of a thing is no name that can follow a `$`.
+- **One printed form:** `$name` when the next byte can not belong to the name, and `$(name)` else. The lexer of Julia takes each letter of Unicode after a `$name`, and also
+  `!`. So Giulia refuses `"$aé"` with a message, and does not read it as `a` and `é`.
+- **The code gives the parts to the run process in a row on the stack.** The search for free memory reads the stack, so it keeps the texts of the parts and does not move them
+  during the allocation. **Rejected:** a text for each value and then a join, which makes one more value in the memory for each number.
+- **Cost:** a new kind of node, one name of the language, and one entry of the machine. A program with an own function `string` gets an error with this version of Giulia, and
+  a `rename` of the function repairs it.
+- **Shown by:** "the text of 10,000 random values of each type is that of stock Julia" and the functions `run_text_of_values` to `run_same_texts` in
+  [LanguageTest.jl](../../test/LanguageTest.jl), the forms in [ReaderTest.jl](../../test/ReaderTest.jl) and [PrinterTest.jl](../../test/PrinterTest.jl), "the names in a text" in
+  [BinderTest.jl](../../test/BinderTest.jl), and the random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl).
+
 ## 159. A scoped value has its first value in a method, and the run takes back what a `with` set
 
 > **Status:** a proposal of the assistant inside of the design that the owner approved on 2026-12-22 · **Read more:** [language.md](../package/compiler/language.md#scoped-values),

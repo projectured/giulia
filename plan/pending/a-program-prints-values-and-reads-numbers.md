@@ -1,7 +1,8 @@
 # A program prints values and reads numbers
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P7. The owner added `tryparse` on the same day. Step 1 is done.
-> Steps 2 to 4 start when the branch `own-operations` is on `main`, because it changes the same files of the compiler.
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P7. The owner added `tryparse` on the same day. Step 1 is
+> done. Step 2 is built on the branch `text-with-values`. Step 3 starts when step 2 is on `main`, and step 4 when step 3 is on `main`
+> (the owner, 2026-12-22 and 2026-12-23).
 
 ## 1. The goal
 
@@ -144,12 +145,14 @@ number that does not fit.
 
 ### 5.1 A text with values
 
-- **The tree** gets a node `NODE_JOINED_TEXT`. Its children are texts and values, in the order of the text. So the printer gives back the form that the agent wrote, and not a call of
+- **The tree** gets a node `NODE_JOINED_TEXT`. Its children are a text, a value, a text, and so on, with an empty text where two values meet. So the printer gives back the form that the agent wrote, and not a call of
   `string`. The checker and the writer of LLVM treat the node and the call as one thing.
 - **The parser.** The lexer already finds the end of a text with `$(…)`, also with a text inside. The parser reads the parts of such a token. A name inside is a use as
   each other one, so `rename`, `uses` and a merge need nothing new.
-- **One printed form.** It is `$name` when the byte after it can not belong to the name, and `$(name)` in each other case, such as `"$(count)!"`. An expression in
-  `$(…)` stays in one line.
+- **One printed form.** It is `$name` when the byte after it can not belong to the name, and `$(name)` in each other case, such as `"$(count)!"`, because Julia reads `"$count!"` as
+  the variable `count!`. An expression in `$(…)` stays in one line.
+- **What Julia reads and Giulia refuses with a message:** `"$aé"`, `"$a→b"`, `"$a₁₂x"`, the names `$in`, `$isa`, `$where` and `$struct`, and a comment in `$(…)`.
+- **The code of a request** has the number of a thing in the place of its name. In a text, `$name` then becomes `$(var"…")`, because no number can follow a `$`.
 - **The code.** The caller puts the parts on its stack: for each one the kind of the value and its 8 bytes. One function of the run process computes the size, allocates the text,
   and writes the bytes. The texts of the parts lie on the stack during the allocation, so a search for free memory keeps them and does not move them
   ([memory.md](../../documentation/package/runtime/memory.md)).
@@ -223,6 +226,30 @@ also need a new seed.
 - [ ] **Step 2: a text with values, and `string`.** Section 5.1.
   *Done when* the text of 10,000 random values of each type of P2 equals the text of stock Julia; `JuliaReader.jl` and Giulia read each form of section 3 in the same way, or refuse it
   with a message; and 100 rounds of the comparisons `reader`, `printer` and `language` with such texts show no new difference.
+  *Built on 2026-12-22,* on the branch `text-with-values`; the 100 rounds of the comparisons are open. `write_joined_text!` in [LlvmOperation.gl](../../compiler/LlvmOperation.gl)
+  writes the parts, and `join_parts` in [Machine.c](../../runtime/Machine.c) joins them
+  ([decision 157](../../documentation/design/architecture-decisions.md#157-the-run-process-joins-the-values-of-a-text-and-only-plain-values-have-a-text)).
+  The text of 10,000 random values of each type equals that of stock Julia. About 70 forms read the same in both readers, or Giulia refuses them with a message.
+  The measures 1 and 3 hold. [text-value-times.jl](../../probe/text-value-times.jl) gave these times on 2026-12-22, one run on 2 cores beside other jobs:
+
+  | Text | Julia, ns | Giulia, ns | Giulia against Julia |
+  |---|---|---|---|
+  | `string(n)`, a random `Int` | 14.7 | 15.6 | 1.07 |
+  | `string(n)`, from 0 to 999 | 9.3 | 7.2 | 0.78 |
+  | `"$name: $count"` | 77.0 | 14.6 | 0.19 |
+  | `string(x)`, a `Float64` with at most 3 digits after the point | 50.1 | 41.6 | 0.83 |
+
+  With one digit in each step, `string(n)` of a random `Int` took 2.26 times the time of Julia. So the run process writes pairs of digits, eight digits in each step. The small run
+  process has 128,896 bytes, 64 more than before the step.
+
+  The first 100 rounds of each comparison gave no difference for `reader`, 7 rounds with one for `printer` and 2 for `language`. All came from the test tools. The check of long lines
+  counted a place for a new line in the target of an assignment that fits. The random generator wrote no result type for a function whose only `return` lies in a branch that never
+  runs, and the compiler then says that the function gives no value. Both tools are corrected.
+  On 2026-12-23, the branch holds the closures, the tuples, the calls that waited, the type parameters, the scoped values and `popfirst!`. The small tests pass: 17 test files after the
+  merge with the scoped values, and 12 after the merge with `popfirst!`. The comparisons `reader`, `scopes` and `queues` give no difference. The 100 rounds of `printer` and `language` with
+  the corrected tools are open. GitHub runs these two comparisons before the land.
+
+  The random programs of `PrinterTest` found a fault that is older than this step: the reader took `Base.: (+)`, and Julia refuses a space after this `:`. The reader refuses it too now.
 - [ ] **Step 3: `print` and `println`.** Section 5.2.
   *Done when* each row of the two tables of section 5.2 has a test with the real server; a request that crashes shows its output; and the output of an executable equals that of stock
   Julia for the same program.

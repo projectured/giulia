@@ -59,6 +59,8 @@ const NODE_TYPE_PARAMETERS = 47              # the type parameters of a method, 
                                              # limit, which is `Any` for `T` and `Item` for `T<:Item`. Only a `NODE_NOINLINE` stands after it.
 const NODE_LAST_INDEX = 48                   # `end` in an index; the checker gives it the array or the text of the index as its child
 const NODE_TYPED_ARRAY = 49                  # only in the checker: the elements of `Item[a, b]`, and `name` is their written type
+const NODE_JOINED_TEXT = 50                  # a text with values in it, such as `"$name: $(a + b)"`: a `NODE_TEXT`, a value, a `NODE_TEXT`, and so on.
+                                             # It starts and ends with a `NODE_TEXT`, which can be empty, so `"$("a")"` is not the text `"a"`.
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an

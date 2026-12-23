@@ -391,6 +391,40 @@ function run_arrays(text::String)
                        describe(deep), describe(length(lists)), describe(length(other)), describe(lists[1])], "; ")
 end
 
+struct Mark
+    name::String
+    place::Int
+end
+
+# Each queue drops its first items while it gets new ones, so its items go to the start of their block and to larger blocks.
+function run_queues(text::String)
+    numbers = [1, 2, 3]
+    small = UInt8[]
+    marks = Mark[]
+    lists = [Int[], [1]]
+    empties = [Nothing_In_It(), Nothing_In_It()]
+    sum = popfirst!(numbers)
+    for index in 1:200
+        push!(numbers, index)
+        push!(small, UInt8(index))
+        push!(marks, Mark(describe(index), index))
+        push!(lists, [index])
+        push!(empties, Nothing_In_It())
+        if rem(index, 4) != 0
+            mark = popfirst!(marks)
+            sum = sum * 3 + popfirst!(numbers) * Int(popfirst!(small)) + ncodeunits(mark.name) * mark.place + length(popfirst!(lists))
+            popfirst!(empties)
+        end
+    end
+    other = copy(marks)
+    while length(marks) > 1
+        popfirst!(marks)
+    end
+    marks[1] = Mark("last", pop!(other).place)
+    return join_texts([describe(sum), describe(numbers), describe(length(small)), describe(marks[1].place), other[1].name, describe(length(other)),
+                       describe(lists[1]), describe(length(lists)), describe(length(empties))], "; ")
+end
+
 function run_large_arrays(text::String)
     numbers = Int[]
     small = UInt8[]
@@ -540,6 +574,14 @@ function fail_empty_array(text::String)
     values = [5]
     for index in 1:read_number(text)
         pop!(values)
+    end
+    return "complete"
+end
+
+function fail_empty_queue(text::String)
+    values = ["one"]
+    for index in 1:read_number(text)
+        popfirst!(values)
     end
     return "complete"
 end
@@ -2324,6 +2366,11 @@ function Base.push!(numbers::Vector{Int}, color::Color)
     push!(numbers, color.blue)
 end
 
+function Base.popfirst!(grid::Grid)
+    append_text!(grid.calls, "f")
+    return popfirst!(grid.numbers) + 1000
+end
+
 function Base.pop!(grid::Grid)
     return pop!(grid.numbers)
 end
@@ -2342,7 +2389,7 @@ function run_own_index(text::String)
     grid = Grid(2, [1, 2, 3, 4], UInt8[])
     other = copy(grid)
     push!(push!(grid, 5), 6)
-    numbers = [grid[], grid[2], grid[2, 1], length(grid), length(grid, 2), length(grid, 2; more = 7), pop!(grid)]
+    numbers = [grid[], grid[2], grid[2, 1], length(grid), length(grid, 2), length(grid, 2; more = 7), pop!(grid), popfirst!(grid)]
     grid[] = 10
     grid[2] = 20
     grid[2, 1] = 30
@@ -2826,6 +2873,9 @@ function cause_fault(text::String)::Any
     elseif text == "empty"
         empty = Int[]
         return pop!(empty)
+    elseif text == "queue"
+        empty = Int[]
+        return popfirst!(empty)
     elseif text == "zero"
         bytes = UInt8[]
         push!(bytes, UInt8(97))
@@ -3083,6 +3133,103 @@ function run_fault_in_loop(text::String)
         end
     end
     return join_texts([describe(total), describe(count)], ",")
+end
+
+# ------------------------------------------------------------------------------------------------------------------- texts with values
+
+# Each kind of value, in a text and as an argument of `string`, and each value of the language with a name.
+function run_text_of_values(text::String)
+    number = ncodeunits(text) - 7
+    small = Int8(-128)
+    flag = number < 0
+    symbol = Symbol(text)
+    lines = String[]
+    push!(lines, "$text|$number|$(number * 2)|$small|$(UInt8(200))|$(Int16(-300))|$(UInt16(65535))|$(Int32(-5))|$(UInt32(7))|$(UInt64(9))")
+    push!(lines, "$flag|$(!flag)|$symbol|$(:push!)|$('é')|$('\n')|$(Char(0))|$nothing|$LIMIT|$NEGATIVE|$IS_ON|$GREETING|$EMPTY_TEXT")
+    push!(lines, "$(1.5)$(1.5f0)$(-0.0)$(1.0e16)$(1.0f10)$Inf$NaN32$(-Inf32)$(5.0e-324)$(123456.0)$(0.0001)")
+    push!(lines, string(text, number, small, flag, symbol, 'x', 2.5, nothing, LIMIT))
+    push!(lines, string())
+    push!(lines, string("", ""))
+    push!(lines, string(text))
+    push!(lines, "$text")
+    push!(lines, "$(string())$("")")
+    push!(lines, string(symbol))
+    push!(lines, "$(9223372036854775807)$(-9223372036854775808)")
+    return join_texts(lines, "\n")
+end
+
+# A text in the code of a text, also with the signs that end a text or its code.
+function run_text_in_text(text::String)
+    count = ncodeunits(text)
+    inner = "<$("[$count$("($(count + 1))")]")>"
+    signs = "$(')')$("\"")$("a)")$(ncodeunits(")(\""))\$$count\\"
+    lines = "$count
+$(count +
+  1)
+"
+    return "$inner$signs$lines"
+end
+
+# The values have their order, and each one has its own place while the next ones make texts too.
+function add_letter!(log::Vector{UInt8}, letter::Int)
+    push!(log, UInt8(letter))
+    return "$(letter)$(length(log))"
+end
+
+function run_order_in_text(text::String)
+    log = UInt8[]
+    first = "$(add_letter!(log, 97)) $("$(add_letter!(log, 98))-$(add_letter!(log, 99))") $(add_letter!(log, 100))"
+    second = string(add_letter!(log, 101), string(add_letter!(log, 102), 1), add_letter!(log, 103))
+    return "$first|$second|$(String(copy(log)))"
+end
+
+# More numbers than the run process keeps in its frame.
+function run_long_text(text::String)
+    a = ncodeunits(text)
+    b = 1.25
+    return "$a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $text"
+end
+
+function run_texts_in_loop(text::String)
+    line = ""
+    for index in 1:300
+        line = "$line$(rem(index, 10))"
+        if rem(index, 60) == 0
+            line = "$line $index\n"
+        end
+    end
+    return line
+end
+
+# An exception in a value leaves no text.
+function run_text_in_try(text::String)
+    numbers = [1, 2]
+    line = "none"
+    for index in 1:3
+        try
+            line = "$line $(numbers[index])$(div(6, 3 - index))"
+        catch exception
+            line = "$line ($index $(exception isa BoundsError)$(exception isa DivideError))"
+        end
+    end
+    return line
+end
+
+function fail_in_text(text::String)
+    error("no text $(1 + 1) $text")
+end
+
+# Two texts with the same bytes are the same value.
+function run_same_texts(text::String)
+    number = 12
+    return "$("$number" == "12")$("$number" === string(1, 2))$(objectid("$number") == objectid("12"))$(ncodeunits("$(number)é"))$("$(number)é"[3])"
+end
+
+# Only the text in work holds the elements that `popfirst!` took out of the arrays, while the program makes the next part.
+function run_text_of_queue(text::String)
+    names = [string(text, 1), string(text, 2), string(text, 3)]
+    bytes = [UInt8(7), UInt8(8), UInt8(9)]
+    return "$(popfirst!(names)) $(popfirst!(bytes)) $(string(popfirst!(names), popfirst!(bytes))) $(popfirst!(names))$(length(names))$(popfirst!(bytes))"
 end
 
 # A value with a number, a next one, which can make a ring, and the weak references of its readers. A search can start at each new value, so a

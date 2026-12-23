@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 109 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 111 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -76,8 +76,13 @@
 #                                                        address for each slot: the value that the innermost `with` gives the scoped value of the slot, or null
 #   107    set_scoped_value(table, slot, value)          gives the scoped value of a slot another value
 #   108    leave_scoped_values(table, count)             gives back what the last `count` calls of 107 replaced
+# `popfirst!` of an array whose elements have a size that is no multiple of 8 bytes uses the next one:
+#   109    move_to_start(table, array, size)             each element goes to the place of the one before it
+# A text with values in it and `string` use the next one:
+#   110    join_parts(table, parts, count, type)         gives one text with the texts of the `count` values at `parts`, as `string` of Julia
+#                                                        writes them. A part is its kind, `PART_TEXT` to `PART_BOOL`, and 8 bytes.
 # `Vector{T}(undef, count)` uses the last one:
-#   109    make_undefined_array(table, type, count, size, filler)   gives an array with `count` elements of a size, or throws for a bad count. Each
+#   111    make_undefined_array(table, type, count, size, filler)   gives an array with `count` elements of a size, or throws for a bad count. Each
 #                                                        element is 0, or `filler` when this is not null
 # `runtime/Machine.c` has these functions.
 #
@@ -96,7 +101,7 @@ const FAULT_ERROR = 1                        # `error(text)`
 const FAULT_INDEX = 2                        # an index outside of an array: the index, and the address of the array
 const FAULT_DIVISION = 3
 const FAULT_NUMBER = 4                       # the number that does not fit, and 1 when its type has as many bits as the other type, or 2 for a `Bool`
-const FAULT_EMPTY_ARRAY = 5                  # `pop!` of an array without elements
+const FAULT_EMPTY_ARRAY = 5                  # `pop!` or `popfirst!` of an array without elements
 const FAULT_REQUIRES = 6                     # a `requires` that is false; the first number is the slot of the method and the place of the condition
 const FAULT_PROVIDES = 7                     # a `provides` that is false; the same, and the address of the value that the method gives
 const FAULT_C_FUNCTION = 9                   # a C function or its library that the system does not have
@@ -215,9 +220,11 @@ const HELPER_MAKE_BACKTRACE = 56
 const HELPER_READ_SCOPED_VALUE = 57
 const HELPER_SET_SCOPED_VALUE = 58
 const HELPER_LEAVE_SCOPED_VALUES = 59
-const HELPER_FIND_LAST_CHARACTER = 60
-const HELPER_MAKE_UNDEFINED_ARRAY = 61
-const HELPER_COUNT = 61
+const HELPER_DROP_FIRST = 60
+const HELPER_JOIN_PARTS = 61
+const HELPER_FIND_LAST_CHARACTER = 62
+const HELPER_MAKE_UNDEFINED_ARRAY = 63
+const HELPER_COUNT = 63
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -228,7 +235,8 @@ function get_helper_name(helper::Int)
              "@llvm.cttz.i32", "@make_symbol", "@count_down",
              "@compute_open_object_id", "@compute_content", "@throw", "@take_exception", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp",
              "@find_entry", "@make_tuple", "@find_part", "@take_part", "@llvm.memcpy.inline.p0.p0.i64", "@keep_calls", "@rethrow", "@make_backtrace",
-             "@read_scoped_value", "@set_scoped_value", "@leave_scoped_values", "@find_last_character", "@make_undefined_array"]
+             "@read_scoped_value", "@set_scoped_value", "@leave_scoped_values", "@drop_first", "@join_parts", "@find_last_character",
+             "@make_undefined_array"]
     return names[helper]
 end
 
@@ -373,7 +381,7 @@ function write_helper(helper::Int)::String
         return write_last_character_helper()
     elseif helper == HELPER_MAKE_UNDEFINED_ARRAY
         return combine_texts(["define internal ptr @make_undefined_array(ptr %table, i64 %type, i64 %count, i64 %size, ptr %filler) alwaysinline #0 {\n",
-            read_machine(109), "  %array = call ptr %f(ptr %table, i64 %type, i64 %count, i64 %size, ptr %filler)\n  ret ptr %array\n}\n"])
+            read_machine(111), "  %array = call ptr %f(ptr %table, i64 %type, i64 %count, i64 %size, ptr %filler)\n  ret ptr %array\n}\n"])
     elseif helper == HELPER_MAKE_TUPLE
         return combine_texts(["define internal ptr @make_tuple(ptr %table, i64 %type, i64 %count, ptr %values) alwaysinline #0 {\n", read_machine(100),
             "  %tuple = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %values)\n  ret ptr %tuple\n}\n"])
@@ -402,6 +410,11 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_LEAVE_SCOPED_VALUES
         return combine_texts(["define internal void @leave_scoped_values(ptr %table, i64 %count) alwaysinline #0 {\n",
             read_machine(SCOPED_VALUES_PLACE + 2), "  call void %f(ptr %table, i64 %count)\n  ret void\n}\n"])
+    elseif helper == HELPER_DROP_FIRST
+        return write_drop_first_helper()
+    elseif helper == HELPER_JOIN_PARTS
+        return combine_texts(["define internal ptr @join_parts(ptr %table, ptr %parts, i64 %count, i64 %type) alwaysinline #0 {\n", read_machine(110),
+            "  %text = call ptr %f(ptr %table, ptr %parts, i64 %count, i64 %type)\n  ret ptr %text\n}\n"])
     end
     return write_trace_helper(helper)
 end
@@ -592,7 +605,8 @@ function write_make_object_helper()
 end
 
 # An array has three numbers: the address of its elements, how many there are, and how many have room. The elements lie in a block whose
-# 16 bytes before them hold the number of the type of the array as a negative number, and how many elements have room.
+# 16 bytes before them hold the number of the type of the array as a negative number, and how many elements have room. After `popfirst!`, the array
+# starts at a later element of the block, and the 8 bytes before this element hold how many elements it dropped, as a negative number.
 function write_make_array_helper()
     return "define internal ptr @make_array(ptr %table, i64 %type, i64 %count, i64 %size) alwaysinline #0 {
   %elements_size = mul i64 %count, %size
@@ -643,6 +657,39 @@ function write_last_place_helper()
   call void @check(ptr %table, i1 %is_good, i64 ", make_number_text(FAULT_EMPTY_ARRAY), ", i64 0, i64 0)
   %place = sub i64 %count, 1
   ret i64 %place
+}
+"])
+end
+
+# Let an array start at its second element. The code read the first element, and its place holds no pointer. The number of the elements is already
+# the new one. LLVM knows the size, so only one of the two ways stays. An element of 0 bytes, or of a size that is no multiple of 8 bytes, has no
+# place for the number of the dropped elements, so there the other elements move.
+function write_drop_first_helper()
+    return combine_texts(["define internal void @drop_first(ptr %table, ptr %array, i64 %size) alwaysinline #0 {
+  %rest = and i64 %size, 7
+  %has_words = icmp eq i64 %rest, 0
+  %has_bytes = icmp ne i64 %size, 0
+  %has_place = and i1 %has_words, %has_bytes
+  br i1 %has_place, label %drop, label %move
+drop:
+  %elements = load ptr, ptr %array
+  %old_place = getelementptr i64, ptr %elements, i64 -1
+  %old_word = load i64, ptr %old_place
+  %is_dropped = icmp slt i64 %old_word, 0
+  %dropped = select i1 %is_dropped, i64 %old_word, i64 0
+  %word = sub i64 %dropped, 1
+  %start = getelementptr i8, ptr %elements, i64 %size
+  %place = getelementptr i64, ptr %start, i64 -1
+  store i64 %word, ptr %place
+  store ptr %start, ptr %array
+  %room_address = getelementptr i64, ptr %array, i64 2
+  %room = load i64, ptr %room_address
+  %new_room = sub i64 %room, 1
+  store i64 %new_room, ptr %room_address
+  ret void
+move:
+", read_machine(109), "  call void %f(ptr %table, ptr %array, i64 %size)
+  ret void
 }
 "])
 end

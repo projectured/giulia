@@ -715,10 +715,14 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif node.kind == NODE_TEXT
         written = find_note(printer, node, NOTE_TEXT)
         if written == "" || printer.is_flat && has_new_line(written, 1, ncodeunits(written))
-            print_quoted_text!(printer, get_text(printer.names, node.name))
+            append_byte!(printer.bytes, 34)
+            print_quoted_bytes!(printer, get_text(printer.names, node.name))
+            append_byte!(printer.bytes, 34)
         else
             print_written_text!(printer, written)
         end
+    elseif node.kind == NODE_JOINED_TEXT
+        print_joined_text!(printer, node)
     elseif node.kind == NODE_FIELD
         name = get_printed_name(printer.names, node.name)
         object = node.children[1]
@@ -1049,9 +1053,42 @@ function print_written_text!(printer::Printer, written::String)
     end
 end
 
-# Print a text in quotes, with the signs that `read_written_text!` reads. A text that does not fit into its line keeps its line ends.
-function print_quoted_text!(printer::Printer, text::String)
+# Print a text with values in it. Each value stays in its line, because a value has no other place for a new line than the text itself.
+function print_joined_text!(printer::Printer, node::Node)
     append_byte!(printer.bytes, 34)
+    print_text_part!(printer, node.children[1])
+    for index in 1:div(length(node.children), 2)
+        value = node.children[2 * index]
+        part = node.children[2 * index + 1]
+        append_byte!(printer.bytes, 36)
+        if value.kind == NODE_NAME && is_name_text(get_text(printer.names, value.name), 1, ncodeunits(get_text(printer.names, value.name))) &&
+           !continues_name(peek_byte(get_text(printer.names, part.name), 1))
+            print_name!(printer, value.name)
+        else
+            was_flat = printer.is_flat
+            printer.is_flat = true
+            print!(printer, "(")
+            print_parts!(printer, value, false, 0)
+            print!(printer, ")")
+            printer.is_flat = was_flat
+        end
+        print_text_part!(printer, part)
+    end
+    append_byte!(printer.bytes, 34)
+end
+
+# Print a part of a text with values in it, as it is written when it has a letter by its number.
+function print_text_part!(printer::Printer, part::Node)
+    written = find_note(printer, part, NOTE_TEXT)
+    if written == "" || printer.is_flat && has_new_line(written, 1, ncodeunits(written))
+        print_quoted_bytes!(printer, get_text(printer.names, part.name))
+    else
+        print_written_text!(printer, written)
+    end
+end
+
+# Print the bytes of a text between its quotes, with the signs that `read_quoted_text!` reads. A text that does not fit into its line keeps its line ends.
+function print_quoted_bytes!(printer::Printer, text::String)
     index = 0
     while index < ncodeunits(text)
         index = index + 1
@@ -1073,7 +1110,6 @@ function print_quoted_text!(printer::Printer, text::String)
             append_byte!(printer.bytes, byte)
         end
     end
-    append_byte!(printer.bytes, 34)
 end
 
 # Print the letter at a place of a text, which is no letter of ASCII, and return the number of its bytes. A letter that can not stand in quotes has

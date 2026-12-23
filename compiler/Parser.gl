@@ -18,6 +18,11 @@ const REST_FORM = "`...` in a tuple is not in the language yet; write each part,
 const NAMED_TUPLE_FORM = "a tuple with names is not in the language yet; write its values, as in `(3, 4)`, or a struct"
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
 const TEXT_FORM = "a text has the form `\"…\"` or `\"\"\"…\"\"\"`, with `\\n`, `\\t`, `\\r`, `\\\\`, `\\\"`, `\\\$`, `\\x41` and `\\u00e9` as the only signs that start with `\\`, and without the character 0"
+const LONG_TEXT_FORM = "a text in `\"\"\"…\"\"\"` holds no value: write `\\\$` for the sign, or write the text in `\"…\"`"
+const TEXT_VALUE_FORM = "write `\\\$` for the sign, or `\$name` or `\$(value)` for a value"
+const TEXT_NAME_FORM = "write `\$(name)` when another letter, a digit, a `!` or a sign such as `→` follows the name directly"
+const TEXT_CODE_FORM = "`\$(…)` holds one value"
+const TEXT_COMMENT_FORM = "write the comment outside of the text"
 const FUNCTION_FORM = "write a function as `function name(argument::Type)`, with an optional `::Type` after it"
 const TYPE_PARAMETER_FORM = "write a type parameter as `T`, or as `T<:Item` with the type above it"
 const WHERE_OF_METHOD = "only a method that starts with `function` has a `where`; a function inside it sees the type parameters of the method"
@@ -1619,12 +1624,109 @@ function make_quoted_node(parser::Parser, token::Token)
 end
 
 # The text in quotes that a token holds.
-function make_text_node(parser::Parser, token::Token)
-    bytes = UInt8[]
-    if get_byte(parser.text, token.first) != 34 || !read_written_text!(get_written_text(parser.text, token.first, token.last), bytes)
+function make_text_node(parser::Parser, token::Token)::Node
+    if get_byte(parser.text, token.first) != 34
         return finish_other(parser, token, TEXT_FORM)
     end
+    text = parser.text
+    place = token.first + 1
+    last = token.last
+    is_long = is_long_text(text, token.first, last)
+    if is_long
+        text = get_written_text(text, token.first, last)
+        place = 4
+        last = ncodeunits(text) - 2
+        if get_byte(text, 4) == 10
+            place = 5
+        end
+    end
+    bytes = UInt8[]
+    stop = read_quoted_text!(text, place, last, bytes)
+    if stop == 0
+        return finish_other(parser, token, TEXT_FORM)
+    elseif stop < last && is_long
+        return finish_other(parser, token, LONG_TEXT_FORM)
+    elseif stop < last
+        return parse_joined_text!(parser, token)
+    end
     return finish_node(parser, token, NODE_TEXT, get_number!(parser.names, make_text(bytes)), Node[])
+end
+
+# A text with values in it, such as `"$name: $(a + b)"`. The lexer goes over the text, and reads the tokens of the code in it.
+function parse_joined_text!(parser::Parser, token::Token)::Node
+    lexer = Lexer(parser.text, parser.names, Token[], Token[], token.first + 1, token.line)
+    parts = Node[]
+    while !parser.has_fault
+        first = lexer.place
+        line = lexer.line
+        bytes = UInt8[]
+        stop = read_quoted_text!(parser.text, first, token.last, bytes)
+        if stop == 0
+            return finish_other(parser, token, TEXT_FORM)
+        end
+        push!(parts, Node(NODE_TEXT, get_number!(parser.names, make_text(bytes)), Node[], first, stop - 1, line, 0, 0, 0))
+        while lexer.place < stop
+            skip_byte!(lexer)
+        end
+        if stop == token.last
+            return finish_node(parser, token, NODE_JOINED_TEXT, 0, parts)
+        end
+        push!(parts, parse_text_value!(parser, lexer))
+    end
+    return make_node(NODE_NONE, 0, Node[])
+end
+
+# The value of a text at the `$` where the lexer stands: a name, or code in parentheses.
+function parse_text_value!(parser::Parser, lexer::Lexer)::Node
+    first = lexer.place
+    line = lexer.line
+    lexer.place = first + 1
+    if peek(lexer, 0) == 40
+        return parse_text_code!(parser, read_code_tokens!(lexer))
+    elseif !is_name_start(peek(lexer, 0))
+        return Node(NODE_OTHER, get_number!(parser.names, TEXT_VALUE_FORM), Node[], first, first, line, 0, 0, 0)
+    end
+    last = find_name_end(parser.text, first + 1)
+    lexer.place = last + 1
+    name = get_number!(parser.names, get_text_part(parser.text, first + 1, last))
+    if name <= LAST_KEYWORD || name == NAME_IN || name == NAME_ISA || name == NAME_WHERE
+        return Node(NODE_OTHER, get_number!(parser.names, TEXT_VALUE_FORM), Node[], first, last, line, 0, 0, 0)
+    elseif continues_name(peek(lexer, 0)) && !(peek(lexer, 0) == 33 && peek(lexer, 1) == 61)
+        return Node(NODE_OTHER, get_number!(parser.names, TEXT_NAME_FORM), Node[], first, last, line, 0, 0, 0)
+    end
+    return Node(NODE_NAME, name, Node[], first + 1, last, line, 0, 0, 0)
+end
+
+# Whether Julia can read a byte after a name as a part of the name. A byte from 128 on belongs to a letter that no name of the language has.
+function continues_name(byte::Int)
+    return byte >= 128 || byte == 33 || is_name_start(byte) || is_digit(byte)
+end
+
+# The value of the code in the parentheses of a text. The code has a parser of its own, and a fault in it is a fault of the whole text.
+function parse_text_code!(parser::Parser, code::Lexer)::Node
+    inner = make_parser(parser.text, parser.names, code.tokens)
+    start = take_token!(inner)
+    inner.parentheses = 1
+    inner.is_in_index = parser.is_in_index
+    if length(code.comments) > 0
+        inner.place = length(code.tokens)
+        return finish_other(inner, start, TEXT_COMMENT_FORM)
+    elseif is_sign(get_token(inner), NAME_RIGHT_PARENTHESIS)
+        take_token!(inner)
+        return finish_other(inner, start, TEXT_CODE_FORM)
+    end
+    value = parse_expression!(inner, false)
+    if inner.has_fault
+        parser.has_fault = true
+        parser.fault_place = parser.place
+        parser.fault_line = inner.fault_line
+        parser.fault_message = inner.fault_message
+        parser.place = length(parser.tokens)
+    elseif !is_sign(get_token(inner), NAME_RIGHT_PARENTHESIS)
+        inner.place = length(code.tokens)
+        return finish_other(inner, start, TEXT_CODE_FORM)
+    end
+    return value
 end
 
 # Whether the text in the quotes from `first` to `last` is in `"""…"""`.
@@ -1686,18 +1788,11 @@ function count_line_spaces(text::String, first::Int)
     return place - first
 end
 
-# Read a text in quotes, as `get_written_text` gives it. Return whether it has a form of the language.
-function read_written_text!(text::String, bytes::Vector{UInt8})
-    place = 2
-    last = ncodeunits(text) - 1
-    if is_long_text(text, 1, ncodeunits(text))
-        place = 4
-        last = ncodeunits(text) - 3
-        if get_byte(text, 4) == 10
-            place = 5
-        end
-    end
-    while place <= last
+# Read a text in quotes from `first` to the next `$`, or to the quote at `last`. Return the place where it stops, or 0 for a sign that the language does
+# not have in a text.
+function read_quoted_text!(text::String, first::Int, last::Int, bytes::Vector{UInt8})
+    place = first
+    while place < last
         byte = get_byte(text, place)
         if byte == 92
             place = place + 1
@@ -1705,21 +1800,23 @@ function read_written_text!(text::String, bytes::Vector{UInt8})
             byte = find_escaped_byte(letter)
             digits = count_number_digits(text, place)
             if byte == 0 && digits == 0
-                return false
+                return 0
             elseif byte == 0
                 number = read_hex_text(text, place + 1, place + digits)
                 if number == 0 || !append_numbered_letter!(bytes, letter, number)
-                    return false
+                    return 0
                 end
                 place = place + digits + 1
                 continue
             end
-        elseif byte == 36 || byte < 32 && byte != 10 && byte != 9 || byte == 127
-            return false
+        elseif byte == 36
+            return place
+        elseif byte < 32 && byte != 10 && byte != 9 || byte == 127
+            return 0
         elseif byte >= 128
-            size = get_letter_size(text, place, last)
+            size = get_letter_size(text, place, last - 1)
             if size == 0
-                return false
+                return 0
             end
             for distance in 1:(size - 1)
                 append_byte!(bytes, byte)
@@ -1730,7 +1827,7 @@ function read_written_text!(text::String, bytes::Vector{UInt8})
         append_byte!(bytes, byte)
         place = place + 1
     end
-    return true
+    return last
 end
 
 # The character in quotes that a token holds. Its name is its 32 bits: the bytes of the letter in UTF-8, from the highest byte.
@@ -2061,7 +2158,7 @@ function parse_language_name!(parser::Parser)
     token = take_token!(parser)
     if token.kind == TOKEN_NAME
         return token.name
-    elseif !is_sign(token, NAME_COLON)
+    elseif !is_sign(token, NAME_COLON) || !is_adjacent(parser)
         return 0
     end
     token = take_token!(parser)

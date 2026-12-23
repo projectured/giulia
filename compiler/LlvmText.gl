@@ -121,6 +121,7 @@ function write_function_code!(writer::LlvmWriter)
     add_line!(writer, ["store i8 1, ptr ", mark])
     write_variable_memory!(writer)
     write_question_memory!(writer)
+    write_text_memory!(writer)
     if has_active_measure(checker.program, checker.tree)
         # The record lies in the start block, so the frame has it one time.
         writer.measure_record = add_value!(writer, ["alloca ", MEASURE_RECORD_TYPE])
@@ -226,6 +227,13 @@ function write_question_memory!(writer::LlvmWriter)
     end
 end
 
+# The memory for the parts of a text that the run process joins from values. It lies in the start block too.
+function write_text_memory!(writer::LlvmWriter)
+    if writer.checker.text_size > 0
+        add_line!(writer, ["%parts = alloca [", make_number_text(writer.checker.text_size), " x { i64, i64 }]"])
+    end
+end
+
 # The text for LLVM of a request. It has the form of a caller, so the run process calls it as each caller: it reads its arguments from a block,
 # and it writes its value and the variables that it gives back into another block. A request has no slot, so it marks none.
 function write_request_code(checker::FunctionChecker, layout::RequestLayout)
@@ -241,6 +249,7 @@ function write_request_code(checker::FunctionChecker, layout::RequestLayout)
         add_line!(writer, ["store i1 ", flag, ", ptr ", get_flag(index)])
     end
     write_question_memory!(writer)
+    write_text_memory!(writer)
     write_try_memory!(writer, checker.tree.children[3])
     mark_volatile_variables!(writer, checker.tree.children[3], false)
     write_boxes!(writer, 0)
@@ -1904,6 +1913,8 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return "false"
     elseif node.kind == NODE_TEXT
         return write_text!(writer, node)
+    elseif node.kind == NODE_JOINED_TEXT
+        return write_joined_text!(writer, node)
     elseif node.kind == NODE_NAME
         return write_name!(writer, node)
     elseif node.kind == NODE_FIELD

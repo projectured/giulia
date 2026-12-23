@@ -311,7 +311,7 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         set_fault(sprintf(fault_text, "the byte %" PRId64 " of the text is in the middle of a character", first));
         break;
     case FAULT_SYMBOL: set_fault(sprintf(fault_text, "the text of a symbol has a byte 0")); break;
-    case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` of an array without elements")); break;
+    case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` or `popfirst!` of an array without elements")); break;
     case FAULT_ARGUMENT:
         set_fault(sprintf(fault_text, first == ARGUMENT_STEP ? "the step of the loop is 0" : "the count of a new array is negative or too large"));
         break;
@@ -628,10 +628,15 @@ static char *make_elements(char **table, int32_t array_type, int64_t room, int64
     return (char *)(block + 2);
 }
 
-static void set_room(Array *array, int64_t room) {
-    array->room = room;
-    ((int64_t *)array->elements)[-1] = room;
+// The number of the elements that `popfirst!` dropped before the first element of an array. The 8 bytes before this element hold it as a
+// negative number, or the room of the block when the array starts at the start of its block.
+static int64_t get_dropped(const Array *array) {
+    int64_t word = ((const int64_t *)array->elements)[-1];
+    return word < 0 ? -word : 0;
 }
+
+// The block of an array, as a value: it starts with the room of the block, and the elements follow.
+static char *get_block(const Array *array, int64_t size) { return array->elements - get_dropped(array) * size - 8; }
 
 static int64_t get_larger_room(const Array *array) { return array->room < 4 ? 8 : 2 * array->room; }
 
@@ -644,16 +649,42 @@ void move_array(char **table, Array *array, int64_t size) {
     array->room = room;
 }
 
-// Does the same, but an array at the end of the used memory stays in its place when the room has space.
+// Moves the elements to the start of their block, so the places of the dropped elements are room again. There are as many of them as elements, or
+// more. The search reads the whole block, so when an element has a pointer, the old places of the elements get 0. Those of the dropped ones hold
+// no pointer.
+static void use_dropped(char **table, Array *array, int64_t dropped, int64_t size) {
+    char *start = array->elements - dropped * size;
+    memcpy(start, array->elements, array->count * size);
+    if (((const TypeDescription *)table[get_type(array)])->place_count > 0) memset(array->elements, 0, array->count * size);
+    array->elements = start;
+    array->room += dropped;
+}
+
+// Gives the array more room as `move_array`, but without a new block when the old one is enough. When the array dropped as many elements as it has,
+// they move to the start of the block: this costs one move for each `popfirst!` at most. An array at the end of the used memory stays in its place
+// when the room has space.
 static void grow_array(char **table, Array *array, int64_t size) {
     Machine *machine = get_machine(table);
+    int64_t dropped = get_dropped(array);
+    if (dropped > 0 && dropped >= array->count) {
+        use_dropped(table, array, dropped, size);
+        return;
+    }
     int64_t room = get_larger_room(array), added = round_size(room * size) - round_size(array->room * size);
     if (array->room == 0 || array->elements + round_size(array->room * size) != machine->next || added > machine->end - machine->next) {
         move_array(table, array, size);
         return;
     }
     allocate_memory(table, added);
-    set_room(array, room);
+    array->room = room;
+    *(int64_t *)get_block(array, size) = dropped + room;
+}
+
+// `popfirst!` of an array whose elements have no place for the number of the dropped ones. The code read the first element and wrote the new
+// count.
+static void move_to_start(char **table, Array *array, int64_t size) {
+    (void)table;
+    memmove(array->elements, array->elements + size, array->count * size);
 }
 
 static Array *copy_array(char **table, const Array *array, int64_t size) {
@@ -685,6 +716,94 @@ static Text *make_text(char **table, const Array *bytes, int64_t type) {
     text->count = bytes->count;
     if (bytes->count > 0) memcpy(text->bytes, bytes->elements, bytes->count);
     text->bytes[text->count] = 0;
+    return text;
+}
+
+static void write_pair(char *bytes, uint32_t pair) {
+    static const char pairs[] = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869"
+                                "707172737475767778798081828384858687888990919293949596979899";
+    memcpy(bytes, pairs + 2 * pair, 2);
+}
+
+// Writes a number with decimal digits and returns their count. Each step takes eight digits, and the processor computes the four pairs of a step side by side.
+static int64_t write_digits(char *bytes, uint64_t value) {
+    static const uint64_t powers[20] = {1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000, 10000000000, 100000000000, 1000000000000,
+        10000000000000, 100000000000000, 1000000000000000, 10000000000000000, 100000000000000000, 1000000000000000000, 10000000000000000000u};
+    // 1233 / 4096 is a little more than the logarithm of 2 for the base 10. So this is the number of digits, or one less.
+    int64_t count = ((64 - __builtin_clzll(value | 1)) * 1233) >> 12;
+    count += (value | 1) >= powers[count];
+    char *end = bytes + count;
+    while (value >= 100000000) {
+        uint32_t part = (uint32_t)(value % 100000000), high = part / 10000, low = part % 10000;
+        value /= 100000000;
+        end -= 8;
+        write_pair(end, high / 100);
+        write_pair(end + 2, high % 100);
+        write_pair(end + 4, low / 100);
+        write_pair(end + 6, low % 100);
+    }
+    uint32_t rest = (uint32_t)value;
+    for (; rest >= 100; rest /= 100) write_pair(end -= 2, rest % 100);
+    if (rest >= 10) {
+        write_pair(end - 2, rest);
+    } else {
+        end[-1] = (char)('0' + rest);
+    }
+    return count;
+}
+
+// Writes the text of a value that is no text, as `string` of Julia gives it, and returns its size. The text has at most `PART_SIZE` bytes.
+enum { PART_SIZE = 32, SMALL_PART_COUNT = 16 };
+static int64_t write_part(char *bytes, const TextPart *part) {
+    int64_t size = 0;
+    if (part->kind == PART_FLOAT64 || part->kind == PART_FLOAT32) {
+        double value;
+        memcpy(&value, &part->word, sizeof value);
+        return write_float_text(bytes, value, part->kind == PART_FLOAT32, false, 'e');
+    } else if (part->kind == PART_BOOL) {
+        size = part->word ? 4 : 5;
+        memcpy(bytes, part->word ? "true" : "false", size);
+        return size;
+    } else if (part->kind == PART_CHARACTER) {
+        // The bytes of a character start at the highest byte of its 32 bits, and the bytes 0 at its end are no part of it.
+        uint32_t bits = (uint32_t)part->word;
+        do bytes[size++] = (char)(bits >> 24); while (bits <<= 8);
+        return size;
+    }
+    uint64_t rest = (uint64_t)part->word;
+    if (part->kind == PART_SIGNED && part->word < 0) {
+        bytes[size++] = '-';
+        rest = -rest;
+    }
+    return size + write_digits(bytes + size, rest);
+}
+
+// Gives one text with the texts of the parts. The parts lie in the frame of the caller, so the search for free memory sees their texts there. A part that
+// is no text becomes the size and the address of its text.
+static Text *join_parts(char **table, TextPart *parts, int64_t count, int64_t type) {
+    char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : reallocate(NULL, count * PART_SIZE), *next = written;
+    int64_t size = 0;
+    for (TextPart *part = parts; part < parts + count; part++) {
+        if (part->kind == PART_TEXT) {
+            size += ((const Text *)part->word)->count;
+        } else {
+            part->kind = write_part(next, part);
+            part->word = (int64_t)next;
+            next += part->kind;
+            size += part->kind;
+        }
+    }
+    Text *text = (Text *)make_object(table, type, sizeof *text + size + 1);
+    text->count = size;
+    char *bytes = text->bytes;
+    for (const TextPart *part = parts; part < parts + count; part++) {
+        const Text *value = (const Text *)part->word;
+        int64_t part_size = part->kind == PART_TEXT ? value->count : part->kind;
+        memcpy(bytes, part->kind == PART_TEXT ? value->bytes : (const char *)part->word, part_size);
+        bytes += part_size;
+    }
+    *bytes = 0;
+    if (written != small) free(written);
     return text;
 }
 
@@ -1643,6 +1762,7 @@ MAKE_ENTRY(grow_array, "");
 MAKE_ENTRY(copy_array, "");
 MAKE_ENTRY(make_undefined_array, "");
 MAKE_ENTRY(make_text, "");
+MAKE_ENTRY(join_parts, "");
 MAKE_ENTRY(find_c_function, "");
 MAKE_ENTRY(fix_address, "");
 MAKE_ENTRY(free_address, "");
@@ -1668,13 +1788,14 @@ MAKE_ENTRY(make_backtrace, "");
 MAKE_ENTRY(set_scoped_value, "");
 MAKE_ENTRY(leave_scoped_values, "");
 MAKE_ENTRY(allocate_in_pages, "");
+MAKE_ENTRY(move_to_start, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
     char *region = map_memory(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     fixed_count = 0;
     return (Machine){.next = region, .end = region + size, .stop = enter_stop, .allocate = allocate_in_region, .grow = enter_grow_array, .copy = enter_copy_array,
-                     .make_text = enter_make_text, .compare = memcmp, .find_c_function = enter_find_c_function, .fix_address = enter_fix_address,
+                     .make_text = enter_make_text, .join_parts = enter_join_parts, .compare = memcmp, .find_c_function = enter_find_c_function, .fix_address = enter_fix_address,
                      .free_address = enter_free_address, .search = enter_search_on_request, .note_c_address = enter_note_c_address,
                      .compute_object_number = enter_compute_object_number, .select_method = enter_select_method, .is_same_value = enter_is_same_value, .has_method = enter_has_method,
                      .compute_float_power = enter_raise_float, .compute_single_power = enter_raise_single, .compute_whole_power = enter_raise_whole, .find_symbol = enter_find_symbol,
@@ -1683,6 +1804,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .make_tuple = enter_make_tuple, .find_part = enter_find_part, .take_part = enter_take_part,
                      .thrown_calls = &thrown_calls, .rethrow = enter_rethrow, .make_backtrace = enter_make_backtrace,
                      .scoped_values = &main_scoped_values, .set_scoped_value = enter_set_scoped_value, .leave_scoped_values = enter_leave_scoped_values,
+                     .move_to_start = enter_move_to_start,
                      .make_undefined_array = enter_make_undefined_array,
                      .region = region, .leave = leave};
 }
@@ -1866,6 +1988,11 @@ static __attribute__((noinline)) void find_held_values(char **table) {
     add_held_words(table, machine->scoped_values->changes, machine->scoped_values->change_count, sizeof(ScopedChange) / sizeof(char *));
 }
 
+// The block of an array when it lies in the pages, or NULL. The 8 bytes before the first element are always in the block.
+static char *find_block(const Array *array, const TypeDescription *description) {
+    return is_value_in_pages(array->elements - 8) ? get_block(array, description->size) : NULL;
+}
+
 static void add_work(char *value) {
     if (mark_value(value)) memory.work[memory.work_count++] = value;
 }
@@ -1875,8 +2002,8 @@ static void add_work(char *value) {
 static void fix_pages(char *value, const TypeDescription *description) {
     memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
     if (description->kind == DESCRIPTION_ARRAY) {
-        char *block = ((Array *)value)->elements - 8;
-        if (is_value_in_pages(block)) memory.pages[find_page(block - HEADER_SIZE)].is_fixed = true;
+        char *block = find_block((const Array *)value, description);
+        if (block) memory.pages[find_page(block - HEADER_SIZE)].is_fixed = true;
     }
 }
 
@@ -1998,8 +2125,8 @@ static void follow_values(char **table) {
         } else if (description->kind == DESCRIPTION_WEAK) {
             note_weak_reference(value, description, is_shared);
         } else if (description->kind == DESCRIPTION_ARRAY) {
-            char *elements = ((const Array *)value)->elements;
-            if (is_value_in_pages(elements - 8)) add_followed_value(elements - 8, is_shared);
+            char *block = find_block((const Array *)value, description);
+            if (block) add_followed_value(block, is_shared);
         } else if (description->kind == DESCRIPTION_TUPLE) {
             follow_tuple(table, value, is_shared);
         }
@@ -2155,9 +2282,10 @@ static void correct_value(char **table, char *value) {
     } else if (has_fields(description)) {
         count = 1;
     } else if (description->kind == DESCRIPTION_ARRAY) {
+        // The old block keeps its contents until its page is free, so the number of the dropped elements is still there.
         Array *array = (Array *)value;
-        char *block = get_moved(array->elements - 8);
-        if (block != array->elements - 8) array->elements = block + 8;
+        char *block = find_block(array, description), *moved = block ? get_moved(block) : NULL;
+        if (moved != block) array->elements = moved + (array->elements - block);
     } else if (description->kind == DESCRIPTION_TUPLE) {
         correct_tuple(table, value);
     }
@@ -2406,10 +2534,10 @@ static void check_value(char **table, char *value, uint64_t *starts) {
         count = 1;
     } else if (description->kind == DESCRIPTION_ARRAY) {
         const Array *array = (const Array *)value;
-        const char *elements = array->elements;
-        if (!is_value_in_pages(elements - 8) || !has_bit(starts, (elements - 8 - memory.region) / 8) || get_type(elements - 8) != -type || array->count > array->room ||
-            ((const int64_t *)elements)[-1] != array->room) {
-            snprintf(message, sizeof message, "the array at %p does not fit its elements at %p", (void *)value, (void *)elements);
+        const char *block = find_block(array, description);
+        if (!block || !is_value_in_pages(block) || !has_bit(starts, (block - memory.region) / 8) || get_type(block) != -type || array->count > array->room ||
+            *(const int64_t *)block != get_dropped(array) + array->room) {
+            snprintf(message, sizeof message, "the array at %p does not fit its elements at %p", (void *)value, (void *)array->elements);
             fail(message);
         }
     } else if (description->kind == DESCRIPTION_TUPLE) {

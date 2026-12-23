@@ -848,3 +848,50 @@ function run_characters(text::String)
     end
     return String(copy(texts))
 end
+
+# with the values in a text and the first element of an array
+
+function run_letters_in_text(text::String)
+    name = "x"
+    return "\x41$name\u00e9$(name)\U1F600 $(ncodeunits(text))\xff$("""a "b" \x43""")"
+end
+
+function run_last_in_text(text::String)
+    values = [3, 1, 2]
+    names = ["a", "b"]
+    return "$(values[end]) $(names[end]) $(Int[1, 2][end]) $(values[ncodeunits("$(end)") + 1])"
+end
+
+function run_undefined_first(text::String)
+    names = Vector{String}(undef, 3)
+    names[2] = "two"
+    count = 0
+    try
+        popfirst!(names)
+    catch exception
+        if exception isa UndefRefError
+            count = length(names)
+        end
+    end
+    names[1] = "one"
+    first = popfirst!(names)
+    second = popfirst!(names)
+    return "$count $first $second $(length(names))"
+end
+
+function run_undefined_queue(text::String)
+    values = Vector{Int}(undef, 4)
+    pairs = Vector{Pair}(undef, 4)
+    for index in 1:4
+        values[index] = index * ncodeunits(text)
+        pairs[index] = Pair("$index", index)
+    end
+    line = ""
+    for index in 1:20
+        push!(values, index + popfirst!(values))
+        pair = popfirst!(pairs)
+        push!(pairs, Pair("$(pair.left)$index", pair.right + index))
+        line = "$line$(values[end])$(pairs[end].left)$(pairs[end].right) "
+    end
+    return line
+end

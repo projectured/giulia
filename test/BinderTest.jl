@@ -149,6 +149,20 @@ const MOTION = """
         @test show_thing(checked, "list(Truck)") == "function list(car::Truck)\n    return [Truck[car, car], Vector{Truck}[Truck[]][1], Vector{Truck}(undef, 2)][end]\nend"
     end
 
+    @testset "the names in a text" begin
+        text = "function use(count::Int)\n    return \"\$LIMIT of \$(slow(count) + LIMIT): \$count\"\nend"
+        checked = set(start_program(MOTION), text)
+        @test isempty(get_errors(checked)) && show_thing(checked, "use(Int)") == text
+        checked, _ = change(first(change(checked, "rename", "slow", "slower")), "rename", "LIMIT", "BOUND")
+        @test show_thing(checked, "use(Int)") == replace(text, "slow" => "slower", "LIMIT" => "BOUND")
+        # A new name that a variable has gets its number, and the text reads back as the same program.
+        renamed, _ = change(checked, "rename", "BOUND", "count")
+        number = get_exact_name(renamed, "count")[6:end]
+        shown = show_thing(renamed, "use(Int)")
+        @test contains(shown, "slower(count) + count$number)") && startswith(shown, "function use(count::Int)\n    return \"\$") && !contains(shown, "BOUND")
+        @test count_parts(last(change(renamed, "set"; input = shown))) == 0
+    end
+
     @testset "the names in a type with braces, and those of the type parameters" begin
         text = """
             abstract type Item end
