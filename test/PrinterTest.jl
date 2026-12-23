@@ -253,7 +253,8 @@ const PRINTED_FORMS = replace(raw"""
     """, "@@@" => "\"\"\"")
 
 # The printer gives these back as they are, or in the form after the `=>`.
-const EXPRESSIONS = ["f(a; b = 1)", "f(a, b = 1)" => "f(a; b = 1)", "f(a; b)", "f(a; b = b)" => "f(a; b)", "f(; b = 1, c = d)",
+const EXPRESSIONS = ["f(+, a)", "f((-), (*))" => "f(-, *)", "(+)" => "+", "(+).a", "(+)[1]", "(+) === f", "a == (==)", "!(+)", "-(!)", "[+, -]", "[(-)]" => "[-]", "(+, 1)", "x -> +",
+    "f(a; b = >>>)", "(+)::Function", "(+)(a, b)" => "a + b", "(-)(a)" => "-a", "(!)(a)" => "!a", "f(<)(a)", "f(a; b = 1)", "f(a, b = 1)" => "f(a; b = 1)", "f(a; b)", "f(a; b = b)" => "f(a; b)", "f(; b = 1, c = d)",
     "(a + b) * c", "a + b * c", "a - (b - c)", "a - b - c", "a + b - c", "(a || b) || c", "a || b || c", "a || (b || c)" => "a || b || c", "a || (b || c) || d", "a || ((b || c) || d)" => "a || (b || c) || d",
     "a && b || c && d", "a && (b || c)", "(a == b) == c", "a == (b == c)", "a + 1 == b * 2", "a == b && !c", "!(a && b)", "!(a == b)", "!a.b", "(!a).b", "!!a", "!f(a)", "(a + b).c",
     "(a + b)[c]", "f(a).b[c].d", "A(1).b", "(-1).a", "(5).a", "(true).a", "(\"a\").b", "-1 + -2", "a - -1", "(a & 1) == 0", "a & b & c", "a & (b & c)", "(a | b) & c", "a | (b & c)", "(a << 1) + b",
@@ -346,6 +347,7 @@ end
 
     @test print_text(CLOSURE_PROGRAM) == CLOSURE_PROGRAM
     @test print_text(TUPLE_PROGRAM) == TUPLE_PROGRAM
+    @test print_text(TASK_PROGRAM) == TASK_PROGRAM
     @test print_text(NAMED_TUPLE_PROGRAM) == NAMED_TUPLE_PROGRAM
     # A part whose value is the variable with its name makes the form with a `;`, and a part without a type has the type `Any`.
     @test print_text("function f(a, b)\n(;a=1, b=2); (;a); (a=a,); (a=a, b=1); (;a=1,); (a=b, b=b); (;); return (a=1, ).x\nend") ==
@@ -390,7 +392,7 @@ end
     end
 
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String) for file in CompilerInJulia.FILES]
-    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; NAMED_TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 8, different = 0)
+    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; NAMED_TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; TASK_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 9, different = 0)
     result = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 1000

@@ -20,6 +20,8 @@
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
 #              the limits of each type among them
 #   scopes     20 programs with scoped values, exceptions and closures give the results of stock Julia
+#   tasks      10 programs with tasks, locks, conditions, channels and stops give the results and the order of stock Julia; and the report of a random edit of
+#              each of 3 other ones names the changed function
 #   library    1,250 calls of each function of the folder `library`, and 10 programs as `language` that call them too: Giulia, stock Julia with the
 #              same code, and the functions of stock Julia give the same results
 #   memory     20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value
@@ -75,7 +77,9 @@ const COMPARISONS = Dict(
     "printer" => (; helper = "LanguageComparison", short = 40, night = 1400, compare = random -> compare_random_prints(random, 60)),
     "language" => (; helper = "LanguageComparison", short = 16, night = 500, compare = random -> compare_language_programs(random, 20)),
     "numbers" => (; helper = "NumberComparison", short = 24, night = 1000, compare = random -> compare_random_numbers(random, 60, 10_000)),
+    "operations" => (; helper = "OperationComparison", short = 16, night = 1000, compare = random -> compare_operations(random, 4000)),
     "scopes" => (; helper = "ScopedComparison", short = 24, night = 900, compare = random -> compare_scoped_programs(random, 20)),
+    "tasks" => (; helper = "TaskComparison", short = 24, night = 600, compare = random -> compare_tasks(random, 10, 3)),
     "library" => (; helper = "LibraryComparison", short = 16, night = 1000, compare = random -> compare_library(random, 1250, 10)),
     "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),
     "queues" => (; helper = "QueueComparison", short = 8, night = 200, compare = random -> compare_queues(random, 100)),
@@ -109,7 +113,7 @@ const ROUNDS_OF_A_PROCESS = 5
 # The memory of a process of these kinds, in GB, because it is much more than that of the other ones. A round of `reports` and `harmless` has a server with
 # the whole compiler, and tests changed compilers. A process of `questions` holds the compiler as a program, and the memory of the program that a round
 # edits grows with each edit, up to 4.9 GB. With this number, a runner of GitHub, which has 16 GB, has two processes.
-const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 5, "questions" => 5.5)
+const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 5.5, "questions" => 5.5)
 find_process_count(kind::String) = find_process_count(get(MEMORY_OF_KINDS, kind, 1) * MEMORY_OF_A_PROCESS)
 
 "Do a round, and say what it counted. A round that throws found a difference."

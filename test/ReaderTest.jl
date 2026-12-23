@@ -200,6 +200,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
             @test is_rejected("function $name(x::Row, y::Row)\n return true\nend", 1, "write a method of a function of the language as")
         end
         @test only(read_definitions("function Base. :( + )(x::Row, y::Row)\n return true\nend")).name == "+"
+        # A keyword behind a `.` is a name, so it starts and ends no block in a function that the reader goes over.
+        for name in ("Base.module", "Base.end"), body in ("return x", "return x.end + x.begin", "x.end = x.if\n return x")
+            @test is_rejected("function $name(x::Row)\n $body\nend\nfunction g()\n return 1\nend", 1, "write a method of a function of the language as")
+        end
         @test is_rejected("function f", 1, "an `end` is missing")
         @test only(read_definitions("function f\nend")) isa Giulia.FunctionName                 # a function without a method
         @test is_rejected("function f(x::Int, x::Bool)\n return 1\nend", 1, "two arguments")
@@ -225,7 +229,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
             @test is_rejected("function f($name::Int)\n return 1\nend", 1, "`$name` is a type of the language, so it can not be a variable")
             @test is_rejected(in_function("$name = 1\nreturn 1"), 2, "`$name` is a type of the language, so it can not be a variable")
         end
-        for name in ("push!", "length", "error", "div", "codeunit", "string")
+        for name in ("push!", "length", "error", "div", "codeunit", "string", "print", "println")
             @test is_rejected("function $name(x::Int)\n return 1\nend", 1, "$name is a function of the language")
         end
     end
@@ -305,9 +309,18 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("return \"\"\"\$a\"\"\""), 2, "holds no value")
         @test is_rejected("const A = 1\nconst B = \"\$A\"", 2, "write a constant as")
         @test is_rejected(in_function("return string(a; b = 1)"), 2, "`string` takes no keyword")
+        @test is_rejected(in_function("println(a; b = 1)\nreturn a"), 2, "`println` takes no keyword")
         @test is_rejected(in_function("return \"\$(c = c)\""), 2, "gives no value")
         @test is_rejected(in_function("y = \"a \$x\"\nx = 1\nreturn y"), 2, "before it has a value")
         @test isempty(find_read_errors(in_function("return -a")))
+        # An operator alone is a value: at the end of a line and before a `,`, a `)` or a `]`.
+        @test isempty(find_read_errors(in_function("add = +\nitems = Any[-, !]\nreturn f(<, a) + f(a, ==) + add(1, 2) + (*)(a, 2) + f(a; by = >>>)")))
+        for (statement, message) in ("x = f(===, a)" => "a value is missing before `===`", "x = f(&&, a)" => "a value is missing before `&&`", "x = // " => "a value is missing before `//`",
+                                     "x = f(; +)" => "write a keyword of a call as", "x = (; +)" => "is an operator, so it can not be a name", "(+, x) = (1, 2)" => "is an operator, so it can not be a name",
+                                     "x = (-, a) -> a" => "is an operator, so it can not be a name", "x = hasmethod(+, Tuple{Int})" => "a function as a value")
+            @test is_rejected(in_function("$statement\nreturn 1"), 2, message)
+        end
+        @test is_rejected("function g(+)\n return 1\nend", 1, "is an operator, so it can not be a name") && is_rejected("const ADD = +", 1, "write a constant as")
         # An index has any number of parts, and `a[]` of a variable is an index without a part.
         @test isempty(find_read_errors(in_function("a[1, 2] = a[]\na[] = 1\nx = Int[]\nreturn f(a)[] + a[1, b, a]")))
         @test isempty(find_read_errors(in_function("return 1.5 + .5 + 1. + 1e3 + 1_000.5 + -2.5e-3 + 1.5f0 / Inf - NaN32 + a ^ 2")))

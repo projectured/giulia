@@ -135,11 +135,11 @@ end
 
 """
 Whether the two values of a function are against the order of the two facts: a function that gives the same result each time has no effect outside of
-the program.
+the program. A function that only prints has the same no in both facts.
 """
 function is_unordered((no_outside_effect, same_result))
     is_yes(value) = value in (Compiler.FACT_YES, Compiler.FACT_DECLARED_YES)
-    is_no(value) = value in (Compiler.FACT_NO, Compiler.FACT_DECLARED_NO)
+    is_no(value) = value in (Compiler.FACT_NO, Compiler.FACT_DECLARED_NO, Compiler.FACT_ONLY_PRINTS)
     return is_yes(same_result) && !is_yes(no_outside_effect) || is_no(no_outside_effect) && !is_no(same_result)
 end
 
@@ -175,7 +175,7 @@ end
 
 """
 The steps in the machine code of a function whose cost depends on a type that only the run knows: a call that selects its method, a value that gets a
-box, a field that the run finds by its name, and a question to the run about a type or about the parts of a tuple. A value that the code throws, and one that a `with` gives a scoped value of an
+box, a field that the run finds by its name, a value that the run changes for a place with a type, and a question to the run about a type or about the parts of a tuple. A value that the code throws, and one that a `with` gives a scoped value of an
 exact type, is in a box each time, so this box is no such step. A path that ends in a fault has none. The slots of a method with default values also name the calls of these values, and the code of the
 method does not make them.
 """
@@ -188,7 +188,7 @@ function list_open_steps(program, slot)
     labels = collect(eachmatch(r"^\w+:$"m, code.text))
     ends_in_fault(offset) = (place = searchsortedlast(labels, offset; by = label -> label isa Int ? label : label.offset);
                              place > 0 && occursin(r"^(no_part|no_field|wrong|fits_not)\d+:", labels[place].match))
-    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|find_part|take_part|take_named_part|find_field|read_field|write_field)\b", code.text)
+    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|find_part|take_part|take_named_part|find_field|read_field|write_field|convert_value)\b", code.text)
     append!(steps, (found.match for found in questions if !ends_in_fault(found.offset)))
     for found in eachmatch(r"(%\w+) = call ptr @make_object\(ptr %table, i64 \$(\d+)", code.text)
         # The rest of the function that makes the box: the text also has the copies of small functions, and each one has its own values.
@@ -221,7 +221,9 @@ function check_exact_types(program, slot)
     summary.values[Compiler.FACT_EXACT_TYPES] == Compiler.FACT_YES && return :exact, isempty(list_open_steps(program, slot))
     cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_EXACT_TYPES])
     cause.kind in (Compiler.STEP_SELECT, Compiler.STEP_BOX, Compiler.STEP_OPEN_USE) || return nothing, true
-    return :open, !isempty(list_open_steps(program, slot))
+    # The code can know a value that the facts do not know, such as `UInt64(127)`, and its box is then a constant.
+    is_constant = cause.kind == Compiler.STEP_BOX && contains(Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot)).text, r"^@b\$0_"m)
+    return :open, is_constant || !isempty(list_open_steps(program, slot))
 end
 
 const COPY_LIMITS = ("", "0", "8", "60")
@@ -412,8 +414,8 @@ end
 Make random edits of a program, of the compiler and of its setting. After each edit, compare each answer and its record with those
 of an empty program. Return how many answers were compared, and how many edits gave a difference. Return also what the edits gave the facts
 to do: the edits that changed the cycles of calls, and as sums over the edits the functions, those in a cycle, those that can change an
-argument, those with an effect outside of the program, those about which nothing is known, and those whose declaration gives the fact "no effect
-outside of the program" its value, a yes or a no. For the fact "reads only", return the functions that can change a field, and those whose
+argument, those with an effect outside of the program, those that only print, those about which nothing is known, and those whose declaration gives
+the fact "no effect outside of the program" its value, a yes or a no. For the fact "reads only", return the functions that can change a field, and those whose
 declaration gives the fact its value: `reads_only` a yes, and `writes` a no. For the fact "ends", return the functions that end, those that
 are not known to end, those that end by a measure, and those of them that end by the measure of a loop. For the fact "the same result each time",
 return the functions that can give another result, those whose declaration gives a yes, and those whose value does not follow from the fact "no effect
@@ -427,7 +429,7 @@ function compare_questions(random, edit_count)
     questions, answers, different, limit = Giulia.Questions(), 0, 0, ""
     cycles, cycle_edits, functions, in_cycles, changes, effects, unknown = "", 0, 0, 0, 0, 0, 0
     declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends = 0, 0, 0, 0, 0, 0, 0, 0, 0
-    other_results, declared_same, unordered, throw_nothing, declared_nothing, declared_throws = 0, 0, 0, 0, 0, 0
+    other_results, declared_same, unordered, throw_nothing, declared_nothing, declared_throws, prints = 0, 0, 0, 0, 0, 0, 0
     make_nothing, make_values, declared_makes, keep_nothing, keep_objects, fresh_results, other_values, unknown_results = 0, 0, 0, 0, 0, 0, 0, 0
     set_counts = Dict(:kept => 0, :broken => 0, :exact => 0, :open => 0)
     programs = make_programs(random)
@@ -477,6 +479,7 @@ function compare_questions(random, edit_count)
             in_cycles += count(!isempty, split(cycles, '\n'))
             changes += count(==(Compiler.FACT_NO), facts.reads_only)
             effects += count(==(Compiler.FACT_NO), facts.no_outside_effect)
+            prints += count(==(Compiler.FACT_ONLY_PRINTS), facts.no_outside_effect)
             unknown += count(==(Compiler.FACT_UNKNOWN), facts.reads_only)
             declared_yes += count(==(Compiler.FACT_DECLARED_YES), facts.no_outside_effect)
             declared_no += count(==(Compiler.FACT_DECLARED_NO), facts.no_outside_effect)
@@ -517,7 +520,7 @@ function compare_questions(random, edit_count)
         # The next random edits start from the same compiler. After a fault, the memory of the questions is not complete, so new questions get the change.
         foreach(index -> switch_compiler!(Giulia.Questions(), index), findall(IS_CHANGED))
     end
-    return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, unknown, declared_yes, declared_no, field_changes,
+    return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, prints, unknown, declared_yes, declared_no, field_changes,
             declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends, other_results, declared_same, unordered,
             throw_nothing, declared_nothing, declared_throws, make_nothing, make_values, declared_makes, keep_nothing, keep_objects,
             fresh_results, other_values, unknown_results, kept = set_counts[:kept], broken = set_counts[:broken], exact = set_counts[:exact], open_steps = set_counts[:open])
