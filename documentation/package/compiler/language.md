@@ -253,13 +253,40 @@ when they are one closure of the text with the same values of its variables.
 
 | Cause | Exception |
 | --- | --- |
-| the value is no function | `MethodError` |
+| the value is no function, and no struct with a method of its call | `MethodError` |
 | the function takes another number of values, or values of other types | `MethodError` |
 | the value is a function of a method with a keyword that has no default value | `UndefKeywordError` |
 | the program uses the result, and the function gave none | none: the run ends, and no `catch` takes it. In Julia the result is `nothing` or the value of the last statement |
 
 **Not in the language yet:** a function of the language as a value, such as `length`, for which a program writes `text::String -> length(text)`; a type as a function,
 as in `map(Label, texts)`, for which it writes `text -> Label(text)`; and keywords in a call of a value.
+
+## A struct that is a function
+
+A struct with a method of its call is a function, as in Julia. So a program can give a function a name, compare it and print it
+([decision 168](../../design/architecture-decisions.md#168-the-call-of-a-struct-is-a-call-of-a-function-of-the-language-with-the-struct-as-its-first-value)):
+
+```julia
+struct AtLeast
+    bound::Int
+end
+function (limit::AtLeast)(value::Int)
+    return value >= limit.bound
+end
+function count_large(sizes::Vector{Int})
+    return count_values(AtLeast(3), sizes)
+end
+```
+
+- **The name before the type is the value itself.** It is an argument that stands before the others. `(::AtLeast)(value)` has no name for it.
+- **The type is one struct or one abstract type of the program,** also with braces. `(shape::Shape)(factor)` holds for each struct below `Shape`. `Any`, `Function`, `Vector{Int}`
+  and a union are refused.
+- **The rest is a method as each other one:** default values, keywords, conditions, `declares`, `@noinline`, the selection of the method with the fewest types, and an error for two methods without a winner.
+  A call of a value takes no keyword, so a keyword of such a method has its default value.
+- **`struct AtLeast <: Function`** is allowed. Only such a struct fits an argument `test::Function`. Each struct with a method of its call fits an argument without a type.
+- **The result.** When the compiler knows that the value is a struct, or a value of an abstract type of the program, the result has the type of the methods, and the check refuses a call that no method can take. A
+  value that can also be a closure or a function with a name, such as one of the type `Any` or `Function`, gives a result of the type `Any`.
+- **A command names the method as Julia does:** `show "(::AtLeast)(Int)"`. The method stands beside its struct, and a new name of the struct is the new name in the method.
 
 ## Tuples
 
@@ -418,7 +445,8 @@ The parser knows the syntax of Julia so far that it finds the end of each constr
 place, and the definitions after it are read. An error belongs to one definition. A definition that needs one with an error is *blocked*: it has
 no error of its own, and it can not run. A call of a method with keywords or default values goes to a slot that the compiler makes from the
 definition, and a function that makes such a call is blocked by the definition of the method. In the same way, a function whose call can select the
-default constructor of a struct with an error is blocked by the struct.
+default constructor of a struct with an error is blocked by the struct. A function that has `f` as a value is blocked by each method of `f` with an error. An error in
+`(::AtLeast)(Int)` blocks each function that puts an `AtLeast`, or a value that holds one such as a `Vector{AtLeast}`, into a place of an open type, because a call of the value there can reach the method.
 
 | Message | When |
 | --- | --- |

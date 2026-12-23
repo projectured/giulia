@@ -1026,6 +1026,32 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test_throws "a `keeps` stands only at the start of the body of a method" make_program(method("ends", " read = () -> begin\n  keeps(ends)\n  return 1\n end\n return read()"))
     end
 
+    @testset "the call of a struct counts for a set as the call of a function, and a value whose type the run finds breaks each word" begin
+        start = "const LIBC = \"libc.so.6\"\nabstract type Test end\nstruct AtLeast <: Test\n bound::Int\nend\nstruct Below <: Test\n bound::Int\nend\n"
+        method(kept, body) = "function (limit::AtLeast)(value::Int)\n$kept$body\nend\nfunction (below::Below)(value::Int)\n return value < below.bound\nend\n"
+        use(type, words) = "function f(test::$type, count::Int)\n keeps($words)\n return test(count)\nend\n"
+        all_words = "no_outside_effect, reads_only, ends, same_result, throws_nothing, exact_types"
+        plain = " return value >= limit.bound"
+        @test find_check_errors(start * method(" keeps($all_words)\n", plain) * use("AtLeast", all_words)) == Dict()
+        outside = " ccall((:getppid, LIBC), Cint, ())\n return value >= limit.bound"
+        effect = "`ccall((:getppid, LIBC))` has an effect outside of the program"
+        @test find_check_errors(start * method("", outside) * use("AtLeast", "no_outside_effect")) ==
+              Dict("f(AtLeast, Int)" => [(3, "`f(AtLeast, Int)` keeps `no_outside_effect`, and this call can have an effect outside of the program: in ::(AtLeast, Int), $effect")])
+        @test find_check_errors(start * method(" keeps(no_outside_effect)\n", outside) * use("AtLeast", "no_outside_effect")) ==
+              Dict("::(AtLeast, Int)" => [(3, "`::(AtLeast, Int)` keeps `no_outside_effect`, and $effect")])
+        # A condition of the method is a throw of its call, and a `declares` is a promise.
+        @test find_check_errors(start * method(" requires(value > 0)\n", plain) * use("AtLeast", "throws_nothing")) ==
+              Dict("f(AtLeast, Int)" => [(3, "`f(AtLeast, Int)` keeps `throws_nothing`, and this call can throw an exception: ::(AtLeast, Int) can throw before its body, as for a broken `requires`")])
+        @test find_check_errors(start * method(" requires(value)\n", plain)) == Dict("::(AtLeast, Int)" => [(2, "`requires` needs Bool, value gives Int")])
+        promised = method(" declares(no_outside_effect)\n", " run = Any[]\n return run[1](value)::Bool")
+        @test find_check_errors(start * promised * use("AtLeast", "no_outside_effect")) ==
+              Dict("f(AtLeast, Int)" => [(3, "`f(AtLeast, Int)` keeps `no_outside_effect`, and this call keeps it only by a promise: ::(AtLeast, Int) declares `no_outside_effect`")])
+        for (type, found) in ("Test" => "it selects its method when the program runs", "Any" => "it is the call of a value, whose code the run finds")
+            @test find_check_errors(start * method("", plain) * use(type, "reads_only")) ==
+                  Dict("f($type, Int)" => [(3, "`f($type, Int)` keeps `reads_only`, and the compiler can not say what this call changes: $found")])
+        end
+    end
+
     @testset "a method declares that it has no effect outside of the program, and a test declares it without a statement" begin
         @test find_check_errors("function f(a::Int)\n requires(a > 0)\n declares(terminates, decreases = a)\n return a\nend") ==
               Dict("f(Int)" => [(3, "`terminates` is no fact that a method can declare")])

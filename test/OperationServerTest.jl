@@ -164,8 +164,241 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             ask("delete", "f")
             ask("delete", "(::Limit)(Int)")
             @test contains(ask("show", "test_known"), "a call needs a function, Limit gives Limit")
-            ask("undo")
-            ask("test")
+            @test contains(set("function (limit::Limit)(value::Int)\n    return value >= limit.bound\nend"), "\"passed\": 4")
+        end
+    end
+
+    @testset "the conditions, the declarations and the record of a test hold for a method of the call of a struct" begin
+        program = """
+            const LIBC = "libc.so.6"
+            abstract type Test end
+            struct AtLeast <: Test
+                bound::Int
+            end
+            struct Below <: Test
+                bound::Int
+                action::Function
+            end
+            mutable struct Counter
+                count::Int
+                action::Function
+            end
+            function rest()
+                return
+            end
+            function ask_parent()
+                ccall((:getppid, LIBC), Cint, ())
+                return
+            end
+            function add_one(counter::Counter)
+                counter.count = counter.count + 1
+                return
+            end
+            function keep_all(counter::Counter)
+                return
+            end
+            function (limit::AtLeast)(value::Int)
+                requires(value > 0)
+                provides(result -> result || value < limit.bound)
+                return value >= limit.bound
+            end
+            function (below::Below)(value::Int, factor::Int = 2)
+                declares(no_outside_effect)
+                below.action()
+                return value * factor < below.bound
+            end
+            function (counter::Counter)()
+                declares(reads_only)
+                counter.action(counter)
+                return counter.count
+            end
+            function call(test, value::Int)
+                return test(value)
+            end
+            function find_test(index::Int)::Test
+                if index == 1
+                    return AtLeast(2)
+                end
+                return Below(5, rest)
+            end
+            function test_known()
+                return AtLeast(2)(3) && Below(5, rest)(2)
+            end
+            function test_open()
+                return call(AtLeast(2), 3)::Bool
+            end
+            function test_above()
+                return find_test(1)(3)::Bool && find_test(2)(2)::Bool
+            end
+            function test_condition()
+                return call(AtLeast(2), 0)::Bool
+            end
+            function test_outside()
+                return call(Below(20, ask_parent), 7)::Bool
+            end
+            function test_quiet()
+                return Counter(1, keep_all)() == 1
+            end
+            function test_change()
+                return Counter(1, add_one)() == 2
+            end
+            function test_made()
+                return length(AtLeast[]) == 0
+            end
+            """
+        with_both_servers() do ask
+            set(text) = ask("set"; input = text)
+            get_outcome(answer, test) = (found = match(Regex("\"test\": \"\\Q$test()\\E\", \"(?:outcome|error_in)\": \"([^\"]*)\""), answer); found === nothing ? "passed" : found.captures[1])
+            answer = set(program)
+            tests = ["test_known", "test_open", "test_above", "test_condition", "test_outside", "test_quiet", "test_change", "test_made"]
+            @test get_outcome.(answer, tests) == ["passed", "passed", "passed", "stopped", "stopped", "passed", "stopped", "passed"]
+            for (name, parts) in ("test_condition" => ["value > 0", "(::AtLeast)(Int)"], "test_outside" => ["no_outside_effect", "(::Below)(Int, Int)"], "test_change" => ["reads_only", "(::Counter)()"])
+                problem = ask("explain", name)
+                @test all(part -> contains(problem, part), parts) && !contains(problem, "::(")
+            end
+            # The three tests that ran the method run again, and so do the two that stop, whose results no store keeps. A report names the first difference.
+            answer = set("function (below::Below)(value::Int, factor::Int = 3)\n    return value * factor < below.bound\nend")
+            @test find_edit_counts(answer)[2] == 5
+            @test get_outcome.(answer, ["test_known", "test_above", "test_outside"]) == ["failed", "failed", "failed"]
+            @test contains(ask("explain", "test_known"), "Below(5, ")
+            # A method with fewer types does not win, so it changes no selection of a test. A test that can meet a value of the struct compiles its new entry.
+            answer = set("function (test::Test)(value::Int)\n    return false\nend")
+            @test get_outcome.(answer, ["test_open", "test_above", "test_known"]) == ["passed", "failed", "failed"]
+            set("function (test::Test)(value::String)\n    return false\nend")
+            ask("show", "(::Below)(Int, Int)")
+            # Without the method, the general one takes the call.
+            answer = ask("delete", "(::AtLeast)(Int)")
+            @test get_outcome.(answer, ["test_open", "test_condition"]) == ["failed", "failed"]
+        end
+    end
+
+    @testset "an error in a method of the call of a struct blocks each function that can meet a value of the struct in the place of an open type" begin
+        program = """
+            abstract type Test end
+            struct AtLeast <: Test
+                bound::Int
+            end
+            struct Below <: Test
+                bound::Int
+            end
+            struct Holder
+                tests::Vector{AtLeast}
+            end
+            function (limit::AtLeast)(value::Int)
+                return value >= limit.bound
+            end
+            function (below::Below)(value::Int, factor::Int = 1)
+                return value * factor < below.bound
+            end
+            function call(test, value::Int)
+                return test(value)
+            end
+            function make_test(bound::Int)
+                return AtLeast(bound)
+            end
+            function make_test(bound::String)
+                return AtLeast(1)
+            end
+            function make_holder()
+                return Holder([AtLeast(1)])
+            end
+            function keep(value)
+                return value
+            end
+            function pass_value(value)
+                return keep(make_test(value))
+            end
+            function test_known()
+                return AtLeast(2)(3)
+            end
+            function test_field()
+                return AtLeast(2).bound == 2
+            end
+            function test_open()
+                return call(AtLeast(2), 3)::Bool
+            end
+            function test_above()
+                tests = Test[]
+                push!(tests, AtLeast(2))
+                return tests[1](3)::Bool
+            end
+            function test_holder()
+                return keep(make_holder()) isa Holder
+            end
+            function test_selected()
+                values = Any[]
+                push!(values, 1)
+                return pass_value(values[1]) isa AtLeast
+            end
+            function test_closure()
+                limit = AtLeast(2)
+                keep_limit = () -> keep(limit)
+                return keep_limit() isa AtLeast
+            end
+            function test_tuple()
+                return keep((1, AtLeast(2))) isa Tuple{Int,AtLeast}
+            end
+            function test_text()
+                return keep("a") isa String
+            end
+            function test_below()
+                return call(Below(5), 2)::Bool
+            end
+            """
+        with_both_servers() do ask
+            set(text) = ask("set"; input = text)
+            list_blocked(answer) = Set(String(found.captures[1]) for found in eachmatch(r"\{\"test\": \"(\w+)\(\)\", \"error_in\"", answer))
+            @test isempty(list_blocked(set(program)))
+            is_blocked = Set(["test_known", "test_open", "test_above", "test_holder", "test_selected", "test_closure", "test_tuple"])
+            @test list_blocked(set("function (limit::AtLeast)(value::Int)\n    return value >= other\nend")) == is_blocked
+            @test contains(ask("explain", "test_holder"), "test_holder() can not run, because (::AtLeast)(Int) has an error")
+            # A method that calls a function with an error is as one with an error.
+            set("function (limit::AtLeast)(value::Int)\n    return find_bound(limit) <= value\nend\nfunction find_bound(limit::AtLeast)\n    return limit.bound\nend")
+            @test list_blocked(set("function find_bound(limit::AtLeast)\n    return limit.other\nend")) == is_blocked
+            @test isempty(list_blocked(set("function find_bound(limit::AtLeast)\n    return limit.bound\nend")))
+            # A method of default values has the errors of its method.
+            @test list_blocked(set("function (below::Below)(value::Int, factor::Int = 1)\n    return other\nend")) == Set(["test_below", "test_above"])
+        end
+    end
+
+    @testset "a program that runs takes an edit of a method of the call of a struct" begin
+        program = """
+            struct State
+                position::Int
+            end
+            struct Move
+                distance::Int
+            end
+            function (move::Move)(state::State)
+                return State(state.position + move.distance)
+            end
+            function apply(change, state::State)
+                return change(state)::State
+            end
+            function make_state()
+                return State(0)
+            end
+            function advance(state::State)
+                return apply(Move(2), state)
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                process = open(ignorestatus(`$(joinpath(folder, "giulia")) run main 10`))
+                @test contains(readline(process), "\"called (::Move)(Any)\"")
+                @test [readline(process) for _ in 0:5] == ["{\"step\": $step, \"state\": {\"position\": $(2step)}}" for step in 0:5]
+                send("set", "main"; input = replace(program, "position + move" => "position - move"))
+                line = readline(process)
+                while !startswith(line, "{\"program\"")
+                    line = readline(process)
+                end
+                @test contains(line, "(::Move)(State)") && !contains(line, "::(")
+                positions = [parse(Int, match(r"-?\d+}", readline(process)).match[1:end-1]) for _ in 1:3]
+                @test diff(positions) == [-2, -2]
+                kill(process)
+                wait(process)
+            end
         end
     end
 
