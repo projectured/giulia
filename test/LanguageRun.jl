@@ -182,6 +182,8 @@ The reason of a fault, as a server writes it: a broken condition gets the text o
 declares. `slots` has the slot of each number.
 """
 function describe_fault(program::CompiledProgram, slots, kind, first, text)
+    # The name of a call holds the text of a type as the compiler has it.
+    kind == Compiler.FAULT_METHOD && return Compiler.show_function_types(text)
     Compiler.has_fault_method(kind) || return text
     slot = slots[mod(first, Compiler.CONDITION_PLACE_UNIT)]
     # The text of a closure is a part of the text of its method.
@@ -191,14 +193,15 @@ function describe_fault(program::CompiledProgram, slots, kind, first, text)
 end
 
 """
-The type of the exception that ended a run, as stock Julia names it. In the tests, Julia uses exceptions for the two faults that are no exceptions: a
-`DeclarationError` for a broken declaration, and `error` for `free_address!` of a value that is not fixed.
+The type of the exception that ended a run, as stock Julia names it. In the tests, Julia uses exceptions for three faults that are no exceptions: a
+`DeclarationError` for a broken declaration, `error` for `free_address!` of a value that is not fixed, and a `FieldError` for a name that no part of a tuple has.
 """
 function find_exception_name(program::CompiledProgram, slots, kind, first)
     kind == 0 && return ""
     (; names) = program.questions
     kind == Compiler.FAULT_THROWN && return Compiler.get_julia_type_name(program.questions, Compiler.get_slot_type(names, Compiler.get_number!(names, slots[first])))
     kind == Compiler.FAULT_DECLARES && return "DeclarationError"
+    kind == Compiler.FAULT_FIELD_LIMIT && return "FieldError"
     exception = Compiler.get_exception_name(names, kind, 0)
     return isempty(exception) ? "ErrorException" : exception
 end
@@ -210,6 +213,8 @@ function run_in_julia(program_module::Module, name, argument)
     catch exception
         exception isa StackOverflowError && return Giulia.stack_full, "the stack is full", "StackOverflowError"
         type = replace(repr(typeof(exception); context = :module => program_module), "Main.Program." => "")
+        # A thrown tuple is in the place of an open type, so only its text says which types its parts have.
+        exception isa Union{Tuple,NamedTuple} && (type = exception isa Tuple ? "Tuple" : "NamedTuple")
         return Giulia.stopped, describe_in_julia(exception, program_module), type
     end
 end
@@ -219,6 +224,7 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ErrorException && return exception.msg
     exception isa Union{ConditionError,DeclarationError} && return exception.reason
     exception isa BoundsError && return "the index "
+    exception isa FieldError && exception.type <: NamedTuple && return "no part of the tuple has the name $(exception.field), "
     exception isa StringIndexError && return "the byte "
     exception isa Base.CodePointError && return "the code point "
     exception isa Base.InvalidCharError && return "the character "

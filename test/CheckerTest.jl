@@ -500,7 +500,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         for (type, field) in ["Shape" => "width", "Any" => "width", "Round" => "shown", "Union{Nothing,Int}" => "size", "Exception" => "size",
                               # A program can not read these fields of the exceptions.
                               "Exception" => "args", "Exception" => "condition"]
-            @test read_field(type, field) == ("", [(2, "a value of $(replace(type, ", " => ",")) can be no struct with a field $field")])
+            advice = type == "Any" ? "; test a tuple with names with `isa` first" : ""
+            @test read_field(type, field) == ("", [(2, "a value of $(replace(type, ", " => ",")) can be no struct with a field $field$advice")])
         end
         @test read_field("Union{Nothing,Box}", "width") == ("", [(2, "Box has no field width")])
         write_field(type, field, value) = find_check_answers(shapes * "function f(x::$type)\n x.$field = $value\n return nothing\nend")
@@ -1761,7 +1762,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("function f(x::A)::B\n return x\nend") == Dict("f(A)" => [(1, "there is no type A"), (1, "there is no type B")])
         # A test with a type that does not exist narrows nothing.
         @test find_check_errors("function f(x)\n x isa A || return 0\n return x.size\nend") == Dict("f(Any)" => [(2, "there is no type A"),
-              (3, "a value of Any can be no struct with a field size")])
+              (3, "a value of Any can be no struct with a field size; test a tuple with names with `isa` first")])
         # A test with a type of which no value can exist narrows nothing too, so no check reads the fields of the type, and the method has its
         # obstacle.
         box = "struct Box\n part::Part\nend\n"

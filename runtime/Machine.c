@@ -20,9 +20,6 @@
 #include <time.h>
 #include <unistd.h>
 
-// A function that runs seldom. It has small code, and its callers do not hold it.
-#define RARE __attribute__((noinline, cold))
-
 // After a run, the process keeps this much memory for the next one.
 static const size_t KEPT_SIZE = 16 << 20;
 
@@ -251,6 +248,17 @@ static bool is_tuple(char **table, const char *value) {
     return type != 0 && ((const TypeDescription *)table[type])->kind == DESCRIPTION_TUPLE;
 }
 
+static bool is_named_tuple(char **table, const char *value) {
+    return is_tuple(table, value) && has_part_names(find_julia_part((const TypeDescription *)table[*(const int32_t *)(value - HEADER_SIZE)]));
+}
+
+// How many parts a program sees in a tuple in the place of an open type.
+static int64_t count_shown_parts(char **table, const Tuple *tuple) {
+    int32_t type = *(const int32_t *)((const char *)tuple - HEADER_SIZE);
+    bool has_names = has_part_names(find_julia_part((const TypeDescription *)table[type]));
+    return has_names && tuple->count > 0 ? tuple->count - 1 : tuple->count;
+}
+
 // Each function of the machine that the code calls keeps the stack pointer of its start here, where the return address lies.
 __attribute__((used)) static const char *const *entry_stack;
 
@@ -288,7 +296,7 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
     case FAULT_INDEX:
     case FAULT_TEXT_BOUNDS:
         if (kind == FAULT_TEXT_BOUNDS) fault.second = ((const Text *)second)->count;
-        else fault.second = is_tuple(table, (const char *)second) ? ((const Tuple *)second)->count : ((const Array *)second)->count;
+        else fault.second = is_tuple(table, (const char *)second) ? count_shown_parts(table, (const Tuple *)second) : ((const Array *)second)->count;
         set_fault(sprintf(fault_text, "the index %" PRId64 " is outside, the number of elements is %" PRId64, first, fault.second));
         break;
     case FAULT_DIVISION: set_fault(sprintf(fault_text, "a division by zero, or the smallest number divided by -1")); break;
@@ -346,7 +354,6 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         set_fault(size < (int)sizeof fault_text ? size : (int)sizeof fault_text - 1);
         break;
     }
-    case FAULT_FIELD_LIMIT: set_fault(strlen(fault_text)); break;
     case FAULT_STACK: set_fault(sprintf(fault_text, "the stack is full")); break;
     case FAULT_CALL: break;             // it is a `FAULT_METHOD` now
     case FAULT_TYPE: {
@@ -358,6 +365,7 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         fault.first = fault.second = 0;
         break;
     }
+    case FAULT_FIELD_LIMIT: set_fault(strlen(fault_text)); break;
     case FAULT_NO_VALUE: set_fault(sprintf(fault_text, "the called function gives no value, and the place of its call needs one")); break;
     case FAULT_UNKNOWN_FUNCTION: set_fault(sprintf(fault_text, "the run called a function that the test did not call before")); break;
     case FAULT_NOT_FIXED: set_fault(sprintf(fault_text, "`free_address!` of a value that is not fixed")); break;
@@ -515,7 +523,8 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
         end_run(table, FAULT_ERROR, fields[0], 0);
     } else if (has_type_name(table, exception, "BoundsError")) {
         const Text *type = get_machine(table)->names[*(const int32_t *)((const char *)fields[0] - HEADER_SIZE)];
-        end_run(table, type && strncmp(type->bytes, "Vector{", 7) == 0 ? FAULT_INDEX : FAULT_TEXT_BOUNDS, fields[1], fields[0]);
+        bool has_elements = is_tuple(table, (const char *)fields[0]) || (type && strncmp(type->bytes, "Vector{", 7) == 0);
+        end_run(table, has_elements ? FAULT_INDEX : FAULT_TEXT_BOUNDS, fields[1], fields[0]);
     } else if (has_type_name(table, exception, "StringIndexError")) {
         end_run(table, FAULT_TEXT_INDEX, fields[1], fields[0]);
     } else if (has_type_name(table, exception, "DivideError")) {
@@ -925,7 +934,8 @@ static void add_part(char **table, TuplePart *part, int64_t type) {
     part->index++;
     part->type = type;
     part->description = find_description(table, (int32_t)type, (const char *)part->tuple);
-    part->is_address = is_address_kind(find_julia_part(part->description)->kind);
+    int64_t kind = find_julia_part(part->description)->kind;
+    part->is_address = is_address_kind(kind) || kind == VALUE_OPEN;
     part->pointer_count = 0;
     int64_t size = part->is_address ? (int64_t)sizeof(char *) : part->description->size;
     int64_t alignment = part->is_address || part->description->place_count ? (int64_t)sizeof(char *) : 1;
@@ -963,13 +973,14 @@ static RARE int64_t get_tuple_size(char **table, const char *tuple) {
     return part.end;
 }
 
-// The caller has the addresses of the values on its stack, so a search for free memory finds them and does not move them.
-static char *make_tuple(char **table, int64_t type, int64_t count, char *const *values) {
+// Makes a tuple from the types and the addresses of its parts. Without `types`, each part has the type of its value. The caller has the addresses on its
+// stack, so a search for free memory finds them and does not move the values.
+static char *make_typed_tuple(char **table, int64_t type, int64_t count, const int64_t *types, char *const *values) {
     TuplePart part = {.end = get_values_place(count)};
-    for (int64_t index = 0; index < count; index++) add_part(table, &part, get_type(values[index]));
+    for (int64_t index = 0; index < count; index++) add_part(table, &part, types ? types[index] : get_type(values[index]));
     Tuple *tuple = (Tuple *)make_object(table, type, part.end);
     tuple->count = count;
-    for (int64_t index = 0; index < count; index++) tuple->types[index] = get_type(values[index]);
+    for (int64_t index = 0; index < count; index++) tuple->types[index] = types ? types[index] : get_type(values[index]);
     part = (TuplePart){.tuple = tuple};
     while (find_next_part(table, &part)) {
         const char *value = values[part.index - 1];
@@ -978,6 +989,8 @@ static char *make_tuple(char **table, int64_t type, int64_t count, char *const *
     }
     return (char *)tuple;
 }
+
+static char *make_tuple(char **table, int64_t type, int64_t count, char *const *values) { return make_typed_tuple(table, type, count, NULL, values); }
 
 static TuplePart walk_to_part(char **table, const Tuple *tuple, int64_t index) {
     TuplePart part = {.tuple = tuple};
@@ -999,6 +1012,20 @@ static char *make_part_value(char **table, const TuplePart *part) {
 static char *take_part(char **table, const Tuple *tuple, int64_t index) {
     TuplePart part = walk_to_part(table, tuple, index);
     return make_part_value(table, &part);
+}
+
+// The names of the parts are the first part of the tuple: one symbol with a `,` between two of them. The empty tuple has no part.
+static char *take_named_part(char **table, const Tuple *tuple, const Text *name) {
+    const char *names = tuple->count ? (*(const Text *const *)walk_to_part(table, tuple, 1).value)->bytes : "";
+    const char *start = names;
+    for (int64_t index = 2; index <= tuple->count; index++) {
+        int64_t size = (int64_t)strcspn(start, ",");
+        if (size == name->count && !memcmp(start, name->bytes, size)) return take_part(table, tuple, index);
+        start += size + 1;
+    }
+    if (tuple->count) snprintf(fault_text, sizeof fault_text, "no part of the tuple has the name %s, its names are %s", name->bytes, names);
+    else snprintf(fault_text, sizeof fault_text, "no part of the tuple has the name %s, because it is `NamedTuple()`", name->bytes);
+    stop(table, FAULT_FIELD_LIMIT, 0, 0);
 }
 
 // The places of the types in the list of `take_exception`: the types that the compiler defines after `Exception`, in their order, and the types of
@@ -1444,7 +1471,8 @@ static int64_t compute_open_object_id(char **table, char *value);
 
 // `objectid` of the value at `value`, which has the type with the number `type`. A text, an array and a struct that can change are an address
 // at `value`. A struct that can not change and a tuple mix the numbers of their fields into the number with which their type starts. Each tuple
-// starts with the number of the slot `type Tuple`, so a tuple has one number in each place.
+// starts with the number of the slot `type Tuple`, so a tuple has one number in each place. One with names starts with that of `type NamedTuple`, and mixes
+// the symbol with its names first.
 static uint64_t compute_value_id(char **table, int64_t type, char *value) {
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     uint64_t bits = 0;
@@ -1462,8 +1490,13 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
     }
     case VALUE_STRUCT:
     case VALUE_TUPLE:
+    case VALUE_NAMED_TUPLE:
     case VALUE_FUNCTION: {
         uint64_t id = part->seed;
+        if (part->kind == VALUE_NAMED_TUPLE && part->count > 0) {
+            const Text *names = get_part_names(part);
+            id = mix_object_id(compute_value_id(table, part->fields[2 * part->count], (char *)&names), id);
+        }
         for (int64_t field = 0; field < part->count; field++)
             id = mix_object_id(compute_value_id(table, part->fields[2 * field + 1], value + part->fields[2 * field]), id);
         return id;
@@ -1617,6 +1650,9 @@ static const int64_t *find_field_part(char **table, int64_t slot, const char *va
         if (selection_record) add_to_record(table, slot, &type, 1);
         add_selection_row((const int64_t *)fields, key, 2, entry);
     }
+    // The code of a use has the type of the fields of the structs, and a part of a tuple with names can have each type.
+    if (entry == NO_FIELD && is_named_tuple(table, value))
+        stop_field(table, "the value is a tuple with names; test it with `isa NamedTuple` before the use of its part %s", name->bytes);
     // The language has no `typeof` for a tuple in the place of an open type, and a `FieldError` holds the type.
     if (entry == NO_FIELD && is_tuple(table, value)) stop_field(table, "a value of %s has no field %s", get_type_name(table, (int64_t)value), name->bytes);
     if (entry == NO_FIELD) stop(table, FAULT_FIELD, type, (int64_t)find_symbol(table, name));
@@ -1630,6 +1666,34 @@ static char *find_field(char **table, int64_t slot, char *value) { return value 
 // Whether a place of a type holds the address of a value with the number of its type before it.
 static bool holds_address(const JuliaPart *part) { return part->kind == VALUE_OPEN || is_address_kind(part->kind); }
 
+// Whether the parts of a tuple of a kind lie in the value itself, and not behind an address.
+static bool is_inline_tuple_kind(int64_t kind) { return kind == VALUE_TUPLE || kind == VALUE_NAMED_TUPLE; }
+
+static char *make_open_value(char **table, int64_t type, const char *place);
+
+// The open tuple of the tuple with names at a place. Each part keeps the written type of the tuple type, also an open one.
+static RARE char *make_open_named_tuple(char **table, const JuliaPart *part, const char *place) {
+    if (part->count == 0) return make_tuple(table, part->seed, 0, NULL);
+    const Text *symbol = find_symbol(table, get_part_names(part));
+    int64_t types[part->count + 1];
+    char *values[part->count + 1];
+    types[0] = part->fields[2 * part->count];
+    values[0] = (char *)&symbol;
+    for (int64_t index = 0; index < part->count; index++) {
+        int64_t type = part->fields[2 * index + 1];
+        const char *value = place + part->fields[2 * index];
+        const JuliaPart *inner = find_julia_part((const TypeDescription *)table[type]);
+        if (is_inline_tuple_kind(inner->kind)) {
+            values[index + 1] = make_open_value(table, type, value);
+            types[index + 1] = get_type(values[index + 1]);
+        } else {
+            values[index + 1] = holds_address(inner) ? *(char *const *)value : (char *)value;
+            types[index + 1] = type;
+        }
+    }
+    return make_typed_tuple(table, part->seed, part->count + 1, types, values);
+}
+
 // The value at a place of a type, as a value of an open type. This function still has the place, so a search for free memory does not move its object.
 static char *make_open_value(char **table, int64_t type, const char *place) {
     const TypeDescription *description = (const TypeDescription *)table[type];
@@ -1641,6 +1705,8 @@ static char *make_open_value(char **table, int64_t type, const char *place) {
             values[index] = make_open_value(table, part->fields[2 * index + 1], place + part->fields[2 * index]);
         // The number with which `objectid` starts is that of the slot `type Tuple`.
         return make_tuple(table, part->seed, part->count, values);
+    } else if (part->kind == VALUE_NAMED_TUPLE) {
+        return make_open_named_tuple(table, part, place);
     }
     char *box = make_object(table, type, description->size);
     memcpy(box, place, description->size);
@@ -1672,9 +1738,31 @@ static bool can_hold_type(char **table, int64_t field_type, int64_t type) {
     return is_accepted(table, type, accepted, count);
 }
 
+static bool can_hold_value(char **table, int64_t place_type, const char *value);
+
+// Whether a tuple with names has the names and the written types of a tuple type. Julia converts the parts for such a place, and the run process does not.
+static RARE bool has_written_parts(char **table, const JuliaPart *place_part, const char *value) {
+    TuplePart part = {.tuple = (const Tuple *)value};
+    if (part.tuple->count != (place_part->count ? place_part->count + 1 : 0)) return false;
+    if (place_part->count == 0) return true;
+    const Text *names = get_part_names(place_part);
+    find_next_part(table, &part);
+    const Text *symbol = *(const Text *const *)part.value;
+    if (symbol->count != names->count || memcmp(symbol->bytes, names->bytes, names->count)) return false;
+    while (find_next_part(table, &part)) {
+        int64_t type = place_part->fields[2 * part.index - 3];
+        if (is_inline_tuple_kind(find_julia_part((const TypeDescription *)table[type])->kind)) {
+            if (part.description->kind != DESCRIPTION_TUPLE || !can_hold_value(table, type, *(char *const *)part.value)) return false;
+        } else if (part.type != type) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Whether a place of a type can hold a value of an open type. The own data of a tuple says which types its parts have.
 static bool can_hold_value(char **table, int64_t place_type, const char *value) {
-    if (!is_tuple(table, value)) return can_hold_type(table, place_type, get_type(value));
+    if (!is_tuple(table, value) || get_type(value) == place_type) return can_hold_type(table, place_type, get_type(value));
     const TypeDescription *description = (const TypeDescription *)table[place_type];
     if (description->kind == DESCRIPTION_UNION) {
         const int64_t *members = description->places + description->place_count + 1;
@@ -1683,6 +1771,7 @@ static bool can_hold_value(char **table, int64_t place_type, const char *value) 
         return false;
     }
     const JuliaPart *place_part = find_julia_part(description);
+    if (is_named_tuple(table, value)) return place_part->kind == VALUE_NAMED_TUPLE && has_written_parts(table, place_part, value);
     TuplePart part = {.tuple = (const Tuple *)value};
     if (place_part->kind != VALUE_TUPLE || place_part->count != part.tuple->count) return false;
     while (find_next_part(table, &part)) {
@@ -1698,12 +1787,15 @@ static void write_open_value(char **table, int64_t type, char *place, char *valu
     const JuliaPart *place_part = find_julia_part(description);
     if (holds_address(place_part)) {
         *(char **)place = value;
-    } else if (place_part->kind != VALUE_TUPLE) {
+    } else if (!is_inline_tuple_kind(place_part->kind)) {
         memcpy(place, value, description->size);
     } else {
         TuplePart part = {.tuple = (const Tuple *)value};
+        // The first part of a tuple with names is the symbol with its names.
+        const int64_t first = place_part->kind == VALUE_NAMED_TUPLE ? 2 : 1;
         while (find_next_part(table, &part)) {
-            const int64_t *field = place_part->fields + 2 * (part.index - 1);
+            if (part.index < first) continue;
+            const int64_t *field = place_part->fields + 2 * (part.index - first);
             if (part.is_address || holds_address(find_julia_part((const TypeDescription *)table[field[1]])))
                 write_open_value(table, field[1], place + field[0], make_part_value(table, &part));
             else
@@ -1876,7 +1968,7 @@ static uint64_t mix_content_value(char **table, int64_t type, const char *value,
         number = mix_content(number, (uint64_t)tuple_part.tuple->count);
         while (find_next_part(table, &tuple_part)) {
             number = mix_content(number, (uint64_t)tuple_part.type);
-            if (tuple_part.type == type) add_content_part(tuple_part.value, type, false);
+            if (find_julia_part(tuple_part.description)->kind == VALUE_OPEN_TUPLE) add_content_part(tuple_part.value, tuple_part.type, false);
             else number = mix_content_value(table, tuple_part.type, tuple_part.value, number);
         }
         return number;
@@ -1893,6 +1985,7 @@ static uint64_t mix_content_value(char **table, int64_t type, const char *value,
     }
     case VALUE_STRUCT:
     case VALUE_TUPLE:
+    case VALUE_NAMED_TUPLE:
     case VALUE_FUNCTION:
         for (int64_t field = 0; field < part->count; field++)
             number = mix_content_value(table, part->fields[2 * field + 1], value + part->fields[2 * field], number);
@@ -2001,6 +2094,7 @@ MAKE_ENTRY(make_backtrace, "");
 MAKE_ENTRY(set_scoped_value, "");
 MAKE_ENTRY(leave_scoped_values, "");
 MAKE_ENTRY(compute_float_rest, "");
+MAKE_ENTRY(take_named_part, "");
 MAKE_ENTRY(allocate_in_pages, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
@@ -2021,6 +2115,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .move_bytes = memmove,
                      .make_undefined_array = enter_make_undefined_array,
                      .compute_float_rest = enter_compute_float_rest,
+                     .take_named_part = enter_take_named_part,
                      .region = region, .leave = leave};
 }
 

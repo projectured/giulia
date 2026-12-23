@@ -1222,17 +1222,17 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     elseif kind == NODE_LAST_INDEX
         add_value_steps!(facts, checker, node.children[1])
         return 0
-    elseif kind == NODE_TUPLE && !can_hold_object(program, node.type)
+    elseif (kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE) && !can_hold_object(program, node.type)
         for child in node.children
-            add_value_steps!(facts, checker, child)
+            add_value_steps!(facts, checker, get_argument(child))
         end
         return 0
-    elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY || kind == NODE_TYPED_ARRAY || kind == NODE_TUPLE
+    elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY || kind == NODE_TYPED_ARRAY || kind == NODE_TUPLE || kind == NODE_NAMED_TUPLE
         value = make_value!(facts)
         add_step!(facts, STEP_NEW, value, 0, node)
         if kind != NODE_EMPTY_ARRAY
             for child in node.children
-                add_held_value!(facts, checker, child, node)
+                add_held_value!(facts, checker, get_argument(child), node)
             end
         end
         if (kind == NODE_ARRAY || kind == NODE_TYPED_ARRAY) && node.type != 0
@@ -1496,6 +1496,19 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
             add_step!(facts, STEP_LOAD, element, array, node)
             add_step!(facts, STEP_HOLD, 0, element, node)
         end
+        return value
+    elseif name == NAME_GETFIELD
+        object = add_value_steps!(facts, checker, node.children[1])
+        add_value_steps!(facts, checker, node.children[2])
+        if find_part_place(program.names, node.children[1].type, node.children[2]) == 0
+            add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+            add_open_step!(facts, STEP_OPEN_USE, name, node.number)
+        end
+        if object == 0 || !can_hold_object(program, node.type)
+            return 0
+        end
+        value = make_value!(facts)
+        add_step!(facts, STEP_LOAD, value, object, node)
         return value
     elseif name == NAME_WITH
         # The call runs after the values of the pairs. Each method that reads such a value says so in its own facts.

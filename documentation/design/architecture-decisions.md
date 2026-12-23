@@ -3609,6 +3609,44 @@ end
 - **Shown by:** [ScopedValueTest.jl](../../test/ScopedValueTest.jl) with stock Julia, [ScopedValueServerTest.jl](../../test/ScopedValueServerTest.jl) with both servers, the comparison `scopes` with random programs
   ([ScopedComparison.jl](../../test/ScopedComparison.jl)), and [scoped-value-measures.jl](../../probe/scoped-value-measures.jl).
 
+## 164. A tuple with names has the type of Julia
+
+**Built** in part 6.3 of step 2 of the plan [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples). **The owner** approved
+the design of the part on 2026-12-22. The points here are decisions of the assistant, made with the code on 2026-12-23.
+
+```julia
+struct Style
+    size::@NamedTuple{width::Int, height::Int}
+    note::@NamedTuple{value}
+end
+function make_style(width::Int, value)
+    return Style((; width, height = 4), (value = value,))
+end
+```
+
+- **A tuple with names is its parts,** as a tuple without names ([decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)). The names are only in the type
+  `NamedTuple{:width,:height,Tuple{Int,Int}}`, so a read of a part costs what a read of a field of a struct costs.
+- **A type with a part of an open type is the type of the value.** In Julia, `@NamedTuple{a::Int}` is not below `@NamedTuple{a::Any}`, and a field of the second type converts `(a = 1,)` into a value whose
+  `typeof` is the second type. So the compiler knows the type of each value of a written type, and `typeof` of it is a constant.
+- **`(a = item,)` with `item::Any` has a type that only the run knows.** The checker gives it the type `NamedTuple{:a,<:Tuple{Any}}`, which says each type with these names whose parts are below `Tuple{Any}`.
+  No program can write it. Rejected: the written type `@NamedTuple{a}` for it, because then `typeof` would give this type, and Julia gives `@NamedTuple{a::Int64}`.
+- **Two tuples with names whose types do not join** have the type `NamedTuple` in one variable, as two functions have the type `Function`.
+- **In a place of an open type,** the names are one part more: a symbol such as `:width,height` before the parts. The process has each symbol one time, so a comparison of the names is one comparison of two
+  addresses, and the walk over the parts finds them as each other part. Rejected: a number for each list of names, because a program that runs for days meets always new lists, as in decision 151.
+  Rejected: the names beside the program table, because `isa` and `===` then need a second place to look.
+- **`NamedTuple` is a type that the compiler defines,** beside `Function`. Its slot is the number before each open tuple with names, and it is the abstract type above them. So `isa NamedTuple`, a method
+  `f(options::NamedTuple)` and an array `NamedTuple[]` need no rule of their own.
+- **The run finds a part by its name with one function of the machine,** which walks over the names of the tuple. It does so for `options.width` with `options::NamedTuple`, and for `getfield(size, name)` with
+  a name that is a value. So a tuple of a known type becomes an open tuple first. Rejected: a comparison of the name with each name in the code, because it is more code for a rare read.
+- **A name that no part has ends the run without a `catch`.** Julia throws a `FieldError`, whose field `type` is the type of the tuple. Only the run knows this type, and part 6.2 of the plan gives the language
+  such types. Then the read throws a `FieldError` too. Rejected: a `FieldError` with the type `NamedTuple`, because a program can compare this field with the right type, and gets a wrong result.
+- **An [open use of a field](#53-an-open-use-of-a-field-keeps-its-name) reads no part of a tuple with names.** `item.width` with `item::Any` has the type of the fields with this name in the structs of the program,
+  and a part of a tuple can have each type. So the run ends without a `catch`, and its reason names the test `isa NamedTuple`. After the test, `item.width` gives `Any`. Rejected: `Any` for each open use, because a
+  tuple is rare there and a field of a struct is not.
+- **A field that the run finds can hold a tuple with names.** The run process reads it as an open tuple with the written types of the field. It writes one only when the names and all written types are those of
+  the field, because it changes no value.
+- **Shown by:** [NamedTupleTest.jl](../../test/NamedTupleTest.jl), which compares each form and each print with stock Julia.
+
 ## 165. The compiler changes a number where Julia does, and a comparison compares exact values
 
 **Built** in step 4 of [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md#5-two-kinds-of-numbers) ([Type.gl](../../compiler/Type.gl),

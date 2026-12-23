@@ -452,9 +452,8 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("for (x, y) in f(a)\nend\nreturn x"), 4, "before it has a value")
         @test is_rejected(in_function("x, _ = f(a)\nreturn _"), 3, "`_` can not be a name")
         for (statement, message) in ("(x, y), z = f(a)" => "each part of a tuple goes to", "x, 1 = f(a)" => "each part of a tuple goes to", "() = f(a)" => "only a variable, a field or an element",
-                                     "x, rest... = f(a)" => "`...` in a tuple is not in the language yet", "(; x, y) = f(a)" => "a tuple with names is not in the language yet",
+                                     "x, rest... = f(a)" => "`...` in a tuple is not in the language yet", "(; x, y) = f(a)" => "only a variable, a field or an element",
                                      "x = (a, f(a)...)" => "`...` in a tuple is not in the language yet", "x = f(a)..., a" => "`...` in a tuple is not in the language yet",
-                                     "x = (y = 1, z = 2)" => "a tuple with names is not in the language yet", "x = (; y = 1)" => "a tuple with names is not in the language yet",
                                      "Cint, x = f(a)" => "`Cint` is a type of the language, so it can not be a variable", "x, y += f(a)" => "write the whole assignment", "a, b" => "nothing uses this value",
                                      "x = - (a, a)" => "no space stands between an operator and the values of its call")
             @test is_rejected(in_function("$statement\nreturn 1"), 2, message)
@@ -480,6 +479,31 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected("function f(x::Tuple)\n return 1\nend", 1, "a type is")
         @test is_rejected("function f(x::Tuple{Int,1})\n return 1\nend", 1, "a type is")
         @test isempty(find_read_errors("function f(x::NTuple{0,Int}, y::NTuple{100,Tuple{Int,f}})::Tuple{}\n return ()\nend"))
+    end
+
+    @testset "a tuple with names" begin
+        for body in ("return (x = a, y = a)", "return (x = a,)", "return (;)", "return (; a)", "return (; a, x = 1)", "return (; b.c, x = b.d[1])", "return (length = a, requires = 1)", "x = (y = (z = a,), w = (1, (; a)))\nreturn x.y.z",
+                     "x, y = (z = 1, w = 2)\nreturn x", "return f((; a); b = (c = a,))", "return @NamedTuple{x::Int,y}[]", "return f(@NamedTuple{a,b::Int}, NamedTuple)", "return a isa @NamedTuple{x::Tuple{Int,Any}} || a isa NamedTuple", "return NamedTuple[]")
+            @test isempty(find_read_errors(in_function(body)))
+        end
+        for (value, message) in ("(x = 1, a)" => "each part of a tuple with names has a name", "(1, x = 1)" => "each part of a tuple with names has a name", "(a.b = 1,)" => "each part of a tuple with names has a name",
+                                 "(; a[1])" => "each part of a tuple with names has a name", "(x = 1, z = 3; y = 2)" => "each part of a tuple with names has a name", "(; a...)" => "`...` and `=>` in a tuple with names",
+                                 "(; :a => 1)" => "`...` and `=>` in a tuple with names", "(x = 1, x = 2)" => "there are two parts with the name x", "(; a, a = 2)" => "there are two parts with the name a",
+                                 "(_ = 1,)" => "`_` can not be a name", "(x = c,)" => "", "(x = y = 1,)" => "an assignment is a statement", "@NamedTuple{x::Int, x::Int}[]" => "there are two parts with the name x",
+                                 "@NamedTuple{1}[]" => "write the type of a tuple with names as", "NamedTuple{(:x,),Tuple{Int}}[]" => "write the type of a tuple with names as", "@Other{x::Int}[]" => "",
+                                 "@ NamedTuple{x::Int}[]" => "this is not in the language", "@#= c =#NamedTuple{x::Int}[]" => "this is not in the language", "@NamedTuple {x::Int}[]" => "this is not in the language",
+                                 "NamedTuple(b)" => "write a tuple with names as `(width = 3, height = 4)`", "@NamedTuple{x::Int}((1,))" => "write a tuple with names as `(width = 3, height = 4)`")
+            message == "" || @test is_rejected(in_function("return $value"), 2, message)
+        end
+        # A struct in the type of a part is a use, and the name of a part is none.
+        names = Compiler.make_names()
+        reading = Compiler.read_definitions("function f(x::@NamedTuple{Box::Vector{Item},y::Int})\n return (Box = 1, Other = x.y)\nend", names)
+        @test isempty(reading.error_lines)
+        uses = Compiler.collect_uses(names, only(reading.definitions).tree)
+        @test [names.texts[Compiler.get_used_name(names, use)] for use in uses if use.role == Compiler.USE_TYPE] == ["Item"]
+        @test !any(use -> names.texts[Compiler.get_used_name(names, use)] in ("Box", "Other"), uses)
+        Compiler.set_used_name!(names, only(use for use in uses if use.role == Compiler.USE_TYPE), Compiler.get_number!(names, "Thing"))
+        @test names.texts[only(reading.definitions).tree.children[1].children[1].children[1].name] == "NamedTuple{:Box,:y,Tuple{Vector{Thing},Int}}"
     end
 
     @testset "each path returns, and each statement can run" begin

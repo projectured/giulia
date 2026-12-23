@@ -11,6 +11,8 @@ const KIND_DATA_TYPE = 21
 const KIND_FUNCTION = 22                     # a struct with the variables of a closure, whose print is only its name
 const KIND_TUPLE = 23                        # a struct with the parts of a tuple, whose names are 1, 2 and so on
 const KIND_OPEN_TUPLE = 24                   # `Tuple`, the type of each tuple in a place of an open type
+const KIND_NAMED_TUPLE = 25                  # a struct with the parts of a tuple with names
+const KIND_OPEN_NAMED_TUPLE = 26             # `NamedTuple`, the type of each tuple with names in a place of an open type
 const ELLIPSIS = 8230                        # the character at the end of a text that is too long
 
 # One of the two programs, with the functions that ran in the test, as texts in their order, and the data that their code reads: the slots `type X`,
@@ -579,7 +581,7 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
         text = get_text(names, type)
         append_word!(bytes, get_type_slot_number!(program, type))
         append_sized_text!(bytes, write_plain_names(programs, text))
-        if is_open_type(program, type)
+        if is_open_type(program, type) && type != NAME_NAMED_TUPLE
             append_word!(bytes, KIND_OPEN)
             append_word!(bytes, 0)
             append_word!(bytes, 0)
@@ -587,6 +589,8 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             layout = ask_layout(program, type)
             if is_function_type(names, type)
                 append_word!(bytes, KIND_FUNCTION)
+            elseif is_named_tuple_type(names, type)
+                append_word!(bytes, KIND_NAMED_TUPLE)
             elseif is_tuple_type(names, type)
                 append_word!(bytes, KIND_TUPLE)
             elseif layout.is_mutable
@@ -689,6 +693,8 @@ function get_type_kind(type::String)
         return KIND_DATA_TYPE
     elseif type == "Tuple"
         return KIND_OPEN_TUPLE
+    elseif type == "NamedTuple"
+        return KIND_OPEN_NAMED_TUPLE
     end
     kinds = ["nothing", "Int", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Float64", "Float32", "Char", "Symbol", "Bool",
              "String", "Ptr{"]

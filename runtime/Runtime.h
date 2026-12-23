@@ -15,6 +15,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// A function that runs seldom. It has small code, and its callers do not hold it.
+#define RARE __attribute__((noinline, cold))
+
 // Adds the calls that wait for an instruction to a list (`WaitingCalls.c`).
 struct WaitingCalls;
 typedef void AddWaitingCalls(struct WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end);
@@ -54,7 +57,7 @@ enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 // place and the size of each part. Only `isa`, a call with values of open types, a write into a field that the run finds, `===` and the walk over a
 // tuple read what follows the places. No value has the type of a description of the kind `DESCRIPTION_ABSTRACT` or `DESCRIPTION_UNION`. The second one
 // is a union or `Any`: it has the type numbers of its members in the place of the supertypes, and `Any` has a 0 there. `DESCRIPTION_TUPLE` is the kind
-// of one description only, that of the slot `type Tuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive.
+// of two descriptions only, those of the slots `type Tuple` and `type NamedTuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive.
 enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_TUPLE, DESCRIPTION_WEAK,
                        DESCRIPTION_UNION };
 enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
@@ -75,7 +78,8 @@ enum ValueKind {
     VALUE_OPEN,                         // an abstract type, `Any` or a union: an address with the type number of the value before it
     VALUE_FUNCTION,                     // a closure or a function with a name: as a struct, but the print shows no field
     VALUE_TUPLE,                        // a tuple in a field, in an array or as a result: as a struct whose type names its parts
-    VALUE_OPEN_TUPLE                    // a tuple in the place of an open type: the address of a `Tuple`
+    VALUE_OPEN_TUPLE,                   // a tuple in the place of an open type: the address of a `Tuple`
+    VALUE_NAMED_TUPLE                   // as `VALUE_TUPLE`, for a tuple whose parts have names
 };
 
 // Whether a value of a kind is the address of its data in each place. A value of another type lies in the place itself, and in the place of an
@@ -88,8 +92,10 @@ typedef struct {
     int64_t kind;
     int64_t type;                       // the type number of the type itself
     int64_t seed;                       // the number with which `objectid` starts for the type
-    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields
-    int64_t fields[];                   // for each field: its offset, and the type number of its type; for `WeakRef` also the type number of `Nothing`
+    int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields; 1 for `type NamedTuple`
+    int64_t fields[];                   // for each field: its offset, and the type number of its type; for `WeakRef` also the type number of `Nothing`;
+                                        // for a tuple with names also the type number of `Symbol`, whether only the run
+                                        // knows the type of a part, and a `Text` with the names
 } JuliaPart;
 
 static inline const JuliaPart *find_julia_part(const TypeDescription *description) {
@@ -107,7 +113,11 @@ static inline const int64_t *find_identity(const TypeDescription *description) {
 
 // A tuple in the place of an open type. The number of its type is that of the slot `type Tuple`, so its own data says which types its parts have.
 // The value of each part follows the types, at the place that a struct of LLVM gives it. A part whose kind is `is_address_kind` is an address. The
-// type of a part is that of its value, so it is never an open type. `compiler/LlvmTuple.gl` writes the same form.
+// type of a part is that of its value, so it is no open type. `compiler/LlvmTuple.gl` writes the same form.
+//
+// A tuple whose parts have names has the number of the slot `type NamedTuple`. Its first part is a symbol with all names, such as `width,height`, and the
+// parts follow, so `count` is one more. The empty one has no part. A part has the type that the type of the tuple gives it, which can be an open type: the
+// part is then the address of a value with the number of its own type before it.
 typedef struct {
     int64_t count;
     int32_t types[];
@@ -130,6 +140,17 @@ typedef struct Text {
     int64_t count;
     char bytes[];
 } Text;
+
+// Whether the parts of a tuple of a type have names.
+static inline bool has_part_names(const JuliaPart *part) {
+    return part->kind == VALUE_NAMED_TUPLE || (part->kind == VALUE_OPEN_TUPLE && part->count == 1);
+}
+
+// The names of the parts of a tuple of the kind `VALUE_NAMED_TUPLE`, such as `width,height`.
+static inline const Text *get_part_names(const JuliaPart *part) { return (const Text *)&part->fields[2 * part->count + 2]; }
+
+// Whether a part with an open type in a tuple of this kind has the type of its value. The type of the tuple is then one that no program can write.
+static inline bool has_parts_limit(const JuliaPart *part) { return part->fields[2 * part->count + 1]; }
 
 typedef struct {
     char *elements;
@@ -316,13 +337,15 @@ typedef struct {
     Array *(*make_undefined_array)(char **table, int64_t type, int64_t count, int64_t size, const char *filler);
     // `rem` of two floats uses the next one.
     double (*compute_float_rest)(char **table, double x, double y);
-    // The use of a field whose struct the compiler does not know, such as `item.size`, uses the last three. `slot` is the slot `field size` of the
+    // The use of a field whose struct the compiler does not know, such as `item.size`, uses the next three. `slot` is the slot `field size` of the
     // name, and `value` is a value of an open type. `find_field` gives the address of the field in the value, and `read_field` gives the value of
     // the field as a value of an open type. `write_field` writes the value `new_value` of an open type. A value without the field throws a
     // `FieldError`.
     char *(*find_field)(char **table, int64_t slot, char *value);
     char *(*read_field)(char **table, int64_t slot, char *value);
     void (*write_field)(char **table, int64_t slot, char *value, char *new_value);
+    // The part of an open tuple with the name `name`, which is a symbol, as a value of an open type. The run ends when no part has the name.
+    char *(*take_named_part)(char **table, const Tuple *tuple, const Text *name);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     Text **field_names;

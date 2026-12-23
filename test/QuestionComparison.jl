@@ -184,7 +184,7 @@ function list_open_steps(program, slot)
     labels = collect(eachmatch(r"^\w+:$"m, code.text))
     ends_in_fault(offset) = (place = searchsortedlast(labels, offset; by = label -> label isa Int ? label : label.offset);
                              place > 0 && occursin(r"^(no_part|no_field|wrong|fits_not)\d+:", labels[place].match))
-    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|find_part|take_part|find_field|read_field|write_field)\b", code.text)
+    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|find_part|take_part|take_named_part|find_field|read_field|write_field)\b", code.text)
     append!(steps, (found.match for found in questions if !ends_in_fault(found.offset)))
     for found in eachmatch(r"(%\w+) = call ptr @make_object\(ptr %table, i64 \$(\d+)", code.text)
         # The rest of the function that makes the box: the text also has the copies of small functions, and each one has its own values.
@@ -194,7 +194,7 @@ function list_open_steps(program, slot)
         given === nothing || is_open_result(program, slots[parse(Int, given[1])+1]) || continue
         type_slot = slots[parse(Int, found[2])+1]
         ends_in_fault(found.offset) && continue
-        type_slot == Compiler.TYPE_SLOT_START * "Tuple" && (push!(steps, "a box of a tuple"); continue)
+        type_slot in Compiler.TYPE_SLOT_START .* ("Tuple", "NamedTuple") && (push!(steps, "a box of a tuple"); continue)
         type = Compiler.get_number!(program.names, chopprefix(type_slot, Compiler.TYPE_SLOT_START))
         Compiler.needs_box(program, type) && push!(steps, "a box of $type_slot")
     end

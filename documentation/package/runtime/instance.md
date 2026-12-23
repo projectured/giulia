@@ -130,9 +130,10 @@ branch, and the instance belongs to this branch from then on. An update changes 
    answer has an empty list `changed`.
 2. It compares the structs of both programs. When the type of a variable is or holds a struct that changed, the update is refused. A place of
    an open type holds each struct below its type: the members of a union, or each struct below an abstract type or `Any`. The list
-   `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]` or `pair[2]` in a tuple, and the struct. A variable that can hold a
-   function that the newer program does not have also refuses the update. A place can hold a function when its type is that of the function,
-   `Function` or `Any`, and the code of a request reached the type of the function before.
+   `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]`, `pair[2]` in a tuple or `size.width` in a tuple with names, and the struct.
+   A tuple of the type `NamedTuple` can have each struct and each function as a part. A variable that can hold a function that the newer program
+   does not have also refuses the update. A place can hold a function when its type is that of the function, `Function`, `NamedTuple` or `Any`, and
+   the code of a request reached the type of the function before.
    **A closure** has only its number in the text of its method, so the update compares the closures of both programs too. A closure is an old value
    when its method is gone, when it uses other variables, or when its text now has another number, as after a new closure before
    it. When its text is gone, the closure is still the same one as long as its method has as many closures as before: its variables stay, and it
