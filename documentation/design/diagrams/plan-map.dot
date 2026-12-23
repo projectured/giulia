@@ -11,7 +11,6 @@ digraph plan_map {
   R [label="Restrictions of a function\n1 of 4 steps\n(in work)"];
   E [label="E · tasks and files\n2 of 7 steps\n(in work)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n4 of 6 steps\n(in work)"];
-  H [label="A struct as a function,\nfirst item of a list\n1 of 3 steps\n(in work)"];
   Y [label="Tests of a land run on GitHub\n4 of 5 steps\n(in work)"];
   P [label="The port of the editor\n0 of 6 steps\n(in work)"];
   A [label="A · values, library\n1 of 6 steps\n(in work)"];
@@ -34,6 +33,7 @@ digraph plan_map {
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  H [label="A struct as a function,\nfirst item of a list\n2 of 3 steps"];
   W [label="Window, C libraries\n3 of 4 steps"];
   S1 [label="Stage 1 · one server, no Julia\ncompiler 6 of 8,\nno Julia 3 of 6 steps"];
   S4 [label="Stage 4 · a live program\ntakes a changed struct\n1 of 7 steps"];
