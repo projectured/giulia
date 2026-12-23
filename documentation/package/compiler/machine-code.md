@@ -135,7 +135,7 @@ and the 106th is the list of the scoped values ([Scoped values](#scoped-values))
 | `stop` | ends the run with a reason; it never returns |
 | `allocate` | gives memory when the room is too small, or ends the run |
 | `grow`, `copy` | gives an array room for more elements; gives a new array with the same elements |
-| `move_to_start` | for `popfirst!` of an array whose elements have a size that is no multiple of 8 bytes: each element goes to the place of the one before it |
+| `move_bytes` | for `popfirst!` of an array whose elements have a size that is no multiple of 8 bytes: each element goes to the place of the one before it. It is `memmove` of the C library |
 | `make_text` | gives a text with the bytes of an array |
 | `join_parts` | gives one text with the texts of some values ([A text from values](#a-text-from-values)) |
 | `make_undefined_array` | gives an array with a count of elements without a value ([below](#elements-without-a-value)) |
@@ -177,7 +177,7 @@ enter_grow_array:
 ```
 
 So a function of the machine never stops in the middle of its work, and a call of it costs three instructions more: one write, one comparison and one jump. The functions of the machine call
-each other without the entry. `compare` needs no entry, because `memcmp` of the C library uses no stack. The process of a traced run sets no limit.
+each other without the entry. `compare` and `move_bytes` need no entry, because `memcmp` and `memmove` of the C library use no stack. The process of a traced run sets no limit.
 
 ## The checks
 

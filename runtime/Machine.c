@@ -640,8 +640,18 @@ static int64_t get_dropped(const Array *array) {
     return word < 0 ? -word : 0;
 }
 
-// The block of an array, as a value: it starts with the room of the block, and the elements follow.
-static char *get_block(const Array *array, int64_t size) { return array->elements - get_dropped(array) * size - 8; }
+// The block of an array, as a value: it starts with the room of the block, and the elements follow. Almost no array drops an element, so its way
+// has no multiplication.
+static char *get_block(const Array *array, int64_t size) {
+    int64_t dropped = get_dropped(array);
+    if (__builtin_expect(dropped > 0, 0)) return array->elements - dropped * size - 8;
+    return array->elements - 8;
+}
+
+static void set_room(Array *array, int64_t room) {
+    array->room = room;
+    ((int64_t *)array->elements)[-1] = room;
+}
 
 static int64_t get_larger_room(const Array *array) { return array->room < 4 ? 8 : 2 * array->room; }
 
@@ -654,10 +664,15 @@ void move_array(char **table, Array *array, int64_t size) {
     array->room = room;
 }
 
-// Moves the elements to the start of their block, so the places of the dropped elements are room again. There are as many of them as elements, or
-// more. The search reads the whole block, so when an element has a pointer, the old places of the elements get 0. Those of the dropped ones hold
-// no pointer.
-static void use_dropped(char **table, Array *array, int64_t dropped, int64_t size) {
+// Does the same for an array that dropped elements. When it dropped as many as it has, the elements move to the start of their block, and the places of
+// the dropped ones are room again. This costs one move for each `popfirst!` at most. The search reads the whole block, so when an element has a
+// pointer, the old places of the elements get 0. Those of the dropped ones hold no pointer.
+__attribute__((noinline)) static void grow_after_drops(char **table, Array *array, int64_t size) {
+    int64_t dropped = get_dropped(array);
+    if (dropped < array->count) {
+        move_array(table, array, size);
+        return;
+    }
     char *start = array->elements - dropped * size;
     memcpy(start, array->elements, array->count * size);
     if (((const TypeDescription *)table[get_type(array)])->place_count > 0) memset(array->elements, 0, array->count * size);
@@ -665,31 +680,20 @@ static void use_dropped(char **table, Array *array, int64_t dropped, int64_t siz
     array->room += dropped;
 }
 
-// Gives the array more room as `move_array`, but without a new block when the old one is enough. When the array dropped as many elements as it has,
-// they move to the start of the block: this costs one move for each `popfirst!` at most. An array at the end of the used memory stays in its place
-// when the room has space.
+// Gives the array more room as `move_array`, but an array at the end of the used memory stays in its place when the room has space.
 static void grow_array(char **table, Array *array, int64_t size) {
-    Machine *machine = get_machine(table);
-    int64_t dropped = get_dropped(array);
-    if (dropped > 0 && dropped >= array->count) {
-        use_dropped(table, array, dropped, size);
+    if (__builtin_expect(get_dropped(array) > 0, 0)) {
+        grow_after_drops(table, array, size);
         return;
     }
+    Machine *machine = get_machine(table);
     int64_t room = get_larger_room(array), added = round_size(room * size) - round_size(array->room * size);
     if (array->room == 0 || array->elements + round_size(array->room * size) != machine->next || added > machine->end - machine->next) {
         move_array(table, array, size);
         return;
     }
     allocate_memory(table, added);
-    array->room = room;
-    *(int64_t *)get_block(array, size) = dropped + room;
-}
-
-// `popfirst!` of an array whose elements have no place for the number of the dropped ones. The code read the first element and wrote the new
-// count.
-static void move_to_start(char **table, Array *array, int64_t size) {
-    (void)table;
-    memmove(array->elements, array->elements + size, array->count * size);
+    set_room(array, room);
 }
 
 static Array *copy_array(char **table, const Array *array, int64_t size) {
@@ -1794,7 +1798,6 @@ MAKE_ENTRY(set_scoped_value, "");
 MAKE_ENTRY(leave_scoped_values, "");
 MAKE_ENTRY(compute_float_rest, "");
 MAKE_ENTRY(allocate_in_pages, "");
-MAKE_ENTRY(move_to_start, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
@@ -1810,7 +1813,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .make_tuple = enter_make_tuple, .find_part = enter_find_part, .take_part = enter_take_part,
                      .thrown_calls = &thrown_calls, .rethrow = enter_rethrow, .make_backtrace = enter_make_backtrace,
                      .scoped_values = &main_scoped_values, .set_scoped_value = enter_set_scoped_value, .leave_scoped_values = enter_leave_scoped_values,
-                     .move_to_start = enter_move_to_start,
+                     .move_bytes = memmove,
                      .make_undefined_array = enter_make_undefined_array,
                      .compute_float_rest = enter_compute_float_rest,
                      .region = region, .leave = leave};
