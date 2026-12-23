@@ -17,7 +17,7 @@
 <text xml:space="preserve" text-anchor="middle" x="78.08" y="-291.26" font-family="Helvetica,sans-Serif" font-size="11.00">on a function</text>
 </g>
 <!-- R3 -->
-<g id="node20" class="node">
+<g id="node21" class="node">
 <title>R3</title>
 <path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M144.15,-247.14C144.15,-247.14 12,-247.14 12,-247.14 6,-247.14 0,-241.14 0,-235.14 0,-235.14 0,-210 0,-210 0,-204 6,-198 12,-198 12,-198 144.15,-198 144.15,-198 150.15,-198 156.15,-204 156.15,-210 156.15,-210 156.15,-235.14 156.15,-235.14 156.15,-241.14 150.15,-247.14 144.15,-247.14"/>
 <text xml:space="preserve" text-anchor="middle" x="78.08" y="-232.37" font-family="Helvetica,sans-Serif" font-size="11.00">Restrictions 3 · a function</text>
@@ -63,7 +63,7 @@
 <polygon fill="#555555" stroke="#555555" points="1080.53,-255.88 1078.08,-248.88 1075.63,-255.88 1080.53,-255.88"/>
 </g>
 <!-- WH2 -->
-<g id="node21" class="node">
+<g id="node22" class="node">
 <title>WH2</title>
 <path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M948.53,-247.14C948.53,-247.14 809.62,-247.14 809.62,-247.14 803.62,-247.14 797.62,-241.14 797.62,-235.14 797.62,-235.14 797.62,-210 797.62,-210 797.62,-204 803.62,-198 809.62,-198 809.62,-198 948.53,-198 948.53,-198 954.53,-198 960.53,-204 960.53,-210 960.53,-210 960.53,-235.14 960.53,-235.14 960.53,-241.14 954.53,-247.14 948.53,-247.14"/>
 <text xml:space="preserve" text-anchor="middle" x="879.08" y="-232.37" font-family="Helvetica,sans-Serif" font-size="11.00">Without a search 2 · the</text>
@@ -108,7 +108,7 @@
 <polygon fill="#555555" stroke="#555555" points="1226.53,-605.61 1224.08,-598.61 1221.63,-605.61 1226.53,-605.61"/>
 </g>
 <!-- PF3 -->
-<g id="node22" class="node">
+<g id="node23" class="node">
 <title>PF3</title>
 <path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M1281.15,-524.28C1281.15,-524.28 1167,-524.28 1167,-524.28 1161,-524.28 1155,-518.28 1155,-512.28 1155,-512.28 1155,-500.28 1155,-500.28 1155,-494.28 1161,-488.28 1167,-488.28 1167,-488.28 1281.15,-488.28 1281.15,-488.28 1287.15,-488.28 1293.15,-494.28 1293.15,-500.28 1293.15,-500.28 1293.15,-512.28 1293.15,-512.28 1293.15,-518.28 1287.15,-524.28 1281.15,-524.28"/>
 <text xml:space="preserve" text-anchor="middle" x="1224.08" y="-509.33" font-family="Helvetica,sans-Serif" font-size="11.00">Profile 3 · the memory</text>
@@ -134,12 +134,12 @@
 <polygon fill="#555555" stroke="#555555" points="135.75,-320.19 128.35,-320.6 134.39,-324.9 135.75,-320.19"/>
 </g>
 <!-- R4 -->
-<g id="node23" class="node">
+<g id="node18" class="node">
 <title>R4</title>
-<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M640.4,-326.28C640.4,-326.28 503.75,-326.28 503.75,-326.28 497.75,-326.28 491.75,-320.28 491.75,-314.28 491.75,-314.28 491.75,-289.14 491.75,-289.14 491.75,-283.14 497.75,-277.14 503.75,-277.14 503.75,-277.14 640.4,-277.14 640.4,-277.14 646.4,-277.14 652.4,-283.14 652.4,-289.14 652.4,-289.14 652.4,-314.28 652.4,-314.28 652.4,-320.28 646.4,-326.28 640.4,-326.28"/>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M640.4,-326.28C640.4,-326.28 503.75,-326.28 503.75,-326.28 497.75,-326.28 491.75,-320.28 491.75,-314.28 491.75,-314.28 491.75,-289.14 491.75,-289.14 491.75,-283.14 497.75,-277.14 503.75,-277.14 503.75,-277.14 640.4,-277.14 640.4,-277.14 646.4,-277.14 652.4,-283.14 652.4,-289.14 652.4,-289.14 652.4,-314.28 652.4,-314.28 652.4,-320.28 646.4,-326.28 640.4,-326.28"/>
 <text xml:space="preserve" text-anchor="middle" x="572.08" y="-311.51" font-family="Helvetica,sans-Serif" font-size="11.00">Restrictions 4 · the sets of</text>
 <text xml:space="preserve" text-anchor="middle" x="572.08" y="-298.01" font-family="Helvetica,sans-Serif" font-size="11.00">a condition and a test</text>
-<text xml:space="preserve" text-anchor="middle" x="572.08" y="-284.51" font-family="Helvetica,sans-Serif" font-size="11.00">(can start now)</text>
+<text xml:space="preserve" text-anchor="middle" x="572.08" y="-284.51" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
 </g>
 <!-- R1&#45;&gt;R4 -->
 <g id="edge13" class="edge">
@@ -167,7 +167,7 @@
 <text xml:space="preserve" text-anchor="middle" x="1394.08" y="-436.58" font-family="Helvetica,sans-Serif" font-size="11.00">Land on GitHub 4 · the rules</text>
 </g>
 <!-- Y5 -->
-<g id="node18" class="node">
+<g id="node19" class="node">
 <title>Y5</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M1457.15,-392.28C1457.15,-392.28 1331,-392.28 1331,-392.28 1325,-392.28 1319,-386.28 1319,-380.28 1319,-380.28 1319,-368.28 1319,-368.28 1319,-362.28 1325,-356.28 1331,-356.28 1331,-356.28 1457.15,-356.28 1457.15,-356.28 1463.15,-356.28 1469.15,-362.28 1469.15,-368.28 1469.15,-368.28 1469.15,-380.28 1469.15,-380.28 1469.15,-386.28 1463.15,-392.28 1457.15,-392.28"/>
 <text xml:space="preserve" text-anchor="middle" x="1394.08" y="-377.33" font-family="Helvetica,sans-Serif" font-size="11.00">Land on GitHub 5 · three</text>
@@ -301,7 +301,7 @@
 <text xml:space="preserve" text-anchor="middle" x="1569.08" y="-640.97" font-family="Helvetica,sans-Serif" font-size="11.00">steps 1 to 4</text>
 </g>
 <!-- G5 -->
-<g id="node19" class="node">
+<g id="node20" class="node">
 <title>G5</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M1628.4,-603.42C1628.4,-603.42 1509.75,-603.42 1509.75,-603.42 1503.75,-603.42 1497.75,-597.42 1497.75,-591.42 1497.75,-591.42 1497.75,-566.28 1497.75,-566.28 1497.75,-560.28 1503.75,-554.28 1509.75,-554.28 1509.75,-554.28 1628.4,-554.28 1628.4,-554.28 1634.4,-554.28 1640.4,-560.28 1640.4,-566.28 1640.4,-566.28 1640.4,-591.42 1640.4,-591.42 1640.4,-597.42 1634.4,-603.42 1628.4,-603.42"/>
 <text xml:space="preserve" text-anchor="middle" x="1569.08" y="-588.65" font-family="Helvetica,sans-Serif" font-size="11.00">Measures 5 · the guard</text>
