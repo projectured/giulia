@@ -114,6 +114,8 @@ const NO_ORDER = "there is no method isless(Label, Label) for the order of two v
         # Another method can win for one type.
         answer = ask("set"; input = "function get_largest(items::Vector{Label})\n    return items[1]\nend")
         @test get_warnings(answer) == [] && get_callers("get_largest(Vector{Label})") == "[\"find_label()\", \"pick(#1, #1)\"]"
+        find_users(thing) = [found[1] for found in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"lines\"", ask("uses", thing))]
+        @test find_users("get_largest(Vector{Label})") == ["pick(#1, #1)", "find_label()"] && find_users("get_largest(Vector)") == ["pick(#1, #1)", "find_number()", "test_empty()"]
         # An error of the method itself blocks each definition that needs its result.
         answer = ask("set"; input = "function wrap(value::T) where {T}\n    return Box{T}(valeu)\nend")
         @test get_warnings(answer) == [("wrap(Any)", 2, "there is no variable or constant valeu")] && get_part(answer, "blocked_count") == "1"
@@ -144,6 +146,102 @@ const NO_ORDER = "there is no method isless(Label, Label) for the order of two v
         @test !contains(ask("delete", "test_numbers"), "\"with T = ")
         ask("rename", "get_largest", "find_largest"), ask("rename", "Box", "Case"), ask("rename", "Label", "Tag")
         ask("delete", "wrap"), ask("test"), ask("show"), ask("list"), ask("move", "pick", "other.gl")
+    end
+end
+
+# A struct with type parameters, its methods with braces, and their callers.
+const QUEUE_PROGRAM = """
+    struct Label
+        size::Int
+    end
+    # A channel.
+    mutable struct Queue{T}
+        values::Vector{T}
+        size::Int
+    end
+    # Makes an empty channel.
+    function Queue{T}(size::Int) where {T}
+        return Queue{T}(T[], size)
+    end
+    function Queue{T}(first::T, size::Int = 4; count::Int = 1) where {T}
+        queue = Queue{T}(size)
+        for place in 1:count
+            push!(queue.values, first)
+        end
+        return queue
+    end
+    function Queue{Label}(size::String)
+        return Queue{Label}(ncodeunits(size))
+    end
+    function take!(queue::Queue{T})::T where {T}
+        requires(length(queue.values) > 0)
+        return queue.values[1]
+    end
+    function use()
+        queue = Queue{String}(3)
+        return queue.size
+    end
+    function use_label()
+        return take!(Queue{Label}(Label(3); count = 2)).size
+    end
+    function test_use()
+        return use() == 3 && use_label() == 3
+    end
+    function test_empty()
+        return take!(Queue{Label}("abc")).size == 1
+    end
+    function find_first(values::Vector{T}) where {T}
+        if values[1] < values[2]
+            return values[1]
+        end
+        return values[2]
+    end
+    function Queue{T}(values::Vector{T}, other::T) where {T}
+        push!(values, other)
+        return Queue{T}(find_first(values), 3)
+    end
+    function test_order()
+        return Queue{Label}([Label(1)], Label(2)).size == 3
+    end
+    """
+
+@testset "the methods of a type in braces in both servers" begin
+    with_both_servers() do ask
+        holds(answer, parts...) = all(part -> contains(answer, part), parts)
+        answer = ask("set"; input = QUEUE_PROGRAM)
+        # A test whose exact code always stops has a warning and no error.
+        @test holds(answer, "\"errors\": []", "\"blocked_count\": 0", "{\"slot\": \"test_order()\", \"line\": 2, \"message\": \"Queue{T}(Vector{T}, T) with T = Label, line 3: find_first(Vector{T}) with T = Label, line 2: $NO_ORDER")
+        @test holds(answer, "\"slot\": \"Queue{#1}(Int)\", \"change\": \"added\"", "\"slot\": \"Queue{#1}(#1, Int)\"", "\"slot\": \"Queue{#1}(Vector{#1}, #1)\"", "\"slot\": \"Queue{Label}(String)\"")
+        # A command names the method by its slot, and the answer has its callers of each type.
+        @test holds(ask("show", "Queue{#1}(Int)"), "\"text\": \"# Makes an empty channel.\\nfunction Queue{T}(size::Int) where {T}\\n", "\"callers\": [\"Queue{#1}(#1, Int)\", \"Queue{Label}(String)\", \"use()\"]")
+        @test holds(ask("show", "Queue{Label}(String)"), "\"result\": \"Queue{Label}\"", "\"callers\": [\"test_empty()\"]")
+        @test holds(ask("show", "Queue"), "\"text\": \"# A channel.\\nmutable struct Queue{T}")
+        @test holds(ask("uses", "Queue"), "{\"slot\": \"Queue{#1}(Int)\", \"lines\": [\"return Queue{T}(T[], size)\"]}", "{\"slot\": \"Queue{Label}(String)\", \"lines\": [\"return Queue{Label}(ncodeunits(size))\"]}", "\"use()\"")
+        @test holds(ask("uses", "Label"), "{\"slot\": \"Queue{Label}(String)\", \"lines\": [\"function Queue{Label}(size::String)\", \"return Queue{Label}(ncodeunits(size))\"]}")
+        # The uses of one method are its calls, also those of an exact code. A method that no call reaches can call each method of the name.
+        find_users(thing) = [found[1] for found in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"lines\"", ask("uses", thing))]
+        @test find_users("Queue{#1}(Int)") == ["Queue{#1}(#1, Int)", "Queue{Label}(String)", "use()"]
+        @test find_users("Queue{#1}(#1, Int)") == ["use_label()"] && find_users("Queue{Label}(String)") == ["test_empty()"] && find_users("Queue{#1}(Vector{#1}, #1)") == ["test_order()"]
+        # The explanations have the names of the program.
+        @test holds(ask("explain", "test_empty()"), "the caller broke `length(queue.values) > 0` of `take!(Queue)`", "\"expression\": \"take!(Queue{Label}(\\\"abc\\\"))\"")
+        @test holds(ask("explain", "test_order()"), "\"exception\": \"MethodError\", \"reason\": \"$NO_ORDER\"", "\"call\": \"Queue{Label}([Label(1), Label(2)], Label(2))\"")
+        @test holds(ask("explain", "test_use()"), "passed")
+        # An edit with another name of the type parameter changes the same method.
+        answer = ask("set"; input = "function Queue{S}(size::Int) where {S}\n    return Queue{S}(S[], size + 1)\nend")
+        @test holds(answer, "\"changes\": [{\"slot\": \"Queue{#1}(Int)\", \"change\": \"changed\"")
+        @test holds(ask("explain", "test_use()"), "\"first_difference\": {\"call\": \"Queue{String}(3)\", \"place\": \"result.size\", \"before\": \"3\", \"now\": \"4\"")
+        # A new name of the struct is in each method, and a new name of a type in the slots that name it.
+        ask("rename", "Queue", "Row"), ask("rename", "Label", "Tag")
+        @test holds(ask("show", "Row{Tag}(String)"), "\"text\": \"function Row{Tag}(size::String)\\n    return Row{Tag}(ncodeunits(size))\\nend\"")
+        @test holds(ask("show", "Row{#1}(Int)"), "\"text\": \"function Row{S}(size::Int) where {S}\\n    return Row{S}(S[], size + 1)\\nend\"")
+        # The callers of a method that is gone name the methods that stay.
+        @test holds(ask("delete", "Row{Tag}(String)"), "there is no Row{Tag}(String); Row{Tag} exists as Row{#1}(#1, Int), Row{#1}(Int), Row{#1}(Vector{#1}, #1), Row{Tag}(Vector{Tag}, Int)")
+        @test holds(ask("set"; input = "function Row{T}(values, size) where {T}\n    return Row{T}(size)\nend"), "Row{#1}(Any, Any) takes the same values as the default constructor of Row")
+        @test holds(ask("move", "Row{#1}(Int)", "other.gl"), "{\"slot\": \"Row{#1}(Int)\", \"change\": \"moved\", \"group\": \"other.gl\"}")
+        # The methods go with the struct.
+        answer = ask("delete", "Row")
+        @test !holds(ask("list", "--all"), "Row{")
+        ask("test")
     end
 end
 

@@ -36,24 +36,11 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
     return make_shown_answer(show_names(bound, make_text(writer.bytes)))
 end
 
-# The slots whose facts are those of a method: its own slot, or each exact code of a method with type parameters that a call reaches now, in the order of the texts.
+# The slots whose facts are those of a method: its own slot, or each exact code of a method with type parameters that a call reaches now.
 function list_fact_slots(bound::BoundProgram, slot::Int)
-    program = bound.program
-    if ask(program, ASK_SIGNATURE, slot) == ""
+    slots = list_reached_codes(bound, slot)
+    if length(slots) == 0
         return [slot]
-    end
-    texts = String[]
-    for code_slot in list_code_slots(program, slot)
-        if is_exact_slot(program.names, code_slot) && find_code_definition(program, code_slot) != 0 && length(list_exact_ways(bound, code_slot)) > 0
-            push!(texts, get_text(program.names, code_slot))
-        end
-    end
-    if length(texts) == 0
-        return [slot]
-    end
-    slots = Int[]
-    for index in compute_text_order(texts)
-        push!(slots, get_number!(program.names, texts[index]))
     end
     return slots
 end

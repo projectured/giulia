@@ -45,6 +45,26 @@ function list_exact_ways(bound::BoundProgram, slot::Int)
     return ways
 end
 
+# The exact codes with the body of a method with type parameters that a call reaches now, in the order of their texts. The list is empty for each other definition.
+function list_reached_codes(bound::BoundProgram, slot::Int)
+    program = bound.program
+    codes = Int[]
+    if ask(program, ASK_SIGNATURE, slot) == ""
+        return codes
+    end
+    texts = String[]
+    for code in list_code_slots(program, slot)
+        if is_exact_slot(program.names, code) && find_code_definition(program, code) != 0 && length(list_exact_ways(bound, code)) > 0
+            push!(texts, get_text(program.names, code))
+        end
+    end
+    sort_texts!(texts)
+    for text in texts
+        push!(codes, get_number!(program.names, text))
+    end
+    return codes
+end
+
 # The line of the first call of a slot in the text of the code in another slot.
 function find_call_line(bound::BoundProgram, caller::Int, slot::Int)
     nodes = list_calling_nodes(bound.program, caller, [slot])
