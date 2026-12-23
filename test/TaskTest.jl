@@ -1510,7 +1510,8 @@ const WAITER_TEXT = STOP_TEXT * """
     end
     """
 
-# The clock. The times lie 60 ms apart where the order of the tasks depends on them, so a machine with much work gives the same order.
+# The clock. The times lie 60 ms apart where the order of the tasks depends on them. When a slow machine needs 50 ms before each task sleeps, the program tries
+# again.
 const TIME_TEXT = STOP_TEXT * """
     function sleep_and_add(log::Vector{String}, name::String, pause::Float64)
         push!(log, "start")
@@ -1519,10 +1520,17 @@ const TIME_TEXT = STOP_TEXT * """
         return nothing
     end
     function sleep_in_order(text::String)
-        log = String[]
-        tasks = [(@async sleep_and_add(log, "c", 0.13)), (@async sleep_and_add(log, "a", 0.01)), (@async sleep_and_add(log, "b", 0.07)), (@async sleep_and_add(log, "d", 0.19))]
-        wait_all(tasks)
-        return join_steps(log)
+        while true
+            log = String[]
+            start = time_ns()
+            tasks = [(@async sleep_and_add(log, "c", 0.13)), (@async sleep_and_add(log, "a", 0.01)), (@async sleep_and_add(log, "b", 0.07)), (@async sleep_and_add(log, "d", 0.19))]
+            yield()
+            is_early = time_ns() - start < UInt64(50_000_000)
+            wait_all(tasks)
+            if is_early
+                return join_steps(log)
+            end
+        end
     end
     function sleep_equally(text::String)
         log = String[]
@@ -1625,7 +1633,7 @@ const TIME_TEXT = STOP_TEXT * """
         end
         try
             disable_sigint() do
-                sleep(0.07)
+                sleep(0.5)
                 push!(steps, "awake")
             end
             sleep(3600)
