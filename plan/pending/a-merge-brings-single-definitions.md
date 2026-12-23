@@ -615,8 +615,10 @@ a fix goes back into the library with `--known`, and the next merge of the libra
 | Check | Result |
 |---|---|
 | `SmallMergeTest` | 302 checks pass. It uses 1.7 % of the budget of all test files; before this step, it used 1.1 %. |
-| all 44 test files, on the merged code | They pass. The run needed 106.3 % of the budget, and `main` alone 96.6 % in the next run. See below. |
-| `small-merges`, whose model now gives each field and each option | no difference in 60 rounds, and in 60 rounds after the rows 10 to 12, with methods of `length` |
+| all 44 test files, on the code merged with `main` of the evening | They pass. The run needed 106.3 % of the budget, and `main` alone 96.6 % in the next run. See below. |
+| the test files that the merge reaches, after the merge with the closures, the tuples, the weak references and the list of the calls | They pass: `SmallMergeTest`, `MergeTest`, `NewServerTest`, `OperationServerTest`, `InstanceTest`, `CloneTest`, `SeedTest`, `FaultsTest` and `DocumentationTest`. GitHub runs all test files before the land. |
+| the exact measures | One row is worse than its record by more than its step: the seed in git has 2,605,650 bytes, 1.9 % more, for 48 functions more. **The owner** accepted it on 2026-12-22: "yes, land and push it with the larger seed". |
+| `small-merges`, whose model now gives each field and each option | no difference in 60 rounds, and in 84 rounds after the rows 10 to 12, with methods of `length` |
 | 32 faults, one after the other in the server | `SmallMergeTest` finds each one that is still possible. |
 
 The faults were worth their time. Some changed no answer, because the code around them was not needed, and this code is gone. Others showed cases without a test, and the

@@ -3244,24 +3244,32 @@ Julia. When none of them has it, the edit is refused. The rest is **a proposal**
 ## 146. The tests before a land have a budget, and GitHub does the heavy work
 
 **Built** in steps 2 to 5 of [the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), and the run
-of the night in its step 6. **The owner**, on 2026-12-20 and 2026-12-22: GitHub runs all test files after each push and the heavy random work each
-night, the budget is 60 s with 8 free cores, and one file can use 13 % of it. **Proposals of the assistant**, approved with the plan: the rest.
+of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [its plan](../../plan/pending/the-tests-of-a-land-run-on-github.md). **The owner**, on
+2026-12-20, 2026-12-22 and 2026-12-23: GitHub runs the tests of each land and the heavy random work each night, the budget is 60 s with 8 free cores, one file can use
+13 % of it, and GitHub refuses a commit on `main` without a green run. **Proposals of the assistant**, approved with the plans: the rest.
 
 - **Why:** each plan adds tests, and no single test is the cause when all of them are slow. On 2026-12-20, the test jobs of all sessions took 442
   minutes, and 326 of them were random comparisons and runs with faults.
-- **The budget counts instructions in user mode.** The clock moves with the work of other sessions: the same files took 60 to 116 s on one day. A run of
-  all files over the budget does not pass, and only the owner changes the budget.
-- **Each random comparison has two counts.** The short one takes at most 30 s with 8 free cores, and an agent runs it before a land. The count of a night
+- **The budget counts instructions in user mode.** The clock moves with the work of other sessions: the same files took 60 to 116 s on one day. Only the owner
+  changes the budget.
+- **GitHub tests the merge of each land, and `main` moves to exactly this commit.** A branch waits as a temporary branch `queue/*`, and nothing else holds the state of
+  the queue. A red branch leaves it, and the ones behind it enter again without it. `main` takes no other push, also none of the owner.
+- **The budget is checked after the lands,** by one job each day, and it stops no land. A finding names the files that grew and the lands since the last run, and the
+  session whose land added the most makes room. The second of two runs counts, because the first run of new code also pays for the work of Julia to compile it.
+- **The exact measures stay before the land and on this machine,** one time for a branch, because a loss then has a branch that must explain it.
+- **Each random comparison has two counts.** The short one takes at most 30 s with 8 free cores, and GitHub runs it for a land that names it. The count of a night
   takes about 30 minutes on GitHub.
 - **GitHub uses its standard runner and the official Julia.** It also shows that a clean machine with only the needs of the README runs Giulia.
 - **A fault of a night opens an issue** with the seed and the command that repeats the round. A second night adds a comment. A fault in the compiler that no
   test finds is only in the summary of the run, because some faults change nothing that a program can see.
 - **Rejected:** a limit for each file only, because a file that reaches it is split, and the whole still grows. A runner on the machine of the agents, because a
   pull request of a stranger can run code on it. The same seeds each night, because they test the same work again. An agent that starts for each
-  fault of a night.
-- **Cost:** a fault that only much random work finds is up to one day old, and many lands can be between two nights. GitHub can not count instructions,
-  so only the machine of the agents checks the budget.
-- **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, and sections 14 to 16 of the plan for the measures.
+  fault of a night. A complete run on this machine before each land, because on 2026-12-22 a land waited 10 minutes for free cores. The queue of GitHub, because
+  a public repository needs an organization for it. A second try for each red run, because it hides the tests that fail by chance.
+- **Cost:** a fault that only much random work finds is up to one day old, and many lands can be between two nights. The budget can be over its limit for one day. A
+  land needs about 5 minutes, and a land behind a red one needs two runs. A fault that only this machine shows is found after the land.
+- **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, [LandTest.jl](../../test/LandTest.jl) for the queue and the check of each day, and sections 14 to 16 of
+  the first plan and 11 to 13 of the second one for the measures.
 
 ## 151. A tuple in the place of an open type carries the types of its parts
 
