@@ -109,7 +109,7 @@ mutable struct Summary
     changed::Int                             # the objects of the arguments that the method can change
     array_changed::Int                       # those of them that a write of an array can change; an assignment to a field changes the other ones
     fields::Vector{String}                   # the fields that the method can change in an object of an argument, as `Counter.total`, in order; for a closure,
-                                             # `Shared{Int}.value` says that it can change a box, which counts in no other field of the summary
+                                             # `Shared {Int}.value` says that it can change a box, which counts in no other field of the summary
     given::Int                               # the objects of the arguments that the result can be
     held::Int                                # the objects of the arguments that a new result can hold
     changes_run::Bool                        # the method can change the memory of the run
@@ -1610,7 +1610,7 @@ function list_changed_fields(solution::FactSolution, is_closure::Bool)
     return fields
 end
 
-# Whether a changed field is the value of a box, as in `Shared{Int}.value`.
+# Whether a changed field is the value of a box, as in `Shared {Int}.value`.
 function is_box_field(field::String)
     return starts_with(field, SHARED_TYPE_START)
 end

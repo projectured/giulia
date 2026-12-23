@@ -93,10 +93,11 @@ An agent that changes the compiler with `giulia set` is step 7 of
 ### GR-BOUNDED-TESTS
 
 The tests of the system stay short while the system grows. An agent waits at most 60 s for all test files and at most 30 s for the random
-comparison of its part, with 8 free cores. The rest of the test work runs on GitHub: all test files after each push, and the heavy random work
-each night. This requirement comes from the owner, 2026-12-20: "guards to protect against the test framework becoming so big and slow that the
-development cycle becomes slow". The plan is
-[the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md).
+comparison of its part, with 8 free cores. The rest of the test work runs on GitHub: all test files for each land, and the heavy random work
+each night. So a land does not wait for free cores of the machine of the agents. This requirement comes from the owner, 2026-12-20: "guards to protect against the test
+framework becoming so big and slow that the development cycle becomes slow". The plans are
+[the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md) and
+[the plan of the lands on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md).
 
 ## Many agents on one machine
 

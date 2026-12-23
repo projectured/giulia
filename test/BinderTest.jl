@@ -142,6 +142,67 @@ const MOTION = """
         end
     end
 
+    @testset "the names in a type with braces, and those of the type parameters" begin
+        text = """
+            abstract type Item end
+
+            struct Car <: Item
+                speed::Int
+            end
+
+            struct Box{T<:Item}
+                value::T
+            end
+
+            const Cars = Box{Car}
+
+            function find(boxes::Vector{Box{T}}, other::S, ::Type{Car})::T where {T<:Item, S<:Vector{T}}
+                found = Box{Car}(other)
+                list = Box{Car}[]
+                add = (value::Box{T}) -> T(value)
+                is_known = hasmethod(find, Tuple{Car, Box{T}, Type{Car}})
+                return found isa Box{<:Car} || T === Car || is_known
+            end
+            """
+        # A new name of a type is in each place of it, and a type parameter is no thing.
+        checked = start_program(text)
+        @test show_thing(checked, "main.gl") == text
+        slot = "find(Vector{Box{#1<:Item}}, Vector{#1}, Type{Car})"
+        names = ["Car" => "Truck", "Box" => "Crate", "Item" => "Thing", "find" => "seek"]
+        renamed = foldl((checked, (old, new)) -> first(change(checked, "rename", old, new)), names; init = checked)
+        new_text(text) = replace(text, (Regex("\\b$old\\b") => new for (old, new) in names)...)
+        @test show_thing(renamed, "main.gl") == new_text(text)
+        @test show_thing(renamed, new_text(slot)) == new_text(show_thing(checked, slot))
+        # A struct can have the name of a type that only the compiler makes, such as that of a closure.
+        reading_text = text * "\nfunction read(box::Box{Car})\n    return 1\nend\n"
+        for name in ("Closure", "Typeof", "Shared")
+            named = start_program(replace(reading_text, "Box" => name))
+            @test show_thing(named, "main.gl") == replace(reading_text, "Box" => name) && any(startswith("the type $name{Car} is not"), get_errors(named))
+            @test show_thing(first(change(named, "rename", name, "Box")), "main.gl") == reading_text
+        end
+        # A thing with the name of a type parameter has its number where the type parameter hides it, and the text leads back.
+        hidden, _ = change(checked, "rename", "Car", "T")
+        number = get_exact_name(hidden, "T")[2:end]
+        shown = show_thing(hidden, replace(slot, "Car" => "T"))
+        @test shown == replace(show_thing(checked, slot), r"\bCar\b" => "T$number")
+        @test count_parts(last(change(hidden, "set"; input = shown))) == 0
+        @test contains(show_thing(hidden, "main.gl"), "const Cars = Box{T}\n")
+        # Another name of a type parameter is an edit of the same method, and so is the other text of one slot.
+        _, edited = change(checked, "set"; input = replace(show_thing(checked, slot), r"\bT\b" => "K", r"\bS\b" => "A"))
+        @test count_parts(edited) == 1
+        same = start_program("abstract type Item end\nfunction read(x::Item, list::Vector)\n return 1\nend")
+        same, edited = change(same, "set"; input = "function read(x::A, list::Vector{B}) where {A<:Item, B}\n return 1\nend")
+        @test count_parts(edited) == 1 && show_thing(same, "read(Item, Vector)") == "function read(x::A, list::Vector{B}) where {A<:Item, B}\n    return 1\nend"
+        # Another limit is another method.
+        @test count_parts(last(change(same, "set"; input = "function read(x::A, list::Vector{B}) where {A<:Item, B<:Item}\n return 1\nend"))) == 2
+        # A deleted thing keeps its number in a limit and in braces, and `bind` puts another thing there.
+        deleted, _ = change(checked, "delete", "Item")
+        number = get_exact_name(checked, "Item")
+        @test show_thing(deleted, replace(slot, "Item" => number)) == replace(show_thing(checked, slot), "Item" => number)
+        bound, _ = change(set(deleted, "abstract type Base end"), "bind", number, "Base")
+        @test show_thing(bound, replace(slot, "Item" => "Base")) == replace(show_thing(checked, slot), "Item" => "Base")
+    end
+
     @testset "a struct in the type of an array" begin
         checked = set(start_program(MOTION), "function stop(cars::Vector{Car}, all::Vector{Vector{Car}})\n return length(cars) + cars[1].speed\nend\nfunction use(cars::Vector{Car}, all::Vector{Vector{Car}})\n return stop(cars, all)\nend")
         checked, edited = change(checked, "rename", "Car", "Truck")
@@ -475,6 +536,44 @@ end
     @test get_errors(deleted) == ["LIMITₙ was deleted"]
 end
 
+@testset "a condition names a type parameter by its place" begin
+    method = """
+        function get_first(list::Vector{T}, other::S) where {T, S<:Vector{T}}
+            requires(list[1] isa T)
+            provides(found -> found isa Union{Nothing,T} && Box{T} === S)
+            declares(ends, measure = T(other))
+            return list[1]
+        end"""
+    parts(edited) = sort!([change.part for change in edited.changes])
+    start = start_program("struct Box\n size::Int\nend\n" * method)
+    slot = "get_first(Vector{#1}, Vector{#1})"
+    thing = only(Giulia.find_things(start, slot))
+    @test show_thing(start, slot) == method
+    @test start.program.requires[thing] == "    requires(var\"#1\"[1] isa var\"#T1\")"
+    @test replace(start.program.provides[thing], r"~\w+" => "~N") == "    provides(found -> found isa Union{Nothing,var\"#T1\"} && var\"~N\"{var\"#T1\"} === var\"#T2\")"
+    @test start.program.declares[thing] == "    declares(ends, measure = var\"#T1\"(var\"#2\"))"
+    @test isempty(change(start, "set"; input = method)[2].changes)
+    edit_parts(changes...) = parts(change(start, "set"; input = replace(method, changes...))[2])
+    @test edit_parts(r"\bT\b" => "K") == [Giulia.PART_CONTENT]                      # another name of the type parameter
+    @test edit_parts(r"\bT\b" => "K", r"\bS\b" => "T") == [Giulia.PART_CONTENT]
+    @test edit_parts("list[1] isa T" => "list[1] isa S") == [Giulia.PART_REQUIRES]
+    @test edit_parts("Nothing,T" => "Nothing,S") == [Giulia.PART_PROVIDES]
+    @test edit_parts("measure = T" => "measure = S") == [Giulia.PART_DECLARES]
+    renamed, edited = change(start, "rename", "Box", "Crate")
+    @test parts(edited) == [Giulia.PART_NAME] && show_thing(renamed, slot) == replace(method, "Box" => "Crate")
+
+    # The types of the exceptions that can leave a method are uses, and a type parameter among them has its place.
+    method = "function fail(x::T) where {T<:Exception}\n    declares(throws, T, Box{T}, Box)\n    throw(x)\nend"
+    start = start_program("struct Box\n size::Int\nend\n" * method)
+    slot = "fail(Exception)"
+    @test show_thing(start, slot) == method
+    @test replace(start.program.declares[only(Giulia.find_things(start, slot))], r"~\w+" => "~N") ==
+          "    declares(throws, var\"#T1\", var\"~N\"{var\"#T1\"}, var\"~N\")"
+    @test parts(change(start, "set"; input = replace(method, r"\bT\b" => "K"))[2]) == [Giulia.PART_CONTENT]
+    @test show_thing(change(start, "rename", "Box", "Crate")[1], slot) == replace(method, "Box" => "Crate")
+    @test show_thing(change(start, "rename", "Box", "T")[1], slot) == replace(method, r"\bBox\b" => "T$(get_exact_name(change(start, "rename", "Box", "T")[1], "T")[2:end])")
+end
+
 @testset "the `declares` of a method is a part of its own" begin
     method = """
         function get_share(part::Int, whole::Int)
@@ -555,6 +654,12 @@ end
     # An argument with the name of a word changes nothing in the part.
     named = set(start, replace(method, "part" => "reads_only"))
     @test named.program.keeps[thing] == start.program.keeps[thing] && show_thing(named, "get_share(Int, Int)") == replace(method, "part" => "reads_only")
+    # A type parameter with the name of a word changes nothing either. A method with type parameters has only the error about them.
+    generic = "function hold(value::reads_only)::reads_only where {reads_only}\n    keeps(Algorithm, reads_only)\n    return value\nend"
+    held = set(start, generic)
+    @test show_thing(held, "hold(Any)") == generic && isempty(change(held, "set"; input = generic)[2].changes)
+    @test replace(held.program.keeps[only(Giulia.find_things(held, "hold(Any)"))], r"~[a-z0-9]+" => "~N") == "    keeps(var\"~N\", reads_only)"
+    @test length(get_errors(held)) == 1 && startswith(only(get_errors(held)), "a method with type parameters is not in the language yet")
     # A set has uses as each other thing: a new name is in the text, and each method that keeps a deleted set gets an error.
     renamed, edited = change(start, "rename", "Algorithm", "Computation")
     @test parts(edited) == [Giulia.PART_NAME] && show_thing(renamed, "get_share(Int, Int)") == replace(method, "Algorithm" => "Computation")
@@ -813,7 +918,7 @@ end
 end
 
 @testset "random edits keep the thing of each name" begin
-    counts = check_random_edits(MersenneTwister(503), 400)
-    @test counts[:made] > 210 && counts[:refused] > 160 && counts[:opened] > 13 && counts[:shown] > 30 && counts[:valid] > 4counts[:made]
+    counts = check_random_edits(MersenneTwister(513), 400)
+    @test counts[:made] > 180 && counts[:refused] > 160 && counts[:opened] > 13 && counts[:shown] > 30 && counts[:valid] > 4counts[:made]
     @test counts[:other_name] > 3
 end

@@ -1,14 +1,14 @@
 # Compares the new reader with the parser of Julia.
 
-load_helpers("LanguageComparison", "LanguageText")
+load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
 
 @testset "the reader agrees with the parser of Julia" begin
     definitions = read_compiler_definitions()
     @test length(definitions) > 400
     @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
-    for program in (CLOSURE_PROGRAM, TUPLE_PROGRAM)
-        parts = String.(split(program, "\n\n"))
-        @test compare_readers(parts) == (; accepted = length(parts), rejected = 0, stricter = 0, different = 0)
+    @testset "each form of $name" for (name, program) in ("a closure" => CLOSURE_PROGRAM, "a tuple" => TUPLE_PROGRAM, "a type parameter" => TYPE_PARAMETER_PROGRAM)
+        definitions = split_definitions(program)
+        @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
     end
     @test compare_readers(["function wrap end", "function wrap # a comment\nend", "function wrap\n\nend"]) == (; accepted = 3, rejected = 0, stricter = 0, different = 0)
     @test compare_readers(["function wrap; end", "function end", "function wrap return 1 end"]).different == 0
@@ -32,4 +32,12 @@ load_helpers("LanguageComparison", "LanguageText")
     @test result.different == 0
     @test result.accepted > 100
     @test result.rejected > 400
+end
+
+@testset "two methods with type parameters have one slot when their types are equal in Julia" begin
+    result = compare_slots(MersenneTwister(11), 1500)
+    @test result.joined == 0
+    # One type with two slots: a type parameter that is one exact type, with a limit such as `Vector{S}`.
+    @test result.split < 10
+    @test result.same > 1000
 end

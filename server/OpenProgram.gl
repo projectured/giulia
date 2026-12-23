@@ -235,6 +235,7 @@ function find_thing_answers!(bound::BoundProgram, index::Int)
         find_answer!(program, get_question!(program, ASK_CODE, thing.slot))
     end
     if thing.slot != 0 && thing.kind != NODE_FUNCTION
+        # A set of restrictions and a name for a type can have an error too.
         find_answer!(program, get_question!(program, ASK_LAYOUT, thing.slot))
     end
 end

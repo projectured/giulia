@@ -485,7 +485,7 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_n
         return
     end
     is_function = thing.kind == NODE_FUNCTION
-    # A constant without a set of restrictions has no layout, and no errors.
+    # A constant has a layout, and so a check, only when it is a set of restrictions or a name for a type.
     has_layout_answer = !is_function && ask(bound.program, ASK_LAYOUT, thing.slot) != ""
     obstacle = 0
     if is_function

@@ -41,34 +41,38 @@ A programming language, a compiler and an environment for programs that agents w
 
 ## Tests
 
-`julia --project test/runtests.jl` runs all tests in many processes, and `julia --project test/runtests.jl StoreTest BinderTest` runs two files.
-Run the files that your change reaches while you work, and all of them before a commit. A path runs a file of your own with all helpers, for
+`julia --project test/runtests.jl StoreTest BinderTest` runs two test files. Run the files that your change reaches, while you work and before a commit.
+Do not run all files on this machine before a land: GitHub does it. A path runs a file of your own with all helpers, for
 example `julia --project test/runtests.jl /tmp/try.jl`.
-All test files have a budget, so that an agent waits at most 60 s for them with 8 free cores. Each file shows the share of the budget that its
-instructions used, and a file can use 13 %. A run of all files over the budget ends with exit code 1. When the budget is nearly full, make
-room before you add a test: make a test cheaper, move random rounds to the comparison of the part, or ask the owner. Only the owner changes
-the budget, in a commit of its own. A test file has no check of a time: a time is a row of `test/run-measures.jl`.
+All test files have a budget, so that they need at most 60 s with 8 free cores. Each file shows the share of the budget that its
+instructions used, and a file can use 13 %. Make a new test cheap, or move its random rounds to the comparison of the part. A job of each day checks the
+budget of all files. When it is over the limit, the session whose land added the most makes room in a commit of its own, before the next branch with more test
+work lands ([the budget](documentation/guide/testing-guide.md#the-budget-of-all-test-files)). Only the owner changes the budget, in a commit of its own. A test file has no check of a time: a time is a row of `test/run-measures.jl`.
 A test file holds only tests and the functions that it alone uses. What two files need goes into a helper file, and the first line of a test
 file names its helpers.
-Before a land, a change also needs the short random comparison of its part, which takes at most 30 s: for example
-`julia --project test/run-comparisons.jl proof` for what the server keeps. The [testing guide](documentation/guide/testing-guide.md#the-random-comparisons)
-has the kinds. GitHub runs each kind with many rounds each night, so do no heavy run on this machine unless your plan asks for it.
+A change also needs the short random comparison of its part, such as `proof` for what the server keeps. GitHub runs it for the land when you name it
+(`--compare proof`), and the [testing guide](documentation/guide/testing-guide.md#the-random-comparisons) has the kinds. Do not name a kind that has an open fault on `main`.
+GitHub runs each kind with many rounds each night, so do no heavy run on this machine unless your plan asks for it.
 
-Before a land, run `julia --project test/run-measures.jl exact` as you run the tests, in a job with 4 cores and 8 GB. It takes about one minute, and its exit
-code must be 0. A gain beyond the step of a record needs `run-measures.jl record <measure>`. A loss needs
+Before the land of a branch that changes the compiler, the server, the run process or the library, run `julia --project test/run-measures.jl exact`, in a job
+with 4 cores and 8 GB. It takes about one minute, and its exit code must be 0. A gain beyond the step of a record needs `run-measures.jl record <measure>`. A loss needs
 `record <measure> --reason <text>`, and a loss of more than 2 % against `main` also needs the word of the owner, and then `--owner`. The run lists the
-records that the branch makes worse: name them in the report of the land. After a merge of `main` into a branch, run it again. A
+records that the branch makes worse: name them in the report of the land. A merge of `main` into a branch needs no second run. A
 conflict in `measure/record.tsv` says that two branches moved one number, so measure the merged code again.
 After you write tests for a part of the compiler, look which faults they miss: `julia --project test/run-faults.jl random 20 --in Binder -- BinderTest`.
 The report of the next night has more faults of each part.
 `julia test/DocumentationTest.jl` runs the check of the documents alone, and needs no package.
 
-After each push to `main`, GitHub runs all test files with the official Julia, in about 5 minutes. Do not wait for it, but read the result before your
-session ends: `gh run list --commit <the full number of the commit>`. A red run on `main` is a fault of `main`: the session that pushed corrects it
-before more work lands ([the run on GitHub](documentation/guide/testing-guide.md#the-run-on-github)). An open issue with the label `night` is a fault of
-`main` too ([the run of each night](documentation/guide/testing-guide.md#the-run-of-each-night)).
-
 The files in `compiler/` use only the part of Julia that the language has. The tests use the machine code that the compiler made of
 itself. If the compiler needs a feature more, stop and name it. When a test fails and the cause can be this machine code,
 read the results of `SelfCompileTest.jl` first: it compares the machine code with Julia, which runs the same source. `GIULIA_SETTINGS="copy limit=0"` is a setting for a test that must see
 which functions an edit alone compiles: no function then holds a copy of another one.
+
+## The land
+
+When the owner approved the land of a branch, run `.github/land.sh <branch> --compare <kind>,<kind>` in the checkout of `main`. It merges the branch with `main`, GitHub runs
+all test files and the named comparisons with the official Julia, and `main` moves to exactly this commit when all are green. This takes about 5 minutes, and about one
+minute for a branch that changes only documents. The exit code is 0 after the land, and 1 with the lines of the tests that did not pass. GitHub refuses each other push to
+`main`, so do not commit on `main` and do not merge a branch by hand. A branch that must land with a new seed, or that has a conflict with `main`, gets the merge with `main` first
+([the land on GitHub](documentation/guide/testing-guide.md#the-land-on-github)). An open issue with the label `night` is a fault of
+`main` too ([the run of each night](documentation/guide/testing-guide.md#the-run-of-each-night)).
