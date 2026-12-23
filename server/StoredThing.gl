@@ -277,9 +277,10 @@ function add_member!(bound::BoundProgram, owner::Int, index::Int)
     push!(thing.members, index)
 end
 
+# The fields of a struct keep the order of its text, because a row of the table `contents` has them in this order.
 function remove_member!(bound::BoundProgram, owner::Int, index::Int)
     thing = load_thing!(bound, owner)
-    remove_number!(thing.members, index)
+    remove_in_order!(thing.members, index)
 end
 
 function add_user!(bound::BoundProgram, used::Int, index::Int)
