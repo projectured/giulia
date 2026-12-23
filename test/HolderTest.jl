@@ -53,6 +53,26 @@ list_open_files(process) = [something(tryreadlink("/proc/$process/fd/$file"), ""
 "The memory in MB that a process has and that no file has."
 read_own_memory(process) = parse(Int, match(r"RssAnon:\s+(\d+)", read("/proc/$process/status", String))[1]) ÷ 1024
 
+"""
+What is wrong with the holders of a server that must have one holder with less than 50 MB: "" or, when the time is over, the processes under the server, each
+with its state, its memory in MB and the files of the store that it has open.
+"""
+function find_holder_fault(server)
+    wait_until(() -> has_one_holder(server) && read_own_memory(only(list_holders(server))) < 50) && return ""
+    processes = list_process_tree(getpid(server))
+    return join(["$(length(processes)) processes"; map(describe_process, processes)], "; ")
+end
+
+function describe_process(process)
+    try
+        state = match(r"State:\s+(\S)", read("/proc/$(process.id)/status", String))[1]
+        files = [basename(file) for file in list_open_files(process.id) if contains(file, "store.sqlite")]
+        return join(["$(process.name) $(process.id) in $(process.parent)"; state; "$(read_own_memory(process.id)) MB"; files], ' ')
+    catch
+        return "$(process.name) $(process.id) ended"
+    end
+end
+
 "The program of a branch in the answer of `show`."
 read_program(send, branch) = parse(Int, match(r"^# program (\d+)", last(send("show", branch)))[1])
 
@@ -214,7 +234,7 @@ end
             # Each edit gives the store 100 new texts, and the server compiles only one new function.
             make_functions(limit) = join("function work_$index(x::Int)\n    return x + $(index + limit)\nend\n" for index in 1:100)
             foreach(limit -> send("set", "main"; input = make_functions(limit)), 1:15)
-            @test wait_until(() -> has_one_holder(server) && read_own_memory(only(list_holders(server))) < 50)
+            @test find_holder_fault(server) == ""
         end
         # The server checks the program after each edit of a request by code, so each request leaves 100 texts of the code of the test.
         with_holders() do send, server, folder
@@ -226,7 +246,7 @@ end
                 answer = last(send("evaluate", "work", "-"; input = join("set_text!(program, $(repr(make_function(index, limit))))\n" for index in 1:100)))
                 @test contains(answer, "\"edit\": {\"program\": ")
             end
-            @test wait_until(() -> has_one_holder(server) && read_own_memory(only(list_holders(server))) < 50)
+            @test find_holder_fault(server) == ""
         end
     end
 
