@@ -505,6 +505,20 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                                  "value isa Vector{<:Item}" => "the test of a value of the type Any for Vector{<:Item}$(Compiler.NOT_IN_RUN_YET)")
             @test type_errors("function f(value)\n return $value\nend") == Dict("f(Any)" => [(2, message)])
         end
+        # A name for a type takes more types in braces, and only a call that needs no form of its own can have such a name.
+        names = "struct Slot{T,S}\n first::T\n second::S\nend\nconst Bin = Slot{Int}\nconst Low = Slot{<:Item}\nconst Row = Vector\nconst Numbers = Vector{Int}\nconst Way = Ptr{UInt8}\nconst Job = Task\nconst Size = Int\n"
+        for (call, message) in ("Bin{Label}(1, Label(2)).second.size" => "", "Row{Int}[]" => "", "Numbers[]" => "", "Size(2.0)" => "", "Bin{Label}[]" => "",
+                                "Bin{Label,Int}(1, 2)" => "Slot takes 2 types in its braces, and not 3",
+                                "Low{Int}(1, 2)" => "Slot{<:Item}{Int} gives types to a type that has a limit in its braces; write all types of Slot here",
+                                "value isa Low{Label}" => "Slot{<:Item}{Label} gives types to a type that has a limit in its braces; write all types of Slot here",
+                                "Row{Int}()" => "Row is a name for Vector, which a call can not have; write the type itself here",
+                                "Numbers(3)" => "Numbers is a name for Vector{Int}, which a call can not have; write the type itself here",
+                                "Way()" => "Way is a name for Ptr{UInt8}, which a call can not have; write the type itself here",
+                                "Job()" => "Job is a name for Task, which a call can not have; write the type itself here")
+            @test type_errors(names * "function f(value)\n return $call\nend") == (message == "" ? Dict() : Dict("f(Any)" => [(2, message)]))
+        end
+        @test type_errors(names * "function f(value::Low{Int})\n return 1\nend") ==
+              Dict("f(Low{Int})" => [(1, "Slot{<:Item}{Int} gives types to a type that has a limit in its braces; write all types of Slot here")])
         # A struct of a program can have the name of a type that only the compiler makes, such as that of a closure.
         for name in ("Closure", "Typeof", "Shared")
             @test type_errors("struct $name{T}\n value::T\nend\nfunction f(x::$name{Int})\n return x.value\nend\nfunction g()\n return f($name{Int}(1))\nend") == Dict()

@@ -4006,7 +4006,12 @@ function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
         methods = ask_methods(checker.program, get_braces_list_name(checker.program.names, node.name))
     end
     if length(methods) == 0 && is_type_name(ask_tree(checker.program, node.name))
-        set_obstacle!(checker, node.name, node)
+        meaning = put_type_meaning(checker.program, node.name, ask_type_names(checker.program))
+        if meaning == node.name
+            set_obstacle!(checker, node.name, node)
+        else
+            add_check_error!(checker, node, combine_texts([name, " is a name for ", get_text(checker.program.names, meaning), ", which a call can not have; write the type itself here"]))
+        end
     elseif length(methods) == 0 && is_thing_number(name) && has_thing(checker.program, node.name) && !is_constant(checker.program, node.name)
         add_check_error!(checker, node, combine_texts([name, " has no method"]))
     elseif length(methods) == 0

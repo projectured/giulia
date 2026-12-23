@@ -2355,6 +2355,10 @@ Eight rounds of `language` then had no difference.
 `queries` then found a rule of the comparison that was too strict, and `main` has the same rule: a function with one method finds each use of its name, also a call that selects its method in the run. The comparison
 knows this now, and 56 rounds have no difference.
 
+**A fault that the random values of part 3 found,** on 2026-12-23: a call by a name for a type of the language, such as `Numbers()` for `const Numbers = Vector{Int}`, stopped the compiler, because the reader knows the
+forms of such a call only by the written name. The checker now refuses each such call with a message. *Decisions of the assistant:* `Bin{String}` is `Slot{Int,String}` for `const Bin = Slot{Int}`, as in Julia, and
+`Low{Int}` for `const Low = Slot{<:Item}` is an error, because the language then needs a rule for the limit.
+
 **The form of `KeptAnswerTest`** is that of `struct-conditions`: eight rounds of 10 edits, numbers 7501 to 7508, and a round starts with a program. A call that selects its method takes `reads_only` from the set of its function there, so the run does not check the condition of a struct after it.
 
 **What step 2.1 decided:**
