@@ -1,7 +1,7 @@
 # The random comparison of the merge: three branches of one program get random edits, requests from older programs, and merges. After each step, a second
 # description of the rules says which versions each part can have. It compares texts and does not know how the compiler merges.
 
-using Giulia: PART_CONTENT, PART_DECLARES, PART_NAME, PART_PLACE, PART_PROVIDES, PART_REQUIRES, PART_SHORT_NUMBER, get_version, merge_edit, merge_programs
+using Giulia: PART_CONTENT, PART_DECLARES, PART_KEEPS, PART_NAME, PART_PLACE, PART_PROVIDES, PART_REQUIRES, PART_SHORT_NUMBER, get_version, merge_edit, merge_programs
 
 load_helpers("NamedProgram", "BinderComparison")
 
@@ -9,7 +9,7 @@ get_part(program, thing, part) = part == PART_CONTENT ? get(program.contents, th
 describe_versions(versions) = join(("\n$name: $(version isa Giulia.Content ? version.text : repr(version))" for (name, version) in versions))
 get_hash(version) = version isa Giulia.Content ? version.hash : version
 is_method(content) = content !== nothing && content.definition isa FunctionDefinition
-is_side_part(part) = part == PART_REQUIRES || part == PART_PROVIDES || part == PART_DECLARES
+is_side_part(part) = part in (PART_REQUIRES, PART_PROVIDES, PART_DECLARES, PART_KEEPS)
 
 hide_names(text::AbstractString) = replace(text, r"var\"[~#]\w+\"|[A-Za-z_]\w*" => "_", r"\s" => "")
 hide_names(content) = hide_names(content.text)
@@ -21,15 +21,20 @@ place or of conditions.
 function is_version(program, version, old)
     get_hash(version) == get_hash(old) && return true
     version isa Giulia.Content && old isa Giulia.Content || version isa String && old isa String || return false
-    names, old_names = find_content_names(version), find_content_names(old)
-    length(names) == length(old_names) && hide_names(version) == hide_names(old) || return false
+    text, old_text = (sort_union_members(program.names, value isa String ? value : value.text) for value in (version, old))
+    names, old_names = find_content_names(text), find_content_names(old_text)
+    length(names) == length(old_names) && hide_names(text) == hide_names(old_text) || return false
     return all(zip(names, old_names)) do (name, old_name)
         name == old_name || !contains(old_name, '~') && contains(name, '~') && get(program.names, match(r"~\w+", name).match, nothing) == lstrip(old_name, '.')
     end
 end
 
-"The types of the arguments of a method in a text. A struct and a constant have none."
-get_head(text) = (line = match(r"^function .*"m, text); line === nothing ? [] : [match[1] for match in eachmatch(r"::([^,)]*)", line.match)])
+"The types of the arguments of a method in a text, also a union with its members, and its type parameters with their limits. A struct and a constant have none."
+function get_head(text)
+    line = match(r"^function .*"m, text)
+    line === nothing && return []
+    return push!([match[1] for match in eachmatch(r"::((?:[^,(){}]|\{[^{}]*\})*)", line.match)], match(r"(?: where .*)?$", line.match).match)
+end
 
 "Whether something in a program needs a function or a group."
 has_members(program, thing) = any(content -> is_method(content) && content.definition.name == thing, values(program.contents)) ||
@@ -44,7 +49,9 @@ end
 "Whether two contents say the same with names in the place of numbers. A text that an agent sends back says only the names."
 function has_same_names(program, content, old_program, old)
     get_name(program, name) = (number = match(r"~\w+", name); number === nothing ? lstrip(name, '.') : get(program.names, number.match, ""))
-    return hide_names(content) == hide_names(old) && all(zip(find_content_names(content), find_content_names(old))) do (name, old_name)
+    # Another name of a thing would give the members of a union another order, so both texts take the names of the first program.
+    text, old_text = sort_union_members(program.names, content.text), sort_union_members(merge(old_program.names, program.names), old.text)
+    return hide_names(text) == hide_names(old_text) && all(zip(find_content_names(text), find_content_names(old_text))) do (name, old_name)
         name == old_name || get_name(program, name) == get_name(old_program, old_name)
     end
 end
@@ -54,7 +61,7 @@ Stop when a part of a merged program has a version that the rules do not allow. 
 """
 function check_merged_parts(bases, source, target, merged; is_decided = false)
     things = union((keys(table) for program in (source, target, merged) for table in (program.contents, program.names))...)
-    for thing in things, part in (PART_NAME, PART_PLACE, PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES)
+    for thing in things, part in (PART_NAME, PART_PLACE, PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES, PART_KEEPS)
         old = [get_part(base, thing, part) for base in bases]
         from, into, new = (get_part(program, thing, part) for program in (source, target, merged))
         # A thing that the merge deleted has no conditions.
@@ -232,7 +239,8 @@ function compare_merges(random, step_count)
                     exception isa MergeException && error("the decision $(resolutions.removed)\n$(resolutions.text)\nleaves conflicts of $(conflicts):\n$(exception.conflicts)")
                     # One slot can have two conflicts, when the source has another method under the number of the one of the target.
                     has_two_texts = exception isa ReadException && contains(only(exception.errors).message, "two times")
-                    exception isa EditException && contains(exception.message, r"more than one thing|and the command removes it|has another method") ||
+                    # A name keeps its kind in an edit, so a decision puts no constant in the place of a struct.
+                    exception isa EditException && contains(exception.message, r"more than one thing|and the command removes it|has another method|, and the text has a") ||
                         is_name_unclear(exception, texts) || has_two_texts || rethrow()
                     counts[:unclear] += 1
                     continue

@@ -19,11 +19,6 @@ mutable struct PlaceCheck
     fault::String
 end
 
-# A text of many lines, with a new line after the last one.
-function make_lines(lines::Vector{String})::String
-    return combine_texts([join_texts(lines, "\n"), "\n"])
-end
-
 function read_text(text::String)::Reading
     return read_definitions(text, make_names())
 end
@@ -55,9 +50,12 @@ function print_each_definition(text::String)::String
     return join_texts(texts, "\n")
 end
 
-# What is wrong with the print of a text that the reader accepts, or "".
+# What is wrong with a text or with its print, or "".
 function find_printer_fault(text::String)::String
     reading = read_text(text)
+    if length(reading.error_lines) > 0
+        return combine_texts(["the reader rejects the text: ", reading.error_messages[1]])
+    end
     printed = print_definitions(reading)
     result = read_text(printed)
     if length(result.error_lines) > 0
@@ -130,8 +128,13 @@ function describe_tree(names::TextTable, node::Node)::String
         return describe_parts(["mutable", name], parts)
     elseif kind == NODE_CONSTANT
         return describe_parts(["const", name], parts)
+    elseif kind == NODE_FUNCTION && has_noinline(node)
+        pop!(parts)
+        return describe_parts(["noinline"], [describe_parts(["function", get_method_name(names, node.name)], parts)])
     elseif kind == NODE_FUNCTION
-        return describe_parts(["function", name], parts)
+        return describe_parts(["function", get_method_name(names, node.name)], parts)
+    elseif kind == NODE_NOINLINE
+        return "@noinline"
     elseif kind == NODE_FUNCTION_NAME
         return describe_parts(["function", name], String[])
     elseif kind == NODE_LIST
@@ -184,6 +187,10 @@ function describe_tree(names::TextTable, node::Node)::String
     elseif kind == NODE_EMPTY_ARRAY
         return describe_parts(["empty"], parts)
     elseif kind == NODE_INDEX
+        # Julia reads `a[]` of a variable and `Int[]` as the same tree.
+        if length(node.children) == 1 && node.children[1].kind == NODE_NAME
+            return describe_parts(["empty"], parts)
+        end
         return describe_parts(["index"], parts)
     elseif kind == NODE_WHILE
         return describe_parts(["while"], parts)
@@ -199,6 +206,12 @@ function describe_tree(names::TextTable, node::Node)::String
         return describe_parts(["ccall", name], parts)
     elseif kind == NODE_PARAMETERS
         return describe_parts(["curly", name], parts)
+    elseif kind == NODE_TYPE_PARAMETERS
+        return describe_parts(["where"], parts)
+    elseif kind == NODE_INVOKE
+        return describe_parts(["invoke"], parts)
+    elseif kind == NODE_TUPLE
+        return describe_parts(["tuple"], parts)
     elseif kind == NODE_CLOSURE
         return describe_parts(["closure", describe_name(name), parts[1], parts[2], describe_closure_block(names, node.children[3])], String[])
     elseif kind == NODE_VALUE_CALL
@@ -214,7 +227,7 @@ function describe_tree(names::TextTable, node::Node)::String
     elseif kind == NODE_PROVIDES
         return describe_parts(["provides", describe_name(name)], parts)
     end
-    return combine_texts(["(a node of kind ", make_number_text(kind), ")"])
+    return describe_parts([combine_texts(["a node of kind ", make_number_text(kind)]), name], parts)
 end
 
 function describe_name(name::String)::String
@@ -265,14 +278,17 @@ function is_break_sign(text::String)::Bool
 end
 
 # The lines of code that are longer than the limit of the printer, and that have a place for a new line: a break sign with one space after it.
-# A comment is no part of a line, and a comment over two lines makes one line of them.
+# A comment is no part of a line, and a comment over two lines makes one line of them. The names in `for (a, b) in values` stay together, so a
+# break sign before an `in` is no place.
 function find_wrong_lines(text::String)::Vector{String}
     size = ncodeunits(text)
     is_comment = Bool[]
     is_place = Bool[]
+    is_in = Bool[]
     for index in 1:size
         push!(is_comment, false)
         push!(is_place, false)
+        push!(is_in, false)
     end
     lexer = read_tokens(text, make_names())
     for comment in lexer.comments
@@ -281,6 +297,9 @@ function find_wrong_lines(text::String)::Vector{String}
         end
     end
     for token in lexer.tokens
+        if token.first <= token.last && get_text_part(text, token.first, token.last) == "in"
+            is_in[token.first] = true
+        end
         if token.last + 1 <= size && token.first <= token.last && get_byte(text, token.last + 1) == 32 &&
            (token.last + 2 > size || (get_byte(text, token.last + 2) != 32 && get_byte(text, token.last + 2) != 9)) &&
            is_break_sign(get_text_part(text, token.first, token.last))
@@ -299,6 +318,9 @@ function find_wrong_lines(text::String)::Vector{String}
             has_place = false
         elseif !is_comment[index]
             push!(line, codeunit(text, index))
+            if is_in[index]
+                has_place = false
+            end
             if is_place[index]
                 has_place = true
             end
@@ -348,6 +370,52 @@ function fill_name(text::String, width::Int)::String
     return make_text(bytes)
 end
 
+# Functions whose line with the name `N` has a place for a new line. An `é` is one letter of two bytes.
+function make_line_cases()::Vector{LineCase}
+    return [
+        LineCase("function f(first::Int, second::N)", "    return 1"),
+        LineCase("function f(first::Int, second::Int)::N", "    return 1"),
+        LineCase("function f()", "    return f(1, N)"),
+        LineCase("function f()", "    return f(N, \"é\")"),
+        LineCase("function f()", "    return f(1, 2).N"),
+        LineCase("function f()", "    return f(1, 2)[N]"),
+        LineCase("function f()", "    return f(1, 2)[N[]]"),
+        LineCase("function f()", "    return f(1, 2)[a.N]"),
+        LineCase("function f()", "    return f(1, 2)[-N]"),
+        LineCase("function f()", "    return f(1, 2)[N::Int]"),
+        LineCase("function f()", "    return f(1, 2)[N, 1]"),
+        LineCase("function f()", "    return f(1, 2)(N)"),
+        LineCase("function f()", "    return f(1, 2)(a.N, 1)"),
+        LineCase("function f()", "    return N[f(1, 2)]"),
+        LineCase("function f()", "    return [1, N]"),
+        LineCase("function f()", "    return 1 + N"),
+        LineCase("function f()", "    return N + 1"),
+        LineCase("function f()", "    return N == 1 || true || false"),
+        LineCase("function f()", "    return !(1 == N)"),
+        LineCase("function f()", "    return f((1 + N) * 2)"),
+        LineCase("function f()", "    x = 1 + N"),
+        LineCase("function f()", "    N = 1 + 2"),
+        LineCase("function f()", "    f(N, 1)"),
+        LineCase("function f()", "    ccall((:f, N), Int, (Int,), 1)"),
+        LineCase("function f()", "    ccall((:f, LIBRARY), Int, (Int, N), 1, 2)"),
+        LineCase("function f()", "    ccall((:f, LIBRARY), N, ())"),
+        LineCase("function f()", "    return f(ccall((:f, LIBRARY), Int, (Int,), N))"),
+        LineCase("function f()", "    if N == 1"),
+        LineCase("function f()", "    while N == 1"),
+        LineCase("function f()", "    return f(1, x -> N)"),
+        LineCase("function f()", "    return f(1, x -> 1 + N)"),
+        LineCase("function f()", "    return f(1, (x::Int, y::N) -> 1)"),
+        LineCase("function f()", "    return f(1, x -> x || error(N))"),
+        LineCase("function f()", "    g(x::Int, y::N) = 1"),
+        LineCase("function f()", "    g(x) = f(1, N)"),
+        LineCase("function f()", "    return a.b(1, N)"),
+        LineCase("function f()", "    return N.b(1, 2)"),
+        LineCase("function f()", "    return f(1, 2)::N"),
+        LineCase("function f()", "    return f(1, N)::Int"),
+        LineCase("function f()", "    for x in f(N, 1)"),
+        LineCase("function f()", "    for x in 1:f(1, N)")]
+end
+
 # The cases whose line with the name has `width` characters, and which the printer breaks too early or too late.
 function find_wrong_limits(width::Int)::String
     wrong = String[]
@@ -374,6 +442,57 @@ function find_wrong_limits(width::Int)::String
         end
     end
     return join_texts(wrong, "\n")
+end
+
+# The texts of a name with a number from 1 to `count`, with a part behind each one, such as `T1<:Item, T2<:Item`.
+function make_numbered_texts(head::String, tail::String, count::Int)::String
+    texts = String[]
+    for index in 1:count
+        push!(texts, combine_texts([head, make_number_text(index), tail]))
+    end
+    return join_texts(texts, ", ")
+end
+
+# Whether a text has a line with more than `limit` characters.
+function has_line_longer_than(text::String, limit::Int)
+    count = 0
+    for index in 1:ncodeunits(text)
+        byte = get_byte(text, index)
+        if byte == 10
+            count = 0
+        elseif byte < 128 || byte > 191
+            count = count + 1
+        end
+        if count > limit
+            return true
+        end
+    end
+    return false
+end
+
+# A method with `count` arguments, each one with its own type, and `size` type parameters.
+function make_long_signature_text(count::Int, size::Int)::String
+    arguments = String[]
+    for index in 1:count
+        number = make_number_text(index)
+        push!(arguments, combine_texts(["argument_", number, "::Vector{Type", number, "}"]))
+    end
+    parameters = make_numbered_texts("Type", "<:Item", size)
+    return combine_texts(["function f(", join_texts(arguments, ", "), ")::Vector{Type1} where {", parameters, "}\n return 1\nend"])
+end
+
+# What is wrong with a long signature of `first` to `last` arguments and of 1 to 12 type parameters, or "".
+function find_long_signature_fault(first::Int, last::Int)::String
+    for count in first:last
+        for size in 1:12
+            text = make_long_signature_text(count, size)
+            fault = find_printer_fault(text)
+            if fault != ""
+                return combine_texts([fault, ": ", text])
+            end
+        end
+    end
+    return ""
 end
 
 # The text of a place with a piece in the place of its `|`.

@@ -99,11 +99,12 @@ function make_line_messages(program::Program, slot::Int, nodes::Vector{Int}, mes
     return found
 end
 
-# A constant has no error. A struct and an abstract type have the answer about their layout, and a function the answer about its body.
+# A struct and an abstract type have the answer about their layout, and a function the answer about its body. A constant has an answer about its
+# layout only when it is a set of restrictions, a name for a type or a scoped value.
 function check_definition(program::Program, definition::Definition)::SlotCheck
     slot = get_text(program.names, definition.slot)
     kind = definition.tree.kind
-    if kind == NODE_CONSTANT
+    if kind == NODE_CONSTANT && get_answer_of(program, ASK_LAYOUT, slot) == ""
         return SlotCheck(slot, false, false, "", String[], LineMessage[], "", LineMessage[])
     end
     if kind != NODE_FUNCTION
@@ -130,8 +131,8 @@ function add_made_slots!(waiting::Vector{String}, program::Program, slots::Vecto
     end
 end
 
-# A slot without a definition has no errors. Its called slots are those of its code. A slot with keywords or a method of default values whose
-# answer is not valid is blocked by the definition of its method.
+# A slot without a definition has no errors. Its called slots are those of its code. When its answer is not empty and not valid, it is blocked by the
+# definition that `find_blocking_method` gives. The answer is empty for a slot that no method has, such as `h(Int; q::Int)` without a keyword `q`.
 function check_made_slot(program::Program, slot::String)::SlotCheck
     code = read_code(program, get_answer_of(program, ASK_CODE, slot))
     called_slots = String[]
@@ -141,9 +142,13 @@ function check_made_slot(program::Program, slot::String)::SlotCheck
         end
     end
     blocked_by = ""
-    method = find_made_method(program, get_number!(program.names, slot))
-    if method != 0 && !is_function_valid(read_function_answer(program, get_answer_of(program, ASK_FUNCTION, slot)))
-        blocked_by = get_text(program.names, method)
+    definition = find_blocking_method(program, get_number!(program.names, slot))
+    answer = ""
+    if definition != 0
+        answer = get_answer_of(program, ASK_FUNCTION, slot)
+    end
+    if answer != "" && !is_function_valid(read_function_answer(program, answer))
+        blocked_by = get_text(program.names, definition)
     end
     return SlotCheck(slot, true, true, "", called_slots, LineMessage[], blocked_by, LineMessage[])
 end
@@ -176,7 +181,11 @@ end
 
 # The first expected error that the text does not have, or the first error of the text that is not expected, or "". The order does not count.
 function find_wrong_check_errors(text::String, expected::Vector{SlotError})::String
-    found = find_slot_errors(check_text(text))
+    return find_wrong_errors(find_slot_errors(check_text(text)), expected)
+end
+
+# The same for errors that were found before.
+function find_wrong_errors(found::Vector{SlotError}, expected::Vector{SlotError})::String
     used = Bool[]
     for entry in found
         push!(used, false)
@@ -362,15 +371,44 @@ function replace_text(text::String, old::String, new::String)::String
     return make_text(bytes)
 end
 
-# The text has `part` at the place `index`.
-function has_text_at(text::String, index::Int, part::String)::Bool
-    if ncodeunits(part) == 0 || index + ncodeunits(part) - 1 > ncodeunits(text)
-        return false
-    end
-    for place in 1:ncodeunits(part)
-        if codeunit(text, index + place - 1) != codeunit(part, place)
-            return false
+# The errors of a slot in a list as `line: message`, or the slot that blocks it, or "" for a slot without one.
+function describe_errors_of_slot(errors::Vector{SlotError}, slot::String)::String
+    texts = String[]
+    for found in errors
+        if found.slot == slot
+            if found.line == 0
+                push!(texts, combine_texts(["blocked by ", found.message]))
+            else
+                push!(texts, combine_texts([make_number_text(found.line), ": ", found.message]))
+            end
         end
     end
-    return true
+    return join_texts(texts, "; ")
+end
+
+# The errors of the method in a slot of a text, as `describe_errors_of_slot` writes them.
+function find_errors_of_slot(text::String, slot::String)::String
+    return describe_errors_of_slot(find_slot_errors(check_text(text)), slot)
+end
+
+function count_warnings(text::String, slot::String)::Int
+    return length(get_slot_check(check_text(text), slot).warnings)
+end
+
+# All slots that the function in a slot calls, also the descriptions of types, when they are not the expected ones, or "". The order does not count.
+function find_wrong_all_called_slots(text::String, slot::String, expected::Vector{String})::String
+    called = String[]
+    for called_slot in get_slot_check(check_text(text), slot).called_slots
+        push!(called, called_slot)
+    end
+    sorted = String[]
+    for entry in expected
+        push!(sorted, entry)
+    end
+    sort_texts!(called)
+    sort_texts!(sorted)
+    if join_texts(called, "\n") == join_texts(sorted, "\n")
+        return ""
+    end
+    return join_texts(called, ", ")
 end

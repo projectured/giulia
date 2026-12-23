@@ -18,7 +18,7 @@ typedef struct {
     int64_t type;
 } Pair;
 
-// A way into a value: the name of a field, or the number of an element when `name` is NULL.
+// A way into a value: the name of a field, or the number of an element or of a part of a tuple when `name` is NULL.
 typedef struct {
     const Text *name;
     int64_t index;
@@ -44,11 +44,15 @@ static struct {
 
 // ---------------------------------------------------------------------------------------------------------------------------- types
 
+// Whether a value of a type holds its fields itself. The value of another type is a number or an address.
+static bool has_inner_fields(const Type *type) { return type->kind == TYPE_STRUCT || type->kind == TYPE_FUNCTION || type->kind == TYPE_TUPLE; }
+
 static void compute_size(SideInput *input, Type *type) {
     static const int64_t SIZES[] = {[TYPE_NOTHING] = 0, [TYPE_INT] = 8, [TYPE_UINT8] = 1, [TYPE_INT32] = 4, [TYPE_UINT32] = 4, [TYPE_UINT64] = 8,
                                     [TYPE_INT8] = 1, [TYPE_INT16] = 2, [TYPE_UINT16] = 2, [TYPE_FLOAT64] = 8, [TYPE_FLOAT32] = 4, [TYPE_CHAR] = 4, [TYPE_SYMBOL] = 8,
                                     [TYPE_BOOL] = 1,
-                                    [TYPE_TEXT] = 8, [TYPE_POINTER] = 8, [TYPE_ARRAY] = 8, [TYPE_MUTABLE_STRUCT] = 8, [TYPE_OPEN] = 8, [TYPE_DATA_TYPE] = 8};
+                                    [TYPE_TEXT] = 8, [TYPE_POINTER] = 8, [TYPE_ARRAY] = 8, [TYPE_MUTABLE_STRUCT] = 8, [TYPE_OPEN] = 8, [TYPE_DATA_TYPE] = 8,
+                                    [TYPE_OPEN_TUPLE] = 8};
     if (type->alignment != 0) return;
     type->alignment = 1;
     int64_t offset = 0;
@@ -64,7 +68,7 @@ static void compute_size(SideInput *input, Type *type) {
         if (alignment > type->alignment) type->alignment = alignment;
     }
     type->size = (offset + type->alignment - 1) & -type->alignment;
-    if (type->kind != TYPE_STRUCT) {
+    if (!has_inner_fields(type)) {
         type->size = SIZES[type->kind];
         type->alignment = type->size ? type->size : 1;
     }
@@ -100,15 +104,37 @@ void connect_types(SideInput *input, SideInput *other, int64_t slot_count) {
 }
 
 // The type of the value in a place of an open type, and the place of the value as one of its type, as `runtime/Print.c` reads them: the place
-// holds the address of the value, and the 8 bytes before the value start with the number of its type. A text, an array and a struct that can
-// change are this address, and the value of another type is in a box at it.
+// holds the address of the value, and the 8 bytes before the value start with the number of its type. A text, an array, a struct that can change and a
+// tuple are this address, and the value of another type is in a box at it.
 static int64_t read_open_value(const SideInput *input, const char *place, const char **value) {
     const char *address = *(char *const *)place;
     int64_t type = *(const int32_t *)(address - HEADER_SIZE);
     if (type < 1 || type > type_limit || !input->types[type].kind) fail("a value has a type that the request does not name");
     enum TypeKind kind = input->types[type].kind;
-    *value = kind == TYPE_TEXT || kind == TYPE_ARRAY || kind == TYPE_MUTABLE_STRUCT ? place : address;
+    *value = kind == TYPE_TEXT || kind == TYPE_ARRAY || kind == TYPE_MUTABLE_STRUCT || kind == TYPE_OPEN_TUPLE ? place : address;
     return type;
+}
+
+// One part in a walk over the parts of a tuple in a place of an open type, as `find_next_part` in `runtime/Machine.c` finds them.
+typedef struct {
+    const Tuple *tuple;
+    int64_t index;                      // of the part, from 1 on
+    int64_t type;
+    const char *value;
+    int64_t end;                        // the bytes from the start of the tuple to the end of the part
+} OpenPart;
+
+static bool find_next_open_part(const SideInput *input, OpenPart *part) {
+    const Tuple *tuple = part->tuple;
+    if (part->index == tuple->count) return false;
+    if (part->index == 0) part->end = (int64_t)sizeof(Tuple) + tuple->count * (int64_t)sizeof(int32_t);
+    part->type = tuple->types[part->index++];
+    if (part->type < 1 || part->type > type_limit || !input->types[part->type].kind) fail("a value has a type that the request does not name");
+    const Type *type = &input->types[part->type];
+    int64_t place = (part->end + type->alignment - 1) & -type->alignment;
+    part->value = (const char *)tuple + place;
+    part->end = place + type->size;
+    return true;
 }
 
 // The number of the type that a value of `DataType` is, which its description holds.
@@ -137,9 +163,9 @@ static bool set_difference(int64_t type, int64_t other_type, const char *value, 
     return false;
 }
 
-static void add_step(const Text *name, int64_t index) {
+static void add_step(Step step) {
     if (difference.step_count == STEP_LIMIT) fail("a struct holds too many others");
-    difference.steps[difference.step_count++] = (Step){name, index};
+    difference.steps[difference.step_count++] = step;
 }
 
 static bool compare_texts(const Text *text, const Text *other) {
@@ -169,11 +195,15 @@ static bool match_objects(int64_t type, char *object, char *other) {
 
 static bool compare_value(int64_t type_number, int64_t other_number, const char *value, const char *other);
 
+static Step make_field_step(const Type *type, int64_t index) {
+    return type->kind == TYPE_TUPLE ? (Step){NULL, index + 1} : (Step){type->fields[index].name, 0};
+}
+
 static bool compare_field(const Type *type, const Type *other_type, int64_t index, const char *value, const char *other) {
     const Field *field = &type->fields[index];
     if (field->other < 0) return true;
     const Field *other_field = &other_type->fields[field->other];
-    add_step(field->name, 0);
+    add_step(make_field_step(type, index));
     if (!compare_value(field->type, other_field->type, value + field->offset, other + other_field->offset)) return false;
     difference.step_count--;
     return true;
@@ -185,6 +215,16 @@ static bool compare_fields(const Type *type, const Type *other_type, const char 
     return true;
 }
 
+static bool compare_open_parts(const Tuple *tuple, const Tuple *other) {
+    OpenPart part = {.tuple = tuple}, other_part = {.tuple = other};
+    while (find_next_open_part(before->input, &part) && find_next_open_part(now->input, &other_part)) {
+        add_step((Step){NULL, part.index});
+        if (!compare_value(part.type, other_part.type, part.value, other_part.value)) return false;
+        difference.step_count--;
+    }
+    return true;
+}
+
 static bool compare_value(int64_t type_number, int64_t other_number, const char *value, const char *other) {
     const Type *type = &before->input->types[type_number], *other_type = &now->input->types[other_number];
     bool is_same = false;
@@ -192,7 +232,12 @@ static bool compare_value(int64_t type_number, int64_t other_number, const char 
         switch (type->kind) {
         case TYPE_NOTHING: is_same = true; break;
         case TYPE_TEXT: is_same = compare_texts(*(Text **)value, *(Text **)other); break;
-        case TYPE_STRUCT: return compare_fields(type, other_type, value, other);
+        case TYPE_STRUCT: case TYPE_FUNCTION: case TYPE_TUPLE: return compare_fields(type, other_type, value, other);
+        case TYPE_OPEN_TUPLE: {
+            const Tuple *tuple = *(Tuple **)value, *other_tuple = *(Tuple **)other;
+            if (tuple->count == other_tuple->count) return compare_open_parts(tuple, other_tuple);
+            break;
+        }
         case TYPE_ARRAY: is_same = match_objects(type_number, *(char **)value, *(char **)other); break;
         case TYPE_MUTABLE_STRUCT: is_same = type->field_count == 0 || match_objects(type_number, *(char **)value, *(char **)other); break;
         // Two values of an open type are the same when they have one type and the same value of this type.
@@ -211,7 +256,7 @@ static bool compare_value(int64_t type_number, int64_t other_number, const char 
 
 static bool compare_element(const Type *type, const Type *other_type, const Array *array, const Array *other, int64_t index) {
     int64_t size = before->input->types[type->element].size, other_size = now->input->types[other_type->element].size;
-    add_step(NULL, index);
+    add_step((Step){NULL, index});
     if (!compare_value(type->element, other_type->element, array->elements + (index - 1) * size, other->elements + (index - 1) * other_size)) return false;
     difference.step_count--;
     return true;
@@ -303,12 +348,29 @@ static void start_comparison(const Side *side, const Side *other_side) {
     start_object(NULL, NULL, 0);
 }
 
-// Whether the innermost calls of both runs start with the same arguments and the same memory.
+static const char *get_scoped_value(const Side *side, int64_t slot) { return side->scoped_values.values ? side->scoped_values.values[slot] : NULL; }
+
+// Whether each scoped value that a `with` of one side gives a value is the same in both runs. A value of a `with` and the first value count as two values.
+static bool compare_scoped_values(const Side *side) {
+    for (int64_t index = 0; index < side->scoped_values.change_count; index++) {
+        const char *value = get_scoped_value(before, side->scoped_values.changes[index].slot);
+        const char *other = get_scoped_value(now, side->scoped_values.changes[index].slot);
+        if (!value || !other) return false;
+        const char *open_value, *open_other;
+        int64_t type = read_open_value(before->input, (const char *)&value, &open_value);
+        int64_t other_type = read_open_value(now->input, (const char *)&other, &open_other);
+        if (!compare_value(type, other_type, open_value, open_other)) return false;
+    }
+    return true;
+}
+
+// Whether the innermost calls of both runs start with the same arguments, the same scoped values and the same memory.
 bool compare_arguments(Side *side, Side *other_side) {
     start_comparison(side, other_side);
     const Call *call = side->call, *other = other_side->call;
-    return compare_runs(side, other_side, compare_fields(&side->input->signatures[call->slot].arguments, &other_side->input->signatures[other->slot].arguments,
-                                                         call->arguments, other->arguments));
+    bool is_same = compare_fields(&side->input->signatures[call->slot].arguments, &other_side->input->signatures[other->slot].arguments,
+                                  call->arguments, other->arguments);
+    return compare_runs(side, other_side, is_same && compare_scoped_values(side) && compare_scoped_values(other_side));
 }
 
 // Whether the innermost calls of both runs, which end now, gave the same.
@@ -371,20 +433,37 @@ static void add_literal(Description *description, const char *bytes, int64_t cou
 // A number is always complete.
 static void add_value(Description *description, const SideInput *input, int64_t type_number, const char *value, int64_t room);
 
-static void add_fields(Description *description, const SideInput *input, const Type *type, const char *value, int64_t room) {
+// The start of a list of fields or of parts, or `(…)` when the room is too small for them.
+static bool start_fields(Description *description, int64_t count, int64_t room) {
     enum { LEAST_ROOM = 4 };            // of a field
-    if (type->shown_count > 0 && room < LEAST_ROOM * type->shown_count) {
-        add_format(description, "(…)");
-        return;
-    }
+    bool has_room = count == 0 || room >= LEAST_ROOM * count;
+    add_format(description, has_room ? "(" : "(…)");
+    return has_room;
+}
+
+static void add_fields(Description *description, const SideInput *input, const Type *type, const char *value, int64_t room) {
     int64_t end = description->count + room;
-    add_format(description, "(");
+    if (!start_fields(description, type->shown_count, room)) return;
+    bool is_first = true;
     for (int64_t index = 0; index < type->shown_count; index++) {
-        if (index > 0) add_format(description, ", ");
+        // The closure of a call is an argument without a name, and the name of the call shows it.
+        if (type->fields[index].name->count == 0) continue;
+        if (!is_first) add_format(description, ", ");
+        is_first = false;
         add_value(description, input, type->fields[index].type, value + type->fields[index].offset,
                   (end - description->count) / (type->shown_count - index));
     }
-    add_format(description, ")");
+    add_format(description, type->kind == TYPE_TUPLE && type->shown_count == 1 ? ",)" : ")");
+}
+
+static void add_open_tuple(Description *description, const SideInput *input, const Tuple *tuple, int64_t room) {
+    int64_t end = description->count + room;
+    if (!start_fields(description, tuple->count, room)) return;
+    for (OpenPart part = {.tuple = tuple}; find_next_open_part(input, &part);) {
+        if (part.index > 1) add_format(description, ", ");
+        add_value(description, input, part.type, part.value, (end - description->count) / (tuple->count - part.index + 1));
+    }
+    add_format(description, tuple->count == 1 ? ",)" : ")");
 }
 
 static void add_array(Description *description, const SideInput *input, const Type *type, const Array *array, int64_t room) {
@@ -450,6 +529,9 @@ static void add_value(Description *description, const SideInput *input, int64_t 
         add_name(description, type->name);
         add_fields(description, input, type, type->kind == TYPE_STRUCT ? value : *(char **)value, room - type->name->count);
         break;
+    case TYPE_FUNCTION: add_name(description, type->name); break;
+    case TYPE_TUPLE: add_fields(description, input, type, value, room); break;
+    case TYPE_OPEN_TUPLE: add_open_tuple(description, input, *(Tuple **)value, room); break;
     case TYPE_OPEN: {
         const char *open_value;
         int64_t open_type = read_open_value(input, value, &open_value);
@@ -483,9 +565,9 @@ typedef struct {
     Step step;
 } Visit;
 
-static bool is_holder(const SideInput *input, int64_t type) {
-    enum TypeKind kind = input->types[type].kind;
-    return kind == TYPE_ARRAY || kind == TYPE_STRUCT || kind == TYPE_MUTABLE_STRUCT || kind == TYPE_OPEN;
+static bool is_holder(const SideInput *input, int64_t number) {
+    const Type *type = &input->types[number];
+    return has_inner_fields(type) || type->kind == TYPE_ARRAY || type->kind == TYPE_MUTABLE_STRUCT || type->kind == TYPE_OPEN || type->kind == TYPE_OPEN_TUPLE;
 }
 
 // Add a value to the search, when it can hold an object. The search goes through a value of an open type with the type of the value.
@@ -498,12 +580,18 @@ static void add_visit(Visit *visits, int64_t *count, const SideInput *input, int
     visits[(*count)++] = (Visit){type, value, parent, step};
 }
 
+// Adds a name to the way to a value, with a dot between two names. The closure of a call and the value in a box have no name.
+static void add_way_name(Description *description, const Text *name) {
+    if (name->count == 0) return;
+    if (description->count > 0 && description->bytes[description->count - 1] != '(') add_format(description, ".");
+    add_name(description, name);
+}
+
 static void add_steps(Description *description, const Visit *visits, int64_t visit) {
     if (visits[visit].parent >= 0) add_steps(description, visits, visits[visit].parent);
     const Step *step = &visits[visit].step;
-    if (!step->name) add_format(description, "[%" PRId64 "]", step->index);
-    else if (visits[visit].parent >= 0) add_format(description, ".");
-    if (step->name) add_name(description, step->name);
+    if (step->name) add_way_name(description, step->name);
+    else add_format(description, "[%" PRId64 "]", step->index);
 }
 
 // Writes the shortest way from the arguments or the result of a call to an object, when the search finds one in time.
@@ -525,7 +613,12 @@ static bool add_path(Description *description, const Side *side, const Call *cal
     for (; visit < count; visit++) {
         const Type *type = &input->types[visits[visit].type];
         const char *value = visits[visit].value;
-        if (type->kind != TYPE_STRUCT) {
+        if (type->kind == TYPE_OPEN_TUPLE) {
+            for (OpenPart part = {.tuple = *(Tuple *const *)value}; find_next_open_part(input, &part);)
+                add_visit(visits, &count, input, part.type, part.value, visit, (Step){NULL, part.index});
+            continue;
+        }
+        if (!has_inner_fields(type)) {
             value = *(char **)value;
             if ((is_found = value == object)) break;
             bool is_inner = is_inside(&side->inner_machine.machine, value);
@@ -540,7 +633,7 @@ static bool add_path(Description *description, const Side *side, const Call *cal
         }
         for (int64_t index = 0; index < type->field_count && count < VISIT_LIMIT; index++) {
             const Field *field = &type->fields[index];
-            add_visit(visits, &count, input, field->type, value + field->offset, visit, (Step){field->name, 0});
+            add_visit(visits, &count, input, field->type, value + field->offset, visit, make_field_step(type, index));
         }
     }
     if (is_found) add_steps(description, visits, visit);
@@ -596,9 +689,8 @@ void describe_difference(const Side *side, Description *place, Description *old_
     }
     for (int64_t index = 0; index < difference.step_count; index++) {
         const Step *step = &difference.steps[index];
-        add_format(place, step->name ? "." : "[");
-        if (step->name) add_name(place, step->name);
-        else add_format(place, "%" PRId64 "]", step->index);
+        if (step->name) add_way_name(place, step->name);
+        else add_format(place, "[%" PRId64 "]", step->index);
     }
     if (is_length) {
         add_format(place, ")");

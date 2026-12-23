@@ -1,7 +1,8 @@
 # The tests stay short, and GitHub does the heavy work
 
 > **Status (2026-12-20):** written after a discussion with the owner, who made decisions 1 and 2 of section 2 on 2026-12-20. Approved by the
-> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). Steps 1 to 5 are on `main`. The runs of step 2 on a quiet machine and step 6 are open. The decisions that section 2 marks as proposals are the
+> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). All 6 steps are on `main` since 2026-12-22, and measures 3 to 6 and 8 hold.
+> The owner moved the plan here with two results open: the runs on a quiet machine (measures 1 and 2) and the three nights (measure 7). Section 16 has the results. The decisions that section 2 marks as proposals are the
 > assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
@@ -11,7 +12,7 @@ so big and slow that the development cycle becomes slow and agents are continuou
 
 **The problem.** The tests grow with each plan, and one machine does all of their work:
 
-- A test file has a limit of 60 s and 3,000 MB. All files together have no limit. [The plan of 2026-12-17](../done/the-tests-run-in-many-processes.md)
+- A test file has a limit of 60 s and 3,000 MB. All files together have no limit. [The plan of 2026-12-17](the-tests-run-in-many-processes.md)
   set 35 s for all files on 8 cores and measured 23.9 s. No command checks this number, and three days later all files take 60 to 116 s.
 - A file that reaches its limit is split, so each file keeps its limit and the whole still grows. `SeedTest` became three files on 2026-12-20.
 - On 2026-12-20, the test jobs of all sessions took 442 minutes together. The random comparisons and the fault runs were 326 of them.
@@ -46,7 +47,7 @@ The other decisions are proposals of the assistant, approved with the plan on 20
 |---|---|---|
 | P1 | The test command counts the budget in a unit that the load of the machine does not move: the instructions in user mode, or the processor time. Step 1 selects the unit, and gives the count that equals 60 s. | The clock: the same files took 60 to 116 s on one day, so the work of other sessions would stop a run. |
 | P2 | When all files run and their cost is over the budget, `runtests.jl` ends with exit code 1 and names the largest files. From 90 % on, it prints a line. Only the owner changes the budget. | A report of each day only: the whole grows between two reports, and the agent that adds a test does not see its cost. |
-| P3 | The budget is a constant of the test command, beside the limits of a file. The clock number of decision 2 is also the limit of the row "the time of all test files on 8 cores" of [the plan of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), which a quiet machine measures each day. | A second record of results in this plan. A row of the table of the measures as the only guard: its exact run would run all test files a second time before each land. |
+| P3 | The budget is a constant of the test command, beside the limits of a file. The clock number of decision 2 is also the limit of the row "the time of all test files on 8 cores" of [the plan of the measures](../pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), which a quiet machine measures each day. | A second record of results in this plan. A row of the table of the measures as the only guard: its exact run would run all test files a second time before each land. |
 | P4 | The limit of a file counts in the same unit, and it is a share of the budget. Decision 4 sets the share to 13 %. With 8 processes, such a file needs about 48 s. The clock keeps one job: it ends a file that hangs, after 180 s. | The limit of 60 s by the clock: `CloneTest` takes 52.6 s beside other work, so the load decides if it passes. |
 | P5 | A test file has no check of a time. A check of a time is a measure, with a limit in [run-measures.jl](../../test/run-measures.jl). | The check `@elapsed(...) < 2` in `CheckerTest`, which got 2.4 s at a load of 9. |
 | P6 | The comparison before a land has a fixed count of rounds for each kind, which takes at most 30 s with 8 free cores. `run-comparisons.jl <kind>` without a count runs it. | "20 to 100 rounds" as text in the guide: each agent selects a count, and the counts grow. |
@@ -293,7 +294,7 @@ of the owner.
   - The small round of `QuestionTest` keeps its 100 edits (4.6 s alone). It also checks that the edits reach the declared facts, with limits
     that fit the 100 edits. The small round of `MergeTest` makes 37 requests now, so its limit for them is 25.
   - `QuestionTest` peaks at 3,023 to 3,096 MB, in its form of `main` too, over the limit of 3,000 MB. The limit of each test file is 3,500 MB
-    now, as the owner decided on 2026-12-20 for [the plan of the tools](the-tools-of-an-agent-are-functions.md) ("yes, raise the limit to
+    now, as the owner decided on 2026-12-20 for [the plan of the tools](../pending/the-tools-of-an-agent-are-functions.md) ("yes, raise the limit to
     3,500 MB"). The branch of that plan has the same change.
   *Part 6, room in the budget again (done 2026-12-22):*
   - At 91 % of the budget, the median of the quiet runs was 58.9 s, so 95 to 96 % would need about 62 s, over the limit of measure 1.
@@ -366,8 +367,8 @@ of the owner.
     exceptions, the short comparison found 2 differences again, and 120 rounds with new seeds found 12. Most are forms that Giulia refuses on purpose, such as
     `requires(x, )`, `32 *==(x)` and an operator as a field. The comparison knows them now. In one text the comparison itself was wrong: the name of a
     keyword in a call can be `Vector`.
-  - **Open:** two faults of the parser that these 120 rounds found, in the head of an `if` or of a `while`. Giulia accepts `if kind"text"` and
-    `if x || abstract type == y`, and Julia refuses both. The seeds 6001, 6010 and 6028 of `reader` showed them on 2026-12-22.
+  - These 120 rounds also found two faults of the parser, in the head of an `if` or of a `while`: Giulia accepted `if kind"text"` and
+    `if x || abstract type == y`, and Julia refuses both. Step 6 corrects them.
   - **Room in the budget.** After the merge with the exceptions, all files needed 94.3 %, and 100.4 % in a run that builds the server again, so such a run did not
     pass. In `ExplanationTest`, one test started a server with the whole compiler, for 5.4 % of the budget: a change without an effect in many functions
     of the compiler is in no report. It is a random comparison of its own now, `harmless`, and each round changes other functions.
@@ -393,13 +394,33 @@ of the owner.
     for the processor of the compiled code. The model compiles it now, and 7 seeds need 1.3 to 1.5 %.
   - **Before the land,** all 43 files pass and need 93.9 % of the budget in a run that builds the server again. The branch `full-stack`, which has `main` of the same
     hour, needs 101.5 and 103.5 %.
-  - **The exact measures** of [the other plan](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) end with exit code 1: 5 rows are better than their record, and
+  - **The exact measures** of [the other plan](../pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) end with exit code 1: 5 rows are better than their record, and
     "an edit that no test reaches" is 0.62 % worse. By turns, this row gave 33.39 and 33.42 million instructions on `main`, and 33.43 and 33.37 million on the
     branch, so it moves without a change. The owner approved the land with these rows ("yes, land and push steps 5 and 6 under that condition").
   *Done when* measure 6 holds for each kind.
-- [ ] **Step 6: the night run.** `night.yml` with a job for each kind, the seed of the night, the issue, and the report of the faults. The
+- [x] **Step 6: the night run** (done 2026-12-22, on `main` with 9c6a04c). `night.yml` with a job for each kind, the seed of the night, the issue, and the report of the faults. The
   rules of section 8 go into `CLAUDE.md` and into the testing guide.
-  *Done when* measures 7 and 8 hold. Then this plan moves to `plan/done/`.
+  *What changed (2026-12-22):*
+  - `night.yml` starts at 01:17 UTC, and by hand with a kind, a count and a seed. Its first job reads the kinds with the new command
+    `run-comparisons.jl kinds`, so a new kind needs no change of the workflow. Each kind and the faults have a job of their own.
+  - The seed of a night is its date and four zeros, so two nights never do the same work. A round can take 360 s there, because the runner is slower.
+  - The rounds stop after 50 minutes and the job after 60, so a run that takes too long still gives its issue.
+  - `.github/report-night-fault.sh` opens the issue with the label `night`, or adds a comment to the open issue of the kind. Only its step gets the
+    token that can write issues. With a false `gh`, it did the correct thing in three cases: no open issue, an open issue, and a run over the time.
+  - A fault in the compiler that no test finds opens no issue. It is in the summary of the run.
+  - The two open faults of the parser of step 5 are corrected: Giulia refuses `if kind"text"` and `if x || abstract type == y` now, as Julia does. The seeds
+    6001, 6010 and 6028 of `reader` give no difference.
+  - The first form of this correction called a function for each name in a program, which cost 0.085 % of the instructions of the compiler. This broke the rule of one
+    exact row, because the lands before it had used 0.44 % of its step of 0.5 %. The last form compares two names first and has no error text of its own. It costs
+    less than 0.001 %.
+  - [Decision 146](../../documentation/design/architecture-decisions.md#146-the-tests-before-a-land-have-a-budget-and-github-does-the-heavy-work) has
+    the budget, the two counts and the night.
+  - GitHub starts a workflow by hand only when its file is on `main`. So measures 7 and 8 come after the land.
+  - *The land:* all test files pass, the short comparison `reader` has no difference, and each rule of the exact measures holds. The first run of all files
+    needed 108.4 % of the budget and the second run of the same commit 98.0 %, both after a build of the server.
+  - *The proof (measure 8)* holds. Section 16 has it.
+  *Done when* measure 8 holds. Measure 7 needs three nights, and the owner moved the plan before them: "after the proof, clean up and move the plan to
+  done".
 
 ## 10. The proof and the measures
 
@@ -622,3 +643,69 @@ of the same family (Xeon 6973P-C and 6975P-C), each with 4 cores and 16 GB of me
    processor time to five calls, and only the endless one needs a short limit. The machine of this run was slower: all files needed 300 s in place of
    225 s. With limits that are 5 times smaller, as on a machine that is 5 times slower, `ExplanationTest`, `ProgramRunTest` and `TestRunTest` pass, and
    `LanguageTest` failed only there. Now only the endless call has the short limit.
+
+## 16. The results at the end of the plan
+
+**The proof of the night run (measure 8), 2026-12-22.** The branch `night-proof` had `main` without the correction of the parser of step 6, and without its
+tests. So Giulia accepted `value.name"text"` again, which Julia refuses.
+
+- The tests of the parser pass on this branch, and the short comparison `reader` (32 rounds) has no difference.
+- A night run by hand with `reader`, 100 rounds and the first seed 6054 found a difference at four seeds, first at 6083, the planted fault. It took 6 minutes
+  and opened one issue with the label `night`.
+- The command of the issue shows the fault on this machine in 5 s.
+- The second run with the same seeds added a comment to this issue, and opened no second one.
+- The issue is closed, and the branch is deleted.
+
+**The other three seeds are faults of `main`.** They are open, and the first night opens an issue for them. The seeds hold for the source of 9c6a04c:
+
+| Seed | The text | Julia | Giulia |
+|---|---|---|---|
+| 6018, 6096 | a parameter without a default value after one with it: `f(a::Int, b::Int = c, ::Int)` | refuses | accepts |
+| 6053, 6143 | a field of a struct with the name of an operator: `~` or `\` | accepts | refuses |
+| 6135 | a name directly after a number: `return 1end` | refuses | accepts |
+
+**The minutes of the test jobs.** This count takes the jobs of all sessions whose command is a test command. It has no jobs that start their tests in a script.
+
+| Day | All files | Chosen files | Comparisons | Runs with faults | Together |
+|---|---|---|---|---|---|
+| 2026-12-20, when the plan was written | 46 | 70 | 80 | 246 | 442 |
+| 2026-12-20, the whole day | 80 | 93 | 121 | 246 | 541 |
+| 2026-12-22, until 19:06 | 140 | 537 | 393 | 35 | 1,105 |
+
+More sessions work on 2026-12-22, and they run more jobs: 645 runs of chosen files against 187, and 221 runs of comparisons against 43. One run of a comparison
+takes 1.8 minutes against 2.8. The runs with faults lost most of their time.
+
+**The quiet runs (measures 1 and 2), 2026-12-23, 06:00 to 06:17,** on `main` at 674a9774. Each run had 8 held cores and less than 0.6 cores of other work.
+
+| | Result | Limit |
+|---|---|---|
+| 1, the time of all test files | a median of 71.0 s, from 70.2 to 71.4 s, with 103.5 to 104.1 % of the budget | 60 s: **does not hold** |
+| 2, the runs of ten in which a file did not pass | 0 | 0: holds. The other half of this measure, 10 runs beside other work, passed in step 2 |
+
+- **The run before them, which builds the package and does not count, had a file that did not pass.** The check of `InstanceTest` "a connection that closes during
+  the code" took the length of its loop from one time of a short call. The call took 39 ms in place of about 6 ms, so the loop ended before the connection closed.
+- **The budget is no longer 60 s.** On the same cores, by turns, the 40 files of 418e2cfe (step 2) need 58.7 s with 93.3 % of the budget, and the 51 files of
+  674a9774 need 70.6 s with 102.9 %. The clock of the cores is the same, 4.8 GHz. The new tests run more processes, and wait more for them. So 100 % of
+  the budget takes about 68 s now.
+- **Where the instructions go:** the processes of Julia 66 %, the programs of Giulia 28 %, and the C compiler 6 %. Julia compiles its code in 128 of the 547
+  seconds that the files take together. About 39 of these seconds compile a function that the process of another file compiles too.
+
+**Room, first part (2026-12-23, 96466a5b).** A complete run compiled the C program of the run process 13 times, and 6 of them made a
+file that was there. Now a server in a process of its own gets the run process of the tests, and `InstanceTest` compiles the one with test points one
+time. The endless loop of the check above needs no time measurement. All files need 68.9 s and 99.5 % of the budget.
+
+**Room, second part (2026-12-23).** The owner asked for two changes of this list, with their measured gain:
+
+- **The clone whose server has an error has a server of three functions.** Its start took the whole server and the compiler before, only to find one error. `CloneErrorTest` needs 0.7 %
+  in place of 4.1 %, and 2.6 s in place of 20.4 s. Without the error, the same clone stops at a later step with another message. `CloneTest` starts a clone with the whole server.
+- **Rejected: a package with the compiled code that many test processes need.** The trial had 695 functions of Julia and of the package, each one compiled by five or more files. All files
+  went from 101.5 % to 97.3 and 99.2 % of the budget, and from 99.8 s to 95 s beside other work. Each build after a change of the compiler or of the package needs 4.5 s
+  more, and the list gets old. An agent runs few files after most changes, so it would wait longer.
+
+In the same runs, the tests of the calls with keywords came to `main`, and `LanguageTest` went from 6.2 to 10.3 % of the budget. So all files need 101.5 % again, with both parts of the
+room.
+
+**What is open:**
+
+- **The way to 60 s,** or another number. The owner decides.
+- **Measure 7, three nights.** GitHub started no scheduled run in the first night, 2026-12-23. The counts of a night change when a job does not fit into its time.

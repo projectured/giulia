@@ -137,3 +137,11 @@ function write_made_value!(writer::JsonWriter, value::JsonWriter)
     append_bytes!(writer.bytes, value.bytes)
     writer.is_first = false
 end
+
+# Write the fields that another writer made without an object around them, or nothing when it has none.
+function write_made_fields!(writer::JsonWriter, fields::JsonWriter)
+    if length(fields.bytes) > 0
+        start_value!(writer)
+        append_bytes!(writer.bytes, fields.bytes)
+    end
+end

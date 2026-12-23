@@ -86,7 +86,7 @@ answer says that only the server in the language has them
 | File | What it does |
 | --- | --- |
 | [Giulia.jl](../../../src/Giulia.jl) | the module, and the order of its files |
-| [ConditionChecks.jl](../../../src/ConditionChecks.jl) | the checks of the conditions of a method and of its declaration `no_outside_effect`, for a text of the language that Julia runs: the source of the compiler, and a program in stock Julia |
+| [ConditionChecks.jl](../../../src/ConditionChecks.jl) | the checks of the conditions of a method and of its declarations `no_outside_effect`, `same_result`, `reads_only`, `writes`, `ends`, `throws_nothing` and `throws`, for a text of the language that Julia runs: the source of the compiler, and a program in stock Julia |
 | [CompilerInJulia.jl](../../../src/CompilerInJulia.jl) | the source of the compiler as Julia functions, with the checks of their conditions, which run only to compile the compiler |
 | [CompilerCode.jl](../../../src/CompilerCode.jl) | compiles the compiler, with Julia or with its own machine code. The result runs on each x86-64 processor. |
 | [Compiler.jl](../../../src/Compiler.jl) | a Julia function for each function of the compiler, which calls the machine code |
@@ -101,7 +101,7 @@ answer says that only the server in the language has them
 | [CheckedProgram.jl](../../../src/CheckedProgram.jl) | the checks and the keys of a whole program, and how an edit keeps most of them |
 | [Library.jl](../../../src/Library.jl) | finds the LLVM and the SQLite library of the system |
 | [Llvm.jl](../../../src/Llvm.jl) | makes an object file from a text for LLVM |
-| [CodeBlock.jl](../../../src/CodeBlock.jl) | takes the code and its constants out of the object file, as one block without an address |
+| [CodeBlock.gl](../../../server/CodeBlock.gl), [CallTable.gl](../../../server/CallTable.gl) | take the code and its constants out of the object file, as one block without an address, and put the table of its calls behind it. Both servers use these two files, and `CompilerInJulia` has them. |
 | [Code.jl](../../../src/Code.jl) | makes the code that the store does not have, on all processors, and puts each block into the code file, one time for each key |
 | [Database.jl](../../../src/Database.jl) | a thin layer over the SQLite library |
 | [Store.jl](../../../src/Store.jl) | contents, programs and branches |

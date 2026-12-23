@@ -9,21 +9,52 @@ ask_query(find, checked, references = String[], groups = String[]) =
     find(AnswerEntries(typemax(Int)), checked, QueryParameters(references, groups, typemax(Int)))
 
 is_number(name::Symbol) = startswith(string(name), '~')
+is_set_name(name) = !Compiler.is_restriction_word(string(name))
 
 """
 The uses in the content of a definition, which Julia reads: pairs of a name and whether it is the one of a field. A name is the number of a thing, or a text that
-has no thing. The name of the definition, of its fields and of its variables is no use.
+has no thing. The name of the definition, of its fields, of its variables and of its type parameters is no use.
 """
 function find_written_uses(text)
     uses = Set{Tuple{String,Bool}}()
     add(name, is_field = false) = (push!(uses, (string(name), is_field)); nothing)
-    add_type(type) = type isa Symbol ? add(type) : foreach(add_type, type.args[2:end])
+    parameters = Set{Symbol}()
+    # A type names the type before its braces, and those in them. A symbol, as in `Val{:dark}`, and a number are no names.
+    add_type(_) = nothing
+    add_type(type::Symbol) = type in parameters || add(type)
+    add_type(type::Expr) = foreach(add_type, type.args)
+    # The type parameters, each one with the limit that it can have.
+    function add_parameters(written)
+        foreach(parameter -> push!(parameters, parameter isa Symbol ? parameter : parameter.args[1]), written)
+        foreach(parameter -> parameter isa Expr && add_type(parameter.args[2]), written)
+    end
+    # The head of a struct and of an abstract type: `Name{T} <: Supertype{T}`.
+    function add_head(head)
+        name = Meta.isexpr(head, :<:) ? head.args[1] : head
+        name isa Expr && add_parameters(name.args[2:end])
+        Meta.isexpr(head, :<:) && add_type(head.args[2])
+    end
+    # An argument of the type `Any` has no `::` in the text.
+    get_argument_name(argument) = argument isa Symbol ? argument : argument.args[1]
     definition = Meta.parse(text)
     if definition.head === :struct
+        add_head(definition.args[2])
         foreach(field -> add_type(field.args[2]), filter(field -> field isa Expr, definition.args[3].args))
+    elseif definition.head === :abstract
+        add_head(definition.args[1])
+    elseif definition.head === :const && Meta.isexpr(definition.args[1].args[2], :call)
+        # A set of restrictions names other sets.
+        foreach(add, filter(is_set_name, definition.args[1].args[2].args[2:end]))
+    elseif definition.head === :const
+        # A name for a type.
+        add_type(definition.args[1].args[2])
     elseif definition.head === :function && length(definition.args) == 2
         call, body = definition.args
-        variables = Set{Symbol}(argument.args[1] for argument in call.args[2:end])
+        if call.head === :where
+            add_parameters(call.args[2:end])
+            call = call.args[1]
+        end
+        variables = union!(Set{Symbol}(get_argument_name(argument) for argument in call.args[2:end]), parameters)
         find_variables(_) = nothing
         find_variables(code::Expr) = (code.head === :(=) && code.args[1] isa Symbol && push!(variables, code.args[1]); foreach(find_variables, code.args))
         find_variables(body)
@@ -36,6 +67,9 @@ function find_written_uses(text)
             elseif code.head === :call && code.args[1] === :declares
                 # A declaration is no call. The name of its fact and the name of a value are no uses. A value without a name is a use.
                 foreach(value -> find_code_uses(Meta.isexpr(value, :kw) ? value.args[2] : value), code.args[3:end])
+            elseif code.head === :call && code.args[1] === :keeps
+                # The names of a `keeps` are sets, also when a variable has such a name.
+                foreach(add, filter(is_set_name, code.args[2:end]))
             elseif code.head === :call
                 # A condition is no call. A call of a variable is the call of its value, and no use of a thing with this name.
                 code.args[1] in (:requires, :provides) || find_code_uses(code.args[1])
@@ -51,7 +85,7 @@ function find_written_uses(text)
             end
         end
         find_code_uses(body)
-        foreach(argument -> add_type(argument.args[2]), call.args[2:end])
+        foreach(argument -> add_type(argument.args[2]), filter(argument -> argument isa Expr, call.args[2:end]))
     end
     return uses
 end
@@ -97,14 +131,21 @@ function compare_uses(checked)
         slot = get_thing_slot(program, method)
         # A type without a thing has no exact name, so the name of a method can mean more than one.
         found = Set(entry.slot for use in ask_query(find_uses, checked, [exact(method)]).uses if use.thing == shown(method) for entry in use.definitions)
-        calls(user) = checked.checks[get_thing_slot(program, user)] isa FunctionCheck && slot in checked.checks[get_thing_slot(program, user)].called_slots
+        reaches(user, part) = (check = checked.checks[get_thing_slot(program, user)]; check isa FunctionCheck && (part in check.called_slots || part in check.value_slots))
+        calls(user) = reaches(user, slot)
         callers = Set(shown(user) for user in definitions if calls(user))
         shown_callers = describe_thing(checked, method).callers
         Set(shown_callers) == callers && allunique(shown_callers) || error("$(exact(method)) has the callers $callers, and `show` gives $shown_callers")
         issubset(callers, found) || error("$(exact(method)) has the callers $callers, and the uses are $found")
-        # Without an error, the checker knows each method.
-        others = [user for user in definitions if shown(user) in found && !calls(user)]
-        all(user -> !is_valid(checked.checks[get_thing_slot(program, user)]), others) || error("$(exact(method)) has too many uses: $found")
+        # Without an error, the checker knows each method. A method can have the function as a value and not call it. A call in code that never runs
+        # calls none, and only a function with one method finds it.
+        value_slot = "type Typeof {$(program.contents[method].definition.name)}"
+        others = [user for user in definitions if shown(user) in found && !calls(user) && !reaches(user, value_slot)]
+        is_only_method = !any(other -> other != method && program.contents[other].definition.name == program.contents[method].definition.name &&
+                                       program.contents[other].definition isa FunctionDefinition, definitions)
+        can_have_dead_code(user) = contains(get_definition_text(program, user), r" isa |[!=]== nothing")
+        all(user -> !is_valid(checked.checks[get_thing_slot(program, user)]) || is_only_method && can_have_dead_code(user), others) ||
+            error("$(exact(method)) has too many uses: $found")
     end
     for (kind, names) in RANDOM_NAMES, name in names
         is_field = kind == "field"

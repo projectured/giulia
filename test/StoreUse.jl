@@ -14,9 +14,10 @@ function with_store(action)
     end
 end
 
-"The run process for all tests of this process. Its first use builds it."
+"The run process for the tests of each process. The first process builds it, and it stays in the folder `build` until a file of `runtime/` changes."
 const get_runtime_path = OncePerProcess{String}() do
-    build_runtime(joinpath(mktempdir(), "giulia"))
+    folder = joinpath(dirname(@__DIR__), "build", "runtime")
+    Giulia.with_folder_lock(() -> build_runtime(joinpath(folder, "giulia")), folder)
 end
 
 "Make the code that some tests reach, and run the tests."
@@ -33,7 +34,7 @@ end
 function find_code_faults(store)
     rows = run_query!(store.database, "SELECT key, offset, size, hash FROM code ORDER BY offset")
     bytes = read(store.code_path)
-    faults = ["$key has other bytes" for (key, offset, size, hash) in rows if bytes2hex(sha256(bytes[offset+1:offset+size])) != hash]
+    faults = ["$key has other bytes" for (key, offset, size, hash) in rows if bytes2hex(sha256(bytes[offset-7:offset+size])) != hash]
     ends = [offset + size for (_, offset, size, _) in rows]
-    return append!(faults, [rows[index][1] * " has a place of another block" for index in 2:length(rows) if rows[index][2] < ends[index-1]])
+    return append!(faults, [rows[index][1] * " has a place of another block" for index in 2:length(rows) if rows[index][2] - 8 < ends[index-1]])
 end

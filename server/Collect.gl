@@ -17,7 +17,7 @@ struct StoredLines
     places::NumberMap                        # the place of each number in the lists
 end
 
-# The newest versions of the parts of the things of a program, or of the questions of a check, by a key: `thing * 8 + part`, or the question.
+# The newest versions of the parts of the things of a program, or of the questions of a check, by a key: `thing * PART_ROOM + part`, or the question.
 struct NewestRows
     keys::Vector{Int}
     places::NumberMap                        # the place of each key in the lists
@@ -26,7 +26,7 @@ struct NewestRows
     answers::Vector{Int}                     # the answer of a question
 end
 
-const PART_ROOM = 8                          # a key of a part is `thing * PART_ROOM + part`
+const PART_ROOM = 16                         # a key of a part is `thing * PART_ROOM + part`
 
 # Delete what no branch needs, and say how many programs, contents, blocks and results went away and how many stay.
 function answer_collect(store::Store)
@@ -41,11 +41,12 @@ function answer_collect(store::Store)
     collect_checks!(store)
     statement = prepare_query!(store, QUERY_DELETE_CONTENTS, "DELETE FROM contents WHERE content NOT IN (SELECT version FROM changes WHERE part = ?)
         OR requires != 0 AND requires NOT IN (SELECT version FROM changes WHERE part = ?) OR provides != 0 AND provides NOT IN (SELECT version FROM changes WHERE part = ?)
-        OR declares != 0 AND declares NOT IN (SELECT version FROM changes WHERE part = ?)")
+        OR declares != 0 AND declares NOT IN (SELECT version FROM changes WHERE part = ?) OR keeps != 0 AND keeps NOT IN (SELECT version FROM changes WHERE part = ?)")
     bind_number!(statement, 1, PART_CONTENT)
     bind_number!(statement, 2, PART_REQUIRES)
     bind_number!(statement, 3, PART_PROVIDES)
     bind_number!(statement, 4, PART_DECLARES)
+    bind_number!(statement, 5, PART_KEEPS)
     run_statement!(statement)
     collect_users!(store)
     collect_places!(store)
@@ -177,26 +178,15 @@ function add_kept_results!(work::KeptWork, program::Program)
     for number in read_list(store, LIST_TESTS)
         slot = load_name!(program, number)
         if ask(program, ASK_SOURCE, slot) != ""
-            key = find_question_answer!(program, ASK_CODE, slot)
-            statement = prepare_query!(store, QUERY_RUNS, "SELECT number, slots FROM runs WHERE test = ?")
-            bind_number!(statement, 1, key)
-            runs = Int[]
-            lists = Vector{Int}[]
-            while next_row!(statement)
-                push!(runs, read_number_column(statement, 1))
-                push!(lists, read_numbers_column(statement, 2))
-            end
-            for index in 1:length(runs)
-                codes = [store.machine]
+            for run in find_runs(store, find_question_answer!(program, ASK_CODE, slot))
                 is_complete = true
-                for used in lists[index]
+                for used in run.names
                     name = load_name!(program, used)
                     is_complete = is_complete && (ask(program, ASK_SOURCE, name) != "" || is_made_slot(program.names, name) || is_selected_name(program.names, name))
-                    push!(codes, find_name_key!(program, name))
                 end
                 if is_complete
-                    push!(work.runs, runs[index])
-                    push!(work.codes, codes)
+                    push!(work.runs, run.number)
+                    push!(work.codes, find_run_codes!(program, run))
                 end
             end
         end
@@ -312,16 +302,16 @@ function write_code_file!(store::Store)
         push!(places, read_number_column(statement, 3))
         push!(sizes, read_number_column(statement, 4))
     end
-    place = 0
+    last = 0
     for index in 1:length(answers)
-        place = BLOCK_ALIGNMENT * div(place + BLOCK_ALIGNMENT - 1, BLOCK_ALIGNMENT)
-        write_at(new_file, place, read_at(old_file, places[index], sizes[index]))
+        place = compute_next_place(last)
+        write_at(new_file, place - BLOCK_START_SIZE, read_at(old_file, places[index] - BLOCK_START_SIZE, BLOCK_START_SIZE + sizes[index]))
         statement = prepare_query!(store, QUERY_MOVE_CODE, "UPDATE code SET place = ? WHERE answer = ? AND machine = ?")
         bind_number!(statement, 1, place)
         bind_number!(statement, 2, answers[index])
         bind_number!(statement, 3, machines[index])
         run_statement!(statement)
-        place = place + sizes[index]
+        last = place + sizes[index]
     end
     # The rows must not tell of a block that the file does not have yet.
     ccall((:fdatasync, LIBC), Int32, (Int32,), Int32(new_file))

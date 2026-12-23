@@ -53,6 +53,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors("function f(x, ::Int, y::Union{Nothing,Label})\n x isa Label || return 0\n y === nothing && return 1\n return 2\nend"))
         @test get_slot.(read_definitions("const A = 1\nconst B = -5\nconst C = true\nconst D = \"text\"")) == ["A", "B", "C", "D"]
         @test isempty(find_read_errors(in_function("return hasmethod(f, Tuple{Int, Vector{Label}, typeof(a)}) || hasmethod(f, Tuple{})")))
+        @test isempty(find_read_errors(in_function("return invoke(f, Tuple{Int, typeof(a)}, 1, a; b = 2) + invoke(f, Tuple{}) + invoke(f, Tuple{Int}, 1, b = 2)")))
     end
 
     @testset "the top level holds only struct and function" begin
@@ -69,7 +70,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
     end
 
     @testset "a constant has a literal value" begin
-        for value in ("1 + 1", "[1]", "f()", "B", "-B", "Inf", "nothing")
+        for value in ("1 + 1", "[1]", "f()", "-B", "Inf", "nothing", "length", "Box{Int}(1)")
             @test is_rejected("const A = $value", 1, "write a constant as")
         end
         @test is_rejected("const A = 1\nconst A = 2", 2, "two times")
@@ -81,13 +82,12 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
     end
 
     @testset "a struct has typed fields" begin
-        @test is_rejected("struct A{T}\nend", 1, "write a struct as")
-        @test is_rejected("struct A <: B{T}\nend", 1, "write a struct as")
+        @test is_rejected("struct A <: 1\nend", 1, "write a struct as")
         @test is_rejected("struct A <: Int\nend", 1, "no abstract type")
         @test is_rejected("struct A\n ::Int\nend", 2, "`name::Type`")
         @test is_rejected("struct A\n x::Int\n const y::Int\nend", 3, "`name::Type`")
         @test is_rejected("struct A\n x::Int\n A() = new(1)\nend", 3, "`name::Type`")
-        @test is_rejected("struct A\n x::Dict{Int}\nend", 2, "a type is")
+        @test is_rejected("struct A\n x::Dict{}\nend", 2, "a type is")
         @test is_rejected("struct A\n x::Int\n x::Bool\nend", 3, "two fields")
         @test is_rejected("struct Int\nend", 1, "is a type of the language")
         @test is_rejected("struct A <: Cint\nend", 1, "no abstract type")
@@ -117,13 +117,69 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected("struct Row\n count::Int\n function Row()\n  return new(1)\n end\n function Row()\n  return new(2)\n end\nend", 6, "defines Row() two times")
     end
 
+    @testset "`@noinline` stands right before the `function` of a method" begin
+        method = "@noinline function f(x::Int)\n    return x\nend"
+        @test [definition.text for definition in read_definitions(method * "\n\nfunction g()\n    return 1\nend")] == [method, "function g()\n    return 1\nend"]
+        text = "struct Row\n    count::Int\n\n    # one row\n    @noinline function Row()\n        return new(1)\n    end\nend"
+        @test [definition.text for definition in read_definitions(text)] == ["struct Row\n    count::Int\nend", "# one row\n@noinline function Row()\n    return new(1)\nend"]
+        # The type parameters of a method stand between its body and the mark in its tree.
+        text = "struct Box{T}\n    x::T\n\n    @noinline function Box(x::T) where {T}\n        return new{T}(x)\n    end\nend"
+        @test [definition.text for definition in read_definitions(text)] == ["struct Box{T}\n    x::T\nend", "@noinline function Box(x::T) where {T}\n    return new{T}(x)\nend"]
+        form = "write `@noinline` right before the `function` of a method, in the same line"
+        for text in ("@noinline\nfunction f(x)\n return x\nend", "@noinline struct B\nend", "@noinline f(x) = x", "@noinline function f end", "@noinline const A = 1", "@noinline")
+            @test is_rejected(text, 1, form)
+        end
+        for statement in ("@noinline f(1)", "x = @noinline f(1)", "@noinline function (x) x end", "f(@noinline g(1))")
+            @test is_rejected("function h()\n $statement\nend", 2, form)
+        end
+        @test is_rejected("@inline function f()\n return 1\nend", 1, "the top level holds only")
+        @test is_rejected("struct Row\n count::Int\n @noinline function make()\n  return 1\n end\nend", 3, "is a method of it, so it has the name Row")
+        # After a fault, the next method is read, also one with `@noinline`.
+        @test [error.line for error in find_read_errors("function f(\nend\n@noinline function g(x::Int)\n return 1 1\nend")] == [2, 4]
+    end
+
     @testset "a function has typed arguments" begin
         for signature in ("f(x::Int...)",)
             @test is_rejected("function $signature\n return 1\nend", 1, "`name::Type`")
         end
-        for signature in ("(x::Int)", "Base.f()", "f(x::Int) where T")
+        for signature in ("(x::Int)", "f(x::Int) where {T}::Int")
             @test is_rejected("function $signature\n return 1\nend", 1, "write a function as")
         end
+        for (signature, message) in ("Base.f()" => "`f` of Julia takes no method of a program here; a program can write methods of `length`", "Base.error(x::Row)" => "`error` of Julia takes no method",
+                                     "Base.:(===)(x::Row, y::Row)" => "`===` of Julia takes no method", "Base.:()(x::Row)" => "write a method of a function of the language as",
+                                     "Main.length(x::Row)" => "write a function as", "Base.length" => "write a method of a function of the language as", "length(x::Row)" => "has the name `Base.length`",
+                                     "Base.length(x::Vector{Row})" => "the method of `Base.length` needs an argument that takes only structs", "Base.length()" => "needs an argument that takes only structs",
+                                     "Base.length(x)" => "needs an argument that takes only structs", "Base.:+(x::Int, y::Any)" => "the method of `Base.:(+)` needs an argument that takes only structs",
+                                     "Base.length(x::Union{Row,Nothing})" => "needs an argument that takes only structs", "Base.length(x::Int; y::Row)" => "needs an argument that takes only structs",
+                                     "Base.:(==)(x::Row)" => "a method of `Base.:(==)` has two arguments", "Base.:!(x::Row, y::Row)" => "a method of `Base.:(!)` has one argument",
+                                     "Base.:-(x::Row, y::Row, z::Row)" => "a method of `Base.:(-)` has one or two arguments", "Base.setindex!(x::Row)" => "has the object, the new value and then the parts of the index")
+            @test is_rejected("function $signature\n return 1\nend", 1, message)
+        end
+        # A type with braces belongs to the program when the name before them does, and a type parameter when its limit does.
+        for signature in ("Base.length(x::T) where {T}", "Base.length(x::T) where {T<:Vector{Row}}", "Base.length(x::S) where {T, S<:T}", "Base.length(x::Union{T,Row}) where {T}", "Base.length(x::Vector{Box{Int}})",
+                          "Base.length(x::Val{:a})", "Base.length(::Type{Row})", "Base.length(x::Vector{T}) where {T<:Row}")
+            @test is_rejected("function $signature\n return 1\nend", 1, "needs an argument that takes only structs")
+        end
+        for signature in ("Base.length(x::T) where {T<:Row}", "Base.length(x::S) where {T<:Row, S<:T}", "Base.length(x::Box{T}) where {T}", "Base.length(x::Box{<:Row})", "Base.length(x::Union{Box{Int},Row})",
+                          "Base.length(x::T) where {T<:Box{Int}}", "Base.push!(x::Vector{T}, y::T) where {T<:Row}", "Base.:(==)(x::Box{T}, y::Box{S}) where {T, S}")
+            @test isempty(find_read_errors("function $signature\n return 1\nend"))
+        end
+        # A limit that names itself or a type parameter behind it is only that error.
+        for parameters in ("T<:T", "S<:T, T<:S", "T<:S, S")
+            errors = find_read_errors("function Base.length(x::T) where {$parameters}\n return 1\nend")
+            @test !isempty(errors) && all(error -> occursin("can name only the type parameters before it", error.message), errors)
+        end
+        # One place with a type of the program is enough, and Julia has three texts for one name.
+        for signature in ("Base.length(x::Row)", "Base.length(x::Union{Row,Shape})", "Base.push!(x::Vector{Int}, y::Row)", "Base.getindex(x::Row)", "Base.getindex(x::Row, y::Int, z)", "Base.setindex!(x::Row, y)",
+                          "Base.:(==)(x::Row, y::Row)", "Base.:-(x::Row)", "Base.:-(x::Int, y::Row)", "Base.:!(x::Row)", "Base.isless(x::Row, y::Row)", "Base.Int(x::Row)", "Base.Bool(x::Row)", "Base.String(x::Row)",
+                          "Base.length(x::Row; is_deep::Bool = false)")
+            @test isempty(find_read_errors("function $signature\n return 1\nend"))
+        end
+        # Julia reads `:==` as `:=` and `=`, so an operator with `=` at its start needs the parentheses.
+        for (name, function_name) in ("Base.:(==)" => "==", "Base.:(+)" => "+", "Base.:+" => "+", "Base.:!=" => "!=", "Base.length" => "length", "Base.:length" => "length", "Base.:(length)" => "length")
+            @test only(read_definitions("function $name(x::Row, y::Row)\n return true\nend")).name == function_name
+        end
+        @test is_rejected("function Base.:==(x::Row, y::Row)\n return true\nend", 1, "write a method of a function of the language as")
         @test is_rejected("function f", 1, "an `end` is missing")
         @test only(read_definitions("function f\nend")) isa Giulia.FunctionName                 # a function without a method
         @test is_rejected("function f(x::Int, x::Bool)\n return 1\nend", 1, "two arguments")
@@ -157,7 +213,6 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
     @testset "a statement is in the table of the language" begin
         @test is_rejected(in_function("a += 1\nreturn a"), 2, "write the whole assignment")
         @test is_rejected(in_function("x::Int = 1\nreturn 1"), 2, "only a variable")
-        @test is_rejected(in_function("x, y = a\nreturn 1"), 2, "only a variable")
         @test is_rejected(in_function("a + 1\nreturn 1"), 2, "nothing uses this value")
         @test is_rejected(in_function("if b\nbreak\nend\nreturn 1"), 3, "no loop is around")
         @test is_rejected(in_function("if b\ncontinue\nend\nreturn 1"), 3, "no loop is around")
@@ -177,31 +232,38 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                 "0x10" => "decimal digits", "0b1" => "decimal digits", "0x1p3" => "decimal digits", "-0x10" => "decimal digits",
                 "1e309" => "does not fit into a `Float64`", "-1e309" => "does not fit into a `Float64`", "1f39" => "does not fit into a `Float32`",
                 "1e1_0" => "write `*`", "1.5e" => "write `*`", "1.5F0" => "write `*`", "2.0a" => "write `*`", "1.+a" => "a digit after the point", "1.5.a" => "no point right after",
-                "1e5.a" => "no point right after", "-1.5f0.a" => "no point right after", "1.5." => "no point right after", "round()" => "`round` needs 1 or 2 values",
-                "round(Int, a, a)" => "`round` needs 1 or 2 values", "sqrt(a, a)" => "`sqrt` needs 1 value", "reinterpret(a)" => "`reinterpret` needs 2 values",
+                "1e5.a" => "no point right after", "-1.5f0.a" => "no point right after", "1.5." => "no point right after", "round()" => "`round` needs a value",
+                "getindex(a, 1)" => "write `object[index]` for `getindex`", "setindex!(a, 1, 2)" => "`object[index] = value` for `setindex!`", "reinterpret(a)" => "`reinterpret` needs 2 values",
                 "''" => "a character has the form", "'ab'" => "a character has the form", "'\\x41'" => "a character has the form",
                 "'\\0'" => "a character has the form", "'\\u41'" => "a character has the form", "'\x01'" => "a character has the form",
                 "'\u202e'" => "a character has the form", "'\xff'" => "a character has the form", "2a" => "",
-                "(a, a)" => "", "f(a...)" => "", "f(a; b::Int = 1)" => "write a keyword of a call as", "f(b = 1, a)" => "write the keywords of a call after",
-                "f(a; b = 1, b = 2)" => "the keyword b two times", "length(a; b = 1)" => "`length` takes no keyword", "f(a; b; c)" => "", "f(a;)" => "", "f(a, ;)" => "", "a .+ a" => "",
+                "f(a...)" => "", "f(a; b::Int = 1)" => "write a keyword of a call as", "f(b = 1, a)" => "write the keywords of a call after",
+                "f(a; b = 1, b = 2)" => "the keyword b two times", "typeof(a; b = 1)" => "`typeof` takes no keyword", "f(a; b; c)" => "", "f(a;)" => "", "f(a, ;)" => "", "a .+ a" => "",
                 ":end" => "a symbol has the form", ":+" => "a symbol has the form", ":(a)" => "a symbol has the form",
-                "f{Int}(a)" => "", "true(1)" => "write `*`", "(5)(a)" => "write `*`", "[a b]" => "", "[x for x in a]" => "", "a[1, 2]" => "", "a[1:2]" => "", "a[]" => "",
-                "\"\$a\"" => "", "String(a)" => "empties the array", "1:3" => "", "div(a)" => "`div` needs 2 values", "length()" => "`length` needs 1 value",
+                "f{}(a)" => "", "true(1)" => "write `*`", "2true" => "write `*`", "1.5false" => "write `*`", "(5)(a)" => "write `*`", "[a b]" => "", "[x for x in a]" => "", "a[1:2]" => "", "a[1; 2]" => "write the parts of an index with a `,` between them", "a[1, b = 2]" => "",
+                "\"\$a\"" => "", "1:3" => "", "length()" => "`length` needs a value", "Int()" => "`Int` needs a value",
                 "ccall(:strlen, Int, (Ptr{UInt8},), a)" => "", "ccall((:f, LIBC), Int, (Int,), a, a)" => "number of values",
                 "ccall((:f, LIBC), Row, ())" => "a struct only by its address", "ccall((:f, LIBC), Int, (Row,), a)" => "a struct only by its address",
                 "ccall((:f, LIBC), Int, (String,), a)" => "only numbers, `Bool` and addresses", "Ptr{UInt8}()" => "`Ptr{UInt8}` needs 1 value",
                 "Ptr{UInt8}(a, a)" => "`Ptr{UInt8}` needs 1 value", "Ptr{UInt8}(a; b = 1)" => "`Ptr{UInt8}` takes no keyword", "Vector{Int}(a)" => "",
-                "Cint(a, a)" => "`Int32` needs 1 value", "Cvoid" => "a type is",
+                "Cvoid" => "a type is",
                 "9223372036854775808" => "64 bits", "-9223372036854775809" => "64 bits", "fix_address!(a)" => "this call gives no value",
                 "GC.gc()" => "this call gives no value",
                 "objectid()" => "`objectid` needs 1 value", "objectid(a, b)" => "`objectid` needs 1 value",
                 "hasmethod(f)" => "write `hasmethod(f, Tuple{T...})`", "hasmethod(f, Int)" => "write `hasmethod(f, Tuple{T...})`",
                 "hasmethod(a, Tuple{Int})" => "a function as a value", "hasmethod(f, Tuple{typeof(1)})" => "write `hasmethod(f, Tuple{T...})`",
-                "hasmethod(f, Tuple{typeof(c)})" => "write `hasmethod(f, Tuple{T...})`", "hasmethod(f, Tuple{1})" => "a type is")
+                "hasmethod(f, Tuple{typeof(c)})" => "write `hasmethod(f, Tuple{T...})`", "hasmethod(f, Tuple{1})" => "a type is",
+                "invoke(f)" => "write `invoke(f, Tuple{T...}, values...)`", "invoke(f, Int, 1)" => "write `invoke(f, Tuple{T...}, values...)`",
+                "invoke(a, Tuple{Int}, 1)" => "a function as a value", "invoke(length, Tuple{String}, \"a\")" => "a function as a value",
+                "invoke(f, Tuple{typeof(1)}, 1)" => "write `invoke(f, Tuple{T...}, values...)`",
+                "invoke(f, Tuple{Int}, 1; b = 1, b = 2)" => "the keyword b two times",
+                "invoke(f, Tuple{Int}, b = 1, 1)" => "write the keywords of a call after")
             @test is_rejected(in_function("return $expression"), 2, message)
         end
         @test is_rejected(in_function("GC.gc(true, true)\nreturn 1"), 2, "`GC.gc` needs 0 or 1 values")
         @test isempty(find_read_errors(in_function("return -a")))
+        # An index has any number of parts, and `a[]` of a variable is an index without a part.
+        @test isempty(find_read_errors(in_function("a[1, 2] = a[]\na[] = 1\nx = Int[]\nreturn f(a)[] + a[1, b, a]")))
         @test isempty(find_read_errors(in_function("return 1.5 + .5 + 1. + 1e3 + 1_000.5 + -2.5e-3 + 1.5f0 / Inf - NaN32 + a ^ 2")))
         @test isempty(find_read_errors(in_function("return round(Int, sqrt(1e-400)) + reinterpret(Int, 1.0)")))
         @test isempty(find_read_errors(in_function("x = [1., 2.]\nreturn f(1.) + (1.) + 1.#c\n")))
@@ -236,6 +298,13 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         for closure in ("() -> 1", "(x, y) -> 1", "(x,) -> 1"), sign in ('!', '-', '+', '~')
             @test is_rejected(in_function("return $sign $closure"), 2, "write a closure after an operator in parentheses")
         end
+        # Julia reads a text right after a name as the call of a macro, and `abstract type` as the start of a definition.
+        for value in ("a", "a.b")
+            @test is_rejected(in_function("if $value\"c\" == 1\n return 1\nend\nreturn 2"), 2, "this is not in the language")
+        end
+        for word in ("abstract", "primitive")
+            @test is_rejected(in_function("if b || $word type == 1\n return 1\nend\nreturn 2"), 2, "a value is missing")
+        end
         # The block of a closure has the rules of the body of a method.
         @test is_rejected(in_function("return function (x)\n x + 1\nend"), 3, "nothing uses this value")
         @test is_rejected(in_function("f(a) do x\n x > 0 && return 1\nend\nreturn 1"), 2, "a path through the closure ends without `return`")
@@ -253,9 +322,9 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("if b\n x = 1\nend\nf() do\n return x\nend\nreturn 1"), 6, "a path reads x before it has a value")
         @test isempty(find_read_errors(in_function("x = 1\nf() do\n y = x\n x = y + 1\n return y\nend\nreturn x")))
         # An argument is `name` or `name::Type`.
-        for (closure, message) in ("(x = 1) -> x" => "no default value", "(x; y) -> x" => "is no keyword", "(x; y = 1) -> x" => "is no keyword", "(x...) -> x" => "write each argument as", "((x, y), z) -> z" => "write each argument as",
-                                   "x.y -> 1" => "write each argument as", "(x, x) -> x" => "two arguments with the name x", "Int64x::Dict{Int} -> 1" => "a type is", "function (x, y = 1)\n return x\nend" => "no default value",
-                                   "function (x::Int) where T\n return x\nend" => "write a function inside another one as")
+        for (closure, message) in ("(x = 1) -> x" => "no default value", "(x; y) -> x" => "is no keyword", "(x; y = 1) -> x" => "is no keyword", "(x...) -> x" => "write each argument as",
+                                   "x.y -> 1" => "write each argument as", "(x, x) -> x" => "two arguments with the name x", "Int64x::Dict{} -> 1" => "a type is", "function (x, y = 1)\n return x\nend" => "no default value",
+                                   "function (x::Int) where T\n return x\nend" => "only a method that starts with `function` has a `where`")
             @test is_rejected(in_function("return $closure"), 2, message)
         end
         @test is_rejected(in_function("return f(function g(x)\n return x\nend)"), 2, "a function with a name is a statement")
@@ -269,11 +338,121 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("f(a; b = 1)::Int = 2\nreturn 1"), 2, "an argument of a closure has no default value and is no keyword")
         @test is_rejected(in_function("return b.f(a; size = 1)"), 2, "a call of a value takes no keyword")
         @test isempty(find_read_errors(in_function("return f(a)::Dict")))         # the checker knows which types the program has
-        @test is_rejected(in_function("return f(a)::Vector"), 2, "a type is")
+        @test is_rejected(in_function("return f(a)::Ptr"), 2, "a type is")
         # A condition is moved between two versions of a method, and a closure could hide its arguments.
         @test is_rejected(in_function("requires(f(x -> x > a))\nreturn 1"), 2, "a condition and a `declares` hold no closure")
         @test is_rejected(in_function("provides((r::Int) -> r > a)\nreturn 1"), 2, "a condition and a `declares` hold no closure")
         @test isempty(find_read_errors(in_function("provides((r) -> r > a)\nreturn 1")))
+    end
+
+    @testset "type parameters" begin
+        print_text(text) = Compiler.print_definitions(Compiler.read_definitions(text, Compiler.make_names()))
+        for text in ("struct Box{T}\n x::T\nend", "struct Box{K, V<:Vector{K}} <: Base{K,Vector{V}}\n x::V\nend", "abstract type Base{K, V} end", "abstract type A{T<:Item} <: Base{T,Int} end",
+                     "const Cell = Box{Any}", "const Size = Int", "const Boxes = Vector{Box{<:Item}}", "const Any2 = Vector",
+                     "function f(x::T)::T where {T}\n return x::T\nend", "function f(x::T) where T<:Int\n return T(x)\nend", "function f(::Type{T}, ::Val{K}) where {T, K}\n return Box{T}(K)\nend",
+                     "function f(x::T, y)\n return T\nend", "function f(x::T) where {T}\n return map(x, y::T -> T[y])\nend", "function f()\n return Val{:dark}() === Val(:dark) || Val{-1}() === Val{true}()\nend",
+                     "function f(x::Box)\n return x isa Box{<:Item} && x isa Vector || x isa Type{Int}\nend")
+            @test isempty(find_read_errors(text))
+        end
+        # A type has one form, and so do the type parameters of a method.
+        for (type, form) in ("Vector{<:Any}" => "Vector", "Box{Int,<:Any,<:Any}" => "Box{Int}", "Box{<:Any,Int}" => "Box{<:Any,Int}", "Type{Union{Int,Nothing}}" => "Type{Union{Nothing,Int}}",
+                             "Box{Cint, Val{ :a }}" => "Box{Int32,Val{:a}}", "Vector{Val{0_1}}" => "Vector{Val{1}}", "Union{Box{Int},Box{Int, <:Any}}" => "Box{Int}")
+            @test print_text("function f(x::$type)\n return x\nend") == "function f(x::$form)\n    return x\nend\n"
+        end
+        for (written, form) in ("where T" => "{T}", "where {S<:T} where {T}" => "{T, S<:T}", "where {T<:Any, S <: Int}" => "{T, S<:Int}", "where\n{T}" => "{T}", "where {T <:Int}" => "{T<:Int}")
+            @test print_text("function f(x) $written\n return x\nend") == "function f(x) where $form\n    return x\nend\n"
+        end
+        for (text, message) in ("function f(x::T) where {}\n return x\nend" => "write a type parameter as", "function f(x::T) where {T>:Int}\n return x\nend" => "write a type parameter as",
+                                "function f(x::T) where {Int<:T<:Any}\n return x\nend" => "write a type parameter as", "struct Box{}\nend" => "write a type parameter as",
+                                "function f(x::T) where {T, T}\n return x\nend" => "there are two type parameters with the name T", "function f(x::S) where {S<:T, T}\n return x\nend" => "the limit of S can name only the type parameters before it, and not T",
+                                "function f(x::T) where {T<:Vector{T}}\n return x\nend" => "the limit of T can name only the type parameters before it, and not T",
+                                "struct Box{Int}\nend" => "Int has a meaning here", "function f(x) where {T, Any}\n return x\nend" => "Any has a meaning here", "function f(T::T) where {T}\n return 1\nend" => "`T` is a type parameter here, so it can not be a variable",
+                                "struct Box{T} <: T\nend" => "T is no abstract type", "struct Box{T} <: Base{<:T}\nend" => "write each type in the braces here", "struct Box <: Any{Int}\nend" => "nothing stands in braces behind `Any`",
+                                "struct Box <: Vector{Int}\nend" => "Vector is no abstract type", "function f(x::T{Int}) where {T}\n return x\nend" => "T is a type parameter, so nothing stands in braces behind it",
+                                "function f(x::Vector{T} where {T})\n return x\nend" => "a type has no `where` of its own", "const Boxes = Vector{Box{T}} where {T}" => "a type has no `where` of its own",
+                                "function Box{T}(x) where {T}\n return x\nend" => "a method of a type in braces", "f(x::T) where {T} = x" => "write the function with `function`",
+                                "function f(x::Vector{:a})\n return x\nend" => "`Val` takes a symbol", "function f(x::Val{Int})\n return x\nend" => "`Val` takes a symbol", "function f(x::Val{K})\n return x\nend" => "`Val` takes a symbol",
+                                "function f(x::Type{Int,Int})\n return x\nend" => "a type is", "function f(x::Ptr{<:Int})\n return x\nend" => "a type is", "function f(x::Union{Int,<:Item})\n return x\nend" => "a type is",
+                                "function f(x::length{Int})\n return x\nend" => "nothing stands in braces behind `length`")
+            @test is_rejected(text, 1, message)
+        end
+        for (statement, message) in ("T = 3" => "`T` is a type parameter here", "for T in x\n f(T)\nend" => "`T` is a type parameter here", "f(T -> 1)" => "`T` is a type parameter here", "g(y::S) where {S} = y" => "only a method that starts with `function` has a `where`",
+                                     "function g(y::S) where {S}\n return y\nend" => "only a method that starts with `function` has a `where`", "f(Val{:a}(x))" => "write `Val{:dark}()` without a value", "f(Val())" => "`Val` needs 1 value",
+                                     "f(Box{<:T}(x))" => "write each type in the braces here", "f(Vector{T}(x))" => "", "f(Type{T}(x))" => "", "f(Tuple{T}(x))" => "", "f(T(x; a = 1))" => "a call of a value takes no keyword", "f(Int <: T)" => "the operators are")
+            @test is_rejected("function f(x::T) where {T}\n $statement\n return 1\nend", 2, message)
+        end
+        @test is_rejected("struct Box{T}\n x::T\n function Box(x::T) where {T}\n  return new{T}(x; a = 1)\n end\nend", 4, "`new{T}` takes no keyword")
+        # A new name for a definition can be the one of its type parameter, which then hides it, as in Julia.
+        @test isempty(find_read_errors("struct Box{Box}\n x::Box\n function Box(x::Box) where {Box}\n  return new{Box}(x)\n end\nend\nabstract type Item{Item} end\nfunction f(x::f) where {f}\n return f\nend"))
+        # A method in a struct does not see the type parameters of the struct, as in Julia.
+        @test isempty(find_read_errors("struct Box{T}\n x::T\n function Box(T::Int)\n  return new{Int}(T)\n end\nend"))
+    end
+
+    @testset "the slot of a method has no name of a type parameter" begin
+        find_slot(signature) = get_slot(only(read_definitions("function $signature\n return 1\nend")))
+        for (signature, slot) in ("f(x::T) where {T}" => "f(Any)", "f(x::T) where {T<:Item}" => "f(Item)", "f(::Type{T}) where {T}" => "f(Type)", "f(::Type{T}) where {T<:Item}" => "f(Type{<:Item})",
+                                  "f(x::Vector{T}) where {T<:Item}" => "f(Vector{<:Item})", "f(x::T, y::T) where {T}" => "f(#1, #1)", "f(x::T, y::Vector{S}) where {T, S<:T}" => "f(Any, Vector)", "f(x::T, y::S) where {T<:Item, S<:T}" => "f(Item, Item)",
+                                  "f(x::T, y::T, z::Vector{S}) where {T, S<:T}" => "f(#1, #1, Vector{<:#1})",
+                                  "f(x::T, y::S) where {T<:Item, S<:Vector{T}}" => "f(#1<:Item, Vector{#1})", "f(x::Vector{Vector{T}}) where {T}" => "f(Vector{Vector{#1}})", "f(x::Union{Nothing,T}) where {T<:Item}" => "f(Union{Nothing,Item})",
+                                  "f(x::Box{T,T}) where {T<:Int}" => "f(Box{#1<:Int,#1})", "f(x::Int; y::T = 1) where {T}" => "f(Int)", "f(x::Box{Int,T}) where {T}" => "f(Box{Int})",
+                                  "f(x::Tuple{T,Int}) where {T}" => "f(Tuple{Any,Int})", "f(x::Tuple{T,T}) where {T}" => "f(Tuple{#1,#1})", "f(x::Tuple{Vector{T},Tuple{}}) where {T<:Item}" => "f(Tuple{Vector{<:Item},Tuple{}})",
+                                  "f(x::Vector{Tuple{T,Int}}) where {T<:Item}" => "f(Vector{Tuple{#1<:Item,Int}})")
+            @test find_slot(signature) == slot
+            # The types of the slot give the slot again.
+            names = Compiler.make_names()
+            types = Compiler.get_slot_types(names, Compiler.get_number!(names, slot))
+            @test "f(" * join((names.texts[type] for type in types), ", ") * ")" == slot
+        end
+        # Two texts with one slot define one method.
+        for (one, other) in ("f(x::Item)" => "f(x::T) where {T<:Item}", "f(x::A, y::Vector{A}) where {A}" => "f(x::B, z::Vector{B}) where {B}", "f(x::Vector)" => "f(x::Vector{T}) where {T}",
+                             "f(x::Union{A,Vector{B}}, y::Box{A,B}) where {A, B}" => "f(x::Union{Vector{A},B}, y::Box{B,A}) where {A, B}")
+            @test find_slot(one) == find_slot(other)
+            @test is_rejected("function $one\n return 1\nend\nfunction $other\n return 2\nend", 4, "two times")
+        end
+        @test isempty(find_read_errors("function f(x::T, y::T) where {T}\n return 1\nend\nfunction f(x::T, y::S) where {T, S}\n return 2\nend"))
+    end
+
+    @testset "a tuple, and a value that is taken apart" begin
+        for body in ("return (a, a)", "return a, a", "return (a,)", "return ()", "x = a, (b, ())\nreturn x[2][1]", "x, y = a, b\nreturn x", "(x, y) = f(a)\nreturn y", "x, = f(a)\nreturn x", "(x,) = f(a)\nreturn x",
+                     "x, _, __ = f(a)\nreturn x", "x, x = f(a)\nreturn x", "a, b.c, b[1], b.d[a].e = f(a)\nreturn a", "for (x, y) in f(a)\n g(x, y)\nend\nreturn 1", "for (x, _) in f(a)\n g(x)\nend\nreturn 1",
+                     "for ((x, y)) in f(a)\n g(x, y)\nend\nreturn 1", "for x in (1, a)\n g(x)\nend\nreturn 1", "return ((x, y),) -> x + y", "return ((x, _)::Tuple{Int,Any}, z) -> x + z", "return ((x, y)) -> x + y",
+                     "return function ((x, y))\n return x\nend", "f(b) do (x, y), z\n return x + z\nend\nreturn 1", "return Tuple{Int,Vector{Tuple{}}}[]", "return NTuple{3,Int}[]", "return a isa Tuple{Int,Any}")
+            @test isempty(find_read_errors(in_function(body)))
+        end
+        # Each place gets its part before the next statement, and a part that nobody uses gives no variable.
+        @test is_rejected(in_function("if b\n x, y = a, a\nend\nreturn y"), 5, "a path reads y before it has a value")
+        @test is_rejected(in_function("x, y = a, x\nreturn y"), 2, "a path reads x before it has a value")
+        @test is_rejected(in_function("for (x, y) in f(a)\nend\nreturn x"), 4, "before it has a value")
+        @test is_rejected(in_function("x, _ = f(a)\nreturn _"), 3, "`_` can not be a name")
+        for (statement, message) in ("(x, y), z = f(a)" => "each part of a tuple goes to", "x, 1 = f(a)" => "each part of a tuple goes to", "() = f(a)" => "only a variable, a field or an element",
+                                     "x, rest... = f(a)" => "`...` in a tuple is not in the language yet", "(; x, y) = f(a)" => "a tuple with names is not in the language yet",
+                                     "x = (a, f(a)...)" => "`...` in a tuple is not in the language yet", "x = f(a)..., a" => "`...` in a tuple is not in the language yet",
+                                     "x = (y = 1, z = 2)" => "a tuple with names is not in the language yet", "x = (; y = 1)" => "a tuple with names is not in the language yet",
+                                     "Cint, x = f(a)" => "`Cint` is a type of the language, so it can not be a variable", "x, y += f(a)" => "write the whole assignment", "a, b" => "nothing uses this value",
+                                     "x = - (a, a)" => "no space stands between an operator and the values of its call")
+            @test is_rejected(in_function("$statement\nreturn 1"), 2, message)
+        end
+        # The `=` after the last comma is in the same line, and a value after a comma can be in the next line.
+        @test isempty(find_read_errors(in_function("x,\na, = f(a)\nreturn x")))
+        for statement in ("x,\n= f(a)", "x, # the first part\n= f(a)", "x, a,\n= f(a)")
+            @test is_rejected(in_function("$statement\nreturn 1"), 3, "a value is missing")
+        end
+        for head in ("(x, y.z)", "(x, 1)", "()", "(x, (y, z))", "(x::Int, y)")
+            @test is_rejected(in_function("for $head in f(a)\nend\nreturn 1"), 2, "write a loop as")
+        end
+        for closure in ("((x, 1),) -> x", "((x, (y, z)),) -> x", "((x::Int, y),) -> x", "(() , y) -> y")
+            @test is_rejected(in_function("return $closure"), 2, "write each argument as")
+        end
+        @test is_rejected(in_function("return ((x, x),) -> x"), 2, "two arguments with the name x")
+        @test is_rejected(in_function("return ((x, y), x) -> x"), 2, "two arguments with the name x")
+        @test is_rejected("function f((x, y))\n return x\nend", 1, "write each argument as")
+        for type in ("NTuple", "NTuple{Int}", "NTuple{Int,3}", "NTuple{101,Int}", "NTuple{-1,Int}", "NTuple{3,Int,Int}")
+            @test !isempty(find_read_errors("function f(x::$type)\n return 1\nend"))
+        end
+        @test is_rejected("function f(x::NTuple{101,Int})\n return 1\nend", 1, "a number from 0 to 100")
+        @test is_rejected("function f(x::Tuple)\n return 1\nend", 1, "a type is")
+        @test is_rejected("function f(x::Tuple{Int,1})\n return 1\nend", 1, "a type is")
+        @test isempty(find_read_errors("function f(x::NTuple{0,Int}, y::NTuple{100,Tuple{Int,f}})::Tuple{}\n return ()\nend"))
     end
 
     @testset "each path returns, and each statement can run" begin
@@ -341,6 +520,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("for i in 1:a\ntry\na = i\nfinally\ncontinue\nend\nend\nreturn a"), 6, "a `finally` block runs to its end")
         @test is_rejected(in_function("if b\nrethrow()\nend\nreturn a"), 3, "`rethrow()` is only in a `catch` block")
         @test is_rejected(in_function("try\na = 1\ncatch\nrethrow(a)\nend\nreturn a"), 5, "`rethrow` takes no value")
+        @test is_rejected(in_function("return catch_backtrace()"), 2, "`catch_backtrace()` is only in a `catch` block")
+        @test is_rejected(in_function("try\na = 1\nfinally\nf(catch_backtrace())\nend\nreturn a"), 5, "`catch_backtrace()` is only in a `catch` block")
+        @test is_rejected(in_function("try\na = 1\ncatch\nf(catch_backtrace(a))\nend\nreturn a"), 5, "`catch_backtrace` takes no value")
+        @test is_rejected("function catch_backtrace()\n    return 1\nend", 1, "catch_backtrace is a function of the language")
         # A variable that gets its first value in a `try` or a `catch` has no value after it, as in Julia.
         @test is_rejected(in_function("try\nx = 1\ncatch\nx = 2\nend\nreturn x"), 7, "a path reads x before it has a value")
         @test is_rejected(in_function("try\nthrow(a)\ncatch\nthrow(a)\nend\nreturn a"), 7, "this can never run")
@@ -352,7 +535,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors(in_function("declares(terminates)\nreturn a")))
         @test isempty(find_read_errors(in_function("requires(a > 0)\nprovides(r -> r > a)\n# why it ends\ndeclares(terminates, decreases = a)\ndeclares(pure)\nreturn a")))
         @test isempty(find_read_errors(in_function("declares(terminates, decreases = a, bound = a + 1)\nreturn a")))
-        place = "a `declares` stands only at the start of the body of a method, after each condition and before each other statement"
+        place = "a `declares` stands only at the start of the body of a method, after each condition and before each other statement, and as the first statement of a `while`"
         @test is_rejected(in_function("x = 1\ndeclares(terminates)\nreturn x"), 3, place)
         @test is_rejected(in_function("if b\ndeclares(terminates)\nend\nreturn a"), 3, place)
         @test is_rejected(in_function("declares(terminates)\nrequires(a > 0)\nreturn a"), 3, "each condition stands before each `declares`")
@@ -368,14 +551,54 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("declares (terminates)\nreturn a"), 2, "a new line or `;` is missing between two statements")
         # A value reads the values of the call, as a `requires` does.
         @test is_rejected(in_function("declares(terminates, decreases = x)\nx = a\nreturn x"), 2, "a path reads x before it has a value")
+        # The first statement of a `while` can be a `declares`, which reads the variables that have a value there.
+        @test isempty(find_read_errors(in_function("x = a\nwhile x > 0\n# why it ends\ndeclares(ends, measure = x)\nx = x - 1\nend\nreturn x")))
+        @test is_rejected(in_function("while a > 0\ndeclares(ends, measure = x)\nx = 1\na = a - x\nend\nreturn a"), 3, "a path reads x before it has a value")
+        @test is_rejected(in_function("while a > 0\na = a - 1\ndeclares(ends, measure = a)\nend\nreturn a"), 4, place)
+        @test is_rejected(in_function("while a > 0\ndeclares(ends, measure = a)\ndeclares(ends, measure = a)\na = a - 1\nend\nreturn a"), 4, place)
+        @test is_rejected(in_function("for x in 1:a\ndeclares(ends, measure = x)\na = x\nend\nreturn a"), 3, place)
         # `declares` is no name of a variable or of a function, but a field can have it.
         @test is_rejected(in_function("x = declares(a)\nreturn a"), 2, "`declares` can not be a name here")
         @test is_rejected("function declares(a::Int)\n    return a\nend", 1, "`declares` can not be a name here")
         @test isempty(find_read_errors("struct Contract\n    declares::Int\nend\nfunction f(c::Contract)\n    return c.declares\nend"))
     end
 
+    @testset "a `keeps` stands after the declarations of a method, and a set of restrictions is a constant" begin
+        @test isempty(find_read_errors(in_function("keeps(ends)\nreturn a")))
+        @test isempty(find_read_errors(in_function("requires(a > 0)\ndeclares(pure)\n# the smaller language\nkeeps(Algorithm, reads_only)\nreturn a")))
+        place = "a `keeps` stands only at the start of the body of a method, one time, after each `declares` and before each other statement"
+        @test is_rejected(in_function("x = 1\nkeeps(ends)\nreturn x"), 3, place)
+        @test is_rejected(in_function("if b\nkeeps(ends)\nend\nreturn a"), 3, place)
+        @test is_rejected(in_function("while a > 0\nkeeps(ends)\na = a - 1\nend\nreturn a"), 3, place)
+        @test is_rejected(in_function("keeps(ends)\nkeeps(reads_only)\nreturn a"), 3, place)
+        @test is_rejected(in_function("keeps(ends)\ndeclares(pure)\nreturn a"), 3, place)
+        @test is_rejected(in_function("keeps(ends)\nrequires(a > 0)\nreturn a"), 3, place)
+        form = "write the restrictions of a method as `keeps(Algorithm, ends)`"
+        @test is_rejected(in_function("keeps()\nreturn a"), 2, form)
+        @test is_rejected(in_function("keeps(1)\nreturn a"), 2, form)
+        @test is_rejected(in_function("keeps(ends; reads_only)\nreturn a"), 2, form)
+        # A word is a restriction also when a variable has its name. Another name of a variable is an error.
+        @test isempty(find_read_errors("function f(ends::Int)\n    keeps(ends)\n    return ends\nend"))
+        @test is_rejected(in_function("keeps(a)\nreturn a"), 2, "a is a variable here")
+        @test isempty(find_read_errors("function f(a::ends) where {ends}\n    keeps(ends)\n    return a\nend"))
+        @test is_rejected("function f(a::T) where {T}\n    keeps(T)\n    return a\nend", 2, "T is a type parameter here")
+        @test is_rejected(in_function("keeps(x)\nx = a\nreturn x"), 2, "x is a variable here")
+        @test isempty(find_read_errors("const Algorithm = restrictions(no_outside_effect, ends)\nconst Query = restrictions(Algorithm, reads_only)"))
+        form = "write a set of restrictions as `const Algorithm = restrictions(no_outside_effect, exact_types)`"
+        @test is_rejected("const Algorithm = restrictions()", 1, form)
+        @test is_rejected("const Algorithm = restrictions(ends, 1)", 1, form)
+        @test is_rejected("const ends = restrictions(reads_only)", 1, "`ends` is a restriction of the language, so it can not be the name of a set")
+        @test isempty(find_read_errors("const ends = 1"))
+        # The two words are no names of a variable or of a function, but a field can have them.
+        @test is_rejected(in_function("x = keeps(ends)\nreturn a"), 2, "`keeps` can not be a name here")
+        @test is_rejected(in_function("x = restrictions(ends)\nreturn a"), 2, "`restrictions` can not be a name here; `restrictions(…)` stands only as the value of a constant")
+        @test is_rejected("function keeps(a::Int)\n    return a\nend", 1, "`keeps` can not be a name here")
+        @test is_rejected("const restrictions = 1", 1, "`restrictions` can not be a name here")
+        @test isempty(find_read_errors("struct Contract\n    keeps::Int\n    restrictions::Int\nend\nfunction f(c::Contract)\n    return c.keeps + c.restrictions\nend"))
+    end
+
     @testset "a text with an error gives each error with its line" begin
-        errors = find_read_errors("# a comment\nstruct A\n x::Dict{Int}\nend\n\nfunction f()\n return 0x10\nend\n")
+        errors = find_read_errors("# a comment\nstruct A\n x::Dict{}\nend\n\nfunction f()\n return 0x10\nend\n")
         @test [error.line for error in errors] == [3, 7]
         @test first(find_read_errors("function f()\n x = = 1\n return x\nend\n")).line == 2
         @test first(find_read_errors("function f()\n return 1\n")).line == 3

@@ -3,13 +3,15 @@
 # ------------------------------------------------------------------------------------------------------------------- the start of a server
 
 # What each request must know about the compiler. The server has it in memory that its copies share, and no request changes it: the number of the
-# compiler, the number of its functions, the numbers of the two machines, and for each function the number of its name and the hash of its version.
+# compiler, the number of its functions, the numbers of the two machines and of the maker, and for each function the number of its name and the hash of its
+# version.
 function load_compiler!(store::Store, address::Int)
-    head = read_words(address, 4)
+    head = read_words(address, 5)
     store.compiler = head[1]
     store.machine = head[3]
     store.general_machine = head[4]
-    words = read_words(address + 32, 2 * head[2])
+    store.maker = head[5]
+    words = read_words(address + 8 * length(head), 2 * head[2])
     for index in 1:head[2]
         number = words[2 * index - 1]
         push!(store.part_numbers, number)
@@ -64,7 +66,7 @@ end
 # compiler, a tab, and the hash of its code. A slot without a function of the compiler has an empty line.
 function store_compiler!(store::Store)
     seed = read_seed_source(read_file(combine_texts([get_code_folder(), SEED_SOURCE_FILE])))
-    words = [0, 0, 0, 0]
+    words = [0, 0, 0, 0, 0]
     for line in seed.part_lines
         tab = find_byte(line, 9)
         if tab == 0
@@ -82,6 +84,8 @@ function store_compiler!(store::Store)
     store.machine = words[3]
     words[4] = store_text!(store, describe_machine(make_general_processor(), seed.blocks))
     store.general_machine = words[4]
+    words[5] = store_text!(store, describe_maker(seed.blocks))
+    store.maker = words[5]
     return words
 end
 
@@ -220,11 +224,14 @@ function find_thing_answers!(bound::BoundProgram, index::Int)
             end
         end
     end
-    if thing.kind == NODE_FUNCTION_NAME
+    # A function and a struct have methods.
+    if thing.kind == NODE_FUNCTION_NAME || is_struct_thing(thing)
         get_question!(program, ASK_METHODS, thing.number)
-    elseif thing.kind == NODE_CONSTANT
+    end
+    if thing.kind == NODE_CONSTANT
         get_question!(program, ASK_CONSTANTS, thing.name)
-    elseif thing.kind == NODE_FUNCTION
+    end
+    if thing.kind == NODE_FUNCTION
         find_answer!(program, get_question!(program, ASK_FUNCTION, thing.slot))
         find_answer!(program, get_question!(program, ASK_CODE, thing.slot))
     elseif thing.slot != 0
@@ -238,7 +245,7 @@ mutable struct RequestEdit
     programs::Vector{BoundProgram}           # the base with the edits of the request, or none before its first edit
     chance::UInt64                           # of the long numbers of the new things of the edits
     last_number::Int                         # the last short number of the store at the first edit
-    fault::String                            # the answer that refused an edit of the request, or an empty text
+    fault::String                            # the answer that refused an edit of the request, or why a request without a base can make none, or an empty text
 end
 
 function make_request_edit()

@@ -51,6 +51,7 @@ The structure is that of the documentation of
 | [communication-anatomy.md](design/communication-anatomy.md) | design | Which processes are there, how do they talk, and which files do they share? |
 | [architecture-decisions.md](design/architecture-decisions.md) | decision | Why is it built this way, which other way was rejected, and what shows that? |
 | [agent-tools.md](design/agent-tools.md) | design | How does an agent read, change and try a program, and why do the tools have their form? |
+| [memory-without-a-search.md](design/memory-without-a-search.md) | design | How could a program get memory back before a search, and how could a part of it run without one? Not built. |
 
 The folder [design/diagrams/](design/diagrams/) holds the pictures of these documents, as files of Graphviz with their SVG files.
 
@@ -74,6 +75,7 @@ The folder [design/diagrams/](design/diagrams/) holds the pictures of these docu
 | [server/store.md](package/server/store.md) | design | What does the folder of a store hold, what is each table, and what does `collect` delete? |
 | [server/git.md](package/server/git.md) | design | Which files does a program have in git, and how does it come back from them? |
 | [server/seed.md](package/server/seed.md) | design | How does a clone start without Julia, and how is a new seed made? |
+| [library/library.md](package/library/library.md) | design | Which functions of Julia does the library have, how does a program take them, and what shows that they are right? |
 | [julia/julia-package.md](package/julia/julia-package.md) | design | What does the Julia package do, and how does its server work? |
 
 ### rule/

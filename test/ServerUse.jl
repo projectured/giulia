@@ -26,6 +26,24 @@ function with_time_limit(action, process)
     end
 end
 
+# The text of the slot of a method, such as `isless(Color, Color)`.
+const METHOD_TEXT = r"[^\s(]+\([^()]*\)"
+const METHOD_LIST = Regex("(?<=the methods for these values are |exists as )$(METHOD_TEXT.pattern)(, $(METHOD_TEXT.pattern))+")
+
+"""
+A text in which the members of each union, and then the methods of a call that no method fits and the two methods of each call without a winner, have the
+order of their texts. The program of a store orders them by the long numbers of the things, which a new store draws by chance.
+"""
+function sort_selection_names(text)
+    text = replace(text, r"Union\{([^{}]*)\}" => found -> "Union{$(join(sort(strip.(split(chop(found; head = 6, tail = 1), ','))), ','))}")
+    text = replace(text, METHOD_LIST => found -> join(sort([method.match for method in eachmatch(METHOD_TEXT, found)]), ", "))
+    return replace(text, r"fits (.+?) and (.+?) (with|for) " => function (found)
+        parts = match(r"fits (.+?) and (.+?) (with|for) ", found)
+        first_method, second_method = sort([parts[1], parts[2]])
+        return "fits $first_method and $second_method $(parts[3]) "
+    end)
+end
+
 """
 Send a command to the server of the store in a folder. Return the exit code and the answer. An edit without the number of a program is
 from the last one of its branch, and it is sent again when another agent was faster.
@@ -48,6 +66,8 @@ end
 
 "Start a server in a process of its own, and call a function with a function that sends a command to it."
 function with_server_process(action, folder)
+    runtime_path = joinpath(folder, "giulia")
+    ispath(runtime_path) || cp(get_runtime_path(), runtime_path)    # the server does not build it again
     julia = `$(Base.julia_cmd()) --startup-file=no --threads=4 --project=$(Base.active_project()) -m Giulia $folder`
     process = open(pipeline(julia; stderr))
     try

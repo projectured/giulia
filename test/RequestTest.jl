@@ -30,6 +30,9 @@ const REQUEST_PROGRAM = """
     function add_row!(table::Table, row::Int)
         push!(table.rows, row)
     end
+    function split_total(total::Int)
+        return (total, "t", Point(total, 1))
+    end
     """
 
 const REQUEST_VARIABLES = ["table" => "Table", "total" => "Int", "point" => "Point"]
@@ -53,7 +56,12 @@ function compile_request_code(program, code_answer)
 end
 
 "The name of a type of Julia in the language."
-get_language_name(type) = type === Int ? "Int" : type <: Vector ? "Vector{$(get_language_name(eltype(type)))}" : string(nameof(type))
+function get_language_name(type)
+    type === Int && return "Int"
+    type <: Vector && return "Vector{$(get_language_name(eltype(type)))}"
+    type <: Tuple && return "Tuple{$(join(map(get_language_name, fieldtypes(type)), ","))}"
+    return string(nameof(type))
+end
 
 """
 Run a request as a function in stock Julia, with the variables of the instance as its arguments. Return the type of its value, and the type of
@@ -75,7 +83,10 @@ const REQUEST_CODES = ["sum_rows(table)", "total = sum_rows(table)", "total = to
                        "total = point.x\npoint = Point(total, 2)\nflag = true\ntotal", "rows = table.rows\nrows[1]", "name = table.name\nname",
                        "total = 0\nfor row in table.rows\n    total = total + row\nend\ntotal", "flag = total > 3 && true\nflag", "table.rows",
                        "copy(table.rows)", "length(table.rows) + total", "Point(1, 2).y", "[point, point]", "Int[]", "table = make_table(2)\ntable.rows", "typeof(total)",
-                       "x = nothing\nx"]
+                       "x = nothing\nx", "(point, 1)", "()", "pair = (total, table)\npair[2].rows", "count, name = split_total(total)", "count, name = 1, \"a\"\nname",
+                       "first, total, point = split_total(5)\npoint", "table.rows[total - 5], total = total, 2\ntotal", "total, table.rows[total] = 2, 7\ntotal",
+                       "first, _ = table.rows\nfirst", "for (index, name) in [(1, \"a\")]\n    total = index\nend", "[(1, point), (2, point)]", "((1, total), \"a\")[1]",
+                       "typeof((1, total))"]
 
 @testset "requests" begin
     program = ask_about(REQUEST_PROGRAM)
@@ -99,6 +110,22 @@ const REQUEST_CODES = ["sum_rows(table)", "total = sum_rows(table)", "total = to
         answer = ask_request(program, "total = \"a\"")
         @test (answer.arguments, answer.value, answer.results) == ([], "String", ["total" => "String"])
         @test ask_request(program, "if total > 0\n    total = \"a\"\nend") == [(2, "total is Int, the value gives String")]
+    end
+
+    @testset "a value that is taken apart gives a variable each part, and the request gives the whole value" begin
+        answer = ask_request(program, "count, name = split_total(total)")
+        @test (answer.arguments, answer.value, answer.results) == (["total"], "Tuple{Int,String,Point}", ["count" => "Int", "name" => "String"])
+        # The variables get their values from the left to the right, and a place that is no variable reads its variables at its turn.
+        answer = ask_request(program, "table.rows[total], total = 2, 3")
+        @test (answer.arguments, answer.value, answer.results) == (["table", "total"], "Tuple{Int,Int}", ["total" => "Int"])
+        @test ask_request(program, "table.rows[total], total = 2, \"a\"") == [(1, "total is Int, the value gives String")]
+        answer = ask_request(program, "total, table.rows[total] = 2, 7")
+        @test (answer.arguments, answer.value, answer.results) == (["table"], "Tuple{Int,Int}", ["total" => "Int"])
+        # Another right side gives an element its value after the last part.
+        answer = ask_request(program, "table.rows[total], total = (6, 7, 8)")
+        @test (answer.arguments, answer.value, answer.results) == (["table", "total"], "Tuple{Int,Int,Int}", ["total" => "Int"])
+        answer = ask_request(program, "table.rows[total], total = table.rows")
+        @test (answer.arguments, answer.value, answer.results) == (["table"], "Vector{Int}", ["total" => "Int"])
     end
 
     @testset "a statement without a value gives the request none" begin
@@ -156,6 +183,9 @@ const REQUEST_CODES = ["sum_rows(table)", "total = sum_rows(table)", "total = to
         @test answer.results == ["point" => "Point", "total" => "Int", "flag" => "Bool"]
         @test (layout.value_size, layout.flag_offsets, layout.result_offsets, layout.result_sizes, layout.result_size) ==
               (8, [8, 9, 10], [16, 32, 40], [16, 8, 1], 41)
+        # A tuple has the memory of a struct with the same types.
+        layout = ask_request(program, "pair = (true, total, UInt8(1), ())").layout
+        @test (layout.value_size, layout.result_offsets, layout.result_sizes) == (24, [32], [24])
     end
 
     @testset "the code of a request reaches the slot of the type of its value, whose description the print reads" begin

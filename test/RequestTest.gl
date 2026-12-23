@@ -54,6 +54,9 @@ function make_request_program_text()::String
         "end",
         "function add_row!(table::Table, row::Int)",
         "    push!(table.rows, row)",
+        "end",
+        "function split_total(total::Int)",
+        "    return (total, \"t\", Point(total, 1))",
         "end"])
 end
 
@@ -164,6 +167,27 @@ function test_request_gives_a_variable_another_type_with_a_first_assignment()
         RequestCase("if total > 0\n    total = \"a\"\nend", "2: total is Int, the value gives String")]) == ""
 end
 
+# A value that is taken apart gives a variable each part, and the request gives the whole value.
+function test_request_gives_a_variable_each_part_of_a_value()
+    return find_wrong_request([
+        RequestCase("count, name = split_total(total)", "arguments: total; value: Tuple{Int,String,Point}; results: count::Int, name::String")]) == ""
+end
+
+# The variables get their values from the left to the right, and a place that is no variable reads its variables at its turn.
+function test_request_takes_a_value_apart_from_the_left_to_the_right()
+    return find_wrong_request([
+        RequestCase("table.rows[total], total = 2, 3", "arguments: table, total; value: Tuple{Int,Int}; results: total::Int"),
+        RequestCase("table.rows[total], total = 2, \"a\"", "1: total is Int, the value gives String"),
+        RequestCase("total, table.rows[total] = 2, 7", "arguments: table; value: Tuple{Int,Int}; results: total::Int")]) == ""
+end
+
+# A right side that is no tuple with a part for each place gives an element its value after the last part.
+function test_request_takes_another_right_side_apart()
+    return find_wrong_request([
+        RequestCase("table.rows[total], total = (6, 7, 8)", "arguments: table, total; value: Tuple{Int,Int,Int}; results: total::Int"),
+        RequestCase("table.rows[total], total = table.rows", "arguments: table; value: Vector{Int}; results: total::Int")]) == ""
+end
+
 # A statement without a value gives the request none.
 function test_request_without_a_value_gives_none()
     return find_wrong_request([
@@ -215,6 +239,13 @@ function test_request_gives_the_layout_of_its_blocks()
            "argument offsets 0; argument sizes 16; argument size 16; value size 8; flag offsets 8 9 10; result offsets 16 32 40; result sizes 16 8 1; result size 41"
 end
 
+# A tuple has the memory of a struct with the same types.
+function test_request_gives_a_tuple_the_layout_of_a_struct()
+    program = make_program_of_text(make_request_program_text())
+    layout = get_request_answer(program, "pair = (true, total, UInt8(1), ())").layout
+    return layout.value_size == 24 && describe_numbers(layout.result_offsets) == "32" && describe_numbers(layout.result_sizes) == "24"
+end
+
 function test_request_code_reaches_the_slot_of_the_type_of_its_value()
     program = make_program_of_text(make_request_program_text())
     return has_value_slot(program, "point", "Point") && has_value_slot(program, "table", "Table") &&
@@ -250,5 +281,18 @@ function test_request_gives_the_types_of_julia()
         RequestCase("Int[]", "arguments: -; value: Vector{Int}; results: -"),
         RequestCase("table = make_table(2)\ntable.rows", "arguments: -; value: Vector{Int}; results: table::Table"),
         RequestCase("typeof(total)", "arguments: total; value: DataType; results: -"),
-        RequestCase("x = nothing\nx", "arguments: -; value: Nothing; results: x::Nothing")]) == ""
+        RequestCase("x = nothing\nx", "arguments: -; value: Nothing; results: x::Nothing"),
+        RequestCase("(point, 1)", "arguments: point; value: Tuple{Point,Int}; results: -"),
+        RequestCase("()", "arguments: -; value: Tuple{}; results: -"),
+        RequestCase("pair = (total, table)\npair[2].rows", "arguments: table, total; value: Vector{Int}; results: pair::Tuple{Int,Table}"),
+        RequestCase("count, name = split_total(total)", "arguments: total; value: Tuple{Int,String,Point}; results: count::Int, name::String"),
+        RequestCase("count, name = 1, \"a\"\nname", "arguments: -; value: String; results: count::Int, name::String"),
+        RequestCase("first, total, point = split_total(5)\npoint", "arguments: -; value: Point; results: first::Int, total::String, point::Point"),
+        RequestCase("table.rows[total - 5], total = total, 2\ntotal", "arguments: table, total; value: Int; results: total::Int"),
+        RequestCase("total, table.rows[total] = 2, 7\ntotal", "arguments: table; value: Int; results: total::Int"),
+        RequestCase("first, _ = table.rows\nfirst", "arguments: table; value: Int; results: first::Int"),
+        RequestCase("for (index, name) in [(1, \"a\")]\n    total = index\nend", "arguments: total; value: none; results: total::Int"),
+        RequestCase("[(1, point), (2, point)]", "arguments: point; value: Vector{Tuple{Int,Point}}; results: -"),
+        RequestCase("((1, total), \"a\")[1]", "arguments: total; value: Tuple{Int,Int}; results: -"),
+        RequestCase("typeof((1, total))", "arguments: total; value: DataType; results: -")]) == ""
 end

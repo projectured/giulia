@@ -61,10 +61,20 @@ const TRIED_FILES = Dict(
             end
         end
         """,
-    # Three copies share the memory of the process until one of them writes it, so the memory counts one time, and the file is under its limit.
+    # The first process uses the memory of the test, as a program that starts (`CLONE_VM` and `SIGCHLD`). Then three copies share the memory until one of them
+    # writes it. So the memory counts one time, and the file is under its limit.
     "Copying.jl" => """
         @testset "copies" begin
             values = fill(1, 4 * 10^7)
+            if is_same_memory(getpid(), getpid())
+                stack = zeros(UInt8, 2^16)
+                GC.@preserve stack begin
+                    @test @ccall(clone(cglobal(:sleep)::Ptr{Cvoid}, (pointer(stack) + 2^16)::Ptr{Cvoid}, 0x111::Cint, Ptr{Cvoid}(2)::Ptr{Cvoid})::Cint) > 0
+                    sleep(2.1)
+                end
+            else
+                @test_skip "this system can not compare the memory of two processes"
+            end
             for _ in 1:3
                 @ccall(fork()::Cint) == 0 && @ccall(pause()::Cint)
             end
@@ -90,10 +100,12 @@ const EXPECTED_ANSWERS = Dict(
             in give_error(x::Int64) at Failing.jl:3""",
     "Ending.jl" => "failed\n  in the test: an end\n  the test file ended its process",
     "Endless.jl" => "over the limit of 8 s\n  in the test: a loop\n  at: Endless.jl:3",
-    "Waiting.jl" => "over the limit of 8 s\n  in the test: a wait\n  at: Waiting.jl:3\nbefore the wait",
+    # A thread that has nothing to do can stay on the calls of the task that waits. Then the signal shows only the line that waits, and else the list of the
+    # tasks also shows the lines of the calls around it.
+    "Waiting.jl" => r"over the limit of 8 s\n  in the test: a wait\n  at: Waiting\.jl:3(, Waiting\.jl:6, Waiting\.jl:4)?\nbefore the wait",
     "Crashing.jl" => "ended with the signal 11\n  in the test: a crash\n  at: Crashing.jl:3",
     "Filling.jl" => "over the limit of 700 MB of memory\n  in the test: memory",
-    "Copying.jl" => "1 checks")
+    "Copying.jl" => "2 checks")
 
 make_test_command(arguments...) = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) $(joinpath(@__DIR__, "runtests.jl")) $arguments`
 
@@ -114,7 +126,7 @@ read_group(path) = parse(Int, read(path * ".group", String))
                 @test startswith(get(answers, name, answer), EXPECTED_ANSWERS[name])
             end
             # A run of chosen files shows no share of the budget for all of them.
-            @test contains(answer, r"^2 of 2 files did not pass, 0 checks, [\d.]+ s$"m) && contains(answer, r"^4 of 6 files did not pass, 6 checks, [\d.]+ s$"m)
+            @test contains(answer, r"^2 of 2 files did not pass, 0 checks, [\d.]+ s$"m) && contains(answer, r"^4 of 6 files did not pass, 7 checks, [\d.]+ s$"m)
             @test all(path -> has_no_process(read_group(path)), paths)
         end
     end
@@ -137,6 +149,13 @@ read_group(path) = parse(Int, read(path * ".group", String))
         end
     end
 
+    @testset "a crash in a job waits for no report of the system" begin
+        limits = run_job(Job("limits", `sh -c "grep 'Max core file size' /proc/self/limits"`); time_limit = 60, memory_limit = 2^30).output
+        # A process can not raise the limit when its highest one is 0.
+        soft, hard = split(limits)[5:6]
+        @test soft == (hard == "0" ? "0" : "1")
+    end
+
     @testset "a piece of work that ends its process has a fault, and another process does the pieces after it" begin
         mktempdir() do folder
             path = joinpath(folder, "pieces.jl")
@@ -147,20 +166,32 @@ read_group(path) = parse(Int, read(path * ".group", String))
                     piece == "2" && unsafe_store!(Ptr{Int}(8), 1)
                     piece == "4" && sleep(1000)
                     piece == "6" && exit(0)
-                    # The last two need more than the limit together.
-                    piece in ("7", "8") && sleep(3)
+                    # The last two need more than the limit together, and the start of the process has the other half of it.
+                    piece in ("7", "8") && sleep(4.1)
                     print_result(piece, "the text of \$piece")
                 end
                 """)
             results = PieceResult[]
-            run_pieces(result -> push!(results, result), pieces -> `$(make_julia_command()) $path $pieces`, 1:8; process_count = 2, piece_count = 4, time_limit = 5, memory_limit = 2^30)
+            run_pieces(result -> push!(results, result), pieces -> `$(make_julia_command()) $path $pieces`, 1:8; process_count = 2, piece_count = 4, time_limit = 8, memory_limit = 2^30)
             sort!(results; by = result -> result.name)
             @test [result.name for result in results] == string.(1:8)
             @test [(result.name, result.fault) for result in results if !isempty(result.fault)] ==
-                  [("2", "ended with the signal 11"), ("4", "over the limit of 5 s"), ("6", "the process ended before the piece")]
+                  [("2", "ended with the signal 11"), ("4", "over the limit of 8 s"), ("6", "the process ended before the piece")]
             @test all(result -> result.text == (isempty(result.fault) ? "the text of $(result.name)" : ""), results)
             @test [split(result.output, '\n'; keepempty = false)[1] for result in results] == ["this is $piece" for piece in 1:8]
         end
+    end
+
+    @testset "the parts of the files have each file one time" begin
+        @test select_part(["a", "b", "c", "d", "e"], "2/3") == ["b", "e"] && select_part(TEST_FILES, "1/1") == TEST_FILES
+        @test sort!(reduce(vcat, [select_part(TEST_FILES, "$number/3") for number in 1:3])) == sort(TEST_FILES)
+    end
+
+    @testset "the command finds the files that use the server" begin
+        uses_server(name) = loads_helper(get_test_path(name), "NewServerUse")
+        # `CloneTest` and `InstanceComparisonTest` reach the helper through other helpers.
+        @test all(uses_server, ["HolderTest", "CloneTest", "InstanceComparisonTest"]) && !any(uses_server, ["NamesTest", "StoreTest", "MergeTest"])
+        @test !uses_server("no-file.jl")
     end
 
     @testset "the budget of all files, and the limit of one file" begin
@@ -179,7 +210,7 @@ read_group(path) = parse(Int, read(path * ".group", String))
         # A machine that can not count checks no limit of instructions.
         if small.instructions !== nothing
             @test 0 < small.instructions < 10^9
-            work = `$(make_julia_command()) -e "f() = (s = 0; for j in 1:10^9; s += j % 7; end; s); f()"`
+            work = `$(make_julia_command()) -e "f() = (s = 0; for j in 1:4 * 10^8; s += j % 7; end; s); f()"`
             @test run_job(Job("large", work); time_limit = 60, memory_limit = 2^31, instruction_limit = 10^9).fault == "over the limit of 1 G instructions"
         end
     end
@@ -187,7 +218,8 @@ read_group(path) = parse(Int, read(path * ".group", String))
     @testset "a wrong option or file" begin
         read_errors(command) = (errors = IOBuffer(); run(pipeline(ignorestatus(command); stdout = devnull, stderr = errors)); String(take!(errors)))
         ask(arguments...) = read_errors(make_test_command(arguments...))
-        @test ask("--limit", "x") == ask("--unknown", 1) == ask("--limit") == "the options are --processes <number>, --limit <number>, --memory <number>\n"
+        @test ask("--limit", "x") == ask("--unknown", 1) == ask("--limit") ==
+              "the options are --processes <number>, --limit <number>, --memory <number>, --part <text>\n"
         @test startswith(read_errors(`$(make_julia_command()) $(joinpath(@__DIR__, "run-comparisons.jl")) unknown 1`), "say a kind, and the number of its rounds or `--night`. Without both, it is the short comparison. The kinds are again, agents, ")
         answer = ask("NoTest")
         @test startswith(answer, "there is no test file NoTest. The test files are ") && contains(answer, ", WorkersTest, ")

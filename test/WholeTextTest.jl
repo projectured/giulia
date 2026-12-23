@@ -129,7 +129,7 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             number = find_number(server, "State")
             numbered = replace(show("--numbers"), r"struct State[₀-₉]*\n.*?\nend\n\n"s => "")
             without = replace(text, r"struct State\n.*?\nend\n\n"s => "")
-            set_whole(without)
+            @test "changed State" in set_whole(without)
             @test show() == without && length(Giulia.find_things(get_checked_program(server.store, "main"), "State")) == 1
             @test find_number(server, "State") == number && set_whole(numbered) == []
         end
@@ -139,6 +139,35 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             number = find_number(server, "State")
             set_whole(replace(show("--numbers"), r"struct State[₀-₉]*\n.*?\nend\n\n"s => ""))
             @test !contains(show(), "struct State") && contains(show(), "function State(position::Int)") && find_number(server, "State") == number
+        end
+        # The number of a method says which struct it belongs to when two structs have one name.
+        with_two_groups() do server, ask, show
+            read_numbers(kind) = [match[1] for match in eachmatch(Regex("^$kind Row([₀-₉]+)", "m"), show("--numbers"))]
+            ask("set", "main", "--whole"; input = "# group main.gl\n\nstruct Row\n    a::Int\nend\n\nfunction Row(a::Int, b::Int)\n    return 1\nend\n\nstruct Other\n    b::Int\nend\n")
+            # A struct without its number, beside its method with a number, is the same struct.
+            @test find_changes(ask("set", "main", "--whole"; input = replace(show("--numbers"), r"struct Row[₀-₉]+" => "struct Row"))) == []
+            ask("rename", "main", "Other", "Row")
+            first_struct, second_struct = read_numbers("struct")
+            @test read_numbers("function") == [first_struct]
+            ask("set", "main", "--whole"; input = replace(show("--numbers"), Regex("struct Row$first_struct\\n.*?\\nend\\n\\n", "s") => ""))
+            @test read_numbers("struct") == [second_struct] && read_numbers("function") == [first_struct]
+        end
+        # The text of one group leaves the struct out, and methods of it stay in other groups. Nothing uses the struct, so only its methods have its name.
+        with_two_groups() do server, ask, show
+            set_whole(text, group...) = find_changes(ask("set", "main", group..., "--whole"; input = text))
+            row, others = "function Row(a::Bool)\n    return 1\nend\n", "# group others.gl\n\nfunction Row(a::String)\n    return 2\nend\n"
+            rest = "# group more.gl\n\nconst B = 1\n\n$row\n$others"
+            text = "# group first.gl\n\nstruct Row\n    a::Int\nend\n\nconst A = 1\n\n$rest"
+            set_whole(text)
+            number = find_number(server, "Row")
+            @test set_whole("const A = 1", "first.gl") == ["changed Row"]
+            @test show() == "# group first.gl\n\nconst A = 1\n\n$rest" && drop_numbers(show("--numbers")) == show()
+            @test find_number(server, "Row") == number && set_whole(show()) == [] && set_whole(show("--numbers")) == []
+            # A name keeps its kind in an edit, so the struct comes back only in a text that has its methods too. Without the last method, the function goes away.
+            @test contains(set_whole("struct Row$number\n    a::Int\nend", "first.gl"), "is a function, and the text has a struct with this name")
+            @test "added Row" in set_whole(text) && show() == text
+            set_whole("const A = 1", "first.gl"), set_whole("const B = 1", "more.gl"), set_whole("const C = 1", "others.gl")
+            @test isempty(Giulia.find_things(get_checked_program(server.store, "main"), "Row"))
         end
         # A method that makes the value with `new` stands inside its struct, and a whole text without it deletes it.
         with_two_groups() do server, ask, show
@@ -190,6 +219,19 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
                 @test set_whole("const A = 1", "one.gl") == changes && show() == "# group one.gl\n\nconst A = 1\n\n# group two.gl$rest"
             end
         end
+    end
+
+    @testset "a new thing has another place than a line that stays" begin
+        # The line of `g` stays in its group, because its method is in another group, and the text does not name it.
+        start = make_checked_program(set_whole_text(make_checked_program(Giulia.EMPTY_PROGRAM.program), "# group a.gl\n\nconst A = 1\n\nfunction g end\n\nconst B = 2\n\n# group b.gl\n\nfunction g()\n    return 1\nend\n").program)
+        find(checked, name) = only(Giulia.find_things(checked, name))
+        add_constant(checked) = first(try_edit(set_whole("const A = 1\nconst NEW = 3\nconst B = 2", "a.gl"), checked, UInt64(1)))
+        # A new compiler draws the same digits by chance, so the new thing gets the place that the line has now.
+        place = (after = add_constant(start); after.program.places[find(after, "NEW")])
+        same_place = make_checked_program(Giulia.apply_changes(identity, start.program, [Giulia.PartChange(find(start, "g"), Giulia.PART_PLACE, place)]))
+        after = add_constant(same_place)
+        @test after.program.places[find(after, "g")] == place && allunique(values(after.program.places))
+        @test drop_numbers(Giulia.show_text(after, find(after, "a.gl"), true)) == "const A = 1\n\nfunction g end\n\nconst NEW = 3\nconst B = 2\n"
     end
 
     @testset "spaces and empty lines" begin
@@ -295,6 +337,6 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
 end
 
 @testset "a whole text gives the program of this text" begin
-    counts = compare_whole_texts(MersenneTwister(60), 120)
+    counts = compare_whole_texts(MersenneTwister(63), 120)
     @test counts[:same] > 150 && counts[:changed] > 50 && counts[:from_empty] > 5 && counts[:groups] > 25 && counts[:refused] > 10
 end

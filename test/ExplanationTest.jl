@@ -158,6 +158,28 @@ const LETTER_PROGRAM = """
         @test explain("test_pair()", "Pair(array, array)" => "Pair(array, copy(array))") == ("make_pair()", "result.second", "[1, 2]", "[1, 2] in another object")
     end
 
+    # A run for a report has no search, so each weak reference still names its value there.
+    @testset "a value behind a weak reference" begin
+        program = """
+            mutable struct Knot
+                number::Int
+            end
+            function set_number!(reference::WeakRef, number::Int)
+                knot = reference.value
+                if knot isa Knot
+                    knot.number = number + 1
+                end
+            end
+            function test_reference()
+                knot = Knot(1)
+                set_number!(WeakRef(knot), 4)
+                return knot.number == 5
+            end
+            """
+        @test explain_edit("test_reference()", program, replace(program, "number + 1" => "number + 2")) ==
+              ("set_number!(WeakRef(Knot(1)), 4)", "reference.value.number", "5", "6")
+    end
+
     @testset "the innermost call of a recursion" begin
         @test explain_edit("test_sum()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "return 0" => "return 1")) == ("add_up(0)", "result", "0", "1")
         answer = explain_edits("test_sum()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "return div(2 * add_up" =>
@@ -184,6 +206,24 @@ const LETTER_PROGRAM = """
         @test contains(last(answers), "\"callers\": [{\"call\": \"area(Ring(1))\", \"expression\": \"triple(ring.size)\"}, " *
                                       "{\"call\": \"total([Box(2), Ring(1)])\", \"expression\": \"area(shape)\"}, " *
                                       "{\"call\": \"test_total()\", \"expression\": \"total(make_shapes())\"}]")
+    end
+
+    @testset "a call with keywords has two calls in the report, and the expressions of its method" begin
+        answer = explain_edits("test_grow()", KEYWORD_PROGRAM, replace(KEYWORD_PROGRAM, "+ halve(by)" => "- halve(by)"))
+        @test read_difference(answer) == ("grow(1, 5, 0)", "result", "8", "4")
+        @test contains(answer, "\"callers\": [{\"call\": \"grow(1, 5)\", \"expression\": null}, {\"call\": \"test_grow()\", \"expression\": \"grow(1; by = 5)\"}]")
+        answer = explain_edits("test_grow()", KEYWORD_PROGRAM, replace(KEYWORD_PROGRAM, "sizes[2]" => "sizes[3]"))
+        @test contains(answer, "\"call\": \"grow(1, 5, 0)\", \"expression\": \"sizes[3]\"")
+        shrink = "function shrink(size::Int, by::Int = 4)\n    return size - by\nend\nfunction test_shrink()\n    return shrink(9) == 5\nend\n"
+        answer = explain_edits("test_shrink()", shrink, replace(shrink, "size - by" => "size + by"))
+        @test read_difference(answer) == ("shrink(9, 4)", "result", "5", "13")
+        @test contains(answer, "\"callers\": [{\"call\": \"shrink(9)\", \"expression\": null}, ")
+    end
+
+    @testset "an invoke is a call of the method that its types select" begin
+        answer = explain_edits("test_next()", change_shapes("return area(shape)" => "return 2 * area(shape)")...)
+        @test contains(answer, "\"callers\": [{\"call\": \"add_area(Ring(1), 1)\", \"expression\": \"invoke(add_area, Tuple{Shape, Any}, ring, item)\"}, " *
+                               "{\"call\": \"test_next()\", \"expression\": \"add_area(shape, 1)\"}]")
     end
 
     @testset "an exception of the language as an argument" begin
@@ -237,6 +277,24 @@ const LETTER_PROGRAM = """
         @test read_difference(answer) == ("get_absolute(Int32(-5))", nothing, "Int32(5)", "Aborted")
     end
 
+    @testset "a run that ends in a method with a keyword" begin
+        # The body of such a method has a slot of its own, and the report has the text of the method. The code for a call without the keyword is
+        # one that the compiler makes, so it has no text.
+        program = """
+            function read_at(values::Vector{Int}; place::Int = 5)
+                next = place + 1
+                return values[next]
+            end
+            function test_read()
+                return read_at([1, 2]) == 1
+            end
+            """
+        answer = explain_edits("test_read()", program)
+        @test contains(answer, "\"ended\": {\"exception\": \"BoundsError\", \"reason\": \"the index 6 is outside, the number of elements is 2\", \"call\": \"read_at(")
+        @test contains(answer, "\"expression\": \"values[next]\"")
+        @test contains(answer, "{\"call\": \"test_read()\", \"expression\": \"read_at([1, 2])\"}")
+    end
+
     @testset "only the edit that matters is in the report" begin
         # Other edits make more objects, give a name to a part, and add a field and a function. None of them changes a result.
         harmless = replace(TABLE_PROGRAM, "table = Table(String[], Int[], \"\")" => "other = [1, 2, 3]\n table = Table(String[], Int[], \"\", other)",
@@ -273,7 +331,9 @@ const LETTER_PROGRAM = """
             end
             """
         answer = explain_edits("test_report()", program)
-        @test contains(answer, "\"reason\": \"the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\", \"passed_in\": null, " *
+        @test contains(answer, "\"reason\": \"the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\", " *
+                               "\"calls\": [{\"method\": \"get_share(Int, Int)\", \"expression\": \"requires(0 <= part && part <= whole)\"}, " *
+                               "{\"method\": \"test_report()\", \"expression\": \"get_share(500, 100)\"}], \"passed_in\": null, " *
                                "\"ended\": {\"exception\": \"ConditionError\", \"reason\": \"the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`\", " *
                                "\"call\": \"get_share(500, 100)\", \"expression\": \"requires(0 <= part && part <= whole)\", " *
                                "\"callers\": [{\"call\": \"test_report()\", \"expression\": \"get_share(500, 100)\"}]}")

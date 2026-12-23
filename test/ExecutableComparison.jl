@@ -53,6 +53,9 @@ function find_expected_end(result::CallResult, name, program, branch)
     return nothing
 end
 
+# An end of a call, with the two methods of each selection that stops in the order of their texts. The code of the tests and the file order them by other names.
+sort_end_methods(found) = isnothing(found) ? nothing : (found[1], found[2], sort_selection_names(found[3]))
+
 """
 Build a file for `count` random programs, and run each `run_<k>` with each argument through it and with the code of the tests. Return how many calls ended
 alike, how many differ, and how many stopped at the memory, whose limit differs. With the variable `GIULIA_EXECUTABLES`, write each file into this folder,
@@ -88,7 +91,7 @@ function compare_executables(random, count)
                     found = run_executable(path, name[end:end], argument)
                     if result.outcome == Giulia.stopped && startswith(result.text, "the run used ")
                         memory += 1
-                    elseif found != find_expected_end(result, name_of_file, program, branch)
+                    elseif sort_end_methods(found) != sort_end_methods(find_expected_end(result, name_of_file, program, branch))
                         different += 1
                         println("The call $name($(repr(argument))) differs.\nthe code of the tests: $(result.outcome) $(repr(result.text))\nthe file: $(repr(found))\nin the program:\n$text\n")
                     elseif !isempty(folder_of_files)

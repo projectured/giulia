@@ -46,9 +46,12 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             @test is_same_program(one, other)
             ask(one, "set", "main"; input = "function State(position::Int)\n    return State(position, 1)\nend"), save()
             ask(one, "rename", "main", "State", "Body"), save("rename")
+            # `@noinline` is a part of the content of a method, so the files and the other store have it.
+            ask(one, "set", "main"; input = "@noinline function Body(position::Int)\n    return Body(position, 1)\nend"), save()
             ask(one, "set", "main"; input = "function Body(position::Bool)\n    return Body(1, 1)\nend"), save()
-            @test contains(ask(other, "load", folder, "main"), "\"commits\": 3")
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 4")
             @test is_same_program(one, other) && contains(ask(other, "show", "main"), "function Body(position::Bool)")
+            @test contains(ask(other, "show", "main"), "@noinline function Body(position::Int)")
             ask(one, "delete", "main", "Ship"), save()
             @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other)
             # A method that makes the value with `new` stands inside its struct. In another group, it stands alone there.
@@ -58,6 +61,10 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             ask(one, "move", "main", "Ship(Bool)", "model/fast.gl"), save()
             @test startswith(read(joinpath(folder, "model", "fast.gl"), String), "function Ship")
             @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other)
+            # A whole text leaves a struct out, and a method of it stays in another group.
+            ask(one, "set", "main", "model/row.gl"; input = "struct Row\n    a::Int\nend\n\nconst ROWS = 1"), ask(one, "set", "main", "model/more.gl"; input = "function Row(a::Bool)\n    return 1\nend"), save()
+            ask(one, "set", "main", "model/row.gl", "--whole"; input = "const ROWS = 1"), save()
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 2") && is_same_program(one, other) && contains(ask(other, "show", "main"), "function Row(a::Bool)")
             # Files can make a function the struct of its methods, and then a function again: the struct goes away, and its method stays.
             ask(one, "set", "main", "model/probe.gl"; input = "function Probe(x::Int)\n    return x\nend"), save()
             file = joinpath(folder, "model", "probe.gl")
@@ -145,6 +152,24 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
         end
     end
 
+    @testset "own methods of the functions of the language" begin
+        with_stores(2) do folder, ask, (one, other)
+            share() = (ask(one, "save", "main", folder); commit_folder(folder); ask(other, "load", folder, "main"); is_same_program(one, other))
+            equal(body) = "# Two colors.\nfunction Base.:(==)(a::Color, b::Color)\n return $body\nend\n"
+            ask(one, "set", "main"; input = "struct Color\n red::Int\nend\n" * equal("a.red == b.red") * "function Base.length(color::Color)\n return 1\nend\nfunction use(a::Color)\n return a == a\nend")
+            @test share()
+            ask(one, "set", "main"; input = equal("a === b") * "function Base.:-(a::Color)\n return a\nend"), ask(one, "move", "main", "length(Color)", "other.gl")
+            @test share()
+            ask(one, "rename", "main", "Color", "Paint"), ask(one, "delete", "main", "==")
+            @test share() && contains(ask(other, "show", "main"), "function Base.length(color::Paint)")
+            # The last method of the language goes away, and comes back.
+            ask(one, "delete", "main", "length"), ask(one, "delete", "main", "-")
+            @test share() && !contains(ask(other, "show", "main"), "Base.")
+            ask(one, "set", "main"; input = "function Base.:<(a::Paint, b::Paint)\n return a.red < b.red\nend")
+            @test share()
+        end
+    end
+
     @testset "both sides changed the program" begin
         with_stores(2) do folder, ask, (one, other)
             ask(one, "set", "main", "a.gl"; input = "function wrap(x::Int)\n return rem(x, 100)\nend"), ask(one, "set", "main", "b.gl"; input = "function use()\n return wrap(5)\nend")
@@ -220,7 +245,7 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
 
     # `run-comparisons.jl` has the long forms.
     @testset "random programs" begin
-        @test compare_loads(MersenneTwister(1), 100)[:loads] > 100
+        @test compare_loads(MersenneTwister(1), 120)[:loads] > 100
         @test compare_exchanges(MersenneTwister(1), 20)[:exchanges] > 2
     end
 

@@ -205,6 +205,7 @@ const EXPRESSIONS = ["f(a; b = 1)", "f(a, b = 1)" => "f(a; b = 1)", "f(a; b)", "
     "(a + b) * c", "a + b * c", "a - (b - c)", "a - b - c", "a + b - c", "(a || b) || c", "a || b || c", "a || (b || c)" => "a || b || c", "a || (b || c) || d", "a || ((b || c) || d)" => "a || (b || c) || d",
     "a && b || c && d", "a && (b || c)", "(a == b) == c", "a == (b == c)", "a + 1 == b * 2", "a == b && !c", "!(a && b)", "!(a == b)", "!a.b", "(!a).b", "!!a", "!f(a)", "(a + b).c",
     "(a + b)[c]", "f(a).b[c].d", "A(1).b", "(-1).a", "(5).a", "(true).a", "(\"a\").b", "-1 + -2", "a - -1", "(a & 1) == 0", "a & b & c", "a & (b & c)", "(a | b) & c", "a | (b & c)", "(a << 1) + b",
+    "(!a) ^ 2", "!a ^ 2" => "!(a ^ 2)", "(!!a) ^ 2", "a ^ (!b) ^ c", "a ^ !b", "-(!a) ^ 2" => "-((!a) ^ 2)", "(-a) ^ 2", "(!a) * b" => "!a * b",
     "a << (b + 1)", "(a >>> 1) * 2", "xor(a, b) & 1", "[a, b][1]", "Int[][1]", "a[b[1] + 1]", "ccall((:f, L), Int, ()).a", "ccall((:f, L), Int, (Int,), a)", "ccall((:f, L), Int, (Int, Ptr{UInt8}), a, b)",
     "a.b.c", "((a))" => "a", "(a * b) + c" => "a * b + c", "+(a, b, c)" => "a + b + c", "Vector{ Int }[]" => "Vector{Int}[]",
     "x -> x", "(x)->x" => "x -> x", "(x::Int) -> x", "x::Int -> x" => "(x::Int) -> x", "() -> 1", "(::Int, y) -> y", "x -> y -> x + y", "f(x -> x, 1)", "[x -> x, y -> y]", "(x -> x)(1)", "(x -> x).a", "a + (x -> x)", "!(x -> x)", "-(x -> x)", "f(1; a = x -> x)",
@@ -215,7 +216,7 @@ const EXPRESSIONS = ["f(a; b = 1)", "f(a, b = 1)" => "f(a; b = 1)", "f(a; b)", "
 
 # Functions whose line with the name `N` has a place for a new line. An `é` is one letter of two bytes.
 const LINES = ["function f(first::Int, second::N)" => "    return 1"; "function f(first::Int, second::Int)::N" => "    return 1";
-    "function f()" .=> "    " .* ["return f(1, N)", "return f(N, \"é\")", "return f(1, 2).N", "return f(1, 2)[N]", "return N[f(1, 2)]", "return [1, N]", "return 1 + N", "return N + 1",
+    "function f()" .=> "    " .* ["return f(1, N)", "return f(N, \"é\")", "return f(1, 2).N", "return f(1, 2)[N]", "return f(1, 2)[N[]]", "return f(1, 2)[a.N]", "return f(1, 2)[-N]", "return f(1, 2)[N::Int]", "return f(1, 2)[N, 1]", "return f(1, 2)(N)", "return f(1, 2)(a.N, 1)", "return N[f(1, 2)]", "return [1, N]", "return 1 + N", "return N + 1",
         "return N == 1 || true || false", "return !(1 == N)", "return f((1 + N) * 2)", "x = 1 + N", "N = 1 + 2", "f(N, 1)", "ccall((:f, N), Int, (Int,), 1)",
         "ccall((:f, LIBRARY), Int, (Int, N), 1, 2)", "ccall((:f, LIBRARY), N, ())", "return f(ccall((:f, LIBRARY), Int, (Int,), N))", "if N == 1", "while N == 1", "return f(1, x -> N)", "return f(1, x -> 1 + N)", "return f(1, (x::Int, y::N) -> 1)", "return f(1, x -> x || error(N))", "g(x::Int, y::N) = 1", "g(x) = f(1, N)", "return a.b(1, N)", "return N.b(1, 2)", "return f(1, 2)::N", "return f(1, N)::Int",
         "for x in f(N, 1)", "for x in 1:f(1, N)"]]
@@ -249,6 +250,11 @@ end
     # The names of C mean the types of the language, and `Cvoid` behind an address is `Nothing`, so the printed text has these types.
     @test print_text("function f(x::Cint, y::Ptr{Cvoid})\n return Cdouble(x) + g(Ptr{Csize_t}(y), Clong[], typeof(x) === Cint)\nend") ==
           "function f(x::Int32, y::Ptr{Nothing})\n    return Float64(x) + g(Ptr{UInt64}(y), Int[], typeof(x) === Int32)\nend\n"
+    # `@noinline` stands in the line of its `function`.
+    marked = "# why no caller copies it\n@noinline function f(a::Int)::Int\n    return a\nend\n"
+    @test print_text(marked) == marked
+    @test print_text("@noinline function f(a::T) where T # one\n return a end") == "@noinline function f(a::T) where {T}         # one\n    return a\nend\n"
+    @test print_text("@noinline   function f(a::Int) # one\n return a end") == "@noinline function f(a::Int)                 # one\n    return a\nend\n"
     # A condition is a statement at the start of the body, with its comments.
     conditions = "function f(a::Int)::Int\n    # what the caller gives\n    requires(a > 0)\n    provides(r -> r > a)\n    return a + 1\nend\n"
     @test print_text(conditions) == conditions
@@ -266,17 +272,44 @@ end
     @test print_text(written) == written
     @test print_text("function f(c::Counter) declares( writes,c ,Counter.total ) ; return 1 end") ==
           "function f(c::Counter)\n    declares(writes, c, Counter.total)\n    return 1\nend\n"
+    # A `keeps` is a statement after the declarations, with its comments, and a set of restrictions is the value of a constant.
+    kept = "# the smaller language\nconst Algorithm = restrictions(no_outside_effect, ends) # of a sort\nconst Query = restrictions(Algorithm, reads_only)\n\n" *
+           "function f(a::Int)\n    declares(pure)\n    # why\n    keeps(Query, ends)                       # both\n    return a\nend\n"
+    @test print_text(kept) == kept
+    @test print_text("const A=restrictions( ends,reads_only ); function f(a::Int) keeps( A,ends ) ; return a end") ==
+          "const A = restrictions(ends, reads_only)\n\nfunction f(a::Int)\n    keeps(A, ends)\n    return a\nend\n"
+    long = join(("SetOfRestrictions$index" for index in 1:9), ", ")
+    @test all(line -> length(line) <= 160, split(print_text("const A = restrictions($long)\nfunction f()\n keeps($long)\n return 1\nend"), '\n'))
 
     @test print_text(CLOSURE_PROGRAM) == CLOSURE_PROGRAM
+    @test print_text(TUPLE_PROGRAM) == TUPLE_PROGRAM
+    # Two values or more stand without parentheses beside a tuple of places, and with them in each other place and where the line is too short.
+    @test print_text("function f(p)\n(a, b) = (1, 2); (a,) = p; c = 1, 2; return a, b\nend") ==
+          "function f(p)\n    a, b = 1, 2\n    (a,) = p\n    c = (1, 2)\n    return (a, b)\nend\n"
     # The comments in the block of a closure stay there. The closure that a call gets first goes behind its other values.
     @test print_text(WRITTEN_CLOSURES) == PRINTED_CLOSURES
 
+    # Type parameters stand behind the result type, and in the braces behind the name of a type.
+    generic = "function find(x::T, ::Type{S}; y::Val{:a})::Union{Nothing,T} where {T, S<:Vector{<:T}} # why\n    return new{T,S}(x, Box{S}[], Val{-1}())\nend\n"
+    @test print_text(generic) == generic
+    @test print_text("function Base.:(==)(x::Box{ T },y::Box{S}) where T where S<:Item\n return x.value==y.value;end") ==
+          "function Base.:(==)(x::Box{T}, y::Box{S}) where {S<:Item, T}\n    return x.value == y.value\nend\n"
+    @test print_text("mutable struct Pair{K,V <: Item}<:Base{K , V}; first::K ; end; abstract type Base{K,V<:Any}end;const Cell=Box{ Any }") ==
+          "mutable struct Pair{K, V<:Item} <: Base{K,V}\n    first::K\nend\n\nabstract type Base{K, V} end\n\nconst Cell = Box{Any}\n"
+    # A long signature with type parameters has a place for a new line, and no line is too long.
+    for count in 1:12, size in 1:12
+        arguments = join(["argument_$index::Vector{Type$index}" for index in 1:count], ", ")
+        parameters = join(["Type$index<:Item" for index in 1:size], ", ")
+        @test find_printer_fault("function f($arguments)::Vector{Type1} where {$parameters}\n return 1\nend") === nothing
+    end
+
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String) for file in CompilerInJulia.FILES]
-    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 5, different = 0)
+    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 7, different = 0)
     result = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 1000
-    result = compare_random_prints(MersenneTwister(21), 60)
+    # A small round. The comparison `printer` of `run-comparisons.jl` does the large rounds, with new seeds.
+    result = compare_random_prints(MersenneTwister(21), 16)
     @test result.different == 0
-    @test result.accepted > 300
+    @test result.accepted > 80
 end

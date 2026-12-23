@@ -197,7 +197,7 @@ The program of the probe comes into the repository as `test/WindowProgram.gl`, w
 - **What it does:** it opens a window, draws rectangles and a triangle, reads all pixels, puts an event into the queue and takes it out, and closes the window.
 - **Three runs:** as a test of the program in the server, as an executable, and in stock Julia. The pixels of the three runs must be equal.
 - **A machine without `libSDL2-2.0.so.0`** skips the test, and the output names the library. The run on GitHub
-  ([the short tests](the-tests-stay-short-and-github-does-the-heavy-work.md), step 4) installs its package, `libsdl2-2.0-0` on Ubuntu.
+  ([the short tests](../done/the-tests-stay-short-and-github-does-the-heavy-work.md), step 4) installs its package, `libsdl2-2.0-0` on Ubuntu.
 
 Steps 2 to 4 change this program to the new forms. So each step shows its forms in a program that a person can also start with a real window.
 

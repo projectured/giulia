@@ -7,52 +7,60 @@ digraph plan_map_language {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  C4S [label="C4 · scoped values\n(part 2 of step 4)", group=C];
+  J3 [label="Operations 3 ·\nkeywords, invoke"];
+  C4W [label="C4 · weak references\n(part 1 of step 4)"];
+  PR1 [label="Print 1 · output\nin a test", group=PR];
+  J2 [label="Operations 2 · brackets and\noperations of a struct", group=J];
   B1 [label="B · calls and closures\nstep 1, and parts 1 to 5\nof step 2", group=B];
   C2 [label="C · memory, exceptions\nsteps 1 and 2", group=C];
   A1 [label="A · values, library\nstep 1, parts 1 to 5 of step 2,\nparts 1 to 4 of step 3", group=A];
+  A5T [label="A5 · library: texts\nand numbers"];
   D1 [label="D · fields by name\nstep 1", group=D];
   W1 [label="Window, C libraries\nsteps 1 and 2", group=W];
   J1 [label="Operations 1 · probe", group=J];
+  A2 [label="A2 · plain tuples\n(part 6.1 of step 2)", group=A];
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  D2 [label="D2 · open uses\n(done on a branch)", group=D];
+  A4F [label="A4 · small forms,\ntypes above others\n(done on a branch)"];
   W3 [label="Window 3 · the\nmemory of C\n(done on a branch)", group=W];
-  PR1 [label="Print 1 · output\nin a test\n(done on a branch)", group=PR];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  C4W [label="C4 · weak references\n(in work)"];
-  J2 [label="Operations 2 · brackets and\noperations of a struct\n(in work)", group=J];
-  B3 [label="B3 · closures\npart 1 of 5 is done,\npart 2 is done on a branch", group=B];
-  B2 [label="B2 · abstract types\npart 6 of 6, before\nits land\n(in work)", group=B];
-  C3 [label="C3 · exceptions\nparts 1 to 3 of 6 are\ndone, part 4 is in work", group=C];
+  B4 [label="B4 · type parameters\npart 1 of 6 is done\n(part 2 in work)", group=B];
+  A2M [label="A2 · named tuples\n(in work)", group=A];
+  J4 [label="Operations 4 · two\nkinds of numbers\n(in work)"];
+  PR2 [label="Print 2 · texts\nwith values\n(in work)", group=PR];
+  H1 [label="First item 1 ·\npopfirst!\n(in work)"];
+  A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
+  P1 [label="Port 1 · the converter\nparts 1 and 2 of 3 are done,\npart 3 is in work", group=P];
+  B2 [label="B2 · abstract types\npart 6.3 of 6 is done,\n6.4 needs a quiet machine\n(in work)", group=B];
+  B3 [label="B3 · closures\nparts 1 to 4 of 5 are done,\nthe proof comes later", group=B];
+  C3 [label="C3 · exceptions\nparts 1 to 4 of 6 are done,\nthe proof comes later", group=C];
+
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  P1 [label="Port 1 · the converter\npart 1 of 3 is done\n(part 2 can start now)", group=P];
-  J3 [label="Operations 3 ·\nkeywords, invoke\n(can start now)"];
-  J4 [label="Operations 4 · two\nkinds of numbers\n(can start now)"];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  B4 [label="B4 · type parameters", group=B];
-  C4S [label="C4 · scoped values", group=C];
+  H2 [label="Struct as a function 2 ·\nthe call of a struct"];
+  H3 [label="Struct as a function 3 ·\nshort forms, such as ==(x)"];
   C4D [label="C4 · dictionaries,\niterate", group=C];
   C5 [label="C5 · check before\nan update", group=C];
-  A2 [label="A2 · plain tuples", group=A];
-  A2N [label="A2 · tuples of each\nlength, named tuples", group=A];
+  A2N [label="A2 · tuples of\neach length", group=A];
   A3 [label="A3 · arguments\nwith tuples", group=A];
-  A4 [label="A4 · texts, print", group=A];
-  A5 [label="A5 · library", group=A];
-  D2 [label="D2 · open uses", group=D];
+  A4R [label="A4 · ranges, lists\nfrom a rule", group=A];
+  A4P [label="A4 · print"];
   D3 [label="D3 · names as values", group=D];
   D4 [label="D4 · own getproperty", group=D];
   D5 [label="D5 · lists for rename\nand merge", group=D];
   W4 [label="Window 4 · Ref", group=W];
-  PR2 [label="Print 2 · texts\nwith values", group=PR];
   PR3 [label="Print 3 · println", group=PR];
   PR4 [label="Print 4 · parse,\ntryparse", group=PR];
   J5 [label="Operations 5 · open types", group=J];
@@ -66,7 +74,15 @@ digraph plan_map_language {
   C2 -> C4W;
   C4S -> C5;
   C4D -> C5;
-  A1 -> A2 -> A2N -> A3 -> A4 -> A5;
+  A1 -> A2 -> A2N -> A3;
+  A2 -> A2M -> A3;
+  A4F -> A4R -> A5;
+  A5T -> A5;
+  P1 -> A5;
+  B4 -> A4R;
+  J2 -> A4R;
+  B3 -> A4P;
+  J2 -> A4P;
   D1 -> D2 -> D3 -> D4 -> D5;
   B2 -> C3;
   B3 -> C4S;
@@ -76,9 +92,7 @@ digraph plan_map_language {
   B2 -> A2;
   B4 -> A2N;
   J3 -> A3;
-  B3 -> A4;
-  C3 -> A5;
-  C4D -> A4;
+  C4D -> A4R;
   B2 -> D2;
   B4 -> D4;
   J1 -> J2 -> J5;
@@ -90,18 +104,25 @@ digraph plan_map_language {
   J3 -> P3;
   J5 -> P4;
   J6 -> P4;
-  P1 -> P3 -> P4;
+  P3 -> P4;
   B4 -> P3;
   C3 -> P3;
   C4W -> P3;
   C4S -> P3;
   C4D -> P3;
   D4 -> P4;
-  A5 -> P4;
+  A5 -> P3;
+  A4P -> P3;
+  A3 -> P4;
   W1 -> W3 -> W4;
   B4 -> W4;
   W4 -> P4 [style=dashed];
   PR1 -> PR2 -> PR3 -> PR4;
   J2 -> PR2 [style=dashed];
-  PR3 -> A4;
+  PR3 -> A4P;
+  B3 -> H2 -> H3 -> A5;
+  B4 -> H3;
+  J5 -> H3;
+  H2 -> P3;
+  H1 -> P3;
 }

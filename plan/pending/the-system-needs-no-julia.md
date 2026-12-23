@@ -597,3 +597,28 @@ Part 4 ran on 2026-12-22. The design of section 13 holds. Each choice below is a
   closures that the reader takes and a test for the 12 closures with a list after an operator, which it refuses, so it has 93 tests.
   `NamesTest.gl` names the new constant `NAME_STACK_OVERFLOW_ERROR`, so its list has 147 constants. Part 5 starts from the `LanguageTest.jl` of
   this merge, with its 287 new lines.
+
+### The second merge of `main`, before part 5
+
+On 2026-12-23, `main` had 575 new commits, with closures, tuples, type parameters, own methods of the operations, calls with keywords that select their method when the
+program runs, restrictions and more facts about a method. The 12 Julia files of step 4 got 3,869 new lines in one day. 26 of the 314 tests in Giulia failed, all because
+`main` changed what the compiler accepts or says. Two Sonnet agents brought the Giulia files up to date, and I checked the texts of each change and samples of the tests.
+
+| File | Tests before | Tests now |
+|---|---|---|
+| `ReaderTest.gl` | 93 | 149 |
+| `PrinterTest.gl` | 57 | 72 |
+| `NamesTest.gl` | 3, with 147 constants | 3, with 165 constants |
+| `RequestTest.gl` | 11, with 25 requests | 15, with 38 requests |
+| `CheckerTest.gl` | 102 | 199 |
+| `CheckedProgramTest.gl` | 2 | 5 |
+| `QuestionTest.gl` | 40 | 78 |
+| `BinderTest.gl` | 6 | 6 |
+
+- **The list of the files:** `test/groups` needs each new file of the compiler. `TestProgramTest.jl` now compares the list with the one of `src/CompilerInJulia.jl`.
+- **The kept program:** "a kept program asks about a struct that an edit took away" compares with `compare_answers` of `src/` in Julia. In Giulia, a helper compares each answer of
+  the kept program with the one of a new program.
+- **What stays in Julia:** the new test sets of `BinderTest.jl`, which edit with `src/Edit.jl`, and the new checks that run machine code, start a server or use the random programs. They
+  go to steps 5 and 6, as the ones before them.
+- **Four new test files of the compiler** came to `main`: `TupleTest.jl` (1,223 lines), `ClosureTest.jl` (1,157), `WaitingCallsTest.jl` (617) and `ScopedValueTest.jl` (545). They are not
+  among the 12 files of section 13, so no part of step 4 moves them yet.

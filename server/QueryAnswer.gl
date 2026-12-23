@@ -401,9 +401,11 @@ end
 # The numbers in the store of the things that can have another part in one of two programs. A row of the store counts in one program and not in the other
 # only in a piece of a line of programs that the other one does not share.
 function list_changed_numbers(old_bound::BoundProgram, bound::BoundProgram)
-    old_line = old_bound.program.store.program_line
-    line = bound.program.store.program_line
-    store = bound.program.store.store
+    return list_line_changes(bound.program.store.store, old_bound.program.store.program_line, bound.program.store.program_line)
+end
+
+# The same for the programs with two lines.
+function list_line_changes(store::Store, old_line::ProgramLine, line::ProgramLine)
     numbers = Int[]
     is_listed = make_number_map()
     for index in 1:length(old_line.lines)
@@ -447,7 +449,7 @@ end
 # The parts of a thing in the first program, with the places and the names of the second one.
 function make_before_thing(old_bound::BoundProgram, bound::BoundProgram, old_index::Int)
     old = load_thing!(old_bound, old_index)
-    before = StoredThing(0, true, true, true, 0, old.short_number, 0, old.key, old.content, old.requires, old.provides, old.declares, old.kind, 0, 0)
+    before = StoredThing(0, true, true, true, 0, old.short_number, 0, old.key, old.content, old.requires, old.provides, old.declares, old.keeps, old.kind, 0, 0)
     before.name = move_name(old_bound, bound, old.name)
     before.slot = move_name(old_bound, bound, old.slot)
     before.group = move_thing(old_bound, bound, old.group)

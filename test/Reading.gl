@@ -1,5 +1,10 @@
 # The helpers of the tests of the reader: each one reads a text with the reader of the compiler.
 
+# A text of many lines, with a new line after the last one.
+function make_lines(lines::Vector{String})::String
+    return combine_texts([join_texts(lines, "\n"), "\n"])
+end
+
 # The slots of the definitions of a text, one in each line, or "" when the reader gives an error.
 function read_slot_lines(text::String)::String
     names = make_names()
@@ -116,6 +121,103 @@ function has_error_lines(text::String, lines::Vector{Int})::Bool
     end
     for index in 1:length(lines)
         if reading.error_lines[index] != lines[index]
+            return false
+        end
+    end
+    return true
+end
+
+# A function without arguments of its own around a signature.
+function make_signature_text(signature::String)::String
+    return combine_texts(["function ", signature, "\n return 1\nend"])
+end
+
+# The refused case of a function with a signature; its error is on the line of the `function`.
+function make_refused_signature(signature::String, part::String)::RefusedText
+    return RefusedText(make_signature_text(signature), 1, part)
+end
+
+# The refused case of a statement in a method with the type parameter `T`; its error is on the line of the statement.
+function make_refused_generic_body(statement::String, part::String)::RefusedText
+    return RefusedText(combine_texts(["function f(x::T) where {T}\n ", statement, "\n return 1\nend"]), 2, part)
+end
+
+# Whether a text has errors, and the message of each one holds a part.
+function has_errors_with_part(text::String, part::String)::Bool
+    reading = read_definitions(text, make_names())
+    for message in reading.error_messages
+        if !has_text_part(message, part)
+            return false
+        end
+    end
+    return length(reading.error_messages) > 0
+end
+
+# The name of the function of a text with one method, or "" when the reader gives another result.
+function read_function_name(text::String)::String
+    names = make_names()
+    reading = read_definitions(text, names)
+    if length(reading.error_lines) > 0 || length(reading.definitions) != 1
+        return ""
+    end
+    return get_text(names, reading.definitions[1].tree.name)
+end
+
+# A text, and what the reader must give for it.
+struct ExpectedText
+    text::String
+    expected::String
+end
+
+# The first case whose print is not the expected one, with this print, or "". The text of a case stands between `before` and `after`, and its print
+# between `printed_before` and `printed_after`.
+function find_wrong_form(cases::Vector{ExpectedText}, before::String, after::String, printed_before::String, printed_after::String)::String
+    for case in cases
+        printed = print_definitions(read_definitions(combine_texts([before, case.text, after]), make_names()))
+        if printed != combine_texts([printed_before, case.expected, printed_after])
+            return combine_texts([case.text, " gives ", printed])
+        end
+    end
+    return ""
+end
+
+# A signature of a method of `f`, and the slot of this method.
+struct SlotCase
+    signature::String
+    slot::String
+end
+
+# The first case whose method has another slot, or whose slot has types that do not give the slot again, or "".
+function find_wrong_slot(cases::Vector{SlotCase})::String
+    for case in cases
+        slot = read_slot_lines(make_signature_text(case.signature))
+        if slot != case.slot
+            return combine_texts([case.signature, " has the slot ", slot])
+        end
+        names = make_names()
+        types = String[]
+        for type in get_slot_types(names, get_number!(names, slot))
+            push!(types, get_text(names, type))
+        end
+        again = combine_texts(["f(", join_texts(types, ", "), ")"])
+        if again != slot
+            return combine_texts([case.signature, " has a slot whose types give ", again])
+        end
+    end
+    return ""
+end
+
+# Two signatures of one method.
+struct SignaturePair
+    one::String
+    other::String
+end
+
+# Whether the two signatures of each pair give one slot, and the reader refuses a text with both.
+function are_one_method(pairs::Vector{SignaturePair})::Bool
+    for pair in pairs
+        text = combine_texts([make_signature_text(pair.one), "\nfunction ", pair.other, "\n return 2\nend"])
+        if read_slot_lines(make_signature_text(pair.one)) != read_slot_lines(make_signature_text(pair.other)) || !is_rejected(text, 4, "two times")
             return false
         end
     end

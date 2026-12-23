@@ -23,7 +23,7 @@ Two forms cover each message:
 | client | server | the socket file `socket` in the folder of the store | a command, and its answer ([Client.c](../../runtime/Client.c)) |
 | server in Julia | compiler | a call of machine code in the same process | the arguments and the result of a function of the compiler ([CompilerMachine.c](../../src/CompilerMachine.c)) |
 | a server | LLVM, SQLite | the library, in the process | a text for LLVM and an object file; queries |
-| a server | `giulia run-tests`, `run-functions`, `compare-test-runs` | the input and the output of the new process | the header, a slot and a place for each entry of the program table, the tests; then an answer for each test |
+| a server | `giulia run-tests`, `run-functions`, `compare-test-runs` | the input and the output of the new process | the header, a slot and a place for each entry of the program table, the tests; then an answer for each test. The standard output of the program that runs there goes to `/dev/null`. |
 | run process | a copy for each test | `fork`, and memory that both share | the marks of the functions that ran, and the new rows of the table of selections, which are known after each outcome |
 | a server | a program that runs | the connection of the command `giulia run`, which stays open | at the start the state and the code file; then a message for each new program, with the entries that changed. The program answers each message with one byte. |
 | a server | git | processes of the command `git` | commits and files, for `load` |
@@ -33,7 +33,9 @@ Only the server in the language has the next ways:
 | From | To | Through | What goes |
 | --- | --- | --- | --- |
 | server | holder of a branch | a pair of sockets | `MESSAGE_REQUEST` with the connection of the agent, which goes with `SCM_RIGHTS`; `MESSAGE_END` |
-| holder, or a copy of it | server | the same pair | `MESSAGE_READY`, `MESSAGE_STARTED`, `MESSAGE_ANSWERED`, `MESSAGE_TAKEOVER`, `MESSAGE_STALE`, `MESSAGE_INSTANCE`, `MESSAGE_COPY`, `MESSAGE_BRANCH` ([Holder.gl](../../server/Holder.gl)) |
+| holder, or a copy of it | server | the same pair | `MESSAGE_READY`, `MESSAGE_STARTED`, `MESSAGE_ANSWERED`, `MESSAGE_TAKEOVER`, `MESSAGE_STALE`, `MESSAGE_INSTANCE`, `MESSAGE_EXCHANGE` ([Holder.gl](../../server/Holder.gl)) |
+| server | instance | the control socket of the instance, a pair of sockets | `MESSAGE_END`, and `MESSAGE_PLACE` with the new name of the instance |
+| instance | server | the same pair | `MESSAGE_BRANCH` after an update to another branch. The server also sees the end of the instance here |
 | server | the process of a request | a file that stands for the process (`pidfd`), in `epoll` | the end of the process. A second file holds the reason of a fault. |
 | request | compile processes | `fork` | a share of the functions for each process. The blocks go into the code file. |
 | request | instance | the socket file `instances/<name>` | a request of the instance, and its answer. One connection at a time. ([InstanceRun.c](../../runtime/InstanceRun.c)) |

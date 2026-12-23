@@ -74,20 +74,35 @@ end
 # A name or a type as the text has it. The long number of a thing and the mark of an argument are in quotes.
 function get_printed_name(names::TextTable, name::Int)::String
     text = get_text(names, name)
-    if is_vector_type(names, name)
-        return combine_texts(["Vector{", get_printed_name(names, get_element_type(names, name)), "}"])
-    elseif is_address_type(names, name)
-        return combine_texts(["Ptr{", get_printed_name(names, get_address_target(names, name)), "}"])
-    elseif is_union_type(names, name)
-        members = String[]
-        for member in get_member_types(names, name)
-            push!(members, get_printed_name(names, member))
+    if is_limit(names, name)
+        return combine_texts(["<:", get_printed_name(names, get_limit_type(names, name))])
+    elseif is_tuple_type(names, name)
+        return get_printed_tuple_type(names, name)
+    elseif has_braces(names, name)
+        parts = String[]
+        for part in get_type_arguments(names, name)
+            push!(parts, get_printed_name(names, part))
         end
-        return combine_texts(["Union{", join_texts(members, ","), "}"])
-    elseif is_thing_number(text) || is_argument_mark(text)
+        return combine_texts([get_printed_name(names, get_type_family(names, name)), "{", join_texts(parts, ","), "}"])
+    elseif is_thing_number(text) || is_argument_mark(text) || is_parameter_mark(text)
         return combine_texts(["var\"", text, "\""])
     end
     return text
+end
+
+# A tuple type as the text has it. More than three parts of one type are one type and their count, as Julia prints them.
+function get_printed_tuple_type(names::TextTable, type::Int)::String
+    parts = get_part_types(names, type)
+    texts = String[]
+    is_same = length(parts) > 3
+    for part in parts
+        push!(texts, get_printed_name(names, part))
+        is_same = is_same && part == parts[1]
+    end
+    if is_same
+        return combine_texts(["NTuple{", make_number_text(length(parts)), ",", texts[1], "}"])
+    end
+    return combine_texts([TUPLE_TYPE_START, join_texts(texts, ","), "}"])
 end
 
 function print_spaces!(printer::Printer, count::Int)
@@ -196,6 +211,9 @@ function print_statement!(printer::Printer, node::Node)
         print_type_head!(printer, node)
         print_body!(printer, node, get_field_block(node))
     elseif node.kind == NODE_FUNCTION || node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
+        if has_noinline(node)
+            print!(printer, "@noinline ")
+        end
         print_signature!(printer, node)
         print_body!(printer, node, node.children[3])
     elseif node.kind == NODE_IF && !is_guard(node)
@@ -209,7 +227,11 @@ function print_statement!(printer::Printer, node::Node)
         print_try!(printer, node)
     elseif node.kind == NODE_FOR
         print!(printer, "for ")
-        print_name!(printer, node.name)
+        if node.name == 0
+            print_type_list!(printer, node.children[3].children, 4)
+        else
+            print_name!(printer, node.name)
+        end
         print!(printer, " in ")
         values = node.children[1]
         print_value!(printer, values, is_operation(values) && get_rank(values.name) < RANK_PIPE, 0)
@@ -220,13 +242,47 @@ function print_statement!(printer::Printer, node::Node)
     end
 end
 
-# Print the name of a type that a definition makes, and its supertype.
+# Print the name of a type that a definition makes, its type parameters, and its supertype.
 function print_type_head!(printer::Printer, node::Node)
     print_name!(printer, node.name)
+    print_type_parameters!(printer, node)
     if get_supertype(node) != NAME_ANY
         print!(printer, " <: ")
         print_name!(printer, get_supertype(node))
     end
+end
+
+# Print the type parameters of a definition in braces, as `{T, S<:Item}`, or nothing when it has none. One that does not fit starts a new line.
+function print_type_parameters!(printer::Printer, node::Node)
+    if !has_type_parameters(node)
+        return
+    end
+    parameters = get_type_parameters(node)
+    print!(printer, "{")
+    column = get_next_column(printer)
+    for index in 1:length(parameters)
+        text = get_parameter_text(printer, parameters[index])
+        if index > 1
+            print!(printer, ",")
+            if get_width(printer) + 2 + ncodeunits(text) > LINE_LIMIT
+                end_line!(printer)
+                print_spaces!(printer, column)
+            else
+                print!(printer, " ")
+            end
+        end
+        print!(printer, text)
+    end
+    print!(printer, "}")
+end
+
+# A type parameter with its limit. The limit `Any` is not written.
+function get_parameter_text(printer::Printer, parameter::Node)
+    name = get_printed_name(printer.names, parameter.name)
+    if parameter.children[1].name == NAME_ANY
+        return name
+    end
+    return combine_texts([name, "<:", get_printed_name(printer.names, parameter.children[1].name)])
 end
 
 function print_simple_statement!(printer::Printer, node::Node)
@@ -244,8 +300,7 @@ function print_simple_statement!(printer::Printer, node::Node)
         print!(printer, " = ")
         print_value!(printer, node.children[1], false, 0)
     elseif node.kind == NODE_ASSIGNMENT
-        print_value!(printer, node.children[1], false, 2)
-        print_assigned_value!(printer, node.children[2])
+        print_assignment!(printer, node, false)
     elseif node.kind == NODE_RETURN
         print!(printer, "return")
         if length(node.children) > 0
@@ -264,9 +319,45 @@ function print_simple_statement!(printer::Printer, node::Node)
         print_condition!(printer, node)
     elseif node.kind == NODE_DECLARES
         print_declaration!(printer, node)
+    elseif node.kind == NODE_KEEPS
+        print!(printer, "keeps(")
+        print_list!(printer, node.children, 1, 1)
+        print!(printer, ")")
     else
         print_value!(printer, node, false, 0)
     end
+end
+
+# Print an assignment. Two places or more stand without parentheses, and so do the values that they get. In parentheses, and where they do not fit into the
+# line, both have parentheses of their own, because Julia reads `(a, b = 1, 2)` as a tuple with a name.
+function print_assignment!(printer::Printer, node::Node, is_enclosed::Bool)
+    places = node.children[1]
+    value = node.children[2]
+    if is_enclosed || places.kind != NODE_TUPLE || !print_open_tuple!(printer, places, "", 2)
+        print_value!(printer, places, false, 2)
+        print_assigned_value!(printer, value)
+    elseif value.kind != NODE_TUPLE || !print_open_tuple!(printer, value, " = ", 0)
+        print_assigned_value!(printer, value)
+    end
+end
+
+# Print the parts of a tuple in one line and without parentheses, after a text. When it has fewer than two parts or does not fit, print nothing and
+# return `false`.
+function print_open_tuple!(printer::Printer, node::Node, start::String, rest::Int)
+    if length(node.children) < 2 || has_long_closure(printer, node)
+        return false
+    end
+    count = length(printer.bytes)
+    was_flat = printer.is_flat
+    print!(printer, start)
+    printer.is_flat = true
+    print_list!(printer, node.children, 1, rest)
+    printer.is_flat = was_flat
+    if was_flat || get_width(printer) + rest <= LINE_LIMIT
+        return true
+    end
+    remove_bytes!(printer, count)
+    return false
 end
 
 # Print ` = value`. A value that does not fit starts a new line.
@@ -362,7 +453,11 @@ end
 
 function print_enclosed_statement!(printer::Printer, statement::Node)
     print!(printer, "(")
-    print_simple_statement!(printer, statement)
+    if statement.kind == NODE_ASSIGNMENT
+        print_assignment!(printer, statement, true)
+    else
+        print_simple_statement!(printer, statement)
+    end
     print!(printer, ")")
 end
 
@@ -395,13 +490,15 @@ end
 # Print the head of a method, or that of a closure, which can be without a name.
 function print_signature!(printer::Printer, node::Node)
     print!(printer, "function ")
-    if node.name != 0
+    if node.kind == NODE_FUNCTION
+        print!(printer, get_method_name(printer.names, node.name))
+    elseif node.name != 0
         print_name!(printer, node.name)
     end
     print_signature_rest!(printer, node, 0)
 end
 
-# Print the arguments and the result type of a function. `rest` letters after them must fit into the line.
+# Print the arguments, the result type and the type parameters of a function. `rest` letters after them must fit into the line.
 function print_signature_rest!(printer::Printer, node::Node, rest::Int)
     print!(printer, "(")
     result_type = node.children[2]
@@ -409,11 +506,30 @@ function print_signature_rest!(printer::Printer, node::Node, rest::Int)
     if result_type.kind != NODE_NONE
         size = size + 2 + ncodeunits(get_printed_name(printer.names, result_type.name))
     end
-    print_list!(printer, node.children[1].children, 1, size)
+    if has_type_parameters(node)
+        size = size + 9 + ncodeunits(get_parameter_text(printer, get_type_parameters(node)[1]))
+    end
+    print_arguments!(printer, node, size)
     print!(printer, ")")
     if result_type.kind != NODE_NONE
         print!(printer, "::")
         print_name!(printer, result_type.name)
+    end
+    if has_type_parameters(node)
+        print!(printer, " where ")
+        print_type_parameters!(printer, node)
+    end
+end
+
+# Print the arguments of a function without their parentheses. In a closure without a name, a `,` stands after a single argument that is taken apart,
+# because `((a, b)) -> a` has two arguments in Julia.
+function print_arguments!(printer::Printer, node::Node, rest::Int)
+    arguments = node.children[1].children
+    if node.kind == NODE_CLOSURE && node.name == 0 && length(arguments) == 1 && has_part_names(arguments[1])
+        print_list!(printer, arguments, 1, rest + 1)
+        print!(printer, ",")
+    else
+        print_list!(printer, arguments, 1, rest)
     end
 end
 
@@ -530,6 +646,31 @@ function measure_value!(printer::Printer, node::Node)
     return width
 end
 
+# The number of the letters from the bracket before a list to the first place for a new line. A value in one piece stays in the line of the bracket.
+function measure_list_start!(printer::Printer, nodes::Vector{Node}, first::Int, rest::Int)
+    size = 1
+    if first > length(nodes)
+        size = rest + 2
+    elseif is_one_piece(nodes[first])
+        size = 2 + measure_value!(printer, nodes[first])
+        if first == length(nodes)
+            size = size + rest
+        end
+    end
+    return size
+end
+
+# Whether no new line can start in the text of a value.
+function is_one_piece(node::Node)::Bool
+    if length(node.children) == 0 || node.kind == NODE_EMPTY_ARRAY
+        return true
+    elseif node.kind == NODE_FIELD || node.kind == NODE_TYPED_VALUE || node.kind == NODE_CALL && node.name == NAME_NOT ||
+           node.kind == NODE_CALL && node.name == NAME_MINUS && length(node.children) == 1
+        return is_one_piece(node.children[1])
+    end
+    return false
+end
+
 # The spaces before the next lines of a list or of an operation that starts here.
 function get_next_column(printer::Printer)
     column = get_width(printer)
@@ -587,6 +728,10 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         end
     elseif node.kind == NODE_TEXT
         print_quoted_text!(printer, get_text(printer.names, node.name))
+    elseif node.kind == NODE_RESTRICTIONS
+        print!(printer, "restrictions(")
+        print_list!(printer, node.children, 1, rest + 1)
+        print!(printer, ")")
     elseif node.kind == NODE_FIELD
         name = get_printed_name(printer.names, node.name)
         object = node.children[1]
@@ -594,12 +739,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print!(printer, ".")
         print!(printer, name)
     elseif node.kind == NODE_INDEX
-        # An index in one piece stays in the line of the bracket.
-        size = 1
-        if length(node.children[2].children) == 0
-            size = rest + 2 + measure_value!(printer, node.children[2])
-        end
-        print_value!(printer, node.children[1], !can_have_suffix(node.children[1]), size)
+        print_value!(printer, node.children[1], !can_have_suffix(node.children[1]), measure_list_start!(printer, node.children, 2, rest))
         print!(printer, "[")
         print_list!(printer, node.children, 2, rest + 1)
         print!(printer, "]")
@@ -610,7 +750,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif node.kind == NODE_EMPTY_ARRAY
         print_name!(printer, node.children[1].name)
         print!(printer, "[]")
-    elseif node.kind == NODE_LIST
+    elseif node.kind == NODE_LIST || node.kind == NODE_TUPLE
         print_type_list!(printer, node.children, rest)
     elseif node.kind == NODE_PARAMETERS
         print_name!(printer, node.name)
@@ -621,8 +761,15 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_c_call!(printer, node, rest)
     elseif node.kind == NODE_CALL
         print_call!(printer, node, rest)
+    elseif node.kind == NODE_INVOKE
+        parts = [make_node(NODE_NAME, node.children[1].name, Node[]), node.children[2]]
+        for value in node.children[1].children
+            push!(parts, value)
+        end
+        print_name!(printer, NAME_INVOKE)
+        print_call_values!(printer, parts, 1, rest)
     elseif node.kind == NODE_VALUE_CALL
-        print_value!(printer, node.children[1], !can_have_suffix(node.children[1]), 1)
+        print_value!(printer, node.children[1], !can_have_suffix(node.children[1]), measure_list_start!(printer, node.children, 2, rest))
         print_call_values!(printer, node.children, 2, rest)
     elseif node.kind == NODE_CLOSURE
         print_closure!(printer, node, rest)
@@ -647,10 +794,13 @@ end
 # A name with the type `Any` is without a type.
 function print_typed_name!(printer::Printer, node::Node)
     type = node.children[1]
-    if node.name != 0
+    has_names = has_part_names(node)
+    if has_names
+        print_type_list!(printer, node.children[3].children, 0)
+    elseif node.name != 0
         print_name!(printer, node.name)
     end
-    if node.name == 0 || type.name != NAME_ANY
+    if node.name == 0 && !has_names || type.name != NAME_ANY
         print!(printer, "::")
         print_name!(printer, type.name)
     end
@@ -680,6 +830,13 @@ function print_call!(printer::Printer, node::Node, rest::Int)
     elseif node.name == NAME_NOT
         print!(printer, "!")
         print_value!(printer, node.children[1], takes_rest(node.children[1]), rest)
+    elseif node.name == NAME_SCOPED_VALUE && node.children[1].kind == NODE_TYPED_VALUE
+        value = node.children[1]
+        print!(printer, "ScopedValue{")
+        print_name!(printer, value.children[2].name)
+        print!(printer, "}(")
+        print_value!(printer, value.children[1], false, rest + 1)
+        print!(printer, ")")
     else
         print_name!(printer, node.name)
         print_call_values!(printer, node.children, 1, rest)
@@ -716,9 +873,9 @@ function print_call_values!(printer::Printer, values::Vector{Node}, first::Int, 
     print_closure_block!(printer, closure, indent)
 end
 
-# Whether the closure that a call gets first is a `do` block, which can not say its result type.
+# Whether the closure that a call gets first is a `do` block.
 function is_do_block(printer::Printer, node::Node)
-    return node.kind == NODE_CLOSURE && node.children[2].kind == NODE_NONE && !is_short_closure(printer, node)
+    return node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
 end
 
 # Print a closure as `x -> value`, or as `function (x) … end` with its block in lines of its own.
@@ -734,7 +891,7 @@ function print_closure!(printer::Printer, node::Node, rest::Int)
         print_name!(printer, arguments[1].name)
     else
         print!(printer, "(")
-        print_list!(printer, arguments, 1, 4)
+        print_arguments!(printer, node, 4)
         print!(printer, ")")
     end
     print!(printer, " -> ")
@@ -827,6 +984,7 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
     print_next_value!(printer, right, needs_parentheses(node, right, false), rest, " ", column)
 end
 
+# Print the parts of a tuple, or the types of a `ccall`, in parentheses. One part has a `,` after it.
 function print_type_list!(printer::Printer, types::Vector{Node}, rest::Int)
     print!(printer, "(")
     if length(types) == 1
@@ -928,8 +1086,8 @@ end
 
 # Whether a field, an index, a call or a type can follow a value without parentheses.
 function can_have_suffix(node::Node)
-    return node.kind == NODE_NAME || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY ||
-           node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_CALL && !is_operation(node) && node.name != NAME_NOT
+    return node.kind == NODE_NAME || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
+           node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_CALL && !is_operation(node) && node.name != NAME_NOT
 end
 
 # Whether a value of an operation is in parentheses. The operators of bits always need them beside another operator, because
@@ -950,12 +1108,15 @@ function needs_parentheses(node::Node, value::Node, is_left::Bool)
     return rank == RANK_COMPARISON || is_left == (rank <= RANK_AND || rank == RANK_POWER)
 end
 
-# Whether the value before an operator is in parentheses. Julia reads `-2 ^ 2` as `-(2 ^ 2)`, so a number with a sign before `^` is in them.
+# Whether the value before an operator is in parentheses. Julia reads `-2 ^ 2` as `-(2 ^ 2)` and `!a ^ 2` as `!(a ^ 2)`, so a number with a sign and a
+# value with a `!` are in them before `^`.
 function needs_left_parentheses(printer::Printer, node::Node, value::Node)
     if needs_parentheses(node, value, true)
         return true
     elseif node.name != NAME_POWER
         return false
+    elseif value.kind == NODE_CALL && value.name == NAME_NOT
+        return true
     elseif value.kind == NODE_INTEGER
         digits = find_note(printer, value, NOTE_DIGITS)
         return value.name < 0 || digits != "" && get_byte(digits, 1) == 43

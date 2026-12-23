@@ -2,26 +2,31 @@
 
 using Giulia: build_server
 
-load_helpers("ServerUse")
+load_helpers("NamedProgram", "ServerUse")
 
-"The server, which each process of the tests uses. The build keeps the machine code of the functions that did not change."
+"""
+The server, which each process of the tests uses. The test command gives its path in `GIULIA_TEST_SERVER`. Without the path, the first use builds the
+server, and the build keeps the machine code of the functions that did not change.
+"""
 const get_server_program = OncePerProcess{String}() do
-    build_server(joinpath(dirname(@__DIR__), "build"))
+    get(() -> build_server(joinpath(dirname(@__DIR__), "build")), ENV, "GIULIA_TEST_SERVER")
 end
 
 """
 Start the server of a folder. Return its process when it is ready. With a seed, each edit gives the same numbers to its new things in each run. `settings` are
-those of the compiler. With others than before, the server checks each program again.
+those of the compiler. With others than before, the server checks each program again. `search_each` is the count of new values between two searches for free
+memory, in the server and in its run processes.
 """
-function start_new_server(folder; seed = 0, settings = get(ENV, "GIULIA_SETTINGS", ""))
-    process = open(pipeline(addenv(`$(get_server_program()) start $folder`, "GIULIA_SEED" => string(seed), "GIULIA_SETTINGS" => settings); stderr))
+function start_new_server(folder; seed = 0, settings = get(ENV, "GIULIA_SETTINGS", ""), search_each = get(ENV, "GIULIA_SEARCH_EACH", nothing))
+    process = open(pipeline(addenv(`$(get_server_program()) start $folder`, "GIULIA_SEED" => string(seed), "GIULIA_SETTINGS" => settings,
+                                 "GIULIA_SEARCH_EACH" => search_each); stderr))
     startswith(readline(process), "The server is ready.") || error("the server did not start")
     return process
 end
 
-"Call a function with a function that sends a command to the server of a folder. `seed` is that of `start_new_server`."
-function with_new_server(action, folder; seed = 0)
-    process = start_new_server(folder; seed)
+"Call a function with a function that sends a command to the server of a folder. The options are those of `start_new_server`."
+function with_new_server(action, folder; options...)
+    process = start_new_server(folder; options...)
     try
         action((arguments...; options...) -> send_command(folder, arguments...; options...))
     finally
@@ -42,4 +47,19 @@ function list_process_tree(process_id, depth = 1)
         end
     end
     return found
+end
+
+"Call a function with a function that sends a command for the branch `main` to both servers, checks that the answers are equal, and returns the answer."
+function with_both_servers(action)
+    with_server(; draw_seed = () -> UInt64(7)) do server
+        with_new_server(mktempdir(); seed = 7) do send
+            function ask(command, arguments...; input = "")
+                expected = ask_server(server, command, "main", arguments...; input)
+                code, text = send(command, "main", arguments...; input)
+                @test (code == 0, hide_numbers(text)) == (expected.is_good, hide_numbers(expected.text))
+                return text
+            end
+            action(ask)
+        end
+    end
 end

@@ -319,7 +319,38 @@ function remove_left_out_things!(whole::WholeEdit)
         if thing.kind == NODE_FUNCTION_NAME && get_entry(whole.given, index) == 0
             remove_left_out_function!(whole, index)
         elseif thing.kind != NODE_FUNCTION && is_missing(whole, index)
-            remove_thing!(bound, index)
+            remove_left_out_definition!(whole, index)
+        end
+    end
+end
+
+# Remove a struct or a constant. When a method of the struct stays in a group that the text is not about, the thing is a function now, as after a load.
+# The function goes directly before the first of these methods, where no text needs its line.
+function remove_left_out_definition!(whole::WholeEdit, index::Int)
+    bound = whole.bound
+    remove_thing!(bound, index)
+    has_method = false
+    for member in load_members!(bound, index)
+        has_method = has_method || load_thing!(bound, member).kind == NODE_FUNCTION && !is_covered(whole, member)
+    end
+    if !has_method
+        return
+    end
+    set_content!(bound, index, make_function_line(bound, index))
+    for group in list_group_files(bound)
+        sort_members!(bound, group.index)
+        order = Int[]
+        for member in load_members!(bound, group.index)
+            thing = load_thing!(bound, member)
+            if has_method && thing.kind == NODE_FUNCTION && thing.owner == index && !is_covered(whole, member)
+                has_method = false
+                push!(order, index)
+            end
+            push!(order, member)
+        end
+        if !has_method
+            order_group!(bound, group.index, order)
+            return
         end
     end
 end
@@ -336,7 +367,7 @@ function remove_left_out_function!(whole::WholeEdit, index::Int)
             has_lost_method = true
         end
     end
-    if length(load_members!(bound, index)) == 0 && (is_covered(whole, index) || has_lost_method && find_byte(thing.content, 35) == 0)
+    if !is_language_thing(thing) && length(load_members!(bound, index)) == 0 && (is_covered(whole, index) || has_lost_method && find_byte(thing.content, 35) == 0)
         remove_thing!(bound, index)
     end
 end
@@ -362,9 +393,10 @@ function make_function_line(bound::BoundProgram, index::Int)
 end
 
 # Whether the line of a function goes before its first method in the text. It does not leave another group where the function has a method. A
-# struct has its own definition in the text.
+# struct has its own definition in the text, and a function of the language has no line.
 function is_line_following(whole::WholeEdit, owner::Int)
-    if load_thing!(whole.bound, owner).kind != NODE_FUNCTION_NAME || get_entry(whole.lines, owner) != LINE_FOLLOWS
+    thing = load_thing!(whole.bound, owner)
+    if thing.kind != NODE_FUNCTION_NAME || is_language_thing(thing) || get_entry(whole.lines, owner) != LINE_FOLLOWS
         return false
     elseif is_covered(whole, owner)
         return true

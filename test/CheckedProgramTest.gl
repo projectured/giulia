@@ -54,6 +54,30 @@ struct BlockCase
     error_slot::String
 end
 
+# The obstacle of each function that can not run, as `slot => definition`, in the order of the slots.
+function describe_obstacles(checked::CheckedText)::String
+    texts = String[]
+    for check in checked.checks
+        if check.is_function
+            error_slot = find_obstacle_slot(checked, check.slot)
+            if error_slot != ""
+                push!(texts, combine_texts([check.slot, " => ", error_slot]))
+            end
+        end
+    end
+    sort_texts!(texts)
+    return join_texts(texts, "; ")
+end
+
+# The one message of the errors of a slot, or "" when the slot has no error or more than one.
+function find_only_message(checked::CheckedText, slot::String)::String
+    errors = get_slot_check(checked, slot).errors
+    if length(errors) != 1
+        return ""
+    end
+    return errors[1].message
+end
+
 # The first text where another definition stops `g()`, or where `g()` names a slot without a definition as its block, or "".
 function find_first_wrong_block(cases::Vector{BlockCase})::String
     for block_case in cases
@@ -86,10 +110,14 @@ function test_checked_program_gives_no_type_to_functions_that_begin_to_call_each
     return !is_valid_function(program, "f()") && !is_valid_function(program, "g()")
 end
 
-# A slot with keywords or of default values that is not valid
+# A slot without a definition that is not valid
 
-function test_checked_program_blocks_a_slot_of_a_method_by_its_definition()
+function test_checked_program_blocks_a_slot_without_a_definition_by_the_definition_that_it_comes_from()
     bad = "function bad()\n return nothing_here()\nend\n"
+    box = "struct Box <: Shape\n size::Int\nend\n"
+    selected = combine_texts([bad, "function f(a::Any; j::Int = 1)::Int\n return j\nend\n",
+                              "function f(a::Int; j::Int = 1, k::Int = 2)::Int\n return a + j + k + bad()\nend\n",
+                              "function g()\n items = Any[]\n return f(items[1]; j = 3)\nend\n"])
     return find_first_wrong_block([
         # The body waits for `bad()`, so the slot of the call has no result type.
         BlockCase(combine_texts([bad, "function f(a::Int; j::Int = 1, k::Int = 2)\n return a + j + k + bad()\nend\nfunction g()\n return f(1; k = 3)\nend\n"]), "bad()"),
@@ -101,5 +129,93 @@ function test_checked_program_blocks_a_slot_of_a_method_by_its_definition()
         # A default value with an error. The definition has the error also when the call gives that keyword.
         BlockCase("function f(a::Int; j::Int = 1, k::Int = nothing_here())\n return a\nend\nfunction g()\n return f(1; j = 1)\nend\n", "f(Int)"),
         BlockCase("function f(a::Int; j::Int = nothing_here(), k::Int = 2)::Int\n return a\nend\nfunction g()\n return f(1; j = 1)\nend\n", "f(Int)"),
-        BlockCase("function f(a::Int, b::Int = nothing_here())::Int\n return a\nend\nfunction g()\n return f(1)\nend\n", "f(Int, Int)")]) == ""
+        BlockCase("function f(a::Int, b::Int = nothing_here())::Int\n return a\nend\nfunction g()\n return f(1)\nend\n", "f(Int, Int)"),
+        # A call that selects its method when the program runs reaches the slot with keywords of each method that can fit.
+        BlockCase(selected, "bad()"),
+        # A default constructor has no definition of its own, so its struct has the error, also when the call selects it when the program runs.
+        BlockCase(combine_texts([box, "function g()\n return Box(1)\nend\n"]), "Box"),
+        BlockCase(combine_texts([box, "function keep(x)::Any\n return x\nend\nfunction g()\n return Box(keep(1))\nend\n"]), "Box")]) == ""
+end
+
+# A call with keywords
+
+# A call in `g(a::B)` and the message of its error.
+struct KeywordCall
+    call::String
+    message::String
+end
+
+# The function asks for no result type after its first obstacle, so it names a slot with keywords that no method has.
+function test_checked_program_tells_the_error_of_a_keyword_after_the_error_of_an_argument_is_gone()
+    definitions = combine_texts(["struct B <: Missing\nend\nstruct A\nend\nfunction A(x::Int; k::Int = 1)\n return 1\nend\n",
+                                 "function f(x::Int; k::Int = 1)\n return 1\nend\n"])
+    calls = [KeywordCall("A(; k = 2)", "A() has no keyword k"), KeywordCall("A(1; q = 2)", "A(Int) has no keyword q"),
+             KeywordCall("f(1; q = 2)", "f(Int) has no keyword q"), KeywordCall("f(1; k = \"a\")", "the keyword k of f(Int) needs Int, the call gives String")]
+    for entry in calls
+        text = combine_texts([definitions, "function g(a::B)\n ", entry.call, "\n return 1\nend\n"])
+        checked = check_text(text)
+        if length(get_slot_check(checked, "g(B)").errors) != 0 || describe_obstacles(checked) != "g(B) => B"
+            return false
+        end
+        if find_only_message(check_text(replace_text(text, " <: Missing", "")), "g(B)") != entry.message
+            return false
+        end
+    end
+    return true
+end
+
+# The fields of a struct `A`, the methods with its name, a call of it, and the message of the error of the call.
+struct ConstructorCall
+    fields::String
+    methods::String
+    call::String
+    message::String
+end
+
+# A method of the struct with this keyword takes the call.
+function test_checked_program_gives_a_default_constructor_no_keywords()
+    method = "function A(x::Int, y::Int)\n return 1\nend\n"
+    calls = [ConstructorCall("", "", "A(; k = 2)", "A() has no keyword k"), ConstructorCall(" x::Int\n", "", "A(1; k = 2)", "A(Int) has no keyword k"),
+             ConstructorCall(" x::Int\n", method, "A(1; k = 2)", "A(Int) has no keyword k"),
+             ConstructorCall(" x::Int\n", "", "A(a; k = 2)", "A(Int) has no keyword k")]
+    for entry in calls
+        text = combine_texts(["struct A\n", entry.fields, "end\n", entry.methods, "function g(a::Int)\n ", entry.call, "\n return 1\nend\n"])
+        if find_only_message(check_text(text), "g(Int)") != entry.message
+            return false
+        end
+    end
+    keyword = "struct A\n x::Int\nend\nfunction A(x; k::Int = 1)\n return k\nend\nfunction g()\n return A(1; k = 2)\nend\n"
+    return length(get_slot_check(check_text(keyword), "g()").errors) == 0
+end
+
+# A call that can select the default constructor of a struct with an error
+
+# The definitions of `Row` and of its parts, and the definition whose error stops `use`.
+struct RowCase
+    rows::String
+    blocking::String
+    obstacle::String
+end
+
+# A function `use` with a value of an open type calls `Row`, which has a method beside its default constructor.
+function find_first_wrong_row(cases::Vector{RowCase})::String
+    beside = "function Row()\n return\nend\nfunction use(value)\n return Row(value)\nend\n"
+    for row_case in cases
+        checked = check_text(combine_texts([row_case.rows, beside]))
+        check = get_slot_check(checked, "use(Any)")
+        found = combine_texts([check.blocked_by, "; ", describe_obstacles(checked)])
+        if length(check.errors) != 0 || found != combine_texts([row_case.blocking, "; use(Any) => ", row_case.obstacle])
+            return combine_texts([row_case.rows, "=> ", found])
+        end
+    end
+    return ""
+end
+
+# `Row` has no error when its field can hold a value of another type. So the type with the error blocks the function.
+function test_checked_program_blocks_a_call_of_a_struct_with_an_error_by_the_struct()
+    return find_first_wrong_row([
+        RowCase("struct Row\n size::Missing\nend\n", "Row", "Row"),
+        RowCase("struct Row <: Missing\n size::Int\nend\n", "Row", "Row"),
+        RowCase("struct Part\n size::Missing\nend\nstruct Row\n part::Part\nend\n", "Row", "Part"),
+        RowCase("struct Part\n part::Part\nend\nstruct Row\n part::Union{Int,Part}\nend\n", "Part", "Part")]) == ""
 end
