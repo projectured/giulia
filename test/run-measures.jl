@@ -935,7 +935,7 @@ end
 function measure_work()
     folder = mktempdir()
     try
-        tests = measure_julia_command(joinpath("test", "runtests.jl"), "--processes", "8")
+        tests = measure_julia_command(joinpath("test", "runtests.jl"), "--part", "1/1", "--processes", "8")
         build = measure_julia_command("--threads", "auto", joinpath("server", "build.jl"), folder)
         return [MeasureResult("all test files in 8 processes", tests), MeasureResult("a build of the server into an empty folder", build)]
     finally
