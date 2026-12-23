@@ -35,6 +35,7 @@
 #   keeps read   the method gives the array of the list to a method that only reads it, so it needs no check.
 #   keeps made   each pass makes a value of a struct that can not change.
 #   keeps loop   one call assigns the field of one list many times.
+#   keeps given  the method assigns the field and then gives the list to a method that reads it, so the condition runs before this call and at the end.
 #
 # Run: julia --startup-file=no --project probe/declaration-costs.jl [<program> ...]
 #
@@ -447,6 +448,16 @@ const KEEPS_MADE = make_keeps_program("""
     end
     """, "get_size(Span(rem(index, 1000), 1000))", 200_000_000)
 
+const KEEPS_GIVEN = make_keeps_program("""
+    function read_next(list::List, index::Int)
+        return list.items[index]
+    end
+    function give_list!(list::List, index::Int)
+        list.count = index - 1
+        return read_next(list, index)
+    end
+    """, "give_list!(list, 1 + rem(index, 1000))", 100_000_000)
+
 const KEEPS_LOOP = make_keeps_program("""
     function set_counts!(list::List, count::Int)
         for index in 1:count
@@ -480,7 +491,8 @@ function run_measure()
                                 ("ends-self", ENDS_SELF), ("ends-pair", ENDS_PAIR), ("ends-far", ENDS_FAR), ("loop-search", LOOP_SEARCH), ("loop-sum", LOOP_SUM),
                                 ("throws-small", THROWS_SMALL), ("throws-open", THROWS_OPEN), ("throws-catch", THROWS_CATCH),
                                 ("makes-small", MAKES_SMALL), ("makes-open", MAKES_OPEN),
-                                ("keeps-field", KEEPS_FIELD), ("keeps-array", KEEPS_ARRAY), ("keeps-read", KEEPS_READ), ("keeps-made", KEEPS_MADE), ("keeps-loop", KEEPS_LOOP))
+                                ("keeps-field", KEEPS_FIELD), ("keeps-array", KEEPS_ARRAY), ("keeps-read", KEEPS_READ), ("keeps-made", KEEPS_MADE), ("keeps-loop", KEEPS_LOOP),
+                                ("keeps-given", KEEPS_GIVEN))
             isempty(ARGS) || name in ARGS || continue
             level_2, level_0, without = compare_levels(giulia, name, program)
             println("$name: level 2 ", format_time(level_2), ", level 0 ", format_time(level_0), ", level 2 without the declaration ", format_time(without),

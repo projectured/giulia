@@ -2052,7 +2052,7 @@ programs against the model.
 **The measures of part 4.** Each limit is a proposal of the assistant.
 
 - **Measure 1 holds:** the check of each definition of the compiler takes 0.66 s, the local facts 0.21 s and the summaries 0.85 s, the median of 3 rounds. This is 1.6 times the time of the check, and the limit is 3 times.
-- **Measure 4 holds:** the machine code of the 383 functions that the language tests of both branches have is the same text at each of the three levels.
+- **Measure 4 holds:** the machine code of the 386 functions that the language tests of both branches have is the same text at each of the three levels, also after the merge with the tasks.
 - **Measure 3 holds for a method that only reads or that makes a value, and does not hold for the smallest method that touches a value:**
 
   | Program | Level 2 | Level 0 | Difference |
@@ -2062,9 +2062,10 @@ programs against the model.
   | `keeps-field`: 100,000,000 calls of a method that assigns a field | 0.674 s | 0.066 s | 6.1 ns more for each call |
   | `keeps-array`: 100,000,000 calls of a method that changes an element of the array | 0.679 s | 0.081 s | 6.0 ns more for each call |
   | `keeps-loop`: 100,000,000 assignments of a field in one loop | 0.233 s | 0.001 s | 2.3 ns more for each assignment |
+  | `keeps-given`: 100,000,000 calls of a method that assigns a field and then gives the list to another method | 1.394 s | 0.176 s | 12.2 ns more for each call, for two checks |
 
   A touched value goes into the list of the run, and the end of the method calls the condition. The condition of `keeps-made` is always true there, and the code generator can see it, so another program can pay the run of its
-  condition. The limit for this fact is a cost, as for the other facts: at most 10 ns for each call that touches a value, and the run of the
+  condition. The limit for this fact is a cost, as for the other facts: at most 10 ns for each check of a value, and the run of the
   condition. The other facts have at most 3 ns, because their checks read one word.
 
 - **Found, and not corrected here:** the random merges showed a fault of `main`. When one branch makes an abstract type or a constant of a struct, and the other one adds a constructor, the merge has no conflict, and no
