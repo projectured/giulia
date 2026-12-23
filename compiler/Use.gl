@@ -121,7 +121,8 @@ function collect_uses(names::TextTable, tree::Node)
         end
         collect_block_uses!(uses, names, tree.children[3], collect_definition_variables(names, tree))
     elseif tree.kind == NODE_CONSTANT
-        add_restriction_uses!(uses, names, tree.children[1])
+        # The sets in a set of restrictions, or the written type of a scoped value.
+        collect_block_uses!(uses, names, tree.children[1], Int[])
     end
     return uses
 end
@@ -151,11 +152,9 @@ end
 
 # The sets in a `keeps` or in a set. A word of the language is no use, and a variable with the name of a set does not hide it.
 function add_restriction_uses!(uses::Vector{Use}, names::TextTable, node::Node)
-    if node.kind == NODE_KEEPS || node.kind == NODE_RESTRICTIONS
-        for restriction in node.children
-            if !is_restriction_word(get_text(names, restriction.name)) && !is_language_name(restriction.name)
-                push!(uses, make_use(restriction, USE_RESTRICTION))
-            end
+    for restriction in node.children
+        if !is_restriction_word(get_text(names, restriction.name)) && !is_language_name(restriction.name)
+            push!(uses, make_use(restriction, USE_RESTRICTION))
         end
     end
 end
@@ -170,7 +169,7 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         elseif !has_number(variables, node.name) && !is_language_name(node.name) && !is_unused_name(names, node.name)
             push!(uses, make_use(node, USE_NAME))
         end
-    elseif node.kind == NODE_KEEPS
+    elseif node.kind == NODE_KEEPS || node.kind == NODE_RESTRICTIONS
         add_restriction_uses!(uses, names, node)
         return
     elseif node.kind == NODE_FIELD

@@ -171,8 +171,8 @@ end
 
 """
 The steps in the machine code of a function whose cost depends on a type that only the run knows: a call that selects its method, a value that gets a
-box, and a question to the run about a type or about the parts of a tuple. A value that the code throws is in a box each time, so this box is no such
-step, and a path that ends in a fault has none. The slots of a method with default values also name the calls of these values, and the code of the
+box, and a question to the run about a type or about the parts of a tuple. A value that the code throws, and one that a `with` gives a scoped value of an
+exact type, is in a box each time, so this box is no such step. A path that ends in a fault has none. The slots of a method with default values also name the calls of these values, and the code of the
 method does not make them.
 """
 function list_open_steps(program, slot)
@@ -190,6 +190,8 @@ function list_open_steps(program, slot)
         # The rest of the function that makes the box: the text also has the copies of small functions, and each one has its own values.
         rest = first(eachsplit(SubString(code.text, found.offset), "\n}"))
         occursin(Regex("@throw\\(ptr %table, ptr $(found[1])\\b"), rest) && continue
+        given = match(Regex("@set_scoped_value\\(ptr %table, i64 \\\$(\\d+), ptr $(found[1])\\)"), rest)
+        given === nothing || is_open_result(program, slots[parse(Int, given[1])+1]) || continue
         type_slot = slots[parse(Int, found[2])+1]
         ends_in_fault(found.offset) && continue
         type_slot == Compiler.TYPE_SLOT_START * "Tuple" && (push!(steps, "a box of a tuple"); continue)
@@ -197,6 +199,12 @@ function list_open_steps(program, slot)
         Compiler.needs_box(program, type) && push!(steps, "a box of $type_slot")
     end
     return steps
+end
+
+"Whether the function in a slot gives a value of an open type."
+function is_open_result(program, slot)
+    answer = Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, slot))
+    return Compiler.is_open_type(program, answer.result_type)
 end
 
 """
@@ -334,10 +342,37 @@ function make_plain_definition(random)
            "  return 0\n end\n$loop return $value\nend"
 end
 
+"""
+A scoped value with a random type and first value, a method that reads it, and methods that give it a value. An edit can bring one of them alone, so a type of
+the scoped value can stand beside a `with` for another one.
+"""
+function make_scope_definitions(random)
+    type, first, other = rand(random, (("Int", "1", "x"), ("Int", "2", "x + 1"), ("Union{Int, Nothing}", "nothing", "x"), ("Any", "\"a\"", "[x]"), ("Union{Vector{Int}, Nothing}", "nothing", "[x, 1]")))
+    return """
+        const LEVEL = ScopedValue$(rand(random, ("{$type}", type == "Int" ? "" : "{$type}")))($first)
+        const NAMES = ScopedValue{Union{Vector{String}, Nothing}}(nothing)
+        function read_level()
+            return LEVEL[]
+        end
+        function add_name!(name::String)
+            names = NAMES[]
+            names isa Vector{String} && push!(names, name)
+        end
+        function call_level(x::Int)
+            $(rand(random, ("", "declares(same_result)\n    ", "declares(reads_only)\n    ")))return with($(rand(random, ("read_level", "() -> read_level()", "() -> LEVEL[]"))), LEVEL => $other)
+        end
+        function call_names(x::Int)
+            with(NAMES => $(rand(random, ("String[]", "nothing", "[\"a\"]"))), LEVEL => $other) do
+                add_name!("b")
+            end
+        end
+        """
+end
+
 "The programs whose definitions the edits take. The same name has another type in each one. Each program has the functions of the ring and some plain functions."
 function make_programs(random)
     function make_definitions()
-        definitions = read_definitions(first(make_language_program(random)) * C_PROGRAM * OPEN_PROGRAM)
+        definitions = read_definitions(first(make_language_program(random)) * C_PROGRAM * OPEN_PROGRAM * make_scope_definitions(random))
         # Two of the plain functions can have one name, and then the later one holds.
         append!(definitions, (only(read_definitions(make_plain_definition(random))) for _ in 1:4))
         append!(definitions, (only(read_definitions(make_ring_definition(random, "r$number"))) for number in 1:RING_SIZE))

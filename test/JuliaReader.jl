@@ -86,6 +86,12 @@ function describe_type_parameter(parameter)
     return join_parts(describe_variable(name), describe_type(limit))
 end
 
+is_literal(value) = value isa Union{Int,Bool,String,Float64,Float32,Char} || is_symbol(value)
+
+"Whether a value is `ScopedValue(value)` or `ScopedValue{T}(value)` with a literal or `nothing`."
+is_scoped_value(value) = Meta.isexpr(value, :call, 2) && (value.args[1] === :ScopedValue || Meta.isexpr(value.args[1], :curly) && value.args[1].args[1] === :ScopedValue) &&
+                         (is_literal(value.args[2]) || value.args[2] === :nothing)
+
 function describe_definition(expression)
     check(expression isa Expr)
     method = find_noinline_method(expression)
@@ -101,7 +107,7 @@ function describe_definition(expression)
         check(Meta.isexpr(args[1], :(=), 2))
         name, value = args[1].args
         is_type = value isa Symbol || Meta.isexpr(value, :curly)
-        check(is_type || value isa Union{Int,Bool,String,Float64,Float32,Char} || is_symbol(value))
+        check(is_type || is_literal(value) || is_scoped_value(value))
         return join_parts("const", describe_name(name), is_type ? describe_type(value) : describe_value(value))
     elseif head === :function
         length(args) == 1 && return join_parts("function", describe_name(args[1]))
@@ -416,6 +422,8 @@ function describe_value(value)
     if Meta.isexpr(args[1], :curly)
         # `Ptr{T}(address)`, `Val{:dark}()`, `Box{Int}(3)` and `new{T}(3)`.
         family = args[1].args[1]
+        # `ScopedValue{T}(value)` is the call with a value that has a type.
+        family === :ScopedValue && return describe_typed_scoped_value(args)
         check(!(family in (:Vector, :Union, :Tuple, :NTuple, :Type)) && (family !== :Ptr || length(args) == 2) && (family !== :Val || length(args) == 1))
         check(family in (:Ptr, :Val) || !any(part -> Meta.isexpr(part, :(<:)), args[1].args))
         return describe_call(describe_type(args[1]), args[2:end]; has_keywords = !(family in (:Ptr, :new)))
@@ -425,6 +433,7 @@ function describe_value(value)
     end
     args[1] === :ccall && return describe_c_call(args)
     args[1] === :hasmethod && return describe_question(args)
+    args[1] === :with && return describe_with(args)
     args[1] === :invoke && return describe_invoke(args)
     args[1] === :isa && return (check(length(args) == 3); join_parts("isa", describe_value(args[2]), describe_type(args[3])))
     any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args) && return describe_call(args[1], args[2:end]; has_keywords = !(args[1] in OPERATORS))
@@ -450,6 +459,21 @@ function describe_call(name, arguments; has_keywords)
     names = map(describe_call_keyword_name, keywords)
     check(allunique(names))
     return join_parts(name, map(describe_value, positional)..., map((name, keyword) -> join_parts("kw", name, describe_value(keyword isa Symbol ? keyword : keyword.args[2])), names, keywords)...)
+end
+
+function describe_typed_scoped_value(args)
+    check(length(args) == 2 && length(args[1].args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
+    return join_parts("ScopedValue", join_parts("::", describe_value(args[2]), describe_type(args[1].args[2])))
+end
+
+"`with(f, NAME => value)` with one pair or more. Only a `with` has pairs."
+function describe_with(args)
+    check(length(args) > 2)
+    pairs = map(args[3:end]) do pair
+        check(Meta.isexpr(pair, :call, 3) && pair.args[1] === :(=>) && pair.args[2] isa Symbol)
+        return join_parts("=>", describe_variable(pair.args[2]), describe_value(pair.args[3]))
+    end
+    return join_parts("with", describe_value(args[2]), pairs...)
 end
 
 "The name of a keyword of a call: `name = value`, or `name` alone after the `;`."

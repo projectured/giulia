@@ -9,15 +9,19 @@ const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends with
 # symbol that is no `:name`, `const` before a new line, a name in parentheses after `for`, a bracket after the head of a construct in the same
 # line, and a value right after a number or a text, which Julia reads as a product. A closure has only plain arguments, and stands in no condition.
 # A condition has one value and its level, and a declaration has the name of a fact and its values.
-const FORM_RULES = r"write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|write a struct as|write each type in the braces here|missing before this bracket|missing before `where`|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|starts with the name of a fact|without a name stands before|a function with a name is a statement|an element can get a value|each part of a tuple goes to"
+const FORM_RULES = r"write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|write a struct as|write each type in the braces here|missing before this bracket|missing before `where`|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|starts with the name of a fact|without a name stands before|a function with a name is a statement|an element can get a value|each part of a tuple goes to|write `with\(|gives \w+ two values|write a scoped value as"
 # `in`, `isa` and `where` are no names, a keyword is no type, a name after a `.` has no `:` and stands after one new line at most, a product
 # has its `*`, `!` stands in the line of its value and before no list, no line in an array or a struct and no first field starts with an operator, no value follows an `end` directly,
 # an operator stands before no closure with a list in two parentheses, and `==` stands between its values, not before them, as Julia allows after another operator.
-const STRICTER_TEXTS = r"\b(in|isa)\b|\.\s*where\b|(?<![\w)\]}\"'!\s])\s*\bwhere\b|(\n|\b(return|if|elseif|else|while|begin|do|type|struct|function|const))\s*\bwhere\b|::\s*(baremodule|begin|break|const|continue|do|export|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]|!\s*\n|!\(.*,\s*\)|\bend\(|[-+!]\(\(.*,.*\)\)\s*->|\n\s*[-+*/%<>=!&|^$:~\\]|\bstruct \w+(\{[^\n]*\})?\s*(=>|[-+*/%~!&|^$:])|[-+*/%&|^]==\("
+const STRICTER_TEXTS = r"\b(in|isa)\b|\.\s*where\b|(?<![\w)\]}\"'!\s])\s*\bwhere\b|(\n|\b(return|if|elseif|else|while|begin|do|type|struct|function|const))\s*\bwhere\b|::\s*(baremodule|begin|break|const|continue|do|export|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]|!\s*\n|!\(.*,\s*\)|\bend\(|[-+!]\(\(.*,.*\)\)\s*->|\n\s*[-+*/%<>=!&|^$:~\\]|\n\s*\.\.|\bstruct \w+(\{[^\n]*\})?\s*(=>|[-+*/%~!&|^$:])|[-+*/%&|^]==\("
 # A condition or a declaration is a statement of its own, so nothing follows it in its line.
 const CONDITION_IN_VALUE = r"\b(requires|provides|declares)\(.*\)[^\n;#]*[^\s;#)]"
 # After the comma of a condition stands its level.
 const CONDITION_WITHOUT_LEVEL = r"\b(requires|provides)\(.*,\s*\)"
+
+# A variable can have the name of a question, and a call of it then calls this variable. The parser of Julia does not know the variables, so its tree has
+# the question.
+const HIDDEN_QUESTION = r"\b(hasmethod|invoke)\b(?!\()"
 
 is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages) ||
                               occursin(CONDITION_IN_VALUE, text) && any(contains("is missing between two statements"), messages) ||
@@ -42,7 +46,7 @@ function compare_readers(texts)
         end
         if expected === nothing && result === nothing
             rejected += 1
-        elseif expected !== nothing && expected == result
+        elseif expected !== nothing && (expected == result || result !== nothing && occursin(HIDDEN_QUESTION, text))
             accepted += 1
         elseif expected !== nothing && result === nothing && is_stricter(text, find_messages(text))
             stricter += 1

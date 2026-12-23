@@ -2,8 +2,9 @@
 # them, and so does the error of a method that breaks a restriction.
 
 # The step of a method that is the cause of a fact: its kind, its node, and a name: the called method of a call, the C function or the
-# function of the language of a `STEP_EFFECT`, the type of a `STEP_RUN_READ`, the type of the exception of a `STEP_THROW`, the call, the type or the
-# function of a step whose cost depends on a type of the run, and of a `STEP_STORE` the function that writes, or 0 for an assignment.
+# function of the language of a `STEP_EFFECT`, the slot of a scoped value or the type of a `STEP_RUN_READ`, the type of the exception of a `STEP_THROW`,
+# the call, the type or the function of a step whose cost depends on a type of the run, and of a `STEP_STORE` the function that writes, or 0 for an
+# assignment.
 struct CauseStep
     kind::Int                                # 0 when the method has no such step
     definition::Int                          # the definition whose text has the node, or 0 when the compiler makes the code of the method
@@ -39,7 +40,7 @@ function find_cause_step(program::Program, slot::Int, step::Int)::CauseStep
     name = 0
     if is_call_step(kind) || kind >= STEP_SELECT
         name = facts.slots[step]
-    elseif kind == STEP_EFFECT && facts.slots[step] != 0
+    elseif (kind == STEP_EFFECT || kind == STEP_RUN_READ) && facts.slots[step] != 0
         name = facts.slots[step]
     elseif kind == STEP_EFFECT || kind == STEP_RUN_READ
         name = facts.sources[step]
@@ -206,6 +207,8 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return "the body of a `for` can change the array of the loop"
     elseif kind == STEP_EFFECT && fact == FACT_ENDS
         return combine_texts(["`", name, "` can wait for the outside"])
+    elseif kind == STEP_RUN_READ && fact != FACT_SAME_RESULT
+        return combine_texts(["`", get_text(names, get_shown_method(names, cause.name)), "` gives an object that the compiler does not know"])
     elseif kind == STEP_RUN_READ || kind == STEP_EFFECT && (fact == FACT_SAME_RESULT || fact == FACT_NO_OUTSIDE_EFFECT)
         return describe_no_step(names, cause.name, fact)
     elseif kind == STEP_THROW

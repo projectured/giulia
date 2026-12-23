@@ -2114,6 +2114,16 @@ type parameter: `"a"(boxes) do box`, and a text directly behind `false`. The ran
 merges, the queries, the whole texts, the files and both servers have type parameters, types with braces and names for types now. The random comparisons found four faults that the
 fixed tests did not have: the slot above, a text that could not be read again after a rename, a stop of the reader for `where {T, Any}`, and spaces and new lines in braces.
 
+**What the checks before the land found,** on 2026-12-23, after the merge with the tuples, the calls that waited, the small merges and `keyword-calls`:
+
+- **The limit in `#1<:Item` lost its start.** The compiler looks for the type of a keyword after `::`, and took the `:` of `<:` for it. So it read `tem` in place of `#1<:Item`, and an empty type in place of `#1<:T`,
+  which stopped the compiler. The random comparison `texts` found it. A test now reads the types of each slot and makes the slot from them again.
+- **The checker made a list of the types in braces two times** for each `Vector{T}`. The compile of the fixed old source cost 0.52 % more for this reason, and 0.24 % more after the correction.
+- **Three faults of `main`** are not corrected here, because they have no type parameter. A line `function g end` that a text does not name can get the same place as a new thing, in 1 of 1,296 cases. A struct that a
+  text of one group removes leaves its methods in other groups without an owner, and `show` writes `function ₀(x)`. And the printer does not break one form of a line of 100 letters and more.
+- **The frame of a function keeps its alignment on a processor with AVX-512.** LLVM keeps a register of 64 bytes over a call there, and the function then has a frame pointer, so the list of the calls that waited has no
+  count of its frame. The attribute `no-realign-stack` corrects it. It has nothing to do with type parameters: it comes from the plan of the small forms, and the owner said on 2026-12-23 that it lands with this part.
+
 **The measures of part 1,** against `main` b650c912 on 2026-12-22:
 
 | Row of the exact measures | Change | Bound of the owner for the land |
@@ -2127,6 +2137,18 @@ fixed tests did not have: the slot above, a text that could not be read again af
 - **A definition without type parameters makes no list for them,** and one without a condition and without a `declares` makes no marks. Without these two rules, `set --whole` was 0.8 % worse.
 - **The first `load` jumps by a step.** Its instructions stayed the same when the work for each definition got less. A profile shows as many large searches for free memory as on `main`, but one of them falls just before the
   server frees a large part of its memory, and not after it, so this search costs two times as much.
+
+**The measures before the land,** against `keyword-calls` 13ed35ad on 2026-12-23. The rows of the compiler as a program are inside the bounds of the owner, each one also inside its own number of the first table:
+
+| Row of the exact measures | Change | Bound of the owner |
+|---|---|---|
+| the compiler as a program: 9 rows about its size, its build and the compile of its own source | +2.3 % to +3.7 % | +2.6 % to +5.7 %, by the row |
+| the first `load` of 10,000 functions | +0.23 % | +1.4 % |
+| `load` of 10 commits | +0.15 % to +0.17 % | +0.1 % |
+| the seed in git | +1.77 % | none, below 2 % |
+
+- **The two last rows need only a reason,** because each is less than 2 % worse. The reader makes fewer calls for each definition than before, and a `load` differs by 0.1 % from run to run, so no single function gives the 0.17 %. The seed has 57 functions
+  more.
 
 ### Not in step 4
 

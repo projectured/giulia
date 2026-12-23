@@ -398,6 +398,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                                   "f(x::Tuple{T,Int}) where {T}" => "f(Tuple{Any,Int})", "f(x::Tuple{T,T}) where {T}" => "f(Tuple{#1,#1})", "f(x::Tuple{Vector{T},Tuple{}}) where {T<:Item}" => "f(Tuple{Vector{<:Item},Tuple{}})",
                                   "f(x::Vector{Tuple{T,Int}}) where {T<:Item}" => "f(Vector{Tuple{#1<:Item,Int}})")
             @test find_slot(signature) == slot
+            # The types of the slot give the slot again.
+            names = Compiler.make_names()
+            types = Compiler.get_slot_types(names, Compiler.get_number!(names, slot))
+            @test "f(" * join((names.texts[type] for type in types), ", ") * ")" == slot
         end
         # Two texts with one slot define one method.
         for (one, other) in ("f(x::Item)" => "f(x::T) where {T<:Item}", "f(x::A, y::Vector{A}) where {A}" => "f(x::B, z::Vector{B}) where {B}", "f(x::Vector)" => "f(x::Vector{T}) where {T}",

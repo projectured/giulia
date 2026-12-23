@@ -214,6 +214,12 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                                 "invoke(f, Tuple{Bool}, true)" => true, "invoke(f, Tuple{typeof(x)}, x)" => true, "invoke(f, Tuple{Any}, x)" => false)
             @test definition_errors(methods * "function g(x)\n return $call\nend") == Dict("f(Vector)" => [(1, "a method with type parameters")], (blocked ? ("g(Any)" => "f(Vector)",) : ())...)
         end
+        # The slot has a limit before the use of its number, and the name of the limit can have one letter.
+        for name in ("T", "Item"), (type, value) in ("A" => "x", "Vector{A}" => "$name[]")
+            errors = definition_errors("abstract type $name end\nfunction f(x::A, y::$type) where {A<:$name}\n return 1\nend\nfunction g(x::$name)\n return f(x, $value)\nend")
+            slot = "f(#1<:$name, $(replace(type, "A" => "#1")))"
+            @test errors == Dict(slot => [(1, "a method with type parameters")], "g($name)" => slot)
+        end
         # Only a method with a keyword takes a call with keywords, so a refused method without one does not block the call.
         for (keyword, is_blocked) in ("; k = 1" => true, "" => false), call in ("f(true; k = 2)", "f(x; k = 2)")
             errors = definition_errors("function f(x::Vector{T}$keyword) where {T}\n return 1\nend\nfunction f(x; k = 1)\n return k\nend\nfunction g(x)\n return $call\nend")
@@ -862,7 +868,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
     @testset "a method that breaks a word of its set has an error at the step, in the method itself and in a callee" begin
         shapes = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Circle <: Shape\n size::Int\nend\n" *
                  "function describe(shape::Box)\n return shape.size\nend\nfunction describe(shape::Circle)\n return 0\nend\n"
-        head(word) = "const LIBC = \"libc.so.6\"\nconst Small = restrictions($word)\n" * shapes
+        head(word) = "const LIBC = \"libc.so.6\"\nconst DEPTH = ScopedValue(0)\nconst FOUND = ScopedValue{Union{Vector{Int}, Nothing}}(nothing)\nconst Small = restrictions($word)\n" * shapes
         method(name, kept, body) = "function $name(items::Vector{Int}, count::Int)\n$kept$body\nend\n"
         types = "(Vector{Int}, Int)"
         call(name) = " return $name(items, count)"
@@ -871,6 +877,11 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         steps = [("no_outside_effect", " return Int(ccall((:getppid, LIBC), Cint, ()))", 3, effect, "this call can have an effect outside of the program", ": in leaf$types, $effect"),
                  ("same_result", " return objectid(items) == UInt64(1)", 3, "`objectid` of a value that can change can give another result each time",
                   "this call can give another result each time", ": in leaf$types, `objectid` of a value that can change can give another result each time"),
+                 ("same_result", " return count + DEPTH[]", 3, "`DEPTH[]` can give another result each time", "this call can give another result each time",
+                  ": in leaf$types, `DEPTH[]` can give another result each time"),
+                 # An array of a scoped value is no argument, and the compiler does not know who else has it.
+                 ("reads_only", " found = FOUND[]\n found isa Vector{Int} && push!(found, count)\n return 1", 3, "`FOUND[]` gives an object that the compiler does not know",
+                  "the compiler can not say what this call changes", ": in leaf$types, `FOUND[]` gives an object that the compiler does not know"),
                  ("reads_only", " others = items\n push!(others, 1)\n return 1", 4, "`push!` changes items", "this call can change items", ": in leaf$types, `push!` changes a value"),
                  ("reads_only", " objectid(items)\n return 1", 3, "`objectid` changes the memory of the run", "this call can change the memory of the run",
                   ": in leaf$types, `objectid` changes the memory of the run"),

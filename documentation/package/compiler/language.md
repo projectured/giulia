@@ -22,6 +22,7 @@ A program holds structs, abstract types, functions and constants. The top level 
 | a function without a method | `function name end` |
 | a constant | `const NAME = value`, where the value is an integer, `true`, `false` or a text. The value can also be a type, but then [the checker refuses it](#type-parameters-the-text-only). |
 | a set of restrictions | `const Name = restrictions(no_outside_effect, exact_types)`, with words of the language and names of other sets. It has no value: only a `keeps` and another set can name it ([decision 154](../../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)). |
+| a scoped value | `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`, with the first value ([below](#scoped-values)) |
 
 A function can have many methods. A method fits a call when each type of the call is a subtype of the type of the method at its place. Of the
 methods that fit, the one wins that accepts the fewest types. The compiler selects it before the program runs
@@ -156,6 +157,7 @@ place of an open type is an address also, and a number there gets a box
 | a text | `codeunit`, `ncodeunits`, `==`, `String(copy(bytes))`, `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
 | an error | `error(text)` throws an `ErrorException` with the text |
 | the calls that waited at a throw | `catch_backtrace()` in a `catch` |
+| a scoped value | `DEPTH[]`, and `with(DEPTH => 1) do` … `end` or `with(f, DEPTH => 1)` ([below](#scoped-values)) |
 | a call of C | `ccall((:name, LIBRARY), Result, (Type,), value)`, where `LIBRARY` is a constant with the name of the library |
 | an index of a struct | `grid[]`, `grid[row]`, `grid[row, column]`, and the same with `= value` after it, for a struct with methods of `getindex` and `setindex!` |
 | an address of C | `C_NULL`, a `Ptr{Cvoid}`; `address + n` and `address - n`, which is `n` bytes away for each type; `Ptr{T}(address)`, the same address with another type; `==` and `!=`, also of addresses of two types; `Int(address)` and `UInt64(address)` |
@@ -295,6 +297,40 @@ A tuple has a known number of parts, and each part has its own type
   program runs, and throw a `TypeError` for another value.
 - **Three small differences from Julia.** `a, b = "xy"` is refused, and Julia gives the two characters. A loop over `()` is refused, because it never runs. `Tuple{Union{Int,Nothing}}` is not below
   `Union{Tuple{Int},Tuple{Nothing}}`.
+
+## Scoped values
+
+A scoped value is the only state that a program has beside its arguments. A `with` gives it a value for the time of one call:
+
+```julia
+const DEPTH = ScopedValue(0)
+const LOG = ScopedValue{Union{Vector{String}, Nothing}}(nothing)
+
+function get_depth()
+    return DEPTH[]                                  # 0, and 1 while the `with` below runs
+end
+
+function test_depth()
+    inside = with(DEPTH => DEPTH[] + 1, LOG => String[]) do
+        return get_depth()
+    end
+    return inside == 1 && get_depth() == 0
+end
+```
+
+- **`with(f, NAME => value, …)`** computes `f` and the values, and calls `f` without a value while each `NAME[]` gives its new value. It gives the result of `f`. The values from before are back
+  after it, also when an exception leaves it. The function is a closure, a `do` block or the name of a function.
+- **`NAME[]`** gives the value of the innermost `with` that waits, or the first value. A closure reads the value at the time of its call.
+- **The type** is the written one, or the type of the first value. Each value of a `with` must fit it. The first value must have this type too: `ScopedValue{Float64}(1)` is an error here, and
+  stock Julia makes the number a `Float64`.
+- **The first value** is a number, `true`, `false`, a character, a symbol, a text or `nothing`. So no two runs share an object through a scoped value.
+- **A scoped value is a definition and no value:** a program writes its name only in `NAME[]` and in the pairs of a `with`. A `with` has one pair or more, and names each scoped value one time.
+- **An edit of the first value** also reaches a program that runs, and runs only the tests again that read the first value.
+- **The facts of a method:** a read makes the fact "the same result each time" a no, because the result depends on more than the arguments. At the safety level 2, a run ends at a read inside
+  of a method that declares `same_result`. So a method that keeps `same_result` can not read a scoped value. When the value can be an object, such as an array, the compiler does not know this object, and a
+  method that reads the value can not keep `reads_only`. A `with` breaks `exact_types` only when a scoped value has an open type and its new value gets a box, such as a number for `Union{Int, Nothing}`.
+
+The reasons are in [decision 159](../../design/architecture-decisions.md#159-a-scoped-value-has-its-first-value-in-a-method-and-the-run-takes-back-what-a-with-set).
 
 ## The cases where the result of Julia needs care
 
@@ -481,6 +517,13 @@ default constructor of a struct with an error is blocked by the struct.
 | ``` `length` takes a keyword only with a method of the program``` | a keyword in a call of a function of the language without an own method for the struct |
 | ``write a constant as `const NAME = value`, …`` | a constant with a computed value |
 | `` `restrictions(…)` stands only as the value of a constant`` | a set of restrictions at another place |
+| ``write a scoped value as `const NAME = ScopedValue(value)` or …`` | a scoped value with a computed first value, or a `ScopedValue(…)` inside a function |
+| ``write `with(NAME => value) do … end` or `with(f, NAME => value)`, …`` | another form of `with`, such as one without a pair |
+| ``the `with` gives DEPTH two values`` | two pairs with one name, where Julia takes the last one |
+| ``DEPTH is a scoped value; `DEPTH[]` is its value`` | the name of a scoped value in another place |
+| ``the scoped value DEPTH needs Int, the value gives String`` | a value of a `with` that does not fit |
+| ``the scoped value DEPTH needs Int, its first value gives Float64`` | a first value that does not fit the written type |
+| ``LIMIT is no scoped value`` | a `with` that names another constant |
 | ``write a loop as `for name in first:last`, …`` | another form of loop |
 | ``` `...` in a tuple is not in the language yet; …``` | `(a, items...)`, and `a, rest... = items` |
 | ``a tuple with names is not in the language yet; …`` | `(width = 3, height = 4)`, `(; width)`, and `(; width, height) = size` |
@@ -538,7 +581,7 @@ messages about types come from [Checker.gl](../../../compiler/Checker.gl).
 
 ## What the language does not have
 
-The language has no macros, no global state, no type parameters that the checker knows, no tasks and no `Dict`.
+The language has no macros, no global state but the scoped values, no type parameters that the checker knows, no tasks and no `Dict`.
 Each of them has a plan:
 
 | Not in the language | Plan |
@@ -560,7 +603,7 @@ Each of them has a plan:
   two arrays with elements of an open type is refused too.
 - `1 == 1.0`, `1 + 1.5` and `[1] == [1.0]` need two values of one type. Step 4 of the same plan converts the numbers.
 - `isless` has no method for two texts, two symbols, two arrays or two types of numbers. Julia has them.
-- `NAME[]` with a constant `NAME` is an empty array with elements of a type `NAME`, and not an index of the constant.
+- `NAME[]` with a constant `NAME` that is no scoped value is an empty array with elements of a type `NAME`, and not an index of the constant.
 - A function of the language is no value: `hasmethod(length, Tuple{Stack})` and `invoke(length, Tuple{Stack}, stack)` are refused.
 - A method with keywords has no conditions, and it is no test, also when it has no argument before the `;`.
 - `f(items...)` and `draw(text; options...)` are not in the language yet, because they need tuples of each length and tuples with names.

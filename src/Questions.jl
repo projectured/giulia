@@ -122,7 +122,7 @@ find_name(questions::Questions, name::Int) = name == 0 ? nothing : questions.pro
 
 """
 The answer about the definition in a slot, as a check. An abstract type has the check of a struct, and so has a constant, which has an answer only
-when it is a set of restrictions or a name for a type.
+when it is a set of restrictions, a name for a type or a scoped value.
 """
 function make_check(questions::Questions, slot::String)
     (; program) = questions
@@ -132,7 +132,7 @@ function make_check(questions::Questions, slot::String)
     answer = read_answer(questions, slot)
     errors = map(CodeError, Compiler.find_lines(program, number, answer.error_nodes), answer.error_messages)
     obstacle = find_name(questions, answer.obstacle)
-    definition isa Union{StructDefinition,AbstractTypeDefinition,ConstantDefinition} && return StructCheck(errors, obstacle)
+    definition isa FunctionDefinition || return StructCheck(errors, obstacle)
     called_slots = [program.names.texts[name] for name in answer.called_slots]
     warnings = map(CodeError, Compiler.find_lines(program, number, answer.warning_nodes), answer.warning_messages)
     value_slots = [program.names.texts[name] for name in answer.value_slots]
@@ -187,16 +187,17 @@ is_selected_name(name::AbstractString) = startswith(name, Compiler.SELECTED_NAME
 
 """
 Whether a slot has no definition: a C function, the description of a type, a slot behind a call with values of open types, the default
-constructor of a struct, a method of the language, a method of default values, a slot with keywords, or the code of a closure.
+constructor of a struct, a method of the language, a method of default values, a slot with keywords, the code of a closure, or the first value of a
+scoped value.
 """
 is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selection_slot(slot) || startswith(slot, Compiler.NEW_SLOT_START) || has_made_tree(slot)
 
 """
-Whether the compiler makes the tree of a slot: a method of the language, a method of default values, a slot with keywords, or the code of a closure. A slot
-behind a call with values of open types has none.
+Whether the compiler makes the tree of a slot: a method of the language, a method of default values, a slot with keywords, the code of a closure, or the
+first value of a scoped value. A slot behind a call with values of open types has none.
 """
-has_made_tree(slot::String) = is_closure_slot(slot) || startswith(slot, Compiler.LANGUAGE_SLOT_START) || startswith(slot, Compiler.DEFAULT_SLOT_START) ||
-    !is_c_slot(slot) && !is_selection_slot(slot) && Compiler.find_slot_byte(slot, Int(';')) != 0
+has_made_tree(slot::String) = is_closure_slot(slot) || startswith(slot, Compiler.FIRST_SLOT_START) || startswith(slot, Compiler.LANGUAGE_SLOT_START) ||
+    startswith(slot, Compiler.DEFAULT_SLOT_START) || !is_c_slot(slot) && !is_selection_slot(slot) && Compiler.find_slot_byte(slot, Int(';')) != 0
 
 "Whether a slot is that of the code of a closure."
 is_closure_slot(slot::String) = startswith(slot, Compiler.CLOSURE_TYPE_START)

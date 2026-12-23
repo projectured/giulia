@@ -370,6 +370,9 @@ The rule is [decision 154](../../documentation/design/architecture-decisions.md#
 - **A tuple counts where the run must find a part of it.** Four new steps came with the tuples: a tuple or a part of it that gets a box, a part that the run finds in a value of an open
   type, a part at a place that only the run knows when the parts have different types, and a test such as `x isa Tuple{Any,Tuple{Int}}`. Each follows the function that writes the code
   (`write_converted!`, `write_part_memory!`, `write_known_type_test!`), and `QuestionTest` compares each case with the machine code.
+- **A scoped value counts by its own type.** The code of a `with` puts each value into a box, also for a scoped value of the type `Int`. This cost depends on no type of the run, as for a throw. So a `with`
+  breaks `exact_types` only when the scoped value has an open type, such as `Union{Int, Nothing}`, and the new value gets a box in each other place of this type too. A read `DEPTH[]` breaks
+  `same_result`, and a read that can give an object also breaks `reads_only`, because no argument reaches this object.
 - **A small merge brings the `keeps` of a method.** `merge --only` came to main later than the part `PART_KEEPS`, and it had its own lists of the parts of a method. Now one function,
   `list_text_parts`, names them. `SmallMergeTest` shows that a used method can differ by its set alone, that a missing set is in the answer, and that `--replace` takes the set of the
   source. It fails when the list does not have the part.

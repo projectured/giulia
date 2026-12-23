@@ -213,7 +213,8 @@ function read_shown_tree(bound::BoundProgram, text::String)
 end
 
 # The name of the function that a call of a slot means for an agent. A slot that the compiler makes, such as `select f(T)`, `default f(Int)` and
-# `language ==(Color, Color)`, stands for a call of the function behind it. The name of a closure is its type.
+# `language ==(Color, Color)`, stands for a call of the function behind it. The name of a closure is its type, and `first DEPTH` gives the first value
+# of the scoped value `DEPTH`.
 function get_called_name(slot::String)
     name = get_text_part(slot, 1, find_slot_byte(slot, 40) - 1)
     for start in [SELECT_SLOT_START, DEFAULT_SLOT_START, LANGUAGE_SLOT_START]
