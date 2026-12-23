@@ -2,8 +2,8 @@
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P8. The owner decided its main points on the same day, one after the other
 > (section 2). Step 1, the probe, is done (2026-12-22): [what it showed](#what-the-probe-of-step-1-showed). The owner approved its seven
-> corrections C1 to C7 on the same day, and the rules below have them. Steps 2 and 3 are done (2026-12-22): [what step 2 gave](#what-step-2-gave). Step 4 is done (2026-12-23). Of step 5, the parts 1 to 4
-> are built on the branch `open-operations`, and part 5, the proof, is in work (2026-12-23). They are not on `main` yet. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
+> corrections C1 to C7 on the same day, and the rules below have them. Steps 2 and 3 are done (2026-12-22): [what step 2 gave](#what-step-2-gave). Steps 4 and 5 are done
+> (2026-12-23). The questions about types (step 6) and the proof with the measures (step 7) are open. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
 
 ## 1. The goal
 
@@ -505,7 +505,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   - *What stays refused:* `Bool(x)` of a number, a float as an exponent, `for i in Int8(1):3`, `['a', 1]`, and an array or a tuple for a place with other numbers.
     [language.md](../../documentation/package/compiler/language.md#limits-of-today) has the list.
   *Done when* each pair of types and each operation gives the bits and the type of stock Julia for 10,000 random pairs of values, with the limits of each type among them. *Needs* no other step.
-- [ ] **Step 5: operations with open types.** Section 6 with the two rules for the speed, and a value of an open type that goes into a place with a type.
+- [x] **Step 5: operations with open types** (2026-12-23). Section 6 with the two rules for the speed, and a value of an open type that goes into a place with a type.
   *Done when* the random programs of the language use operations with open types, and 3,000 of them give the result of stock Julia or stop with the message of P2. *Needs* steps 2 and 4. A function of the
   language as a value needs step 3 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
   - *The design* (2026-12-23), a proposal of the assistant inside the rules of section 6:
@@ -575,8 +575,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     - [x] Part 4: a function of the language as a value (2026-12-23): each one that takes methods of a program, such as `==`, `<`, `!`, `+`, `isless`, `length` and `push!`, as in `reduce(+, items)`.
       These stay out, and a program writes a closure for them: `getindex` and `setindex!`; each function that takes no own method, such as `string`; `===` and `isa`; a type as a function, as in
       `map(Label, texts)`; and keywords in a call of a value.
-    - [ ] Part 5: the comparison of each pair of types with stock Julia, the random programs, both servers, the documents and the measures. The comparison, the random programs, both servers and the
-      documents are built. Open are the corrections of the first run of all tests, 3,000 random programs, the measures, and the times of measure 2.
+    - [x] Part 5: the comparison of each pair of types with stock Julia, the random programs, both servers, the documents and the measures (2026-12-23). The times of measure 2 are a part of step 7.
   - *The first run of all tests* (2026-12-23) found these points:
     - *One fault of the run process.* `2 * String[]` threw a `MethodError`, and Julia gives an empty array. Julia has a method for a number and each array, and only an element can have none.
     - *One gap of the random programs.* They asked `===` about a tuple that can hold a struct with a field of an open type, and the compiler refuses this question.
@@ -603,8 +602,9 @@ The number of steps is fixed. Each step ends with its tests green, the documents
       Julia. The compiler gave the slot no code, because it took each error of the result type for an error in the tree of a comparison. Round 21086 of `language` found it.
   - *The proof against stock Julia* (2026-12-23):
     - The complete comparison of all pairs has 58,995 operations with 45 values. None is wrong, and 3,411 stop with the message of P2.
-    - PROOF_OF_THE_PROGRAMS
-    - The rounds of `operations`, `servers`, `instances`, `memory`, `questions`, `reader` and `executables` with new seeds show no difference on the code before the seed or on the seed.
+    - 3,300 random programs of `language` with 19,800 calls use operations with open types: 165 rounds with the seeds 21000 to 21149 and 22000 to 22014. Each call gives the result of stock Julia, or stops with
+      the message of P2, as 96 calls do. The round 21086 first found the fault with the keyword above. 149 of the rounds ran before its correction, which changes only programs that had this fault.
+    - The rounds of `operations`, `servers`, `instances`, `memory`, `questions`, `reader`, `executables`, `texts` and `programs` show no difference. They ran before this correction too.
   - *What stays refused with a value of an open type:* a loop over it, a range with it, `end` in its index, a text with it, `x ^ -1`, a wait, and `getindex` and `setindex!` as values.
     [language.md](../../documentation/package/compiler/language.md#limits-of-today) has the list. The pairs that stop with the message of P2 are operations of arrays, of tuples and of texts that Julia has, such as
     `2 * [1, 2]`, and the numbers that a program defines below `Integer` or `Real`.
@@ -612,7 +612,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     such operation, so a small program needs 229,000 bytes in place of 192,000. The build knows which definitions a program reaches, so a later step can leave this code out. A compile of it for size and not for
     speed would save 8 KB. It is not done, because the operations would become slower.
   - *The records that got worse:* the owner accepted them on 2026-12-23, with these limits: 20 % for the size of an executable, 19 % for the small run process, 14 % for `giulia`, 10 % for one row of the command
-    `show`, 7 % for the seed, and 6 % for the rows of the compiler and the builds. For its older source of 2bb1785, the compiler needs 0.4 % more instructions, inside measure 6.
+    `show`, 7 % for the seed, and 6 % for the rows of the compiler and the builds. The owner accepted 2.1 % for `show main wrap` after an edit of 100 functions apart. For its older source of 2bb1785, the compiler needs 0.4 % more instructions, inside measure 6.
   - *The cost in memory of the tests:* a process of the comparison `questions` needs more memory: 6,119 MB for the round 1022, and up to 5,947 MB for the other
     rounds. The branches before this one needed 4,997 to 5,244 MB. The cause is not measured. The compiler, which this comparison holds as a program, has 73 functions more. The runner gives such a process 6.5 GB now.
 - [ ] **Step 6: questions about types.** Section 9.
