@@ -75,7 +75,6 @@ function make_scoped_layout(program::Program, tree::Node)
         return layout
     end
     add_field_type!(program, layout, type, type.name)
-    layout.has_data = false
     value = get_first_value(tree)
     found = get_literal_type(program.names, value)
     if is_layout_valid(layout) && !is_subtype(program, found, type.name)
