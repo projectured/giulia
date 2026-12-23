@@ -698,7 +698,7 @@ function list_closure_texts(program::Program, method::Int)
     return texts
 end
 
-# Whether a program has the function of a type, such as `Typeof{width}` or `Closure{1, f(Int)}`.
+# Whether a program has the function of a type, such as `Typeof {width}` or `Closure {1, f(Int)}`.
 function has_function(program::Program, type::Int)
     if is_closure_type(program.names, type)
         method = get_closure_method(program.names, type)

@@ -99,12 +99,14 @@ end
 const COMPILER_PARTS = [
     "the reader" => (["Text", "TextTable", "FixedNames", "Token", "Node", "FloatBits", "Note", "Parser", "JuliaNames", "Reader"],
                      ["ReaderTest", "NamesTest", "PrinterTest", "ReaderComparisonTest"]),
+    "the type parameters" => (["TypeParameter"], ["ReaderTest", "BinderTest", "CheckerTest"]),
     "the printer" => (["Printer", "ShownText", "SavedText"], ["SaveTest", "PrinterTest", "QueryTest"]),
     "the things and the edits" => (["Thing", "Binder", "Edit", "Use", "Place", "WholeText", "Field"], ["StoreTest", "WholeTextTest", "BinderTest"]),
     "the merge and the load" => (["Merge", "Load"], ["LoadTest", "MergeTest"]),
     "the queries and the requests" => (["Query", "Request"], ["RequestTest", "QueryTest", "InstanceTest"]),
     "the checker" => (["Type", "Subtype", "Selection", "Keyword", "LanguageMethod", "Condition", "Checker", "CFunction"], ["CheckerTest", "MutationTest", "CheckedProgramTest", "LanguageTest"]),
     "the closures" => (["Closure", "ClosureCheck"], ["ClosureTest", "CheckerTest"]),
+    "the scoped values" => (["ScopedValue"], ["ScopedValueTest", "CheckerTest"]),
     "the tuples" => (["Tuple", "TupleCheck", "LlvmTuple"], ["TupleTest", "ReaderTest", "CheckerTest"]),
     "the questions and the facts" => (["Question", "Summary", "Cycle", "Description", "EmptyStore", "NoStore"], ["CheckedProgramTest", "KeptAnswerTest", "QuestionTest", "MergeTest"]),
     "the machine code" => (["Layout", "SelectionCode", "LlvmText", "LlvmHelper", "LlvmOperation", "CodeText"], ["CodeTest", "TestRunTest", "LanguageTest"])]

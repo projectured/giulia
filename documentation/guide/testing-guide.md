@@ -178,7 +178,7 @@ A test file starts with the names of the helper files that it uses, for example
 | Helper file | What it holds |
 |---|---|
 | `Setup.jl` | what each process loads first: the packages and `load_helpers`. It sets `GIULIA_CHECK_MEMORY=1`, `GIULIA_SEARCH_EACH=100` and `GIULIA_MOVE_ALL=1` for each run process ([memory.md](../package/runtime/memory.md#the-settings-of-the-tests)). |
-| `Example.jl`, `LanguageText.jl`, `LanguageProgram.gl` | the texts of programs, and pieces of text for each place of a definition |
+| `Example.jl`, `LanguageText.jl`, `LanguageProgram.gl`, `Descriptions.gl` | the texts of programs, and pieces of text for each place of a definition |
 | `WindowProgram.gl` | a program that draws into a window of SDL2. Its function `show_window` opens the window on the screen. |
 | `AddressState.jl`, `OpenValueProgram.jl` | programs for the tests of both servers: a state with a symbol and addresses of C, and edits of values of open types and of addresses for a report |
 | `OutputProgram.jl` | a program whose tests write to the standard output and read the standard input |
@@ -194,6 +194,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `JuliaComparison.jl`, `JuliaReader.jl`, `StockJulia.jl` | the same program in stock Julia; the same text with the parser of Julia; the functions of the language that stock Julia does not have |
 | `GitUse.jl` | a git repository for a test, and the stores that share their programs through it |
 | `LanguageRun.jl`, `MachineCode.jl` | the calls of compiled functions, in the run process and in the test process |
+| `SlotComparison.jl` | random methods with type parameters: two of them have one slot when stock Julia finds their types equal |
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
 | `RandomOperation.jl` | the own methods of operations in a random program, such as `Base.:(==)(a::S1, b::S1)`: their names, their calls, and which values a function can compare without a call that never ends |
 | `LanguageComparison.jl`, `LibraryComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `LoadComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl`, `ServerComparison.jl`, `ExchangeComparison.jl`, `ExecutableComparison.jl`, `ConditionComparison.jl`, `AgainComparison.jl`, `InstanceComparison.jl` | the random comparisons: of the language, of the functions of the library, of the kept answers of the compiler, of the names of things, of the merge, of the files in git, of the queries, of the edits with a whole text, of the whole system, of the two servers, of two servers that share a program through git, of the executables, of the conditions and the declarations at the safety levels, of the kept results with a new run of each test, and of the instances with the REPL of Julia |
@@ -300,6 +301,7 @@ what it printed, and each other one names the file with what it printed. The sec
 | `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
 | `language` | 20 programs give the results of stock Julia, and the compiler selects for the functions with more than one method the method that `which` of stock Julia gives. A call that stops for two methods without a winner where Julia finds one counts as a `no_winner`, not as a difference | the checker, the machine code, the selection of a method |
+| `scopes` | 20 programs with scoped values, exceptions and closures give the results of stock Julia, at the safety levels 1 and 2, with and without copies of small functions, and with a frequent or a rare search | a `with`, the read of a scoped value, the end of a `with` by an exception, `runtime/Machine.c` |
 | `library` | 1,250 calls of each function of the library give the same results in Giulia, in stock Julia with the same code, and with the function of stock Julia; and 10 programs as `language` call them too | `library/`, the calls of C functions |
 | `memory` | 20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value, with a search at each check of the code, and with the normal start, and the result of stock Julia | the search, the moves, the checks, the run process |
 | `questions` | 150 edits, of which some make and break cycles of calls, some change a field of an argument and some give a method a declaration: each kept answer is equal to a new one | the questions of the compiler, what an answer reads, the facts of a method |

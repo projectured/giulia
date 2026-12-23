@@ -49,7 +49,7 @@ The search (`search_memory`) first clears 16 KB of the stack below its frame. It
 old address there would keep a dead value alive.
 
 1. It reads each word of the stack of the run, from its own frame to the start of the run, and the registers that the callers keep. In an instance,
-   it also reads the words of the variables. A word counts
+   it also reads the words of the variables. The value of each `with` that waits counts as such a word. A word counts
    when it points into a value, with the 8 bytes before the value, or exactly to its end. In a page that got values after the last search, the values
    lie one after the other, so the search walks from the start of the page to the word. In another page, only a value with a mark of the last search
    counts, because a value without one was dead then.
@@ -168,4 +168,5 @@ A run that takes more memory than its region has ends with the outcome `stopped`
 - A search with many waiting calls is slow: about 10 µs for each call that holds an address in a new page, so 0.4 s with 40,000 calls (2026-12-22). For each
   address in such a page, the search goes through the values of the page from its start.
 - Step 3 of the plan has its parts 1 to 3: `try` and `throw`, the exceptions of the faults, and a full stack as an exception. Step 4 has its part 1:
-  weak references and `@noinline`. The rest is open: the list of the calls, the report of a fault with exceptions, scoped values and dictionaries, the check before an update, and the proof with its measures.
+  weak references and `@noinline`, and its part 2: scoped values. The rest is open: the list of the calls, the report of a fault with exceptions, dictionaries, the check before an update, and the proof with its
+  measures.

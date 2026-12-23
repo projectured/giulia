@@ -16,6 +16,7 @@
 #   printer    60 programs and 1,260 other layouts: the printed text gives the same tree and the same comments again
 #   language   20 programs that use the whole language give the results of stock Julia, and the compiler selects the method that `which`
 #              of stock Julia gives
+#   scopes     20 programs with scoped values, exceptions and closures give the results of stock Julia
 #   library    1,250 calls of each function of the folder `library`, and 10 programs as `language` that call them too: Giulia, stock Julia with the
 #              same code, and the functions of stock Julia give the same results
 #   memory     20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value
@@ -60,6 +61,7 @@ const COMPARISONS = Dict(
     "reader" => (; helper = "LanguageComparison", short = 32, night = 1000, compare = random -> compare_random_texts(random, 1000)),
     "printer" => (; helper = "LanguageComparison", short = 40, night = 1400, compare = random -> compare_random_prints(random, 60)),
     "language" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_language_programs(random, 20)),
+    "scopes" => (; helper = "ScopedComparison", short = 24, night = 900, compare = random -> compare_scoped_programs(random, 20)),
     "library" => (; helper = "LibraryComparison", short = 16, night = 1000, compare = random -> compare_library(random, 1250, 10)),
     "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),
     "questions" => (; helper = "QuestionComparison", short = 8, night = 500, compare = random -> compare_questions(random, 150)),

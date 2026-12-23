@@ -631,6 +631,45 @@ end
         end
     end
 
+    @testset "a definition with a type parameter, and a name for a type, have one error each, as in the server in Julia" begin
+        program = """
+            abstract type Item end
+            struct Box{T<:Item}
+                value::T
+            end
+            const Cell = Box{Item}
+            function is_same(a::T, b::T) where {T<:Item}
+                return a === b
+            end
+            function read(box::Cell)
+                return box.value
+            end
+            function count()
+                return 1
+            end
+            function test_count()
+                return count() == 1
+            end
+            """
+        requests = [("set", "main") => program, ("show", "main", "Cell") => "", ("show", "main", "is_same(#1<:Item, #1)") => "", ("uses", "main", "Box") => "", ("uses", "main", "Item") => "",
+                    ("test", "main") => "", ("rename", "main", "Box", "Case") => "", ("show", "main", "Cell") => ""]
+        ask_all(ask) = [chomp(ask(arguments...; input)) for (arguments, input) in requests]
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        make_error(slot, line, start) = """{"slot": "$slot", "line": $line, "message": "$start is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"}"""
+        errors = [make_error("Box", 1, "a struct with type parameters"), make_error("Cell", 1, "a name for a type"), make_error("is_same(#1<:Item, #1)", 1, "a method with type parameters")]
+        @test all(error -> contains(julia_answers[1], error), errors) && count("\"message\"", julia_answers[1]) == 3
+        @test contains(julia_answers[2], "\"text\": \"const Cell = Box{Item}\"") && contains(julia_answers[3], "where {T<:Item}")
+        @test all(contains(julia_answers[4], "\"$slot\"") for slot in ("Cell",)) && all(contains(julia_answers[5], "\"$slot\"") for slot in ("Box", "Cell", "is_same(#1<:Item, #1)"))
+        @test contains(julia_answers[6], "\"passed\": 1, \"problems\": []") && contains(julia_answers[8], "\"text\": \"const Cell = Case{Item}\"")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[[1:5; 7:8]] == julia_answers[[1:5; 7:8]]
+                @test contains(answers[6], "\"passed\": 1, \"problems\": []")
+            end
+        end
+    end
+
     @testset "a struct keeps its methods when the server checks a program again with other settings" begin
         # No check of the program asks for the methods of `Span`, because the body of its method calls no `Span`. The check with the other settings must
         # bring them into its line all the same, or the next call of `Span(Int)` finds only the fields.
@@ -654,6 +693,20 @@ end
                     kill(process, Base.SIGKILL)
                     wait(process)
                 end
+            end
+        end
+    end
+
+    @testset "a struct that a whole text leaves out is the function of its methods, as in the server in Julia" begin
+        program = "# group first.gl\n\nstruct Row\n    a::Int\nend\n\nconst A = 1\n\n# group more.gl\n\nfunction Row(a::Bool)\n    return 1\nend\n"
+        # The last text has the struct again, but its thing is a function now.
+        requests = [["set", "main", "--whole"] => program, ["set", "main", "first.gl", "--whole"] => "const A = 1\n", ["show", "main", "--numbers"] => "",
+                    ["set", "main", "first.gl"] => "struct Row\n    a::Int\nend\n"]
+        julia_answers = with_server(server -> [chomp(ask_server(server, arguments...; input).text) for (arguments, input) in requests])
+        @test contains(julia_answers[2], """{"slot": "Row", "change": "changed\"""") && contains(julia_answers[3], "function Row₃(a::Bool)")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test [chomp(last(send(arguments...; input))) for (arguments, input) in requests] == julia_answers
             end
         end
     end

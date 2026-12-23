@@ -110,6 +110,7 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  E2 [label="2 · tasks on\none thread\n(part 2 in work)", group=E];
   J4 [label="4 · two kinds\nof numbers\n(in work)", group=J];
   Q4 [label="4 · git\n(in work)", group=Q];
   Y5 [label="5 · three days\nof use\n(in work)", group=Y];
@@ -120,7 +121,7 @@ digraph plan_map_progress {
   P1 [label="1 · converter\n2 of 3 parts done\n(part 3 in work)", group=P];
   A4 [label="4 · texts, print\n(part 1 of 5\non a branch)", group=A];
   B2 [label="2 · abstract types\n6.4 needs a\nquiet machine", group=B];
-  C4 [label="4 · scoped values,\ndictionaries, 1 of 5\n(part 2 in work)", group=C];
+  C4 [label="4 · scoped values,\ndictionaries\n2 of 5 parts done", group=C];
   T7 [label="7 · comparison\nwith agents\n(on a branch)", group=T];
   N4 [label="4 · tests of\nthe compiler\n(in work)", group=N];
   B3 [label="3 · closures\n4 of 5 parts done\n(5, the proof, later)", group=B];
@@ -128,11 +129,11 @@ digraph plan_map_progress {
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
   PF1 [label="1 · probe\n(in work)", group=PF];
 
-  B4 [label="4 · type\nparameters\n(part 1 on a branch)", group=B];
-  A2 [label="2 · values\n5 of 7 parts done, 6.1\n(6.3 can start)", group=A];
+  A2 [label="2 · values\n5 of 7 parts done, 6.1\n(6.3 in work)", group=A];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  B4 [label="4 · type parameters\n1 of 6 parts done\n(part 2 can start)", group=B];
   S1 [label="1 · probe\n(can start now)", group=S];
 
   // waits for a decision of the owner
@@ -155,7 +156,6 @@ digraph plan_map_progress {
   J5 [label="5 · operations with\nopen types", group=J];
   J6 [label="6 · questions\nabout types", group=J];
   J7 [label="7 · proof", group=J];
-  E2 [label="2 · tasks on\none thread\npart 1 done", group=E];
   E3 [label="3 · tests that\nrepeat exactly", group=E];
   E4 [label="4 · processes,\nsockets, files", group=E];
   E5 [label="5 · threads", group=E];
