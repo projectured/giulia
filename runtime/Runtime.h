@@ -351,7 +351,7 @@ typedef struct {
     int64_t (*count_memory)(char **table);
     // `unsafe_string` uses this one. It gives a text with `count` bytes at an address of C, or without a count with those before the first byte 0.
     Text *(*copy_c_text)(char **table, const char *address, bool has_count, int64_t count, int64_t type);
-    void *free_entries[14];
+    void *unused_entries[14];
     // An operation of the language on values of open types, such as `a + b` with `a::Any`, uses the last three. `operation` is a number of
     // `runtime/OpenOperation.h`, and `types` has the numbers of the types of its `enum LanguageType`. `compute_operation` gives the result as a value of an
     // open type, and `test_operation` gives 0 or 1. The first one gives NULL, and the second one a number below 0, when a method of the program or a tree of

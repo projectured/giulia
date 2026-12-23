@@ -1682,6 +1682,8 @@ into `giulia`, and `giulia build` copies them to the start of each executable.
 - **A text, an array and a struct that can change** are such an address already.
 - **A number, a `Bool`, an address of C, a type and a struct that can not change** get a box: a new value in a page with the number of its type and the value. Its description is
   that of its type.
+- **A number, a `Bool` or a character of the text** needs no new value: its box is a constant in the code of the function too. So `items[1] = 2` takes no memory for a `Vector{Any}`.
+  A number of the text that changes its type in the place, as in `Union{Float64,Nothing}[1]`, gets a new box.
 - **`nothing`** is a constant in the code of each function that uses it, outside the pages. `x === nothing` tests the type, so two copies give the same answer.
 - **A value of `DataType`** is the address of the description of its type. So `typeof(x)` reads the number of the type before the value, and takes the entry of its slot.
 - **Why:** one form for each value in an open place. `isa` reads 8 bytes before the address, and the search finds each box as a value of its own. Julia does the same.
@@ -3532,7 +3534,7 @@ end
   ([decision 100](#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)), a `===` of two values of open types, an `objectid` of a value whose type is open, a
   `hasmethod` that asks the run, and a field that the run finds by its name ([decision 158](#158-a-run-gets-the-names-of-the-fields-beside-its-table)). The compiler sees each such step, so no `declares` has this word. An exception is in a box each time, so a throw is no such step. The same is true for
   a value that a `with` gives a scoped value of an exact type ([decision 159](#159-a-scoped-value-has-its-first-value-in-a-method-and-the-run-takes-back-what-a-with-set)). A value without
-  data, such as one of a struct without fields, needs no box.
+  data, such as one of a struct without fields, needs no box, and neither does a number of the text.
 - **A tuple is its parts, so it breaks `exact_types` only where the run must find a part** ([decision 151](#151-a-tuple-in-the-place-of-an-open-type-carries-the-types-of-its-parts)):
   a tuple in a place of an open type gets a box, `pair[index]` and a `for` choose between parts of different types, and a value of an open type becomes a `Tuple{Int,Any}`. A method can
   give `(text, 1)` as its result, take it apart, and read `pair[2]`, and it keeps the word.
@@ -3695,7 +3697,8 @@ end
 
 - **"Makes nothing" is a no when a step takes memory for a value:** an array, a struct that can change, `copy`, `push!`, a text or a symbol that is made, a
   value of an exact type in a place of an open type, which gets a box, the exception that a `catch` gets, `objectid` of a value that can change, and
-  `fix_address!`. A struct that can not change is a part of its place, and a written text is a part of the program. Neither of them needs memory.
+  `fix_address!`. A struct that can not change is a part of its place. A written text is a part of the program, and so is the box of a number of the text. None of
+  them needs memory.
 - **A use of a field by its name makes a value only when the run needs a box for it:** the run process gives the value of the field as a value of an open type, so a number in the field gets a
   box, and an array does not. A new value for such a field gets its box too, and so does a number of an open type that
   changes for a place with a type ([decision 172](#172-the-run-process-computes-an-operation-with-open-types)). A part of a tuple with names that the run finds by its name always counts, because the tuple goes to the run process

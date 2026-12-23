@@ -257,7 +257,7 @@ const HELPER_COUNT_MEMORY = 69
 const HELPER_CHECK_EFFECT = 70
 const HELPER_CHECK_READ = 71
 const HELPER_COPY_C_TEXT = 72
-# The numbers 73 to 84 are free.
+# No helper has a number from 73 to 84.
 const HELPER_COMPUTE_OPERATION = 85
 const HELPER_TEST_OPERATION = 86
 const HELPER_CONVERT_VALUE = 87

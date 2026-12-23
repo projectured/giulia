@@ -2358,7 +2358,7 @@ function find_open_method_type!(checker::FunctionChecker, node::Node, name::Int,
         return 0
     elseif has_run_tuple(program, types) && !check_tuple_selection!(checker, node, slot)
         return 0
-    elseif ask(program, ASK_RESULT_TYPE, make_selection_slot(names, SELECT_SLOT_START, slot)) == NO_FUNCTION
+    elseif !has_possible_method(program, slot)
         return find_missing_open_type!(checker, node, slot, types)
     end
     return find_select_type!(checker, node, slot)
@@ -2976,7 +2976,7 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
     program = checker.program
     select = make_selection_slot(program.names, SELECT_SLOT_START, call)
     if checker.obstacle != 0
-        if length(find_possible_methods(program, call)) == 0 && find_call_operation(program, call) == 0
+        if !has_possible_method(program, call)
             add_missing_function!(checker, node, get_positional_slot(program.names, get_shown_call(program.names, call)))
         else
             add_call!(checker, node, select)

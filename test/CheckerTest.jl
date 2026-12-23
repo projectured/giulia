@@ -354,6 +354,15 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors(replace(down, "down(n - 1; total = total + n)" => "down(n - 1)")) ==
               Dict("down(Int)" => [(5, "down(Int) calls itself and has no written result type")])
         @test find_check_errors(replace(down, "total::Int = 0)" => "total::Int = 0)::Int")) == Dict()
+        # After this error, an operation with a value of an open type gives the errors of the operation alone, whatever questions the compiler asked before.
+        start = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Other\n size::Int\nend\nfunction Base.:-(a::Box, b::Int)\n return a.size - b\nend\n"
+        again = "function f(value::Any, shape::Shape, other::Union{Other,Nothing})\n again = f(value, shape, other)\n left = value + 1\n less = shape - 1\n more = other + 1\n return again\nend\n"
+        first = "function a(value::Any, shape::Shape)\n left = value + 1\n return shape - 1\nend\nfunction b(other::Union{Other,Nothing})\n return other + 1\nend\n"
+        missing_error = only(find_check_errors(start * first)["b(Union{Nothing,Other})"])[2]
+        for text in (again, first * again)
+            @test find_check_errors(start * text)["f(Any, Shape, Union{Nothing,Other})"] ==
+                  [(2, "f(Any, Shape, Union{Nothing,Other}) calls itself and has no written result type"), (5, missing_error)]
+        end
     end
 
     @testset "a call with keywords can select its method when the program runs" begin
