@@ -213,7 +213,7 @@ push!(…, d)      | -type | room 4 |  -1  |  -2  |  c   |  d   |    items at c,
 
 | Measure | Limit | Result |
 |---|---|---|
-| 1: one `push!` and one `popfirst!`, for 10 / 100,000 items, against Julia | 1.5 times | `Int`: 1.22 / 1.34 times. 16 bytes with a pointer: 1.17 / 1.32 times. 32 bytes: 1.30 / 1.44 times. Each number is the largest of three runs |
+| 1: one `push!` and one `popfirst!`, for 10 / 100,000 items, against Julia | 1.5 times | `Int`: 1.39 / 1.37 times. 16 bytes with a pointer: 1.38 / 1.32 times. 32 bytes: 1.46 / 1.42 times. Each number is the largest of three runs on two free cores. One run beside much other work gave 1.53 for 32 bytes and 10 items |
 | 2: a program without `popfirst!` | the same code, no worse row | the language program has the same bytes, with 550 functions, and no row of a time or of instructions of a program is more than 0.1 % worse. **The files are larger:** each executable has 8,192 bytes more, about 5.5 %. The run process has only about 650 bytes more, but its code and its constants each go over the end of a page |
 | 3: a search with 1,000,000 small arrays, against `main` | 1.02 times | 15.09 against 15.14 ms |
 
