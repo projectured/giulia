@@ -332,6 +332,8 @@ The owner agreed to the four decisions and to the smaller points on 2026-12-22. 
   place. A tuple itself has no field with a name. The run ends there without a `catch`, because the language has no `typeof` of a tuple in the place of an open type.
 - **`WeakRef`.** Its field `value` is found by its name too. So the fact "the same result each time" is unknown for a method with a use such as `item.value`, and the method can declare it. The run then ends at the read of a `WeakRef`.
 - **The calls that waited.** The list of a run that ended has the expression of the use, such as `item.size`, when the value does not have the field.
+- **To do at the merge: a write marks the slot of the type** *(decided 2026-12-23)*. The branch `supertype-results`, which lands before this one, puts each marked type into the record of
+  a test. So `write_field` and `can_hold_type` set the mark, and `note_description` with its row without types goes away. The record keeps its form `type Item`.
 - **The land needs a new seed,** because `FieldError` changes the numbers of the types: a clone compiles itself one time more, and `CloneTest` then needs 13.6 % of the budget, over
   its limit of 13 %. The seed is the second one of a chain, after the last merge with `main`.
 
