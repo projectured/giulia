@@ -1868,6 +1868,16 @@ shows `fresh_result` with its cause. The statement `declares(fresh_result)` is a
 - **A type without a layout counts as one that can hold an object.** The slot of `h(i::Vector{P}) where {P}` has the type `Vector`, which has no layout, and a condition can call this method. The random
   merges found that the compiler stopped there with an index error.
 
+**The merge with `measures` (84fc481f), for the land of steps 7 and 8 together.** Each point is a decision of the work.
+
+- **The new forms of the language have the memory facts too.** `"$name: $count"`, `string(count)`, `Vector{T}(undef, count)` and `Float64[1, 2]` make a value, and their result is fresh. A tuple with
+  names is a part of its place, as each other tuple. The text of one text is this text, so `"$name"` makes nothing.
+- **An open use of a field makes a value only when the run needs a box for it.** `item.size` gives a number of its own type when each struct with this field has an `Int` there. When the fields have different
+  types, the run process gives the value as one of an open type, and the fact is a no only when one of these fields needs a box. **Rejected: a no for each open use,** because `item.next` of a tree with
+  an open type of its nodes makes nothing.
+- **A part of a tuple with names that the run finds by its name always counts,** because the tuple goes to the run process as a value of an open type.
+- **`exact types` and the memory facts still share `place_value!`,** so the checks of `measures` for a value that changes its type of number stand beside it.
+
 ## 23. Step 9: the design in the work
 
 Fact 9 says what each value of a struct keeps, such as `count <= length(items)`. **The form and the word are the decision of the owner (2026-12-23).** Everything else below is **a proposal** of the
