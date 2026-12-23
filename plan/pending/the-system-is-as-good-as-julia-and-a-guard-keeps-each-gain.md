@@ -1197,3 +1197,18 @@ The compiler with no search, 2,104 samples:
 
 A profile of one round with its five searches gave 14 % to `append_filled!`, because a search came in it. With 8 rounds it has 4 %, and with no search 5 %. The requests of the server have no profile before step 4 of
 [the plan of the profile](a-profile-names-the-functions-that-cost-time-and-memory.md).
+
+### 22.7 The checks of the joined branch
+
+On f5c68ade, which has the final seed of 3,473 functions, all 61 test files pass, and eight comparisons find no difference: `language`, `memory`, `scopes`, `queues`, `executables`, `questions`, `servers` and `builds`.
+
+**A round of `questions` needs up to 4.6 GB.** The largest memory without files of the process, read four times in each second:
+
+| Run | Limit of the collector of Julia | Largest memory | Time |
+|---|---|---|---|
+| seeds 1001 to 1003 | that of the job, 7 GB | 4,159 MB | 115 s |
+| seeds 1006 and 1007 | 2,250 MB | 4,618 MB | 84 s |
+| seed 1007 | that of the job, 7 GB | 4,618 MB | 48 s |
+
+The limit does not change the memory, so it is not free memory that Julia did not give back yet. **A guess, not measured:** a round changes functions of the compiler and makes machine code for them again, and the process keeps the code of each
+change, because Julia does not free the modules. **Open, for a round after the land:** find what the memory is, and let a round use less of it.
