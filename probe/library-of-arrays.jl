@@ -135,7 +135,7 @@ foreach(n -> add_kind!(random -> (T = rand(random, ELEMENTS); Tuple(draw_list(ra
 add_kind!(random -> (T = rand(random, ELEMENTS); items = draw_list(random, T); (items, draw_place(random, items), draw(random, T))), :insert!, "a list, a place, a value")
 add_kind!(random -> (items = draw_list(random, Float64); (items, draw_place(random, items), draw(random, Int))), :insert!, "a list of Float64, a place, an Int")
 add_kind!(random -> (T = rand(random, ELEMENTS); (draw_list(random, T), draw(random, T))), :pushfirst!, "a list, a value")
-foreach(name -> add_kind!(random -> (draw_items(random),), name, "a list"), (:popfirst!, :empty!, :unique!))
+foreach(name -> add_kind!(random -> (draw_items(random),), name, "a list"), (:empty!, :unique!))
 add_kind!(random -> (items = draw_items(random); (items, draw_place(random, items))), :deleteat!, "a list, a place")
 add_kind!(random -> (items = draw_items(random); (items, draw_place_range(random, items))), :deleteat!, "a list, places")
 add_kind!(random -> (items = draw_items(random); (items, rand(random, -1:length(items)))), :resize!, "a list, a smaller count")
