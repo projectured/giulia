@@ -69,6 +69,7 @@ The folder [design/diagrams/](design/diagrams/) holds the pictures of these docu
 | [compiler/machine-code.md](package/compiler/machine-code.md) | design | What does the code of a function look like, and what does it need from its process? |
 | [runtime/runtime.md](package/runtime/runtime.md) | design | What are the forms of the program `giulia`, and how do a test and a program run? |
 | [runtime/memory.md](package/runtime/memory.md) | design | Where do the values of a run lie, and how does the run get memory back? |
+| [runtime/tasks.md](package/runtime/tasks.md) | design | How do many tasks share the thread of a run, and what keeps a task alive? |
 | [runtime/fault-report.md](package/runtime/fault-report.md) | design | How does `explain` find the first call that gives something else? |
 | [runtime/profile.md](package/runtime/profile.md) | design | Which functions of a program need its time, and through which calls? |
 | [runtime/instance.md](package/runtime/instance.md) | design | How does a process keep the variables of an agent, so that a request takes effect completely or not at all? |

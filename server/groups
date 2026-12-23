@@ -40,6 +40,7 @@ compiler/Place.gl
 compiler/Use.gl
 compiler/Condition.gl
 compiler/Summary.gl
+compiler/Task.gl
 compiler/Cause.gl
 compiler/Restriction.gl
 compiler/Cycle.gl

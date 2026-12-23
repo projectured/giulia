@@ -34,7 +34,7 @@ static int64_t next_time;               // no sample comes before this processor
 static int64_t run_start_time, run_start_clock;
 static SampledCalls calls;
 
-static int64_t read_time(clockid_t clock) {
+static int64_t read_clock_time(clockid_t clock) {
     struct timespec now;
     clock_gettime(clock, &now);
     return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
@@ -156,10 +156,11 @@ static bool add_time(int64_t time) {
     return true;
 }
 
+// During a switch to another task, the stack belongs to no task. So no sample comes then, and the next one counts for this time.
 static void take_sample(int number, siginfo_t *information, void *context) {
     (void)number, (void)information;
-    int64_t now = read_time(CLOCK_THREAD_CPUTIME_ID);
-    if (!is_sampled || now < next_time) return;
+    int64_t now = read_clock_time(CLOCK_THREAD_CPUTIME_ID);
+    if (!is_sampled || is_switching || now < next_time) return;
     int error = errno;
     const greg_t *registers = ((ucontext_t *)context)->uc_mcontext.gregs;
     const char *instruction = (const char *)registers[REG_RIP];
@@ -172,7 +173,7 @@ static void take_sample(int number, siginfo_t *information, void *context) {
     samples->sample_count++;
     samples->processor_time += now - start_time;
     samples->pending_time = 0;
-    start_time = read_time(CLOCK_THREAD_CPUTIME_ID);
+    start_time = read_clock_time(CLOCK_THREAD_CPUTIME_ID);
     next_time = start_time + SAMPLE_COST * (start_time - now);
     errno = error;
 }
@@ -189,8 +190,8 @@ static void start_samples(const Program *run_program) {
     int64_t first = samples->pending_time < SAMPLE_STEP - 1 ? SAMPLE_STEP - samples->pending_time : 1;
     struct itimerspec times = {.it_interval = {0, SAMPLE_STEP}, .it_value = {0, first}};
     if (timer_create(CLOCK_THREAD_CPUTIME_ID, &event, &timer) < 0) fail("cannot make the timer of the samples");
-    run_start_clock = read_time(CLOCK_MONOTONIC);
-    run_start_time = start_time = read_time(CLOCK_THREAD_CPUTIME_ID);
+    run_start_clock = read_clock_time(CLOCK_MONOTONIC);
+    run_start_time = start_time = read_clock_time(CLOCK_THREAD_CPUTIME_ID);
     next_time = 0;
     is_sampled = true;
     if (timer_settime(timer, 0, &times, NULL) < 0) fail("cannot start the timer of the samples");
@@ -200,10 +201,10 @@ static void end_samples(void) {
     if (!is_sampled) return;
     is_sampled = false;                 // a signal can still come
     timer_delete(timer);
-    int64_t now = read_time(CLOCK_THREAD_CPUTIME_ID);
+    int64_t now = read_clock_time(CLOCK_THREAD_CPUTIME_ID);
     samples->processor_time += now - start_time;
     samples->pending_time += now - start_time;
-    int64_t waiting_time = read_time(CLOCK_MONOTONIC) - run_start_clock - (now - run_start_time);
+    int64_t waiting_time = read_clock_time(CLOCK_MONOTONIC) - run_start_clock - (now - run_start_time);
     if (waiting_time > 0) samples->waiting_time += waiting_time;
 }
 
