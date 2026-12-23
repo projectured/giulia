@@ -322,6 +322,9 @@ end
     end
     slots = ["read_number(Ptr{Int})", "read_text(Ptr{UInt8})", "write_number(Ptr{Int})", "uses_write(Ptr{Int})"]
     @test read_facts.(slots) == [(yes, false, yes, no), (yes, false, yes, no), (no, true, no, no), (no, true, no, no)]
+    # Only a text of the memory of C is a value in the memory of the program. The text is new, and nothing else has it.
+    read_memory_facts(slot) = Tuple(Compiler.read_fact_value(get_answer(program, kind, slot)) for kind in (Compiler.ASK_MAKES_NOTHING, Compiler.ASK_KEEPS_NOTHING, Compiler.ASK_FRESH_RESULT))
+    @test read_memory_facts.(slots) == [(yes, yes, yes), (no, yes, yes), (yes, yes, yes), (yes, yes, yes)]
 end
 
 @testset "a shared variable lies in a box, which is no object of an argument, and which can hold one" begin
